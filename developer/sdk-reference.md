@@ -103,6 +103,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.duplicate: MiniDuplicate` | Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
+| `mini.addOns: MiniAddOns` | The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. |
 | `mini.activities: MiniActivities` | Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. |
 | `mini.link: MiniLink` | Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. |
 | `mini.messages: MiniMessages` | Team chat, |

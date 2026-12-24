@@ -1,12 +1,14 @@
 // The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft → exact preview → share.
 // Everything shown here lives in a DebriefSession, which holds it in memory only.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Banner, Button, Disclosure, Pill, Spinner, Toggle } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { Banner, Button, Checkbox, Disclosure, Field, Pill, SettingRow, Spinner, TextArea, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { AccessChange } from "@mini/types/accessChange";
 import { libraryTarget, micTakenBanner } from "../accessTaken";
-import type { Project } from "../core/debrief";
+import { leftOut, leftOutNote, type Line, type Project } from "../core/debrief";
 import { DebriefSession, type DebriefPlatform, type DebriefState } from "../session/debrief";
+import "./debrief.css";
 
 function useSession(platform: DebriefPlatform): [DebriefSession, DebriefState] {
   const session = useMemo(() => new DebriefSession(platform), [platform]);
@@ -29,7 +31,7 @@ function ElapsedTime({ since }: { since: number | null }) {
     return mini.activeInterval(() => setNow(Date.now()), 500, { resume: "always" });
   }, [since]);
   const elapsed = since === null ? 0 : Math.max(0, Math.floor((now - since) / 1000));
-  return <span class="rec-time" aria-label="Recording time">{clock(elapsed)}</span>;
+  return <span class="rec-time num" aria-label="Recording time">{clock(elapsed)}</span>;
 }
 
 export function Debrief({ platform }: { platform: DebriefPlatform }) {
@@ -38,15 +40,33 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [rename, setRename] = useState({ from: "", to: "" });
   const [more, setMore] = useState(false);
-  useEffect(() => { if (st.phase === "draft" && !projects) void s.listProjects().then(setProjects).catch(() => setProjects([])); }, [st.phase]);
   const d = st.draft;
+  const none = projects?.length === 0;
+  // Read for each draft, and again when the person comes back to a draft that had no project to go to (they may have just made one in Board).
+  useEffect(() => {
+    if (!d) return;
+    const read = () => void s.listProjects().then(setProjects).catch(() => setProjects((was) => was ?? []));
+    read();
+    if (!none) return;
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, [d?.id, none]);
   // The draft's rarer parts are folded; the fold opens by itself when something sensitive is about to be shared.
   useEffect(() => { if (d?.keepTranscript || d?.excerpts.some((x) => x.flagged && !x.removed)) setMore(true); }, [d?.keepTranscript, d?.excerpts]);
   const taken = micTakenBanner(st.taken, d ? "draft" : pasted.trim() ? "typed" : null);
   const openLibrary = () => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } };
 
+  const canRecord = platform.canRecord();
+  // Without speech-to-text on this device a recording ends in typing it out, so the text box is the main way and says why.
+  const textFirst = !st.canTranscribeHere;
+  const row = (group: "summary" | "questions" | "tasks", l: Line) => (
+    <LineRow key={l.id} text={l.text} included={l.included && !(d && leftOut(d, l))} note={d && leftOut(d, l) ? leftOutNote(d, l) : null}
+      onText={(t) => s.editLine(group, l.id, { text: t })}
+      onInclude={(v) => { if (v && d && leftOut(d, l) && l.from) s.setExcerptRemoved(l.from, false); s.editLine(group, l.id, { included: v }); }} />
+  );
+
   return (
-    <div class="debrief" data-phase={st.phase}>
+    <div class="vbody debrief" data-phase={st.phase}>
       {taken && (
         <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${taken.title}.`}
           attrs={{ "data-access-taken": "microphone" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
@@ -56,113 +76,138 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
 
       {st.phase === "capturing" && (
         <section class="vcard live" role="status" aria-live="polite">
-          <Pill kind="danger" dot>Recording</Pill> <ElapsedTime since={st.recordingSince} />
+          <div class="state-row"><Pill kind="danger" dot>Recording</Pill><ElapsedTime since={st.recordingSince} /></div>
           <p class="muted">Only this view is recording, and only until you stop. Nothing is sent anywhere.</p>
-          <Button kind="primary" onClick={() => void s.stop()}>Stop and make a draft</Button> <Button kind="ghost" onClick={() => s.cancel()}>Cancel</Button>
+          <div class="btns"><Button kind="primary" icon="stop" onClick={() => void s.stop()}>Stop and make a draft</Button><Button kind="ghost" onClick={() => s.cancel()}>Cancel</Button></div>
         </section>
       )}
 
-      {st.phase === "transcribing" && <section class="vcard" role="status"><Spinner /> Working on your debrief…</section>}
+      {st.phase === "transcribing" && <section class="vcard" role="status"><div class="state-row"><Spinner size={14} /><span>Working on your debrief…</span></div></section>}
 
       {st.error && st.error.kind !== "taken" && (
-        <section class="vcard err" role="alert">
-          <p>{st.error.message}</p>
-          {st.phase === "transcribe_failed" && st.canTranscribeHere && <Button kind="primary" onClick={() => void s.retryTranscription()}>Try again</Button>}
-        </section>
+        <Banner tone={st.error.kind === "unsupported" ? "warn" : "danger"} role="alert"
+          action={st.phase === "transcribe_failed" && st.canTranscribeHere ? <Button size="sm" onClick={() => void s.retryTranscription()}>Try again</Button> : undefined}>
+          {st.error.message}
+        </Banner>
       )}
 
       {["idle", "cancelled", "failed", "published", "transcribe_failed"].includes(st.phase) && (
-        <section class="vcard">
-          {st.phase === "published" && st.published && <p role="status">Shared {st.published.items} item{st.published.items === 1 ? "" : "s"} to {st.published.project}. The recording and draft are gone.</p>}
-          {st.phase === "cancelled" && <p role="status">Draft discarded. Nothing was kept or shared.</p>}
-          <Button kind={st.phase === "transcribe_failed" && st.canTranscribeHere ? "" : "primary"} disabled={!platform.canRecord()} onClick={() => void s.start()}>Record a debrief</Button>
-          <p class="muted">Or type or paste what you want to hand off:</p>
-          <textarea aria-label="Debrief text" rows={5} value={pasted} onInput={(e) => setPasted((e.target as HTMLTextAreaElement).value)} />
-          <Button kind="ghost" disabled={!pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>
-        </section>
+        <>
+          {st.phase === "published" && st.published && <Banner tone="ok" role="status">Shared {st.published.items} item{st.published.items === 1 ? "" : "s"} to {st.published.project}. The recording and draft are gone.</Banner>}
+          {st.phase === "cancelled" && <p class="deb-said muted" role="status">Draft discarded. Nothing was kept or shared.</p>}
+          <section class="vcard">
+            <div>
+              <h2 class="title">Hand off to your team</h2>
+              <p class="sub">Say or type what happened. Voice sorts it into a summary, open questions and tasks, and you check every line before it is shared.</p>
+            </div>
+            <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder="We finished the export and it is on staging. Who owns the rota over the holidays? Priya will write the runbook." />
+            <div class="btns">
+              <Button kind={textFirst || pasted.trim() ? "primary" : ""} disabled={!pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>
+              <Button kind={textFirst || pasted.trim() ? "" : "primary"} icon="mic" disabled={!canRecord} onClick={() => void s.start()}>Record a debrief</Button>
+            </div>
+            {textFirst && canRecord && st.phase !== "transcribe_failed" && <p class="sub deb-hint">This device cannot turn a debrief recording into text yet, so you would type it out afterwards.</p>}
+          </section>
+        </>
       )}
 
       {d && st.phase === "draft" && (
-        <section class="vcard" aria-label="Draft debrief">
-          <label>Title <input value={d.title} onInput={(e) => s.setTitle((e.target as HTMLInputElement).value)} /></label>
+        <section class="vcard deb-draft" aria-label="Draft debrief">
+          <Field label="Title" value={d.title} onInput={(v) => s.setTitle(v)} />
 
-          <h3>Summary</h3>
-          {d.summary.length === 0 && <p class="muted">No summary lines.</p>}
-          {d.summary.map((l) => <LineRow key={l.id} text={l.text} included={l.included} onText={(t) => s.editLine("summary", l.id, { text: t })} onInclude={(v) => s.editLine("summary", l.id, { included: v })} />)}
-
-          <h3>Open questions</h3>
-          {d.questions.length === 0 && <p class="muted">No open questions.</p>}
-          {d.questions.map((l) => <LineRow key={l.id} text={l.text} included={l.included} onText={(t) => s.editLine("questions", l.id, { text: t })} onInclude={(v) => s.editLine("questions", l.id, { included: v })} />)}
-
-          <h3>Proposed tasks</h3>
-          {d.tasks.length === 0 && <p class="muted">No tasks.</p>}
-          {d.tasks.map((t) => (
-            <div key={t.id} class="task-row">
-              <LineRow text={t.text} included={t.included} onText={(x) => s.editLine("tasks", t.id, { text: x })} onInclude={(v) => s.editLine("tasks", t.id, { included: v })} />
-              {t.assignee.heard && !t.assignee.member && <p class="muted" role="note">{t.assignee.note ?? `Heard "${t.assignee.heard}". Pick who it is, or leave it unassigned.`}</p>}
-              <select class="inp" aria-label={`Assignee for ${t.text}`} disabled={st.projectPending} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
-                <option value="">Unassigned</option>
-                {d.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
-            </div>
-          ))}
+          <Group title="Summary" none={d.summary.length === 0 && "No summary lines."}>{d.summary.map((l) => row("summary", l))}</Group>
+          <Group title="Open questions" none={d.questions.length === 0 && "No open questions."}>{d.questions.map((l) => row("questions", l))}</Group>
+          <Group title="Proposed tasks" none={d.tasks.length === 0 && "No tasks."}>
+            {d.tasks.map((t) => (
+              <div key={t.id} class="task-row">
+                {row("tasks", t)}
+                {t.included && !leftOut(d, t) && (d.project || t.assignee.heard) && (
+                  <div class="task-who">
+                    {d.project && <select class="inp" aria-label={`Assignee for ${t.text}`} disabled={st.projectPending} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
+                      <option value="">Unassigned</option>
+                      {d.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    </select>}
+                    {t.assignee.heard && !t.assignee.member && <p class="sub task-note" role="note">{t.assignee.note ?? `Heard "${t.assignee.heard}". Pick who it is, or leave it unassigned.`}</p>}
+                  </div>
+                )}
+              </div>
+            ))}
+          </Group>
 
           <Disclosure title="More options" sub="Transcript lines, name fixes, full transcript" open={more} onToggle={setMore}>
-            {d.excerpts.length > 0 && (
-              <>
-                <h3>Transcript excerpts</h3>
-                <p class="muted">Uncheck anything you don't want to reach the project. Lines that look like secrets or contact details start unchecked.</p>
-                {d.excerpts.map((x) => (
-                  <label key={x.id} class={`excerpt ${x.removed ? "removed" : ""}`}>
-                    <input type="checkbox" checked={!x.removed} onChange={(e) => s.setExcerptRemoved(x.id, !(e.target as HTMLInputElement).checked)} />
-                    <span> {x.flagged && <Pill kind="warn">Looks sensitive</Pill>} {x.text}</span>
-                  </label>
-                ))}
-              </>
-            )}
+            <div class="deb-more">
+              {d.excerpts.length > 0 && (
+                <Group title="Transcript excerpts" sub="Uncheck anything you don't want to reach the project. Lines that look like secrets or contact details start unchecked.">
+                  {d.excerpts.map((x) => (
+                    <div key={x.id} class={`excerpt ${x.removed ? "removed" : ""}`}>
+                      <Checkbox checked={!x.removed} onChange={(v) => s.setExcerptRemoved(x.id, !v)} label={<>{x.flagged && <><Pill kind="warn">Looks sensitive</Pill> </>}{x.text}</>} />
+                    </div>
+                  ))}
+                </Group>
+              )}
 
-            <h3>Fix a name</h3>
-            <form onSubmit={(e) => { e.preventDefault(); if (rename.from.trim() && rename.to.trim()) { s.renameTerm(rename.from, rename.to); setRename({ from: "", to: "" }); } }}>
-              <input aria-label="Heard as" placeholder="Heard as" value={rename.from} onInput={(e) => setRename({ ...rename, from: (e.target as HTMLInputElement).value })} />
-              <input aria-label="Should be" placeholder="Should be" value={rename.to} onInput={(e) => setRename({ ...rename, to: (e.target as HTMLInputElement).value })} />
-              <Button type="submit" kind="ghost">Replace everywhere</Button>
-            </form>
+              <Group title="Fix a name">
+                <form class="deb-fix" onSubmit={(e) => { e.preventDefault(); if (rename.from.trim() && rename.to.trim()) { s.renameTerm(rename.from, rename.to); setRename({ from: "", to: "" }); } }}>
+                  <input class="inp" aria-label="Heard as" placeholder="Heard as" value={rename.from} onInput={(e) => setRename({ ...rename, from: (e.target as HTMLInputElement).value })} />
+                  <input class="inp" aria-label="Should be" placeholder="Should be" value={rename.to} onInput={(e) => setRename({ ...rename, to: (e.target as HTMLInputElement).value })} />
+                  <Button type="submit" disabled={!rename.from.trim() || !rename.to.trim()}>Replace everywhere</Button>
+                </form>
+              </Group>
 
-            <Toggle label="Include the transcript in what is shared" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />
+              <SettingRow title="Include the transcript" sub="Adds the checked lines above to what is shared, word for word." control={<Toggle label="Include the transcript in what is shared" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />} />
+            </div>
           </Disclosure>
 
-          <label>Share to project
-            <select class="inp" aria-label="Project" value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
-              <option value="">Choose a project…</option>
+          <label class="deb-field"><span class="deb-h">Share to project</span>
+            <select class="inp" aria-label="Project" disabled={none} value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
+              <option value="">{projects ? (projects.length ? "Choose a project…" : "No projects yet") : "Loading projects…"}</option>
               {(projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
+            {none && <span class="sub">Voice found no team projects in Board. A debrief goes to a project of an organisation you belong to.</span>}
           </label>
 
-          {st.projectPending && <p class="muted" role="status">Loading project members…</p>}
-          <Button kind="primary" disabled={!d.project || st.projectPending} onClick={() => s.showPreview()}>Preview what will be shared</Button> <Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button>
+          {st.projectPending && <p class="sub" role="status">Loading project members…</p>}
+          <div class="btns"><Button kind="primary" disabled={!d.project || st.projectPending} onClick={() => s.showPreview()}>Preview what will be shared</Button><Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button></div>
         </section>
       )}
 
       {st.preview && ["previewing", "publishing", "publish_failed"].includes(st.phase) && (
         <section class="vcard" aria-label="Preview">
-          <h3>Exactly what {st.preview.project.name} will receive</h3>
-          <ol>{st.preview.items.map((i) => (
-            <li key={i.key}><strong>{i.kind === "handoff" ? "Handoff" : "Task"}: {i.title}</strong>{i.assignee ? ` → ${i.assignee.name}` : ""}<pre>{i.notes}</pre></li>
+          <div>
+            <h2 class="title">Exactly what {st.preview.project.name} will receive</h2>
+            <p class="sub">{st.preview.transcriptIncluded ? "The transcript text is included." : "The transcript is not included."} The recording is never shared.</p>
+          </div>
+          <ol class="deb-items">{st.preview.items.map((i) => (
+            <li key={i.key}>
+              <div class="deb-item-h"><Pill kind={i.kind === "handoff" ? "progress" : "neutral"}>{i.kind === "handoff" ? "Handoff" : "Task"}</Pill><strong>{i.title}</strong>{i.assignee && <span class="muted">for {i.assignee.name}</span>}</div>
+              {i.notes && <div class="deb-notes">{i.notes}</div>}
+            </li>
           ))}</ol>
-          <p class="muted">{st.preview.transcriptIncluded ? "The transcript text is included." : "The transcript is not included."} The recording is never shared.</p>
-          <Button kind="primary" disabled={st.phase === "publishing"} onClick={() => void s.publish()}>{st.phase === "publishing" ? "Sharing…" : "Share"}</Button>{" "}
-          <Button kind="ghost" disabled={st.phase === "publishing"} onClick={() => s.backToDraft()}>Back to the draft</Button>
+          <div class="btns">
+            <Button kind="primary" busy={st.phase === "publishing"} disabled={st.phase === "publishing"} onClick={() => void s.publish()}>{st.phase === "publishing" ? "Sharing…" : "Share"}</Button>
+            <Button kind="ghost" disabled={st.phase === "publishing"} onClick={() => s.backToDraft()}>Back to the draft</Button>
+          </div>
         </section>
       )}
     </div>
   );
 }
 
-function LineRow({ text, included, onText, onInclude }: { text: string; included: boolean; onText: (t: string) => void; onInclude: (v: boolean) => void }) {
+function Group({ title, sub, none, children }: { title: string; sub?: string; none?: string | false; children: ComponentChildren }) {
+  return <div class="deb-group"><h3 class="deb-h">{title}</h3>{sub && <p class="sub">{sub}</p>}{none ? <p class="sub">{none}</p> : children}</div>;
+}
+
+/** One line of the draft: a tick to share it and its words, in a box that grows so a long line is read whole. */
+function LineRow({ text, included, note, onText, onInclude }: { text: string; included: boolean; note: string | null; onText: (t: string) => void; onInclude: (v: boolean) => void }) {
   return (
-    <div class="line-row">
-      <input type="checkbox" aria-label="Include" checked={included} onChange={(e) => onInclude((e.target as HTMLInputElement).checked)} />
-      <input aria-label="Line text" value={text} onInput={(e) => onText((e.target as HTMLInputElement).value)} />
+    <div class="line-row" data-out={included ? undefined : ""}>
+      <Checkbox checked={included} onChange={onInclude} label={<span class="sr-only">Include “{text}”</span>} />
+      <div class="line-body">
+        <div class="line-grow" data-text={`${text} `}>
+          <textarea class="inp" rows={1} aria-label="Line text" value={text} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) e.preventDefault(); }}
+            onInput={(e) => onText((e.target as HTMLTextAreaElement).value.replace(/\n+/g, " "))} />
+        </div>
+        {note && <p class="sub">{note}</p>}
+      </div>
     </div>
   );
 }

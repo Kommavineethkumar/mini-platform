@@ -18,7 +18,7 @@ home in place, and `Surprise me` puts a random idea in the box.
 `Open now`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
 the last day says `New` before when it was edited. `Continue <name>` shows only for work that is not an app yet. With no apps, one
 line says where they will be. `Start from a template`, which opens the developer studio's template picker, and `Keyboard
-shortcuts` are at the foot of the page.
+shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
 
 ## The working screen
 
@@ -32,8 +32,8 @@ something the package does not do. An offer such as "Show it on the Dashboard" w
 until you send it. `Check` opens the app out of sight and looks for errors, and `Download` saves a `.minipkg`. The studio's
 Widget, Readiness, Problems and Ship panes are still there, under More, For developers.
 
-**Publish** says whether this Mini already has the app and which version, what the app will be able to do, and has one main
-button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. In an organisation project, sharing is a second button.
+**Publish** says whether this Mini already has the app and which of the chat's versions it is, what the app will be able to do, and has one main
+button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. When the version on screen is the one installed, `Open` is the main button. In an organisation project, sharing is a second button.
 
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An

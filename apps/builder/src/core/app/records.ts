@@ -155,10 +155,11 @@ export function readTables(html: string): TablesRead {
   return { tables, problems, declared: true };
 }
 
-function readField(table: string, name: string, type: unknown): TableField | string {
+/** One field from its name and type, or what is wrong with it. `free`: an input of a tool (tools.ts), which may use any name. */
+export function readField(table: string, name: string, type: unknown, free = false): TableField | string {
   const at = `"${plain(table, 40)}.${plain(name, 40)}"`;
   if (!NAME_RE.test(name)) return `${at} cannot be a field name. Use letters and digits, like "followUp".`;
-  if (TAKEN.has(name.toLowerCase())) return `${at} is a name Mini uses itself. Choose another.`;
+  if (!free && TAKEN.has(name.toLowerCase())) return `${at} is a name Mini uses itself. Choose another.`;
   const m = typeof type === "string" ? TYPE_RE.exec(type.trim()) : null;
   const kind = m?.[1]?.toLowerCase();
   if (!m || !(FIELD_TYPES as readonly string[]).includes(kind ?? "")) return `${at} has the type "${plain(String(type), 60)}". Use one of ${FIELD_TYPES.join(", ")}, with "!" when it is required.`;
@@ -198,7 +199,7 @@ Then, in the script (nothing here is asynchronous, and Mini saves it):
 - add and update throw an Error with a plain sentence when a value does not fit: catch it and show err.message by the form.
 - leads.onChange(render): called right after the current code finishes, for every change by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in must survive a redraw.
 - leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo(), and update() and remove() on one change it on screen only. Give examples of a linked table first, with ids to link to; one that a new record links to is kept by itself. The examples of every table go with the first record of the person's own.
-- Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Do not keep a second copy of the records in localStorage.
+- Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Changing an app: a new field is empty on old records; to rename or retype a field, add a new one, copy the value once at start where the new one is empty, and leave the old in the declaration. Do not keep a second copy of the records in localStorage.
 - A person can share the records with their workspace: Mini draws that line itself, at the top of the page or in an empty <div data-mini-team></div> where you want it. Never write your own sharing, sync or sign-in, and never say that only this person can see the records. Teammates' changes come through onChange.`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
@@ -365,7 +366,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     return { ...out, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord;
   };
 
-  return { say, text, or, same, title, pick, value, make, id, order, read };
+  return { say, text, or, same, title, pick, blank, empty, value, make, id, order, read };
 }
 
 // ---- where records are kept --------------------------------------------------------------------------
@@ -767,7 +768,7 @@ const an = (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** One field as an input the Agent fills in. */
-function fieldSchema(tables: readonly TableSpec[], f: TableField): Record<string, unknown> {
+export function fieldSchema(tables: readonly TableSpec[], f: TableField): Record<string, unknown> {
   const description = capital(words(f.name));
   switch (f.type) {
     case "number":
