@@ -10,7 +10,7 @@ import { apps, focusedId, layout, titles, toasts } from "../state/store";
 import { labCairn } from "../state/labs";
 import { sidebarEntries } from "../state/sidebar";
 import { DWELL_MS, LEAVE_MS } from "../state/cairn";
-import { cairnKey, cairnState, flushCairn, keepMyStones, noteWindowAway, resetCairnForTest, stones, stonesOpen, wireCairn } from "../state/cairnStore";
+import { cairnKey, cairnState, editStone, flushCairn, keepMyStones, noteWindowAway, resetCairnForTest, stones, stonesOpen, wireCairn } from "../state/cairnStore";
 import type { ShellLayout } from "../state/layout";
 import { api } from "../api/client";
 import { must } from "../testSupport";
@@ -90,6 +90,22 @@ describe("Cairn", () => {
     expect(stones.value[0]).toMatchObject({ state: "draft", paneId: "b1", app: "Browser", title: "Release notes", where: { url: "https://example.com/notes" }, about: "Finish reading Release notes.", how: "left" });
     // The chip counts it.
     expect($(".cn-chip")?.getAttribute("aria-label")).toBe("1 pane note, 1 draft");
+  });
+
+  it("keeps the words written on a stone when another window saves its own a moment later", () => {
+    act(() => { labCairn.value = true; });
+    wireCairn();
+    advance(DWELL_MS + 1000);
+    focus("n1");
+    advance(LEAVE_MS + 1000);
+    const mine = stones.value[0];
+    if (!mine) throw new Error("no stone");
+    editStone(mine.id, "Ask Ana about the last paragraph");
+    const key = cairnKey(""), was = JSON.parse(localStorage.getItem(key) ?? "null");
+    localStorage.setItem(key, JSON.stringify({ ...was, stones: [...was.stones, { ...was.stones[0], id: "cn_there001", about: "Theirs" }] }));
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+    advance(1000);
+    expect(JSON.parse(localStorage.getItem(key) ?? "null").stones.map((s: { about: string }) => s.about).sort()).toEqual(["Ask Ana about the last paragraph", "Theirs"]);
   });
 
   it("never drafts for a private row", () => {

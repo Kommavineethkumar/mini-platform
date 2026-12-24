@@ -32,3 +32,18 @@ export function mergeList<T extends object>(was: readonly T[], mine: readonly T[
   }
   return out;
 }
+
+/** What a store keeps on this device, as this window last read or wrote it: the ground another window's change is measured from. */
+export class SharedState<S> {
+  private raw: string | null = null;
+  private was: S;
+  constructor(private readonly parse: (raw: string | null) => S, private readonly merge: (was: S, mine: S, theirs: S) => S) { this.was = parse(null); }
+  read(raw: string | null): S { this.raw = raw; this.was = this.parse(raw); return this.was; }
+  wrote(raw: string, state: S): void { this.raw = raw; this.was = state; }
+  /** `mine`, changed here and not written yet, with what another window saved since. */
+  laid(raw: string | null, mine: S): S {
+    if (raw === null || raw === this.raw) return mine;
+    const { was } = this;
+    return this.merge(was, mine, this.read(raw));
+  }
+}
