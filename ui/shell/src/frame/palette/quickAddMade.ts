@@ -16,18 +16,16 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const REMINDER_REMOVE = "platform.reminder.remove.v1";
 
 /** The notice for the action's answer: its text, and `toast`'s own options for it. */
-export function madeNotice(q: QuickMade, output: unknown): { text: string; more: Pick<ToastItem, "action" | "onAction" | "icon" | "private" | "undo"> } {
+export function madeNotice(q: QuickMade, output: unknown): { text: string; more: Pick<ToastItem, "action" | "icon" | "private" | "undo"> & { /** Of an Undo: `false` when it could not be done (state/launcherUndo.ts). */ onAction?: () => unknown } } {
   const out = (output && typeof output === "object" ? output : {}) as { created?: unknown; message?: unknown; id?: unknown; text?: unknown };
   // Schedule answers in words when it added nothing: that time has passed, or it is there already.
   if (out.created === false) return { text: str(out.message) || "Nothing was added.", more: { icon: "info", private: true } };
   if (q.kind === "reminder" && str(out.text) && str(out.id)) {
     const id = str(out.id);
-    return { text: q.made, more: { icon: "bell", private: true, action: "Undo", undo: true, onAction: () => {
-      void api.invoke({ action: REMINDER_REMOVE, input: { id } }).then(
-        (r) => { if (r.status === "ok") toast("Took the reminder off.", { icon: "check" }); else toast("Mini could not take the reminder off.", { icon: "warn" }); },
-        (e) => toast(explain(e), { icon: "warn" }),
-      );
-    } } };
+    return { text: q.made, more: { icon: "bell", private: true, action: "Undo", undo: true, onAction: () => api.invoke({ action: REMINDER_REMOVE, input: { id } }).then(
+      (r) => { if (r.status === "ok") { toast("Took the reminder off.", { icon: "check" }); return true; } toast("Mini could not take the reminder off.", { icon: "warn" }); return false; },
+      (e) => { toast(explain(e), { icon: "warn" }); return false; },
+    ) } };
   }
   // What else Schedule has to say: a reminder there needs its setting on, and an event may still be waiting to be saved.
   const said = str(out.message).replace(/^Added\.\s*/, "").split(/(?<=\.)\s+/).filter((s) => s && (q.kind === "reminder" || !/^Turn on\b/.test(s))).join(" ");

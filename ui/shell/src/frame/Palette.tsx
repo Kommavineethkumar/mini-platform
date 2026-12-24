@@ -33,6 +33,8 @@ import { OWN_GROUP_KEY, barPlacement, leadWithApp, type BarPlacement, type Palet
 import { confirmWhy, fullAction, ownCommands, planRun, runAction, runsAsLine } from "./paneRun";
 import { FieldInput } from "./PaneField";
 import { ANSWER_PREFIX, ANSWERS_GROUP_KEY, answerCopy, answerItems, answerOfItem, answersFor, barAnswers, forgetBarAnswer, type BarAnswer } from "./palette/barAnswers";
+import { appUndoOf, changesIn, forgetChange, launcherChanges, takesBack } from "../state/launcherUndo";
+import { changeItems, changeOf, placeChanges, readUndoAsk } from "./palette/undoTyped";
 import { UNDO_GROUP_KEY, UNDO_PREFIX, barUndo, barUndoAsk, forgetBarUndo, isUndoKey, undoAction, undoItem, undoOfItem } from "./palette/barUndo";
 import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } from "./palette/barPanes";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
@@ -936,9 +938,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   // Recent answers from the pane (lab on): read only while the lab is on, so a palette with it off renders as before.
   const answerList = barOn && labBarAnswers.value ? barAnswers.value : NO_ANSWERS;
-  // The bar's one undo (lab on): read only while the lab is on.
-  const undoNow = barOn ? barUndo.value : null;
-  const undoAsk = barOn ? barUndoAsk.value : null;
+  // The bar's one undo (lab on), or the one a toast's Undo opened the launcher for, to ask first.
+  const undoAsk = barUndoAsk.value;
+  const undoNow = (undoAsk ? appUndoOf(undoAsk) : null) ?? (barOn ? barUndo.value : null);
+  // "undo", "what did I just do": what was changed from here, each with its way back (palette/undoTyped.ts). The floating launcher
+  // is a window of its own and does not hold what the main one changed.
+  const changes = launcherChanges.value;
+  const taking = useMemo(() => (scope === "all" && !standalone && !locked && !only && !scopedOn && !reelFocus && !pasted ? changeItems(changesIn(changes, ws, (id) => appById.value.get(id)?.enabled === true), readUndoAsk(q), actions, Date.now()) : []), [changes, ws, q, actions, scope, standalone, locked, only, scopedOn, reelFocus, pasted]);
   // "@bud" in a question: a thing of the person's own goes with it (palette/mention.ts).
   const mention = useMention({ on: everything && !pasted && agent?.id === AGENT_APP, standalone, q, setQ, field: input, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, make: crossItems, say: setSaid });
   // "Answer here" beside the ask, for words that read as a question (palette/answerHere.ts). Nothing is sent before a press on it.
@@ -1128,7 +1134,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const now = Date.now();
     const answers = barApp && !query && scope === "all" && !locked ? answerItems(answersFor(answerList, barApp, ws, now), now) : [];
     // With nothing typed (lab on), the bar's one undo, while its app still lists the action that takes the change back.
-    const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
+    const undoAct = !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
     return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : withOffers(selRows, tools.offers), noMatch, answers, undo, skills, words, again, instead, goals };
   }, [all, bundled, recipesHere, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, byTime.items, reminders.items, here.items, tools.found, tools.offers, lead, people.items, things.rows, searches, custom, everything, team, alias]);
@@ -1216,13 +1222,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const examples = useMemo(() => (sheetOn ? examplesNow({ actions, now: Date.now(), agent: !!agent, standalone, open: !standalone && openNowItems(openViews.peek(), GO_TO_WORDS).length > 0 }) : []), [sheetOn, actions, agent, standalone]);
   const sheet = examples.length ? asksSheet(q) : null;
   const placeHere = (gs: PaletteGroup[]) => (recipesHere && !q.trim() && scope === "all" && !scopedOn && !only && !reelFocus ? placeRecipesHere(gs, all.find((i) => i.id === RECIPES_HERE_ID), paneApp) : gs);
-  const ranks = useMemo((): PaletteGroup[] => walk.place(nextUp.place(people.place(placeSheet(placeHere(nowNew(reminders.place(byTime.place(((): PaletteGroup[] => {
+  const ranks = useMemo((): PaletteGroup[] => placeChanges(walk.place(nextUp.place(people.place(placeSheet(placeHere(nowNew(reminders.place(byTime.place(((): PaletteGroup[] => {
     const set = { keep: alias ? 1 : 0, all: scope === "all" };
     if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, OWN_WORD_TITLE), quick, q, 1), q, set), glance.glance, glance.items, 1);
     if (tools.found.rows.length) return placeTextTools(placeQuickAdd(listed, quick, q), tools.found, q);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
     return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(lead.place(listed), quick, q), q, set), glance.glance, glance.items);
-  })(), alias ? 1 : 0), glance.items.length > 0, alias ? 1 : 0))), q, examples), alias ? 1 : 0))), [listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, scope, tools.found, lead, people.place, walk.place, reminders.place, nextUp, examples]);
+  })(), alias ? 1 : 0), glance.items.length > 0, alias ? 1 : 0))), q, examples), alias ? 1 : 0))), taking, alias ? 1 : 0), [taking, listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, scope, tools.found, lead, people.place, walk.place, reminders.place, nextUp, examples]);
   const groups = mention.on ? mention.place(ranks, here.items) : ranks;
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
@@ -1419,7 +1425,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // ghost line's place along the pane's bottom edge (the bar covers the top), and the detail says so in the app's words.
   // The bar's one Undo row gets the same: arrowing onto it asks the pane to draw what the undo would put back, so the look
   // before the press holds for the undo too (⌘Z still runs it at once, as before). Its drawing has no ghost line under it.
-  const undoRow = barOn && !locked ? undoOfItem(cur) : null;
+  const undoRow = !locked ? undoOfItem(cur) : null;
   const undoPaneAsk = useMemo(() => (anchoredTo ? undoPanePreviewAsk(undoRow, barApp) : null), [anchoredTo, undoRow, barApp]);
   const paneAsk = useMemo(() => (ghostLine && anchoredTo ? panePreviewAsk(cur, values, barApp) : undoPaneAsk), [ghostLine, anchoredTo, cur, values, barApp, undoPaneAsk]);
   useEffect(() => { if (paneAsk && anchoredTo) askPanePreview(anchoredTo, paneAsk); else endPanePreview(); }, [paneAsk, anchoredTo]);
@@ -1656,7 +1662,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const put = (next: Snippet[]) => { saveSnippets(next); setSnippets(next); };
     try { put(snippets.filter((s) => s.id !== gone.id)); } catch { toast("Mini could not delete that snippet.", { icon: "warn" }); return; }
     input.current?.focus();
-    toast(`Deleted ${gone.title}.`, { icon: "trash", action: "Undo", onAction: () => { try { const now = readSnippets(); put([...now.slice(0, at), gone, ...now.slice(at)]); } catch { toast("Mini could not put that snippet back.", { icon: "warn" }); } } });
+    toast(`Deleted ${gone.title}.`, { icon: "trash", action: "Undo", onAction: takesBack(`Deleted ${gone.title}`, () => { try { const now = readSnippets(); put([...now.slice(0, at), gone, ...now.slice(at)]); return true; } catch { toast("Mini could not put that snippet back.", { icon: "warn" }); return false; } }, { done: `Put ${gone.title} back.` }) });
   };
   // A snippet with blanks asks for them first; `{clipboard}` fills from the clipboard history Mini already holds.
   const pickSnippet = (snippet: Snippet) => {
@@ -1715,7 +1721,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // One of an app's own things, and "Look in Books for …" (picker/thingMenu.ts).
   const thing = thingMenu({
     host, push, pop, pressing, live: () => mounted.current, notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, forget: forgetLauncherRow,
-    done: (text, undo) => toast(text, { icon: "check", action: "Undo", onAction: undo }), chosen: (row) => custom.shown.includes(row), again: things.again, launch: commands.launch, used: recordAction,
+    done: (text, undo) => toast(text, { icon: "check", action: "Undo", onAction: takesBack(text, undo) }), chosen: (row) => custom.shown.includes(row), again: things.again, launch: commands.launch, used: recordAction,
   });
   /** A person's own word for a row or a found thing (palette/ownWords.ts). */
   const wordMenu: WordMenu = {
@@ -1781,7 +1787,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     out.push(...ownWord, ...found.filter((a) => a.danger)); // What takes the thing away is last.
     return locked ? out : [...out, ...commands.rowActions(it, {
       pinned: custom.pins.includes(it.id) || pinIds.includes(it.id), flipPin: () => flipPin(it),
-      hidden: () => toast(`Hid “${it.title}” from the launcher.`, { icon: "check", action: "Undo", onAction: () => void changeLauncherSettings({ do: "show", row: it.id }) }),
+      hidden: () => toast(`Hid “${it.title}” from the launcher.`, { icon: "check", action: "Undo", onAction: takesBack(`Hid “${it.title}” from the launcher`, async () => { const no = await changeLauncherSettings({ do: "show", row: it.id }); if (no) toast(no, { icon: "warn" }); return !no; }, { done: `“${it.title}” is in the launcher again.` }) }),
       ...(standalone ? {} : { setKey: () => { close(); rowWantsKey.value = it.id; navigate("settings/shortcuts"); } }),
     })];
   };
@@ -1851,8 +1857,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const ans = answerOfItem(item);
     if (ans) { close(); copyAnswer(ans); return; }
     if (item.id.startsWith(ANSWER_PREFIX)) return; // An answer no longer eligible for display is not a view command.
-    // The bar's one undo (lab on): runs on this press, or shows its confirm step.
-    if (barOn && undoOfItem(item)) { runUndo(item); return; }
+    // An app's undo: runs on this press, or shows its confirm step. Any other change from here takes itself back.
+    if (undoOfItem(item)) { runUndo(item); return; }
+    const change = changeOf(item);
+    if (change) { close(); void change.back?.(); return; }
     // "Find the selected text in Mini": the selection becomes what is typed, so the bar searches for it as for any query.
     // Nothing runs; the chip comes off, since the text is now in the field.
     if (item.id === SEL_FIND_ID) {
@@ -2235,7 +2243,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     (cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")) && whereTextGoes() ? "put it in"
     : answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
       ? "copy"
-      : barOn && undoOfItem(cur)
+      : undoOfItem(cur) || changeOf(cur)
         ? "undo"
       : cur?.id === PASTED_MISS_ID || cur?.id === LINK_MISS_ID
         ? "do nothing"
@@ -2471,14 +2479,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         );
       })()}
       {(() => {
-        const u = barOn ? undoOfItem(cur) : null;
+        const u = undoOfItem(cur);
         if (!u) return null;
         const a = u.action;
         const asking = confirm?.itemId === cur.id;
         return (
           <div class="pal-answer">
             <div class="muted" style={{ fontSize: textPx(12.5) }}>
-              Takes back what {u.undo.from} changed in {u.undo.appName}, by running its {a.title}{u.undo.line ? `: ${u.undo.line}` : ""}. Kept in this window for 10 minutes at most and never saved.
+              Takes back what {u.undo.from} changed in {u.undo.appName}, by running its {a.title}{u.undo.line ? `: ${u.undo.line}` : ""}. Kept in this window only and never saved.
             </div>
             {undoShownLine && <div class="pal-app-preview-pane" data-undo-pane="shown">{undoShownLine}</div>}
             {asking ? (
@@ -2492,7 +2500,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             ) : (
               <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
                 <Button kind="primary" size="sm" icon="history" onClick={() => runUndo(cur)}>Undo</Button>
-                <Button size="sm" label={`Keep what ${u.undo.from} changed and forget this undo`} onClick={() => { forgetBarUndo(u.undo.id); setSaid("Forgot that undo."); input.current?.focus(); }}>Forget</Button>
+                <Button size="sm" label={`Keep what ${u.undo.from} changed and forget this undo`} onClick={() => { forgetBarUndo(u.undo.id); forgetChange(u.undo.id); setSaid("Forgot that undo."); input.current?.focus(); }}>Forget</Button>
                 <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{isRisky(a) ? "Runs as you, after you confirm." : "Runs as you."}</span>
               </div>
             )}
