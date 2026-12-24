@@ -83,7 +83,7 @@ it("keeps Open chat, New chat and More in the header, with Memory under More", a
   await settle();
   const shown = names();
   for (const name of ["Open chat", "New chat", "More"]) expect(shown).toContain(name);
-  for (const name of ["Memory", "Open run inspector", "View options", "Close agent panel"]) expect(shown).not.toContain(name);
+  for (const name of ["Memory", "See steps", "View options", "Close agent panel"]) expect(shown).not.toContain(name);
   expect(more().getAttribute("aria-haspopup")).toBe("menu");
   await act(() => { more().click(); });
   expect(more().getAttribute("aria-expanded")).toBe("true");
@@ -103,8 +103,8 @@ it("adds the run's inspector once there is a run", async () => {
   await act(() => render(<Panel c={c} />, root));
   await settle();
   await act(() => { more().click(); });
-  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Memory", "Open run inspector"]);
-  await act(() => { row("Open run inspector").click(); });
+  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Memory", "See steps"]);
+  await act(() => { row("See steps").click(); });
   expect(views).toContainEqual(expect.objectContaining({ view: "run", params: { runId } }));
 });
 

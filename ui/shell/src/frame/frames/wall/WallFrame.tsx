@@ -21,6 +21,7 @@ import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from 
 import type { FrameDef, PaneHeadProps } from "../registry";
 import {
   appStatusLabel,
+  RowRun,
   entryHint,
   entrySub,
   paneKind,
@@ -66,6 +67,7 @@ function ListRow({ e, shape, current, onPick }: { e: SbEntry; shape: ShapeName; 
         <Shape name={shape} />
         <span class="wall-lb">{e.title}</span>
         {e.kind === "chat" && entrySub(e) && <em class="wall-hint">{entrySub(e)}</em>}
+        <RowRun e={e} />
       </button>
       <TabCloseButton entry={e} class="wall-x" size={12} />
     </li>
