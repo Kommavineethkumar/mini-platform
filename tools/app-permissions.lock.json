@@ -563,7 +563,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.25.0",
+    "version": "1.26.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -634,7 +634,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.12.0",
+    "version": "2.13.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
