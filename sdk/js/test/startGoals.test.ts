@@ -63,8 +63,16 @@ describe("start goals: search by words", () => {
     expect(found("small app")[0]).toBe("tool");
     expect(found("skét")[0]).toBe("idea");
   });
+  it("finds the everyday things in a person's own words", () => {
+    const means: Record<string, string> = {
+      bills: "bills", "my bills": "bills", subscriptions: "bills", "cancel a subscription": "bills", "packing list": "trip", "plan a holiday": "trip", "plan trip": "trip",
+      "learn spanish": "learn", vocabulary: "learn", flashcards: "learn", budget: "spend", "monthly budget": "spend", "where does my money go": "spend",
+      excel: "sheet", "open excel file": "sheet", spreadsheet: "sheet", "build a habit": "habit", "morning routine": "habit", "what to cook": "cook", "shopping list": "cook", "dinner ideas": "cook",
+    };
+    for (const [q, id] of Object.entries(means)) expect(found(q)[0], q).toBe(id);
+  });
   it("stays silent unless every word fits", () => {
-    for (const q of ["", "  ", "my", "a new", "pl", "plan wedding", "week 42 numbers", "settings", "dark mode", "keep", "work", "look", "app", "up"]) expect(found(q), q).toEqual([]);
+    for (const q of ["", "  ", "my", "a new", "pl", "plan wedding", "week 42 numbers", "settings", "dark mode", "keep", "work", "look", "app", "up", "spanish", "family", "monthly", "file", "good morning", "family summer"]) expect(found(q), q).toEqual([]);
   });
   it("never answers with more than two", () => {
     for (const w of START_GOALS.flatMap((g) => g.words)) expect(searchGoals(w).length).toBeLessThan(3);
