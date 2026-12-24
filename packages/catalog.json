@@ -17348,7 +17348,7 @@
         {
           "id": "boards",
           "title": "Canvas",
-          "description": "How many shapes are on your canvas and when you last changed it. Names and text stay hidden when Mini is locked.",
+          "description": "Your boards, the one changed last first, each opening where you changed it. Names and text stay hidden when Mini is locked.",
           "action": "canvas.widget.boards.v1",
           "sizes": [
             "s",
@@ -17368,15 +17368,17 @@
             "kind": "list",
             "title": "Recent boards",
             "private": true,
+            "value": 3,
+            "subtitle": "boards",
             "glance": {
-              "text": "41 shapes",
+              "text": "49 shapes",
               "icon": "lay1"
             },
             "items": [
               {
-                "id": "personal-0",
-                "title": "Personal canvas",
-                "subtitle": "28 shapes · 3 frames",
+                "id": "canvas.copy.a",
+                "title": "Kitchen plan",
+                "subtitle": "8 shapes",
                 "time": 1700000000000,
                 "icon": "lay1",
                 "private": true,
@@ -17386,10 +17388,22 @@
                 }
               },
               {
-                "id": "workspace-1",
-                "title": "Team canvas",
+                "id": "personal-0",
+                "title": "Personal canvas",
+                "subtitle": "28 shapes · 3 frames",
+                "time": 1699991000000,
+                "icon": "lay1",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.canvas",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "canvas.copy.b",
+                "title": "Workshop, second try",
                 "subtitle": "13 shapes · 1 frame",
-                "time": 1699990000000,
+                "time": 1699810000000,
                 "icon": "lay1",
                 "private": true,
                 "open": {
