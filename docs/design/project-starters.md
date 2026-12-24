@@ -54,13 +54,17 @@ or project for the next one (`frame/KeepShapeDialog.tsx`). Everyone in the works
 who saved it, and goes through the same preview.
 
 * **What is kept.** A task's title and its day. A note's title, its headings and its checklist lines, unticked. An event's title, kind,
-  length, time and how it repeats. The names of frames on the canvas, as empty columns. Everything else stays: descriptions, comments,
+  length, time and how it repeats. The names of frames on the canvas, as empty columns. The team's first steps, with the note each one
+  opens when that note is in the set too. The topics of "Who to ask", never who looks after them. Everything else stays: descriptions, comments,
   who did what, the rest of what was written, who was invited, join links. A set goes to the whole workspace while a project may not be
   open to all of it, so the dialog lists every line it keeps and each item can be left out.
 * **Days** are counted from the day the project led up to, which starts out as the last day anything was due. A weekly series keeps
   its weekday.
 * **The name** gives way: wherever the project's name stands as a word of its own, the next one's will. The dialog marks each place.
-* **How much.** Forty tasks, six notes, twelve events and six frames in a set, and twelve sets in a workspace. The dialog says what
+* **The two lists for people.** Starting from a set that has them, the preview shows the first steps to tick and asks who looks after
+  each topic now; a topic with nobody is left out. A place that has a list of its own keeps it: the set's is left out, and the write
+  is refused when a teammate was first. "Undo" takes the lists out too, unless somebody has changed one or ticked a step since.
+* **How much.** Forty tasks, six notes, twelve events, six frames, ten first steps and thirty topics in a set, and twelve sets in a workspace. The dialog says what
   does not fit. Notes from the team shelf come first, since a set's tasks link to its first note.
 * **Where.** One entry `set-…` for each in the workspace's core room `starters`, beside the entry that says who started the workspace.
   Whoever may add to the workspace may save one and take one out, with "Undo". It is read as someone else's word: what is not right
@@ -151,6 +155,32 @@ team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
 
 The rules are in `state/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
 in a team's place, when somebody is welcomed, and by its dialog.
+
+## Hand over your work
+
+Somebody goes on holiday, moves to another project or leaves, and what was with them stays with them: tasks nobody does, questions nobody
+answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command bar and in "Here now") gives it to one teammate in one go.
+
+* **What it lists.** Everything that is with the person in the place in front, all of it chosen: open tasks with the due ones first,
+  discussions handed to them that are still open, and what they are named for in "Who to ask". Only people who may change the place can take
+  it on. The button says what will move. Meetings stay with whoever holds them, and the dialog says so.
+* **What moves.** Each thing where it is kept: a task on the board, and only while it is still with the giver; a discussion as "Hand to a
+  teammate" does it, with a line in it; a topic in the list. Anything somebody changed a moment before stays as it is and is named, and the
+  dialog stays open with what is left. "Undo" gives back what nobody has touched since; the lines in the discussions stay.
+* **What the teammate finds.** A card on Home (`frame/HandedWorkCard.tsx`): who handed it, their note, and each thing one press away. It
+  stays until "Got it". Handing over twice before that makes one card, not two. The other suggestions wait behind it.
+* **Somebody who left** cannot hand anything over. While open work here is still with them, the dialog offers "Whose work", and the person
+  who is looking may take it on too. Mini says it only when it could read everybody in the place, and never of an owner or admin of
+  the organisation, who is in every place of it without being named there. There is no way back, as nothing can be given to somebody who is
+  not here.
+* **Home says it** (`frame/WorkLeftCard.tsx`) to those who are told that somebody joined: "Cal left, and 3 things in Atlas are still
+  theirs". It opens the dialog on that person's work. The place is read for it every six hours at most, and "Not now" holds on that
+  computer until somebody else leaves.
+* **What is kept.** One entry `over-<them>~<who handed it>` in the place's `starters` room, until "Got it": the note and the names of the
+  things. Everybody in the place can read it, and the dialog says so.
+
+The rules are in `state/handWork.ts` (pure), what moves things in `state/handWorkDo.ts` (loaded with the dialog), and what Home shows in
+`state/handWorkStore.ts`.
 
 ## The story so far
 

@@ -7,6 +7,9 @@ import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscuss
 import { remindersWidget } from "./remindersWidget";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { recap, type TeamRecap } from "./teamRecap";
+import { teamScreen } from "./teamScreen";
+import type { LauncherAnswer } from "@mini/types/launcher";
+import { searchTeam, type TeamFound } from "./teamSearch";
 import { finish, handOver, keepOnShelf, reply, takeOffShelf, type ItemInput } from "./teamWrite";
 
 type Empty = Record<string, never>;
@@ -42,6 +45,8 @@ export type Actions = {
   "platform.team.items.v1": { input: { show?: string; person?: string; limit?: number }; output: TeamItems };
   "platform.team.people.v1": { input: { limit?: number }; output: TeamPeople };
   "platform.team.recap.v1": { input: { since?: string; hours?: number; person?: string }; output: TeamRecap };
+  "platform.team.search.v1": { input: { query: string; person?: string; limit?: number }; output: TeamFound };
+  "platform.team.screen.v1": { input: { query?: string }; output: LauncherAnswer };
   "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
@@ -241,6 +246,8 @@ export default defineWorker<Actions>({
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
   "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
   "platform.team.recap.v1": (input, ctx) => recap(ctx, input),
+  "platform.team.search.v1": (input, ctx) => searchTeam(ctx, input),
+  "platform.team.screen.v1": (input, ctx) => teamScreen(ctx, input),
   "platform.team.discussion.read.v1": (input, ctx) => readDiscussion(ctx, input),
   "platform.team.discussion.join.v1": (input, ctx) => joinDiscussion(ctx, input),
   "platform.team.discussion.reply.v1": (input, ctx) => reply(ctx, input),

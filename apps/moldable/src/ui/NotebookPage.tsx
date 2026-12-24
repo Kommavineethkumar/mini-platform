@@ -2,15 +2,17 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, ErrorNote, Field, MenuItem, MenuSep, TextArea, useListMotion } from "@mini/kit";
 import { backlinks, copyPage, copyTitle, fromMarkdown, newSnippet, toMarkdown, type Page, type Snippet, type SnippetKind } from "../core/notebook";
 import type { Services, SurfaceProps } from "../services";
+import { countsSaid, pageMark, type PageRun, type TeamRun } from "../core/pageRuns";
 import type { Pin } from "../core/pins";
 import type { TeamBook } from "../teamBook";
-import type { TeamPins } from "../teamPins";
+import type { Place, TeamPins } from "../teamPins";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DiscussButton } from "./DiscussButton";
 import { useFocusAfter, useKeptFocus } from "./hooks";
 import { MadeViews } from "./MadeViews";
 import { MenuButton } from "./MenuButton";
 import type { PageEdits } from "./pageEdits";
+import { PageRuns, ShareRun } from "./PageRuns";
 import { PinResult } from "./PinResult";
 import { SnippetView } from "./SnippetView";
 import { hasResult, useSnippetRuns, type DoneRun } from "./snippetRuns";
@@ -66,6 +68,10 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
   const { runs, run, runPage } = useSnippetRuns(session);
   const pins = useTeamPins(shared && services.team), pinned = pins?.book;
   const [pinning, setPinning] = useState<{ part: string; run: DoneRun }>();
+  // What came of the last "Run page", until it is shared or run again, and the one the dialog to share it is open for.
+  const [ran, setRan] = useState<PageRun>();
+  const [telling, setTelling] = useState<PageRun>();
+  const lastRun = useRef(0);
   const [dialog, setDialog] = useState<"delete" | "import">();
   const [note, setNote] = useState("");
   // The snippet deleted last and where it stood, until it is put back or something else is said.
@@ -128,11 +134,11 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     catch { say("Could not hand the page to Notes."); }
   };
   const startPin = (id: string) => { const run = runs[id]; if (hasResult(run)) setPinning({ part: id, run }); };
+  // Only with the pages in full view: a page that is still on its way is not gone.
+  const isGone = (at: Place) => { const there = book?.page(at.page); return book?.status === "live" && (!there || (at.part !== undefined && !there.snippets.some((s) => s.id === at.part))); };
   const pin = async (id: string, entry: Parameters<TeamPins["pin"]>[2]) => {
     if (!page.snippets.some((s) => s.id === id)) throw new Error("Someone deleted this snippet while you were here, so there is nothing to pin the result to.");
-    // Only with the pages in full view: a page that is still on its way is not gone.
-    const gone = (p: Pin) => book?.status === "live" && !book.page(p.page)?.snippets.some((s) => s.id === p.part);
-    await pinned?.pin(page.id, id, entry, gone);
+    await pinned?.pin(page.id, id, entry, isGone);
     setPinning(undefined);
     say("Pinned the result.");
   };
@@ -141,6 +147,35 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     await pinned?.remove(p);
     say("Removed your pin.");
   };
+  const start = async () => {
+    const mine = ++lastRun.current;
+    setRan(undefined);
+    const run = await runPage(page.snippets);
+    if (mine === lastRun.current) setRan(run);
+  };
+  const mark = useMemo(() => shared && pageMark(page.snippets), [!shared, page.snippets]);
+  const onPage = (selector: string) => list.current?.closest(".sf-page")?.querySelector<HTMLElement>(selector);
+  const shareRun = async (entry: Parameters<TeamPins["shareRun"]>[1]) => {
+    focusAfter(() => onPage(".sf-ran button"));
+    await pinned?.shareRun(page.id, entry, isGone);
+    setTelling(undefined);
+    setRan(undefined);
+    say("Shared how it ran.");
+  };
+  const unshareRun = async (run: TeamRun) => {
+    focusAfter(() => onPage(".sf-ran button") ?? onPage(".sf-run-page"));
+    await pinned?.remove(run);
+    say("Removed how it ran for you.");
+  };
+  const goTo = (id: string) => {
+    const at = part(id);
+    if (!at) return;
+    // It came by a press elsewhere on the page, so where it landed is marked for a pointer as well.
+    at.dataset.found = "";
+    at.addEventListener("blur", () => { delete at.dataset.found; }, { once: true });
+    at.focus();
+  };
+  const runsHere = pinned?.ranOf(page.id) ?? [];
   const refused = book?.problem(page.id);
   const title = page.title || "Untitled";
   const waits = book?.waiting(page.id) ? "You are offline. Your changes are kept on this device and go out when you are back online." : book?.notes.get(page.id);
@@ -150,7 +185,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       <div class="sf-toolbar">
         <div class="sf-grow">{edits ? <Field label="Page title" value={page.title} onInput={edits.title} /> : <h2 class="sf-page-title">{title}</h2>}</div>
         <DiscussButton talk={shared?.talk} />
-        <Button icon="play" onClick={() => void runPage(page.snippets)}>Run page</Button>
+        <Button class="sf-run-page" icon="play" onClick={() => void start()}>Run page</Button>
         {edits && (
           <MenuButton icon="plus" label="Add snippet">
             {(close) => ADD.map(([kind, label]) => (
@@ -181,10 +216,15 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
           {page.snippets.some((s) => s.kind !== "text") && " Scripts run only when you press Run."}
         </p>
       )}
+      {runsHere.length > 0 && <PageRuns runs={runsHere} snippets={page.snippets} onGo={goTo} onRemove={pinned?.canWrite ? unshareRun : undefined} />}
+      {/* Not for a page whose scripts have changed since: running it again gives the one to tell of. */}
+      {ran && ran.scripts > 0 && pinned?.canWrite && ran.mark === mark && (
+        <div class="sf-note sf-ran-mine"><p class="sf-muted">For you, {countsSaid(ran)}.</p><Button size="sm" onClick={() => setTelling(ran)}>Share how it ran…</Button></div>
+      )}
       <div class="sf-note"><p role="status" class="sf-muted">{back ? "" : note}</p>{gone && !back && edits && <Button size="sm" kind="ghost" onClick={undoDelete}>Undo</Button>}</div>
       {book && <div class="sf-note"><p role="status" class="sf-muted">{waits}</p></div>}
       {refused && <div class="sf-page-about"><ErrorNote error={refused} /></div>}
-      {pins?.state === "failed" && <div class="sf-note"><p role="alert" class="sf-muted">The pinned results could not be opened.</p><Button size="sm" onClick={pins.retry}>Try again</Button></div>}
+      {pins?.state === "failed" && <div class="sf-note"><p role="alert" class="sf-muted">Pinned results, and how the page ran for others, could not be opened.</p><Button size="sm" onClick={pins.retry}>Try again</Button></div>}
       {pinned?.problem && <Banner tone="danger" layout="bleed" onDismiss={() => pinned.dismiss()}>{pinned.problem}</Banner>}
       {shared && <MadeViews from={session} mine={services.session} />}
       <div ref={list} class="sf-snips">
@@ -209,6 +249,10 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       {pinning && shared && (
         <PinResult run={pinning.run} session={session} team={shared.team} offline={pinned?.status === "offline"} again={!!pinned?.of(page.id, pinning.part).some((p) => p.mine)}
           onPin={(entry) => pin(pinning.part, entry)} onClose={() => setPinning(undefined)} />
+      )}
+      {telling && shared && pinned && (
+        <ShareRun run={telling} snippets={page.snippets} me={pinned.me} team={shared.team} offline={pinned.status === "offline"} again={runsHere.some((r) => r.mine)}
+          onShare={shareRun} onClose={() => setTelling(undefined)} />
       )}
       {dialog === "delete" && own && <ConfirmDialog title="Delete this page?" message={`"${title}" and its snippets will be removed.`} confirm="Delete page" onConfirm={own.onDelete} onCancel={() => setDialog(undefined)} />}
       {dialog === "delete" && shared && (

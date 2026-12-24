@@ -282,7 +282,7 @@ export async function finishDeskTab(): Promise<boolean> {
     const words = moveWords(sg);
     const undo = undoOffer(reverses);
     showDone(words, undo);
-    deps.announce(`Done: ${words}. Tab for the desk stopped there. ${undo.ok ? `Undo is on screen: ${undoWords(undo)}.` : `It can't be undone: ${undo.why}.`}`);
+    deps.announce(`Done: ${words}. Repeat with Tab stopped there. ${undo.ok ? `Undo is on screen: ${undoWords(undo)}.` : `It can't be undone: ${undo.why}.`}`);
     return true;
   } finally {
     deskTabBusy.value = false;
@@ -362,7 +362,7 @@ export function wireDeskTab(): () => void {
   let said: string | null = null;
   const offSay = effect(() => {
     const sg = deskTabNext.value?.suggestion ?? null;
-    if (sg && sg.id !== said) deps.announce(`Tab for the desk can do the next one: ${moveWords(sg)}. Finish and Ignore are on screen; outside a pane or a field, Tab finishes it and Escape ignores it.`);
+    if (sg && sg.id !== said) deps.announce(`Repeat with Tab can do the next one: ${moveWords(sg)}. Finish and Ignore are on screen; outside a pane or a field, Tab finishes it and Escape ignores it.`);
     said = sg?.id ?? null;
   });
   const offGuard = effect(() => {
