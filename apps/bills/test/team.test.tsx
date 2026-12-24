@@ -139,6 +139,16 @@ describe("before it renews", () => {
     expect(text()).toContain("Cancelled (1)");
     expect(text()).toContain("Studio no longer pays ₹18,000 a year");
   });
+  it("takes a second decision while the first is still on its way", async () => {
+    team.put("me", "s:1", hosting);
+    await mount();
+    await press("Studio");
+    await act(async () => { button("Plan to cancel Hosting").click(); });
+    await act(async () => { button("Hosting is cancelled").click(); });
+    await settle();
+    expect(text()).not.toContain("Someone changed this first.");
+    expect(values()["s:1"]).toEqual({ ...hosting, over: "2026-12-24" });
+  });
   it("keeps it after all, without asking about the same renewal again", async () => {
     team.put("me", "s:1", { ...hosting, plan: { say: "cancel", for: "2027-01-10", name: "Asha" } });
     await mount();
@@ -176,6 +186,9 @@ describe("when it cannot be changed", () => {
     expect(has("Add a subscription")).toBe(false);
     await press("Keep or cancel Hosting");
     for (const no of ["I use it", "Keep it", "More for Hosting"]) expect(has(no)).toBe(false);
+    // A viewer without bills of their own can still be reminded.
+    await press("Remind me in the morning");
+    expect(text()).toContain("also for a team subscription you look after");
   });
   it("shows the last list while offline", async () => {
     team.put("u1", "s:1", hosting);

@@ -43,6 +43,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   font: inherit;
   transition: background var(--t-swap, 0ms), box-shadow var(--t-swap, 0ms);
 }
+/* One card under the other: each is as tall as its words, with no empty half. */
+.rc.compact .rc-grid > .rc-card { min-height: 0; }
 .rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
 .rc-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rc-card .top { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
@@ -90,12 +92,13 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-row .main { flex: 1; min-width: 0; }
 .rc-row .t { display: block; font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The row's words are one button that opens its history; the chevron keeps the width of the icon button it replaced. */
-.rc-row-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; border-radius: var(--r-sm); }
+.rc-row-open { order: -2; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; border-radius: var(--r-sm); }
 .rc-row-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rc-row-open .chev { width: var(--icon-hit); display: inline-flex; justify-content: center; flex: none; color: var(--muted); }
 /* Pause and Run now rest out of sight and show on hover, on focus, while running, with the menu open or the row expanded.
-   Opacity (not display) keeps them in the tab order, so Tab reaches them and focus reveals them. */
-.rc-row-acts { display: flex; gap: var(--sp-2); align-items: center; opacity: 0; pointer-events: none; }
+   Opacity (not display) keeps them in the tab order, so Tab reaches them and focus reveals them. They stand before a state
+   (Failed), which would otherwise rest alone in the middle of the row. */
+.rc-row-acts { order: -1; display: flex; gap: var(--sp-2); align-items: center; opacity: 0; pointer-events: none; }
 .rc-row:hover .rc-row-acts, .rc-row:focus-within .rc-row-acts, .rc-row.busy .rc-row-acts, .rc-row.menu-open .rc-row-acts, .rc-row.open .rc-row-acts { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .rc-row-acts { opacity: 1; pointer-events: auto; } }
 @media (forced-colors: active) { .rc-row-acts { opacity: 1; pointer-events: auto; } }
@@ -243,6 +246,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-tok-back mark[data-off] { background: var(--warn-wash); text-decoration: underline dashed var(--warn-ink); }
 .rc-checks { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 220px; overflow: auto; }
 .rc-sub { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-puts { margin-top: calc(-1 * var(--sp-2)); overflow-wrap: anywhere; }
 /* The run mode under a recipe's steps: clear of the last step, its shield set off from the words. */
 .rc-mode { margin-top: var(--sp-2); }
 .rc-mode > svg { vertical-align: -1px; margin-right: var(--sp-1); }
@@ -272,13 +276,16 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-side .item .w { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); flex: none; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 640px) {
+  /* More stays at the end of the name's line. The state and the two buttons share the line under it, always in sight, as on touch. */
   .rc-row { flex-wrap: wrap; gap: var(--sp-2); }
   .rc-row .rc-row-open { flex-basis: calc(100% - 50px); }
   .rc-row .s { gap: 0 var(--sp-25); }
   /* More stays beside the name. Pause and Run now are in it, and have a line of their own while the row is open. */
   .rc-row > .mini-ib { order: 1; }
   .rc-row > :not(.rc-row-open, .mini-ib) { order: 2; }
-  .rc-row .rc-row-acts { padding-left: calc(var(--icon-hit) + var(--sp-3)); }
+  /* Failed starts that line where the words do; the switch and Run again follow it, or start there themselves. */
+  .rc-row > :not(.rc-row-open, .mini-ib) { margin-inline-start: calc(var(--icon-hit) + var(--sp-3)); }
+  .rc-row > :not(.rc-row-open, .mini-ib) + .rc-row-acts { margin-inline-start: 0; }
   .rc-row:not(.open, .busy) .rc-row-acts { display: none; }
   .rc-edit-row { grid-template-columns: 1fr 1fr; }
 }
@@ -292,6 +299,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* A failed run's step and reason, above the history (flow AGT-65). */
 .rc-fail { margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-hist under the row's chevron */ padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+/* Why the last run of a closed row stopped, and the step that puts it right (whyFailed.ts). */
+.rc-row-fix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-fail under the row's chevron */ color: var(--danger-ink); font-size: var(--fs-sm); }
+.rc-row-fix > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .rc-fail-t { font-weight: var(--fw-semibold); }
 .rc-fail-why { overflow-wrap: anywhere; }
 .rc-fail-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
@@ -582,6 +592,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-read { padding-left: var(--sp-4); overflow-wrap: anywhere; }
 .rdid-list li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .rdid-icon { flex: none; align-self: flex-start; display: inline-flex; margin-top: var(--sp-05); color: var(--ok-ink); }
+.rdid-list li:has(> .btn) .rdid-icon { align-self: center; margin-top: 0; }
 .rdid-icon.undone { color: var(--muted); }
 .rdid-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rdid-what b { font-weight: var(--fw-medium); }
@@ -594,3 +605,14 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-fold { min-width: 0; }
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
 .rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
+
+/* The recipes a team shares (ui/Team.tsx). */
+.rt-lead { flex: 1; min-width: min(100%, 240px); /* style-ok: the search drops below before the words get narrower */ margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* A teammate's name can be long: it is cut short on the card, and whole in the sheet, where it wraps. */
+.rc-card .meta .rt-who { min-width: 0; max-width: 100%; }
+.rc-card .meta .rt-who > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--ink2); font-size: var(--fs-sm); }
+.rt-say { flex: 1; min-width: min(100%, 180px); /* style-ok: the button drops below before the words get narrower */ overflow-wrap: anywhere; }
+.rf-note.ok { color: var(--ok-ink); }
+.rt-goes { padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair); }
+.rt-goes-t { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }

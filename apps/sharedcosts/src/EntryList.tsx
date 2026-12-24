@@ -16,7 +16,7 @@ const MENU = 160, MENU_WIDE = 260;
 
 const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-export function EntryList({ desk, group: g, newest, onOpen, onRemove, onSpend }: { desk: Desk; group: GroupFull; newest: string | null; onOpen: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void }) {
+export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onSpend }: { desk: Desk; group: GroupFull; newest: string | null; /** Only to look at. */ fixed: boolean; onOpen: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void }) {
   const { say, today } = desk;
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
@@ -34,7 +34,9 @@ export function EntryList({ desk, group: g, newest, onOpen, onRemove, onSpend }:
 
   const rows = useMemo(() => g.entries.map((e) => {
     const title = e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what;
-    const about = [e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), amount = say(minorOf(e.value, g.currency), g.currency);
+    // Who wrote it down is worth a word only when it is not the one who paid.
+    const added = e.addedBy && !(e.paid?.length === 1 && e.paid[0]?.person === e.addedBy);
+    const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), added ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
     return { e, title, about, amount, words: plain([title, about, amount, e.value, e.note, ...(e.paid ?? []).map((p) => p.person), ...(e.shares ?? []).map((s) => s.person)].join(" ")) };
   }), [g, say]);
   const wanted = plain(query).split(/\s+/).filter(Boolean);
@@ -55,12 +57,12 @@ export function EntryList({ desk, group: g, newest, onOpen, onRemove, onSpend }:
   function onKeyDown(ev: KeyboardEvent): void {
     const row = (ev.target as HTMLElement).closest<HTMLElement>("[data-entry]"), i = shown.findIndex((r) => r.e.id === row?.dataset.entry), now = shown[i];
     if (!now || ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    if (ev.key === "Delete") { ev.preventDefault(); onRemove(now.e); return; }
+    if (ev.key === "Delete" && !fixed) { ev.preventDefault(); onRemove(now.e); return; }
     const next = shown[listStep(ev.key, i, shown.length) ?? -1];
     if (!next) return;
     ev.preventDefault();
     setAt(next.e.id);
-    box.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(next.e.id)}"] .mini-lr-main`)?.focus();
+    box.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(next.e.id)}"] button`)?.focus();
   }
 
   return (
@@ -74,13 +76,13 @@ export function EntryList({ desk, group: g, newest, onOpen, onRemove, onSpend }:
           <ul class="card-list">
             {shown.filter((r) => r.e.date === d).map(({ e, title, about, amount }) => (
               <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
-                <ListRow wrap tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
+                <ListRow wrap tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts={fixed ? undefined : "Delete"} onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
                   lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={15} />} title={title} sub={e.note ? `${about}. ${e.note}` : about}
                   trail={<span class="num amount">{amount}</span>}
-                  actions={
+                  actions={!fixed && (
                     <button type="button" class="ib mini-ib" aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}
                       onClick={(ev) => openMenu(e, ev.currentTarget)}><Icon name="more" size={16} /></button>
-                  } />
+                  )} />
               </li>
             ))}
           </ul>
