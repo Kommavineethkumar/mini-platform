@@ -87,7 +87,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `PUT /workspaces/{ws}/board` · `PUT /projects/{p}/board` | `{board}` |
 | `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` · `PATCH /tasks/{id}` · `POST /tasks/{id}/move` | `{task}` |
 | `POST /tasks/{id}/dependencies` · `DELETE /tasks/{id}/dependencies/{depId}` · `POST /tasks/{id}/request-approval` · `POST /tasks/{id}/approve` · `POST /tasks/{id}/reject` | `{task}` |
-| `GET /tasks/{id}` | `{task, comments, reviewedRevision}` |
+| `GET /tasks/{id}` | `{task, standing: {scope, columnName, done}, comments, reviewedRevision}`; `standing` holds what `GET /orgs/{o}/tasks` adds to a task |
 | `DELETE /tasks/{id}` | `{ok: true}` |
 | `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
 | `GET /tasks/{id}/decision` · `POST /tasks/{id}/decision/versions` · `POST /tasks/{id}/decision/versions/{n}/approve\|decline` · `POST /tasks/{id}/decision/reviews` · `GET /tasks/{id}/decisions` · `GET /orgs/{o}/snapshots/{id}/decisions` | `{decision, current, versions, reviewedWork, canSuggest}` · `{version}` · `{version}` · `{review}` · `{decisions}` · `{decisions}` |

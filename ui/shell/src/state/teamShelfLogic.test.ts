@@ -19,6 +19,12 @@ describe("an entry a teammate wrote", () => {
     expect(shelfValue(e as ShelfEntry)).toEqual(raw("a", { note: "For Friday" }).value);
   });
 
+  it("keeps the agent that put it there, and drops a name that is none", () => {
+    const e = parseShelfEntry(raw("a", { via: "Cl\u202eaude" })) as ShelfEntry;
+    expect([e.via, shelfValue(e).via]).toEqual(["Claude", "Claude"]);
+    for (const via of [4, " ", null]) expect(parseShelfEntry(raw("a", { via }))).not.toHaveProperty("via");
+  });
+
   it("counts for nothing when a part that matters is wrong", () => {
     const bad: [string, ReturnType<typeof raw>][] = [
       ["another version", raw("a", { v: 2 })], ["no app", raw("a", { app: 3 }, "x")], ["an app id with a slash", raw("a", { app: "../x" })],
