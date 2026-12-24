@@ -61,7 +61,7 @@ export function EngineItems({ tab, onDone }: { tab: EngineTabContext; onDone(): 
       return <MenuItem key={engine.id} icon="cpu" check={engine.id === here} disabled={!engine.available || driving || !!issue}
         sub={issue}
         onClick={() => { if (engine.id === here) onDone(); else if (!issue) switchThisTab(engine.id); }}>
-        {issue ? shortName(engine) : engineBusy(engine) ? `${shortName(engine)} · ${engine.download?.phase}`
+        {issue || engine.id === here ? shortName(engine) : engineBusy(engine) ? `${shortName(engine)} · ${engine.download?.phase}`
           : usable(engine) ? `Switch to ${shortName(engine)}` : `Download ${shortName(engine)} (${bytes(engine.downloadBytes)}) and switch`}
       </MenuItem>;
     })}

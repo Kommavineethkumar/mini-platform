@@ -7,30 +7,19 @@
 // Everything it presses is an action the default chrome already offers (../actions.tsx), everything it reads is a shared model
 // (../model.ts); the shelf's open/close rules are ./shelf.ts.
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
-import { Icon, formatShortcut, longTip } from "@mini/kit";
+import { useEffect, useId, useReducer, useRef } from "preact/hooks";
+import { Icon, longTip } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
-import { findItem } from "../../../state/layout";
-import { focused, focusView, itemTitle, layout } from "../../../state/store";
-import { hostedBands, wireToolbar } from "../../../state/toolbar";
+import { focusView, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit, WindowBand } from "../actions";
+import { AccountMenuButton, attention, MoreActionsButton, openPalette, useAppButton, useSplit, WindowBand } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
-import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
+import { rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { useOptimisticCurrent } from "../useCurrent";
+import { appStatusLabel, BROWSER_APP, entryHint, layerOpen, paneKind, SplitButton, TabCloseButton, useDismissLayer, useFrameLists, useHostedBand } from "../shared";
 import { HOVER_DELAY, SHELF_CLOSED, reduceShelf, shelfShown, type ShelfEvent } from "./shelf";
-
-const AGENT = "dev.mini.agent";
-const BROWSER = "dev.mini.browser";
-/** The lists shown from every app (Tabs, Chats); they come before the focused app's own lists, as the mock orders them. */
-const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
-/** A kit menu, list or dialog layered over the page (found by role: they render through the kit's portal). One opened from the
- *  shelf takes Escape and focus before the shelf does. */
-const LAYERS = ["menu", "listbox", "dialog"].map((r) => `[role="${r}"]`).join(", ");
-const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
 /** Only a mouse opens the shelf by resting; never touch or a pen. */
 const RESTING = "(hover: hover) and (pointer: fine)";
 
@@ -38,18 +27,14 @@ const RESTING = "(hover: hover) and (pointer: fine)";
 
 /** A row's pill: its dot (current, working, new), its title, and for a tab a close control. */
 function Pill({ e, current, onPick }: { e: SbEntry; current: boolean; onPick: (e: SbEntry) => void }) {
-  const hint = e.subtitle ? `${e.title}, ${e.subtitle}` : e.title;
+  const hint = entryHint(e);
   return (
     <li class="is-pl" data-on={current ? "" : undefined} data-st={rowState(e)}>
       <button type="button" class="is-hit" data-pick="" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <i class="is-pd" aria-hidden="true" />
         <span>{e.title}</span>
       </button>
-      {e.kind === "tab" && (
-        <button type="button" class="frame-hit is-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
-          <Icon name="x" size={12} stroke={2.4} />
-        </button>
-      )}
+      <TabCloseButton entry={e} class="is-x" size={12} stroke={2.4} />
     </li>
   );
 }
@@ -59,7 +44,7 @@ function AppPill({ entry }: { entry: ChromeApp }) {
   const { app, open, current, working } = entry;
   const { props, menu } = useAppButton(app);
   const needs = attention(app.id);
-  const label = `${app.manifest.name}${open ? ", open" : ""}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  const label = appStatusLabel(entry, needs);
   return (
     <li class="is-pl" data-on={current ? "" : undefined} data-st={working ? "working" : needs ? "new" : open && !current ? "open" : undefined}>
       <button type="button" class="is-hit" data-pick="" aria-label={label} title={label} aria-current={current ? "true" : undefined} {...props}>
@@ -107,40 +92,13 @@ function Island() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shelfId = useId();
 
-  const apps = frameApps.value.filter((a) => a.app.enabled);
-  const f = focused.value;
-  const appId = f?.appId ?? null;
-  const lists = frameLists.value;
-  const rows = focusedRows(lists, appId);
-  const { currentKey, activate } = useOptimisticCurrent(rows, appId);
-  // The mock's order: the lists every app shares (tabs, chats) first, then the focused app's own; Apps last.
-  const sharedLists = lists.filter((l) => GLOBAL_KINDS.has(l.kind));
-  const appLists = lists.filter((l) => !GLOBAL_KINDS.has(l.kind));
-  // The "+" ends the first list holding an app's rows (its tabs or its chats), the list that app's "new" action adds to.
-  const newOf = useNewActionOf();
-  const adds = new Map<ChromeList["kind"], { label: string; press: () => void }>();
-  const claimed = new Set<string>();
-  for (const l of [...sharedLists, ...appLists]) {
-    const owner = l.entries[0]?.appId;
-    if (owner === undefined || claimed.has(owner)) continue;
-    claimed.add(owner);
-    const a = newOf(owner);
-    if (a) adds.set(l.kind, a);
-  }
+  const { f, appId, globalLists: sharedLists, ownLists: appLists, currentKey, activate, adds, apps, name, context, palette } = useFrameLists();
   // Busy means kind "working", as the sidebar's `data-working` does; "done" fades, "needs"/"listening" are not busy.
   const working = apps.some((a) => a.working);
   // The well hosts the pane whose field is hosted (the Browser), focused or not: under "focused" that is the last pane with a bar
   // (at most one), so another pane taking focus leaves the Browser's address in place. With none hosted it shows the focused title.
-  // The well mounts its field only once a band is hosted, and bands are hosted only after the toolbar's messages are
-  // wired, so the island wires them itself (FrameField does the same in the other frames).
-  useLayoutEffect(() => { wireToolbar(); }, []);
-  const [band] = hostedBands.value.values();
-  const hosted = band ? findItem(layout.value, band.itemId) ?? null : null;
-  const loading = !!band?.state.loading;
-  const kind = appId === BROWSER ? "browser" : appId === AGENT ? "agent" : "app";
-  const name = frameUserName.value;
-  const context = frameContextName.value;
-  const palette = formatShortcut("Mod+K");
+  const { hosted, loading } = useHostedBand();
+  const kind = paneKind(appId);
   const split = useSplit();
 
   const stopTimer = () => {
@@ -151,46 +109,15 @@ function Island() {
 
   // While showing: a press outside the island closes it; Escape closes it and returns focus to the pearl, unless a menu or
   // dialog opened from the shelf took the key first.
-  useLayoutEffect(() => {
-    if (!shown) return;
-    const down = (e: PointerEvent) => {
-      if (isle.current?.contains(e.target as Node)) return;
-      if (e.target instanceof Element && e.target.closest(LAYERS)) return;
-      send({ type: "stage" });
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      const handled = e.defaultPrevented || layerOpen();
-      send({ type: "escape", handled });
-      if (handled) return;
-      e.preventDefault();
-      orb.current?.focus();
-    };
-    // A press on an app's page lands in its iframe, out of this document's sight: the shell only sees the window lose focus
-    // with the iframe as its active element. Another OS window taking focus leaves the active element where it was.
-    let check = 0;
-    const blur = () => {
-      cancelAnimationFrame(check);
-      check = requestAnimationFrame(() => { if (document.activeElement instanceof HTMLIFrameElement) send({ type: "stage" }); });
-    };
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("keydown", key);
-    window.addEventListener("blur", blur);
-    return () => {
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("keydown", key);
-      window.removeEventListener("blur", blur);
-      cancelAnimationFrame(check);
-    };
-  }, [shown]);
-
-  const focusOut = (e: FocusEvent) => {
-    if (!shown) return;
-    const to = e.relatedTarget;
-    // Focus going nowhere (the window blurring, a press on blank page) is the stage press's business, not this one's.
-    if (!(to instanceof Element)) return;
-    send({ type: "focusout", inside: !!isle.current?.contains(to) || !!to.closest(LAYERS) });
-  };
+  const focusOut = useDismissLayer(shown, {
+    container: isle,
+    opener: orb,
+    allowLayerClicks: true,
+    closeOnIframeBlur: true,
+    onStage: () => send({ type: "stage" }),
+    onEscape: (handled) => send({ type: "escape", handled }),
+    onFocusOut: (inside) => send({ type: "focusout", inside }),
+  });
   // A mouse resting on the pearl opens the shelf after the mock's delay; touch and pens never do.
   const rest = (e: PointerEvent) => {
     if (e.pointerType !== "mouse" || !window.matchMedia(RESTING).matches) return;
@@ -265,11 +192,7 @@ function Island() {
             : <span class="is-ttl" title={f ? viewTitle(f) || itemTitle(f).app : undefined}>{f ? viewTitle(f) || itemTitle(f).app : ""}</span>}
         </div>
         <div class="is-tools">
-          {split && (
-            <button type="button" class="frame-hit is-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-              <Icon name="split" size={18} />
-            </button>
-          )}
+          <SplitButton split={split} class="frame-hit is-ib" size={18} />
           <FrameMenuButton class="frame-hit is-ib"><Icon name="layers" size={18} /></FrameMenuButton>
           <MoreActionsButton class="frame-hit is-ib">
             <Icon name="more" size={18} />
@@ -290,7 +213,7 @@ export function IslandPaneHead({ item, focusedPane, multi, onPointerDown }: Pane
   const app = itemTitle(item).app;
   const title = viewTitle(item);
   // A Browser on its own needs no tag: the island's field has its address.
-  if (!multi && item.appId === BROWSER) return null;
+  if (!multi && item.appId === BROWSER_APP) return null;
   const body = (
     <>
       <i class="is-dot" aria-hidden="true" />

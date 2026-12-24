@@ -149,6 +149,9 @@ describe("the Agent's memory inside Notes", () => {
     expect(texts(".shelf-where")[0]).toMatch(/Kept in Agent\. Only you can read this/);
     expect(texts(".shelf-rows h3.sec")).toEqual(["Follows you everywhere", "This project"]);
     expect(texts('.shelf-rows [aria-label="Filter by kind"] button')).toEqual(["All", "Preference1", "How-to1", "Fact1"]);
+    // the kind is under the title, so every title starts at the same place
+    expect(texts(".kept-row .top > :first-child")).toEqual(texts(".kept-row .title"));
+    expect(texts(".kept-row .sub.meta")).toEqual(["Preference", "How-to", "Fact"]);
     await click([...root.querySelectorAll('.shelf-rows [aria-label="Filter by kind"] button')].find((b) => b.textContent?.startsWith("Fact")));
     expect(texts(".kept-row .title")).toEqual(["The staging server is called Orion"]);
     await click([...root.querySelectorAll('.shelf-rows [aria-label="Filter by kind"] button')].find((b) => b.textContent === "All"));
@@ -157,6 +160,7 @@ describe("the Agent's memory inside Notes", () => {
     expect(host.calls.some((c) => c.action === "agent.kept.item.v1" && JSON.stringify(c.input) === JSON.stringify({ source: "memory", id: "m_long" }))).toBe(true);
     const d = must(root.querySelector(".shelf-detail"), "the detail");
     expect(d.querySelector(".shelf-text")?.textContent).toBe("Use pnpm through corepack in this repo; never call npm directly.\nscripts/build.sh enables corepack.");
+    expect([...d.querySelectorAll(".shelf-facts h2")].map((h) => h.textContent)).toEqual(["Where this came from"]);
     expect(d.querySelector("h1")).toBeNull(); // the cut title is the text's start: the text takes its place
     expect([...d.querySelectorAll(".shelf-facts .fact")].map((f) => f.textContent)).toEqual(["KindHow-to", "Written byYou", "Used6 times"]);
     expect(d.textContent).toMatch(/To edit it, pin it or forget it, open it in Agent/);
@@ -287,6 +291,8 @@ describe("another app's source, as the list", () => {
     await click(entry(MEM));
     await click(keptRow("The staging server is called Orion"));
     expect(root.querySelector(".shelf-detail")?.textContent).toContain("Agent did not give more");
+    // the row's own facts say nothing of where it came from
+    expect(texts(".shelf-facts h2")).toEqual(["Details"]);
     const retry = must(button("Retry item details"), "Retry item details");
     const calls = host.calls.length;
     await act(() => { retry.click(); retry.click(); });

@@ -78,7 +78,7 @@
 .creative-app .helper-chip:active { transform: scale(.97); }
 .creative-app .helper-chip:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
 .creative-app .helper-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
-.creative-app .helper-chip-n { font-variant-numeric: tabular-nums; opacity: .8; }
+.creative-app .helper-chip-n { font-variant-numeric: tabular-nums; }
 
 /* The cards a theme is about glow in the agent colour, one after another, and lift a little toward each other. */
 .creative-app .card.helper-lit {
@@ -95,7 +95,7 @@
 }
 .creative-app .helper-guide > :first-child { scale: .8; transform-origin: top left; filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--agent) 35%, transparent)); } /* style-ok: a soft glow in the agent colour under a moving face, not an elevation */
 .creative-app .helper-guide-tag {
-  padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent); color: var(--on-accent, var(--raised));
+  padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent-ink); color: var(--ground-solid);
   font-size: var(--fs-meta); font-weight: var(--fw-semibold); white-space: nowrap;
 }
 .creative-app .helper-guide.going { opacity: 0; }

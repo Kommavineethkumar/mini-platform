@@ -7,7 +7,7 @@ import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
 
-const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false };
+const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0 };
 function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   let state: TeamState = { ...base, ...first };
   const subs = new Set<() => void>();
@@ -52,6 +52,12 @@ describe("what the line says", () => {
     expect(says({})).toEqual({ text: "Only you can see these records", more: undefined, buttons: ["Share"] });
     expect(says({}, "share", 12)).toEqual({ text: "Share this app's records with Design?", more: "Everyone in the workspace can see and change them. Guests and viewers can only look.", buttons: ["Share with my 12 records", "Share without them", "Cancel"] });
     expect(says({ kept: true }, "share")?.more).toContain("Records shared before come back too.");
+  });
+  it("offers to send lost changes again, and never lets them go without saying so", () => {
+    const on = { shared: true, using: "team" as const, notice: "2 changes could not be saved.", unsent: 2 };
+    expect(says(on)?.buttons).toEqual(["Send again", "Let them go", "Later"]);
+    expect(says({ ...on, unsent: 0 })?.buttons).toEqual(["Got it"]);
+    expect(says({ ...on, notice: undefined })).toMatchObject({ text: "Shared with Design", more: "2 changes are waiting on this device.", buttons: ["Send again", "Let them go", "Manage"] });
   });
   it("asks a teammate, and says their own records stay theirs", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });

@@ -33,7 +33,6 @@
 // chats (apps/agent/src/core/placeMarks.ts: how far through the chat the kept message is), so the Agent hears the switch too.
 // Read only from those five apps while the lab is on; each app's newest word replaces its own last, and turning the lab off
 // forgets it all.
-import { effect } from "@preact/signals";
 import { labGravity } from "../state/labSignals";
 import { clearFrontNotes, noteFront } from "../state/gravityFront";
 import { FRONT_APPS, FRONT_NOTES_APP, frontIdFits } from "../state/gravityFrontMsg";
@@ -42,7 +41,8 @@ import { SOON_SCHEDULE_APP } from "../state/gravitySoonMsg";
 import { clearPlacePanes, placeShown } from "../state/gravityPlacePane";
 import { PLACE_PANE_APPS } from "../state/gravityPlacePaneMsg";
 import { clearPlaceMarks, setPlaceMarks, SPOTS_AGENT_APP, SPOTS_APPS } from "../state/gravitySpots";
-import { broadcast, onFrameReady, post, tapFrameMessages } from "./bridge";
+import { tapFrameMessages } from "./bridge";
+import { wireLabBroadcast } from "./labBroadcast";
 
 /** The Browser app (its manifest id). */
 export const BROWSER_APP = "dev.mini.browser";
@@ -64,30 +64,18 @@ const told = (appId: string) =>
   appId === BROWSER_APP || appId === FRONT_NOTES_APP || appId === SOON_SCHEDULE_APP || appId === EDITOR_APP || appId === READER_APP
   || appId === SPOTS_AGENT_APP;
 
-const message = (on: boolean) => ({ type: "command", name: GRAVITY_COMMAND, args: { on } });
-
 let wired = false;
 /** Keep Browser, Notes, Schedule, Editor, Reader and Agent frames told whether Gravity is on, and read what Notes and Schedule say. Idempotent. */
 export function wireGravityBrowser(): void {
   if (wired) return;
   wired = true;
-  let last: boolean | undefined;
-  effect(() => {
-    const on = labGravity.value;
-    // The first run only records the state: a frame already ready heard nothing yet, and an off lab needs no word.
-    if (last === undefined && !on) { last = on; return; }
-    if (on === last) return;
-    last = on;
-    if (!on) { clearFrontNotes(); clearSoonEvents(); clearPlacePanes(); clearPlaceMarks(); }
-    broadcast(message(on), (c) => told(c.appId));
-  });
-  // A new Browser, Notes, Schedule, Editor, Reader or Agent document (first load or a reload) starts off; it hears only while the lab is on. A reloaded Notes
-  // pane has nothing open yet, so what it said before is forgotten until it says again.
-  onFrameReady((ctx) => {
-    if (FRONT_APPS.includes(ctx.appId)) noteFront(ctx.itemId, null, ctx.appId);
-    if (ctx.appId === SOON_SCHEDULE_APP) scheduleSoon(ctx.itemId, []);
-    if (PLACE_PANE_APPS.includes(ctx.appId)) placeShown(ctx.itemId, ctx.appId, null);
-    if (told(ctx.appId) && labGravity.peek()) post(ctx, message(true));
+  wireLabBroadcast(labGravity, GRAVITY_COMMAND, told, {
+    onToggle: (on) => { if (!on) { clearFrontNotes(); clearSoonEvents(); clearPlacePanes(); clearPlaceMarks(); } },
+    onReady: (ctx) => {
+      if (FRONT_APPS.includes(ctx.appId)) noteFront(ctx.itemId, null, ctx.appId);
+      if (ctx.appId === SOON_SCHEDULE_APP) scheduleSoon(ctx.itemId, []);
+      if (PLACE_PANE_APPS.includes(ctx.appId)) placeShown(ctx.itemId, ctx.appId, null);
+    },
   });
   tapFrameMessages((ctx, msg) => {
     if (!labGravity.peek()) return;

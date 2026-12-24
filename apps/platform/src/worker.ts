@@ -1,6 +1,6 @@
 // The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
 import { defineWorker } from "@mini/sdk/worker";
-import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide } from "@mini/types";
+import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderId, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
 
 type Empty = Record<string, never>;
@@ -24,6 +24,9 @@ export type Actions = {
   "platform.model.ask.v1": { input: { prompt: string; system?: string; maxTokens?: number; model?: string }; output: { answer: string } };
   "platform.text.shorten.v1": { input: { text: string; level?: string; kind?: string }; output: { text: string; level: string; words: number; sourceWords: number; unchanged: boolean } };
   "platform.activity.recent.v1": { input: { limit?: number }; output: { items: unknown[] } };
+  "platform.launcher.get.v1": { input: Empty; output: { settings: LauncherSettings; commands: Json[] } };
+  "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
+  "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
   "platform.reminder.set.v1": { input: { id?: string; text: string; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
@@ -118,6 +121,18 @@ export default defineWorker<Actions>({
   async "platform.activity.recent.v1"(input, ctx) {
     const r = await ctx.cap<{ items?: unknown[] } | unknown[]>("activity.read", "list", { limit: bounded(input.limit, 20, 1, 100) });
     return { items: Array.isArray(r) ? r : r.items ?? [] };
+  },
+
+  // The host checks every change and says who made a command (CONTRACT § 3.17), so nothing is repeated here.
+  async "platform.launcher.get.v1"(_input, ctx) {
+    return ctx.cap("shell.launcher", "get", {});
+  },
+  async "platform.launcher.update.v1"(input, ctx) {
+    return ctx.cap("shell.launcher", "update", { changes: input.changes });
+  },
+  async "platform.launcher.open.v1"(input, ctx) {
+    await ctx.cap("shell.launcher", "open", { row: input.row, query: input.query });
+    return { shown: true };
   },
 
   async "platform.reminder.set.v1"(input, ctx) {

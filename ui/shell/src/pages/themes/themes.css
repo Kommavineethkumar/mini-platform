@@ -130,6 +130,8 @@
 /* Forced colours: the system picks the colours, so the choice is an outline, the dot is text and the windows have an edge. */
 @media (forced-colors: active) {
   .th-tab[aria-selected="true"] { outline: 2px solid Highlight; }
-  .th-tab[data-used]::after { background: CanvasText; }
+  .th-tab[data-used]::after { forced-color-adjust: none; background: CanvasText; }
+  .th-seg { border: 1px solid ButtonText; }
+  .th-seg button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .th-win { border: 1px solid CanvasText; }
 }

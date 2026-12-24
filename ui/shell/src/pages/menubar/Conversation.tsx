@@ -17,6 +17,11 @@ function Answer({ text }: { text: string }) {
   );
 }
 
+/** What was sent with the words, by name: the pictures themselves are in the Agent's chat. */
+const FileMarks = ({ files }: { files: NonNullable<GlanceTurn["files"]> }) => (
+  <div class="mb-you-files">{files.map((f, i) => <span key={i}><Icon name={f.kind === "image" ? "image" : "copy"} size={12} />{f.name}</span>)}</div>
+);
+
 /** Copies the answer as it was written, Markdown and all. The tick stays a moment, then the button is ready again. */
 function Copy({ text }: { text: string }) {
   const [state, setState] = useState<"" | "done" | "failed">("");
@@ -27,7 +32,7 @@ function Copy({ text }: { text: string }) {
 
 /** `again`: the message to send once more, on the last turn when it failed or was stopped. */
 function Turn({ t, last, again, who }: { t: GlanceTurn; last: boolean; again?: string; who?: GlanceBot }) {
-  if (t.who === "you") return <div class="mb-you" data-selectable=""><span class="sr-only">You: </span>{t.text}</div>;
+  if (t.who === "you") return <div class="mb-you" data-selectable=""><span class="sr-only">You: </span>{t.files && <FileMarks files={t.files} />}{t.text}</div>;
   const going = t.state === "working" || t.state === "waiting";
   if (going) {
     return (
@@ -60,15 +65,23 @@ export const lastAsked = (chat: GlanceChat): string | undefined => { const t = c
 export function Conversation({ chat }: { chat: GlanceChat }) {
   const end = useRef<HTMLDivElement>(null);
   const last = chat.turns[chat.turns.length - 1];
-  const again = last?.who === "mini" && (last.state === "error" || last.state === "stopped") ? lastAsked(chat) : undefined;
+  // What was sent with the words is not kept here, so sending the words alone once more would ask something else.
+  const asked = chat.turns.filter((x) => x.who === "you").pop();
+  const again = last?.who === "mini" && (last.state === "error" || last.state === "stopped") && !asked?.files ? lastAsked(chat) : undefined;
   // A new turn, and the start of a new answer, come into view; a long answer is read from its first line.
   useEffect(() => { (end.current?.previousElementSibling ?? end.current)?.scrollIntoView?.({ block: last?.who === "mini" && last.state === "done" ? "nearest" : "end" }); }, [chat.turns.length, last?.state]);
-  // While an answer is being written, its end stays in view, unless the person has scrolled up to read.
-  const writing = last?.who === "mini" && last.state === "working" ? last.text : "";
+  // The end stays in view as an answer is written and as the box grows, unless the person has scrolled up to read.
   useEffect(() => {
-    const body = end.current?.closest(".mb-body");
-    if (writing && body && body.scrollHeight - body.scrollTop - body.clientHeight < 80) body.scrollTop = body.scrollHeight;
-  }, [writing]);
+    const body = end.current?.closest<HTMLElement>(".mb-body");
+    const flow = body?.querySelector(".mb-flow");
+    if (!body || !flow || typeof ResizeObserver === "undefined") return;
+    let follow = true;
+    const onScroll = () => { follow = body.scrollHeight - body.scrollTop - body.clientHeight < 40; };
+    const ro = new ResizeObserver(() => { if (follow) body.scrollTop = body.scrollHeight; });
+    body.addEventListener("scroll", onScroll, { passive: true });
+    ro.observe(body); ro.observe(flow);
+    return () => { ro.disconnect(); body.removeEventListener("scroll", onScroll); };
+  }, []);
   return (
     <div class="mb-chat" role="log" aria-busy={chat.busy ? "true" : undefined} aria-label={`Conversation with ${chat.with?.title ?? "Mini"}`}>
       {chat.turns.map((t) => <Turn key={t.id} t={t} last={t === last} again={t === last ? again : undefined} who={chat.with} />)}

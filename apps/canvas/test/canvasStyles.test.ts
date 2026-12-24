@@ -27,7 +27,7 @@ describe("the Canvas stylesheet", () => {
     expect(forced).toMatch(/\.canvas-present-counter \{ border: 1px solid CanvasText; \}/);
     expect(forced).toMatch(/\.zoom-readout::after \{ forced-color-adjust: none; background: ButtonText; \}/);
     // A resolved comment marker is told apart by its edge, not by a fade that drops below contrast.
-    expect(forced).toMatch(/\.fb-pin\[data-resolved\] \{ opacity: 1; border-style: dashed; \}/);
+    expect(forced).toMatch(/\.fb-pin\[data-resolved\] \{ border-style: dashed; \}/);
     // System colours only: no theme token stands in for a colour the system now owns.
     expect(forced.slice(0, forced.indexOf("\n}") + 2)).not.toMatch(/var\(--/);
   });

@@ -70,7 +70,7 @@ export function PageActions({ tabId, selection, source, at, part = "all", onDone
       ))}
       <MenuItem icon="file" onClick={() => run("noteSelection")}>Save selection to Notes</MenuItem>
       <MenuItem icon="code" onClick={() => run("editor")}>Open selection in Editor</MenuItem>
-      {(!selection || selection.length <= 2000) && <MenuItem icon="play" onClick={() => run("speak")}>Read selection aloud</MenuItem>}
+      {(!selection || selection.length <= 2000) && <MenuItem icon="speaker" onClick={() => run("speak")}>Read selection aloud</MenuItem>}
     </>}
     <PageLayoutItems tabId={tabId} onDone={claim} />
   </>;

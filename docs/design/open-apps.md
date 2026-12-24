@@ -26,6 +26,8 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 | **One row per app, the ones on screen opened out** | Bounded by the number of apps, one press to any app, two to any item. |
 | Most recent first | The row under the pointer would change with every switch. "The last app" has a key instead. |
 
+**Long lists scroll in their own box.** With sixty tabs under Browser, the apps below it were a long scroll away. The items of an app now give up room first and scroll by themselves, down to four rows, so the rows of the other open apps stay in view.
+
 **The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
 
 The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. Five show there before "More", three in a low window, to leave the room to the list. The icon rail shows the open apps that are not pinned, up to five.
@@ -35,9 +37,14 @@ The rows are the list itself in the Browser layout. The other layouts sort items
 | Key | What it does |
 | --- | --- |
 | Ctrl+` | Back to the last app; again, and you are back where you were |
+| Ctrl+Shift+` | Into the sidebar, on the row in front; again, and you are back where you were, or in what you opened meanwhile. A hidden sidebar comes up over the page for it (`frame/sidebarKey.ts`) |
 | no key | Next and previous open app, in the sidebar's order (Settings › Shortcuts can give them one) |
 
-It is Control on a Mac too: ⌘` belongs to macOS and switches windows. The key works while an app has the keyboard, the Terminal included, and while a native web page has it (`RUN_KEYS` in `sdk/types/shellKeys.ts`; `assets/automation/page-peek.js`). A page that uses the key itself keeps it.
+They are Control on a Mac too: ⌘` belongs to macOS and switches windows. The keys work while an app has the keyboard, the Terminal included. Ctrl+` also works while a native web page has it (`RUN_KEYS` in `sdk/types/shellKeys.ts`; `assets/automation/page-peek.js`); the sidebar's key does not yet. A page that uses the key itself keeps it.
+
+F6, the usual key for going from part to part of a window, is not used for the sidebar: terminal programs and web pages have it, and a bare key is never taken from an app.
+
+In the sidebar, Up and Down go from row to row, from the open apps into the list below them too, Home and End go to the ends of a list, Left and Right fold and unfold, Enter opens, and Shift+F10 or the Menu key opens a row's menu. Opening or closing a row leaves the keyboard on that row, or on the one that took its place.
 
 ## Items of more apps
 
@@ -80,6 +87,7 @@ The sidebar follows the pane you are in, also with two panes of one app.
 * Every row on screen carries the mark of its pane, and the small pane map names what each pane shows.
 * Going back to one pane (or from three to two) keeps the pane you are in.
 * A Browser tab belongs to no pane for good. A tab that was opened in another pane, or in one closed since, comes to the pane you are in with its page as it was: not loaded again, and what you typed in it kept.
+* A tab in a window of its own carries the mark of a window, and a press brings that window forward, on that tab. The page stays there.
 
 Each view says which row it shows, because the views of one app publish one list between them (CONTRACT § 3.4, `sidebar.shows`).
 
@@ -94,6 +102,7 @@ Each view says which row it shows, because the views of one app publish one list
 | Keys and the command bar | `ui/shell/src/frame/openAppsCommands.ts` |
 | The list follows the app in front | `ui/shell/src/frame/sidebar/useFrontReveal.ts` |
 | Another view, a row's own view, the plus | `ui/shell/src/frame/sidebar/commands.ts` |
+| A tab in a window of its own | `ui/shell/src/state/tabWindow.ts` |
 | Which row each pane shows | `ui/shell/src/state/viewRows.ts` |
 | Builder's rows | `apps/builder/src/core/sideRows.ts`, `apps/builder/src/ui/useSideRows.ts` |
 | Canvas's boards | `apps/canvas/src/boards.ts`, `apps/canvas/src/useBoards.ts` |

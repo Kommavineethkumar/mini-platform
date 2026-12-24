@@ -31,7 +31,6 @@ function fixedSizes(css: string): string[] {
 const STILL_FIXED: Record<string, number> = {
   "agent/src/ui/agent.css": 2,
   "browser-chromium/src/runtime.css": 2,
-  "island/src/styles.css": 24,
   "remote/src/styles.css": 2,
 };
 

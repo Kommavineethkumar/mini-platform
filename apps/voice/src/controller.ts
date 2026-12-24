@@ -277,6 +277,7 @@ export class VoiceController {
     if (call && this.s.phase === "thinking" && this.cancelWait) { this.hangingUp = true; this.p.notify(hungUpNote(call)); }
     this.cancelAll();
     this.hangingUp = false;
+    this.messageKept = false; // that session is over; the next one may be a call, which must not end after its greeting
     this.callChat = "";
     this.dispatch({ type: "close" });
   }
