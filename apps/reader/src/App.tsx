@@ -36,6 +36,8 @@ import { lazyPanel } from "./lazyPanel";
 import { useReaderLabs } from "./labs/useReaderLabs";
 import { useStudy } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
+import { useAllStudies } from "./study/useAllStudies";
+import { useShare } from "./study/useShare";
 import { ExcerptChip } from "./study/ExcerptChip";
 import { recallMarks, useRecall } from "./study/useRecall";
 import { RecallBar } from "./study/RecallBar";
@@ -677,8 +679,14 @@ export function App() {
 
   // ---- Study (Labs: the Reader's `labsStudy`; study/) --------------------------------------------------------------------
   // Excerpts of the PDF become cards beside the pages, under its chapters, and a mind map in Canvas. Off, nothing is read.
-  const study = useStudy({ session, pages: pagesHandle, view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t) }, s);
+  const study = useStudy({ session, pages: pagesHandle, view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t),
+    seek: (quote, page, path) => void arrivalRef.current?.seek(quote, page, path) }, s);
   studyRef.current = study;
+  const shareExcerpts = useShare({ tell: (t) => mini.ui.toast(t), problem: setNotice });
+  const allExcerpts = useAllStudies(study, s, activeContext()?.workspace, {
+    session, tell: (t) => mini.ui.toast(t),
+    open: (path, e) => { study.arrive(path, e.id); setNotice(""); void session.openPath(path, e.page).catch((x) => setNotice(explain(x))); },
+  });
   // Recall (Labs: the Reader's `labsRecall`; study/recall.ts): spaced review of the excerpts, each on its own page.
   const recall = useRecall(study, s, { tell: (t) => mini.ui.toast(t), say: (t) => say(t) });
   const recallCovered = recall.round && !recall.round.shown ? recall.current?.id ?? null : null;
@@ -1605,7 +1613,7 @@ export function App() {
         </aside>
       ))}
       {ready && !presenting && study.open && !visibleReviewTools && (
-        <StudyPanel api={study} title={s.title || s.name} onGoChapter={go} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
+        <StudyPanel api={study} title={s.title || s.name} path={s.path} all={allExcerpts} share={shareExcerpts} onGoChapter={go} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
           onClose={() => { study.setOpen(false); scroller.current?.focus({ preventScroll: true }); }} />
       )}
       {!presenting && labs.panel && <LabPanels key={labs.panel} api={labs} s={s} narrow={width > 0 && width <= 760}
