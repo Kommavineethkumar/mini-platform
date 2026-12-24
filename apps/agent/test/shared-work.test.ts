@@ -10,6 +10,11 @@ import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
 const ACTIONS = () => [action("editor.read.v1", "none", "editor"), action("editor.write.v1", "local", "editor"), action("files.trash.v1", "local", "files"), action("platform.command.run.v1", "external", "platform"), action("browser.read.v1", "none", "browser"), action("notes.get.v1", "none", "notes"), action("notes.update.v1", "local", "notes")];
 
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error("Expected a value");
+  return v;
+}
+
 /** A folder of files behind the real wrapper, with two helpers in it. */
 async function folder(files: Record<string, string>) {
   const p = new FakePlatform({
@@ -17,7 +22,7 @@ async function folder(files: Record<string, string>) {
     invoke: (a, input) => {
       const i = input as { path: string; content?: string };
       if (a === "editor.read.v1") return { status: "ok", output: { path: i.path, content: files[i.path] } };
-      if (a === "editor.write.v1") files[i.path] = i.content!;
+      if (a === "editor.write.v1") files[i.path] = i.content ?? "";
       return { status: "ok", output: { ok: true } };
     },
   });
@@ -156,19 +161,19 @@ function played(p: FakePlatform, parts: Record<string, (req: CompleteRequest, tu
   p.complete = async function* (req: CompleteRequest) {
     this.requests.push(JSON.parse(JSON.stringify(req)));
     const first = JSON.stringify(req.messages[0].content);
-    const key = Object.keys(parts).find((k) => first.includes(k))!;
+    const key = must(Object.keys(parts).find((k) => first.includes(k)));
     const n = turns.get(key) ?? 0;
     turns.set(key, n + 1);
     for (const c of await parts[key](req, n)) yield c;
   };
 }
-const lastResults = (req: CompleteRequest) => (req.messages.at(-1)!.content as ContentBlock[]).flatMap((b) => (b.type === "tool_result" ? [String(b.content)] : []));
+const lastResults = (req: CompleteRequest) => (must(req.messages.at(-1)).content as ContentBlock[]).flatMap((b) => (b.type === "tool_result" ? [String(b.content)] : []));
 
 describe("helpers of one run", () => {
   const files = (seed: Record<string, string>) => {
     const p = new FakePlatform({ actions: ACTIONS(), invoke: (a, input) => {
       const i = input as { path: string; content?: string };
-      if (a === "editor.write.v1") seed[i.path] = i.content!;
+      if (a === "editor.write.v1") seed[i.path] = i.content ?? "";
       return { status: "ok", output: a === "editor.read.v1" ? { path: i.path, content: seed[i.path] } : { ok: true } };
     } });
     return p;
@@ -178,7 +183,7 @@ describe("helpers of one run", () => {
     for (const how of ["delegate_parallel", "delegate"]) {
       const seed = { "a.ts": "1", "b.ts": "1" }, p = files(seed);
       let here = 0;
-      let both!: () => void;
+      let both = () => {};
       const together = new Promise<void>((r) => { both = r; });
       const part = (file: string) => async (_req: CompleteRequest, turn: number) => {
         if (turn === 0) { if (++here === 2) both(); await together; return [tool("r", "editor__read__v1", { path: file }), done("tool_use")]; }
@@ -244,9 +249,9 @@ describe("helpers of one run", () => {
           expect(said.length).toBeLessThan(MAX_REPORT_INLINE + 600);
           expect(said).toContain("Found it.");
           expect(said).not.toContain("zebra");
-          const m = /read_output\((\{.*?\})\)/.exec(said)!;
-          ref = /out:[\w.:-]+/.exec(m[1])![0];
-          const [, offset, length] = /offset: (\d+), length: (\d+)/.exec(m[1])!;
+          const m = must(/read_output\((\{.*?\})\)/.exec(said));
+          ref = must(/out:[\w.:-]+/.exec(m[1]))[0];
+          const [, offset, length] = must(/offset: (\d+), length: (\d+)/.exec(m[1]));
           return [tool("o", "read_output", { ref, offset: Number(offset), length: Number(length) }), done("tool_use")];
         }
         expect(said).toContain("zebra");
@@ -263,8 +268,8 @@ describe("helpers of one run", () => {
     const [a, b] = ["a".repeat(MAX_REPORT_INLINE + 10), "short"];
     const { inline, full } = shortReports([a, b, a], "out:r:s");
     expect(inline[1]).toBe("short");
-    const at = Number(/offset: (\d+)/.exec(inline[2])![1]), length = Number(/length: (\d+)/.exec(inline[2])![1]);
-    expect(inline[2].slice(0, MAX_REPORT_INLINE) + full!.slice(at, at + length)).toBe(a);
+    const at = Number(must(/offset: (\d+)/.exec(inline[2]))[1]), length = Number(must(/length: (\d+)/.exec(inline[2]))[1]);
+    expect(inline[2].slice(0, MAX_REPORT_INLINE) + must(full).slice(at, at + length)).toBe(a);
     expect(shortReports(["x"], "out:r:s")).toEqual({ inline: ["x"] });
   });
 });

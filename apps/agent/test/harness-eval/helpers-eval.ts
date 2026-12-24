@@ -33,16 +33,24 @@ const outTokens = (chunks: ModelChunk[]) => Math.ceil(chunks.reduce((n, c) => n 
 export interface Measured { way: Way; seconds: number; usd: number; calls: number; /** Tokens the last request of the chat itself carried. */ inChat: number; atOnce: number }
 
 export async function measure(job: Job, way: Way): Promise<Measured> {
+  const realWait = globalThis.setTimeout;
   vi.useFakeTimers();
   try {
-    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    /** Models and tools the clock is waiting for, and the helpers at work. */
+    let waits = 0;
+    const working = new Set<string>();
+    const sleep = async (ms: number) => {
+      waits++;
+      await new Promise<void>((r) => setTimeout(r, ms));
+      waits--;
+    };
     const files = new Map<string, string>();
     const p = Object.assign(new FakePlatform({
       actions: [action("editor.read.v1", "none", "editor"), action("editor.write.v1", "local", "editor"), action("files.list.v1", "none", "files"), action("notes.list.v1", "none", "notes")],
       invoke: async (a, input) => {
         await sleep(PACE.toolMs);
         const { path, content } = input as { path: string; content?: string };
-        if (a === "editor.write.v1") files.set(path, content!);
+        if (a === "editor.write.v1") files.set(path, content ?? "");
         const [, part, n] = /part-(\d+)\/page-(\d+)/.exec(path) ?? [];
         return { status: "ok", output: { path, content: files.get(path) ?? page(Number(part), Number(n)) } };
       },
@@ -53,13 +61,17 @@ export async function measure(job: Job, way: Way): Promise<Measured> {
       ...(job.writes ? [["editor__write__v1", { path: `part-${part}/page-0.md`, content: `${page(part, 0)}\nChecked.` }], ["editor__read__v1", { path: `part-${part}/page-0.md` }]] as [string, unknown][] : []),
     ];
     const parts = Array.from({ length: job.parts }, (_, i) => i);
-    const turns = new Map<string, number>();
+    const turns = new Map<string, number>(), last = new Set<string>();
     const say = (req: CompleteRequest): ModelChunk[] => {
       const key = /Look after part (\d+)/.exec(JSON.stringify(req.messages[0].content))?.[1] ?? "chat";
       const n = turns.get(key) ?? 0;
       turns.set(key, n + 1);
       const use = (calls: [string, unknown][]) => [...calls.map(([name, input], i) => tool(`${key}-${n}-${i}`, name, input)), done("tool_use")];
-      if (key !== "chat") return steps(Number(key))[n] ? use([steps(Number(key))[n]]) : [text(REPORT), done()];
+      if (key !== "chat") {
+        const next = steps(Number(key))[n];
+        if (next) working.add(key); else last.add(key);
+        return next ? use([next]) : [text(REPORT), done()];
+      }
       if (way === "helpers at once") {
         if (n === 0) return use([["delegate_parallel", { tasks: parts.map((i) => ({ id: `p${i}`, task: `Look after part ${i}. ${job.writes ? "Read its pages, add a line that says Checked to page 0, and read it back." : "Read its pages in order and say what matters in them."} Name the page to read first.`, ...(job.writes ? {} : { role: "explore" }) })) }]]);
       } else {
@@ -80,13 +92,22 @@ export async function measure(job: Job, way: Way): Promise<Measured> {
       atOnce = Math.max(atOnce, ++now);
       await sleep(PACE.firstWordMs + (out / PACE.tokensPerSecond) * 1000);
       now--;
+      const key = /Look after part (\d+)/.exec(JSON.stringify(req.messages[0].content))?.[1];
+      if (key && last.has(key)) working.delete(key);
       yield* chunks;
     };
     const from = Date.now();
     let ended = 0;
     const running = runTurn(p, { text: "Go through the harbour papers and tell me what matters", options: opts({ maxSteps: 60, contextWindow: 200_000, provider: "anthropic", model: CHAT, easySteps: {} }) }).then((r) => { ended = Date.now(); return r; });
     running.catch(() => undefined);
-    while (!ended && Date.now() - from < 3_600_000) await vi.advanceTimersByTimeAsync(100);
+    while (!ended && Date.now() - from < 3_600_000) {
+      // What does not wait on the clock (diffs, hashes) ends before it moves, or a busy computer would count as time.
+      for (let i = 0; i < 200 && !ended && waits < Math.max(1, working.size); i++) {
+        await new Promise<void>((r) => { realWait(r, 1); });
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      await vi.advanceTimersByTimeAsync(100);
+    }
     const r = await running;
     if (r.run.status !== "done") throw new Error(`${job.name}, ${way}: ${r.run.error ?? r.run.reason}`);
     if (job.writes && files.size !== job.parts) throw new Error(`${job.name}, ${way}: ${files.size} files changed`);
@@ -97,7 +118,7 @@ export async function measure(job: Job, way: Way): Promise<Measured> {
       const c = costOf(mine.map((i) => p.requests[i]), mine.map((i) => times[i]));
       usd += usageCost(id, { inputTokens: c.read + c.written + c.fresh, cachedInputTokens: c.read, cacheWriteInputTokens: c.written, outputTokens: mine.reduce((n, i) => n + spent[i].out, 0) }).usd;
     }
-    return { way, seconds: Math.round((ended - from) / 1000), usd, calls: p.requests.length, inChat: costOf([p.requests.at(-1)!]).sent, atOnce };
+    return { way, seconds: Math.round((ended - from) / 1000), usd, calls: p.requests.length, inChat: costOf(p.requests.slice(-1)).sent, atOnce };
   } finally {
     vi.useRealTimers();
   }

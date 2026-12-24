@@ -53,18 +53,18 @@ simulated: 2 s to a first word, 60 tokens a second, 0.4 s for a tool.
 
 | Job | Way | Time | Cost | Model calls | Tokens in the chat at the end |
 | --- | --- | ---: | ---: | ---: | ---: |
-| **Two quick look-ups** (2 parts, 1 page each) | alone, one thing at a time | 11 s | $0.041 | 3 | 6,918 |
-|  | alone, several reads at once | 9 s | $0.040 | 2 | 6,918 |
-|  | helpers at once | 17 s | $0.052 | 6 | 3,405 |
-| **Two short parts** (2 parts, 3 pages each) | alone, one thing at a time | 23 s | $0.094 | 7 | 15,459 |
-|  | alone, several reads at once | 15 s | $0.089 | 4 | 15,459 |
-|  | helpers at once | 23 s | $0.077 | 10 | 3,405 |
-| **Four areas to look through** (4 parts, 6 pages each) | alone, one thing at a time | 74 s | $0.419 | 25 | 54,153 |
-|  | alone, several reads at once | 33 s | $0.317 | 7 | 54,145 |
-|  | helpers at once | 33 s | $0.217 | 30 | 4,077 |
-| **Three separate changes** (3 parts, each reads 4 files, changes 1 and checks it) | alone, one thing at a time | 171 s | $0.422 | 19 | 41,460 |
-|  | alone, several reads at once | 199 s | $0.369 | 7 | 41,455 |
-|  | helpers at once | 67 s | $0.433 | 23 | 3,678 |
+| **Two quick look-ups** (2 parts, 1 page each) | alone, one thing at a time | 11 s | $0.041 | 3 | 6,960 |
+|  | alone, several reads at once | 9 s | $0.041 | 2 | 6,960 |
+|  | helpers at once | 17 s | $0.053 | 6 | 3,447 |
+| **Two short parts** (2 parts, 3 pages each) | alone, one thing at a time | 23 s | $0.095 | 7 | 15,501 |
+|  | alone, several reads at once | 15 s | $0.089 | 4 | 15,501 |
+|  | helpers at once | 23 s | $0.077 | 10 | 3,447 |
+| **Four areas to look through** (4 parts, 6 pages each) | alone, one thing at a time | 74 s | $0.420 | 25 | 54,195 |
+|  | alone, several reads at once | 33 s | $0.317 | 7 | 54,187 |
+|  | helpers at once | 33 s | $0.217 | 30 | 4,119 |
+| **Three separate changes** (3 parts, each reads 4 files, changes 1 and checks it) | alone, one thing at a time | 162 s | $0.423 | 19 | 41,502 |
+|  | alone, several reads at once | 134 s | $0.370 | 7 | 41,497 |
+|  | helpers at once | 67 s | $0.434 | 23 | 3,720 |
 
 * **Against one thing at a time**, helpers finish a big job of separate parts in less than half the time. Looking costs about
   half, mostly because the helpers use the cheaper model. Changes cost about the same.

@@ -177,7 +177,7 @@ describe("2 · Parallel sub-agents and the checklist", () => {
     expect(kids[1]!.querySelector(".fan-report.error")!.textContent).toBe("The helper failed.");
     expect(kids[2]!.getAttribute("aria-label")).toBe("Helper: Look up C");
     expect(kids[2]!.querySelector(".fan-report")!.textContent).toBe("Reading c.ts");
-    await click(byLabel("See steps of sub-agent k1", root));
+    await click(byLabel("See steps of helper k1", root));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "sub1" } });
   });
 

@@ -38,8 +38,22 @@ describe("fan-out counts", () => {
     const run = { id: "run_1", status: "done", steps: [fan] } as unknown as Run;
     await act(() => render(<StepsBlock steps={[fan]} run={run} c={{ state: { runs: {} }, mini: { ui: { openView() {} } } } as never} />, root));
     const text = root.textContent ?? "";
-    expect(text.match(/4 (sub-)?tasks/g)?.length).toBe(1);
+    expect(text.match(/4 (helpers|tasks)/g)?.length).toBe(1);
     expect(text).toContain("3 done · 1 failed");
+  });
+
+  it("names each helper by what it does, with its whole task a hover away", async () => {
+    const kids = [{ id: "a", subRunId: "", title: "Check the prices", task: "Open the price list and compare it with last month's", status: "running" as const, startedAt: 1 }, { id: "b", subRunId: "", task: "Read the notes", status: "waiting" as const, startedAt: 1 }];
+    const fan = step({ id: "f", title: "Side by side · 2 helpers", status: "running", virtual: "delegate", virtualKind: "fanout", children: kids });
+    const run = { id: "run_1", status: "running", steps: [fan] } as unknown as Run;
+    await act(() => render(<StepsBlock steps={[fan]} run={run} c={{ state: { runs: {} }, mini: { ui: { openView() {} } } } as never} />, root));
+    const text = root.textContent ?? "";
+    expect(root.querySelector(".steps-label")?.textContent).toBe("2 helpers");
+    expect(text).toContain("Side by side");
+    const names = [...root.querySelectorAll<HTMLElement>(".fan-name")];
+    expect(names.map((n) => n.textContent)).toEqual(["Check the prices", "Helper"]);
+    expect(names[0].title).toContain("compare it with last month's");
+    expect([...root.querySelectorAll(".fan-task")].map((n) => n.textContent)).toEqual(["Read the notes"]);
   });
 });
 

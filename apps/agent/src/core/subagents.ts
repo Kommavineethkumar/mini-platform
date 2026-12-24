@@ -88,6 +88,16 @@ export class BudgetPool {
   }
 }
 
+/** Runs tasks one at a time, in the order they ask. */
+export class Mutex {
+  private tail: Promise<unknown> = Promise.resolve();
+  run<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(fn, fn);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+}
+
 /**
  * At most `size` tasks at once; the rest wait in the order they asked. `Infinity` lets everything through, so a caller
  * with no limit of its own behaves as if there were none.

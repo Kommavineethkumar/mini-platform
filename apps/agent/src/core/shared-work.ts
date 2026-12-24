@@ -100,8 +100,8 @@ class Door {
   }
   private take(alone: boolean) { this.inside++; this.alone = alone; }
   private pump() {
-    while (this.queue.length && !this.alone && (!this.queue[0].alone || !this.inside)) {
-      const next = this.queue.shift()!;
+    for (let next = this.queue[0]; next && !this.alone && (!next.alone || !this.inside); next = this.queue[0]) {
+      this.queue.shift();
       this.take(next.alone);
       next.go();
     }

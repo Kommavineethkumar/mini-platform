@@ -93,7 +93,7 @@ describe("from the view's state", () => {
       "run-a": {
         id: "run-a", title: "Book the ferry", conversationId: "c1", status: "running", startedAt: 1, origin: "ui",
         steps: [
-          { kind: "tool", status: "running", virtual: "delegate", subRunId: "sub-1", title: "Sub-agent · Pay card 4242-4242-4242-4242", startedAt: 2 },
+          { kind: "tool", status: "running", virtual: "delegate", subRunId: "sub-1", title: "Helper · Pay card 4242-4242-4242-4242", startedAt: 2 },
           { kind: "tool", status: "running", title: "Parallel sub-agents · 2 tasks", startedAt: 3, children: [{ task: "Fill card 4111 1111 1111 1111", status: "running" }, { task: "Wire to routing 021000021", status: "waiting" }] },
         ],
       },

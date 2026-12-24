@@ -91,7 +91,7 @@ import { fingerprint, recordRun, toolActions, type HintStore, type SkillOffer } 
 import { sha256Hex, AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, updateKv, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
 import { clampConcurrency } from "./crew";
 import { cleanArrival, readArrival, recordArrival } from "./customs-arrival";
-import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, shortReports, type ChildRunHost, type SubAgentSpec } from "./subagents";
+import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, shortReports, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { botInScope, handoffPayload, hasSharingLimit, namedHandoffBot } from "./handoff";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
