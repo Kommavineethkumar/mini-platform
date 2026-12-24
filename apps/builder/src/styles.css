@@ -901,7 +901,7 @@ ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
   --bd-touch-lit-line: color-mix(in srgb, var(--accent) 65%, transparent);
   --bd-touch-amber-line: color-mix(in srgb, var(--warn-ink) 65%, transparent);
   display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-25);
-  border-radius: var(--r-in); background: var(--wash); border: 1px solid var(--hair);
+  border-radius: var(--r-in); background: var(--wash);
   container: bd-touch / inline-size;
 }
 .bd-touch .cap-t { padding: 0; flex: 1; }
@@ -928,7 +928,7 @@ ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
 .bd-touch-tile[data-missing] { color: var(--ink2); outline: 1px dashed var(--danger-ink); outline-offset: -1px; }
 .bd-touch-tag { flex: none; padding: 0 var(--sp-1); border-radius: var(--c-chip-r, var(--r-sm)); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--muted); }
 .bd-touch-tag[data-k="missing"] { background: var(--danger-wash); color: var(--danger-ink); box-shadow: none; }
-.bd-touch-says { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
+.bd-touch-says { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill); }
 .bd-touch-says-h { font-weight: var(--fw-semibold); font-size: var(--fs-sm); margin-bottom: var(--sp-1); }
 .bd-touch-says ul { list-style: none; margin: 0; padding: 0; }
 .bd-touch-says ul li { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-1) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
