@@ -64,8 +64,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("days away, busy time and other boards s
     const at = new Date(); at.setDate(at.getDate() + 1); at.setHours(10, 0, 0, 0);
     const [days, shared, own] = await Promise.all([bs.collab.room("schedule-away"), bs.collab.room("schedule"), bs.collab.room("schedule-private", { scope: "personal" })]);
     await days.update(`trip~${ben.id}`, { from: day(2), to: day(4), name: "Ben", words: "Knee operation", cover: { id: cal.id, name: "Cal" } } as never);
-    await shared.update("plan-1", { title: "Pay review for Dov", kind: "meeting", start: +at, end: +at + 2 * HOUR, host: { id: ben.id, name: "Ben" }, attendees: [] } as never);
+    await shared.update("plan-1", { title: "Pay review for Dov", kind: "meeting", start: +at, end: +at + 2 * HOUR, host: { id: ben.id, name: "Ben" }, attendees: [{ id: cal.id, name: "Cal" }] } as never);
     await own.update("mine-1", { title: "Interview elsewhere", kind: "event", start: +at + 4 * HOUR, end: +at + 5 * HOUR } as never);
+
+    // Schedule answers from what it keeps on each person's own computer, so it has been open there once.
+    for (const who of [asha, t.of("Vic"), t.of("Gia")]) {
+      const s = await who.mini(SCHEDULE), kept = await Promise.all([s.collab.room("schedule-away"), s.collab.room("schedule")]);
+      await until(`${who.name}'s Schedule`, () => kept.every((r) => r.entries().length === 1));
+    }
 
     const pa = await roomOf(a); pages.push(pa);
     await pa.says("Ben", "Cal covers");
@@ -85,11 +91,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("days away, busy time and other boards s
     await until("Cal to be told", async () => (await c.portal.request<{ notifications: { taskId?: string }[] }>(cal.account, "GET", `orgs/${t.org}/notifications`)).notifications.some((n) => n.taskId === page.id));
     // Ben shows as away beside his name where the other task is given out.
     expect((await pa.choices("Poster")).find((x) => x.startsWith("Ben"))).toContain("Away");
+    await pa.end(); pages.pop();
 
     // Vic sees the same and can hand nothing over. A guest may not list the organisation's tasks, and is told so.
     const pv = await roomOf(await t.of("Vic").mini(BOARD, settings)); pages.push(pv);
     await pv.says("Ben", "Cal covers");
     expect(pv.hands()).toEqual([]);
+    await pv.end(); pages.pop();
     const pg = await roomOf(await t.of("Gia").mini(BOARD, settings)); pages.push(pg);
     await pg.says("Cal", "1 open");
     expect(pg.hands()).toEqual([]);
