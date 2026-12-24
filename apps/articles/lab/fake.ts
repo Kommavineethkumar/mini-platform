@@ -1,0 +1,76 @@
+// A stand-in for the host: the actions of core/types.ts over a sample held in memory, and the parts of the SDK the view uses.
+import type { Actions, Block, Post, SavedPage, Site } from "../src/core/types";
+import type { Sample } from "./data";
+
+type Handlers = { [K in keyof Actions]: (input: Actions[K]["input"]) => Actions[K]["output"] };
+export interface Fake { mini: Record<string, unknown> & { call: (action: string, input: unknown) => Promise<unknown> }; calls: [string, unknown][]; opened: string[]; titles: string[]; emit: (event: string, value: unknown) => void; go: (params: unknown) => void; fail: Map<string, Error>; data: Sample }
+
+const NEW_DAYS = 14 * 86_400_000;
+export function makeFake(data: Sample, o: { wait?: number; params?: unknown; picture?: (src: string) => Promise<string> } = {}): Fake {
+  const gone = { sites: new Map<string, [Site, Post[]]>(), saved: new Map<string, SavedPage>() };
+  const calls: [string, unknown][] = [], opened: string[] = [], titles: string[] = [], fail = new Map<string, Error>();
+  const heard = new Map<string, Set<(v: unknown) => void>>(), kv = new Map<string, unknown>();
+  let onParams: ((p: unknown) => void) | null = null, made = 0;
+  const need = <T,>(v: T | undefined): T => { if (v === undefined) throw new Error("It is not here any more."); return v; };
+  const site = (id: string) => need(data.sites.find((s) => s.id === id));
+  const page = (id: string) => need(data.saved.find((p) => p.id === id));
+  const edit = (id: string, f: Partial<SavedPage>) => { data.saved = data.saved.map((p) => (p.id === id ? { ...p, ...f } : p)); return page(id); };
+  const link = (id: string, savedId?: string) => { data.posts = data.posts.map((p) => { if (savedId ? p.id !== id : p.savedId !== id) return p; const { savedId: _s, ...rest } = p; return savedId ? { ...rest, savedId } : rest; }); };
+  const act: Handlers = {
+    "articles.site.find.v1": ({ url }) => {
+      const host = new URL(url).hostname, feeds = data.feeds[host] ?? [];
+      const mine = data.sites.find((s) => new URL(s.home).hostname === host);
+      if (mine) return { feeds: [{ feed: mine.feed, home: mine.home, title: mine.title, perWeek: mine.perWeek, following: mine.id, latest: data.posts.filter((p) => p.siteId === mine.id).slice(0, 3).map((p) => ({ title: p.title, at: p.at, url: p.url })) }] };
+      return feeds.length ? { feeds } : { feeds, note: "This page does not offer its posts to other apps, so it cannot be followed. You can still save it." };
+    },
+    "articles.site.follow.v1": ({ feed, home, title }) => {
+      const found = Object.values(data.feeds).flat().find((f) => f.feed === feed);
+      const s: Site = { id: `site${++made}`, title: title ?? found?.title ?? feed, home: home ?? feed, feed, addedAt: Date.now(), checkedAt: Date.now(), okAt: Date.now(), ...(found?.perWeek ? { perWeek: found.perWeek } : {}) };
+      data.sites = [...data.sites, s];
+      data.posts = [...data.posts, ...(found?.latest ?? []).map((l, i): Post => ({ id: `${s.id}-${i}`, siteId: s.id, title: l.title, url: l.url, at: l.at ?? Date.now(), seenAt: Date.now(), summary: "", words: 600 }))];
+      return { site: s };
+    },
+    "articles.site.unfollow.v1": ({ id }) => { gone.sites.set(id, [site(id), data.posts.filter((p) => p.siteId === id)]); data.sites = data.sites.filter((s) => s.id !== id); data.posts = data.posts.filter((p) => p.siteId !== id); return { removed: true }; },
+    "articles.site.restore.v1": ({ id }) => { const [s, posts] = need(gone.sites.get(id)); data.sites = [...data.sites, s]; data.posts = [...data.posts, ...posts]; return { site: s }; },
+    "articles.site.update.v1": ({ id, ...change }) => { data.sites = data.sites.map((s) => (s.id === id ? { ...s, ...change } : s)); return { site: site(id) }; },
+    "articles.refresh.v1": () => { data.sites = data.sites.map((s) => ({ ...s, checkedAt: Date.now() })); return { checked: data.sites.length, added: 0, failed: [] }; },
+    "articles.sites.list.v1": () => ({ sites: data.sites }),
+    "articles.posts.list.v1": ({ scope, siteId, keep = [] }) => ({ posts: data.posts.filter((p) => (scope === "site" ? p.siteId === siteId : keep.includes(p.id) || (!p.old && !p.readAt && Date.now() - p.seenAt < NEW_DAYS))) }),
+    "articles.post.get.v1": ({ id }) => ({ post: need(data.posts.find((p) => p.id === id)), body: data.bodies[id] === undefined ? null : { html: data.bodies[id] } }),
+    "articles.posts.mark.v1": ({ items, read }) => { const ids = new Set(items.map((i) => i.id)); data.posts = data.posts.map((p) => { if (!ids.has(p.id)) return p; const { readAt: _r, ...rest } = p; return read ? { ...rest, readAt: Date.now() } : rest; }); return { changed: ids.size }; },
+    "articles.page.fetch.v1": ({ url }) => ({ url, html: data.pages[url] ?? `<html><head><title>A page of its own</title></head><body><p>This text was fetched from the page itself.</p></body></html>` }),
+    "articles.picture.fetch.v1": ({ url }) => ({ src: need(data.pictures[url]) }),
+    "articles.saved.put.v1": ({ url, title, site: from, byline, blocks, picturesFound = 0, fromPost }) => {
+      const id = `page${++made}`, words = JSON.stringify(blocks).split(/\s+/).length;
+      const p: SavedPage = { id, url, title, site: from ?? new URL(url).hostname, ...(byline ? { byline } : {}), excerpt: "", savedAt: Date.now(), words, bytes: 9000 + JSON.stringify(blocks).length, pictures: 0, picturesFound, pending: true };
+      data.saved = [p, ...data.saved]; data.savedBlocks[id] = blocks as Block[];
+      if (fromPost) link(fromPost.id, id);
+      return { page: p, replaced: false };
+    },
+    "articles.saved.picture.v1": ({ id, n, src }) => { data.pictures[`${id}:${n}`] = src; const p = page(id); edit(id, { pictures: p.pictures + 1, bytes: p.bytes + src.length, ...(p.cover === undefined ? { cover: n } : {}) }); return { kept: true }; },
+    "articles.saved.done.v1": ({ id }) => { const { pending: _p, ...rest } = page(id); data.saved = data.saved.map((x) => (x.id === id ? rest : x)); return { page: rest }; },
+    "articles.saved.list.v1": () => ({ pages: data.saved, bytes: data.saved.reduce((n, p) => n + p.bytes, 0) }),
+    "articles.saved.get.v1": ({ id }) => ({ page: page(id), body: { blocks: data.savedBlocks[id] ?? [] } }),
+    "articles.saved.progress.v1": ({ id, progress, finished }) => ({ page: edit(id, { progress, openedAt: Date.now(), ...(finished ? { finishedAt: Date.now() } : {}) }) }),
+    "articles.saved.remove.v1": ({ id }) => { gone.saved.set(id, page(id)); data.saved = data.saved.filter((p) => p.id !== id); link(id); return { removed: true }; },
+    "articles.saved.restore.v1": ({ id }) => { const p = need(gone.saved.get(id)); data.saved = [p, ...data.saved]; return { page: p }; },
+  };
+  const call = async (action: string, input: unknown): Promise<unknown> => {
+    calls.push([action, input]);
+    if (o.wait) await new Promise((r) => setTimeout(r, (o.wait ?? 0) * (/find|fetch|picture/.test(action) ? 6 : 1)));
+    const e = fail.get(action);
+    if (e) throw e;
+    const out = structuredClone(need((act as unknown as Record<string, (i: unknown) => unknown>)[action])(input));
+    if (action === "articles.picture.fetch.v1" && o.picture) return { src: await o.picture((out as { src: string }).src) };
+    return out;
+  };
+  const mini = {
+    call, view: { id: "main", params: o.params }, ready: async () => {},
+    on: (event: string, f: (v: unknown) => void) => { const set = heard.get(event) ?? new Set(); heard.set(event, set.add(f)); return () => { set.delete(f); }; },
+    onViewParams: (f: (p: unknown) => void) => { onParams = f; if (o.params) f(o.params); return () => { onParams = null; }; },
+    ui: { setTitle: (t: string) => { titles.push(t); } },
+    intents: { send: async (req: { data: { url: string } }) => { opened.push(req.data.url); return { ok: true, handler: "dev.mini.browser" }; } },
+    kv: { get: async (k: string) => { const m = /^savedpic:(.+):(\d+)$/.exec(k); return (m ? data.pictures[`${m[1]}:${m[2]}`] : kv.get(k)) ?? null; }, set: async (k: string, v: unknown) => { kv.set(k, v); } },
+  };
+  return { mini, calls, opened, titles, fail, data, emit: (event, value) => { for (const f of heard.get(event) ?? []) f(value); }, go: (p) => onParams?.(p) };
+}
