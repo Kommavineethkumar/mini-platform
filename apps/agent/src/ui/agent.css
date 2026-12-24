@@ -725,7 +725,7 @@ button.bot-working-open:hover { background: var(--wash); }
 
 /* ---------------------------------------------------------------- images: drop target, thumbnail chips, message thumbnails */
 .composer.drag { box-shadow: 0 0 0 2px var(--agent), var(--pill-shadow); background: var(--agent-wash); }
-.drop-hint { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border-radius: var(--r-2xl); border: 1.5px dashed var(--agent-line); color: var(--agent-ink); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); background: var(--agent-wash); pointer-events: none; }
+.drop-hint { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border-radius: var(--r-2xl); border: 1.5px dashed var(--agent-line); color: var(--agent-ink); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); text-align: center; padding-inline: var(--sp-4); background: linear-gradient(var(--agent-wash), var(--agent-wash)), var(--pop); /* style-ok: the wash on a solid ground, so the box's own words do not read through the hint */ pointer-events: none; }
 .composer .chip.mini-chip.img-chip { max-width: 280px; padding-inline-start: var(--sp-1); padding-block: var(--sp-1); gap: var(--sp-2); }
 .img-chip .mini-chip-body { padding-inline-start: 0; gap: var(--sp-15); }
 .img-chip img { width: 34px; height: 34px; flex: none; object-fit: cover; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); background: var(--fill2); }
@@ -1007,7 +1007,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 /* ---------------------------------------------------------------- stream: markdown, diffs, plans, reviews, tool views */
 .md-table-box { position: relative; margin: var(--sp-2) 0; }
 .md-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); border: 1px solid var(--hair); }
-.md-table-copy.mk-swap-ib { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 28px; height: 28px; background: var(--raised); color: var(--ink2); box-shadow: 0 0 0 1px var(--hair); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.md-table-copy.mk-swap-ib { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 28px; height: 28px; background: var(--pop); color: var(--ink2); box-shadow: 0 0 0 1px var(--hair); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .md-table-box:hover .md-table-copy.mk-swap-ib, .md-table-box:focus-within .md-table-copy.mk-swap-ib, .md-table-copy[data-state="active"] { opacity: 1; }
 .md-cell-list { margin: 0; padding-left: var(--sp-4); }
 .md-cell-list li { margin: 0; }
@@ -2161,7 +2161,7 @@ button.todo-strip:hover { background: var(--hover); }
   position: absolute; z-index: 31; /* style-ok: above the inspector sheet (30), below the chat list drawer (32) */
   left: var(--sp-3); right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 560px; /* style-ok: one readable column, as wide as the Reader's dry run */
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
-  border: 2px dashed var(--agent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); pointer-events: none;
+  border: 2px dashed var(--agent); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); pointer-events: none;
 }
 .ag-main > .ag-bar-dry[data-refused] { border-color: var(--muted); }
 .ag-bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
