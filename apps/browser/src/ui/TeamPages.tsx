@@ -11,7 +11,7 @@ import { searchTeam, searchWords } from "../core/teamSearch";
 import { stillOn } from "../core/teamSites";
 import type { TeamTakeRow } from "../core/teamTakes";
 import { useOcclusion } from "../tabActions";
-import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamLinks, teamPages, teamPagesStatus, teamPassages, teamPlace, teamSites, teamTakes } from "../teamPages";
+import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamLinks, teamPages, teamPagesStatus, teamPassages, teamPlace, teamSites, teamTakes, teamWants } from "../teamPages";
 import { askTake } from "../teamTakes";
 import { newPassages, openTeamPassage, readTeamPage, removeTeamPassage } from "../teamPassages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
@@ -21,7 +21,9 @@ import { ROW_MENU_WIDTH, copyAddress, middleOpens, openPage, pageRowTitle, type 
 import { TeamGroups } from "./TeamGroups";
 import { TeamLinks } from "./TeamLinks";
 import { TeamSites } from "./TeamSites";
+import { TeamWants } from "./TeamWants";
 import { TeamWatches } from "./TeamWatches";
+import { teamWantAsk } from "../teamWants";
 import { teamWatches } from "../teamWatches";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
@@ -38,8 +40,8 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
   const all = teamPages.value, passages = teamPassages.value, takes = teamTakes.value, status = teamPagesStatus.value, { readOnly, name: place } = teamPlace.value;
   const [search, setSearch] = useState("");
   const words = useMemo(() => searchWords(search), [search]), now = Date.now();
-  const lists = { pages: all, passages, takes, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)), watches: teamWatches.value };
-  const total = all.length + lists.groups.length + lists.links.length + lists.sites.length + lists.watches.length;
+  const lists = { pages: all, passages, takes, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)), watches: teamWatches.value, wants: teamWants.value };
+  const total = all.length + lists.groups.length + lists.links.length + lists.sites.length + lists.watches.length + lists.wants.length;
   const found = words.length ? searchTeam(lists, words) : { ...lists, count: total, only: undefined }, rows = neededFirst(found.pages, now);
   const [said, setSaid] = useState<{ text: string; undo(): Promise<string | null>; /** The page that was just read. */ read?: TeamRow } | null>(null);
   const [problem, setProblem] = useState("");
@@ -109,12 +111,19 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
     <>
       {slow && <p role="status">Loading the team’s list…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t open the team’s reading list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void openTeamPages(); }}>Try again</Button></div>}
-      {(total > SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search the team’s list" placeholder="Search pages, people and notes" count={words.length ? `${found.count} found` : undefined} /></div>}
+      {status === "ready" && (total > SEARCH_FROM || search || !readOnly) && (
+        <div class="rl-tools tn-tools">
+          {(total > SEARCH_FROM || search) && <ListFilterField value={search} onInput={setSearch} label="Search the team’s list" placeholder="Search pages, people and notes" count={words.length ? `${found.count} found` : undefined} />}
+          {!readOnly && <Button size="sm" icon="search" onClick={() => { teamWantAsk.value = { words: "" }; }}>Ask for a page…</Button>}
+        </div>
+      )}
+      <TeamWants key={`${place} wants`} heading={heading} onOpen={onOpen} rows={found.wants} words={words} />
       <TeamGroups key={place} viewerId={viewerId} heading={heading} rows={found.groups} only={found.only} words={words} />
       <div class="rl-said" role="status">{said && <>{said.text}<Button size="sm" kind="ghost" onClick={() => void undo()}>Undo</Button>{said.read && <Button size="sm" kind="ghost" onClick={() => { if (said.read) askTake(said.read); setSaid(null); }}>Add a takeaway…</Button>}</>}</div>
       {problem && <p role="alert">{problem}</p>}
       {status === "ready" && !found.count && (words.length
-        ? <Empty icon="search" title="Nothing matches" sub="Try fewer words." action={<Button size="sm" onClick={() => setSearch("")}>Show everything</Button>} />
+        ? <Empty icon="search" title="Nothing matches" sub={readOnly ? "Try fewer words." : "Try fewer words, or ask whether somebody has it."}
+            action={<><Button size="sm" onClick={() => setSearch("")}>Show everything</Button>{!readOnly && <Button size="sm" kind="primary" onClick={() => { teamWantAsk.value = { words: search.trim() }; }}>Ask the team for it…</Button>}</>} />
         : <Empty icon="users" title="Nothing for the team to read yet" sub={readOnly ? `Pages that people in ${place} add show here.` : `Open a page and choose “Add to team reading list” in More, then say why it’s worth reading. Everyone in ${place} sees it here.`} />)}
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>

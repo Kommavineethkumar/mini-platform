@@ -93,6 +93,20 @@ describe("dated to-dos, for the Schedule", () => {
     expect(cut("Pay the invoice, 3rd January")).toBe("Pay the invoice");
     for (const s of ["Book the coach for 13 Jan", "Hold the room until 5 Jan", "12 Jan: call Ana", "2027-01-12", "Book by 28 Dec for 14 Feb"]) expect(cut(s), s).toBe(s);
   });
+  it("leaves out a due date however it is marked, and ticks the line it came from all the same", () => {
+    const ways = ["@2026-12-24", "@ 2026-12-24", "@24 Dec", "@Dec 24, 2026", "(due 2026-12-24)", "(due by 24 Dec)", "[2026-12-24]", "[due 24 Dec]", "due 2026-12-24", "due by 24 Dec", "\u{1f4c5} 2026-12-24", "#2026-12-24", "on Thu 24 Dec", "Thursday, December 24", "- 24th of December", "> 2026-12-24"];
+    const marked = ["@2026-12-24", "(due 2026-12-24)", "[by 24 Dec]"];
+    const lines = [...ways.map((w) => `Pay the rent ${w}`), ...marked.map((w) => `${w} Pay the rent`), ...marked.map((w) => `Pay ${w} the rent`)];
+    const text = `Home\n${lines.map((l) => `- [ ] ${l}`).join("\n")}`;
+    const got = datedTodos([{ id: "n_a", text }], TODAY, "2026-12-01", "2027-01-31");
+    expect(got.map((t, i) => [lines[i], t.text])).toEqual(lines.map((l) => [l, "Pay the rent"]));
+    got.forEach((t, i) => {
+      const at = openParamOf(t.open);
+      expect(at && setTodo(text, at, true)?.text).toBe(text.replace(`- [ ] ${lines[i]}`, () => `- [x] ${lines[i]}`));
+    });
+    // An address, or a date that is not the due one, is part of the words.
+    for (const s of ["Mail ana@2026-12-24.example by hand 24 Dec now", "Meet 24 Dec about the talk @2027-01-05", "@2026-12-24", "Hold the room until @2026-12-24"]) expect(cut(s), s).toBe(s);
+  });
   it("answers open ones in the days asked for, each with what opens it", () => {
     const text = "Offsite\n\n- [ ] Book it 28 Dec\n- [x] Done 28 Dec\n- [ ] No date\n- [ ] Too far 1 Mar 2027";
     const got = datedTodos([{ id: "n_a", text }], TODAY, "2026-12-01", "2027-01-31");

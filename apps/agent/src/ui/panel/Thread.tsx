@@ -10,6 +10,7 @@ import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
 import { runFailureWords } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
+import { PageAfter } from "../pageafter/PageAfter";
 import { UseAnswer } from "../answerBack";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
@@ -23,6 +24,7 @@ import { ReplyWithTable } from "../CompareCard";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
+import { MeetingOffers } from "../MeetingOffer";
 import { useSentMotion } from "../motion";
 import { stepTitleMasked } from "../numbersShown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
@@ -382,6 +384,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
         : <Fragment key={p.stepId}><Answered lines={answered.get(p.stepId)} />{p.stepId === agentAt && used}</Fragment>))}
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
+      {!live && <MeetingOffers run={run} c={c} />}
       <PutBack c={c} run={run} showSources />
       {needs}
       {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailureWords(run.error)?.text ?? run.error}</div>}
@@ -601,6 +604,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>
+      {current.runIds.map((id) => <PageAfter key={id} run={id} />)}
       <AfterChanges c={c} s={s} runIds={current.runIds} />
       <UseAnswer c={c} s={s} runIds={current.runIds} />
       {!inTurn && handoff}

@@ -104,6 +104,8 @@ pub enum NativeNote {
     PopHandoffUnconfirmed { opener: String, win: String, nonce: String },
     /// A background scan of the installed applications finished ([`Native::refresh_system_apps`]).
     SystemAppsScanned(Vec<crate::sysapps::SystemApp>),
+    /// Some of the pictures that window `win` asked for ([`Native::send_system_app_icons`]).
+    SystemAppIcons { win: String, icons: Vec<(String, crate::sysapp_icons::Icon)> },
     /// An agent call found no agent in the document: run it again with the bundle ([`AgentCall::run`]).
     AgentNeedsBundle(AgentCall),
 }

@@ -251,14 +251,15 @@ Then, in the script (not async; Mini saves it):
 - leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). null or "" clears a field that is not required; a choice keeps its word. Removing a record leaves links to it: clear or remove those too (Mini's Agent cannot remove one a "link!" points at).
 - An edit form keeps const opened = leads.get(id) as it opens and saves with leads.update(id, values, opened): what was left alone undoes no change made meanwhile.
 - add and update throw an Error with a plain sentence when a value does not fit: show err.message by the form.
-- leads.onChange(render): called right after the current code, for every change, also by Mini's Agent or a teammate. Draw from all() in it; do not call render() after a change. A form being typed in survives a redraw. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: draw some 100 rows and a button for more.
-- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they carry demo: true, need no demo() and are never saved. Give those of a linked table first, with ids to link to; one that a new record links to is kept.
+- leads.onChange(render): called right after the current code, for every change, also by the Agent or a teammate. Draw from all() in it; do not call render() after a change. A form being typed in survives a redraw. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: draw some 100 rows and a button for more.
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they carry demo: true and are never saved. Give those of a linked table first, with ids to link to.
 ${FILES_BUILD_TEXT}
 - Mini's Records button imports, exports and backs up: write none of that.
 ${OPEN_RECORD_BUILD_TEXT}
-- Work out totals and counts from the records each time; never store one. Keep settings with save(), not in a table, and no records in localStorage. When another open copy of the app changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, and a word taken out of a choice stays on them; to rename or retype a field, add a new one, copy the value at start where it is empty, and keep the old declared.
-- A person can share the records with their workspace: Mini draws that line at the top of the page or in an empty <div data-mini-team></div>. Write no sharing, sync or sign-in, and never say that only this person sees them. A shared record also has addedBy (a name) and mine (true for the person here), undefined while private, so a "Mine" filter is r.mine !== false. Declare no such fields.
-- mini.people() -> [{ name, me }], the teammates who use the shared records, [] while private. For who does something, suggest these names (<input list> with a <datalist>) and keep the name as text.`;
+- Work out totals from the records each time; never store one. Keep settings with save(), not in a table, and no records in localStorage. When another open copy of the app changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, and a word taken out of a choice stays on them; to rename or retype a field, add a new one, copy the value at start where it is empty, and keep the old declared.
+- A person can share the records with their workspace: Mini draws that line at the top or in an empty <div data-mini-team></div>. Write no sharing, sync or sign-in, and never say only this person sees them. A shared record also has addedBy (a name) and mine (true or false), undefined while private: a "Mine" filter is r.mine !== false. Declare neither.
+- mini.people() -> [{ name, me }], who uses the shared records, [] while private. For who does something, suggest these names (<input list>, <datalist>) and keep the name as text.
+- mini.comments("leads", id) -> { count, open() } or null: on a record's page, a Comment button calling open(). Mini shows the rest.`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
 export function tableProblems(html: string, script: string): string[] {
@@ -554,6 +555,8 @@ export interface RecordStore {
   /** A store the workspace shares: one change, settled only when the workspace has it. Null removes. */
   /** Who uses the shared records: for an app that gives work to someone. */
   people?(): { name: string; me: boolean }[];
+  /** What teammates said about one shared record: how much, and a way to Mini's own comments on it. Null where there are none to have. */
+  comments?(table: string, id: string): { count: number; open(): void } | null;
   changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
   /**
    * Many changes at once, settled when all of them are kept. `saved` hears of each part as it is kept, so that a caller can
@@ -1013,6 +1016,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         },
         ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl: files.url } : {}),
         people: () => store?.people?.() ?? [],
+        comments: (name: unknown, id: unknown) => {
+          const t = byName(String(name));
+          if (!t) throw new Error(`This app has no table called "${String(name)}".`);
+          return store?.comments?.(t.name, String(id)) ?? null;
+        },
       };
     },
     async (host) => {

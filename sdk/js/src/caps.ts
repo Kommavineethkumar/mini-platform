@@ -476,14 +476,17 @@ export interface Notify {
   island(state: string, text: string, progress?: number): Promise<void>;
   /** The badge on the app's icon; `0` clears it. */
   badge(count: number): Promise<void>;
-  /** Whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (`notify/dnd`, host 2026-12-16 or later). */
-  dnd(): Promise<{ on: boolean; until: number | null }>;
+  /**
+   * Whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (`notify/dnd`, host 2026-12-16 or later).
+   * `outside`: whether this app's notices show outside Mini's window; null without a desktop, absent on an older host.
+   */
+  dnd(): Promise<{ on: boolean; until: number | null; outside?: boolean | null }>;
 }
 export const makeNotify = (c: CapCaller): Notify => ({
   async toast(t) { await c.cap("notify", "toast", typeof t === "string" ? { text: t } : t); },
   async island(state, text, progress) { await c.cap("notify", "island", { state, text, ...(progress !== undefined ? { progress } : {}) }); },
   async badge(count) { await c.cap("notify", "badge", { count }); },
-  dnd: () => c.cap<{ on: boolean; until: number | null }>("notify", "dnd", {}),
+  dnd: () => c.cap<{ on: boolean; until: number | null; outside?: boolean | null }>("notify", "dnd", {}),
 });
 
 // ------------------------------------------------------------------ portal + activity + actions

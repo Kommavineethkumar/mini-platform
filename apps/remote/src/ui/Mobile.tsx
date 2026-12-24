@@ -22,11 +22,13 @@ import { MyStatus } from "./MyStatus";
 import { CheckinCard } from "./CheckinCard";
 import { Mates } from "./Mates";
 import { Changes } from "./Changes";
+import { TeamShelf } from "./TeamShelf";
 import { TeamCards } from "./TeamCards";
 import { statusCommand, type StatusWire } from "../mystatus";
 import { checkinCommand, type CheckinWire } from "../checkinpad";
 import { matesCommand, type MatesWire } from "../mates";
 import { changesCommand, type ChangesWire } from "../changes";
+import { shelfCommand, type ShelfWire } from "../teamshelf";
 import { teamCommand, type TeamWire } from "../teamcard";
 import { RunCards } from "./RunCards";
 import { runCardCommand, type RunCardWire } from "../runcard";
@@ -77,6 +79,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   const sendTeam = useCallback((params: TeamWire) => ctl.source.send(teamCommand(params), null), [ctl.source]);
   const sendMates = useCallback((params: MatesWire) => ctl.source.send(matesCommand(params), null), [ctl.source]);
   const sendChanges = useCallback((params: ChangesWire) => ctl.source.send(changesCommand(params), null), [ctl.source]);
+  const sendShelf = useCallback((params: ShelfWire) => ctl.source.send(shelfCommand(params), null), [ctl.source]);
   const sendCheckin = useCallback((params: CheckinWire) => ctl.source.send(checkinCommand(params), null), [ctl.source]);
   const sendStatus = useCallback((params: StatusWire) => ctl.source.send(statusCommand(params), null), [ctl.source]);
   // Presenting and the top bar are one tap away in the strip: its alerts pill, or More → "Top bar and system".
@@ -130,6 +133,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
                 <MyStatus digest={s.mystatus ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendStatus} haptic={ctl.haptic} />
                 <Mates digest={s.mates ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendMates} haptic={ctl.haptic} />
                 <Changes digest={s.changes ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendChanges} haptic={ctl.haptic} />
+                <TeamShelf digest={s.shelf ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendShelf} haptic={ctl.haptic} />
                 <CheckinCard digest={s.checkin ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendCheckin} haptic={ctl.haptic} />
               </div>
             )}

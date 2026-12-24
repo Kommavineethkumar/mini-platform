@@ -8,6 +8,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
 
 - In a team workspace or project, a chat's More menu and its menu in the chat list have **Share with \<workspace\>…**. The dialog shows the
   name, an optional note, and every message exactly as it would go, each with its own tick. **Share chat** puts the copy there.
+- **How long** in that dialog: until the person stops it, or for a day, a week or a month. The chat says until when. After that it is on no
+  one's list, no agent finds it, and its messages are removed the next time the person who shared it opens the Agent there. Updating the
+  chat can change it. What a teammate added to a chat of their own by then stays with them.
 - **Shared chats** in the More menu lists what the team shared, newest first, with who shared it and why. "New" and "Updated" mark what
   arrived since the last visit, and go once the chat is read.
 - **New from \<workspace\>** is on the page a new chat starts on, under the suggestions. It has the questions teammates put to the team that
@@ -68,7 +71,8 @@ A personal workspace has no teammates, so none of it is there. People who can on
 
 The person's own words and the agent's answers go, and the checklist's lines when ticked, without their notes and owners. Steps, tool results, thinking, files, pictures, attachments, side questions, memory,
 the model and the cost stay. Anything that looks like a key or a password is replaced with `[redacted]` before the dialog shows it, so what
-is on screen is what goes; the dialog says when that happened and asks the person to read the rest.
+is on screen is what goes; the dialog says when that happened and asks the person to read the rest. The words a person writes for the team (a name, a note, a suggestion, a prompt, a guideline, a question or an
+answer) are not sent when they seem to hold one, and the person is told.
 
 Refused, with the reason: a chat kept in a project when that project is not the one open, a chat that was private or kept in a Room, a
 bot's, a mail or a task's chat, and one with a part that is no longer saved, since Mini can't check what was in it. An answer still being
@@ -124,7 +128,7 @@ the chats it found and who shared them, and none of their messages. Nobody is to
 
 | Room | Entries |
 | --- | --- |
-| `chats` | one per share: `id, title, note?, by {id, name}, at, updatedAt, version, sha256, size, pieces, turns, copy` |
+| `chats` | one per share: `id, title, note?, by {id, name}, at, updatedAt, until?, version, sha256, size, pieces, turns, copy` |
 | `chat-copy-<copy>` | one version's messages as JSON, in pieces: `p0000…`, each `{ d: <up to 30,000 base64 characters> }` |
 | `chat-tips` | `t<token>`: `id, chat, by, at, text`; `a<token>` once the sharer used it: `id, by, at, used` |
 | `chat-now` | the shared chat's id: `id, by, at, is` (`working`, `waiting` or `finished`) |
@@ -141,6 +145,7 @@ Mini doesn't know is left out, so an older one shows the messages without the ch
 - **Share:** the messages first, each piece confirmed, then the entry in `chats`.
 - **Update:** the new version in a room of its own, then the entry at its exact revision, then the old room is emptied.
 - **Stop:** the entry goes first, then the messages.
+- **End:** every device leaves a chat past its `until` out by its own clock. The owner's device then stops it as above.
 - **Half-finished work:** the room's name is noted on the device before the first piece is sent, and cleared the next time Shared chats
   opens there. If the answer to the last step is lost, the app says that it can't tell, and the list settles it.
 - **Opening:** size, piece count and SHA-256 must match, or the chat is not shown. The device's own cache of it is removed afterwards.
@@ -160,6 +165,8 @@ takes what an attachment may hold (40,000 characters): the checklist first, then
 
 ## Known gaps
 
+- Nothing in the workspace itself ends a share. Until the sharer opens the Agent there again, the messages of an ended one stay in its room,
+  off every list, and a version of Mini from before this doesn't show a chat that has an end at all.
 - Redaction goes by what keys usually look like. It does not know a name, an address or a figure that should stay private.
 - The hash shows damage, not who wrote it. A row whose `by` is not the account that wrote it is left out of the list.
 - Another device of the same person does not know which chat is behind a share, so it can stop sharing

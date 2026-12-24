@@ -63,6 +63,7 @@ describe("Run a recipe on this…", () => {
     expect(rowCount()).toBeLessThanOrEqual(10);
     await press(menuItem("More…"));
     expect(menuItem("Tidy this folder…")).not.toBeNull();
+    expect(menuItem("Open a terminal here")).not.toBeNull();
     await press(menuItem(RUN_ON_LABEL.folder));
     expect(sdk.send).toHaveBeenCalledWith({ intent: "recipe.run", data: { kind: "folder", path: WORKSPACE, title: "Workspace" } });
   });
