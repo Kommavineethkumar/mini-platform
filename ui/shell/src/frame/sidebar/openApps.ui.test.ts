@@ -107,6 +107,17 @@ describe("in the Browser layout", () => {
     expect(root.querySelector('[aria-label="Roadmap"]')).not.toBeNull();
   });
 
+  it("folds a long list of open items, of an app on screen and of one that is not, and keeps the one on screen in sight", () => {
+    const many = Array.from({ length: 9 }, (_, i) => board(`B${i}`, { state: { active: true }, ownerInstance: `v${i}`, lastActiveAt: now.value - i * 60_000 }));
+    const shown = () => many.map((e) => e.title).filter((t) => root.querySelector(`[aria-label="${t}"]`));
+    sidebarEntries.value = many;
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    expect(shown()).toEqual(["B0", "B1", "B2", "B3", "B4"]);
+    act(() => open("canvas"));
+    act(() => { sidebarEntries.value = many.map((e, i) => (i === 8 ? { ...e, ownerInstance: layout.value.items[0]!.id } : e)); });
+    expect(shown()).toEqual(["B0", "B1", "B2", "B3", "B8"]);
+  });
+
   it("closes an app from its row", () => {
     open("notes", "canvas");
     act(() => render(h(ArcList, { onMenu: vi.fn() }), root));

@@ -223,6 +223,9 @@ function asShown(e: SbEntry, v: AppViews | undefined): SbEntry {
   return { ...e, state: { ...e.state, active }, ...(owner ? { ownerInstance: owner } : {}) };
 }
 
+/** The views in the layout, as one string: the same while a pane is only moved or resized, so the list below is not built again for that. */
+const viewIds = computed(() => layout.value.items.map((i) => i.id).join("\n"));
+
 /**
  * What the layouts draw (`entries`, below, and `closedRows`): published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
  * while Mini is locked or Presenting (and under the org's ceilings) a private row becomes a neutral placeholder ("Private item") and
@@ -246,7 +249,7 @@ const published = computed<SbEntry[]>(() => {
   const views = appViewsNow.value;
   const said = focusedId ? viewRows.value.get(focusedId) : undefined;
   const ended = endedViews.value;
-  const here = ended.size ? new Set(layout.value.items.map((i) => i.id)) : ended;
+  const here = new Set(viewIds.value.split("\n"));
   const out: SbEntry[] = [];
   const process = (list: readonly SbEntry[]) => {
     for (const e0 of list) {
@@ -258,6 +261,8 @@ const published = computed<SbEntry[]>(() => {
       if (!kinOn && kinOnlyRow(e0)) continue;
       const snoozeAt = hasZ ? z[k] : undefined;
       let e = asShown(snoozeAt ? { ...e0, snoozedUntil: snoozeAt } : e0, views.get(e0.appId));
+      // Open in a view that waits hidden: that view says `active`, but nothing on screen shows it, so a fold may take the row.
+      if (e.kind === "item" && e.state?.active && e.ownerInstance && !here.has(e.ownerInstance)) e = { ...e, state: { ...e.state, active: false } };
       if (e.state?.loading && e.ownerInstance && ended.has(e.ownerInstance) && !here.has(e.ownerInstance)) e = { ...e, subtitle: undefined, state: { ...e.state, loading: false } };
       const r = redactSidebarEntry(e, isManifestPrivate(app.manifest), ctx);
       if (r.level !== "hidden" && r.entry) {

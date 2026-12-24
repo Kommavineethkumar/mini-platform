@@ -346,9 +346,7 @@ function foldsAway<T>(rows: readonly T[], held: (r: T) => boolean, newest: (r: T
  */
 export function splitRecentNodes(nodes: readonly Node[], max = SECTION_FRESH_MAX): { fresh: Node[]; earlier: Node[] } {
   if (nodes.length <= max + 1) return { fresh: [...nodes], earlier: [] };
-  // An item open in a view that waits hidden says `active` too: only the one in front of the person stays for that.
-  const waits = (n: Node) => n.entry.kind === "item" && !n.children.length && !n.entry.selected && !holdsOpen({ ...n.entry, state: { ...n.entry.state, active: false } });
-  const keep = new Set(nodes.filter((n) => holdsOpenNode(n) && !waits(n)));
+  const keep = new Set(nodes.filter(holdsOpenNode));
   for (const n of [...nodes].sort((a, b) => (newestNode(b) ?? Infinity) - (newestNode(a) ?? Infinity))) {
     if (keep.size >= max) break;
     keep.add(n);
