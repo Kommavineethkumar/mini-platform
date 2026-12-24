@@ -6,8 +6,10 @@ import { ready as init, mini } from "../mini";
 import { boot } from "../state";
 import { KV } from "../core/types";
 import type { Job } from "../core/jobs";
-import { jobNow, jobs, loadJobs, resetJobsForTests } from "../jobs";
+import { jobNow, jobs, loadJobs, openJobChat, resetJobsForTests } from "../jobs";
 import { AnswersPage, JobStrip } from "./Jobs";
+
+vi.mock("../jobs", async (real) => ({ ...await real<typeof import("../jobs")>(), openJobChat: vi.fn() }));
 
 const need = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`Expected ${what} to exist.`); return v; };
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -59,9 +61,8 @@ describe("the card under the page", () => {
     await act(async () => { jobNow.value = { hours: { waiting: true } }; });
     await strip();
     expect(root.querySelector(".job-strip")?.getAttribute("data-state")).toBe("waiting");
-    const open = vi.spyOn(mini.ui, "openView").mockImplementation(() => undefined as never);
     await press("Answer it");
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", params: { conversationId: "c1" } }));
+    expect(openJobChat).toHaveBeenCalledWith(expect.objectContaining({ id: "hours", chatId: "c1" }));
   });
 
   it("shows the answer as plain words, with the pages it came from", async () => {

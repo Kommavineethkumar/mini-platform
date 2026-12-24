@@ -134,12 +134,28 @@ describe("a job from the address field", () => {
     expect(J.jobLine(job)).toBe("It needs your answer to go on.");
   });
 
+  it("goes on in the chat the job has, and nowhere without one", () => {
+    J.openJobChat({});
+    expect(ui.openView).not.toHaveBeenCalled();
+    J.openJobChat({ chatId: "c1" });
+    expect(ui.openView).toHaveBeenCalledWith({ app: "dev.mini.agent", view: "panel", slot: "pane", params: { conversationId: "c1" } });
+  });
+
   it("counts a helper's tabs and pages as the job's", async () => {
     const job = await begin();
     agent.runs.push({ id: "run_2", conversationId: "x", status: "running", parentRunId: "run_1" });
     await J.lookAtJobs();
     expect(J.jobOfRun("run_2")?.id).toBe(job.id);
     expect(J.jobOfRun("run_9")).toBeUndefined();
+  });
+
+  it("knows its run from the first page it opens, before the next look", async () => {
+    await J.startJob("find the hours");
+    await settled();
+    agent.runs.push({ id: "run_1", conversationId: "c", status: "running", triggerSource: jobSource(only().id) }, { id: "run_9", conversationId: "d", status: "running" });
+    expect(await J.isJobRun("run_9")).toBe(false);
+    expect(await J.isJobRun("run_1")).toBe(true);
+    expect(await J.isJobRun(undefined)).toBe(false);
   });
 });
 

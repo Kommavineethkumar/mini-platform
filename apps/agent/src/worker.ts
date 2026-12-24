@@ -267,6 +267,15 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
  * (`agent`, `external`). Undefined for the owner: the person, Mini itself, and the Agent's own view and worker (a model's run
  * reaches the host as `agent`).
  */
+/**
+ * A job given in the Browser's address bar: the Browser shows it, stops it and says when its answer is there (apps/browser/src/jobs.ts),
+ * so the island and the "Agent finished" notice do not say it a second time. The host holds a call that needs a yes only for a moment,
+ * so the run soon says that it waits and the Browser's card can say it too; who may decide what is the same. Only the Browser itself can ask for that: a run any other
+ * app starts is always shown.
+ */
+const shownByBrowser = (ctx: WorkerCtx, source: unknown): boolean =>
+  ctx.actor?.kind === "app" && (ctx.actor as { appId?: string }).appId === "dev.mini.browser" && typeof source === "string" && source.startsWith("addressbar:");
+
 /** What a run said since the person last wrote to it. A reader that shows their words between its answers needs the last one alone. */
 function saidSince(run: Pick<Run, "segments">): string {
   const at = run.segments.map((s) => s.type).lastIndexOf("steer");
@@ -662,7 +671,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   const cfg = readSettings(ctx.settings);
   const live = input.live === true && !notOwner(ctx);
   const look = o.look;
-  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live });
+  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live, ...(shownByBrowser(ctx, input.triggerSource) ? { quiet: true, invokeWaitMs: 1_000 } : {}) });
   const store = new AgentStore(platform.store);
   const conversationId = typeof input.conversationId === "string" && input.conversationId ? input.conversationId : undefined;
   const dryRun = input.dryRun === true;

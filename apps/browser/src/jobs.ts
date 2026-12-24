@@ -109,6 +109,14 @@ async function learnRuns(): Promise<void> {
   }
 }
 
+/** Whether a run is a job's. One that has just begun may not be known yet: then the Agent is asked. */
+export async function isJobRun(runId: string | undefined): Promise<boolean> {
+  if (!runId || jobOfRun(runId)) return !!runId;
+  if (!jobs.peek().some((j) => isWorking(j) && !j.runId)) return false;
+  await learnRuns().catch(() => {});
+  return !!jobOfRun(runId);
+}
+
 // ---------------------------------------------------------------- starting and ending
 
 /** Jobs whose `agent.ask.v1` this view is waiting for: their end comes with its answer. */

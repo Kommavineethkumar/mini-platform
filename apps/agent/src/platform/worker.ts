@@ -13,8 +13,8 @@ import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader,
 const INVOKE_WAIT_MS = 120_000;
 
 
-/** `invokeWaitMs`: how long the host holds a call that needs a decision (a run nobody watches asks for none: 0). */
-export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number; live?: boolean } = {}): AgentPlatform {
+/** `invokeWaitMs`: how long the host holds a call that needs a decision (a run nobody watches asks for none: 0). `quiet`: who asked shows the run itself, so the island says nothing of it. */
+export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number; live?: boolean; quiet?: boolean } = {}): AgentPlatform {
   const waitMs = o.invokeWaitMs ?? INVOKE_WAIT_MS;
   const runs = new Map<string, Run>();
   // Older hosts expose no deadline; use their conservative default call limit.
@@ -187,7 +187,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
         runs.set(ev.run.id, ev.run);
         while (runs.size > 16) runs.delete(runs.keys().next().value!);
       }
-      if (ev.type !== "island") return;
+      if (ev.type !== "island" || o.quiet) return;
       ctx.cap("notify", "island", { state: ev.state, text: islandText(ev.text, runs.values()) }).catch(() => {});
     },
     async endTask(task) {

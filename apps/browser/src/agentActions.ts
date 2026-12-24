@@ -25,7 +25,7 @@ import { suggestCardAction } from "./agentCardAction";
 import { assertAllowed } from "./orgPolicy";
 import { assertLinkSafe } from "./linkWarn";
 import { runOf } from "./agent";
-import { jobOfRun } from "./jobs";
+import { isJobRun } from "./jobs";
 import { foundByOn, runWithChat, sameRun } from "./core/kinFound";
 import { searchAction } from "./agentSearch";
 import { transcriptAction } from "./agentTranscript";
@@ -53,7 +53,7 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
     const incognito = input.incognito === true;
     await dispatch({ type: "open", id, url, agent: true, private: incognito, activate: false, now: Date.now(), parentId: parent ?? null, ...(runOf(input) ? { run: runWithChat(runOf(input), found, incognito) } : {}) });
     // A job from the address field has its own card, which says what it is doing (ui/Jobs.tsx).
-    if (!jobOfRun(input.runId)) void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }).catch(() => {});
+    void isJobRun(input.runId).then((job) => (job ? undefined : mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }))).catch(() => {});
     tab = tabs.value.tabs.find((t) => t.id === id);
     if (!tab) throw new MiniApiError("internal", "The new tab did not open.");
     // A tab that isn't on screen has no page yet: create it (hidden) and wait for it.

@@ -112,6 +112,8 @@ describe("a job in the address field", () => {
     expect(looksLikeJob("trouver les horaires de la clinique")).toBe(true);
   });
   it("sends the person's words first, so they name the chat", () => {
-    expect(jobPrompt("find the hours").split("\n")[0]).toBe("find the hours");
+    // A sentence of its own, so the chat and the run are named after it and not after what follows.
+    expect(jobPrompt("find the hours").split("\n")[0]).toBe("find the hours.");
+    expect(jobPrompt("when does it open?").split("\n")[0]).toBe("when does it open?");
   });
 });
