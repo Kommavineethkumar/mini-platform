@@ -63,7 +63,7 @@ describe("the way in", () => {
     laterReadyAsk.value = true;
     act(() => render(<LaterReadyDialog />, root)); await settle();
     const dialog = must(document.querySelector("[role=dialog]"), "dialog");
-    expect(dialog.textContent).toContain("Every day at 8:00");
+    expect(dialog.textContent).toMatch(/Every dayFirst: Tomorrow at 8:00/);
     expect(dialog.textContent).not.toContain("AI service"); // there is none here
     await press("5 pages");
     await press("Set time");

@@ -232,6 +232,28 @@ fn viewers_and_guests_read_but_get_403_on_writes_and_outsiders_see_nothing() {
 }
 
 #[test]
+fn a_persons_own_switch_among_the_teams_rules_is_theirs_to_change() {
+    let p = start();
+    let c = crew(&p);
+    let rules = format!("/orgs/{}/collab/workspace/{}/core/rules", c.w.org, c.w.eng);
+    let (mine, off) = (format!("off-{}", c.rahul_id), json!({"v": 1, "off": true}));
+    let a = p.ok(ops(&p, &rules, &c.rahul, json!([{"op": "set", "id": mine, "value": off}])));
+    assert_eq!(a["rejected"], json!([]));
+    // Not even who runs the place changes it, and what else they send goes through.
+    let b = p.ok(ops(&p, &rules, &c.w.op, json!([
+        {"op": "del", "id": mine}, {"op": "set", "id": mine, "value": {"v": 1, "off": false}}, {"op": "set", "id": "rule-1", "value": {"v": 1}}
+    ])));
+    assert_eq!(b["rejected"], json!([{"i": 0, "code": "not_yours"}, {"i": 1, "code": "not_yours"}]));
+    assert_eq!(receipts(&b["applied"]), json!([{"i": 2, "seq": 2}]));
+    assert_eq!(p.ok(p.get(&rules, &c.rahul))["entries"][&mine]["value"], off);
+    // They take it back themselves, a teammate's rule is everybody's, and the same name in another room means nothing.
+    let mine_again = p.ok(ops(&p, &rules, &c.rahul, json!([{"op": "del", "id": mine}, {"op": "set", "id": "rule-1", "value": {"v": 1, "on": false}}])));
+    assert_eq!(mine_again["rejected"], json!([]));
+    p.ok(ops(&p, &room(&c, "rules"), &c.rahul, json!([{"op": "set", "id": mine, "value": 1}])));
+    assert_eq!(p.ok(ops(&p, &room(&c, "rules"), &c.w.op, json!([{"op": "del", "id": mine}])))["rejected"], json!([]));
+}
+
+#[test]
 fn a_project_viewer_reads_the_project_room_only() {
     let p = start();
     let c = crew(&p);

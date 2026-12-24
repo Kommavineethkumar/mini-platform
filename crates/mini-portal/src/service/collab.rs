@@ -494,6 +494,10 @@ fn send_with_limit(
                 ("a", key, value, tomb, if_seq, None)
             }
         };
+        if !theirs(p, ns, &key, user) {
+            rejected.push(json!({"i": i, "code": "not_yours"}));
+            continue;
+        }
         let original_value = value.clone();
         let previous = tx.collab_entry(&room.key, ns, &key)?;
         let live = previous.as_ref().filter(|row| !row.tomb);
@@ -578,6 +582,12 @@ fn send_with_limit(
         data = json!({"head": head, "roomGeneration": room_generation, "session": session});
     }
     Ok((answer, Some(room.draft(user, data))))
+}
+
+/// Whether an entry is `user`'s to write. Every entry is, but a person's own switch among the team's rules
+/// (`off-<userId>`, docs/design/team-rules.md): only they say whether rules run for what they do.
+fn theirs(p: &RoomPath, ns: &str, key: &str, user: &User) -> bool {
+    p.app_id != "core" || p.room != "rules" || ns != "e" || key.strip_prefix("off-").is_none_or(|id| id == user.id)
 }
 
 fn walkthrough_room(p: &RoomPath) -> bool {

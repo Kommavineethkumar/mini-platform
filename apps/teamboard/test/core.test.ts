@@ -159,6 +159,9 @@ describe("due dates", () => {
     expect(dueInfo("2026-11-16", today)).toEqual({ label: "Overdue 2 days", tone: "overdue" });
     expect(dueInfo("2026-11-20", today)).toEqual({ label: "Due Fri", tone: "soon" });
     expect(dueInfo("2026-12-03", today)).toEqual({ label: "Due Dec 3", tone: "later" });
+    // Far enough away that the day alone would be taken for this year's, it has its year.
+    expect(dueInfo("2027-11-18", today)).toEqual({ label: "Due Nov 18, 2027", tone: "later" });
+    expect(dueInfo("2027-01-05", today)).toEqual({ label: "Due Jan 5", tone: "later" });
     expect(dueInfo(null, today)).toBeNull();
     expect(dueInfo("soon", today)).toBeNull();
   });

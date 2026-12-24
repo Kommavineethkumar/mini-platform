@@ -74,6 +74,15 @@ describe("a line in plain words", () => {
     expect(read("Sundance film 4 May 2027")?.name).toBe("Sundance film");
     expect(read("Room 12 painting 4 May 2027")?.name).toBe("Room 12 painting");
   });
+  it("counts to the start of a stretch of hours, not to its end", () => {
+    const time = (s: string) => { const r = read(`Exam 30 Dec ${s}`); return [r?.name, r?.time]; };
+    expect(["9 - 11 am", "1:30 to 3pm", "11-1 pm", "9am - 5pm", "10:00-12:30", "10 pm to 1 am", "5 pm"].map(time)).toEqual([["Exam", "09:00"], ["Exam", "13:30"], ["Exam", "11:00"], ["Exam", "09:00"], ["Exam", "10:00"], ["Exam", "22:00"], ["Exam", "17:00"]]);
+    expect(read("Dinner 30 Dec 3-5 people")).toMatchObject({ name: "Dinner, 3-5 people" });
+  });
+  it("reads a short year at the end of the line as the year", () => {
+    expect([read("Exam 5 Jan 28"), read("Exam Jan 5, 28"), read("Exam 5 Jan '28")]).toEqual(Array(3).fill({ name: "Exam", date: "2028-01-05" }));
+    expect(read("Dinner 5 Jan 12")).toMatchObject({ name: "Dinner, 12", date: "2027-01-05" });
+  });
   it("keeps 29 February", () => {
     expect(read("Exam 29 Feb")).toMatchObject({ date: "2028-02-29", other: "2024-02-29" });
     expect(row({ ...read("Birthday 29 Feb every year") })).toMatchObject({ day: "2027-02-28", date: "2024-02-29" });
