@@ -31,6 +31,7 @@ import { onThisBoard, openRecipesFor, useRecipesHere } from "./recipeThis";
 import { TaskProposals } from "./TaskProposals";
 import { usePlanTime } from "./PlanTime";
 import { FromNotes } from "./FromNotes";
+import { useFocusTask } from "./FocusOnTask";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { useHandOver } from "./HandOver";
@@ -478,6 +479,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
   const planning = usePlanTime({ task, due: displayedDue, today, done: task.column === boardDoneColumn(data.board) });
+  const focusing = useFocusTask({ task, done: task.column === boardDoneColumn(data.board), shared: !data.board.personal });
   // Notes that are nothing but steps would say every line twice, so their box folds away. It stays as it is once the person is in it.
   const [notesAs, setNotesAs] = useState<"box" | "fold" | null>(null);
   const folded = notesAs === "fold" || (notesAs === null && onlySteps(displayedNotes.notes));
@@ -1050,6 +1052,10 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
               {planning.beside}
             </div>
             {planning.line}
+            {(focusing.button || focusing.said) && <>
+              <span class="k">Focus</span>
+              <div class="focus-row">{focusing.button}{focusing.said && <span class="muted">{focusing.said}</span>}</div>
+            </>}
             <span class="k">Created by</span>
             <span class="v">{task.createdBy.name}{task.via ? <> <ViaPill via={task.via} /></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
             <details class="set-disc kv-more" open={moreDetailsOpen || undefined}>

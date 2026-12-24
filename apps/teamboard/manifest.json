@@ -1475,7 +1475,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, and see whether Focus is here and how long you focused on an open task"
     },
     {
       "id": "portal.api",
@@ -1493,7 +1493,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, open what is linked to a task in its own app, and open Recipes with a task to run one on it"
+      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, open what is linked to a task in its own app, open Recipes with a task to run one on it, and open Focus with a task when you press Focus on this"
     },
     {
       "id": "collab.messages",

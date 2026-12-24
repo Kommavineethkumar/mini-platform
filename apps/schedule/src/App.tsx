@@ -112,6 +112,7 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { RecipeThis } from "./RecipeThis";
+import { OpenFocus } from "./OpenFocus";
 import { StripNotes, TakeNotes } from "./TakeNotes";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
 import { meetingFacts, meetingId, notesOf, occurrenceOn } from "./meetingNotes";
@@ -1837,6 +1838,9 @@ export function App() {
     finally { undoing.current.delete(p); if (relevant()) showUndoState(n => n + 1); }
   };
 
+  /** "Start focus" on a time this person set aside for a task (OpenFocus.tsx). A shared event never says what it is for. */
+  const startFocus = (value: ScheduleEvent, own: boolean, planned: Span | null) => (own || !shared) && value.about &&
+    <OpenFocus about={value.about} planned={planned} now={now} onError={(e) => setNotice(`Could not open Focus: ${explain(e)}`)} />;
   /** What an event the person sees alone was set aside for, for its dialog: a press opens it in its own app. */
   const forTask = (about: EventAbout | undefined, more?: ComponentChildren): EventDialogProps["about"] => {
     const said = aboutSaid(about);
@@ -2029,8 +2033,9 @@ export function App() {
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
   const stripActs = (o: Occurrence) => {
     const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
+    const focus = startFocus(o.value, o.private, o.value);
     const s = offersNotes(o) && stored.find((e) => e.private === o.private && e.id === o.eventId), use = s ? notesUse(s, o.day) : undefined;
-    return use ? <StripNotes key={use.meeting.key} title={o.value.title} join={toJoin} {...use} /> : toJoin && <span class="card-acts">{toJoin}</span>;
+    return use ? <StripNotes key={use.meeting.key} title={o.value.title} join={<>{toJoin}{focus}</>} {...use} /> : (toJoin || focus) && <span class="card-acts">{toJoin}{focus}</span>;
   };
   /** "Have things ready" (Labs, bring.ts) for the event that is open: this person's own list, whoever else is on the event. */
   const bringFor = (s: Stored, day: string): EventDialogProps["bring"] => {
