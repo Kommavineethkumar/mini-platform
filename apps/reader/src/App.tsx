@@ -11,7 +11,7 @@ import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nex
 import { makeHandlers } from "./handlers";
 import { useKeepFocus } from "./keepFocus";
 import { isPdfPath, openTarget, requirePdfPath } from "./policy";
-import { documentCapture, keptAboutView, shareText } from "./notesHandoff";
+import { documentCapture, keptAboutView, passageSource, shareText } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
@@ -21,6 +21,8 @@ import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { JumpBackButton, useJumpBack } from "./useJumpBack";
 import { usePlaces } from "./usePlaces";
+import { pagesWords, selectedPages, selectionOn } from "./selectionPages";
+import { arrivalQuote, useArrival } from "./useArrival";
 import { useOpenPdfs } from "./useOpenPdfs";
 import { openRowId } from "./openPdfs";
 import { gravityLab } from "./placeLight";
@@ -43,6 +45,8 @@ import { lazyPanel } from "./lazyPanel";
 import { useReaderLabs } from "./labs/useReaderLabs";
 import { useStudy } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
+import { useAllStudies } from "./study/useAllStudies";
+import { useShare } from "./study/useShare";
 import { ExcerptChip } from "./study/ExcerptChip";
 import { recallMarks, useRecall } from "./study/useRecall";
 import { RecallBar } from "./study/RecallBar";
@@ -92,15 +96,6 @@ function useSession() {
 }
 
 const selectionText = () => { try { return String(window.getSelection() ?? ""); } catch { return ""; } };
-function selectedTextOnPage(stage: HTMLElement | null, page: number): string {
-  if (!stage) return "";
-  const selection = stage.ownerDocument.getSelection();
-  if (!selection?.anchorNode || !selection.focusNode) return "";
-  const owningPage = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(".page[data-page], .rpage[data-page]");
-  const anchor = owningPage(selection.anchorNode);
-  return anchor && stage.contains(anchor) && anchor === owningPage(selection.focusNode) && anchor.dataset.page === String(page)
-    ? String(selection).trim() : "";
-}
 /** The Reader's setting "Copy text as paragraphs": on unless the person turned it off. */
 const paragraphsOn = () => { try { return (mini.settings as { copyParagraphs?: unknown } | undefined)?.copyParagraphs !== false; } catch { return true; } };
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -222,6 +217,7 @@ export function App() {
   /** The page view's scroller, while it is mounted. */
   const pagesHandle = useRef<PageScrollerHandle | null>(null);
   const studyRef = useRef<ReturnType<typeof useStudy> | null>(null);
+  const arrivalRef = useRef<ReturnType<typeof useArrival> | null>(null);
   const setPagesHandle = useCallback((h: PageScrollerHandle | null) => { pagesHandle.current = h; }, []);
   /** One render queue for the app's lifetime: the page view and the thumbnails now, print later. */
   const [queue] = useState(() => new RenderQueue());
@@ -463,6 +459,9 @@ export function App() {
       const visit = commentsContextVisit.current;
       const opening = session.openPath(target.path, target.page);
       const generation = session.state.generation;
+      // The words another app quoted from it, to light once they are found.
+      const quote = arrivalQuote(p);
+      if (quote) { try { void arrivalRef.current?.seek(quote, target.page, requirePdfPath(target.path), opening); } catch { /* openPath says why */ } }
       void opening.then((st) => {
         // A superseded open can resolve with the replacement PDF's state, not its own.
         if (live && source && visit === commentsContextVisit.current && st.generation === generation &&
@@ -701,9 +700,16 @@ export function App() {
   const [team, setTeam] = useState<TeamApi | null>(null);
   // ---- Study (Labs: the Reader's `labsStudy`; study/) --------------------------------------------------------------------
   // Excerpts of the PDF become cards beside the pages, under its chapters, and a mind map in Canvas. Off, nothing is read.
-  const study = useStudy({ session, pages: pagesHandle, view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t) }, s, !!teamScope);
+  const study = useStudy({ session, pages: pagesHandle, view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t),
+    seek: (quote, page, path) => void arrivalRef.current?.seek(quote, page, path) }, s, !!teamScope);
   studyRef.current = study;
-  const openCard = (id: string) => { study.setOpen(true); study.setFocus(id); };
+  /** A teammate's card is among this PDF's, not in the list of every PDF's. */
+  const openCard = (id: string) => { allExcerpts.setScope("this"); study.setOpen(true); study.setFocus(id); };
+  const shareExcerpts = useShare({ tell: (t) => mini.ui.toast(t), problem: setNotice });
+  const allExcerpts = useAllStudies(study, s, activeContext()?.workspace, {
+    session, tell: (t) => mini.ui.toast(t),
+    open: (path, e) => { study.arrive(path, e.id); setNotice(""); void session.openPath(path, e.page).catch((x) => setNotice(explain(x))); },
+  });
   // Recall (Labs: the Reader's `labsRecall`; study/recall.ts): spaced review of the excerpts, each on its own page.
   const recall = useRecall(study, s, { tell: (t) => mini.ui.toast(t), say: (t) => say(t) });
   const recallCovered = recall.round && !recall.round.shown ? recall.current?.id ?? null : null;
@@ -756,6 +762,8 @@ export function App() {
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice, closeFind: () => { if (layers.current.findOpen) closeFind(); },
     focusPage: () => scroller.current?.focus({ preventScroll: true }),
   }, s, { open: study.open || !!visibleReviewTools, close: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); } });
+  // Opened at a passage another app quoted: its words are looked for and lit (useArrival.ts).
+  arrivalRef.current = useArrival({ session, view: () => ui.current.view(), light: labs.go, tell: (t) => mini.ui.toast(t), say: (t) => say(t) });
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
   async function openReview(ref: ReviewRef, prepared?: { rev: Awaited<ReturnType<typeof fetchRevision>>; view: ReviewView }) {
     const visit = ++reviewVisit.current;
@@ -1208,16 +1216,19 @@ export function App() {
     if (!model || agentPending.current === s.generation || !currentMenuPage()) return;
     const page = model.pages[s.page - 1];
     const sel = selectionText().trim();
+    const picked = sel ? selectedPages(scroller.current) : null;
     // Words selected in the page kept beside (Labs) are on that page, not on the one being read.
-    const from = (sel && labs.panel === "beside" && selectionSpot(rootRef.current, window.getSelection())?.page) || s.page;
+    const beside = (sel && !picked && labs.panel === "beside" && selectionSpot(rootRef.current, window.getSelection())?.page) || 0;
+    const from = picked?.from ?? (beside || s.page), to = picked?.to ?? from;
     const text = sel || page?.text || "";
+    const source = passageSource(s, from, picked || beside ? sel : "");
     agentPending.current = s.generation;
     paintHandoffs(n => n + 1);
     setPopover("");
     setNotice("");
     const unconfirmed = "Could not confirm the handoff. Check Agent before trying again.";
     try {
-      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${from}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${from}`, text: text.slice(0, 12_000) }] } });
+      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (${pagesWords(from, to)}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, ${to > from ? pagesWords(from, to) : `p. ${from}`}`, text: text.slice(0, 12_000), ...(source ? { from: source } : {}) }] } });
       if (s.generation !== session.state.generation || r.ok) return;
       if (r.status === "pending") setNotice("Sending to Agent is waiting for approval in Requests.");
       else if (r.status === "none") setNotice("No Agent is installed to send this to.");
@@ -1237,19 +1248,19 @@ export function App() {
     if (popover !== "more") return;
     const doc = scroller.current?.ownerDocument;
     if (!doc) return;
-    const update = () => setNotesHasSelection(!!selectedTextOnPage(scroller.current, s.page));
+    const update = () => setNotesHasSelection(!!selectionOn(scroller.current, s.page));
     update();
     doc.addEventListener("selectionchange", update);
     return () => doc.removeEventListener("selectionchange", update);
   }, [popover, s.generation, s.page]);
   const sendToNotes = async () => {
     if (!model || notesPending.current === s.generation || !currentMenuPage()) return;
-    const sel = selectedTextOnPage(scroller.current, s.page);
-    const c = citation(s.title, model, s.page, sel || undefined);
+    const picked = selectionOn(scroller.current, s.page), sel = picked?.text ?? "", from = picked?.from ?? s.page;
+    const c = citation(s.title, model, from, sel || undefined, picked?.to);
     // Notes' capture sheet opens with the selection (or the page's text) and where it came from; nothing is saved until the
     // person presses Save there (notesHandoff.ts).
     const chosen = (sel && paragraphsOn() && selectedParagraphs(scroller.current, model)) || sel;
-    const handoff = shareText({ title: s.title, path: s.path, page: s.page }, chosen, model.pages[s.page - 1]?.text ?? "", c.text);
+    const handoff = shareText({ title: s.title, path: s.path, page: from }, chosen, model.pages[s.page - 1]?.text ?? "", c.text);
     notesPending.current = s.generation;
     paintHandoffs(n => n + 1);
     setPopover("");
@@ -1281,7 +1292,8 @@ export function App() {
   const citationRequest = useRef(0);
   const copyCitation = async () => {
     if (!model || !currentMenuPage()) return;
-    const c = citation(s.title, model, s.page, selectedTextOnPage(scroller.current, s.page) || undefined);
+    const picked = selectionOn(scroller.current, s.page);
+    const c = citation(s.title, model, picked?.from ?? s.page, picked?.text, picked?.to);
     const request = ++citationRequest.current;
     const current = () => request === citationRequest.current && s.generation === session.state.generation && s.page === session.state.page;
     setPopover("");
@@ -1339,6 +1351,7 @@ export function App() {
       const L = layers.current;
       if (L.presenting) leavePresenting();
       else if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { closeFind(); } else if (follow.on) follow.stop(); else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
+      else if (labs.brief) labs.unlight();
     },
   };
   const keyCommands = useRef(commands);
@@ -1671,7 +1684,7 @@ export function App() {
         </aside>
       ))}
       {ready && !presenting && study.open && !visibleReviewTools && (
-        <StudyPanel api={study} team={team?.panel ?? null} title={s.title || s.name} onGoChapter={jumpTo} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
+        <StudyPanel api={study} team={team?.panel ?? null} title={s.title || s.name} path={s.path} all={allExcerpts} share={shareExcerpts} onGoChapter={jumpTo} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
           onClose={() => { study.setOpen(false); scroller.current?.focus({ preventScroll: true }); }} />
       )}
       {!presenting && labs.panel && <LabPanels key={labs.panel} api={labs} s={s} narrow={width > 0 && width <= 760}
@@ -1682,7 +1695,7 @@ export function App() {
       {ready && !presenting && recall.round && <RecallBar api={recall} />}
       {ready && !presenting && <FollowStrip follow={follow} />}
       {ready && teamScope && <TeamMarks key={teamScope.key} scope={teamScope} session={session} s={s} study={study} quiet={presenting || !!follow.on || !!recall.round}
-        openStudy={() => { if (visibleReviewTools) closeReviewTools(visibleReviewTools); study.setOpen(true); }} refocus={() => scroller.current?.focus({ preventScroll: true })}
+        openStudy={() => { if (visibleReviewTools) closeReviewTools(visibleReviewTools); allExcerpts.setScope("this"); study.setOpen(true); }} refocus={() => scroller.current?.focus({ preventScroll: true })}
         tell={(t) => mini.ui.toast(t)} say={(t) => say(t)} onApi={setTeam} onLoadFailed={() => setNotice("Couldn’t load team highlights. Your PDF is still open.")} />}
       {ready && !presenting && study.on && study.keeps && view === "page" && picked?.generation === s.generation && (
         <ExcerptChip where={() => pagesHandle.current?.selectionEnd?.() ?? null} root={rootRef} stage={scroller} onExcerpt={study.excerpt} />
@@ -1719,7 +1732,7 @@ export function App() {
           setNoticeEntry({ text: "Couldn’t open print options. Your PDF is still open.", printGeneration: printFor.generation });
         }} />}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
-        onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
+        onClick={(e) => { if (labs.brief) labs.unlight(); if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
         {ready && view === "page" && <h1 class="sr">{s.title}</h1>}
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}

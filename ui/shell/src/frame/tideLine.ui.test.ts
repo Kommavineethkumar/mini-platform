@@ -429,26 +429,41 @@ describe("native pages and the line", () => {
       expect(tideRoom.value).toBe(0);
     });
 
-    it("leaves the footer alone while another spot is free", () => {
+    it("sits in the footer while other spots are free too, so it is always in the same place", () => {
       pageBox = { left: 600, top: 0, width: 424, height: 768 };
       sidebar();
       away();
       timeOut("Missed");
       drawLine();
-      expect(line().hasAttribute("data-foot")).toBe(false);
-      expect(tideRoom.value).toBe(0);
-      expect(line().style.getPropertyValue("--tide-x")).toBe(""); // the middle of the window is free
+      expect(line().hasAttribute("data-foot")).toBe(true);
+      expect(line().style.getPropertyValue("--tide-x")).toBe("120px");
+      page.remove();
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(line().hasAttribute("data-foot")).toBe(true);
     });
 
-    it("moves off the sidebar when the window's middle lies on it and no page is native", () => {
+    it("stays on the window's edge, off a floating sidebar, while a spot is free there", () => {
       page.remove();
       sidebar();
+      side.classList.add("sheet");
       const base = must(vi.mocked(Element.prototype.getBoundingClientRect).getMockImplementation());
       vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) { return this === side ? at(0, 0, 600, 768) : base.call(this); });
       away();
       timeOut("Missed");
       drawLine();
+      expect(line().hasAttribute("data-foot")).toBe(false);
+      expect(tideRoom.value).toBe(0);
       expect(line().style.getPropertyValue("--tide-x")).toBe("648px");
+    });
+
+    it("sits in a floating sidebar's footer when nothing else is free", () => {
+      pageBox = { left: 200, top: 0, width: 824, height: 768 };
+      sidebar();
+      side.classList.add("sheet");
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(line().hasAttribute("data-foot")).toBe(true);
     });
 
     it("stays centred beside the icon rail, whose footer has no room for it", () => {

@@ -123,13 +123,15 @@ export function fold(s: string): string {
 export interface Citation { label: string; text: string; page: number; blockId?: string }
 
 /** `[Title, p. 12] “quote”`: stable, human-readable, and carries the page the Reader can reopen. */
-export function citation(title: string, model: ReadingModel, page: number, quote?: string): Citation {
-  const p = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, model.pages.length));
+export function citation(title: string, model: ReadingModel, page: number, quote?: string, to?: number): Citation {
+  const inside = (n: number) => Math.min(Math.max(1, Math.floor(n) || 1), Math.max(1, model.pages.length));
+  const p = inside(page), last = to === undefined ? p : Math.max(p, inside(to));
   const entry = model.pages[p - 1];
-  const label = entry?.label && entry.label !== String(p) ? `${entry.label} (pdf ${p})` : String(p);
+  const labelOf = (n: number) => { const l = model.pages[n - 1]?.label; return l && l !== String(n) ? `${l} (pdf ${n})` : String(n); };
+  const where = last > p ? `pages ${labelOf(p)} to ${labelOf(last)}` : `p. ${labelOf(p)}`;
   const q = quote ? normalizeQuote(quote) : "";
   const block = q ? entry?.blocks.find((b) => fold(b.text).includes(fold(q))) : undefined;
-  return { label: `${title}, p. ${label}`, page: p, ...(block ? { blockId: block.id } : {}), text: `[${title}, p. ${label}]${q ? ` “${q}”` : ""}` };
+  return { label: `${title}, ${where}`, page: p, ...(block ? { blockId: block.id } : {}), text: `[${title}, ${where}]${q ? ` “${q}”` : ""}` };
 }
 const normalizeQuote = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 400);
 

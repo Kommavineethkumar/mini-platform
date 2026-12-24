@@ -2,10 +2,12 @@ import { FsEntry } from "@mini/sdk";
 import { Button, Icon, Spinner } from "@mini/kit";
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { fileIcon } from "./fileIcon";
 import { FileName } from "./fileName";
+import { useFolds } from "./motion";
 import { dirname, join } from "./paths";
+import type { TreeMarks } from "./commit/model";
 
 /** How far in a level starts. Past the fourth a step is smaller, so the names of a deep folder keep room to be read. */
 const inset = (depth: number): number => Math.min(depth, 4) * 14 + Math.max(0, depth - 4) * 8;
@@ -24,6 +26,8 @@ interface Props {
   /** Keep a file beside the one being edited (Labs): ⌘/Ctrl with the press. */
   onBeside?(path: string): void;
   onSelectDir(path: string): void;
+  /** What git says of the files (Labs, commit/): said in words on the row. */
+  marks?: TreeMarks;
 }
 
 /** Whether the row of `path` is drawn: every folder above it is open and read. */
@@ -59,6 +63,7 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props & { sto
               <span class="chev">{isDir && <Icon name={open ? "down" : "right"} size={10} />}</span>
               <Icon name={isDir ? "folder" : fileIcon(e.name)} size={14} />
               <span class="t"><FileName name={e.name} /></span>
+              {p.marks && <GitMark path={path} open={open} marks={p.marks} />}
               {p.dirty.has(path) && <span class="dirty" aria-label="Unsaved changes" />}
             </button>
             {open && <div class="tree-kids" style={{ "--guide-x": `${13 + inset(depth)}px` }}>
@@ -70,6 +75,13 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props & { sto
       {!st.error && st.entries?.length === 0 && <div class="tree-note" style={{ paddingLeft: notePad }}>Empty folder</div>}
     </>
   );
+}
+
+/** The word for a changed file, and for a closed folder how many changed files it holds. */
+function GitMark({ path, open, marks }: { path: string; open: boolean; marks: TreeMarks }) {
+  const word = marks.files.get(path), inside = open ? 0 : marks.folders.get(path) ?? 0;
+  if (word) return <span class={`gmark ${word}`}><span class="sr-only">, </span>{word}</span>;
+  return inside ? <span class="gmark"><span class="sr-only">, </span><span aria-hidden="true">{inside}</span><span class="sr-only">{inside} changed inside</span></span> : null;
 }
 
 function moveTreeFocus(e: JSX.TargetedKeyboardEvent<HTMLDivElement>, toggle: Props["onToggle"]): void {
@@ -109,7 +121,10 @@ export const Tree = memo(function Tree(p: Props) {
   useEffect(() => { setAt(null); }, [p.active]);
   const first = p.dirs[""]?.entries?.[0]?.name;
   const stop = [at, p.active].find((path) => path !== null && drawn(path, p)) ?? first;
-  p = { ...p, stop } as Props;
-  return <div class="tree" role="tree" aria-label="Files" onKeyDown={e => moveTreeFocus(e, p.onToggle)}
+  const root = useRef<HTMLDivElement>(null);
+  const { dirs, expanded, onToggle } = p;
+  const pressed = useFolds(root, (path) => !expanded.has(path) ? "" : dirs[path]?.entries ? `files:${dirs[path].entries.length}` : dirs[path]?.error ? "error" : "reading");
+  p = { ...p, stop, onToggle: (path) => { pressed(path); onToggle(path); } } as Props;
+  return <div ref={root} class="tree" role="tree" aria-label="Files" onKeyDown={e => moveTreeFocus(e, p.onToggle)}
     onFocusIn={e => { const path = (e.target as HTMLElement).dataset.path; if (path) setAt(path); }} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} p={p} /></div>;
 });

@@ -2,7 +2,7 @@ import { computed, effect, signal, untracked, useComputed } from "@preact/signal
 import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx } from "@mini/kit";
+import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx, useListMotion } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
 import { bookmarkAddressTaken, findBookmark } from "../core/bookmarks";
@@ -20,6 +20,7 @@ import { openAction } from "../agent";
 import type { MiniApiError, UiHandlerCtx } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
 import { READER_JUMP_MS, readerJump } from "../highlights";
+import { readerLeave } from "../readerLeave";
 import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible, owners } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, currentEngine, engineById, engines as engineList, engineBusy } from "../engines/registry";
@@ -118,7 +119,6 @@ import { RegionLasso } from "./RegionLasso";
 import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
 import { TabStrip } from "./TabStrip";
-import { useRowMotion } from "./rowMotion";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
@@ -137,6 +137,7 @@ import { changeLabel } from "../core/lookAgain";
 import { returnLabel, returnQuietText } from "../core/lookAgainPlace";
 import { PeekBar, dismissPeek, startPeek } from "./Peek";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
+import { ReaderSelectionMenu } from "./ReaderSelectionMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
 import { isAway } from "../core/place";
@@ -568,6 +569,8 @@ export function Main() {
         } else if (!r || r.state === "ready") readerJump.value = null; // open (it jumps), or it could not open (its note says why)
       });
     }));
+    // A page opened at a passage shows the words on the page itself, so Reader over that tab steps aside (passageOpen.ts).
+    stops.push(effect(() => { const id = readerLeave.value?.tabId; if (id) untracked(() => { if (readers.value[id]) { setReader(id, null); closeRewrite(id); } }); }));
     visible.value = isVisible(); // the shell reports visibility right after init, before this view mounted
     const offVis = mini.on("visibility", (v: boolean) => { visible.value = v; if (v) scheduleBounds(); });
     // Every layout change reports the page rect again: the shell's `rect` pushes (move, resize, slot, split), the
@@ -1705,6 +1708,7 @@ export function Main() {
               </Button>
             </div>
           )}
+          {rd?.state === "ready" && !internal && tab && !rewriteFront && <ReaderSelectionMenu tabId={tab.id} isPrivate={!!tab.private} />}
           <span class="sr-only reader-loading-status" role="status">{readerLoadingStatus}</span>
           {readerLoadingStatus && <div class="int" aria-hidden="true" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">{readerLoadingStatus}</span></div>}
           {tab && heldReason && !covered && (
@@ -2081,7 +2085,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
   };
   const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   const answered = useRef<HTMLDivElement>(null);
-  useRowMotion(answered, [...remembered.map(([p]) => p), "note"]);
+  useListMotion(answered, [...remembered.map(([p]) => p), "note"]);
   if (storageOpen) return <AgentStorageView tab={tab} onClose={() => setStorageOpen(false)} />;
   return (
     <Popup label="Site information" x={x} y={y} width={300} onClose={onClose}>

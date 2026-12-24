@@ -53,4 +53,4 @@ export function useTeamScope(): CollabScope | undefined {
 
 /** The page view's marks with the teammates' among them. */
 export const withTeam = (mine: ScrollerStudy | null, team: readonly StudyMark[], onPick: (id: string) => void): ScrollerStudy | null =>
-  team.length ? { marks: [...(mine?.marks ?? []), ...team], onPick: mine?.onPick ?? onPick } : mine;
+  team.length ? { marks: [...(mine?.marks ?? []), ...team], onPick: (id) => (team.some((m) => m.id === id) ? onPick(id) : mine?.onPick(id)) } : mine;

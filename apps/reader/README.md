@@ -92,6 +92,24 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   Study panel, with replies. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
   [docs/design/reader-team-highlights.md](../../docs/design/reader-team-highlights.md).
 
+## Open at a passage
+
+Notes, the Agent and Canvas keep words quoted from a PDF with where they came from ([sources](../../docs/design/sources.md)). They
+open the Reader with view params `{ path, page?, quote? }`: the PDF opens at the page and the words are lit, on the drawn page
+and in the reading view. `passageSeek.ts` looks on the page named, then the pages beside it, then outward through the rest of
+the PDF as its text arrives, and stops when another PDF opens or the person reads on elsewhere. Words that moved are lit where
+they are now, and a line names the page. Words that are gone, or a scan with no text, leave the page as it is and say so. The
+light goes with the next press on the page, or Escape. A pane that has the PDF open already does the same.
+
+A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
+both pages (`selectionPages.ts`). The citation reads "pages 3 to 4"; the source kept with the words names the first.
+
+## Study (Labs: `labsStudy`)
+
+Excerpts of a PDF as cards beside its pages: [Study](../../docs/design/reader-study.md). They go to Notes, the Agent and the
+clipboard (`study/share.ts`), are listed across every PDF of the workspace (`study/library.ts`), and show in Notes
+(`keptExcerpts.ts`).
+
 ## Agent and cross-app surface
 
 | action | side effect | what it gives |
@@ -116,7 +134,7 @@ open and on what page, and *Follow* keeps you on a person's page until you scrol
 the project the review was shared in). See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
-(`ask.agent` with the text attached) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Notes about this PDF** (under More › More…).
+(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Notes about this PDF** (under More › More…).
 
 ## Several PDFs at once
 

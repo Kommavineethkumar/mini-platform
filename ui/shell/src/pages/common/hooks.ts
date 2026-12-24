@@ -1,5 +1,5 @@
 import type { RefObject } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { SETTLE_SM, personActed, useListMotion, useSettle, type ListMotionOptions } from "@mini/kit";
 import { effect, untracked } from "@preact/signals";
 import { humanError } from "./errors";
@@ -228,14 +228,9 @@ const NO_ROWS: readonly string[] = [];
 
 /**
  * The kit's `useListMotion` for a page of the shell. `keys` is undefined until the rows have been read once: a page opens on a
- * press in this same document, so its first rows would otherwise arrive as if they had been added. `off` keeps one change
- * still (a request that came by itself).
+ * press in this same document, so its first rows would otherwise arrive as if they had been added (`ready`). `off` keeps one
+ * change still (a request that came by itself).
  */
-export function useRowMotion(ref: RefObject<HTMLElement | null>, keys: readonly string[] | undefined, opts?: ListMotionOptions & { off?: boolean }): void {
-  const read = useRef(false);
-  const off = useRef(false);
-  off.current = !!opts?.off;
-  const [box] = useState<RefObject<HTMLElement | null>>(() => ({ get current() { return read.current && !off.current ? ref.current : null; } }));
-  useListMotion(box, keys ?? NO_ROWS, opts);
-  useLayoutEffect(() => { read.current = keys !== undefined; });
+export function useRowMotion(ref: RefObject<HTMLElement | null>, keys: readonly string[] | undefined, { off, ...opts }: ListMotionOptions & { off?: boolean } = {}): void {
+  useListMotion(ref, keys ?? NO_ROWS, { ...opts, ready: keys !== undefined, still: off });
 }

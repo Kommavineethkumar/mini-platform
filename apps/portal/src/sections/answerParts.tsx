@@ -1,0 +1,94 @@
+// The parts an answer in a row is made of: the box under the row, the word that says it is done, and a list whose rows keep
+// their place while they are answered.
+import type { ComponentChildren, RefObject } from "preact";
+import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Field, Icon } from "@mini/kit";
+import { useArrive } from "../moves";
+import { keepPlace, type Kept, type Me } from "../answerHere";
+import { setAnswer, type Answer } from "../answerStore";
+import type { Session } from "../session";
+import { bare } from "../util";
+import "./answerHere.css";
+
+/** What an answer adds to its row: a line in the text, the buttons beside Open, and the box under it all. */
+export interface Slots { lines?: ComponentChildren; actions?: ComponentChildren; panel?: ComponentChildren }
+export type Draw = (slots: Slots) => ComponentChildren;
+
+export const meOf = (s: Session): Me => ({ role: s.role, isOperator: s.isOperator, workspaces: s.org.workspaces });
+/** One answer of this person in this organisation. */
+export const answerKey = (s: Session, about: string) => JSON.stringify([s.account, bare(s.org.id), s.me.user.id, about]);
+
+/** Rows that are being answered stay where they are, whatever the feed says meanwhile. */
+export function useKeptRows<T extends { key: string }>(items: readonly T[]): { rows: T[]; keep: (key: string, on: boolean) => void; keeps: (key: string) => boolean } {
+  const [kept, setKept] = useState<ReadonlyMap<string, Kept<T>>>(new Map());
+  const rows = keepPlace(items, kept), shown = useRef(rows);
+  shown.current = rows;
+  const keep = useCallback((key: string, on: boolean) => setKept(was => {
+    const index = shown.current.findIndex(i => i.key === key), item = shown.current[index];
+    if (on === was.has(key) || (on && !item)) return was;
+    const next = new Map(was);
+    if (on && item) next.set(key, { item, index }); else next.delete(key);
+    return next;
+  }), []);
+  return { rows, keep, keeps: key => kept.has(key) };
+}
+/** Asks the list to keep this row while `on`. */
+export function useKeep(keep: (on: boolean) => void, on: boolean): void {
+  const ref = useRef(keep);
+  ref.current = keep;
+  useLayoutEffect(() => { if (!on) return; ref.current(true); return () => ref.current(false); }, [on]);
+}
+export const busy = (a: Answer) => a.phase === "sending" || a.phase === "queued" || a.phase === "unclear";
+export const holds = (a: Answer) => !!a.open || busy(a) || a.fresh || (!!a.decided && a.phase !== "done");
+
+/**
+ * Where the keyboard goes after a press in the row: into the box it opened, back to the button when it closes, to the word that
+ * says it is done. `pressed` is set by the press; a row that redraws by itself moves nothing.
+ */
+export function useFollow(...of: Answer[]): { at: RefObject<HTMLSpanElement>; pressed: () => void } {
+  const at = useRef<HTMLSpanElement>(null), follow = useRef(false);
+  const sending = of.some(a => a.phase === "sending"), done = of.some(a => a.phase === "done" && a.fresh), open = of.some(a => a.open);
+  useLayoutEffect(() => {
+    const row = at.current?.closest("li");
+    if (!follow.current || !row || sending) return;
+    follow.current = false;
+    const find = (q: string) => row.querySelector<HTMLElement>(q);
+    (done ? find(".pt-answer-done") : open ? find(".pt-answer input:not(:disabled)") ?? find(".pt-answer .btn:not(:disabled)") : at.current?.querySelector<HTMLElement>(".btn"))?.focus();
+  }, [sending, done, open]);
+  return { at, pressed: () => { follow.current = true; } };
+}
+
+/** The buttons of an answer, beside the row's own Open. It draws no box, so the row lays them out itself. */
+export const Actions = ({ at, children }: { at: RefObject<HTMLSpanElement>; children?: ComponentChildren }) => <span ref={at} class="pt-answer-actions">{children}</span>;
+export const Done = ({ children }: { children: ComponentChildren }) => <span class="pt-answer-done" role="status" tabIndex={-1}><Icon name="check" size={13} />{children}</span>;
+
+/** A box under the row; Escape closes it and what was typed stays. */
+export function Under({ label, onClose, children }: { label: string; onClose?: (() => void) | undefined; children: ComponentChildren }) {
+  const ref = useRef<HTMLElement>(null);
+  useArrive(ref);
+  return <section ref={ref} class="pt-answer" aria-label={label}
+    onKeyDown={e => { if (e.key === "Escape" && !e.isComposing && onClose) { e.stopPropagation(); onClose(); } }}>{children}</section>;
+}
+
+/** One line to somebody, with who reads it said before it goes. Close keeps what was typed. */
+export function SayBox({ id, a, title, label, send, tells, wait, above, problem, onSend, onCheck, onClose }: {
+  /** The answer's key. */ id: string; a: Answer; title: string; label: string; send: string;
+  /** Who is told and who can read it. */ tells: ComponentChildren;
+  /** Still reading what is answered: typing is fine, sending waits. */ wait?: boolean;
+  above?: ComponentChildren; problem?: string | undefined; onSend: () => void; onCheck: () => void; onClose: () => void;
+}) {
+  const locked = busy(a), ready = !locked && !wait && !!a.text.trim() && !problem;
+  return (
+    <Under label={title} onClose={onClose}>
+      {above}
+      <Field label={label} value={a.text} disabled={locked} error={problem} onInput={text => setAnswer(id, { text, ...(a.attempt ? {} : { notice: "" }) })} onEnter={() => { if (ready) onSend(); }} />
+      {a.notice && <p class="pt-answer-notice" role="alert">{a.notice}</p>}
+      <div class="pt-answer-foot">
+        <span class="muted">{a.phase === "queued" ? <span role="status">Waiting for the connection. Mini sends it as soon as it can.</span> : tells}</span>
+        <Button size="sm" kind="ghost" onClick={onClose}>Close</Button>
+        {a.phase === "unclear" ? <Button size="sm" onClick={onCheck}>Check again</Button>
+          : a.phase !== "queued" && <Button size="sm" kind="primary" disabled={!ready} busy={a.phase === "sending"} onClick={onSend}>{a.phase === "sending" ? "Sending…" : send}</Button>}
+      </div>
+    </Under>
+  );
+}

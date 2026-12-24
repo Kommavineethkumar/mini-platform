@@ -88,3 +88,47 @@ export function splitOpen<T extends { appId: string; at: number }>(rows: readonl
   }
   return { shown: rows.filter((r) => keep.has(r)), more: rows.filter((r) => !keep.has(r)) };
 }
+
+/** A row of the sidebar and the gap under it, and the part of the window's height the rows above a list may take. */
+const ROW_PX = 38, ROWS_SHARE = 0.2;
+/**
+ * How many open apps keep a row of their own above a list, by the window's height. With more open they stand side by side as icons
+ * (OpenApps.tsx), so a dozen open apps take two lines and the list under them keeps its room.
+ */
+export const rowsAbove = (windowHeight: number): number => Math.max(2, Math.min(5, Math.floor((Math.max(0, windowHeight) * ROWS_SHARE) / ROW_PX)));
+
+/** The rail's fixed parts (window buttons, search, All apps, Show sidebar, workspace, Settings, account), and one of its icons with its gap. */
+const RAIL_CHROME_PX = 290, RAIL_ICON_PX = 40;
+/** App icons in the rail: never fewer, never more. */
+const RAIL_APPS_MIN = 3, RAIL_APPS_MAX = 12;
+
+export interface RailApps {
+  /** How many of the pinned apps show. */
+  pins: number;
+  /** The open apps that show besides those, in their own order. */
+  open: string[];
+  /** The height the tabs keep whatever else is there, in px. */
+  tabsPx: number;
+}
+
+/**
+ * How the rail of icons shares its height. The tabs get half of it when there are that many, and the apps the rest. Those are the pinned
+ * ones, but an open app that is not among them takes the place of the last of them, up to half: the one in front, then those that wait for the person, then the ones used last.
+ * `pinned` are the ids of the pinned apps, in order.
+ */
+export function railApps(windowHeight: number, tabs: number, pinned: readonly string[], rows: readonly { appId: string; at: number; front: boolean; calls?: boolean }[]): RailApps {
+  const icons = Math.max(0, Math.floor((windowHeight - RAIL_CHROME_PX) / RAIL_ICON_PX));
+  const forTabs = Math.min(tabs, Math.ceil(icons / 2));
+  const room = Math.max(RAIL_APPS_MIN, Math.min(RAIL_APPS_MAX, icons - forTabs));
+  const byUse = [...rows].sort((a, b) => Number(b.front) - Number(a.front) || Number(!!b.calls) - Number(!!a.calls) || b.at - a.at).map((r) => r.appId);
+  let pins = 0, open: string[] = [];
+  // A pin that makes way may be an open app itself, which then wants a place too: one more makes way until they fit.
+  for (let away = 0; away <= Math.floor(room / 2); away++) {
+    pins = Math.min(room - away, pinned.length);
+    const shown = pinned.slice(0, pins);
+    const others = byUse.filter((id) => !shown.includes(id));
+    open = others.slice(0, room - pins);
+    if (open.length === others.length) break;
+  }
+  return { pins, open: rows.map((r) => r.appId).filter((id) => open.includes(id)), tabsPx: forTabs * RAIL_ICON_PX };
+}
