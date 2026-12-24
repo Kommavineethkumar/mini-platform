@@ -175,7 +175,7 @@ export function fromTomorrow(o: { blocks: Mine[]; busy: Span[]; held: Span[]; no
 }
 
 /** Whether something ends up at another time than it has. */
-export const moves = (b: Span, to: Span | null): to is Span => !!to && (to.start !== b.start || to.end !== b.end);
+export const moves = (b: Span, to: Span | null): boolean => !!to && (to.start !== b.start || to.end !== b.end);
 
 // ------------------------------------------------------------------ when the plan no longer holds
 

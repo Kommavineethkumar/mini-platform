@@ -26,6 +26,8 @@ import { useSecondClock } from "./SecondClockView";
 import { DayTogether } from "./DayTogether";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import { write, type Written } from "./fitWrites";
+import { RestLineView, RestPanel } from "./RestOfDay";
+import { FOCUS_APP, useRestOfDay } from "./useRestOfDay";
 import { NoteTodos, todosSaid } from "./NoteTodos";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
 import { blockSaid } from "./taskBlocks";
@@ -817,6 +819,24 @@ export function App() {
   // Only where the week is drawn and a block can stay on this device.
   const fitShown = labs.fitTasks && fitWhere !== null && (view === "week" || view === "day");
   const fitNarrow = width <= PANEL_NARROW;
+  // "Move the rest of the day" (Labs, useRestOfDay.ts): only the blocks Fit my tasks, the River and Hold focus time made, and what the person ticks.
+  const rest = useRestOfDay({
+    on: labs.restOfDay, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12,
+    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" }, turnout: replies.turnout,
+    ready: !!room && rs.status !== "loading" && (room.scope.kind === "personal" || (privateRoom ? ps.status !== "loading" : privateRecovery !== null && privateRecovery !== "loading")),
+    canWrite: fitWhere !== null, focusHere: !!apps?.some((x) => x.id === FOCUS_APP && x.enabled), tasks: labs.fitTasks ? fit.tasks : null,
+    roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
+    onShow: () => { if (fit.open) fit.setOpen(false); setTogether(false); setAnchor(startOfDay(Date.now())); setView((v) => (v === "week" ? v : "day")); },
+    onCannot: setNotice,
+    onWritten: (written, said) => fitWritten.current(written, said),
+  });
+  const restCan = labs.restOfDay && fitWhere !== null;
+  const restShown = restCan && (view === "week" || view === "day") && days.includes(todayStart);
+  const restOpen = restShown && rest.open;
+  // Elsewhere there is nothing to see it in: the panel goes, and with it what was only looked at.
+  useEffect(() => { if (rest.open && !restShown) rest.close(); }, [rest.open, restShown]);
+  useEffect(() => { if (fit.open && rest.open) rest.close(); }, [fit.open]);
+  const closeRest = () => { rest.close(); requestAnimationFrame(() => (document.querySelector<HTMLElement>(".schedule-app .rest-line button") ?? moreWrap.current?.querySelector("button"))?.focus({ preventScroll: true })); };
   const closeFit = () => { fit.setOpen(false); requestAnimationFrame(() => (document.querySelector<HTMLElement>(".schedule-app .fit-line button") ?? moreWrap.current?.querySelector("button"))?.focus({ preventScroll: true })); };
 
   // "Join meeting" (joinAction.ts): cleared on every render and set again only once there is a room (below), so a render
@@ -1167,7 +1187,7 @@ export function App() {
     });
   };
   openFound.current = openOccurrence;
-  /** "Fit my tasks" (Labs) added, moved or took away blocks: one Undo for all of them. */
+  /** "Fit my tasks" or "Move the rest of the day" (Labs) added, moved or took away blocks: one Undo for all of them. */
   fitWritten.current = (written, said) => {
     const own = fitWhere === "private", target = roomFor(own);
     const [first, ...others] = !target ? [] : written.map((w): Undoable<Room> => ({
@@ -1252,6 +1272,7 @@ export function App() {
       }
       if (onlyTime) indicateTime();
       if (!saved || !numbered(saved)) return;
+      if (!occ.repeating) rest.byHand(source.id, to);
       const kept = offerUndo({ room: target, private: occ.private, id: source.id, value: reviewed.value, before: reviewed.seq, after: saved.seq, day: occ.value.start, step: true },
         movedSaid(occ.value, to, occ.repeating, Date.now(), hour12), onlyTime ? "" : `“${to.title}” is now ${spokenSpan(to, hour12)}.`, REST_MS);
       // Steps that count as one move are one here too: the series as it was before the first of them, and the day it began on.
@@ -1692,7 +1713,7 @@ export function App() {
     }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
   };
   const wentShown = labs.weekWent && view === "week";
-  const hasMore = offersBusy || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown;
+  const hasMore = offersBusy || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown || restCan;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1736,14 +1757,16 @@ export function App() {
   const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
   // One line above the grid at a time: what a search found, a question that waits for an answer, then tasks with no time, then time to hold. None beside the panel.
   const someoneAsks = which.open.some((t) => t.asksMe);
-  const fitSays = fitShown && !fit.open && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek) : null;
-  const lineTaken = someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || fitSays !== null;
-  const fitLine = fitSays && <FitLine fit={fit} says={fitSays} />;
+  // What changed about today is said before what could still be planned, and only where today is on screen.
+  const restLine = restShown && !fit.open && eventsRead && elsewhereFound.length === 0 && !someoneAsks ? rest.line : null;
+  const fitSays = fitShown && !fit.open && !restOpen && !restLine && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek) : null;
+  const lineTaken = someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || restOpen || restLine !== null || fitSays !== null;
+  const fitLine = restLine ? <RestLineView rest={rest} line={restLine} hour12={hour12} /> : fitSays && <FitLine fit={fit} says={fitSays} />;
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
     const all = dayLoads(occurrences, days, mine, now);
-    return { days: all, said: holdShown || fitSays ? null : weekSaid(all, occurrences, mine, now) };
+    return { days: all, said: holdShown || fitSays || restLine ? null : weekSaid(all, occurrences, mine, now) };
   };
 
   /** The notes of one occurrence, from the event as it is stored. */
@@ -1760,6 +1783,7 @@ export function App() {
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
   const stripActs = (o: Occurrence) => {
     const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
+    if (restShown && !restLine && rest.isOn(o)) return <span class="card-acts">{toJoin}<Button size="sm" kind="ghost" haspopup="dialog" onClick={rest.start}>Running late…</Button></span>;
     const s = offersNotes(o) && stored.find((e) => e.private === o.private && e.id === o.eventId), use = s ? notesUse(s, o.day) : undefined;
     return use ? <StripNotes key={use.meeting.key} title={o.value.title} join={toJoin} {...use} /> : toJoin && <span class="card-acts">{toJoin}</span>;
   };
@@ -1846,7 +1870,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
-        <Button kind={fitShown && fit.open ? undefined : "primary"} size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
+        <Button kind={(fitShown && fit.open) || restOpen ? undefined : "primary"} size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -1871,8 +1895,9 @@ export function App() {
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
           </>}
-          {(offersBusy || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown) && <>
+          {(offersBusy || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown || restCan) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
+            {restCan && <MenuItem icon="history" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
             {wentShown && <MenuItem icon="clock" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
@@ -2042,7 +2067,7 @@ export function App() {
             rootRef={viewRoot}
             search={q}
             days={days}
-            entries={shown}
+            entries={restOpen ? shown.filter((o) => !rest.was.has(o.id)) : shown}
             overlays={overlays}
             marks={marks}
             onOpenMark={openQuestion}
@@ -2056,10 +2081,11 @@ export function App() {
             readOnly={!canCreate}
             solo={scope.kind === "personal"}
             draftAudience={defaultVisibility}
-            ghosts={fitShown ? fit.ghosts : undefined}
-            onLeaveOut={(id) => fit.leaveOut(ghostKey(id))}
+            ghosts={restOpen ? rest.ghosts : fitShown ? fit.ghosts : undefined}
+            moving={restOpen ? rest.was : undefined}
+            onLeaveOut={(id) => { const o = restOpen && rest.ghosts.find((g) => g.id === id); if (o) rest.tick(o.eventId, false); else fit.leaveOut(ghostKey(id)); }}
             taskSaid={labs.fitTasks ? (o) => (o.private || scope.kind === "personal" ? blockSaid(o.value, fit.tasks, now) : null) : undefined}
-            onOpen={(id) => { if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
+            onOpen={(id) => { if (restOpen && rest.was.has(id)) { rest.reveal(id); return; } if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
             onCreate={(span, clicked) => openNew(newDraft(now, span, defaultVisibility), !clicked)}
             onChange={change}
@@ -2076,6 +2102,7 @@ export function App() {
             <FitPanel fit={fit} now={now} hour12={hour12} narrow={fitNarrow} onClose={closeFit}
               othersSeeBusy={busyShown && fitWhere === "private"} week={fitWeek} goesBy={`${goesBy({ onlyMe: privateRoom !== null, offline: rs.status === "offline", unknown: [] })} Weekdays, 8 AM to 6 PM.`} />
           )}
+          {restOpen && <RestPanel rest={rest} now={now} hour12={hour12} narrow={fitNarrow} othersSeeBusy={busyShown && fitWhere === "private"} onClose={closeRest} />}
           </div>
         </>
       )}
