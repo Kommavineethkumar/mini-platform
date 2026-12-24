@@ -8,13 +8,14 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Avatar, Button, Dialog, ErrorNote, Icon, Listbox, TextArea } from "@mini/kit";
 import { userAddress } from "@mini/types";
-import { giveBackBody, handoverBody, takeBody } from "@mini/briefs/handover";
+import { giveBackBody, handoverBody, openAsk, remindedWords, takeBody } from "@mini/briefs/handover";
 import { namesById } from "./boardPeople";
 import { assignedUserId, assigneeName, boardDoneColumn, explain, isAssignedTo } from "./core";
 import type { BoardData, Comment, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { handOver } from "./room";
 import { standing } from "./handing";
+import { RemindRow, lateAsk } from "./Remind";
 import "./handOver.css";
 
 /** A comment is at most 4000 characters, with both lines in it. */
@@ -36,7 +37,7 @@ const elsewhere = (e: unknown): Pick<Task, "assignee" | "assigneeLabel"> | null 
   return d?.reason === "field_conflict" && d.field === "assignee" ? { assignee: (typeof d.current === "string" ? d.current : null) as Task["assignee"], assigneeLabel: null } : null;
 };
 
-export function useHandOver({ task, data, comments, meId, api, isOpen, locked, unsaved, picked, onGiven, onSaid, onAsk, onCheck }: {
+export function useHandOver({ task, data, comments, meId, api, isOpen, locked, unsaved, picked, onGiven, onSaid, onAsk, onCheck, onRows }: {
   task: Task; data: BoardData; comments: Comment[] | null; meId: string; api: BoardApi;
   isOpen: () => boolean;
   /** The sheet is saving, or asking about a draft. */
@@ -46,6 +47,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
   /** The person chosen in the assignee list and not saved yet: the one to offer first. */
   picked: string | null;
   onGiven: (t: Task) => void; onSaid: (c: Comment) => void; onAsk: (commentId: string) => void; onCheck: () => void;
+  onRows: (rows: Comment[], sent: boolean) => void;
 }) {
   const on = !data.board.personal;
   const { people } = data, canEdit = data.can.write;
@@ -135,9 +137,12 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
     finally { if (isOpen()) setBusy(false); }
   };
 
+  /** The words the form opened with: those of a hand-over nobody answered are not lost with it. */
+  const start = useRef("");
+  const wordsIn = (f: Form | null) => JSON.stringify(f && [f.stands, f.next, f.why]);
   const written = (f: Form | null) => !!f && !!(f.stands.trim() || f.next.trim() || f.why.trim());
-  const open = (f: Form) => { if (busy.current || locked || !isOpen()) return; setError(null); setAsking(false); setForm(f); };
-  const leave = () => { if (busy.current) return; if (written(formNow.current) && !asking) setAsking(true); else { setAsking(false); setForm(null); setError(null); } };
+  const open = (f: Form) => { if (busy.current || locked || !isOpen()) return; setError(null); setAsking(false); start.current = wordsIn(f); setForm(f); };
+  const leave = () => { if (busy.current) return; if (written(formNow.current) && wordsIn(formNow.current) !== start.current && !asking) setAsking(true); else { setAsking(false); setForm(null); setError(null); } };
   const change = (part: Partial<Form>) => { if (formNow.current && !busy.current) setForm({ ...formNow.current, ...part }); };
 
   const options = people.flatMap((p) => { const to = userAddress(p.id); return to && p.id !== meId && (p.id !== holder || p.id === form?.to) ? [{ value: p.id, label: names.get(p.id) ?? p.name }] : []; });
@@ -152,12 +157,16 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
     : s.answer === "taken" ? (mine ? "You have this" : `${receiver} has this`)
     : !mine && (h || s.giver === meId) ? `${receiver} has not answered yet` : null;
 
+  // Nobody answered for a few days: whoever gave it can remind them, or give it to somebody else with the same words.
+  const late = s && !mine && s.answer === "waiting" && !s.replied && !s.wantedBack && h && h.to === holder ? lateAsk(comments, "answer", task, meId) : undefined;
+  const reminded = mine && h ? remindedWords(openAsk(comments ?? [], "answer")?.remindedAt, Date.now()) : "";
+
   const shown = !on ? null : unsent ? (
     <section class="ho-card" aria-label="Note not sent">
       <div role="alert"><b class="ho-title">{isAssignedTo(task, unsent.to) ? `${unsent.name} has this task now, but your note was not sent.` : `Your note to ${unsent.name} was not sent, and somebody else has this task now.`}</b> <span class="muted">{unsent.error}</span></div>
       {unsent.lines.map((l) => <p key={l} class="ho-words">{l}</p>)}
       <div class="ho-acts">
-        {isAssignedTo(task, unsent.to) && <Button kind="primary" size="sm" disabled={sending} busy={sending} onClick={() => void again(unsent)}>{sending ? "Sending…" : "Send the note again"}</Button>}
+        {isAssignedTo(task, unsent.to) && <Button size="sm" disabled={sending} busy={sending} onClick={() => void again(unsent)}>{sending ? "Sending…" : "Send the note again"}</Button>}
         <Button size="sm" disabled={sending} onClick={() => { if (!busy.current) setUnsent(null); }}>Leave it out</Button>
       </div>
     </section>
@@ -166,7 +175,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
       <div class="ho-head"><Avatar name={giver ?? ""} size={22} /><b class="ho-title">{giver} asked for this back</b></div>
       {canEdit && known(s.giver) && <>
         <div class="ho-acts">
-          <Button kind="primary" size="sm" disabled={sending || locked} onClick={() => open({ mode: "back", to: s.giver, stands: "", next: "", why: "" })}>Give back</Button>
+          <Button size="sm" disabled={sending || locked} onClick={() => open({ mode: "back", to: s.giver, stands: "", next: "", why: "" })}>Give back</Button>
           <Button size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I still have this</Button>
         </div>
         <p class="ho-note">{giver} will be told your answer.</p>
@@ -181,14 +190,18 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
       {h?.know && <p class="ho-words"><span class="muted">Good to know</span> {h.know}</p>}
       {canEdit && <>
         <div class="ho-acts">
-          <Button kind="primary" size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I have this</Button>
+          <Button size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I have this</Button>
           {h && <Button size="sm" disabled={sending || locked} onClick={() => { if (!busy.current) onAsk(h.id); }}>Ask</Button>}
           {h && known(s.giver) && <Button size="sm" disabled={sending || locked} onClick={() => open({ mode: "back", to: s.giver, stands: "", next: "", why: "" })}>Give back</Button>}
         </div>
-        {known(s.giver) && <p class="ho-note">{giver} will be told your answer.</p>}
+        {(known(s.giver) || reminded) && <p class="ho-note">{[known(s.giver) && `${giver} will be told your answer.`, reminded && `${reminded}.`].filter(Boolean).join(" ")}</p>}
       </>}
       {!form && <ErrorNote error={error} />}
     </section>
+  ) : late && h ? (
+    <RemindRow ask={late} task={task} data={data} meId={meId} api={api} onRows={onRows}>
+      {options.length > 0 && <Button size="sm" kind="ghost" haspopup="dialog" disabled={sending || locked} onClick={() => open({ mode: "over", to: "", stands: h.stands, next: h.next, why: "" })}>Hand over to somebody else…</Button>}
+    </RemindRow>
   ) : quietLine ? <p class="ho-line"><Icon name={s?.answer === "taken" ? "check" : "user"} size={12} /><span>{quietLine}</span></p> : null;
 
   const to = form && known(form.to);
@@ -217,6 +230,8 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
     ) : null,
     /** A dialog is up, or a write is on its way: the sheet's own keys and buttons wait. */
     open: !!form || sending,
+    /** A hand-over nobody answered is here with its reminder: asking how it goes would be the same question twice. */
+    waits: !!late,
     /** Something here waits for an answer, so it shows whatever else is said about the task. */
     must: !!unsent || !!(s && mine && s.wantedBack),
     /** The note that did not go out: saving would close the sheet over it. */

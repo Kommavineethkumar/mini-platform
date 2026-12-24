@@ -243,6 +243,67 @@ describe("platform worker", () => {
     });
     expect(await run("platform.reminder.list.v1", {}, c)).toEqual({ reminders: [{ id: "water", text: "Drink water", when: "Daily at 09:00", nextAt: 9, daily: "09:00" }, { id: "old", text: "Old", when: "Daily at 09:00", nextAt: 9 }] });
   });
+  describe("skipping the next time of one that repeats", () => {
+    const T = (s: string) => Date.parse(s), KEY = "reminder:x";
+    const host = (nextAt: number, value: unknown) => {
+      const kept: Record<string, unknown> = { [KEY]: value }, times = { nextAt };
+      const x = ctx({
+        "storage.kv/get": (a) => ({ value: kept[a.key as string] ?? null }), "storage.kv/set": (a) => { kept[a.key as string] = a.value; return {}; },
+        "schedule/set": () => ({ schedule: { id: "reminder-x", describe: "said", nextAt: times.nextAt } }),
+        "schedule/list": () => ({ schedules: [{ id: "reminder-x", action: "platform.reminder.fire.v1", describe: "said", nextAt: times.nextAt, input: { id: "x" } }] }),
+      });
+      const listed = async () => (await run<{ reminders: Args[] }>("platform.reminder.list.v1", {}, x.c)).reminders[0]!;
+      const fire = async (now: string, kind = "app") => { vi.setSystemTime(T(now)); (x.c as unknown as { actor: unknown }).actor = { kind, appId: "dev.mini.platform" }; return (await run<{ shown: boolean }>("platform.reminder.fire.v1", { id: "x" }, x.c)).shown; };
+      return { ...x, kept, times, listed, fire };
+    };
+    beforeEach(() => { vi.useFakeTimers({ now: T("2026-12-24T10:00:00Z") }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([
+      ["every day", { daily: "09:00", tzOffsetMinutes: 330 }, "2026-12-25T03:30Z", "2026-12-26T03:30Z"],
+      // Friday 25 December and Monday 28 December where the person is, a day earlier in UTC.
+      ["on chosen weekdays", { daily: "01:00", days: [1, 5], tzOffsetMinutes: 330 }, "2026-12-24T19:30Z", "2026-12-27T19:30Z"],
+      ["once a week", { daily: "19:00", days: [4], tzOffsetMinutes: 0 }, "2026-12-24T19:00Z", "2026-12-31T19:00Z"],
+      ["every 2 hours", { every: "2h" }, "2026-12-24T11:15Z", "2026-12-24T13:15Z"],
+    ])("%s: the timer does not show the skipped one, and shows the one after", async (_name, when, first, second) => {
+      const h = host(T(first), { text: "X", ...when });
+      const set = await run("platform.reminder.set.v1", { id: "x", text: "X", ...when, skip: true }, h.c);
+      expect(set).toMatchObject({ nextAt: T(second), skipped: true, undo: { action: "platform.reminder.set.v1", input: { id: "x", text: "X", ...when } } });
+      expect((set.undo as { input: object }).input).not.toHaveProperty("skip");
+      expect(h.kept[KEY]).toEqual({ text: "X", ...when, skip: { at: T(first), next: T(second) } });
+      expect(await h.listed()).toMatchObject({ nextAt: T(second), skipped: true, when: "said" });
+      expect(await h.fire(first)).toBe(false);
+      expect(h.calls.some((c) => c.op === "toast" || c.op === "remove")).toBe(false);
+      h.times.nextAt = T(second);
+      expect(await h.listed()).not.toHaveProperty("skipped");
+      expect(await h.fire(second)).toBe(true);
+    });
+    it("one skipped while Mini was closed is not shown late, one after it is", async () => {
+      const h = host(0, { text: "X", daily: "09:00", skip: { at: T("2026-12-25T09:00Z"), next: T("2026-12-26T09:00Z") } });
+      expect(await h.fire("2026-12-25T22:00Z")).toBe(false);
+      expect(await h.fire("2026-12-25T22:00Z", "agent")).toBe(true);
+      expect(await h.fire("2026-12-26T15:00Z")).toBe(true);
+    });
+    it("set again without it, the next time is back; taken off, Undo keeps it skipped", async () => {
+      const skip = { at: T("2026-12-24T11:15Z"), next: T("2026-12-24T13:15Z") }, h = host(skip.at, { text: "X", every: "2h", skip });
+      expect(await run("platform.reminder.set.v1", { id: "x", text: "X", every: "2h" }, h.c)).toMatchObject({ nextAt: skip.at, undo: { input: { every: "2h", skip: true } } });
+      expect(h.kept[KEY]).toEqual({ text: "X", every: "2h" });
+      expect(await h.listed()).toMatchObject({ nextAt: skip.at });
+    });
+    it("every month: it moves to the month after, on its own day, and Undo gives the moment back", async () => {
+      const again = { repeats: "month", day: 31, minute: 540, zone: "Europe/Berlin" }, at = T("2027-01-31T08:00Z"), h = host(0, { text: "Rent", at, again });
+      const set = await run("platform.reminder.set.v1", { id: "x", text: "Rent", at: "2027-01-31T08:00:00Z", repeats: "month", day: 31, timeZone: "Europe/Berlin", skip: true }, h.c);
+      expect(set).toMatchObject({ when: "Every month", nextAt: T("2027-02-28T08:00Z"), day: 31 });
+      expect(h.kept[KEY]).toEqual({ text: "Rent", at: T("2027-02-28T08:00Z"), again });
+      expect(await h.fire("2027-01-31T08:00:01Z")).toBe(false);
+      await run("platform.reminder.set.v1", (set.undo as { input: unknown }).input, h.c);
+      expect(h.kept[KEY]).toEqual({ text: "Rent", at, again });
+    });
+    it("is refused for one that comes once or once a year", async () => {
+      await refused(run("platform.reminder.set.v1", { text: "x", inMinutes: 5, skip: true }, ctx().c));
+      await refused(run("platform.reminder.set.v1", { text: "x", at: "2027-01-31T08:00:00Z", repeats: "year", skip: true }, ctx().c));
+    });
+  });
   describe("a reminder for one moment", () => {
     const NOW = Date.parse("2026-12-24T11:20:30Z"), AT = Date.parse("2026-12-24T17:00:00Z");
     const timer = (o: Record<string, (a: Args) => unknown> = {}) => { const x = ctx(o); (x.c as unknown as { actor: unknown }).actor = { kind: "app", appId: "dev.mini.platform" }; return x; };

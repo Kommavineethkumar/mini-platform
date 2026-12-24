@@ -6,6 +6,7 @@ import type { RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PlanOut, WorkoutOut } from "./answers";
 import { call, copyText, type CurrentOut, type Desk, type ExerciseOut, messageOf, saveFile, type SetupOut, type StartFrom, type TakeBack } from "./api";
+import { ASIDE_TEXT, newlyAside } from "./aside";
 import { dayOf } from "./days";
 import { EntryLine } from "./EntryLine";
 import { ExercisePage, ExercisesTab } from "./ExercisesTab";
@@ -111,6 +112,7 @@ export function App() {
     return () => { clearTimeout(timer); for (const off of offs) off(); };
   }, [refresh]);
 
+  useEffect(() => { if (stamp) newlyAside((...a) => mini.cap(...a)).then((yes) => { if (yes) show(ASIDE_TEXT, undefined, true); }, () => { /* asked again with the next change */ }); }, [stamp]);
   useEffect(() => { if (!newest) return; const t = setTimeout(() => setNewest(null), MARK_MS); return () => clearTimeout(t); }, [newest]);
 
   const work = data?.current.current ?? null;
@@ -143,6 +145,8 @@ export function App() {
   const go = (to: Screen): void => { openers.current.push(openedFrom()); setTrail((t) => [...t, to]); setToasts([]); top(); };
   const back = (): void => {
     const from = openers.current.pop();
+    // What was taken out of a form goes back into that form only: its Undo leaves with it.
+    if (screen.at === "plan" || screen.at === "edit") setToasts([]);
     setTrail((t) => t.slice(0, -1));
     top();
     focusSoon(() => from?.(column.current) ?? column.current?.querySelector<HTMLElement>("h1[tabindex], [role=tab][aria-selected=true]"));

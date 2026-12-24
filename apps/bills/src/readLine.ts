@@ -2,7 +2,7 @@
 // what it is for, how often, and when it is next. What the line does not say is what Bills assumes anyway: every month, and the first
 // payment one round from today. The view shows the reading before anything is kept. Pure.
 import type { BillInput } from "./core";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOfMonth, fullDate, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
 import { type Cash, readMoney, toDecimal } from "./money";
 
@@ -54,7 +54,7 @@ function days(today: string): [RegExp, (m: RegExpExecArray, r: Rhythm) => Day | 
     const m = MONTHS.findIndex((x) => x.startsWith((month ?? "").slice(0, 3))) + 1, at = (of: number) => `${of}-${pad(m)}-${pad(Number(day))}`;
     if (y) return isDay(at(Number(y))) ? { date: at(Number(y)) } : null;
     const date = [year, year + 1, year + 2, year + 3].map(at).find((d) => isDay(d));
-    return date ? { date: forward(date, today, r, Number(day)) } : null;
+    return date ? { date: forward(date, today, r, Number(day)), ...(Number(day) === 31 ? { last: true as const } : {}) } : null;
   };
   return [
     [new RegExp(`${LEAD}\\b(\\d{4}-\\d\\d-\\d\\d)\\b`), (m) => (isDay(m[1]) ? { date: m[1] } : null)],
@@ -125,7 +125,8 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
   const r: Rhythm = rhythm ?? (day?.weekly ? { every: 1, unit: "week" } : { every: 1, unit: "month" });
   const next = day?.date ?? (r.unit === "day" || r.unit === "week" ? addDays(today, r.every * (r.unit === "week" ? 7 : 1)) : monthsOn(today, r.once ? 0 : r.every * (r.unit === "year" ? 12 : 1)));
   if (r.once && !day) return { ok: false, help: "Say on which day it is due, like 5 March." };
-  const last = !!day?.last && (r.unit === "month" || r.unit === "year") && next === lastDayOf(monthOf(next)) && dayOfMonth(next) < 31;
+  // Typed on the 31st with no day in it, it means the 31st too.
+  const last = (day ? !!day.last : dayOfMonth(today) === 31) && (r.unit === "month" || r.unit === "year") && next === lastDayOf(monthOf(next)) && dayOfMonth(next) < 31;
   const howOften = r.once ? "once" : `${r.every} ${r.unit}`;
   return {
     ok: true, dated: !!day, varies: !!about && !r.once, often: r.once ? "once" : rhythmText(r.every, r.unit),

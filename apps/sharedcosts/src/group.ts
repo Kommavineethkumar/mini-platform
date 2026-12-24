@@ -1,6 +1,6 @@
 // What the app keeps, and what follows from it: a group of people, their costs and payments, what each one's part is, and each
 // one's balance. Stored values may be old, damaged or edited by hand, so everything passes through the readers here. Pure.
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
 import { dayCount, isDay, isMonth, monthOf } from "./days";
 import { type Item, readItems } from "./items";
 import { convert, MAX_MINOR } from "./money";

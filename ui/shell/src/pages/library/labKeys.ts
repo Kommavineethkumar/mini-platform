@@ -8,7 +8,7 @@ import { TAB_KEYS } from "../settings/tabsModel";
 
 /** True when `key` in `appId`'s settings is the switch of a lab registered in state/labs.ts. */
 export function isAppLabKey(appId: string, key: string, labs: readonly Lab[] = LABS): boolean {
-  return labs.some((l) => l.switch.kind === "app" && l.switch.app === appId && l.switch.key === key);
+  return labs.some((l) => l.switch.kind === "app" && l.switch.app === appId && (l.switch.key === key || !!l.was?.includes(key)));
 }
 
 /**

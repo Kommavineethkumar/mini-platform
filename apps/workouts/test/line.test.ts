@@ -13,6 +13,12 @@ function say(text: string, own: Exercise[] = [], units: Parameters<typeof readLi
 const all = (cases: Record<string, string>): void => expect(Object.fromEntries(Object.keys(cases).map((t) => [t, say(t)]))).toEqual(cases);
 
 describe("the line", () => {
+  it("reads a weight in the thousands with its comma", () => all({
+    "deadlift 1,000 lb x 1": "Deadlift: 1000 lb × 1",
+    "leg press 1,250 lbs 3x8": "Leg press: 1250 lb × 8, 8, 8",
+    "bench press 62,5 kg 3x8": "Bench press: 62.5 kg × 8, 8, 8",
+    "ran 1,609 km in 7 min": "Run: 1.609 km in 7 min",
+  }));
   it("reads distance and time", () => all({
     "ran 5 km in 28 min yesterday": "Run: 5 km in 28 min | 2026-12-22",
     "ran 5k in 28": "Run: 5 km in 28 min",
