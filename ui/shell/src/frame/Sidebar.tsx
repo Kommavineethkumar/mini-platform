@@ -26,7 +26,7 @@ import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLaunc
 import { sidebarApps } from "../state/launcherModel";
 import { offeredHere } from "../state/phoneShell";
 import { needsComputer } from "@mini/types/needsComputer";
-import { setupDraft, type SetupApp } from "../state/setupDraft";
+import { setupDraft, setupIsIn, type SetupApp } from "../state/setupDraft";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarAppScope, sidebarLayout, wireSidebar } from "../state/sidebar";
@@ -308,7 +308,7 @@ function FootRoom() {
 function WidthGrip(props: Omit<GripProps, "width">) {
   return <Grip width={sidebarWidth.value} {...props} />;
 }
-export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
+export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input until the apps in it are ready. */ locked?: boolean }) {
   useEffect(() => { wireSidebar(); wireGravity(); wireAttention(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
   // Before the first draw, so the rows do not move from their sections to their apps a moment later.
   useState(wireOpenApps);
@@ -465,7 +465,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   return (
     <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" {...swipe} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} onKeyDown={projectRowKey} aria-label="Sidebar" role={modal ? "dialog" : undefined} aria-modal={modal ? "true" : undefined}
       data-covered={rail && sidebarSheet.value ? "" : undefined}
-      data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
+      data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={(locked && !setupIsIn.value) || undefined} data-locked={locked ? "" : undefined}>
       <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header" data-rest-scope>
         {!rail && (
           <>

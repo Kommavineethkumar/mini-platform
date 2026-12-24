@@ -15,6 +15,7 @@ import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLi
 import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
+import { setupIsIn } from "../../state/setupDraft";
 import { loadContext, onboarded, relaySessionId } from "../../state/store";
 import { openBringIn } from "../../frame/bringIn/store";
 import { labFifteen, labMoving } from "../../state/labSignals";
@@ -1414,6 +1415,9 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   }, [chosen, rows, apps, busy]);
   const steps = c.info.total - 1;
   useEffect(() => { c.onCheer?.(!busy); return () => c.onCheer?.(false); }, [busy]);
+  // Its apps are in: the sidebar beside this screen can be used (frame/Frame.tsx `Gate` leaves setup when something opens there).
+  const isIn = !busy && apps.length > 0;
+  useEffect(() => { setupIsIn.value = isIn; return () => { setupIsIn.value = false; }; }, [isIn]);
   const progressLine = <ProgressLine value={total ? settled / total : undefined} label="Installing apps" color="var(--sys-accent)" style={{ marginBottom: "var(--sp-15)" }} />;
   const installs = total > 0 && (
     <fieldset class="onb-list" aria-label="Starter apps">
