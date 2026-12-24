@@ -76,9 +76,8 @@
 .lab-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); max-width: 720px; }
 .lab-step { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, 11px); border: 1px solid var(--hair2); background: var(--ground); }
 .lab-step[data-state="current"] { border-color: var(--progress); box-shadow: 0 0 0 3px var(--progress-wash); }
-.lab-step[data-state="done"] { opacity: .78; }
 .lab-step .n { flex: none; width: 24px; height: 24px; border-radius: var(--r-round); display: flex; align-items: center; justify-content: center; font-size: var(--fs-micro); font-weight: var(--fw-semibold); background: var(--hair2); color: var(--muted); }
-.lab-step[data-state="done"] .n { background: var(--progress); color: var(--ground-solid); }
+.lab-step[data-state="done"] .n { background: var(--progress); color: var(--on-ink); }
 .lab-step .body { flex: 1; min-width: 0; }
 .lab-step .body b { display: block; color: var(--ink); }
 .lab-step .body span { color: var(--muted); font-size: calc(12.5px * var(--text-scale, 1)); }
@@ -121,7 +120,7 @@
 @media (prefers-reduced-motion: reduce) { .pane.attaching, .shell[data-stage] > .main { animation: none; } }
 @media (forced-colors: active) {
   .zone.xz, .sb-drag-ghost, .magnet-banner { background: Canvas; color: CanvasText; border: 1px solid ButtonBorder; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
-  .zone.xz.hot { outline: 2px solid Highlight; }
+  .zone.xz.hot, .rsw-row[aria-selected="true"] { outline: 2px solid Highlight; }
   .sb-drag-ghost .hint { color: CanvasText; }
   .pane.attaching { animation: none; }
 }

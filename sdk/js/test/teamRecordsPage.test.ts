@@ -20,7 +20,7 @@ function setup(rows: RecordRow[] = []) {
     subscribe: (cb) => { subs.add(cb); return () => subs.delete(cb); },
   };
   const state = { using: "mine" as TeamState["using"], offline: false }, say = vi.fn();
-  const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
+  const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
   return { page: pageStore(own, team, ["leads"]), kept, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
 }
 
@@ -67,7 +67,19 @@ describe("the page's store", () => {
     s.use("team");
     s.page.put("leads", { ...lead("a", "Acme"), addedBy: "Typed", mine: "yes" });
     expect(s.calls[0]?.value).toMatchObject({ addedBy: "Typed", mine: "yes" });
-    expect(await s.page.load("leads")).toMatchObject([{ addedBy: "Typed", mine: "yes" }]);
+    const [had] = (await s.page.load("leads")) as PageRecord[];
+    expect(had).toMatchObject({ addedBy: "Typed", mine: "yes" });
+    s.page.put("leads", { ...(had as PageRecord), name: "Later" });
+    expect(s.calls[1]?.value).toMatchObject({ name: "Later", mine: "yes" });
+  });
+
+  it("a record put back after it was removed goes out as it was, without what this page worked out", async () => {
+    const s = setup([{ id: "k", value: { name: "Kim's", createdAt: 1, addedBy: "Kim", addedById: "usr_kim" }, at: 7 }]);
+    s.use("team");
+    const [k] = (await s.page.load("leads")) as PageRecord[];
+    s.page.drop("leads", "k");
+    s.page.put("leads", k as PageRecord);
+    expect(s.calls[1]?.value).toEqual({ name: "Kim's", createdAt: 1, addedBy: "Kim", addedById: "usr_kim" });
   });
 
   it("a change on request waits for its answer, and is only for shared records", async () => {
@@ -75,14 +87,12 @@ describe("the page's store", () => {
     await expect(s.page.changeShared?.("leads", "a", lead("a", "Acme"))).rejects.toThrow("not shared");
     s.use("team");
     await s.page.changeShared?.("leads", "a", lead("a", "Acme"));
-    expect(s.calls).toMatchObject([{ op: "set", id: "a", value: { addedBy: "Sam" } }]);
+    expect(s.calls).toMatchObject([{ op: "now", id: "a", value: { addedBy: "Sam" } }]);
     await s.page.changeShared?.("leads", "t", null);
-    expect(s.shared.has("t")).toBe(false);
+    expect(s.calls.at(-1)).toMatchObject({ op: "now-del", id: "t" });
     s.refuse("You can look at these records but not change them.");
     await expect(s.page.changeShared?.("leads", "b", lead("b", "Beta"))).rejects.toThrow("You can look at these records");
     expect(s.say).not.toHaveBeenCalled();
-    s.use("team", true);
-    await expect(s.page.changeShared?.("leads", "b", lead("b", "Beta"))).rejects.toThrow(/cannot be reached/);
     expect(s.kept.size).toBe(1);
   });
 

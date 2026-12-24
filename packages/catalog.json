@@ -9276,14 +9276,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "sha256": "35d5be851e5a4cc087c8b3d54c93777a72bad24598e11b339c5efd1f00ac547b",
     "size": 634962,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -9334,6 +9334,11 @@
         {
           "id": "shell.views",
           "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from."
+        },
+        {
+          "id": "shell.sidebar",
+          "create": "New app",
+          "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building."
         }
       ],
       "actions": [
@@ -9362,14 +9367,14 @@
         {
           "id": "builder.draft.create.v1",
           "title": "Start an app draft",
-          "description": "Use this when the person asks for a new small app, tool, tracker, widget or bot to be made for them. It starts a draft in Builder from one sentence that describes the app, or from a name and a list of interface blocks, and says which words it made something from and which it could not make. It only writes a draft: nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder to look at the draft; installing it is their own press of Install and the install review. Do not use it to change an app or a draft that already exists.",
+          "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. Do not use it to change an app that already exists. The answer also says which words a plain template made something from, for a Mini with no AI model.",
           "input": {
             "type": "object",
             "properties": {
               "sentence": {
                 "type": "string",
-                "maxLength": 600,
-                "description": "What the app should do, in the person's own words. Builder picks the blueprint, the name and the surfaces from it."
+                "maxLength": 2000,
+                "description": "What the app should do, in the person's own words, as fully as they said it. One line per part is fine."
               },
               "name": {
                 "type": "string",
@@ -9418,6 +9423,10 @@
               "name": {
                 "type": "string"
               },
+              "next": {
+                "type": "string",
+                "description": "What the person does next. Pass it on in your own words."
+              },
               "understood": {
                 "type": "array",
                 "description": "The words Builder made something from, and what each made.",
@@ -9463,6 +9472,7 @@
             "required": [
               "draftId",
               "name",
+              "next",
               "understood",
               "notMade"
             ]
@@ -9554,6 +9564,13 @@
           "type": "boolean",
           "title": "Labs: Set up by talking",
           "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNoCode",
+          "type": "boolean",
+          "title": "Labs: No-code view",
+          "description": "Make an app by describing it, with the chat beside the live app. Brings the ways to change it by hand (select a part, edit text, style), comparing versions, ideas from your app, lining up changes and asking without changing.",
           "default": false
         },
         {
@@ -9727,8 +9744,6 @@
       ],
       "roles": [
         "desktop",
-        "server",
-        "desktop",
         "server"
       ],
       "minHost": "0.1.0",
@@ -9769,14 +9784,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "sha256": "d3b1e625e9db3b7802a8ed5279a83f1a761a8fbd228f87114787f726e3b7be67",
     "size": 644389,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12204,14 +12219,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.2.0",
+    "version": "0.4.0",
     "sha256": "7432035364836f370a51d78bbcac53e779ffa7a4f7a9ec83786b0ea645319d0f",
     "size": 242054,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.2.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12242,6 +12257,18 @@
         {
           "id": "shell.views",
           "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, and open the board or app a new session came from"
+        },
+        {
+          "id": "shell.sidebar",
+          "create": "New session",
+          "reason": "List your sessions in Mini's sidebar, so you can go from one to another"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Read only.",
+          "actions": [
+            "schedule.live.upcoming.v1"
+          ]
         }
       ],
       "settings": [
@@ -12306,13 +12333,6 @@
           "type": "boolean",
           "title": "Labs: Card stacks",
           "description": "Similar cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto the middle of another, or use the card's menu › Stack onto. The top card says how many more are under it and their votes together; press that to look through the pile. Take a card back out, or spread the whole stack, from the menu. Name a stack from its top card's menu; the recap and the copied summary list the stacks as themes. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsTrail",
-          "type": "boolean",
-          "title": "Labs: Where work has been",
-          "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -12402,8 +12422,6 @@
       ],
       "roles": [
         "desktop",
-        "server",
-        "desktop",
         "server"
       ],
       "minHost": "0.1.0",
@@ -12445,6 +12463,11 @@
         },
         {
           "id": "work.feedback.canvas",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "live.events",
           "range": "^1.0.0",
           "optional": true
         },
@@ -14977,14 +15000,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.3.2",
+    "version": "0.4.0",
     "sha256": "c47bb110dbdc7f984562624683cdf6f3e8172fd181c020debd44490546fb1f52",
     "size": 371578,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.3.2",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15508,6 +15531,12 @@
           ],
           "mode": "r",
           "reason": "Let scripts and the Code view read files in your workspace folder"
+        },
+        {
+          "id": "shell.sidebar",
+          "create": "New page",
+          "reason": "Show the notebook pages you have open in Mini's sidebar",
+          "privacy": "private"
         }
       ],
       "widgets": [
@@ -15597,8 +15626,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
@@ -21454,14 +21481,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.3.0",
-    "sha256": "623cdffbeb1cc27a87af236ffd27a853c4828ca3816d9fd904b06b03abf0f29d",
-    "size": 612388,
+    "version": "1.4.0",
+    "sha256": "d8257f9ae70555f4695ebf7ac46a3c8e9bcb64de1245fa08af0f220dfb300848",
+    "size": 622144,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21733,7 +21760,7 @@
               },
               "due": {
                 "type": "string",
-                "description": "Due date, YYYY-MM-DD"
+                "description": "Due date, YYYY-MM-DD, or today, tomorrow or in a week"
               },
               "labels": {
                 "type": "array",
@@ -22062,8 +22089,118 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "teamboard.launcher.tasks.v1",
+          "title": "Search tasks in the launcher",
+          "description": "The board's tasks as a screen of Mini's launcher. To read tasks, use teamboard.tasks.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "mine": {
+                "type": "boolean",
+                "description": "Only open tasks assigned to you"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "search",
+            "title": "Search tasks",
+            "subtitle": "Find a task, then open it, move it or mark it done",
+            "icon": "search",
+            "keywords": [
+              "find task",
+              "to do",
+              "board"
+            ],
+            "mode": "screen",
+            "action": "teamboard.launcher.tasks.v1"
+          },
+          {
+            "id": "mine",
+            "title": "Show my open tasks",
+            "subtitle": "What is assigned to you, soonest due first",
+            "icon": "user",
+            "keywords": [
+              "my tasks",
+              "assigned to me",
+              "due"
+            ],
+            "mode": "screen",
+            "action": "teamboard.launcher.tasks.v1",
+            "input": {
+              "mine": true
+            }
+          },
+          {
+            "id": "add",
+            "title": "Add a task",
+            "icon": "plus",
+            "keywords": [
+              "new task",
+              "create task",
+              "to do"
+            ],
+            "mode": "run",
+            "action": "teamboard.task.create.v1",
+            "arguments": [
+              {
+                "name": "title",
+                "title": "Task",
+                "required": true
+              },
+              {
+                "name": "due",
+                "title": "Due",
+                "options": [
+                  {
+                    "value": "today",
+                    "title": "Today"
+                  },
+                  {
+                    "value": "tomorrow",
+                    "title": "Tomorrow"
+                  },
+                  {
+                    "value": "in a week",
+                    "title": "In a week"
+                  }
+                ]
+              },
+              {
+                "name": "assignee",
+                "title": "Assign to",
+                "options": [
+                  {
+                    "value": "me",
+                    "title": "Me"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
       "widgets": [
         {
           "id": "due-soon",
@@ -22142,11 +22279,16 @@
             }
           },
           "placements": [
+            "menubar",
             "dashboard"
           ],
           "preview": {
             "kind": "list",
             "title": "My open tasks",
+            "glance": {
+              "text": "3 open, 1 overdue",
+              "icon": "kanban"
+            },
             "items": [
               {
                 "title": "Write the release notes",
@@ -22202,7 +22344,7 @@
           "key": "labsQuietCards",
           "type": "boolean",
           "title": "Labs: Cards gone quiet",
-          "description": "A card that was started and has not changed for a while says so with a quiet line, such as No change in 9 days, and a Gone quiet quick filter appears under Filters while there is one. Choose 3, 5, 7 or 14 days there, remembered on this device. It goes by the last edit or move, so comments do not count as a change. Cards in the first column, finished cards, tasks a bot is working on and decisions with a review date are left out. Off by default; also in Settings › Labs.",
+          "description": "A card that was started and has not changed for a while says so with a quiet line, such as No change in 9 days, and a Gone quiet quick filter appears under Filters while there is one. Choose 3, 5, 7 or 14 days there, remembered on this device. It goes by the last edit or move, so comments do not count as a change. Cards in the first column or in To do, finished cards, tasks a bot is working on and decisions with a review date are left out. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -22224,6 +22366,20 @@
           "type": "boolean",
           "title": "Labs: Room in a column",
           "description": "Press the count in a column's header to say how many cards that column should hold at once. The header then reads 4 of 3, with 1 over in words, an icon and a soft tint when it holds more. Nothing is blocked: a card can still go into a full column, and the line that says it moved adds how many it is over. The number is yours alone, kept on this device for each board, and nobody else sees it. It counts every card in the column, also while the board is filtered. The Done column is left out. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSeveralTasks",
+          "type": "boolean",
+          "title": "Labs: Change several tasks",
+          "description": "Select more than one card or table row, then move them, hand them to someone or change their due date in one go. A small box shows on a card or row when you point at it or reach it with the keyboard; Shift with a click selects everything in between, X selects the card you are on, and Select tasks in the More menu is there for touch. The tasks are changed one after another with the board's own saves. A task that needs its own review, or that waits for unfinished work and would move further along, is left as it is and named, and so is one that someone changed meanwhile. Undo puts back only the tasks it changed that nobody has changed since. It never deletes anything, and nothing about the selection is kept. It is for people who can change the board. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDueAhead",
+          "type": "boolean",
+          "title": "Labs: Due dates ahead",
+          "description": "A slim strip above the board shows today and the next 13 days with how many open tasks are due on each, after the tasks past their date. Press a day to see only its tasks, and press it again to see every task. A sentence points out a day that has at least three tasks and twice as many as any other. The numbers follow the search and the filters that are on, and done tasks are not counted. A task added while one day is shown is due that day. The days are those of this device's clock. The strip is hidden when nothing is due in that time. It counts tasks and does not know how big they are. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],

@@ -12,7 +12,8 @@ export type Inline =
   | string
   | { t: "code"; text: string }
   | { t: "strong" | "em" | "del"; children: Inline[] }
-  | { t: "link"; href: string; children: Inline[] };
+  | { t: "link"; href: string; /** Stands in for a picture (`![…](…)`), which is not loaded. */ image?: true; children: Inline[] }
+  | { t: "image"; children: Inline[] };
 
 /** The source lines a block came from, the first and the last, counted from 1. Only `parseMarkdown(src, true)` fills them in. */
 interface FromLines { line?: number; end?: number }
@@ -24,7 +25,8 @@ export type Block = FromLines & (
   | { t: "quote"; children: Block[] }
   | { t: "list"; ordered: boolean; start: number; items: ListItem[] }
   | { t: "rule" }
-  | { t: "table"; head: Inline[][]; rows: Inline[][][] });
+  | { t: "table"; head: Inline[][]; rows: Inline[][][]; /** From the line under the head (`:-:`, `--:`), by column. */ align?: (Align | undefined)[] });
+type Align = "left" | "center" | "right";
 
 /** The address when it is safe to make a link of, else null (`javascript:`, `data:`, relative paths and the rest stay text). */
 export function safeHref(href: string): string | null {
@@ -106,7 +108,15 @@ export function parseInline(src: string): Inline[] {
       const at = c === "!" ? i + 1 : i; // an image is shown as a link to it: the preview loads nothing from the network
       const m = LINK.exec(src.slice(at, at + 2000));
       if (m) {
-        const children = parseInline(m[1]!), href = safeHref(m[2]!);
+        const href = safeHref(m[2]!);
+        if (c === "!") {
+          // Named by its own words, or its file's name when it has none.
+          const children = parseInline(m[1]!.trim() || (/^data:/i.test(m[2]!) ? "picture" : m[2]!.split(/[?#]/)[0]!.split("/").pop() || "picture"));
+          emit(href ? { t: "link", href, image: true, children } : { t: "image", children });
+          i = at + m[0].length;
+          continue;
+        }
+        const children = parseInline(m[1]!);
         if (href) emit({ t: "link", href, children }); else emit(...children);
         i = at + m[0].length;
         continue;
@@ -231,13 +241,14 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
 
     if (line.includes("|") && lines[i + 1] !== undefined && lines[i + 1]!.includes("-") && TABLE_SEP.test(lines[i + 1]!) && cells(lines[i + 1]!).length === cells(line).length) {
       const head = cells(line).map(parseInline);
+      const align = cells(lines[i + 1]!).map((c) => (c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : c.startsWith(":") ? "left" : undefined) as Align | undefined);
       const rows: Inline[][][] = [];
       for (i += 2; i < lines.length && lines[i]!.trim() && lines[i]!.includes("|"); i++) {
         const row = cells(lines[i]!).slice(0, head.length);
         while (row.length < head.length) row.push("");
         rows.push(row.map(parseInline));
       }
-      add({ t: "table", head, rows });
+      add({ t: "table", head, rows, ...(align.some(Boolean) ? { align } : {}) });
       continue;
     }
 
@@ -306,8 +317,9 @@ export function renderInline(nodes: Inline[], o: Inner = {}): ComponentChildren[
     if (n.t === "code") return el("code", null, marked(n.text, o));
     if (n.t === "link") {
       const { href } = n, { onLink } = o;
-      return el("a", { href, target: "_blank", rel: "noopener noreferrer", onClick: onLink ? (e: Event) => { e.preventDefault(); onLink(href); } : undefined }, renderInline(n.children, { ...o, inLink: true }));
+      return el("a", { href, class: n.image ? "md-pic" : undefined, target: "_blank", rel: "noopener noreferrer", onClick: onLink ? (e: Event) => { e.preventDefault(); onLink(href); } : undefined }, renderInline(n.children, { ...o, inLink: true }));
     }
+    if (n.t === "image") return el("span", { class: "md-pic", title: "Pictures are not shown here" }, renderInline(n.children, o));
     return el(n.t, null, renderInline(n.children, o));
   });
 }
@@ -337,9 +349,12 @@ export function renderBlock(b: Block, o: RenderOptions = {}): VNode {
     case "quote": return el("blockquote", at, b.children.map((c) => renderBlock(c, o)));
     case "rule": return el("hr", at);
     case "list": return el(b.ordered ? "ol" : "ul", b.ordered && b.start !== 1 ? { start: b.start, ...at } : at, b.items.map((it) => renderItem(it, o)));
-    case "table": return el("table", at,
-      el("thead", null, el("tr", null, b.head.map((c) => el("th", { scope: "col" }, renderInline(c, o))))),
-      el("tbody", null, b.rows.map((r, i) => el("tr", b.line === undefined ? null : { "data-line": b.line + 2 + i, "data-end": b.line + 2 + i }, r.map((c) => el("td", null, renderInline(c, o)))))));
+    case "table": {
+      const side = (i: number) => (b.align?.[i] ? { textAlign: b.align[i] } : undefined);
+      return el("table", at,
+        el("thead", null, el("tr", null, b.head.map((c, i) => el("th", { scope: "col", style: side(i) }, renderInline(c, o))))),
+        el("tbody", null, b.rows.map((r, n) => el("tr", b.line === undefined ? null : { "data-line": b.line + 2 + n, "data-end": b.line + 2 + n }, r.map((c, i) => el("td", { style: side(i) }, renderInline(c, o)))))));
+    }
   }
 }
 
