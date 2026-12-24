@@ -7,7 +7,7 @@ import {
   awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, goneOps, keyOf, myName, readShared, ROOM, thanksId, turnId,
   type Away, type AwayValue, type FactsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
 } from "./shared";
-import { useTeamRoom } from "./useTeamRoom";
+import { placeName, useTeamRoom } from "./useTeamRoom";
 
 export type Back = () => Promise<void>;
 export interface Shared {
@@ -104,7 +104,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
   const noteOf = (c: SharedChore, day: string) => c.history.find((h) => h.mine && h.day === day)?.note ?? "";
 
   return {
-    place: team.label.project ?? team.label.workspace, me, list, gone,
+    place: placeName(team), me, list, gone,
     mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
     live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     ...(away ? { away } : {}), takesTurns: !!list?.some((c) => c.line.some((p) => p.id === me.id)),
