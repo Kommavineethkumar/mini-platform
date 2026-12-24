@@ -425,6 +425,17 @@ describe("behind More", () => {
     expect(told()).toContain("Took back 2 entries from bank.csv.");
     expect(host.kv.has("month:2026-11")).toBe(false);
   });
+  it("reads the text file a spreadsheet saves as Unicode", async () => {
+    await open();
+    await more("Import a file");
+    const input = document.querySelector<HTMLInputElement>("input[type=file]"), text = "\ufeffDate\tDescription\tAmount\r\n03/11/2026\tचाय\t50.00\r\n";
+    const file = new File([new Uint8Array([...text].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]))], "bank.txt");
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle(20);
+    expect(page()).toContain("1 entry to add");
+    expect(page()).toContain("चाय");
+  });
   it("shows a file brought in from Mini in the same window, and turns one away while an entry is open", async () => {
     await run("spending.add.v1", { text: "50 rent" });
     await open();

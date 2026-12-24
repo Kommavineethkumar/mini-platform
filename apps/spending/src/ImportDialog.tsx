@@ -3,6 +3,7 @@
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, FilePicker, LinkButton, Segmented } from "@mini/kit";
 import { useGiven } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
+import { decodeText } from "@mini/bring/text";
 import { useRef, useState } from "preact/hooks";
 import { nameOf } from "./answers";
 import type { FileChoices } from "./csv";
@@ -12,10 +13,9 @@ import { type Desk, messageOf, signedOf, spending } from "./shared";
 import { columnDecimals } from "./viewMoney";
 import type { PreviewOut } from "./worker";
 
-/** Bank files are often in the old Windows encoding: when the text is not good UTF-8, it is read as that. */
+/** What is no text at all goes on as a mark that the reader of files knows, so the person is told in its words. */
 async function textOf(file: File): Promise<string> {
-  const bytes = await file.arrayBuffer();
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return new TextDecoder("windows-1252").decode(bytes); }
+  try { return decodeText(new Uint8Array(await file.arrayBuffer())); } catch { return "\u0000"; }
 }
 
 const leftOutWords = (n: number): string => `${n} ${n === 1 ? "row is" : "rows are"} left out`;
