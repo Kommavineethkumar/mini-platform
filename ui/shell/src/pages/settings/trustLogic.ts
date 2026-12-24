@@ -1,4 +1,5 @@
-// The Trust ledger (TRUST-SPEC.md 6): every lasting yes as one sentence with a place, a source and an end. Pure, unit tested.
+// The Trust ledger (TRUST-SPEC.md 6), on screen "What you've allowed": a yes reads as a permission, a strike as Remove, a block as
+// a rule under Blocked. The code keeps the spec's words. Every lasting yes as one sentence with a place, a source and an end. Pure, unit tested.
 //
 // The lines come from the host's read model (GET /api/v1/trust, TRUST-HOST.md), which keeps struck lines for 30 days and
 // restores them under the same id. An older host without it (404) gets the PR 7 ledger: lines built from the rules it keeps
@@ -218,7 +219,7 @@ export function usedSortSaid(shown: readonly TrustLine[], view: LedgerView): str
   const unused = live.filter((l) => !usedOnce(l)).length;
   const head = "Sorted by last used, most recent first.";
   if (!unused) return head;
-  if (unused === live.length) return `${head} ${unused === 1 ? `This ${view === "yes" ? "yes" : "block"} has not` : `None of these ${countOf(view, unused)} has`} been used yet.`;
+  if (unused === live.length) return `${head} ${unused === 1 ? `This ${view === "yes" ? "permission" : "rule"} has not` : `None of these ${countOf(view, unused)} has`} been used yet.`;
   return `${head} ${countOf(view, unused)} not used yet ${unused === 1 ? "comes" : "come"} after them.`;
 }
 
@@ -316,9 +317,9 @@ export function goneWords(count: number, g: Partial<GoneCount>): string {
   const struck = g.struck ?? 0;
   const ended = g.ended ?? 0;
   if (!struck && !ended) return "";
-  if (count === 1) return struck ? ". It is struck" : ". It has ended";
-  if (struck && ended) return `, ${struck} of them struck and ${ended} ended`;
-  return struck ? `, ${struck} of them struck` : `, ${ended} of them ended`;
+  if (count === 1) return struck ? ". It was removed" : ". It has ended";
+  if (struck && ended) return `, ${struck} of them removed and ${ended} ended`;
+  return struck ? `, ${struck} of them removed` : `, ${ended} of them ended`;
 }
 
 /**
@@ -331,12 +332,12 @@ export function searchMatchText(shown: readonly TrustLine[], view: LedgerView, q
   return `${countOf(view, n)} ${n === 1 ? "matches" : "match"} “${saidQuery(query.trim())}”${goneWords(n, goneCount(shown))}.`;
 }
 
-const VIEW_NAME: Record<LedgerView, string> = { yes: "Yeses", blocks: "Blocks" };
+const VIEW_NAME: Record<LedgerView, string> = { yes: "Allowed", blocks: "Blocked" };
 /** The search as said back, cut so a pasted paragraph does not fill the line. */
 export const SAID_QUERY_MAX = 40;
 const saidQuery = (q: string): string => (q.length > SAID_QUERY_MAX ? `${q.slice(0, SAID_QUERY_MAX - 1).trimEnd()}…` : q);
 const countOf = (view: LedgerView, n: number): string =>
-  view === "yes" ? `${n} ${n === 1 ? "yes" : "yeses"}` : `${n} ${n === 1 ? "block" : "blocks"}`;
+  view === "yes" ? `${n} ${n === 1 ? "permission" : "permissions"}` : `${n} ${n === 1 ? "rule" : "rules"}`;
 
 /** The words where the list would be: "Nothing under Yeses matches “notes”. 2 blocks do." */
 export function searchElsewhereText(e: SearchElsewhere): string {
@@ -348,7 +349,7 @@ export function searchElsewhereText(e: SearchElsewhere): string {
 
 /** The one button beside those words: to the other list ("Show blocks"), or Clear search when neither has a match. */
 export function searchElsewhereButton(e: SearchElsewhere): string {
-  return e.count ? `Show ${VIEW_NAME[e.view].toLowerCase()}` : "Clear search";
+  return e.count ? `Show ${VIEW_NAME[e.view]}` : "Clear search";
 }
 
 /** The status line once the button is pressed: "Showing 2 blocks that match “notes”." or "Search cleared." */
@@ -381,17 +382,17 @@ export function groupCount(lines: TrustLine[]): string {
   const struck = lines.filter((l) => l.status === "revoked").length;
   const ended = lines.filter((l) => l.status === "expired").length;
   const live = lines.length - struck - ended;
-  const parts = [...(live || (!struck && !ended) ? [String(live)] : []), ...(struck ? [`${struck} struck`] : []), ...(ended ? [`${ended} ended`] : [])];
+  const parts = [...(live || (!struck && !ended) ? [String(live)] : []), ...(struck ? [`${struck} removed`] : []), ...(ended ? [`${ended} ended`] : [])];
   return parts.join(" · ");
 }
 
 /** "12 yeses, 3 end this week, 2 show no end" (spec 6.11 Many). */
 export function summary(lines: TrustLine[], now: number): string {
   const yes = lines.filter((l) => l.decision === "allow" && !isGone(l));
-  if (!yes.length) return "No lasting yeses.";
+  if (!yes.length) return "No permissions yet.";
   const week = yes.filter((l) => l.expiresAt !== null && l.expiresAt - now <= 7 * DAY && l.expiresAt > now).length;
   const never = yes.filter(showsNoEnd).length;
-  const parts = [`${yes.length} ${yes.length === 1 ? "yes" : "yeses"}`];
+  const parts = [`${yes.length} ${yes.length === 1 ? "permission" : "permissions"}`];
   if (week) parts.push(`${week} end this week`);
   if (never) parts.push(`${never} show no end`);
   return parts.join(", ");
@@ -400,7 +401,7 @@ export function summary(lines: TrustLine[], now: number): string {
 /** The words for a line's end, spoken as a date and a duration where there is one (spec 5.5 rule 8). */
 export function endText(l: TrustLine, now: number): string {
   if (l.locked) return "Until your organisation changes it";
-  if (l.status === "revoked") return expiredWhileStruck(l, now) ? "Expired while struck" : l.revokedAt ? `Struck ${agoWords(now - l.revokedAt)}` : "Struck";
+  if (l.status === "revoked") return expiredWhileStruck(l, now) ? "Ended after you removed it" : l.revokedAt ? `Removed ${agoWords(now - l.revokedAt)}` : "Removed";
   // An ended harness line (`?include=ended`, its end set to when it ended) reads like any ended line, below.
   if (isHarnessLine(l) && l.status !== "expired") return "Ends with the conversation";
   if (isConnectionLine(l) && l.status !== "expired") return "Until you disconnect it";
@@ -408,7 +409,7 @@ export function endText(l: TrustLine, now: number): string {
   // An ask line the earned leash knows: it has no end because it asks every time.
   if (l.expiresAt === null && l.decision === "ask" && l.leash) return LEASH_LEVEL_LABEL[1];
   if (l.expiresAt === null && l.endsWith === "revoke") return "Until you take it back";
-  if (l.expiresAt === null) return l.legacy ? "Made before yeses had an end date" : "No end date shown";
+  if (l.expiresAt === null) return l.legacy ? "Made before permissions had an end date" : "No end date shown";
   const date = dayMonth(l.expiresAt);
   if (l.expiresAt <= now) return `Ended ${date}. It asks again.`;
   const days = Math.ceil((l.expiresAt - now) / DAY);
@@ -469,8 +470,8 @@ export const PI_ROW = "Pi runs without tools. Nothing to allow.";
 export function restoreRefusal(e: unknown): string | undefined {
   const d = (e as { detail?: unknown } | null)?.detail;
   const reason = d && typeof d === "object" ? (d as { reason?: unknown }).reason : undefined;
-  if (reason === "expired_while_struck") return "This yes reached its end while it was struck, so it can't come back. The agent will ask next time, and you can allow it again then.";
-  if (reason === "harness_cannot_restore") return "This agent was ended, so its yes can't come back. It will ask again.";
+  if (reason === "expired_while_struck") return "This permission reached its end after you removed it, so it can't come back. The agent will ask next time, and you can allow it again then.";
+  if (reason === "harness_cannot_restore") return "This agent was ended, so its permission can't come back. It will ask again.";
   if (reason === "agent_cannot_restore") return "This agent was disconnected, so it can't come back from here. It will ask to connect again.";
   if (reason === "vouch_cannot_restore") return "This record was for one send, so there is nothing to put back.";
   return undefined;
@@ -482,12 +483,12 @@ export const struckMessage = (l: TrustLine, when?: TrustRevokeBody["when"]): str
   // A vouch record (Stain): the send it was for has happened; striking it forgets the record and changes no send.
   if (l.source === "vouch") return `Forgot: ${l.sentence}. Its one send has already gone; this changes no other send.`;
   // An ask line the earned leash widened (TRUST-HOST.md Part 6): the strike ends the widening, and the line asks every time.
-  if (l.decision === "ask") return `Struck: ${l.sentence}. The widening ended, so it asks every time again.`;
-  if (!isHarnessLine(l)) return `Struck: ${l.sentence}. It will ask next time.`;
+  if (l.decision === "ask") return `Removed: ${l.sentence}. It asks every time again.`;
+  if (!isHarnessLine(l)) return `Removed: ${l.sentence}. It will ask next time.`;
   const name = l.who.name.charAt(0).toUpperCase() + l.who.name.slice(1);
   return when === "now"
-    ? `Struck: ${l.sentence}. Mini ended ${l.who.name}. ${name} will ask again.`
-    : `Struck: ${l.sentence}. Mini ends ${l.who.name} after this turn. ${name} will ask again.`;
+    ? `Removed: ${l.sentence}. Mini ended ${l.who.name}. ${name} will ask again.`
+    : `Removed: ${l.sentence}. Mini ends ${l.who.name} after this turn. ${name} will ask again.`;
 };
 
 /** The rule to create again on Restore: the same pattern, place, who and decision. */
@@ -585,7 +586,7 @@ export function lineRefusal(e: unknown): string | undefined {
   const reason = d && typeof d === "object" ? (d as { reason?: unknown }).reason : undefined;
   if (reason === "confirm_mismatch") {
     return mismatchSentence(e)
-      ? "Mini's sentence for this line is now the one shown. Type it again exactly as it reads."
+      ? "Mini's sentence for this permission is now the one shown. Type it again exactly as it reads."
       : "The sentence you typed is not the one shown. Type it again exactly as it reads.";
   }
   return undefined;
@@ -648,8 +649,8 @@ export function soonestToRenew(expiring: readonly TrustLine[], shown: readonly T
 
 /** The expiring banner's words: how many yeses end within 3 days, and that Renew takes them one at a time, the soonest first. */
 export const expiringText = (n: number): string => (n === 1
-  ? "1 yes ends within 3 days. Renew it if you still need it. Nothing renews on its own."
-  : `${n} yeses end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.`);
+  ? "1 permission ends within 3 days. Renew it if you still need it. Nothing renews on its own."
+  : `${n} permissions end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.`);
 
 /** The banner's Renew, named by the line it opens ("Renew: Let the agent edit … Ends in 2 days"), its seen word first. */
 export const renewSoonLabel = (l: TrustLine, now: number): string => `Renew: ${l.sentence}. ${endText(l, now)}`;
@@ -674,22 +675,22 @@ export function renewRefusal(e: unknown): string | undefined {
   const reason = reasonOf(e);
   if (reason === "gone") return RENEW_GONE;
   if (reason === "confirm_mismatch") return lineRefusal(e);
-  if (reason === "renew_by_proposal") return "This line was given more room, so it renews only when you accept a new proposal.";
-  if (reason === "use_restore") return "This line was struck and can still be restored. Use Restore instead.";
-  if (reason === "not_renewable") return "This line can't be renewed here.";
-  if (reason === "bad_expiry") return "That end is too long for this line.";
+  if (reason === "renew_by_proposal") return "This permission was given more room, so it renews only when you accept a new proposal.";
+  if (reason === "use_restore") return "This permission was removed and can still be restored. Use Restore instead.";
+  if (reason === "not_renewable") return "This permission can't be renewed here.";
+  if (reason === "bad_expiry") return "That end is too long for this permission.";
   return undefined;
 }
 
 /** What the ledger says to a host that has no renew endpoint (404). */
-export const RENEW_MISSING = "This version of Mini can't renew lines here yet.";
+export const RENEW_MISSING = "This version of Mini can't renew permissions here yet.";
 
 /**
  * Round two hundred and sixty-two: what the ledger says when the host no longer knows the line it was asked to renew (404 with
  * `detail.reason: "gone"`, `plan_renew`): it ended or was removed for good meanwhile. The ledger then reads its lines again, so
  * the row goes. A 404 with no reason is still an older host (`RENEW_MISSING`).
  */
-export const RENEW_GONE = "This line is no longer in the ledger, so there is nothing to renew.";
+export const RENEW_GONE = "This permission is no longer in the list, so there is nothing to renew.";
 
 /** Whether a refused renewal means the line has gone from the host (round two hundred and sixty-two). */
 export const renewGone = (e: unknown): boolean => (e as { status?: number } | null)?.status === 404 && reasonOf(e) === "gone";
@@ -718,7 +719,7 @@ export function detailRows(l: TrustLine, now: number): [string, string][] {
     ...(l.scope ? [["Applies in", l.scope.label] as [string, string]] : []),
     ["Given", `${dayWords(l.givenAt)}${via ? `, ${via}` : ""}`],
     ["Used", l.uses ? `${l.uses} ${l.uses === 1 ? "time" : "times"}${l.lastUsedAt ? `, last on ${dayWords(l.lastUsedAt)}` : ""}` : "Not yet"],
-    ["Ends", expiredWhileStruck(l, now) ? "Expired while struck" : endText(l, now)],
+    ["Ends", expiredWhileStruck(l, now) ? "Ended after you removed it" : endText(l, now)],
   ];
   const cap = l.constraints?.amountMax;
   if (cap) rows.push(["Most per payment", `${cap.value.toFixed(2)} ${cap.currency}`]);
@@ -823,7 +824,7 @@ export const exportName = (now: number, ext: "json" | "csv"): string => `mini-tr
 export const ledgerRowId = (lineId: string): string => `tl-line-${lineId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 
 /** What the ledger says when a link names a line it no longer lists. */
-export const GONE_LINE = "That yes is no longer in the ledger. It may have ended or been struck.";
+export const GONE_LINE = "That permission is no longer in the list. It may have ended or been removed.";
 
 /**
  * Round one hundred and seventy-two: the app and the areas (capability ids) the Library's line about an area the map does not
@@ -873,11 +874,11 @@ export const restorableAreaLine = (l: { status: string; revocable: string; expir
   l.status === "revoked" && l.revocable === "now" && (l.expiresAt === null || l.expiresAt > now);
 
 /** What the ledger says when the Library's button names areas no line matches; it opens as before otherwise. */
-export const noAreaLine = (areas: number): string => `Nothing in the ledger matches ${areas === 1 ? "that area" : "those areas"}.`;
+export const noAreaLine = (areas: number): string => `Nothing you allowed matches ${areas === 1 ? "that area" : "those areas"}.`;
 
 /** What the ledger says over the lines it lit for those areas, and that Restore puts the access back where it can. */
 export function areaLinesSaid(found: readonly TrustLine[], areas: number, now: number): string {
-  const lead = `${found.length === 1 ? "This is the line" : "These are the lines"} for ${areas === 1 ? "that area" : "those areas"}.`;
+  const lead = `${found.length === 1 ? "This is the permission" : "These are the permissions"} for ${areas === 1 ? "that area" : "those areas"}.`;
   return found.some((l) => restorableAreaLine(l, now)) ? `${lead} Restore puts that access back.` : lead;
 }
 
@@ -888,13 +889,13 @@ export function areaLinesSaid(found: readonly TrustLine[], areas: number, now: n
  */
 export function linkedLine(l: TrustLine, now: number): { view: LedgerView; said: string } {
   const view: LedgerView = isYesLine(l, now) ? "yes" : "blocks";
-  if (l.decision === "deny") return { view, said: `This is the line that stopped it: ${l.sentence}.` };
+  if (l.decision === "deny") return { view, said: `This is the rule that stopped it: ${l.sentence}.` };
   const because = leashOf(l)?.because;
   if (because && /^Because you rewound/.test(because) && (wasShortened(l, now) || l.status === "revoked")) {
-    return { view, said: `Your rewind took this yes back: ${l.sentence}. ${because}` };
+    return { view, said: `Your rewind took this permission back: ${l.sentence}. ${because}` };
   }
-  if (because && wasShortened(l, now)) return { view, said: `This yes asks every time again now: ${l.sentence}. ${because}` };
-  return { view, said: `This is the yes that allowed it: ${l.sentence}.` };
+  if (because && wasShortened(l, now)) return { view, said: `This permission asks every time again now: ${l.sentence}. ${because}` };
+  return { view, said: `This is the permission that allowed it: ${l.sentence}.` };
 }
 
 // ---------------------------------------------------------------- Legacy yeses (spec 6.11 "Never", step 13)
@@ -918,8 +919,8 @@ export const keptLineMessage = (l: Pick<TrustLine, "sentence">, end: number): st
 
 /** What "Give them 30 days" announces: how many, and the day they now end. One row's Keep that kept nothing says so too. */
 export function gaveMessage(done: number, total: number, end: number): string {
-  if (done === 0) return total === 1 ? "This yes could not be kept. Strike it if you don't need it." : "None of these yeses could be kept. Strike any you don't need.";
-  const yeses = (n: number) => `${n} ${n === 1 ? "yes" : "yeses"}`;
+  if (done === 0) return total === 1 ? "This permission could not be kept. Remove it if you don't need it." : "None of these permissions could be kept. Remove any you don't need.";
+  const yeses = (n: number) => `${n} ${n === 1 ? "permission" : "permissions"}`;
   const ends = `${done === 1 ? "It ends" : "They end"} on ${dayWords(end)}.`;
   if (done === total) return `Gave ${yeses(done)} ${LEGACY_KEEP_DAYS} days. ${ends}`;
   return `Gave ${done} of ${yeses(total)} ${LEGACY_KEEP_DAYS} days. ${ends} The rest still have no end.`;
@@ -1027,10 +1028,10 @@ export function leashRefusal(e: unknown): { text: string; reload: boolean } | un
   if (reason === "proposal_changed") return { text: "This proposal changed. Look at it again before you answer.", reload: true };
   if (reason === "no_proposal") return { text: "This proposal is no longer open. Nothing changed.", reload: true };
   if (reason === "surface_not_allowed") return { text: "Answer this in Mini's main window or in Settings.", reload: false };
-  if (reason === "not_a_leash_line") return { text: "This line can't be widened.", reload: true };
+  if (reason === "not_a_leash_line") return { text: "This permission can't be widened.", reload: true };
   // The line itself is gone (struck or deleted since the card was drawn): the host answers a plain 404 with no reason.
   const gone = (e as { status?: unknown; code?: unknown } | null);
-  if (gone?.status === 404 || gone?.code === "not_found") return { text: "This line is no longer in the ledger. Nothing changed.", reload: true };
+  if (gone?.status === 404 || gone?.code === "not_found") return { text: "This permission is no longer in the list. Nothing changed.", reload: true };
   return undefined;
 }
 
@@ -1092,11 +1093,11 @@ export function ledgerChanges(before: readonly TrustLine[], after: readonly Trus
 
 const CHANGE_WORDS: Record<LedgerChangeKind, { lead: string; count: string }> = {
   added: { lead: "Added elsewhere", count: "added" },
-  struck: { lead: "Struck elsewhere", count: "struck" },
+  struck: { lead: "Removed elsewhere", count: "removed" },
   ended: { lead: "Ended", count: "ended" },
   restored: { lead: "Restored elsewhere", count: "restored" },
   renewed: { lead: "Renewed elsewhere", count: "renewed" },
-  removed: { lead: "No longer in the ledger", count: "removed" },
+  removed: { lead: "No longer in the list", count: "gone from the list" },
 };
 const CHANGE_ORDER: LedgerChangeKind[] = ["added", "struck", "ended", "restored", "renewed", "removed"];
 
@@ -1112,7 +1113,7 @@ export function changedElsewhereText(changes: readonly LedgerChange[]): string {
   }
   const parts = CHANGE_ORDER.map((k) => [k, changes.filter((c) => c.kind === k).length] as const)
     .filter(([, n]) => n > 0).map(([k, n]) => `${n} ${CHANGE_WORDS[k].count}`);
-  return `${changes.length} lines changed while the ledger was open: ${parts.join(", ")}.`;
+  return `${changes.length} permissions changed while this list was open: ${parts.join(", ")}.`;
 }
 
 /**
@@ -1190,11 +1191,11 @@ export const isEarnedLine = (l: TrustLine): boolean => showsLeash(l) && (l.leash
  * retry), its title and what the failure did not change, in the words Settings' other failed reads use ("Mini cannot load the
  * rules", "Your rules were not changed, and they still apply.").
  */
-export const LOAD_FAILED_TITLE = "Mini cannot load the Trust ledger";
-export const LOAD_FAILED_SAFE = "Your yeses were not changed, and they still apply.";
+export const LOAD_FAILED_TITLE = "Mini cannot load what you've allowed";
+export const LOAD_FAILED_SAFE = "Your permissions were not changed, and they still apply.";
 /** What the status line says once a read after a failed one has worked, and after a Try again that failed again. */
-export const LOADED_AFTER_FAILING = "The Trust ledger loaded. Every line is shown now.";
-export const STILL_FAILING = "The Trust ledger still cannot load.";
+export const LOADED_AFTER_FAILING = "The list loaded. Every permission is shown now.";
+export const STILL_FAILING = "The list still cannot load.";
 
 /**
  * Round two hundred and fifty: the summary line while the ledger cannot be read. Only the lines Mini can build from the rules it
@@ -1204,15 +1205,15 @@ export const STILL_FAILING = "The Trust ledger still cannot load.";
  */
 export function loadFailedText(lines: TrustLine[], view: LedgerView, now: number = Date.now()): string {
   const n = viewLines(lines, view, "", "expiry", now).length;
-  if (!n) return `Until the ledger loads, only your rules can be read, and they hold no ${view === "yes" ? "lasting yes" : "block"}.`;
-  return `Until the ledger loads, only the ${countOf(view, n)} from your rules ${n === 1 ? "is" : "are"} shown.`;
+  if (!n) return `Until the list loads, only your rules can be read, and they hold no ${view === "yes" ? "permission" : "blocked action"}.`;
+  return `Until the list loads, only the ${countOf(view, n)} from your rules ${n === 1 ? "is" : "are"} shown.`;
 }
 
 /**
  * Round two hundred and fifty-three: what the status line says once a read works after a later one failed (the lines shown were
  * whole, only old, so it says they are up to date rather than that every line is shown now).
  */
-export const LOADED_AGAIN = "The Trust ledger loaded again. Every line is up to date now.";
+export const LOADED_AGAIN = "The list loaded again. Every permission is up to date now.";
 
 /**
  * Round two hundred and fifty-three: the summary line while a later read fails. The lines on screen are the whole ledger as Mini
@@ -1224,6 +1225,6 @@ export function lateFailedText(lines: TrustLine[], view: LedgerView, readAt: num
   const n = viewLines(lines, view, "", "expiry", now).length;
   const at = readAt ? ` at ${clockOf(readAt)}` : "";
   const since = "A change since then may not show yet.";
-  if (!n) return `Until the ledger loads again, it is shown as Mini last read it${at}, when it held no ${view === "yes" ? "lasting yes" : "block"}. ${since}`;
-  return `Until the ledger loads again, the ${countOf(view, n)} ${n === 1 ? "is" : "are"} shown as Mini last read ${n === 1 ? "it" : "them"}${at}. ${since}`;
+  if (!n) return `Until the list loads again, it is shown as Mini last read it${at}, when it held no ${view === "yes" ? "permission" : "blocked action"}. ${since}`;
+  return `Until the list loads again, the ${countOf(view, n)} ${n === 1 ? "is" : "are"} shown as Mini last read ${n === 1 ? "it" : "them"}${at}. ${since}`;
 }

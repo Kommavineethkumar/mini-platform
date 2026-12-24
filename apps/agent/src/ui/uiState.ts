@@ -552,7 +552,7 @@ export interface UiState {
   effort: EffortLevel;
   skills: SkillInfo[];
   compacting: boolean;
-  /** A run reached its token budget and waits for the person. */
+  /** A run reached its token or cost budget and waits for the person. */
   budgetAsk?: BudgetQuestion;
   /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
   skillOffer?: SkillOfferUi;
