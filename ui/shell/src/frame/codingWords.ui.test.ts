@@ -34,7 +34,7 @@ const TABLE: readonly (readonly [typed: string, id: string])[] = [
   ["undo commit", "termsay"], ["commit message", "commitfiles"], ["stash", "commitfiles"], ["git push", "commitfiles"], ["discard changes", "commitfiles"], ["git commit", "commitfiles"],
   ["review changes", "gitchanges"], ["git diff", "gitchanges"], ["changed files", "gitchanges"], ["git status", "filesgit"], ["file history", "filesgit"], ["change branch", "branchwork"],
   ["where i stopped in the code", "codeleftoff"], ["go to definition", "findnames"], ["rename symbol", "findnames"], ["code outline", "parts"],
-  ["merge conflict", "coding.conflict"], ["stack trace", "coding.place"], ["rerun", "coding.again"], ["localhost", "coding.site"], ["dev server", "coding.site"], ["port in use", "coding.port"], ["run this test", "coding.test"],
+  ["merge conflict", "coding.conflict"], ["stack trace", "coding.place"], ["rerun", "coding.again"], ["localhost", "coding.site"], ["dev server", "coding.site"], ["port in use", "coding.port"], ["run this test", "coding.test"], ["go to test", "coding.tests"], ["unit tests", "coding.tests"], ["test what i changed", "runandfix"],
 ];
 
 describe("coding, by the words people type", () => {
