@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.40.0",
+    "version": "1.41.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -204,7 +204,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.14.0",
+    "version": "1.15.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -226,7 +226,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.15.1",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -548,7 +548,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.24.0",
+    "version": "1.25.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
