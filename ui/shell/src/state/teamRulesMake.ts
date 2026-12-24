@@ -1,15 +1,17 @@
-// The note, the event or the look back a team's rule makes (teamRulesRun.ts). A note and an event are an entry of
+// The note, the event, the look back or the question for everybody a team's rule makes (teamRulesRun.ts). A note and an event are an entry of
 // the app's own shared room, as the person who set the rule off, linked to the task it is about so each is found from the other. Nobody
 // is invited: everybody who has the place sees both.
 import type { CollabScope } from "@mini/types";
 import { ABOUT_MAX, looksOf } from "@mini/types/lookBacks";
 import { goalLine } from "@mini/types/teamGoals";
+import { pollsOf } from "@mini/types/teamPolls";
 import { EVENT_MINUTES, RULE_VIA, clock, madeTitle, type Back, type RunItem, type Step, type StepDone } from "@mini/types/teamRules";
 import { req } from "../api/client";
 import { entriesNow } from "./askedRoom";
 import { NotKept } from "./firstStepsStore";
 import { closeChoices } from "./itemQuestionLogic";
 import { dropLook, startLook } from "./lookBackStore";
+import { askPoll, dropPoll } from "./pollsStore";
 import { readTeamRoom, teamRoomPath } from "./coreRooms";
 import { dayKey } from "./starterSets";
 import { STARTER_APPS } from "./starterApps";
@@ -63,6 +65,23 @@ export async function startLookBack(scope: CollabScope, words: string): Promise<
     if (e instanceof NotKept) return { ok: false, words: `No look back was started: ${e.message}` };
     throw e;
   }
+}
+/** Ask everybody one question. It is a poll as one a person asks, in the name of whoever set the rule off, and says that a rule did. It is over before the rule asks `again`, so that two of the same are not open at once. */
+export async function askEverybody(scope: CollabScope, s: Extract<Step, { do: "ask" }>, again = Number.POSITIVE_INFINITY): Promise<StepDone> {
+  try {
+    const id = await askPoll(scope, { text: s.text, answers: s.answers, several: false }, scope.self?.name || "A teammate", Math.min(Date.now() + s.days * 86_400_000, again), RULE_VIA);
+    return { ok: true, words: `Asked everybody “${s.text}”`, back: { kind: "ask", id } };
+  } catch (e) {
+    if (e instanceof NotKept) return { ok: false, words: `Nobody was asked: ${e.message}` };
+    throw e;
+  }
+}
+/** Take a poll back out while nobody has answered. False when somebody has. */
+export async function dropAsked(scope: CollabScope, key: string): Promise<boolean> {
+  const all = pollsOf((await entriesNow(scope))?.values() ?? never(), Date.now()), it = [...all.open, ...all.over].find((c) => c.poll.key === key);
+  if (it && (it.tally.people || it.made?.length)) return false;
+  if (it) await dropPoll(scope, key);
+  return true;
 }
 /** Take a look back out while nobody has written in it. False when somebody has. */
 export async function dropLookBack(scope: CollabScope, id: string): Promise<boolean> {

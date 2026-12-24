@@ -3,7 +3,7 @@
 // a day by this device, because a rule never starts on the day it is written.
 import type { CollabScope } from "@mini/types";
 import { CORE_APP } from "@mini/types/coreRoom";
-import { dayFor, dayLong, dayShort, spanWords } from "@mini/types/ruleDays";
+import { dayAfter, dayFor, dayLong, dayShort, spanWords } from "@mini/types/ruleDays";
 import { runId, runsOf } from "@mini/types/teamRules";
 import { readCoreRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
@@ -57,7 +57,7 @@ async function inPlace(scope: CollabScope, today: string, more: { left: number }
   for (const { rule, each, day } of due) {
     const what = `time\u0000${day}`;
     if (seen.has(runId(rule.id, what))) continue;
-    const about = { item: { app: CORE_APP, key: `day:${day}`, title: dayLong(day) }, words: dayShort(day), span: spanWords(each, day), now: null, day: "time" as const };
+    const about = { item: { app: CORE_APP, key: `day:${day}`, title: dayLong(day) }, words: dayShort(day), span: spanWords(each, day), again: new Date(`${dayAfter(each, day)}T00:00`).getTime(), now: null, day: "time" as const };
     // Not done now: somebody else was quicker, or too much is going on. The next look tells which.
     if (more.left > 0 && (await runRule(scope, rule, what, about, true))) more.left--; else all = false;
   }
