@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
 import { DEFAULT_BLUEPRINT, blueprint } from "../core/blueprints";
-import { manifestJson } from "../core/generate";
+import { manifestJson, slugify } from "../core/generate";
 import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
@@ -45,9 +45,11 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
+import { useSideRows, type SideHost } from "./useSideRows";
 import { Thread, type ThreadRun } from "./Thread";
 import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
 import { useBoardInStep } from "./BoardInStep";
+import { AppDetails } from "./AppDetails";
 import { AroundThisApp } from "./AroundThisApp";
 import { useAskSession } from "./AskSession";
 import { outlineNow } from "../core/inStep";
@@ -64,7 +66,7 @@ import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 import { partsOf } from "../core/app/changes";
 import {
-  APP_NAME, addSeen, handoffId, projectParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
+  APP_NAME, addSeen, handoffId, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
@@ -216,6 +218,10 @@ export interface Host {
   model?: HostModel | null;
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
+  /** Your apps in Mini's sidebar (ui/useSideRows.ts). Absent outside Mini. */
+  side?: SideHost;
+  /** Open another view of Builder in Mini, so a build here goes on. Absent outside Mini. */
+  another?: (params: Record<string, unknown>) => void;
   /** Send an app package (base64) to Mini's own install review, the shell's, never one Builder draws. Absent outside Mini. */
   install?: (name: string, base64: string) => void;
   /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
@@ -286,6 +292,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [duplicated, setDuplicated] = useState<{ id: string; name: string } | null>(null);
   const [changesAt, setChangesAt] = useState<number | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
+  // More › About this app.
+  const [aboutOpen, setAboutOpen] = useState(false);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
   // from; a send that could not be used is said on Start instead. A hand-off from here that did not open says why.
   const [arrival, setArrival] = useState<(PromptArrival & { quiet?: true; trail?: TrailStop[] }) | null>(null);
@@ -509,6 +517,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     fsSeq.current += 1;
     setFsState((s) => (s === "standalone" ? s : "taken"));
   }, []);
+  /** This view is on screen again (ui/useSideRows.ts). */
+  const seen = useRef<() => void>(() => {});
   const recheckFolder = useCallback((onlyIfReady: boolean) => {
     const seq = ++fsSeq.current;
     const probe = host.probeFs?.() ?? Promise.resolve<FsState>(host.fs ? "ready" : "denied");
@@ -532,7 +542,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (cameBack(prev, c, FOLDER_CAP)) recheckFolder(false);
     });
     // Allowed again some way that sends no word (the lab off): looked at again only when Builder is shown and it is taken.
-    const offShown = host.onShown?.(() => { if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
+    const offShown = host.onShown?.(() => { seen.current(); if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
     return () => { offAccess?.(); offShown?.(); };
   }, [host, takeFolder, recheckFolder]);
   const openLibrary = useMemo(() => (host.openView ? () => host.openView?.(libraryTarget()) : undefined), [host]);
@@ -1132,7 +1142,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
+    if (to === "about") { setAboutOpen(true); return; }
     if (to === "send") return;
+    // A build goes on where it is: a new app starts in another view of Builder.
+    if (to === "start" && runCtl.current && host.another) { host.another({ start: true }); return; }
     setWorking(false);
     if (to === "start") setAtStart(true);
     else setPane(to);
@@ -1195,16 +1208,26 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
     }
   };
+  // Two first builds at once would both be "New app": until one has its name, its row says what was asked for.
+  const named = Boolean(draft.name.trim() || draft.app?.header.name || running?.steps?.plan?.name);
+  const toStart = () => { setWorking(false); setAtStart(true); };
+  seen.current = useSideRows(host.side, host.store, {
+    ...(!atStart && draft.projectId ? { project: draft.projectId } : {}), name: named ? activeTitle : (running?.ask.trim().split("\n")[0] || activeTitle), building: Boolean(running), asks: Boolean(running?.approval || running?.uses),
+    apps, open: (id) => { void openApp(id); }, start: () => { if (host.model) toStart(); },
+  });
   // Hand-offs (core/handoff.ts). Make an app from this in Canvas or Creative opens Start with its words in the box, focused,
   // and a note of where they came from; nothing is made until the person presses Make it. `{ project }` opens one of the
   // person's apps (the way back from a board or a session it was sent to). A hand-off is offered once: its id is kept.
   const onParams = useRef<(params: unknown) => Promise<void>>(async () => {});
   const handedIn = useRef(new Set<string>());
   onParams.current = async (params: unknown) => {
+    // The view another Builder that is building asked for (ui/useSideRows.ts): Start, with nothing made until the person asks.
+    if (startParam(params)) { if (host.model && !runCtl.current) toStart(); return; }
     const project = projectParam(params);
     if (project) {
       const back = backArrived(params, trailLabNow.current);
       if (currentDraft.current?.projectId === project && !atStart) { setBackArrival(back); return; }
+      if (runCtl.current && host.another) { host.another({ project }); return; }
       await openApp(project);
       // Not opened (deleted since, or not on this device): Start says so under Your apps.
       if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); return; }
@@ -1580,7 +1603,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <Header name={activeTitle} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
-          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view), empty: !draft.app && !draft.visual }}
+          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }}
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
             install={host.install} installed={host.installed} share={host.share} onFix={send}
@@ -1705,6 +1728,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onSave={(notes) => { keepNotes(notes); setNotesOpen(false); }} />
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
+        {aboutOpen && draft.app && (
+          <AppDetails name={activeTitle} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce}
+            onAsk={(ask) => { setSide("chat"); setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })); }}
+            onDownload={async () => {
+              const d = currentDraft.current;
+              if (!d) return;
+              const [{ download }, { installPackage }] = await Promise.all([loadShip(), import("../core/package")]);
+              download(`${slugify(d.name)}.minipkg`, installPackage(d));
+            }}
+            onClose={() => setAboutOpen(false)} />
+        )}
         {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
         <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />
       </div>

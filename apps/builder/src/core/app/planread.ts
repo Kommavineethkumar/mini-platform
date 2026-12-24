@@ -106,6 +106,20 @@ export function planForPeople(plan: string | undefined): PlanPart[] {
   return parts;
 }
 
+/** One screen of the app as the plan names it: "Deals", and what it is for. */
+export interface PlanView { name: string; about: string }
+
+/** The screens a plan names under VIEWS, in order ("Deals: every open deal by stage"). Empty for an app of one view. */
+export function viewsOf(plan: string | undefined): PlanView[] {
+  const text = plan ? sections(plan).find((s) => s.heading === "VIEWS")?.text : "";
+  const views = items(text ?? "").map((line) => {
+    const m = /^\**([^:*]{1,40})\**\s*[:–—-]\s+(.+)$/.exec(line);
+    const about = m ? plainLine(m[2].replace(/^\**\s*/, "")) : "";
+    return m ? { name: m[1].trim(), about: about.charAt(0).toUpperCase() + about.slice(1) } : null;
+  }).filter((v): v is PlanView => v !== null);
+  return views.length > 1 ? views : [];
+}
+
 /** The person's first words with their answer to the planner's question under them: this is what the turn keeps as its ask. */
 export function withAnswer(ask: string, answer: string): string {
   return `${ask.trim()}\n${answer.trim()}`;
