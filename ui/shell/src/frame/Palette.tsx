@@ -79,6 +79,7 @@ import { MoreFields, focusField, foldFields } from "./palette/MoreFields";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
+import { calmRows, exactFirst, insteadWords } from "../state/calmRows";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { openLink, openUrl } from "../state/openUrl";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
@@ -830,7 +831,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const ranked = useMemo(() => {
     const query = q.trim();
     const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
-      ? liftOpened(currentHits(cross, ws).filter((h) => (APP_SEARCHED.has(h.kind) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay)), query, opened)
+      ? liftOpened(exactFirst(currentHits(cross, ws).filter((h) => ((APP_SEARCHED.has(h.kind) || h.close) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay))), query, opened)
       : [];
     const again = !query && scope === "all"
       ? pickUpItems(only ? opened.filter((o) => only.kinds?.includes(o.kind)) : opened, (id) => { const a = appById.value.get(id); return a?.enabled === true ? a.manifest.name : null; }, crossItems)
@@ -838,7 +839,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Only one place: what its app found, and the last things opened there while nothing is typed.
     if (only) {
       const found = shownCross.filter((h) => only.kinds?.includes(h.kind));
-      return { items: crossItems(found), own: undefined, found: found.length, again };
+      return { items: crossItems(found), own: undefined, found: found.length, again, instead: found[0]?.close };
     }
 
     // Reel on Themes: every theme the query finds, as cards that try themselves on (see the try-on effect below).
@@ -959,9 +960,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
     // Kin (labs.kin, round two hundred and eighty-eight): at most four rows that act on one related thing at once, the first as
     // ranked, so a word like "related" stays inside the menu budget (roomsCommands.ts `kinOneRowsCapped`); as before with it off.
-    const standard = standardScope ? [] : kinOneRowsCapped(rankItems(locked ? pool.filter((i) => i.kind !== "action" && i.kind !== "launch") : pool, q, scope, 6, usage));
-    const rankedExtra = rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3);
-    const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(shownCross)];
+    const mine = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action" && i.kind !== "launch") : pool, q, scope, 6, usage);
+    // Read together: a row by name anywhere silences mere mentions and guesses at a slip (state/calmRows.ts).
+    const { lists: [standardRows = [], rankedExtra = []], found: crossShown, instead } = calmRows([mine, rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3)], query, shownCross, !!calc || !!linkHits.length || !!quick.length);
+    const standard = kinOneRowsCapped(standardRows);
+    const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(crossShown)];
     if (scope === "all" && !locked) r.push(...verbItems(query, actions));
     // With a selection attached, its own ask (the question and the selection) takes the plain ask's place.
     if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: ASK_SUB, icon: "agent", data: { text: q } });
@@ -984,9 +987,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With nothing typed (lab on), the bar's one undo, while its app still lists the action that takes the change back.
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
-    return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : selRows, noMatch, answers, undo, skills, words, again };
+    return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : selRows, noMatch, answers, undo, skills, words, again, instead };
   }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick]);
 
+  // What the rows were found by, when a slip was forgiven: the title rules below go by it too.
+  const instead = "instead" in ranked ? ranked.instead ?? null : null;
   // Its apps have answered for these words, and there was nothing: the one way on is to look everywhere.
   const placeMiss = !!only && q.trim().length >= CROSS_MIN_CHARS && cross.q === q.trim() && cross.place === only.word && !ranked.found;
   const listed = useMemo(() => {
@@ -996,8 +1001,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const noMatch = "noMatch" in ranked && ranked.noMatch;
     // With nothing matching, Return asks the agent: the pane's app does not lead with its quick rows then.
     if (noMatch) gs = noMatchOrder(gs);
-    if (ownLead && !reelFocus && !noMatch) gs = leadWithApp(gs, { appId: ownLead, title: `In ${paneApp}`, own: ranked.own, score: (i) => scoreItem(i, q, usage) });
-    const byTitle = pinCommandTitleMatch(gs, q);
+    if (ownLead && !reelFocus && !noMatch) gs = leadWithApp(gs, { appId: ownLead, title: `In ${paneApp}`, own: ranked.own, score: (i) => scoreItem(i, instead ?? q, usage) });
+    const byTitle = pinCommandTitleMatch(gs, instead ?? q);
     const named = byTitle !== gs;
     gs = splitViews(byTitle, scope === "emoji" && !q.trim());
     // Recent answers follow the app's own commands ("In Notes"), or lead after the calculation when it has none listed.
@@ -2276,7 +2281,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     : scope === "clipboard" && !locked ? (clipOff ? "Clipboard history is off." : "Nothing copied yet. Text you copy will show here.")
     : "Nothing to show yet.";
   // Said once the typing stops: a new count for every letter would talk over the letters.
-  const foundSaid = useSettledText(`${calc ? `${calc.display}. ` : ""}${noMatchText && !looking ? `${noMatchText} ` : ""}${flat.length ? `${flat.length} result${flat.length === 1 ? "" : "s"}` : emptyText}`);
+  const foundSaid = useSettledText(`${instead ? `${insteadWords(instead)}. ` : ""}${calc ? `${calc.display}. ` : ""}${noMatchText && !looking ? `${noMatchText} ` : ""}${flat.length ? `${flat.length} result${flat.length === 1 ? "" : "s"}` : emptyText}`);
 
   return (
     <>
@@ -2393,6 +2398,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           }} /> : <>
           <div class="pal-results" style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
           {noMatchText && <div class="pal-empty pal-nomatch">{noMatchText}</div>}
+          {instead && <div class="pal-notice pal-instead muted">{insteadWords(instead)}</div>}
           {!flat.length && <div class="pal-empty"><div class="pal-empty-text">{emptyText}</div><div class="pal-empty-acts">{q.trim() && scope !== "all" && !scopedOn && <Button size="sm" kind="primary" onClick={() => { setScope("all"); input.current?.focus(); }}>Search all of Mini</Button>}{agent && q && !scopedOn && !only ? <Button size="sm" onClick={() => { const text = q; if (tooLong({ kind: "agent", text })) return; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button> : null}</div></div>}
           <div class="pal-list" id="pal-list" ref={listRef} role="listbox" aria-label="Results">
             {(() => {

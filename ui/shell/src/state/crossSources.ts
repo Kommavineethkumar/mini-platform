@@ -10,6 +10,7 @@ import type { ActionInfo } from "@mini/types";
 import type { CrossHit } from "./crossSearch";
 import { dateWords } from "./dateWords";
 import { titleMatch } from "./rank";
+import { findKindly, hasWords } from "./words";
 
 export type MoreKind = "event" | "document" | "notebook" | "capital" | "session" | "routine";
 /** At most this many rows of each of these kinds, so the list stays short. */
@@ -35,11 +36,8 @@ const rows = (out: unknown, key: string): Row[] => {
   return Array.isArray(list) ? list.filter((x): x is Row => !!x && typeof x === "object" && mayShow(x as Row)) : [];
 };
 const wordsOf = (q: string): string[] => q.toLowerCase().split(/\s+/).filter(Boolean);
-/** Every word typed is somewhere in the fields. */
-const says = (q: string, ...fields: unknown[]): boolean => {
-  const hay = fields.map(str).join(" ").toLowerCase();
-  return wordsOf(q).every((w) => hay.includes(w));
-};
+/** Every word typed is somewhere in the fields, whatever its accents, its number or its spelling. */
+const says = (q: string, ...fields: unknown[]): boolean => hasWords(q, fields);
 /** Those whose title says it best first, otherwise as they came, at most `max`. */
 const best = (hits: CrossHit[], q: string, max = MORE_PER_KIND): CrossHit[] =>
   hits.map((h) => ({ h, n: titleMatch(q, h.title) })).sort((a, b) => b.n - a.n).slice(0, max).map((x) => x.h);
@@ -111,11 +109,11 @@ export function hitsFromEvents(events: readonly Row[], q: string, appId: string,
 const LIBRARY_MAX = 30;
 /** `reader.library.list.v1` → `{ documents: [{ path, title, page, pages }] }`: recent PDFs, newest first. */
 export function hitsFromDocuments(out: unknown, q: string, appId: string, _now = 0, max = MORE_PER_KIND): CrossHit[] {
-  return best(rows(out, "documents").filter((d) => str(d.path) && says(q, d.title, d.path)).map((d) => {
+  return best(findKindly(rows(out, "documents").filter((d) => str(d.path)), q, (d) => [d.title, d.path], (d) => str(d.title) || str(d.path)).map(({ x: d, close }) => {
     const path = str(d.path), page = num(d.page), pages = num(d.pages);
     const at = page && pages ? `Page ${page} of ${pages}` : "";
     return {
-      id: `document:${appId}:${path}`, kind: "document" as const, title: oneLine(d.title) || path.slice(path.lastIndexOf("/") + 1),
+      ...(close ? { close } : {}), id: `document:${appId}:${path}`, kind: "document" as const, title: oneLine(d.title) || path.slice(path.lastIndexOf("/") + 1),
       sub: [at, folderOf(path)].filter(Boolean).join(" · ") || "PDF", appId, ref: path, params: { path, ...(page ? { page } : {}) }, hay: path,
     };
   }), q, max);
@@ -174,10 +172,10 @@ export function hitsFromSessions(out: unknown, q: string, appId: string, _now = 
 
 /** `recipes.routines.list.v1` → `{ routines: [{ id, label, enabled, nextSlot?, host?: { nextAt } }] }`. */
 export function hitsFromRoutines(out: unknown, q: string, appId: string, now: number, max = MORE_PER_KIND): CrossHit[] {
-  return best(rows(out, "routines").filter((r) => str(r.id) && says(q, r.label)).map((r) => {
+  return best(findKindly(rows(out, "routines").filter((r) => str(r.id)), q, (r) => [r.label], (r) => str(r.label)).map(({ x: r, close }) => {
     const next = num((r.host as Row | undefined)?.nextAt) ?? num(r.nextSlot);
     const sub = r.enabled === false ? "Paused" : next !== undefined && next > now ? `Next run: ${whenWords(next, now)}` : "Routine";
-    return { id: `routine:${appId}:${str(r.id)}`, kind: "routine" as const, title: oneLine(r.label) || "Routine", sub, appId, ref: str(r.id), params: { tab: "routines", routineId: str(r.id) } };
+    return { ...(close ? { close } : {}), id: `routine:${appId}:${str(r.id)}`, kind: "routine" as const, title: oneLine(r.label) || "Routine", sub, appId, ref: str(r.id), params: { tab: "routines", routineId: str(r.id) } };
   }), q, max);
 }
 
