@@ -85,8 +85,23 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await expect(other.update(seen.id, { ...(seen.value as object), place: "Attic" }, { ifSeq: seen.seq })).rejects.toMatchObject({ collabCode: "collab_conflict" });
     for (const p of [asha, vic]) await p.says("Ben has it since");
 
-    // Asha stops sharing it, and takes that back: it comes back for everyone as it was.
+    // Asha and Ben are on two computers and pick the same day: the one who was second keeps the form, and reads who has it.
+    const days = (n: number) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const later = await until("the thing as it is now", () => { const e = room.entries()[0]; return (e?.value as { holder?: object } | undefined)?.holder ? e : undefined; });
     await asha.press("Projector");
+    await asha.press("Book days");
+    await asha.fill("From", days(20));
+    await room.update(later.id, { ...(later.value as object), next: [{ id: id("Ben"), name: "Ben", from: days(19), to: days(21) }] }, { ifSeq: later.seq });
+    await vic.says("Booked days");
+    await until("the booking on her page", () => (other.entries()[0]?.value as { next?: object[] } | undefined)?.next?.length === 1);
+    await asha.anywhere("Book it");
+    await until("who has these days", () => /Ben has booked .* Pick other days\./.test(words(document.querySelector("[role=dialog]"))));
+    await asha.fill("From", days(23));
+    await asha.anywhere("Book it");
+    await until("both bookings", () => (room.entries()[0]?.value as { next?: object[] } | undefined)?.next?.length === 2);
+    await until("her form closed", () => !document.querySelector("[role=dialog]"));
+
+    // Asha stops sharing it, and takes that back: it comes back for everyone as it was.
     await asha.press("More for Projector");
     await asha.anywhere("Stop sharing");
     await vic.says("share?");

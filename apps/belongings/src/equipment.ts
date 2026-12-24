@@ -4,7 +4,7 @@
 // is that thing's own, so the app knows it is shared without writing that down. Who would like to have it is one entry each,
 // `a:<thing>~<person>`, so two people who ask at the same moment never write over each other. The room lets everyone who may write
 // change every entry: "Ask first" and "looks after it" are the team's agreement, shown and kept to here, not a lock.
-import { dateText, isDay } from "./days";
+import { addDays, dateText, daysBetween, isDay } from "./days";
 import { fold, NAME_MAX, PLACE_MAX } from "./thing";
 
 export const ROOM = "equipment";
@@ -14,10 +14,16 @@ const PERSON_MAX = 120;
 const ID_MAX = 100;
 /** How many earlier holders are kept with a thing. */
 const HAD_MAX = 10;
+/** How many bookings a thing takes, how far ahead, and how many days each. */
+export const BOOK_MAX = 12;
+export const AHEAD_DAYS = 365;
+export const LONG_DAYS = 60;
 
 export interface Person { id: string; name: string }
 export interface Holder extends Person { since: string; /** The day they said it is back. */ back?: string }
 export interface Had extends Person { since: string; until: string }
+/** Days somebody has put their name on, both ends included. */
+export interface Booking extends Person { from: string; to: string }
 export interface Item {
   kind: "item"; name: string;
   /** Where it is when nobody has it. */
@@ -29,6 +35,8 @@ export interface Item {
   holder?: Holder;
   /** Newest first. */
   had?: Had[];
+  /** The days it is booked for, soonest first. They sit in the thing itself, so two people can not book the same day at once. */
+  next?: Booking[];
 }
 /** Someone would like to have it. `no`: who said not now; that person wrote the entry last. */
 export interface Ask { kind: "ask"; name: string; note?: string; no?: string }
@@ -59,11 +67,13 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (!isObj(value)) return "Not an entry";
   if (id.startsWith("i:")) {
     if (value.kind !== "item" || id.length < 3 || id.length > ID_MAX || id.includes("~")) return "Not a thing";
-    if (!only(value, ["kind", "name", "place", "about", "owner", "ask", "holder", "had"])) return "More than a thing has";
+    if (!only(value, ["kind", "name", "place", "about", "owner", "ask", "holder", "had", "next"])) return "More than a thing has";
     if (!line(value.name, NAME_MAX) || !maybe(value.place, (v) => line(v, PLACE_MAX)) || !maybe(value.about, (v) => line(v, ABOUT_MAX))) return "Not its words";
     if (!person(value.owner) || !maybe(value.ask, (v) => v === true)) return "Nobody looks after it";
     if (!maybe(value.holder, (v) => person(v) && isDay((v as Holder).since) && maybe((v as Holder).back, isDay))) return "Not a holder";
     if (!maybe(value.had, (v) => Array.isArray(v) && v.length <= HAD_MAX && v.every((h) => person(h) && isDay((h as Had).since) && isDay((h as Had).until)))) return "Not who had it";
+    if (!maybe(value.next, (v) => Array.isArray(v) && v.length > 0 && v.length <= BOOK_MAX && v.every((b, i) => person(b) && isDay((b as Booking).from) && isDay((b as Booking).to) && (b as Booking).from <= (b as Booking).to
+      && (i === 0 || (v[i - 1] as Booking).to < (b as Booking).from)))) return "Not its booked days";
     return null;
   }
   if (!/^a:[^~]+~.+$/.test(id) || value.kind !== "ask") return "Not an ask";
@@ -100,19 +110,48 @@ export const leftOver = (entries: readonly Entry[], me: string): Entry[] =>
 export interface Me extends Person { /** Looks after the workspace, so may put right what a teammate who left can not. */ manages: boolean }
 export const looksAfter = (item: Item, me: Me): boolean => item.owner.id === me.id || me.manages;
 export const has = (item: Item, me: Me): boolean => item.holder?.id === me.id;
-export const mayTake = (item: Item, me: Me): boolean => !item.holder && (!item.ask || item.owner.id === me.id);
+/** Free, and nobody else has put their name on today. */
+export const mayTake = (item: Item, me: Me, today: string): boolean => !item.holder && (!item.ask || item.owner.id === me.id) && (bookedOn(item, today)?.id ?? me.id) === me.id;
+/** Booking days goes by the same agreement as taking it. */
+export const mayBook = (item: Item, me: Me): boolean => !item.ask || looksAfter(item, me);
+export const mayUnbook = (item: Item, b: Booking, me: Me): boolean => b.id === me.id || looksAfter(item, me);
 /** Who is asked when somebody would like to have it: whoever looks after it, and whoever has it when nobody hands it out. */
 export const mayHand = (item: Item, me: Me): boolean => looksAfter(item, me) || (!item.ask && has(item, me));
 /** Whose answer an ask waits for, in words. */
 export const askWhom = (item: Item): Person => (item.ask || !item.holder ? item.owner : item.holder);
 
-/** Something here waits for me: somebody asks and I am the one who answers, or what I have was due back, or what I asked for is free. */
-export function needsMe(row: Row, me: Me, today: string): "asks" | "due" | "free" | null {
+/** Something here waits for me: somebody asks and I am the one who answers, what I have was due back or is booked by the next one, or
+ *  what I booked or asked for is there to be taken. */
+export function needsMe(row: Row, me: Me, today: string): "asks" | "due" | "next" | "booked" | "free" | null {
   const { item } = row;
   if (row.asks.some((a) => a.id !== me.id) && askWhom(item).id === me.id) return "asks";
   if (has(item, me) && item.holder?.back && item.holder.back < today) return "due";
-  return row.mine && !row.mine.no && mayTake(item, me) ? "free" : null;
+  if (has(item, me) && wants(item, today)) return "next";
+  if (!item.holder && bookedOn(item, today)?.id === me.id) return "booked";
+  return row.mine && !row.mine.no && mayTake(item, me, today) ? "free" : null;
 }
+
+// ---------------------------------------------------------------- booked days
+
+/** The bookings that are not over. */
+export const booked = (item: Item, today: string): Booking[] => (item.next ?? []).filter((b) => b.to >= today);
+export const bookedOn = (item: Item, day: string): Booking | undefined => item.next?.find((b) => b.from <= day && day <= b.to);
+/** Who else is waiting for what somebody has: their days start by tomorrow. */
+export const wants = (item: Item, today: string): Booking | undefined => booked(item, today).find((b) => b.id !== item.holder?.id && b.from <= addDays(today, 1));
+/** Why these days can not be booked, as a sentence; empty when they can. */
+export function bookProblem(item: Item, from: string, to: string, me: Me, today: string): string {
+  if (!isDay(from) || !isDay(to)) return "Pick the first and the last day.";
+  if (from < today) return "Pick today or a later day.";
+  if (to < from) return "The last day comes before the first.";
+  if (daysBetween(today, to) > AHEAD_DAYS) return "Pick days within a year.";
+  if (daysBetween(from, to) >= LONG_DAYS) return `Book ${LONG_DAYS} days or fewer at a time.`;
+  const clash = booked(item, today).find((b) => b.from <= to && from <= b.to);
+  if (clash) return `${clash.id === me.id ? "You have" : `${clash.name} has`} booked ${spanText(clash, today)}. Pick other days.`;
+  return booked(item, today).length >= BOOK_MAX ? "It is booked many times already. Take one away first." : "";
+}
+const withDays = (item: Item, next: readonly Booking[]): Item => { const { next: _, ...rest } = item; return next.length ? { ...rest, next: [...next].sort((a, b) => a.from.localeCompare(b.from)) } : rest; };
+export const book = (item: Item, who: Person, from: string, to: string, today: string): Item => withDays(item, [...booked(item, today), { id: who.id, name: who.name, from, to }]);
+export const unbook = (item: Item, b: Booking, today: string): Item => withDays(item, booked(item, today).filter((x) => x.id !== b.id || x.from !== b.from));
 
 // ---------------------------------------------------------------- what changes
 
@@ -124,7 +163,11 @@ export function setDown(item: Item, today: string): Item {
   const had = [{ id: h.id, name: h.name, since: h.since, until: h.since > today ? h.since : today }, ...(item.had ?? [])].slice(0, HAD_MAX);
   return { ...without(item, "holder"), had };
 }
-export const handTo = (item: Item, to: Person, today: string): Item => ({ ...setDown(item, today), holder: { id: to.id, name: to.name, since: today } });
+/** Whoever booked today is seen to have it, back by the last day they booked. */
+export function handTo(item: Item, to: Person, today: string): Item {
+  const mine = bookedOn(item, today), theirs = mine?.id === to.id ? mine : undefined;
+  return { ...withDays(setDown(item, today), booked(item, today).filter((b) => b !== theirs)), holder: { id: to.id, name: to.name, since: today, ...(theirs && theirs.to > today ? { back: theirs.to } : {}) } };
+}
 export function backBy(item: Item, day: string): Item {
   if (!item.holder) return item;
   const { back: _, ...holder } = item.holder;
@@ -136,7 +179,7 @@ export function tell<T extends Pick<Item, "owner"> & Partial<Item>>(item: T, t: 
   const place = clean(t.place, PLACE_MAX), about = clean(t.about, ABOUT_MAX);
   return {
     kind: "item", name: clean(t.name, NAME_MAX), owner: item.owner, ...(place ? { place } : {}), ...(about ? { about } : {}), ...(t.ask ? { ask: true as const } : {}),
-    ...(item.holder ? { holder: item.holder } : {}), ...(item.had ? { had: item.had } : {}),
+    ...(item.holder ? { holder: item.holder } : {}), ...(item.had ? { had: item.had } : {}), ...(item.next ? { next: item.next } : {}),
   };
 }
 export const askOf = (row: Pick<Row, "key">, me: Person, note: string): { id: string; value: Ask } => {
@@ -149,10 +192,21 @@ export const sameItem = (a: Item, b: Item): boolean => JSON.stringify(a) === JSO
 
 // ---------------------------------------------------------------- in words
 
-/** "Ben has it since 3 Dec, back by 5 Jan". */
+/** From this many days ahead a booking is said in the list. */
+const SOON_DAYS = 14;
+/** "3 Jan", "3 to 5 Jan", "30 Dec to 2 Jan". */
+export function spanText({ from, to }: Pick<Booking, "from" | "to">, today: string): string {
+  const last = dateText(to, today);
+  return from === to ? last : `${from.slice(0, 7) === to.slice(0, 7) ? Number(from.slice(8)) : dateText(from, today)} to ${last}`;
+}
+/** "Ben has it since 3 Dec, back by 5 Jan". A free thing says who has put their name on it next. */
 export function stateText(item: Item, me: Me, today: string): string {
   const h = item.holder;
-  if (!h) return "Free";
+  if (!h) {
+    const now = bookedOn(item, today), next = booked(item, today)[0];
+    if (now) return `${now.id === me.id ? "You have" : `${now.name} has`} booked it ${now.to === today ? "for today" : `until ${dateText(now.to, today)}`}`;
+    return next && daysBetween(today, next.from) <= SOON_DAYS ? `Free until ${dateText(next.from, today)}, then booked by ${next.id === me.id ? "you" : next.name}` : "Free";
+  }
   const who = h.id === me.id ? "You have" : `${h.name} has`, since = h.since >= today ? "since today" : `since ${dateText(h.since, today)}`;
   return `${who} it ${since}${!h.back ? "" : h.back < today ? `, due back ${dateText(h.back, today)}` : h.back === today ? ", back today" : `, back by ${dateText(h.back, today)}`}`;
 }

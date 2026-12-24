@@ -6,7 +6,7 @@ import type { CollabScope } from "@mini/sdk";
 import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
-import { askKey, askOf, type AskRow, backBy, clean, entryProblem, handTo, itemKey, leftOver, type Me, type Person, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId } from "./equipment";
+import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, clean, entryProblem, handTo, itemKey, leftOver, type Me, type Person, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook } from "./equipment";
 import { problem } from "./thing";
 import { useTeam, useTeamRoom } from "./useTeamRoom";
 
@@ -47,6 +47,9 @@ export interface Equipment {
   hand: (row: Row, to: Person) => Promise<Back>;
   returned: (row: Row) => Promise<Back>;
   dueBack: (row: Row, day: string) => Promise<Back>;
+  /** Refused, as a sentence, when somebody booked one of the days while they were being picked. */
+  book: (row: Row, from: string, to: string) => Promise<Back>;
+  unbook: (row: Row, b: Booking) => Promise<Back>;
   stop: (row: Row) => Promise<Back>;
   ask: (row: Row, note: string) => Promise<Back>;
   unask: (row: Row) => Promise<Back>;
@@ -101,6 +104,8 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     const { seq } = await r.update(row.key, next, { ifSeq: row.seq });
     return () => run(async (q) => { await q.update(row.key, row.item, { ifSeq: seq }); });
   });
+  /** The thing as it is by now. What is being typed about it does not have to be typed again because it changed hands meanwhile. */
+  const now = (row: Row): Row => { const e = room?.get(row.key); return e?.value.kind === "item" ? { ...row, item: e.value, seq: e.seq } : row; };
   const mine = (row: Row) => row.mine ?? row.asks.find((a) => a.id === me.id);
 
   return {
@@ -115,7 +120,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       return { key, back: () => run((q) => q.remove(key, { ifSeq: seq })) };
     }),
     // Someone may have taken the thing while its words were being typed: that is no reason to type them again.
-    change: (row, told) => { const now = room?.get(row.key); return put(now && now.value.kind === "item" && sameWords(now.value, row.item) ? { ...row, item: now.value, seq: now.seq } : row, (item) => tell(item, told)); },
+    change: (row, told) => { const n = now(row); return put(sameWords(n.item, row.item) ? n : row, (item) => tell(item, told)); },
     take: (row) => put(row, (item) => handTo(item, me, today)),
     hand: (row, to) => put(row, (item) => handTo(item, to, today)),
     returned: async (row) => {
@@ -125,7 +130,13 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       if (old) await room?.remove(old.id).catch(() => {});
       return back;
     },
-    dueBack: (row, day) => { const now = room?.get(row.key); return put(now?.value.kind === "item" && now.value.holder?.id === row.item.holder?.id ? { ...row, item: now.value, seq: now.seq } : row, (item) => backBy(item, day)); },
+    dueBack: (row, day) => { const n = now(row); return put(n.item.holder?.id === row.item.holder?.id ? n : row, (item) => backBy(item, day)); },
+    book: async (row, from, to) => {
+      const n = now(row), wrong = bookProblem(n.item, from, to, me, today);
+      if (wrong) throw problem(wrong, "conflict");
+      return put(n, (item) => book(item, me, from, to, today));
+    },
+    unbook: (row, b) => put(now(row), (item) => unbook(item, b, today)),
     stop: (row) => run(async (r) => {
       await r.remove(row.key, { ifSeq: row.seq });
       return () => run(async (q) => { await q.update(row.key, row.item, { ifSeq: q.get(row.key)?.seq ?? 0 }); });

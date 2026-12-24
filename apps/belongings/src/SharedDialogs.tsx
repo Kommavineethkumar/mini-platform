@@ -3,7 +3,8 @@ import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, Radio, TextAre
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
-import { ABOUT_MAX, ASK_MAX, askWhom, type Item, type Row, type Told } from "./equipment";
+import { dateText } from "./days";
+import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, type Item, type Me, type Row, spanText, type Told } from "./equipment";
 import { NAME_MAX, PLACE_MAX } from "./thing";
 
 /** A small form that stays open, with what was typed, until its change is made. */
@@ -48,10 +49,27 @@ export function TellDialog({ team, item, own, start, onSave, onClose }: { team: 
 }
 
 export function DayDialog({ item, today, onSave, onClose }: { item: Item; today: string; onSave: (day: string) => Promise<void>; onClose: () => void }) {
-  const [day, setDay] = useState(item.holder?.back ?? "");
+  const [day, setDay] = useState(item.holder?.back ?? ""), next = booked(item, today).find((b) => b.id !== item.holder?.id);
   return (
     <Form title="When is it back?" sub={item.name} yes="Save" onSave={() => onSave(day)} onClose={onClose} check={() => (day && day < today ? "Pick today or a later day." : "")}>
-      {() => <DateField label="Back by" value={day} min={today} onInput={setDay} hint="Everyone sees this day. Leave it empty when you don't know yet." />}
+      {() => <DateField label="Back by" value={day} min={today} onInput={setDay} hint={next ? `${next.name} has booked it from ${dateText(next.from, today)}.` : "Everyone sees this day. Leave it empty when you don't know yet."} />}
+    </Form>
+  );
+}
+
+export function BookDialog({ row, me, today, onSave, onClose }: { row: Row; me: Me; today: string; onSave: (from: string, to: string) => Promise<void>; onClose: () => void }) {
+  const { item } = row, days = booked(item, today), back = item.holder?.id !== me.id ? item.holder?.back : undefined;
+  const [from, setFrom] = useState(""), [to, setTo] = useState("");
+  return (
+    <Form title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" onSave={() => onSave(from, to || from)} onClose={onClose} check={() => bookProblem(item, from, to || from, me, today)}>
+      {() => <>
+        <div class="bl-pair">
+          <DateField label="From" value={from} min={today} onInput={setFrom} />
+          <DateField label="Until (optional)" value={to} min={from || today} onInput={setTo} />
+        </div>
+        {days.length > 0 && <p class="hint">{`Taken already: ${days.map((b) => `${spanText(b, today)} (${b.id === me.id ? "you" : b.name})`).join(", ")}.`}</p>}
+        {back && back >= today && <p class="hint">{`${item.holder?.name} says it is back by ${dateText(back, today)}.`}</p>}
+      </>}
     </Form>
   );
 }
