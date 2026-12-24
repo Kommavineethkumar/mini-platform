@@ -8,10 +8,11 @@ import { appById, dismissToast, toast } from "./store";
 import { audienceFilter } from "./widgetAudience";
 import { buttonAllowed, instanceKey, type SidebarWidget, type StatusLine } from "./widgetsModel";
 import { menubarChoices, menubarPrefs, saveMenubar, setMenubarInput } from "./menubarPrefs";
-import { setSidebarInput, setTopbarInput, sidebarWidgets, topbarWidgets, widgetStates } from "./widgets";
+import { keptWidgets, saveKept, setSidebarInput, setTopbarInput, sidebarWidgets, topbarWidgets, widgetStates } from "./widgets";
 
 type Ref = Pick<SidebarWidget, "app" | "widget" | "input">;
-export type ChoicePlace = "sidebar" | "topbar" | "menubar";
+/** `screen`: a widget kept on screen (state/keptWidgets.ts). */
+export type ChoicePlace = "sidebar" | "topbar" | "menubar" | "screen";
 /** The open sheet: one that is placed, changed at once, or one more of a widget, placed with its choices by the sheet's button. */
 export type ChoiceAsk = { kind: "placed"; place: ChoicePlace; /** In the menu bar a widget stands once, so there it is `menubarId`. */ id: string } | { kind: "another"; app: string; widget: string; size: "s" | "m" };
 export const choiceAsk = signal<ChoiceAsk | null>(null);
@@ -58,7 +59,17 @@ export function choiceLine(w: Ref): StatusLine | null {
 }
 
 /** Where a widget on screen is placed, to open its sheet from its own card. */
-export function placeOf(w: SidebarWidget): ChoicePlace { return topbarWidgets.peek().includes(w) ? "topbar" : "sidebar"; }
+export function placeOf(w: Ref & { id: string }): ChoicePlace {
+  const at = (list: readonly { id: string }[]) => list.some((x) => x === w);
+  return at(topbarWidgets.peek()) ? "topbar" : at(keptWidgets.peek()) ? "screen" : "sidebar";
+}
+function setKeptInput(id: string, input: Ref["input"]): boolean {
+  const list = keptWidgets.peek(), w = list.find((x) => x.id === id);
+  if (!w || list.some((x) => x !== w && instanceKey(x.app, x.widget, x.input) === instanceKey(w.app, w.widget, input))) return false;
+  const { input: _was, ...rest } = w;
+  saveKept(list.map((x) => (x === w ? { ...rest, ...(input ? { input } : {}) } : x)));
+  return true;
+}
 export const openChoices = (place: ChoicePlace, id: string): void => { choiceAsk.value = { kind: "placed", place, id }; };
 
 /** What `from` answered: the choices, and with none of them what makes there be some, in the app's words. */
@@ -66,11 +77,12 @@ export interface Choices { list: WidgetChoice[]; none?: string }
 export const menubarId = (w: Pick<Ref, "app" | "widget">): string => `${w.app}/${w.widget}`;
 /** The widget a sheet is about, as it is placed now. Read inside a component it follows the change. */
 export function placedAt(place: ChoicePlace, id: string): Ref | undefined {
-  return place === "menubar" ? menubarChoices.value.widgets.find((w) => menubarId(w) === id) : (place === "topbar" ? topbarWidgets : sidebarWidgets).value.find((x) => x.id === id);
+  if (place === "menubar") return menubarChoices.value.widgets.find((w) => menubarId(w) === id);
+  return (place === "topbar" ? topbarWidgets.value : place === "screen" ? keptWidgets.value : sidebarWidgets.value).find((x) => x.id === id);
 }
 /** False when another one there shows the same already; in the menu bar there is only one of each. */
 function setInput(place: ChoicePlace, id: string, input: Ref["input"]): boolean {
-  if (place !== "menubar") return (place === "topbar" ? setTopbarInput : setSidebarInput)(id, input);
+  if (place !== "menubar") return (place === "topbar" ? setTopbarInput : place === "screen" ? setKeptInput : setSidebarInput)(id, input);
   const w = placedAt(place, id);
   if (w) void saveMenubar(setMenubarInput(menubarPrefs.peek(), w, input));
   return true;

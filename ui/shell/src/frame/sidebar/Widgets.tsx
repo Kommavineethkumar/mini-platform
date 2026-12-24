@@ -18,6 +18,7 @@ import {
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
 import { runWidgetButton, runWidgetMany } from "../../state/widgetButton";
+import { isKept, keepOffered, keepToggle } from "../../state/keptWidgets";
 import { fixWidget, widgetLine } from "../../state/widgetLine";
 import { restLine } from "../../state/widgetRest";
 import { canChoose, choiceAsk, openChoices, titleWithChoice } from "../../state/widgetOptions";
@@ -145,7 +146,8 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
       {menu?.sets && <Popover x={menu.x} y={menu.y} width={240} onClose={() => setMenu(null)} label="My sets"><WidgetSetRows onDone={() => setMenu(null)} /></Popover>}
       {menu && !menu.sets && (
         <Popover x={menu.x} y={menu.y} width={200} onClose={() => setMenu(null)} label={`${title} options`}>
-          {canChoose(w) && <><MenuItem icon="sliders" onClick={() => { setMenu(null); openChoices("sidebar", w.id); }}>Choose what it shows…</MenuItem><MenuSep /></>}
+          {canChoose(w) && <><MenuItem icon="sliders" onClick={() => { setMenu(null); openChoices("sidebar", w.id); }}>Choose what it shows…</MenuItem>{!keepOffered.value && <MenuSep />}</>}
+          {keepOffered.value && <><MenuItem icon="pin" check={isKept(w)} onClick={() => { setMenu(null); keepToggle(w); }}>Keep on screen</MenuItem><MenuSep /></>}
           {index > 0 && <MenuItem icon="up" onClick={() => { setMenu(null); moveInSidebar(w.id, -1); }}>Move up</MenuItem>}
           {index < count - 1 && <MenuItem icon="down" onClick={() => { setMenu(null); moveInSidebar(w.id, 1); }}>Move down</MenuItem>}
           <MenuItem icon="list" check={size === "s"} onClick={() => { setMenu(null); resizeInSidebar(w.id, "s"); }}>Compact</MenuItem>

@@ -41,6 +41,7 @@ import { CIRCLE_COMMANDS, CIRCLE_PALETTE_COMMANDS } from "./circleItCommands";
 import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
 import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 import { runWidgetShow, WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGET_SHOW_PREFIX, widgetPaletteCommands } from "./widgetGlanceCommands";
+import { KEEP_PREFIX, keptPaletteCommands, runKeptCommand, UNKEEP_PREFIX } from "./keptCommands";
 import { runWidgetSetCommand, WIDGET_SET_KEEP, WIDGET_SET_PREFIX, widgetSetPaletteCommands } from "./widgetSetCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
@@ -547,6 +548,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...widgetSetPaletteCommands(),
     // Each of the person's own widgets, its card beside the list (frame/widgetGlanceCommands.ts).
     ...widgetPaletteCommands(),
+    // Keep a widget on screen (labs.keepwidget; frame/keptCommands.ts).
+    ...keptPaletteCommands(),
     // Taking a starter set out again (frame/starterCommands.ts).
     ...starterPaletteCommands(),
     // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
@@ -630,6 +633,7 @@ export function runCommand(name: string): boolean {
   // A team's item found in the launcher (frame/teamFindCommands.ts).
   if (name.startsWith(TEAM_PREFIX)) return runTeamCommand(name);
   if (name.startsWith(WIDGET_SHOW_PREFIX)) return runWidgetShow(name);
+  if (name.startsWith(KEEP_PREFIX) || name.startsWith(UNKEEP_PREFIX)) return runKeptCommand(name);
   // Sets of sidebar widgets (frame/widgetSetCommands.ts).
   if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);
