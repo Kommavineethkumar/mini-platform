@@ -388,7 +388,7 @@ const FLOOR = 0.4;
 const LOOSE_MAX = 6;
 /** Past this many rows for one word nobody reads on, so the weakest actions are left out: a second word brings each of them up.
  *  Apps, pages and commands always stay. */
-const LIST_MAX = 40;
+export const LIST_MAX = 40;
 
 /** How a listed row came by its place: it is called or known by the words, it only mentions them, or they are not in it at all (it stands for a slip). */
 export function heldBy(item: PaletteItem, tokens: PreparedToken[]): "named" | "mentioned" | "not" {
