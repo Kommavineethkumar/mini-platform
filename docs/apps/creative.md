@@ -33,7 +33,7 @@ Coming back from a session, the keyboard returns to that session's row, or to th
 
 `All sessions` (the back arrow), the title, the kind and a tally (`12 cards · 5 votes`). A view-only member also reads `View only` there. People who can write rename the session by pressing the title, or F2 on it; if someone else renames it meanwhile, the draft stays and Save waits until they look. `Session renamed` then shows with `Undo` for 6 seconds, here and on the list; if someone has renamed it again meanwhile, their title stays. Beside the title, a quiet word says `Saving…`, `Saved` or `Not saved`, only when a save is slow or fails.
 
-On the right: who is here (up to four faces, then `+N`, which opens People), the connection pill, and `More`. `More` holds, when they apply: `Copy summary`, `Put on a board`, `Make an app from this`, `Add to a task…` (see Hand-offs below), `Show votes` (while votes are hidden, for whoever runs the session), `Show people` or `Hide people`, `Voting` (for whoever runs the session), `Keyboard shortcuts`, and, once a card has a vote and votes are not hidden, the order `Oldest first` or `Most votes first`, which this device remembers for each session.
+On the right: who is here (up to four faces, then `+N`, which opens People), the connection pill, and `More`. `More` holds, when they apply: `Copy summary`, `Put on a board`, `Make an app from this`, `Add to a task…` (see Hand-offs below), `Show votes` (while votes are hidden, for whoever runs the session), `Show people` or `Hide people`, `Voting` (for whoever runs the session), `Keyboard shortcuts`, and, once a card has a vote and votes are not hidden, the order `Oldest first` or `Most votes first`, which this device remembers for each session. It shows at most ten rows: with several Labs on, the ones used least wait behind `More for this session`.
 
 ### Lanes and cards
 
@@ -141,8 +141,8 @@ made from votes while they are hidden). What is sent leads back to the session, 
 - `Save as file` is here too.
 
 **One card** goes on from its own menu: `Send to…` sends its words, with its label (`Risk: …`), titled with the session and its lane, and the
-way back opens the session at that card. Who wrote or voted for it stays. With `Card stacks` (Labs) on, where the menu is full already,
-it waits with `Make a task` and `Make an app from this` behind `Use this card`.
+way back opens the session at that card. Who wrote or voted for it stays. A card's
+menu shows at most ten rows too; when more of them apply, the ones used least wait behind `More for this card`.
 
 ### Hand-offs to Canvas and Builder, and from them
 
