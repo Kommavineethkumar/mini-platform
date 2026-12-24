@@ -18,7 +18,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-bar { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; flex-wrap: wrap; }
 .tb-pad { padding: var(--sp-4) var(--sp-5); max-width: 520px; }
 /* The Filters row sits under the toolbar, hidden until "Filters" is pressed or a filter is on. */
-.tb-filters { padding-top: var(--sp-2); border-top: 1px solid var(--hair); gap: var(--sp-2); }
+.tb-filters { gap: var(--sp-2); }
 .tb-filters[hidden] { display: none; }
 .tb-team { display: flex; gap: var(--sp-25); align-items: center; flex-wrap: wrap; }
 .tb-notice-more { padding: 0 var(--sp-5) var(--sp-2); }
