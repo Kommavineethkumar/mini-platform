@@ -26,22 +26,22 @@ async function hostCap(cap: string, op: string, args: any, instance = "") {
 /** One Browser view's document. `cas: false`: a host without `storage.kv compareExchange` (unfenced). */
 async function frame(instance: string, opts: { cas?: boolean } = {}) {
   vi.resetModules();
-  let listener: ((e: any) => void) | undefined;
+  let listener: ((e: unknown) => void) | undefined;
   const wv = {
-    create: vi.fn(async (): Promise<any> => ({ id: `${instance}-page`, loading: false, kind: "native" })),
-    adopt: vi.fn(async (_id: string, _o?: { fence?: number }): Promise<any> => ({ adopted: false, reason: "cross_window" })),
+    create: vi.fn(async (): Promise<unknown> => ({ id: `${instance}-page`, loading: false, kind: "native" })),
+    adopt: vi.fn(async (_id: string, _o?: { fence?: number }): Promise<unknown> => ({ adopted: false, reason: "cross_window" })),
     probeAdoptFencing: vi.fn(async (_id: string): Promise<"yes" | "no" | "unknown"> => "yes"),
     close: vi.fn(async (_id?: string) => ({})), setMuted: vi.fn(async (_id: string, muted: boolean) => ({ ok: true, muted })),
     setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
     eval: vi.fn(async () => false), setStorePolicy: vi.fn(async () => ({})),
-    onEvent: (fn: (e: any) => void) => { listener = fn; return () => {}; },
+    onEvent: (fn: (e: unknown) => void) => { listener = fn; return () => {}; },
   };
   vi.doMock("./webview", () => ({ wv }));
   vi.doMock("./mini", () => ({
     standalone: false, isVisible: () => true, viewInstance: () => instance, viewId: () => "main", viewParams: () => ({}),
     hostRole: async () => "desktop", hostGet: async () => null, iframeRect: async () => ({ x: 0, y: 0, w: 800, h: 600 }),
     mini: {
-      app: { id: "dev.mini.browser" }, on: () => () => {}, cap: opts.cas === false ? async () => ({}) : (c: string, o: string, a: any) => hostCap(c, o, a, instance),
+      app: { id: "dev.mini.browser" }, on: () => () => {}, cap: opts.cas === false ? async () => ({}) : (c: string, o: string, a: unknown) => hostCap(c, o, a, instance),
       ui: { toast: () => {} },
       kv: {
         get: async (k: string) => { const v = asHostRead(structuredClone(storage.get(k))); await onRead?.(instance, k); return v; },
@@ -50,7 +50,7 @@ async function frame(instance: string, opts: { cas?: boolean } = {}) {
     },
   }));
   const pages = await import("./pages"), state = await import("./state"), claim = await import("./handoffClaim");
-  return { pages, state, claim, wv, emit: (e: any) => listener?.(e) };
+  return { pages, state, claim, wv, emit: (e: unknown) => listener?.(e) };
 }
 
 // The first frame() transforms and evaluates the whole pages module graph cold (~2s alone, several times that on a loaded
@@ -389,7 +389,7 @@ describe("owner record fencing (every take is a transaction on browser.handoff.t
     it(`a paused mover is fenced by ${competitor}: its late commit fails and it gives the page back`, async () => {
       const { source, destination } = await pair();
       const other = await frame("other");
-      let resume!: (made: any) => void;
+      let resume!: (made: unknown) => void;
       destination.wv.create.mockImplementationOnce(() => new Promise((r) => { resume = r; }));
       const begun = await destination.claim.beginTransition(destination.claim.hostKv, "tab", "destination", { op: "h1" });
       if (begun.kind !== "leased") throw new Error(begun.kind);
@@ -588,7 +588,7 @@ describe("host-enforced adoption fencing", () => {
   });
 
   it("on a host that does not fence adoption, no take under a transaction adopts the live page, not even the first", async () => {
-    const { source, destination } = await pair();
+    const { destination } = await pair();
     const host = pageHost({ fencing: false });
     host.bind("source-page", "source");
     destination.wv.adopt.mockImplementation(host.adopter("destination"));
@@ -603,7 +603,7 @@ describe("host-enforced adoption fencing", () => {
   });
 
   it("old host: a mover delayed before its first adoption cannot take the page from a later winner", async () => {
-    const { source, destination } = await pair();
+    const { destination } = await pair();
     const other = await frame("other");
     await other.state.refreshTabs();
     const host = pageHost({ fencing: false });
@@ -882,10 +882,10 @@ describe("shared owners map", () => {
 });
 
 describe("wv.probeAdoptFencing (the host capability probe)", () => {
-  async function probeWith(answer: (args: any) => Promise<unknown>) {
+  async function probeWith(answer: (args: unknown) => Promise<unknown>) {
     vi.resetModules();
     vi.doUnmock("./webview");
-    const cap = vi.fn(async (_c: string, _o: string, args: any) => answer(args));
+    const cap = vi.fn(async (_c: string, _o: string, args: unknown) => answer(args));
     vi.doMock("./mini", () => ({ mini: { cap, webview: { attach: (id: string) => ({ call: (op: string, a: Record<string, unknown> = {}) => cap("host.webview", op, { ...a, id }) }) } }, viewInstance: () => "v" }));
     const { wv } = await import("./webview");
     return { result: await wv.probeAdoptFencing("cr_wv_1"), cap };

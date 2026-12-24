@@ -1,6 +1,6 @@
 // What somebody has written in a conversation and not sent: kept until it is sent or emptied, also when another conversation
 // is opened or Mini is closed. It stays on this computer, in the workspace it was written in, and nobody else sees it.
-import { useEffect, useReducer } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { Message } from "@mini/types";
 import { MAX_ITEMS, type Person } from "@mini/sdk/conversations";
 import { mini } from "./host";
@@ -106,8 +106,8 @@ export class UnsentBook {
 
 /** What stands unsent, followed as conversations are left. */
 export function useUnsent(book: UnsentBook): ReadonlyMap<string, Unsent> {
-  const [, again] = useReducer((n: number, _: void) => n + 1, 0);
-  useEffect(() => { again(); return book.follow(again); }, [book]);
+  const [, setTold] = useState(0);
+  useEffect(() => { const again = () => setTold((n) => n + 1); again(); return book.follow(again); }, [book]);
   return book.all();
 }
 

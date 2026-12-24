@@ -32,7 +32,7 @@ export function copyTitle(pages: readonly Page[], title: string): string {
 }
 
 // --- links -----------------------------------------------------------------------------------------------------------------
-const WIKI = /\[\[([^\[\]\n]+)\]\]/g;
+const WIKI = /\[\[([^[\]\n]+)\]\]/g;
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Distinct `[[Title]]` targets in text snippets, in order of appearance, first spelling kept. */
@@ -66,7 +66,7 @@ export type Block =
   | { type: "codeFence"; lang: string; text: string };
 
 // shortcut: no nested emphasis (bold inside italic), no `_italic_`, no reference links; upgrade if pages need richer prose.
-const INLINE = /`([^`\n]+)`|\*\*(.+?)\*\*|\*([^*\s][^*]*?)\*|\[\[([^\[\]\n]+)\]\]|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+const INLINE = /`([^`\n]+)`|\*\*(.+?)\*\*|\*([^*\s][^*]*?)\*|\[\[([^[\]\n]+)\]\]|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 
 /** A line longer than this shows as it is: a pattern that never closes would be searched for from every one of its characters. */
 const LINE_MOST = 10_000;
@@ -147,7 +147,7 @@ export function toMarkdown(page: Page): string {
   const parts = page.snippets
     .map((s) => (s.kind === "text" ? s.source.trim() : `${OPEN[s.kind]}\n${s.source}\n\`\`\``))
     .filter(Boolean);
-  return [`# ${page.title}`, ...parts].join("\n\n") + "\n";
+  return `${[`# ${page.title}`, ...parts].join("\n\n")}\n`;
 }
 
 // A question (core/questions.ts) is a text snippet of its own.

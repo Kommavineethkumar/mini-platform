@@ -175,7 +175,8 @@ One press hands a session's work to another app, with the same words and icons C
   saves nothing until the person presses Save there, and a new note keeps a link back to the session. Hidden votes stay out.
 - `Add to a task…` (`More`, and `What next`) opens Board and asks which task keeps a link to this session. Only the
   session's title, its kind and the way back to it go, so it is there for a session with no cards yet, for one whose votes are
-  hidden and for someone who can only look. Opened from the task weeks later, the session shows under the title and times the
+  hidden and after it has ended, but not for someone whose access to the team is view only, whose link Board refuses.
+  Opened from the task weeks later, the session shows under the title and times the
   list has now: a link never puts an old title back. A link to one card (a task made
   from it) opens the session at that card, lit for a moment, also when the session is open already; one that is gone is said
   in one line.
@@ -869,6 +870,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | X | On a card | Select it, or let it go; with Shift, every card from the last one pressed in its lane |
 | Shift+Up, Shift+Down | On a card | Select from this card to the next ones, one at a time; the other way lets them go again |
 | O | On a card that says where it came from | Open the page, PDF, note or task it came from |
+| W | On a card that says who wrote it | Show only the cards of that person |
 | V | On a card | Vote, or take your vote back |
 | E | On a card | Edit |
 | L | On a card | Next label: Idea, Question, Risk, Action, none |

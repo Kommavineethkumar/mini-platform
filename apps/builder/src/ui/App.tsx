@@ -2412,6 +2412,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [openView, setOpenView] = useState<{ key: number; name: string } | undefined>(undefined);
   const [mapOn, setMapOn] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  /** What Share does, for the Publish panel to offer too. */
+  const shareGo = useRef<(() => void) | null>(null);
   useEffect(() => { setViews(NO_VIEWS); setOpenView(undefined); setMapOn(false); }, [draft.projectId, atStart]);
   useEffect(() => { if (views.names.length < 2) setMapOn(false); }, [views.names.length]);
   const manyScreens = noCode && working && !atStart && Boolean(draft.app) && views.names.length > 1;
@@ -2565,10 +2567,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
-          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
+          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} go={shareGo} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
             install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} {...(host.settle ? { settle: host.settle } : {})} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
-            onOut={(version, to) => { void keepOut(draft.id, version, to); if (to === "mini") void keptRows.bring(currentDraft.current ?? draft); }} onName={() => { void naming.open(); }}
+            onOut={(version, to) => { void keepOut(draft.id, version, to); if (to === "mini") void keptRows.bring(currentDraft.current ?? draft); }} onName={() => { void naming.open(); }} {...(host.share ? { onShare: () => shareGo.current?.() } : {})}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
         {togetherLab && madeBy && madeBy.project === draft.projectId && <MadeTogether names={madeBy.names} />}

@@ -3,8 +3,7 @@
 // can run again offline (core/run-recording.ts), and delete it. Everything technical is folded below (RunView.tsx).
 import { Button, Icon } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { recordingOf } from "../core/run-recording";
-import { redactRun } from "../core/redact-run";
+import { redactRun, secretsIn } from "../core/redact-run";
 import { readHookLog, type HookLogEntry } from "../core/hook-log";
 import type { Run, Step } from "../core/types";
 import { stepTitleWords } from "../core/virtual-names";
@@ -12,6 +11,7 @@ import { Confirm } from "./bots/Confirm";
 import { dur, toast } from "./common";
 import type { Controller } from "./controller";
 import { downloadText } from "./export";
+import { SaveForReplay } from "./SaveForReplay";
 import { hookBy, hookDid } from "./hookWords";
 import { onToNew } from "./keyFocus";
 import { shownMasked, stepTitleMasked } from "./numbersShown";
@@ -25,19 +25,32 @@ const ICON: Record<HistoryKind, string> = { looked: "search", did: "edit", asked
 /** How many lines a long run shows before the rest wait behind a press. */
 const FEW = 40;
 
+const known = new WeakMap<Run, readonly string[]>();
+const NONE: readonly string[] = [];
+/** The secrets given away anywhere in a run, so that each is hidden wherever else it stands. Read once the run is over. */
+function secretsOf(run: Run): readonly string[] {
+  if (isLiveRun(run)) return NONE;
+  let words = known.get(run);
+  if (!words) {
+    words = secretsIn([run.prompt, run.segments, run.steps.map(({ input, output, error, summary, ask }) => ({ input, output, error, summary, ask }))]);
+    known.set(run, words);
+  }
+  return words;
+}
 /** Words from the run as they may be shown: card and account numbers masked, passwords and keys taken out. */
-const shown = (text: string): string => String(redactRun(shownMasked(text)));
+const shown = (text: string, words: readonly string[]): string => { const t = shownMasked(text); return String(redactRun(t, [...words, ...secretsIn(t)])); };
 /** A step's title. It is read against its own input, so a number the title was cut through is hidden too. */
-const titleShown = (s: Step): string => shown(stepTitleMasked({ ...s, title: stepTitleWords(s) }));
-const hidden = new WeakMap<Step, Step>();
+const titleShown = (s: Step, words: readonly string[]): string => shown(stepTitleMasked({ ...s, title: stepTitleWords(s) }), words);
+const hidden = new WeakMap<Step, { words: readonly string[]; step: Step }>();
 /** A step whose input, output and error show no password or key. The same object for the same step, so a row keeps its state. */
-export function stepShown(s: Step): Step {
-  const had = hidden.get(s);
+export function stepShown(s: Step, run: Run): Step {
+  const words = secretsOf(run), had = hidden.get(s);
   // A live step is changed in place: it is read again each time.
-  if (had && s.endedAt !== undefined) return had;
-  const next = { ...s, title: titleShown(s), ...(s.input === undefined ? {} : { input: redactRun(s.input) }), ...(s.output === undefined ? {} : { output: redactRun(s.output) }), ...(s.error ? { error: shown(s.error) } : {}) };
-  hidden.set(s, next);
-  return next;
+  if (had && had.words === words && s.endedAt !== undefined) return had.step;
+  const clean = (v: unknown) => redactRun(v, [...words, ...secretsIn(v)]);
+  const step = { ...s, title: titleShown(s, words), ...(s.input === undefined ? {} : { input: clean(s.input) }), ...(s.output === undefined ? {} : { output: clean(s.output) }), ...(s.error ? { error: shown(s.error, words) } : {}), ...(s.summary ? { summary: shown(s.summary, words) } : {}) };
+  hidden.set(s, { words, step });
+  return step;
 }
 
 const money = (usd: number, about: boolean): string => (usd >= 0.01 ? `${about ? "about " : ""}$${usd.toFixed(2)}` : usd > 0 ? "under $0.01" : "");
@@ -73,7 +86,7 @@ function Line({ c, run, line }: { c: Controller; run: Run; line: HistoryLine }) 
       {line.steps.length
         ? <button type="button" class="rh-row" aria-expanded={open} onClick={() => setOpen(!open)}>{body}<span class="rh-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span></button>
         : <div class="rh-row">{body}</div>}
-      {open && <div class="steps rh-steps"><StepList steps={line.steps.map(stepShown)} run={run} c={c} trace /></div>}
+      {open && <div class="steps rh-steps"><StepList steps={line.steps.map((s) => stepShown(s, run))} run={run} c={c} trace /></div>}
     </li>
   );
 }
@@ -86,8 +99,8 @@ export function RunHistory({ c, run }: { c: Controller; run: Run }) {
   const runs = c.state.runs;
   const actions = c.state.actions;
   const h = useMemo(() => historyOf(run, {
-    dur, text: shown,
-    title: titleShown,
+    dur, text: (t) => shown(t, secretsOf(run)),
+    title: (s) => titleShown(s, secretsOf(run)),
     check: (e) => `${hookBy(e)}: ${hookDid(e, actions).replace(/^./, (x) => x.toLowerCase())}`,
   }, now, checks, runs), [run, checks, actions, runs, live ? now : 0, live ? run.steps.length : 0]);
   const cost = money(h.usd, h.about);
@@ -110,37 +123,20 @@ export function RunHistory({ c, run }: { c: Controller; run: Run }) {
 
 /** The record as a file, and its deletion: at the end of the technical part. */
 export function RunRecordActions({ c, run }: { c: Controller; run: Run }) {
-  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);
+  const [saving, setSaving] = useState(false);
   if (isLiveRun(run) || run.cleared) return null;
-  const save = async () => {
-    if (busy) return;
-    setBusy(true);
-    setNote("");
-    try {
-      const conv = await c.store.getConversation(run.rootConversationId ?? run.conversationId).catch(() => undefined);
-      const recording = await recordingOf({
-        run, history: conv?.history, contextWindow: conv?.context?.window, actions: c.state.actions, agent: (c.init as { app?: { version?: string } } | undefined)?.app?.version,
-        output: async (ref) => { const doc = await c.store.kv.get<{ text?: unknown }>(ref); return typeof doc?.text === "string" ? doc.text : undefined; },
-        helper: (id) => c.store.getRun(id, { readOnly: true }),
-      });
-      const day = new Date(run.startedAt).toISOString().slice(0, 10);
-      const ok = downloadText(`mini-run-${day}-${run.id.replace(/[^A-Za-z0-9]/g, "").slice(-6)}.json`, JSON.stringify(recording, null, 1), "application/json");
-      setNote(ok ? "Saved as a file on this computer." : "Could not save the file here.");
-    } catch {
-      setNote("Could not read this run to save it.");
-    } finally { setBusy(false); }
-  };
   return (
     <div class="rh-record">
       <div class="rh-record-row">
-        <Button size="sm" icon="download" disabled={busy} onClick={() => void save()}>Save for replay</Button>
+        <Button size="sm" icon="download" onClick={() => { setNote(""); setSaving(true); }}>Save for replay…</Button>
         <Button size="sm" onClick={() => setNote(downloadText(`${run.id}.jsonl`, runTrace(run), "application/x-ndjson") ? "Saved as a file on this computer." : "Could not export the trace.")}>Export trace</Button>
         <Button size="sm" kind="ghost" icon="trash" onClick={() => setAsking(true)}>Delete details…</Button>
       </div>
-      <p class="muted rh-note">A developer can replay the file without a model and without doing anything again. Passwords and card numbers are left out; other words from the run are in it.</p>
+      <p class="muted rh-note">A developer can replay the file without a model and without doing anything again.</p>
       <p class="muted rh-note" role="status">{note}</p>
+      {saving && <SaveForReplay c={c} run={run} onClose={(said) => { setSaving(false); if (said) setNote(said); }} />}
       {asking && (
         <Confirm title="Delete the details of this run?" confirmLabel="Delete details"
           body="What each step read, wrote and sent is deleted from this list. The answer, the time and the cost stay. Going back in the chat can no longer undo what it did in other apps. The chat still remembers what it was told, and Mini’s Activity has its own list: delete the chat to remove the first. You cannot undo this."

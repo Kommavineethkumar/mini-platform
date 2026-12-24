@@ -91,6 +91,17 @@ describe("sharing in a team's project", () => {
     expect($(".pj-team-row")?.textContent).toContain("You");
   });
 
+  it("offers nothing to a guest of the organisation, whom the Portal takes no share from", async () => {
+    await team1();
+    act(() => { const t = structuredClone(contexts.value) as unknown as { accounts: { orgs: { role?: string }[] }[] }; for (const o of t.accounts.flatMap((x) => x.orgs)) o.role = "guest"; contexts.value = t as never; });
+    act(() => { addToProject("team:a1/p1", [page]); });
+    await settle();
+    act(() => { root.querySelector(`.pj-list [data-entry="${keyOf(page)}"]`)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const rows = [...document.querySelectorAll("[role=menuitem]")].map((x) => x.textContent ?? "");
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.some((x) => /with the team/.test(x))).toBe(false);
+  });
+
   it("offers nothing for a chat, which only its owner can open", async () => {
     await team1();
     act(() => { addToProject("team:a1/p1", [chat]); });

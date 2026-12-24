@@ -14,7 +14,7 @@ import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
 import { rowOf } from "../core/sideRows";
-import { copyText } from "./clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
 import { useReplace } from "./useReplace";
@@ -244,7 +244,7 @@ export function StartScreen(p: StartScreenProps) {
       <div class="bd-start-col">
         <div class="bd-start-intro">
           <h1 id="bd-start-h" class="bd-start-h">{table ? "Your table as an app" : p.seed ? "What should it become?" : "What do you want to make?"}</h1>
-          <p class="bd-start-sub muted">{table ? "This is what was found in it. Change what is not right." : p.seed ? "Pick one below, or say it in your own words." : "Say it in a sentence. You get an app you can try straight away."}</p>
+          <p class="bd-start-sub muted">{table ? "This is what was found in it. Change what is not right." : p.seed ? "Pick one below, or say it in your own words." : noModel && p.onUseReady ? "Pick a way to start. You get an app you can try straight away." : "Say it in a sentence. You get an app you can try straight away."}</p>
         </div>
         {p.problem && (
           <Banner tone="warn" role="status" title={p.problem}

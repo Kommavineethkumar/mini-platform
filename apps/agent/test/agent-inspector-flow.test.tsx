@@ -129,6 +129,42 @@ describe("AGT-08 · the run page", () => {
     expect(document.activeElement).toBe(told.querySelector("button.rh-row"));
   });
 
+  it("shows what goes into the file before it is saved, without secrets, and takes out the words you name", async () => {
+    const { c } = await setup();
+    const files: string[] = [];
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: (b: Blob) => { void b.text().then((t) => files.push(t)); return "blob:x"; }, revokeObjectURL: () => {} }));
+    await open(c, run({ prompt: "Log in, my password is marigold, and tell Priya", ranWith: { notes: ["m1"] }, steps: [step({ action: "notes.write.v1", toolUseId: "u1", title: "Write a note", input: { text: "marigold for Priya" }, output: { ok: true } })] }));
+    const button = (label: string) => must([...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === label).pop(), label);
+    await act(() => button("Save for replay…").click());
+    await settle();
+    const shown = () => must(document.querySelector(".rh-save-text")).textContent ?? "";
+    expect(shown()).toContain("tell Priya");
+    expect(shown()).not.toContain("marigold");
+    expect(document.body.textContent).toContain("Add what Mini remembered (1 note)");
+    const field = must(document.querySelector<HTMLInputElement>(".rh-save input:not([type=checkbox])"));
+    await act(() => { field.value = "priya"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    // Not until the file has caught up with what was typed.
+    expect(button("Save file").disabled).toBe(true);
+    await settle(400);
+    expect(shown()).not.toContain("Priya");
+    await act(() => button("Save file").click());
+    await settle();
+    expect(document.querySelector(".rh-save")).toBeNull();
+    expect(root.textContent).toContain("Saved as a file on this computer.");
+    expect(files).toHaveLength(1);
+    expect(files[0]).not.toMatch(/marigold|Priya/);
+    expect(JSON.parse(files[0] ?? "")).toMatchObject({ kind: "mini.agent-run", gaps: expect.arrayContaining(["What Mini remembered and showed the agent is left out."]) });
+    vi.unstubAllGlobals();
+  });
+
+  it("hides a password everywhere on the page once it was given away anywhere in the run", async () => {
+    const { c } = await setup();
+    await open(c, run({ prompt: "The shop's password is marigold", steps: [step({ action: "notes.read.v1", title: "Type marigold", risk: "read", input: { text: "marigold" }, error: "marigold was not taken", status: "error" })] }));
+    for (const b of byLabel("What it did").querySelectorAll<HTMLButtonElement>("button.rh-row")) await act(() => b.click());
+    for (const b of root.querySelectorAll<HTMLButtonElement>("button.step")) await act(() => b.click());
+    expect(q(".run-main").textContent).not.toContain("marigold");
+  });
+
   it("deletes the details only after a yes, and says they are gone", async () => {
     const { c } = await setup();
     await open(c, run({ steps: VISION_STEPS() }));

@@ -41,3 +41,9 @@ it("falls back to the page's own copy where the clipboard is out of reach", asyn
   Reflect.deleteProperty(document, "execCommand");
   vi.unstubAllGlobals();
 });
+
+it("keeps code from the Editor as code in a quote, with where it is from, in both forms", () => {
+  const html = clipboardHtml("Prices\n\n> ```ts\n> if (a < b) {\n>   - c\n> }\n> ```\n>\n> — Source: f · src/a.ts, lines 1–3 · via Editor");
+  expect(html).toBe("<p>Prices</p>\n<blockquote><pre><code>if (a &lt; b) {\n  - c\n}</code></pre>\n<p>— Source: f · src/a.ts, lines 1–3 · via Editor</p></blockquote>");
+  expect(clipboardText(html)).toBe("Prices\n\nif (a < b) {\n  - c\n}\n\n— Source: f · src/a.ts, lines 1–3 · via Editor");
+});

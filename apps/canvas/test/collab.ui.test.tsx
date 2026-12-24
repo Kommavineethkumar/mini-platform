@@ -1888,7 +1888,7 @@ function chatNet() {
         }
         if (p === "/api/v1/messages/conversations" && method === "GET") return { conversations: [...convs.values()].filter((c) => c.members.has(`user:${user}`)).map((c) => view(c, user)) };
         const c = one ? convs.get(decodeURIComponent(need(one[1], "one[1]"))) : undefined;
-        if (!c || !c.members.has(`user:${user}`)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
+        if (!c?.members.has(`user:${user}`)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
         if (!need(one, "one")[2] && method === "GET") return { conversation: view(c, user) };
         if (need(one, "one")[2] === "/read") {
           reads.push({ user, seq: body.seq });

@@ -98,14 +98,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("days away, busy time and other boards s
     expect((await pa.choices("Poster")).find((x) => x.startsWith("Ben"))).toContain("Away");
     await pa.end(); pages.pop();
 
-    // Vic sees the same and can hand nothing over. A guest may not list the organisation's tasks, and is told so.
+    // Vic sees the same and can hand nothing over. So does Gia: a guest of this workspace may open its own board too, so it counts for her.
     const pv = await roomOf(await t.of("Vic").mini(BOARD, settings)); pages.push(pv);
     await pv.says("Ben", "Cal covers");
     expect(pv.hands()).toEqual([]);
     await pv.end(); pages.pop();
     const pg = await roomOf(await t.of("Gia").mini(BOARD, settings)); pages.push(pg);
     await pg.says("Cal", "1 open");
+    await pg.says("Ben", "1 on another board");
     expect(pg.hands()).toEqual([]);
-    expect(pg.view()?.textContent).not.toContain("on another board");
   } finally { for (const p of pages) await p.end(); vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 120_000);

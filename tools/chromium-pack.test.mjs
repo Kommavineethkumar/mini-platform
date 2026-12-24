@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { age, checkPack, compareVersions, PACK, REFUSE_AFTER_DAYS, update, zipNames } from "./chromium-pack.mjs";
+import { appVersion } from "./app-version.mjs";
+import { age, checkPack, compareVersions, REFUSE_AFTER_DAYS, update, zipNames } from "./chromium-pack.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { zipSync, strToU8 } = createRequire(join(REPO, "sdk/js/package.json"))("fflate");
-const FILES = ["apps/browser-chromium/manifest.json", "packages/catalog.json", "tools/app-permissions.lock.json"];
+const FILES = ["apps/browser-chromium/manifest.json"], APP = "apps/browser-chromium";
 const DAY = 86_400_000, daysAgo = (n) => new Date(Date.now() - n * DAY).toISOString().slice(0, 10);
 const NEXT = "999.0.1.2";
 const committed = JSON.parse(readFileSync(join(REPO, FILES[0]), "utf8"));
@@ -43,16 +44,11 @@ beforeEach((t) => {
   zips = Object.fromEntries(Object.entries(committed.engine.artifacts).map(([p, a]) => [p, Buffer.from(zipSync({ [a.entry]: strToU8(`program for ${p}`), "about.txt": strToU8("x") }))]));
 });
 const text = (f) => readFileSync(join(root, f), "utf8"), manifest = () => JSON.parse(text(FILES[0]));
-/** Stands in for the commands: `pnpm build` packs the manifest as it is now, the lock tool writes its version. */
+/** Stands in for the commands. */
 const ran = [];
-const run = (cmd, args) => {
-  ran.push([cmd === "pnpm" ? "pnpm" : "node", ...args].join(" "));
-  if (args[0] === "build") { mkdirSync(join(root, "packages/.local"), { recursive: true }); writeFileSync(join(root, "packages/.local/catalog.json"), JSON.stringify([{ packageId: PACK, version: manifest().version, sha256: "new", manifest: manifest() }])); }
-  if (args[0] === "tools/app-permissions.mjs") { const lock = JSON.parse(text(FILES[2])); lock[PACK].version = manifest().version; writeFileSync(join(root, FILES[2]), `${JSON.stringify(lock, null, 2)}\n`); }
-  return true;
-};
+const run = (cmd, args) => { ran.push([cmd === "pnpm" ? "pnpm" : "node", ...args].join(" ")); return true; };
 const go = (more = {}) => { ran.length = 0; return update({ root, sources, run, log: () => {}, ...more }); };
-const untouched = () => { for (const f of FILES) assert.equal(text(f), readFileSync(join(REPO, f), "utf8"), `${f} is as it was`); };
+const untouched = () => { for (const f of FILES) assert.equal(text(f), readFileSync(join(REPO, f), "utf8"), `${f} is as it was`); assert.ok(!existsSync(join(root, APP, "changes")), "no new version either"); };
 
 test("the checks speak up from day 15 and fail from day 22, while the host still starts the version", () => {
   const on = (n) => age("2026-12-17", new Date(Date.parse("2026-12-17") + n * DAY).toISOString().slice(0, 10));
@@ -60,7 +56,7 @@ test("the checks speak up from day 15 and fail from day 22, while the host still
   assert.equal(on(22).until, "2027-01-28");
   const e = committed.engine.minUpstream, late = new Date(Date.parse(e) + 22 * DAY).toISOString().slice(0, 10);
   assert.deepEqual(checkPack(root, e).problems, [], "the committed pack is written the same everywhere");
-  assert.match(checkPack(root, late).problems.join(), /22 days old.*pnpm chromium:update/);
+  assert.match(checkPack(root, late).problems.join(), /22 days old.*\n\n {4}pnpm chromium:update\n\n/s, "the one command stands on a line of its own");
   assert.throws(() => age("2026-02-31"), /not a date/);
 });
 
@@ -70,9 +66,9 @@ test("the limit is the host's own", () => {
 });
 
 test("a version that was moved in one place only is found", () => {
-  const m = manifest(); m.version = "9.9.9"; writeFileSync(join(root, FILES[0]), JSON.stringify(m, null, 2));
+  const m = manifest(); m.engine.version = "9.9.9.9"; writeFileSync(join(root, FILES[0]), JSON.stringify(m, null, 2));
   const { problems } = checkPack(root, committed.engine.minUpstream);
-  assert.equal(problems.length, 2); assert.match(problems.join(), /catalog\.json.*app-permissions\.lock\.json/s);
+  assert.equal(problems.length, 5); assert.match(problems.join(), /mac-arm64 download is not version 9\.9\.9\.9.*minUpstreamSource/s);
 });
 
 test("versions compare by number", () => {
@@ -93,13 +89,18 @@ test("an update moves every place at once, and only what changed", async () => {
   }
   const was = old.split("\n"), now = text(FILES[0]).split("\n");
   assert.equal(now.length, was.length);
-  assert.equal(now.filter((l, i) => l !== was[i]).length, 1 + 1 + 4 * 3 + 2, "pack, engine, address, hash and size of four, the date and its source");
+  assert.equal(now.filter((l, i) => l !== was[i]).length, 1 + 4 * 3 + 2, "engine, address, hash and size of four, the date and its source");
   assert.ok(!text(FILES[0]).includes(committed.engine.version));
-  const all = (s) => JSON.parse(s).map((x) => (x.packageId === PACK ? null : x));
-  assert.deepEqual(all(text(FILES[1])), all(readFileSync(join(REPO, FILES[1]), "utf8")), "no other package's entry is touched");
+  const notes = readdirSync(join(root, APP, "changes"));
+  assert.equal(notes.length, 1);
+  assert.equal(readFileSync(join(root, APP, "changes", notes[0]), "utf8"), `patch: Chrome ${NEXT}
+`);
+  assert.equal(m.version, committed.version, "the count starts where it did");
+  assert.equal(r.packVersion, appVersion(join(root, APP)));
+  assert.notEqual(r.packVersion, committed.version, "people get it as an update");
   assert.deepEqual(checkPack(root).problems, []);
-  assert.deepEqual(ran.slice(0, 2), ["pnpm build", "node tools/app-permissions.mjs --update"]);
-  assert.match(ran[2], /^node tools\/e2e\/chromium-pack\.e2e\.mjs --binary \/mini --zip .+\.zip$/);
+  assert.equal(ran[0], "pnpm build");
+  assert.match(ran[1], /^node tools\/e2e\/chromium-pack\.e2e\.mjs --binary \/mini --zip .+\.zip$/);
 });
 
 test("a version looked up by hand does without the lists, and says who tells of it", async () => {

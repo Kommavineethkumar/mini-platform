@@ -10,6 +10,8 @@ import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, Toas
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
+import { PAGE_INTENT } from "./fromPage";
+import { PageBooking, type Keep } from "./PageBooking";
 import { isAhead, plural, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
 import type { FirstTripValues } from "./FirstTrip";
@@ -21,6 +23,7 @@ import { attempt, explain, goes, showing, trips, under, useTrips, type Desk, typ
 import { TripPage } from "./TripPage";
 import { TripsPage } from "./TripsPage";
 import { useTeam } from "./useTeam";
+import type { Undo } from "./worker";
 
 const TITLE = "Trips";
 /** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */
@@ -43,6 +46,8 @@ export function App() {
   useBrought((take) => onBroughtFiles(mini, take), (brought) => (windowOpen() ? "Finish or close what is open in Trips first." : setImporting({ brought })));
   /** Text another app sent, for a booking, and which of them it is. */
   const [arrived, setArrived] = useState<{ text: string; n: number; /** Added for it just now. */ to?: TripRow } | null>(null);
+  /** A booking on a page, from the Browser. */
+  const [offered, setOffered] = useState<{ page: unknown; n: number } | null>(null);
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
@@ -130,13 +135,14 @@ export function App() {
   })();
   useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setWanted(id); else linked.current(key); }), []);
   useEffect(() => showing(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
-  // "Add to a trip", from text in another app. It is read here only once the person presses, and saved only by them.
+  // "Add to a trip", from text in another app or a page in the Browser. It is read here only once the person presses, and saved only by them.
   useEffect(() => mini.on("intent", ({ intent, data }) => {
+    if (intent === PAGE_INTENT) { setArrived(null); setOffered((was) => ({ page: data, n: (was?.n ?? 0) + 1 })); return; }
     const text = intent === "share.text" ? (data as { text?: unknown } | null)?.text : undefined;
     if (typeof text === "string" && text.trim()) setArrived((was) => ({ text: text.slice(0, TEXT_MAX), n: (was?.n ?? 0) + 1 }));
   }), []);
   /** The pane keeps what it was opened with, so the text would come again with every start of Mini. */
-  const settled = (params: Record<string, unknown>) => { setArrived(null); mini.ui.openView({ view: mini.view.id, slot: mini.view.slot, params }); };
+  const settled = (params: Record<string, unknown>) => { setArrived(null); setOffered(null); mini.ui.openView({ view: mini.view.id, slot: mini.view.slot, params }); };
   useEffect(() => {
     const row = trip?.trip ?? (isAhead(list?.trips[0]) ? list?.trips[0] : undefined);
     if (list) mini.ui.setTitle(TITLE, row ? `${row.name}: ${row.when}` : undefined);
@@ -165,13 +171,35 @@ export function App() {
   // Where a booking can go: not to a trip that can only be looked at.
   const mine = (list?.trips ?? []).filter((t) => !t.shared || sharing?.canWrite), into = arrived?.to ?? mine.find(isAhead);
   const open = (id: string, tab: Tab = "plan") => setPlace({ trip: id, tab });
+  /** Keeps what a page said, in the trip it goes to. What is kept once is not kept again when a later one fails and the press is repeated. */
+  const kept = useRef<{ n: number; trip?: { id: string; name: string }; made?: Undo; done: Map<number, { id: string; title: string; undo: Undo }>; }>({ n: 0, done: new Map() });
+  async function keepFromPage({ trip: to, items, watch }: Keep, n: number) {
+    if (kept.current.n !== n) kept.current = { n, done: new Map() };
+    const k = kept.current;
+    if ("id" in to) k.trip = { id: to.id, name: list?.trips.find((t) => t.id === to.id)?.name ?? "" };
+    else if (!k.made) { const r = await trips.call("trips.add.v1", to); k.trip = r.trip; k.made = r.undo ?? undefined; }
+    const at = k.trip as { id: string; name: string };
+    for (const { key, values, item } of items) {
+      if (k.done.has(key)) continue;
+      const r = item ? await trips.call("trips.booking.update.v1", { trip: at.id, item, ...values }) : await trips.call("trips.booking.add.v1", { trip: at.id, title: "", ...values });
+      k.done.set(key, { id: r.booking.id, title: r.booking.title, undo: r.undo as Undo });
+    }
+    const done = [...k.done.values()], [one] = done, changed = items.length === 1 && !!items[0]?.item;
+    // The bookings are kept whatever comes of this.
+    const failed = watch && one ? await trips.call("trips.page.set.v1", { trip: at.id, item: one.id, url: watch }).then(() => "", explain) : "";
+    settled({ trip: at.id, tab: "bookings" });
+    open(at.id, "bookings");
+    await reload();
+    const undo: Undo | (() => Promise<undefined>) = k.made ?? (done.length === 1 && one ? one.undo : async () => { for (const d of [...done].reverse()) await trips.call(d.undo.action as "trips.remove.v1", d.undo.input as { trip: string; items: string[] }); return undefined; });
+    desk.tell(changed ? `Saved: ${one?.title}` : `Added to ${at.name}: ${done.length === 1 ? one?.title : plural(done.length, "booking")}`, undo, watch ? (failed ? `The page could not be watched. ${failed}` : "Its page is watched.") : undefined);
+  }
   /** The trip of the first line, with its packing list. One Undo takes both back. */
   async function makeFirst({ pack, ...v }: FirstTripValues) {
     const r = await trips.call("trips.add.v1", v);
     // The trip is there either way: a list that did not come is said, and can be made on its tab.
     const list = pack && await trips.call("trips.packing.start.v1", { trip: r.trip.id, from: "questions", ...pack }).catch((e) => { fail(e); return null; });
     open(r.trip.id);
-    desk.tell(`Added: ${r.trip.name}`, r.undo, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
+    desk.tell(`Added: ${r.trip.name}`, r.undo ?? undefined, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
   }
   if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
     : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onMore={(e) => setMenu(under(e, MENU))} /></>;
@@ -192,17 +220,19 @@ export function App() {
         const r = await trips.call("trips.add.v1", v);
         setAdding(false);
         open(r.trip.id);
-        desk.tell(`Added: ${r.trip.name}`, r.undo);
+        desk.tell(`Added: ${r.trip.name}`, r.undo ?? undefined);
       }} />}
       {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onTakenBack={() => drop(imported.current)} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
+      {offered && list && <PageBooking key={offered.n} page={offered.page} today={list.today} trips={mine} onClose={() => settled({})} onOpen={(id) => { settled({ trip: id, tab: "bookings" }); open(id, "bookings"); }}
+        read={async (id) => (await trips.call("trips.get.v1", { trip: id, bookings: true })).bookings} canWatch={async () => (await trips.call("trips.pages.list.v1", {})).can} onSave={(k) => keepFromPage(k, offered.n)} />}
       {arrived && list && (into
         ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {
           const r = await trips.call("trips.booking.add.v1", { trip: to.id, ...v });
           settled({ trip: to.id, tab: "bookings" });
           open(to.id, "bookings");
           await reload();
-          desk.tell(`Added to ${to.name}: ${r.booking.title}`, r.undo, r.booking.when);
+          desk.tell(`Added to ${to.name}: ${r.booking.title}`, r.undo ?? undefined, r.booking.when);
         }} />
         : <TripForm key={arrived.n} today={list.today} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { const { trip: to } = await trips.call("trips.add.v1", v); await reload(); setArrived({ ...arrived, to }); }} />)}
       {deleted && list && <DeletedTrips deleted={list.deleted} onClose={() => setDeleted(false)} onRestore={(id) => attempt(desk, async () => {

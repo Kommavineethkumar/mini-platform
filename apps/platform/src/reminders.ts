@@ -149,8 +149,22 @@ export async function addReminder(ctx: WorkerCtx, input: { text: string; when?: 
   return { ...made, undo: undoTo(made.id, made.text, { kept: null }) };
 }
 
+/** The reminder that is there with these words for this time. `slack`: how far apart two moments counted from now may be. */
+async function alreadySet(ctx: WorkerCtx, asked: Kept, slack: number): Promise<Reminder | undefined> {
+  const how = (k: Kept) => JSON.stringify([k.text, k.every, k.daily, k.days, k.zone, k.again && [k.again.repeats, k.again.day, k.again.zone], k.about]);
+  for (const s of await schedulesOf(ctx)) {
+    const id = s.input?.id, k = s.action === REMINDER_ACTION && id ? await keptOf(ctx, id) : null;
+    if (!id || !k || k.timer !== undefined || k.skip !== undefined || how(k) !== how(asked)) continue;
+    if (asked.at === undefined ? k.at === undefined : k.at !== undefined && Math.abs(k.at - asked.at) <= slack) return said(id, k, s);
+  }
+  return undefined;
+}
+
 /** `set` as the assistant and the bar call it, with how to go back: the one that was there under this id, or none. */
-export async function changeReminder(ctx: WorkerCtx, input: SetInput): Promise<Reminder & { undo?: Undo | { action: "platform.reminder.remove.v1"; input: { id: string }; title: string } }> {
+export async function changeReminder(ctx: WorkerCtx, input: SetInput): Promise<Reminder & { /** It was there already, so nothing was added. */ already?: true; undo?: Undo | null | { action: "platform.reminder.remove.v1"; input: { id: string }; title: string } }> {
+  // Asked for again with the same words for the same time: one is enough, and the answer is the one that is there.
+  const same = input.id || input.skip === true || input.timer !== undefined ? undefined : await alreadySet(ctx, wanted(input, Date.now()), input.inMinutes === undefined ? 0 : MIN);
+  if (same) return { ...same, already: true, undo: null };
   const was = input.id ? await keptOf(ctx, reminderId(input.id, 0)) : null;
   const kept = was && sure(was) ? asIs(was, was.every && was.at === undefined ? (await find(ctx, reminderId(input.id, 0))).at : 0) : null;
   const made = await setReminder(ctx, input);

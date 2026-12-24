@@ -58,9 +58,17 @@ describe("when it ends", () => {
 describe("what goes", () => {
   it("clears what nobody can read any more, and nothing of a poll", () => {
     const old = Array.from({ length: LOOKS_KEPT + 2 }, (_, i) => look(`o${i}`, "u_asha", { closed: T - i * DAY }, T - i * DAY));
-    const last = `o${LOOKS_KEPT + 1}`, all = [look("a"), note("a", "u_ben", "1"), ...old, note(last, "u_ben", "1"), note("gone", "u_ben", "1"), entry("poll:x:u_asha", "u_asha", { v: 1 }), entry("pick:x:u_ben", "u_ben", { v: 1 })];
-    expect(tidyLooks(all, T + 1).map((o) => o.id).sort()).toEqual([lookKey(`o${LOOKS_KEPT}`, "u_asha"), lookKey(last, "u_asha"), noteKey(last, "u_ben", "1"), noteKey("gone", "u_ben", "1")].sort());
-    expect(tidyPolls(all, T + 1).some((o) => /^(look|note)/.test(o.id))).toBe(false);
+    const last = `o${LOOKS_KEPT + 1}`, all = [look("a"), note("a", "u_ben", "1"), ...old, note(last, "u_ben", "1"), note("gone", "u_ben", "1", "Good plan", "well", T - LOOK_OPEN_MS), entry("poll:x:u_asha", "u_asha", { v: 1 }), entry("pick:x:u_ben", "u_ben", { v: 1 })];
+    expect(tidyLooks(all, T + 1, "u_asha").map((o) => o.id).sort()).toEqual([lookKey(`o${LOOKS_KEPT}`, "u_asha"), lookKey(last, "u_asha"), noteKey(last, "u_ben", "1"), noteKey("gone", "u_ben", "1")].sort());
+    // Those of others wait until they are old.
+    expect(tidyLooks(all, T + 1, "u_ben").map((o) => o.id)).toEqual([noteKey("gone", "u_ben", "1")]);
+    expect(tidyLooks(all, T - (LOOKS_KEPT + 1) * DAY + LOOK_OPEN_MS, "u_ben").map((o) => o.id)).toContain(noteKey(last, "u_ben", "1"));
+    expect(tidyPolls(all, T + 1, "u_asha").some((o) => /^(look|note)/.test(o.id))).toBe(false);
+  });
+  it("leaves what people wrote in one that was just taken out, so that it can be put back", () => {
+    const of = [note("out", "u_ben", "1"), entry(tooKey("out", "u_cy"), "u_cy", tooValue(["u_ben:1"])), entry(nextKey("out", "u_cy", "1"), "u_cy", nextValue({ task: "t1", title: "Do it" }))];
+    expect(tidyLooks([look("a"), ...of], T + 1, "u_asha")).toEqual([]);
+    expect(tidyLooks([look("a"), ...of], T + LOOK_OPEN_MS, "u_asha").map((o) => o.id).sort()).toEqual([...of.map((e) => e.id)].sort());
   });
 });
 

@@ -72,14 +72,15 @@ export function viewMarkup(name: string, v: ReadyView, first: boolean, many: boo
 
 
 const RECORD = `
-  <!-- The page of one record. Its parts are filled in by drawRecord(). -->
+  <!-- The page of one record, filled in by drawRecord(). -->
   <section id="record" hidden>
     <button class="button quiet" type="button" id="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg><span id="back-to">Back</span></button>
     <header class="toolbar">
       <div class="grow"><h2 id="record-name"></h2><p class="sub" id="record-sub"></p></div>
-      <div class="toolbar" id="record-quick"></div>
-      <button class="button" type="button" id="record-said" hidden>Comment</button>
-      <button class="button" type="button" id="record-edit">Edit</button>
+      <div class="toolbar"><div class="toolbar" id="record-quick"></div>
+      <button class="button" type="button" id="record-said" hidden></button>
+      <button class="button" type="button" id="record-hand" hidden>Hand over…</button>
+      <button class="button" type="button" id="record-edit">Edit</button></div>
     </header>
     <div class="figures" id="record-figures"></div>
     <div class="record-body">

@@ -76,7 +76,7 @@ export function pulseMetrics(doc: Doc, pulse: PulseData | null, now: number): Pu
   const out: PulseMetric[] = [];
 
   const req = pulse?.requests;
-  if (req && req.ok) {
+  if (req?.ok) {
     const list = req.requests;
     const questions = list.filter((r) => QUESTION_KINDS.has(r.kind)).length;
     const high = list.filter((r) => r.risk === "high").length;

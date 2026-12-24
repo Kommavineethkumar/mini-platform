@@ -382,7 +382,7 @@ export function AppOptions({ ctl }: { ctl: RemoteCtl }) {
   const [open, setOpen] = useState(changed);
   // Opens when a value differs; never closed for the person.
   useEffect(() => { if (changed) setOpen(true); }, [changed]);
-  if (!app || !app.settingsSchema.length) return null;
+  if (!app?.settingsSchema.length) return null;
   const set = (key: string, value: unknown) => {
     ctl.haptic();
     const prev = app.settingsValues[key];

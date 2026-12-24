@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import type { CollabRole } from "@mini/types";
 import type { MiniCollab } from "@mini/sdk";
 import type { Note } from "../src/core";
@@ -244,6 +245,7 @@ describe("who may do what", () => {
     expect(priya.panel?.textContent).toContain("You can read comments here, but not write them.");
     expect(priya.panel?.querySelector("textarea")).toBeNull();
     expect([...(priya.panel?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).not.toEqual(expect.arrayContaining(["Resolve", "Delete", "Comment on the chosen words"]));
+    await showWords(priya.host);
     await priya.select("bread and cheese");
     await tick(260);
     expect(document.querySelector(".nc-bubble")).toBeNull();

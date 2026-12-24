@@ -18,6 +18,8 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A menu's line with no row on one of its sides: the rows beside it are held back from somebody who may not use them.
+  ".mi-sep + .mi-sep, .mini-menu-rows > .mi-sep:first-child, .mini-menu-rows > .mi-sep:last-child{display: none;}",
   // A small widget card with a state line: the line's first words, a short button, and a ring beside its label (widgets.css).
   '.wv-state-s, .wg[data-wsize="s"] .wv-state-l, .wg[data-wsize="s"] .wv-state > svg{display: none;}',
   '.wg[data-wsize="s"] .wv-state-s{display: inline;}',
@@ -519,6 +521,13 @@ const ADDED_RULES: readonly string[] = [
   '@media (pointer: coarse){:root:not([data-pointer="fine"]){--field-mono-fs: var(--field-fs);}}',
   ':root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: var(--lh-tight);overflow-wrap: anywhere;}',
   ".mini-dialog, .mini-sheet{overflow: clip;}",
+  // An empty date or time field says "Day" or "Time" where WebKit shows today's date and the time now, as if it were filled in (controls.css).
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::-webkit-datetime-edit{position: absolute;opacity: 0;}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::before{content: "Day";color: var(--muted);}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[type="time"][data-empty]:is(:valid, [required]):not(:focus)::before{content: "Time";}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[type="datetime-local"][data-empty]:is(:valid, [required]):not(:focus)::before{content: "Day and time";}}',
+  // The second text of a notice stays inside it in an app (tokens.css).
+  ".mini-toast .td{box-sizing: border-box;}",
   // Under a finger a checkbox is level with its label's first line, a menu row has no key hint and a stepped number keeps its room; a dialog with no body leaves none (tokens.css, controls.css).
   ".mini-num[data-steppers]{min-width: calc(var(--hit-sm) * 2 + var(--sp-10));}",
   ':root[data-pointer="coarse"] .mi > .mi-k[aria-hidden="true"]{display: none;}',

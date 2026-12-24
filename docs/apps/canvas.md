@@ -23,7 +23,7 @@ After the tools, the toolbar holds the following controls, left to right. It sta
 | `Delete`, `Arrange`, `Copy link to selection` (or `Copy link to this frame` with one frame selected) | Act on the selection. `Arrange` holds `Bring to front`, `Send to back`, and align and distribute for two or more shapes. | While something is selected. `Delete` and `Arrange` need edit access; `Copy link` works on a view-only board too. |
 | `Comment` | Starts a comment on the one selected frame. | While one frame is selected and you can comment. |
 | The zoom figure (its label reads `Zoom, now 100%` with the current figure) | Opens the zoom menu: `Zoom to fit`, `Zoom to 100%`, `Zoom to selection` (while something is selected), `Zoom in` and `Zoom out`. The zoom stays between 10% and 800%, and fitting never zooms in past 100%. | Always shown on a wide pane. |
-| Export, `Comments` (with the number of open threads), `Chat` (while there are unread messages) | See their own sections. | As described there. |
+| Export, `Comments` (with the number of open threads), `Chat` (while there are unread messages) | See their own sections. | As described there. `Comments` is not on a board of your own made with `New board`, which has none. |
 | `More` | With a selection, first `Make an app from this`, `Start a session about this`, `Ask the Agent about this` and `Send to…`, with a line under them (and `Start from a layout…` and `New mind map` wait behind `More…`). Then `Present frames as slides`, `Start from a layout…`, `New mind map`, `Describe a diagram`, `Layers`, `Chat`, `Workshop`, `Inspect`, then `Command menu`, then `More…` for the rest (`Add to a task…`, `Where frames stand`, `Overview`, `Board history`, `Comment for the Agent`, `Pin this board`, `Keyboard shortcuts`). Each row shows only when it applies. | Always shown. |
 
 On a pane up to 1080 pixels wide the tool tabs show only their drawings (the name stays in the tooltip and for screen readers), so selecting a shape does not fold the bar onto a second row. On a narrow pane (560 pixels wide or less) the bar keeps one row: `Comments` moves into `More` (with the number of open threads beside it), `Zoom to fit`, `Zoom in` and `Zoom out` move into `More…`, and `Delete`, `Arrange`, `Comment` and `Copy link` float in a small bar at the foot of the board while something is selected. Every one of them is still in the command menu and keeps its key.
@@ -495,7 +495,8 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
 `Add to a task…` puts a place on the board beside a task in Board. It is behind `More…` in the right-click menu (for the selection)
 and in `More` (for the selection, or for the whole board when nothing is selected; the word beside it says which), and in the command
 menu, where `Add this board to a task…` is always the whole board. Board opens and asks which task; nothing is written until you
-choose there, and the board itself never changes, so a view-only member can do it too.
+choose there, and the board itself never changes. Someone whose access to the team is view only is not offered it, since Board takes no
+link from them.
 
 - What goes: one line for a title and the way back (`apps/canvas/src/addWork.ts`). The title is the frame's name, or the words of the
   first selected shape that has any, cut to 120 characters and without a vote count; else the board's name. No other text goes.

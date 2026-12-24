@@ -1,6 +1,6 @@
 import { type Dispatch, type StateUpdater, useState, useEffect, useRef } from "preact/hooks";
 import { Button, Checkbox, DateField, Segmented, TimeField, RollingNumber, useListMotion } from "@mini/kit";
-import { type Act, type ActAll, categories, categoryName, type Row } from "./core";
+import { type Act, type ActAll, categories, categoryName, type Row, USUAL_CATEGORY } from "./core";
 import type { RefObject } from "preact";
 import type { DryMark } from "./BarDryRun";
 import { CloseOut } from "./CloseOut";
@@ -13,7 +13,7 @@ import { dayTaken, eventsOn, startIn } from "./day/around";
 import { withoutOwn } from "./day/onSchedule";
 import { useBoardTasks, useDayEvents, useLookedAt, useWorkingDay } from "./day/useDay";
 import { type Offered, useOnSchedule } from "./day/useOnSchedule";
-import { type Gap, toTime, workOn } from "./dayTime";
+import { type Gap, minutesOf, toTime, workOn } from "./dayTime";
 import { FillHours } from "./FillHours";
 import { focusSoon } from "./focusSoon";
 import type { Suggestion } from "./hourTargets";
@@ -24,6 +24,7 @@ import { OtherDays } from "./OtherDays";
 import { PlanDayPanel } from "./PlanDayPanel";
 import { addDays, clockWord, dayAfter, dayInWords, freeTime, lastPlan, comingUp, leftOpen } from "./planTimes";
 import { Timeline } from "./Timeline";
+import { typedTime } from "./typedTime";
 import { IntentionChips, NowCard, TodaySoFar, useMinute } from "./TodayGlance";
 import { currentHour, dayOf } from "./todayGlanceModel";
 import { useStartFocus } from "./useStartFocus";
@@ -47,12 +48,14 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
  const work = workOn(useWorkingDay(day, lookedAt), day);
  // The date and start time follow the plan (the next hour with nothing on it, tomorrow's when today has none left) until the person picks them.
  const [pickedDate,setPickedDate]=useState<string | null>(null), [pickedTime,setPickedTime]=useState<string | null>(null);
- const date = pickedDate ?? (freeTime(hours, day, now) ? day : tomorrow);
+ // A time typed with the words counts until one is picked: today while it is still to come, else tomorrow.
+ const typed = pickedTime === null ? typedTime(intention) : null, passed = typed !== null && typed.time <= toTime(minutesOf(now));
+ const date = pickedDate ?? (typed ? (passed ? tomorrow : day) : freeTime(hours, day, now) ? day : tomorrow);
  const far = useDayEvents(date >= from && date <= to ? "" : date, date, lookedAt), later = useDayEvents(ahead !== 0 ? week[0]?.date ?? "" : "", week[6]?.date ?? "", lookedAt);
  // An hour put on the schedule is not in its own way there.
  const placing = useOnSchedule({ hours, lookedAt, now, offer }), events = withoutOwn([...near, ...far, ...later], placing.links, hours), todaysEvents = eventsOn(events, day);
  // A day that Schedule fills to its end still gets a time, with the line under it that says what is there.
- const time = pickedTime ?? freeTime(hours, date, now, { events }) ?? freeTime(hours, date, now) ?? "09:00";
+ const time = pickedTime ?? typed?.time ?? freeTime(hours, date, now, { events }) ?? freeTime(hours, date, now) ?? "09:00";
  const way = inTheWay({ date, time, hours, events }), wayOut = way ? freeTime(hours, date, now, { events, from: time }) : null;
  const [planned,setPlanned]=useState("");
  useEffect(()=>{if(closeHourId) { setSelected(closeHourId.id); document.getElementById("close-activity")?.focus(); }},[closeHourId]);
@@ -65,8 +68,9 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
  const plannedToday = todays.some(h=>h.status==="planned");
  const plan = async () => {
   // In the week the new hour can stand anywhere, so it is said by name, with Undo.
-  if (!await act("hour.plan",{intention,category,workMode:mode,expectedOutput,date,startTime:time},span === "week" ? `Planned “${intention.trim()}” for ${dayInWords(date, day)} at ${clockWord(time)}` : undefined)) return;
-  setPlanned(date === day || span === "week" ? "" : `Planned “${intention.trim()}” for ${dayInWords(date, day)} at ${clockWord(time)}.`);
+  const words = (typed?.words ?? intention).trim();
+  if (!await act("hour.plan",{intention:typed ? words : intention,category,workMode:mode,expectedOutput,date,startTime:time},span === "week" ? `Planned “${words}” for ${dayInWords(date, day)} at ${clockWord(time)}` : undefined)) return;
+  setPlanned(date === day || span === "week" ? "" : `Planned “${words}” for ${dayInWords(date, day)} at ${clockWord(time)}.`);
   // Ready for the next one: the words go, and the time moves on by itself.
   setIntention(""); setExpected(""); setPickedTime(null); setPickedDate(null);
   document.getElementById("intention")?.focus();
@@ -169,8 +173,8 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
    <form class="plan-form" onSubmit={e=>{e.preventDefault();void plan();}}>
     <IntentionField value={intention} onInput={words=>{setPlanned("");setIntention(words);}} tasks={boardTasks} today={day}/>
     <TimeField label="Start time" required value={time} onInput={setPickedTime}/>
-    <InTheWay words={way} open={wayOut} onUse={at=>{document.querySelector<HTMLElement>(".plan-form input[type=time]")?.focus(); /* The button goes with the time it changes. */ setPickedTime(at);}}/>
-    <MoreOptions hasValue={expectedOutput !== "" || category !== categories[0] || mode !== "human" || date !== day}>
+    <InTheWay words={way} open={wayOut} onUse={at=>{document.querySelector<HTMLElement>(".plan-form input[type=time]")?.focus(); /* The button goes with the time it changes. */ if(typed) setIntention(typed.words); setPickedTime(at);}}/>
+    <MoreOptions hasValue={expectedOutput !== "" || category !== USUAL_CATEGORY || mode !== "human" || date !== day}>
      {label("What will be done by the end?",<input value={expectedOutput} onInput={e=>setExpected(e.currentTarget.value)}/>)}
      {label("Category",<select value={category} onChange={e=>setCategory(e.currentTarget.value)}>{categories.map(c=><option key={c} value={c}>{categoryName(c)}</option>)}</select>)}
      {label("Who does it?",<select value={mode} onChange={e=>setMode(e.currentTarget.value)}><option value="human">Me</option><option value="agent">Agent</option><option value="oversight">Agent, and I check it</option></select>)}
@@ -178,7 +182,7 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
     </MoreOptions>
     <button type="submit" class={quiet || firstDay ? undefined : "primary"}>Plan hour</button>
    </form>
-   {pickedDate === null && date !== day && <p class="taken-note">No free hour is left today, so this one is for tomorrow.</p>}
+   {pickedDate === null && date !== day && <p class="taken-note">{typed ? `${clockWord(typed.time)} has passed today, so this one is for tomorrow.` : "No free hour is left today, so this one is for tomorrow."}</p>}
   </section>}
   {fill && <FillHours links={placing.links} hours={hours} today={day} now={now} actAll={actAll} quiet={answering} open={filling} setOpen={setFilling} onDone={nextPlace}/>}
   {span === "week" ? <section data-flip-key="week"><div class="card-head"><WeekNav days={week} today={day} ahead={ahead} turn={turnWeek} onBack={thisWeek}/>{spanSwitch}</div>

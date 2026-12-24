@@ -71,7 +71,7 @@ export async function startMeterOnly(deviceId: string, onLevel: (v: number) => v
   try {
     const stream = await openMic(deviceId);
     const m = startMeter(stream, onLevel, onRaw);
-    return { stop() { m.stop(); stream.getTracks().forEach((t) => t.stop()); }, peak: m.peak };
+    return { stop() { m.stop(); for (const t of stream.getTracks()) t.stop(); }, peak: m.peak };
   } catch { return null; }
 }
 
@@ -86,7 +86,7 @@ export async function startRecording(o: { deviceId: string; onLevel: (v: number)
     meter = startMeter(stream, o.onLevel, o.onRaw);
     const startedAt = Date.now();
     rec.start(250);
-    const release = () => { window.clearTimeout(auto); meter?.stop(); stream.getTracks().forEach((t) => t.stop()); };
+    const release = () => { window.clearTimeout(auto); meter?.stop(); for (const t of stream.getTracks()) t.stop(); };
     const auto = window.setTimeout(o.onAutoStop, o.maxMs);
     return {
       stop: () => new Promise<Clip>((resolve, reject) => {
@@ -110,7 +110,7 @@ export async function startRecording(o: { deviceId: string; onLevel: (v: number)
     };
   } catch (e) {
     meter?.stop();
-    stream.getTracks().forEach((t) => t.stop());
+    for (const t of stream.getTracks()) t.stop();
     throw e;
   }
 }

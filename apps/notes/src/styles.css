@@ -86,7 +86,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .editor-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-05); max-width: 100%; margin-left: auto; }
 .notes.in-shell .bar { padding-left: var(--sp-2); }
 
-.notes textarea.body { flex: 1; min-height: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--ink); padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); font-family: var(--font); font-size: var(--fs-title); line-height: var(--lh-loose); font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: var(--track-body); tab-size: 2; caret-color: var(--ink); }
+/* No letter spacing in a note's text: with any at all WebKit measures every word of a long note again at each key, about nine times slower. */
+.notes textarea.body { flex: 1; min-height: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--ink); padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); font-family: var(--font); font-size: var(--fs-title); line-height: var(--lh-loose); font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: normal; tab-size: 2; caret-color: var(--ink); }
 .notes.compact textarea.body { padding: var(--sp-4) var(--sp-4) 22px; font-size: var(--fs-title); }
 .notes textarea.body::placeholder { color: var(--faint); }
 
@@ -239,7 +240,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes:not(.compact) .panes.mode-split textarea.body { box-sizing: border-box; flex: 0 0 50%; flex-basis: round(down, 50%, 1px); }
 .notes.compact .panes.mode-split { flex-direction: column; }
 .notes.compact .panes.mode-split textarea.body { border-right: 0; border-bottom: 1px solid var(--hair); }
-.notes .preview { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); color: var(--ink); overflow-wrap: anywhere; font-family: var(--font); font-size: var(--fs-title); line-height: var(--lh-loose); font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: var(--track-body); } /* style-ok: the write box's own column, line for line (textarea.body above) */
+.notes .preview { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); color: var(--ink); overflow-wrap: anywhere; font-family: var(--font); font-size: var(--fs-title); line-height: var(--lh-loose); font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: normal; } /* style-ok: the write box's own column, line for line (textarea.body above) */
 .notes.compact .preview { padding: var(--sp-4) var(--sp-4) 22px; font-size: var(--fs-title); } /* style-ok: the write box's own column, line for line (textarea.body above) */
 /* The reading measure is of each half: taken from the whole width, a wide window left a strip a word wide in both. */
 .notes:not(.compact) .panes.mode-split :is(textarea.body, .preview) { padding-inline: max(28px, calc((50% - 720px) / 2)); } /* style-ok: the same measure and edge as textarea.body above */
@@ -262,6 +263,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md .md-code code { background: transparent; padding: 0; font-size: inherit; }
 .notes .md blockquote { border-left: 3px solid var(--hair3); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3); color: var(--muted); }
 .notes .md .md-list { list-style: none; padding: 0; }
+.notes .md-foot li { display: flex; gap: var(--sp-2); align-items: baseline; padding: 1px 0; }
 .notes .md .md-list li { display: flex; gap: var(--sp-2); align-items: baseline; padding: 1px 0; }
 .notes .md .md-marker { flex: none; min-width: 16px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 /* A task is a line of the note like any other: the kit's checkbox sets its label a size smaller and its box for that size,
@@ -289,7 +291,6 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md-foot-mark button:focus-visible, .notes .md-foot li:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-2xs); }
 .notes .md-foot { margin-top: var(--sp-5); padding-top: var(--sp-3); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-sm); }
 .notes .md-foot ol { list-style: none; margin: 0; padding: 0; }
-.notes .md-foot li { display: flex; gap: var(--sp-2); align-items: baseline; padding: 1px 0; }
 .notes .md-wiki:hover { color: color-mix(in srgb, var(--link) 80%, var(--ink)); }
 .notes .md-file { display: inline-flex; align-items: baseline; gap: var(--sp-1); }
 .notes .md-wiki.missing { color: var(--muted); text-decoration-style: dashed; }

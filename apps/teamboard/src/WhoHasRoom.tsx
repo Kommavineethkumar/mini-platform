@@ -29,6 +29,8 @@ export interface WhoHasRoomProps {
   where: string; filtering: boolean; stale: boolean; canWrite: boolean;
   /** Saves who has a task. Null when it was not saved; the board has then said why and read itself again. */
   onHand: (t: Task, to: Address | null) => Promise<Task | null>;
+  /** What was changed of this task is only on this device so far. */
+  waits?: (id: string) => boolean;
   onOpen: (t: Task) => void;
   onClose: () => void;
 }
@@ -54,7 +56,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   // ---- handing a task over
   const pending = useRef(new Set<string>());
   const [, repaint] = useState(0);
-  const [said, setSaid] = useState<{ text: string; undo?: Handed } | null>(null);
+  const [said, setSaid] = useState<{ text: string; undo?: Handed; /** It waits on this device: who gets it, by name. */ waits?: { id: string; to: Address; name: string } } | null>(null);
   const status = useRef<HTMLDivElement>(null);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -71,13 +73,22 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
     if (!saved || !live.current) return;
     // Back to a bot would set it to work again, and someone who left cannot be given it: those are for the task itself.
     const from = t.assignee ?? null, before = options.find((o) => o.value === from);
-    setSaid({ text: `“${saved.title}” is with ${name} now.`, ...(from && !before ? {} : { undo: { id: t.id, to, from, was: before?.label ?? "" } }) });
+    const waits = !!p.waits?.(t.id);
+    setSaid({ text: waits ? `“${saved.title}” goes to ${name} once you are online.` : `“${saved.title}” is with ${name} now.`, ...(waits ? { waits: { id: t.id, to, name } } : {}), ...(from && !before ? {} : { undo: { id: t.id, to, from, was: before?.label ?? "" } }) });
   };
+  // Back online it was sent, or a teammate was first: then the board says so, and this no longer does.
+  const waited = said?.waits, over = !!waited && !p.waits?.(waited.id);
+  useEffect(() => {
+    if (!waited || !over) return;
+    const t = p.tasks.find((x) => x.id === waited.id);
+    setSaid((s) => (s?.waits !== waited ? s : t?.assignee === waited.to ? { text: `“${t.title}” is with ${waited.name} now.`, ...(s.undo ? { undo: s.undo } : {}) } : null));
+  }, [over, waited, p.tasks]);
   const undo = async (u: Handed) => {
     const t = p.tasks.find((x) => x.id === u.id);
     if (!t || t.assignee !== u.to) { setSaid({ text: "This task has changed hands since, so it was not taken back." }); return; }
+    if (p.doneColumn && t.column === p.doneColumn) { setSaid({ text: "It is finished now, so it was left as it is." }); return; }
     const saved = await save(t, u.from);
-    if (saved && live.current) setSaid({ text: u.from ? `“${saved.title}” is with ${u.was} again.` : `“${saved.title}” is unassigned again.` });
+    if (saved && live.current) setSaid({ text: p.waits?.(t.id) ? "It is taken back once you are online." : u.from ? `“${saved.title}” is with ${u.was} again.` : `“${saved.title}” is unassigned again.` });
   };
   // The row that was pressed goes with its task: focus moves to what happened instead of falling to the page.
   useEffect(() => { if (said && !root.current?.contains(document.activeElement)) status.current?.focus({ preventScroll: true }); }, [said]);
@@ -91,7 +102,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   const handTo = (t: Task) => {
     const list = p.canWrite ? options.filter((o) => o.value !== t.assignee) : [];
     return list.length === 0 ? null : (
-      <Listbox ariaLabel={`Hand “${t.title}” to`} placeholder="Hand to…" value="" disabled={pending.current.has(t.id)} width={150}
+      <Listbox ariaLabel={`Hand “${t.title}” to`} placeholder="Hand to…" value="" disabled={pending.current.has(t.id)} width={150} menuWidth={380}
         options={list.map((o) => ({ value: o.value, label: o.label, sub: [awayWhenDue(o.id, t.due, ahead, p.today), o.load].filter(Boolean).join(" · ") }))}
         onChange={(v) => { const to = list.find((o) => o.value === v); if (to) void hand(t, to.value as Address, to.label); }} />
     );
@@ -110,7 +121,9 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
         <span class="tb-lab-where muted ell">{p.where}</span>
         <IconButton icon="x" label="Close Who has room" shortcut="Esc" onClick={p.onClose} />
       </header>
-      <div ref={status} class="whr-said" role="status" tabIndex={-1} hidden={!said}>
+      {/* Always there, so its words are read out as they come: a status that was hidden until then is often passed over. */}
+      <span class="sr-only" role="status">{said?.text ?? ""}</span>
+      <div ref={status} class="whr-said" tabIndex={-1} hidden={!said}>
         {said && <><span>{said.text}</span>{said.undo && <Button size="sm" disabled={pending.current.has(said.undo.id)} onClick={() => { if (said.undo) void undo(said.undo); }}>Undo</Button>}</>}
       </div>
       <div class="wb-body">

@@ -169,6 +169,12 @@ function SkillAdd({ c, add }: { c: Controller; add: SkillAddState }) {
   );
 }
 
+/** A skill's name as words: "draft-reply" is "Draft reply". What a person types stays in the line under it. */
+export const skillWords = (name: string): string => {
+  const words = name.replace(/[-_]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+};
+
 export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
   const sheet = s.skillsSheet;
   const [all, setAll] = useState(false);
@@ -281,9 +287,9 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
               <li key={k.id} data-flip-key={k.id}>
                 <div class="skill-row">
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div class="skill-name">/{k.name}</div>
+                    <div class="skill-name">{skillWords(k.name)}</div>
                     {k.description && <div class="muted skill-says">{oneLine(k.description, 200)}</div>}
-                    <div class="muted skill-from">From {sourceLabel(k.source, k.scope)}</div>
+                    <div class="muted skill-from">/{k.name} · From {sourceLabel(k.source, k.scope)}</div>
                   </div>
                   <Button size="sm" label={`Try /${k.name}`} disabled={busy} onClick={() => void c.trySkill(k.name)}>{sheet.trying === k.name ? "Trying…" : "Try"}</Button>
                   {!editing && !resetting && <SkillMore c={c} skill={k} {...(origin ? { origin } : {})} disabled={busy} />}

@@ -186,7 +186,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | Member | What it does |
 | --- | --- |
 | `mini.actions.did(action: string, input?: Record<string, unknown>): boolean` | Call it after the person's own press in your screen did what one of your declared actions does (a "Create" button that makes a note, a "Start" that starts a session), with that action's id and the same input you would pass to `invoke`: `mini.actions.did("notes.create.v1", { text })`. Only the id and the input go to the shell; it runs nothing. The shell keeps it only while the person is recording a recipe (the Recipes by doing lab), only from this app's own visible frame, only for an action this app declares, and only when the input passes that action's schema; otherwise it is dropped. Returns whether the message was sent (false before `ready()` or for an id or input that is not plain JSON data). |
-| `mini.actions.list(): Promise<any[]>` | Every action this app may invoke in the current context (`GET /api/v1/actions`). |
+| `mini.actions.list(only?: ActionsWanted): Promise<any[]>` | Every action this app may invoke in the current context (`GET /api/v1/actions`). |
 <!-- sdk:end -->
 
 ## mini.kv
@@ -436,6 +436,7 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | `holdDownloads?` | `boolean` | Downloads on this page wait for `answerDownload` where the engine can (CONTRACT § 3.1.1, F3-4). Omitted: they start at once. |
 | `startGround?` | `string` | While the person's look is dark, each new document stays behind this `#rrggbb` until the app has looked at it, 0.9 s at most (CONTRACT § 3.1 `create`; the built-in engine). |
 | `startHold?` | `string[]` | Host names whose pages are not drawn until the app has looked at each new document, 0.5 s at most, so that what the app takes off a page does not show first (CONTRACT § 3.1 `create`; the built-in engine). |
+| `pageMenu?` | `boolean` | The app draws the right-click menu of this page itself, from the page's `contextMenu` event (CONTRACT § 3.1; the built-in engine on Linux). Omitted: the system's menu. |
 <!-- sdk:end -->
 
 ## mini.ui
@@ -731,7 +732,7 @@ export default defineMiniApp({ root: import.meta.dirname });
 | `contextMenu` | `id?`, `items`, `x?`, `y?` |
 | `requestRect` | `id?` |
 | `occlude` | `on` |
-| `intent.send` | `id`, `intent`, `data`, `choose?`, `beside?` (**New**) |
+| `intent.send` | `id`, `intent`, `data`, `choose?`, `beside?`, `to?` (**New**) |
 | `commandResult` | `re`, `output?`, `error?` |
 
 | Shell to app | Fields |

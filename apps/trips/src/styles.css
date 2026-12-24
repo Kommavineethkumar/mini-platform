@@ -197,3 +197,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .tr-track { border: 1px solid CanvasText; }
   .tr-track > span { background: CanvasText; forced-color-adjust: none; }
 }
+/* Bookings read from a page in the Browser, to tick, and the watch that goes with them. */
+.mini-dialog .tr-finds { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.tr-finds > li { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
+.tr-finds > li > .mini-check { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tr-find-when, .tr-find-note { display: block; }
+.tr-find-note strong { color: var(--ink); font-weight: var(--fw-medium); }
+.tr-page-watch { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+.tr-there { display: flex; gap: var(--sp-2); margin: 0; }
+.tr-there > svg { flex: none; margin-top: var(--sp-05); }
+.tr-there > span { display: grid; min-width: 0; overflow-wrap: anywhere; }

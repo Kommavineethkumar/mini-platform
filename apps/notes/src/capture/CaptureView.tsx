@@ -30,6 +30,7 @@ export function modeWords(c: Capture, m: CaptureMode): { label: string; sub: str
   if (c.picture && !c.selection && !c.pageText) return { label: "Picture", sub: c.url ? "With the page's title and address" : "As a note of its own" };
   if (m === "bookmark") return { label: "Bookmark", sub: c.picture && c.url ? "The picture, title and address" : c.url ? "The title and address only" : "The title, file and page only" };
   // "The part you chose" only beside the whole of it (an Agent answer); alone, the text may be a selection, a region or a page.
+  if (c.code) return { label: "Code", sub: c.code.source.to === c.code.source.line ? "The line as it reads now" : "The lines as they read now" };
   if (m === "clip") return { label: "Clip", sub: c.quoted ? "The passages, as quotes" : c.pageText ? "The part you chose, as a quote" : "The text, as a quote" };
   if (c.url) return { label: "Whole page", sub: c.pageCut ? `The first ${count(c.pageText.length)} of the page` : "The text of the page" };
   return c.kind === "transcript" ? { label: "Transcript", sub: "What was said, as text" } : { label: "All of it", sub: "The whole text, as it was sent" };
@@ -40,6 +41,7 @@ export function sourceWords(c: Capture): string {
   // Only the Browser has private tabs to speak of.
   if (c.url) return `The page address and title are kept as the source.${fromBrowser(c) ? " Private tabs cannot be saved." : ""}`;
   if (c.doc) return `The file's path${c.doc.web ? ", page and web address" : " and page"} are kept as the source.`;
+  if (c.code) return "The file's path and line numbers are kept with it, so the note can say when the code has changed.";
   if (c.cites) return "A link back to where this came from is kept with a new note.";
   if (c.title || appLabel(c)) return "Where it came from is kept as the source.";
   return "";
@@ -232,7 +234,10 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   const needsMore = line !== "" || place !== "mine" || existing;
   const showPicture = useLabSwitch("labsPictures");
   const pictureBox = capture.picture && <CapturedPicture picture={capture.picture} show={showPicture} />;
-  const textBox = preview.text && asText
+  const textBox = capture.code
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it
+    ? <pre class="capture-preview capture-code" tabIndex={0}><code>{preview.text}</code>{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</pre>
+    : preview.text && asText
     ? <><div class="notes capture-preview capture-text"><Markdown text={preview.text} readOnly /></div>{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</>
     : preview.text
     ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>

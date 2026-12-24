@@ -1596,7 +1596,7 @@ describe("a facilitated workshop", () => {
     expect(b.button("Remove your vote for: First rapid vote")).not.toBeNull();
     const writes = workshop.log.filter(op => op.op === "set" && op.id === id);
     expect(writes).toHaveLength(2);
-    expect((workshop.entries.get(id)?.value as { ideas: string[] }).ideas).toHaveLength(2);
+    expect((workshop.entries.get(id)?.value as { ideas: string[] } | undefined)?.ideas).toHaveLength(2);
   });
 
   it("does not cast a Canvas Workshop vote for an optimistic idea awaiting sharing confirmation", async () => {

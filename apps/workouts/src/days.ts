@@ -46,6 +46,8 @@ export const mondayOf = (day: string): string => addDays(day, -((weekdayOf(day) 
 const sameYear = (a: string, b: string): boolean => a.slice(0, 4) === b.slice(0, 4);
 const yearIf = (day: string, today: string): string => (sameYear(day, today) ? "" : ` ${day.slice(0, 4)}`);
 const monthName = (day: string): string => MONTHS[Number(day.slice(5, 7)) - 1] ?? "";
+/** "December 2026" */
+export const monthTitle = (month: string): string => `${monthName(month)} ${month.slice(0, 4)}`;
 
 /** "3 December", with its year only when that is not this year. */
 export const shortDate = (day: string, today: string): string => `${dayNumber(day)} ${monthName(day)}${yearIf(day, today)}`;
@@ -127,4 +129,10 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
     if (m && date) return { rest: (m[rest] ?? "").replace(/[\s,]+$/, "").replace(/^i /i, ""), date };
   }
   return null;
+}
+
+/** Whether a text ends in a day no year has, like 31 feb. Its number is no minutes and no reps. */
+export function noSuchDay(text: string): boolean {
+  const m = /(?:^|\s)(?:(\d{1,2})(?:st|nd|rd|th)? (\p{L}{3,9})\.?|(\p{L}{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?)$/iu.exec(text), month = monthFromWord(m?.[2] ?? m?.[3] ?? ""), day = Number(m?.[1] ?? m?.[4]);
+  return !!month && day >= 30 && day <= 31 && !makeDay(2028, month, day);
 }

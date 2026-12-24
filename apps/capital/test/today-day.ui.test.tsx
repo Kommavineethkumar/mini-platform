@@ -269,3 +269,41 @@ it("goes by the person's own working hours from Schedule, in the free time and i
     act(() => render(null, root));
   }
 });
+
+it("starts an hour at the time typed with its words, tomorrow once that has passed, and keeps the time out of the name", async () => {
+  await open();
+  await type(field("What will you do?"), "Write the report 2pm");
+  expect(field("Start time").value).toBe("14:00");
+  await submit(field("What will you do?"));
+  expect(hours()).toEqual(["14:00 Write the report"]);
+  expect(field("Start time").value).toBe("11:00");
+  await type(field("What will you do?"), "Stretch at 9:00");
+  expect([field("Date").value, field("Start time").value]).toEqual(["2026-12-25", "09:00"]);
+  expect(plain(root.textContent)).toContain("9:00 AM has passed today, so this one is for tomorrow.");
+  await type(field("What will you do?"), "Read 3pm");
+  await type(field("Start time"), "16:00"); // a time picked by hand counts over one that was typed
+  await submit(field("What will you do?"));
+  expect(hours()).toEqual(["14:00 Write the report", "16:00 Read 3pm"]);
+});
+
+it("counts an hour as main work until another category is chosen", async () => {
+  await open();
+  await type(field("What will you do?"), "Send the invoices");
+  await submit(field("What will you do?"));
+  expect([...host.store.values()]).toMatchObject([{ intention: "Send the invoices", category: "Work & Domain Depth" }]);
+});
+
+it("shows what was planned or closed elsewhere while it is open, and only for its own workspace and lists", async () => {
+  await open();
+  expect(root.textContent).not.toContain("From the Agent");
+  seed("z", TODAY, "15:00", "From the Agent");
+  const reads = () => host.asked.filter(a => a.name === "capital.hour.list.v1").length, before = reads();
+  const changed = (key: string, workspace = "local:one") => act(async () => { host.on["storage.changed"]?.({ appId: "dev.mini.capital", key, workspace }); });
+  await changed("capital.hours.z", "local:two"); await changed("capital.targets");
+  await new Promise(r => setTimeout(r, 250));
+  expect(reads()).toBe(before);
+  await changed("capital.hours.z"); await changed("capital.hours.z");
+  await new Promise(r => setTimeout(r, 250)); await settle();
+  expect(root.textContent).toContain("From the Agent");
+  expect(reads()).toBe(before + 1); // several at once are one read
+});

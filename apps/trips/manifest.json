@@ -1619,6 +1619,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "trip": {
             "type": "object",
             "properties": {
@@ -1755,7 +1756,7 @@
             }
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -2443,6 +2444,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "item": {
             "type": "object",
             "properties": {
@@ -2472,7 +2474,7 @@
             "description": "Where it went, like “Fri 14 May” or “Ideas”"
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -2704,6 +2706,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "booking": {
             "type": "object",
             "properties": {
@@ -2803,7 +2806,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -3110,6 +3113,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "item": {
             "type": "object",
             "properties": {
@@ -3163,7 +3167,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -4666,12 +4670,9 @@
         "properties": {
           "trip": {
             "type": "string",
-            "description": "The trip's id or name"
+            "description": "The trip's id or name. Left out: only whether pages can be watched"
           }
-        },
-        "required": [
-          "trip"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -5077,7 +5078,7 @@
     {
       "id": "trips.reminder.set.v1",
       "title": "Turn the morning reminder for trips on or off",
-      "description": "Turns Trips' own morning reminder on or off, and sets its time. It says when a trip starts tomorrow and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "description": "Turns Trips' own morning reminder on or off, and sets its time. It says when a trip is about to start and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
       "input": {
         "type": "object",
         "properties": {
@@ -5202,6 +5203,11 @@
   "intents": [
     {
       "intent": "share.text",
+      "title": "Add to a trip",
+      "view": "main"
+    },
+    {
+      "intent": "pick.booking",
       "title": "Add to a trip",
       "view": "main"
     }

@@ -141,7 +141,7 @@ it("previews the latest goal and selected work orders before repaint", async () 
     fx.saveCheck.mockClear();
     await act(async () => { close.click(); oldRecord.click(); });
     expect(onClose).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="status"]')?.textContent).toContain("Discard your unsent goal proposal?");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Discard your unsent goal proposal?");
     const keep = find("Keep editing");
     if (!keep) throw new Error("Missing keep-draft action");
     await act(() => keep.click());

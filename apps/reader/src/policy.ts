@@ -46,6 +46,11 @@ export function requirePdfPath(input: unknown, workspace = WORKSPACE): string {
   return path;
 }
 
+const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+/** Paths by name, a number read as one: paper-2 stands before paper-10. */
+export const byPath = (a: string, b: string): number => names.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+/** Files newest first. Those of the same minute came together, as in a copied folder, and stand by name. */
+export const newestFirst = (a: { mtime: number }, b: { mtime: number }): number => Math.floor(b.mtime / 60_000) - Math.floor(a.mtime / 60_000);
 export const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path;
 export const hostPath = (path: string) => `${WORKSPACE}/${path}`;
 
