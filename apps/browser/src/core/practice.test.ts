@@ -84,7 +84,7 @@ describe("the recipe", () => {
   it("puts back a text with template signs as it was written", () => {
     const r = validateRecipe(recipeOf(page, "T", build(["Subject", "a {{today}} b"]).map((s) => ({ ...s, ask: false }))));
     const vars = resolveInputs(r, {});
-    expect(renderDeep(r.steps[1]!.input, vars)).toMatchObject({ text: "a {{today}} b" });
+    expect(renderDeep(r.steps[1]?.input, vars)).toMatchObject({ text: "a {{today}} b" });
   });
 
   it("fits Recipes' limits at its fullest", () => {

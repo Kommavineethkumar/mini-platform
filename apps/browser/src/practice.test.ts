@@ -50,6 +50,6 @@ describe("Labs: Practice copy", () => {
     expect(save).not.toHaveBeenCalled();
     await P.savePractice("Go there", [{ kind: "press", key: "k", role: "button", name: "Go", ask: true }], { save });
     expect(save).toHaveBeenCalledTimes(1);
-    expect(save.mock.calls[0]![0]).toMatchObject({ title: "Go there", apps: ["dev.mini.browser"] });
+    expect(save.mock.calls[0]?.[0]).toMatchObject({ title: "Go there", apps: ["dev.mini.browser"] });
   });
 });

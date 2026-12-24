@@ -18,7 +18,8 @@ const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement;
 const button = (name: string) => [...dialog().querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name) as HTMLButtonElement;
 const type = (label: string, value: string) => act(async () => {
   const input = [...dialog().querySelectorAll("label")].find((l) => l.textContent?.includes(label))?.querySelector("input") ?? dialog().querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
-  expect(input).toBeTruthy(); input!.value = value; input!.dispatchEvent(new Event("input", { bubbles: true }));
+  if (!input) throw new Error(`no field ${label}`);
+  input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
 });
 const press = (name: string) => act(async () => { expect(button(name)).toBeTruthy(); button(name).click(); });
 

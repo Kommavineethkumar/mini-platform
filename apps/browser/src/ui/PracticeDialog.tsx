@@ -64,13 +64,13 @@ function Copy({ page }: { page: PracticePage }) {
         <section aria-label="Your action">
           {steps.length === 0 ? <p class="muted">Fill in a field or press a button above. Each one becomes a step.</p> : (
             <ol style={LIST}>
-              {tried.steps.map((t, i) => (
-                <li key={`${i}-${steps[i]!.key}`} data-state={t.state}>
+              {steps.map((s, i) => (
+                <li key={`${i}-${s.key}`} data-state={tried.steps[i]?.state}>
                   <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-                    <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{i + 1}. {stepLine(steps[i]!)}</span>
+                    <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{i + 1}. {stepLine(s)}</span>
                     <IconButton icon="x" label={`Remove step ${i + 1}`} onClick={() => setSteps((all) => all.filter((_, at) => at !== i))} />
                   </div>
-                  <Checkbox checked={steps[i]!.ask} onChange={(v) => setAsk(i, v)} label={steps[i]!.kind === "press" ? "Ask me before this press" : "Ask me for this text each time"} />
+                  <Checkbox checked={s.ask} onChange={(v) => setAsk(i, v)} label={s.kind === "press" ? "Ask me before this press" : "Ask me for this text each time"} />
                 </li>
               ))}
             </ol>

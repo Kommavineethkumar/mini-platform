@@ -130,7 +130,8 @@ export function refByLabel(nodes: readonly SnapNode[], label: string, role?: str
   const tidy = (v: string | undefined) => (v ?? "").replace(/\s+/g, " ").trim();
   const want = tidy(label);
   const hits = nodes.filter((n) => (role ? n.role === role : isInteractive(n.role)) && !n.disabled && (tidy(n.name) || tidy(n.placeholder)) === want);
-  return hits.length === 1 ? { ref: hits[0]!.ref } : { found: hits.length };
+  const [only] = hits;
+  return only && hits.length === 1 ? { ref: only.ref } : { found: hits.length };
 }
 
 // ---------------------------------------------------------------- fields the agent never fills
