@@ -18,7 +18,7 @@
   -webkit-app-region: no-drag;
 }
 .molt-note > svg { flex: none; margin-top: var(--sp-05); color: var(--accent); }
-.molt-note-text { display: flex; flex-direction: column; min-width: 0; }
+.molt-note-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .molt-note-text > span { color: var(--ink2); }
 .molt-note-close { --icon-hit: 24px; flex: none; }
 .molt-note-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

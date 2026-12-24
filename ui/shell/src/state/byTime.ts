@@ -171,7 +171,7 @@ const TAILS = WHAT.map(([what, v]) => [what, new RegExp(`^(?:(.*?)\\s+)?${WHO}(?
 const DAY_ASK = /^(?:what\s+(?:did|have|had|was|were)\s+(?:i|we)|what\s+(?:i|we)|(?:everything|anything|things|stuff)(?:\s+(?:i|we)|\s+from)?|my\s+activity|activity)(?:\s+(.+))?$/;
 const DID = /^(?:do|done|did|doing|been\s+doing|up\s+to|(?:been\s+)?work(?:ed|ing)?(?:\s+on)?|change[sd]?|edit(?:ed)?|get\s+done|got\s+done|finish(?:ed)?|complete[d]?|visit(?:ed)?|read)$/;
 /** The start of something to do or to ask: a line for quick add, a command or the agent. */
-const OTHER = /^(?:in|send|share|email|mail|move|copy|delete|remove|print|export|import|summari[sz]e|translate|rewrite|turn|make|create|add|new|write|start|stop|call|text|buy|pay|book|plan|prepare|finish|do|schedule|remind|reminder|focus|sort|clean|merge|compare|pin|unpin|publish|upload|download|ask|tell|how|why|who|whose|when|where|is|are|can|could|should|would|will|does)\b/;
+export const OTHER = /^(?:in|send|share|email|mail|move|copy|delete|remove|print|export|import|summari[sz]e|translate|rewrite|turn|make|create|add|new|write|start|stop|call|text|buy|pay|book|plan|prepare|finish|do|schedule|remind|reminder|focus|sort|clean|merge|compare|pin|unpin|publish|upload|download|ask|tell|how|why|who|whose|when|where|is|are|can|could|should|would|will|does)\b/;
 const ABOUT = "about|on|with|for|from|by|called|named|titled|mentioning|containing|in";
 const CONNECT = /^(?:due\s+(?:by|on|in|for)|from|on|in|during|over|since|of|for|at|by|due|within)\s+/;
 const PAST_ONLY: ReadonlySet<ByKind> = new Set<ByKind>(["note", "file", "pdf", "picture", "page", "bookmark", "chat", "notebook", "any"]);

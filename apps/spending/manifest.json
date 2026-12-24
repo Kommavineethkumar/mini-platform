@@ -2192,6 +2192,7 @@
         },
         "value": "$1,240",
         "caption": "$760 left of $2,000, about $63 a day",
+        "days": {"text": "$120 less than by this day in November", "from": "2026-12-01", "bars": [380, 12, 0, 64, 28, 0, 9, 41, 0, 72, 35, 18, 0, 22, 96, 0, 54, 31, 8, 0, 120, 45, 62, 143, 0, 0, 0, 0, 0, 0, 0], "today": 23},
         "footer": {
           "text": "Food $420 · Home $380 · Transport $160"
         },

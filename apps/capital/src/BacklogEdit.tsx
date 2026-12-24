@@ -1,6 +1,6 @@
 import { NumberField } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { categories, type Row } from "./core";
+import { categories, categoryName, type Row } from "./core";
 
 export interface BacklogPatch { title: string; minutes: number; category?: string; energy?: string }
 
@@ -18,7 +18,7 @@ export function BacklogEdit({ item, onSave, onCancel }: { item: Row; onSave: (pa
     onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onCancel(); } }}>
     <label>Title<input ref={box} required value={title} onInput={e => setTitle(e.currentTarget.value)}/></label>
     <NumberField label="Minutes" min={1} value={minutes} onInput={v => setMinutes(v ?? 1)}/>
-    <label>Category<select value={category} onChange={e => setCategory(e.currentTarget.value)}>{known(categories, category).map(c => <option key={c}>{c}</option>)}</select></label>
+    <label>Category<select value={category} onChange={e => setCategory(e.currentTarget.value)}>{known(categories, category).map(c => <option key={c} value={c}>{categoryName(c)}</option>)}</select></label>
     <label>Energy<select value={energy} onChange={e => setEnergy(e.currentTarget.value)}>{known(["Low", "Medium", "High"], energy).map(x => <option key={x}>{x}</option>)}</select></label>
     <div class="form-acts"><button type="submit" class="primary">Save</button><button type="button" onClick={onCancel}>Cancel</button></div>
   </form>;

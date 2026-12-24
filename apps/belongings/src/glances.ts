@@ -26,7 +26,7 @@ export function comingWidget(rows: readonly ThingRow[], have: number, today: str
   // Undo lends it out again as it was. Who has it stays inside the button: nothing that is said names them.
   const back = (id: string) => {
     const loan = loans.get(id);
-    return loan ? { action: { id: "belongings.returned.v1", label: "It's back", icon: "check", input: { id }, done: "Marked as back", undo: { id: "belongings.lend.v1", input: { id, to: loan.to, since: loan.since, ...(loan.back ? { back: loan.back } : {}) } } } } : {};
+    return loan ? { action: { id: "belongings.returned.v1", label: "It's back", icon: "check", input: { id, loan: { to: loan.to, since: loan.since } }, done: "Marked as back", undo: { id: "belongings.lend.v1", input: { id, to: loan.to, since: loan.since, ...(loan.back ? { back: loan.back } : {}) } } } } : {};
   };
   const late = (c: Coming) => { const loan = c.kind === "back" && c.date < today ? loans.get(c.id) : undefined; return loan && `${overdue(daysBetween(c.date, today))} · ${loan.to} has it`; };
   const items: WidgetItem[] = [

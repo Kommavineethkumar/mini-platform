@@ -1,9 +1,9 @@
 // "Earlier times of a meeting" (Labs, `labsEarlier`, off by default): what the earlier dates of a repeating event decided and left to do,
 // the latest first, so a series reads as one thread. Pure: it only reads the agenda's own room (talk.ts, cameOfIt.ts), which everyone
 // on this schedule can read already; EarlierTimes.tsx draws it.
-import type { Decided, LeftReader, NextStep } from "./cameOfIt";
+import { stepDone, type Decided, type LeftReader, type NextStep } from "./cameOfIt";
 import { addDays, expandEvents, startOfDay, type ScheduleEvent, type Stored } from "./model";
-import { POINT_MAX, cut, oneLine, type Meeting, type Talk, type TalkPoint } from "./talk";
+import { POINT_MAX, comesNext, cut, oneLine, type Meeting, type Talk, type TalkPoint } from "./talk";
 
 /** As long as what a meeting left behind is kept, and never more dates than this. */
 const BACK_DAYS = 90;
@@ -27,6 +27,18 @@ export function earlierTimes(o: { talk: Talk; left: LeftReader; events: Readonly
     .filter((e) => e.decided.length + e.steps.length + e.open.length > 0)
     .sort((a, b) => b.start - a.start)
     .slice(0, EARLIER_MOST);
+}
+
+/** A next step of an earlier time that nobody has done yet, and when that time was. */
+export interface Carried { start: number; step: NextStep }
+/**
+ * What earlier times of a repeating event left to do, for the time that comes next and no later one, the latest first. It is the step
+ * itself and not a copy: ticked off here it is done there, and one that is done on the Board is not here. On for everyone, unlike the
+ * thread above: the next meeting is where somebody asks after it.
+ */
+export function carriedSteps(o: { talk: Talk; left: LeftReader; events: ReadonlyMap<string, ScheduleEvent>; meeting: Pick<Meeting, "event" | "start" | "end">; now: number }): Carried[] {
+  if (!comesNext(o.talk, o.meeting, o.events, o.now)) return [];
+  return earlierTimes(o).flatMap((e) => e.steps.filter((s) => !stepDone(s)).map((step) => ({ start: e.start, step })));
 }
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;

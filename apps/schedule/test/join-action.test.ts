@@ -272,7 +272,7 @@ describe("the manifest entry", () => {
   it("declares Join meeting as a screen action with an optional id", () => {
     const a = manifest.actions.find((x) => x.id === JOIN_ACTION);
     expect(JOIN_ACTION).toBe("schedule.event.join.v1");
-    expect(a?.title).toBe("Join meeting");
+    expect(a?.title).toBe("Join a meeting");
     expect(a?.handler).toBe("ui");
     expect(a?.sideEffect).toBe("local");
     expect(Object.keys(a?.input.properties ?? {})).toEqual(["id"]);

@@ -215,3 +215,89 @@ it("never offers a day to someone who has planned before", async () => {
   expect(host.querySelector(".day-plan")).toBeNull();
   expect(sections()).toHaveLength(5);
 });
+
+// Outside `act`, which holds back drawing: focus moves in the frame after the draw.
+const drawn = () => new Promise(r => setTimeout(r, 60));
+const keyed = async (text: string) => { const b = named(text); if (!b) throw new Error(`Missing ${text}`); b.focus(); b.click(); await drawn(); };
+const key = async (init: KeyboardEventInit) => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); await drawn(); };
+const focused = () => plain(document.activeElement?.getAttribute("aria-label") ?? (document.activeElement?.id || document.activeElement?.textContent));
+
+it("closing an hour says so with Undo, and Undo puts the keyboard back on that hour", async () => {
+  keep("a", { startTime: "10:00", intention: "Draft" }); keep("b", { startTime: "14:00", intention: "Read" });
+  await open(); await drawn();
+  await keyed("Close out Draft");
+  named("Save close-out")?.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await drawn();
+  expect(store.get("capital.hours.a")).toMatchObject({ status: "completed", score: 3 });
+  expect(document.body.textContent).toContain("Closed “Draft”");
+  expect(focused()).toBe("Close out Read");
+  await keyed("Undo");
+  expect(store.get("capital.hours.a")).toMatchObject({ status: "planned" });
+  expect(focused()).toBe("Close out Draft");
+  await keyed("More for Read"); await keyed("Remove from plan");
+  await key({ key: "z", ctrlKey: true });
+  expect(rows()).toHaveLength(2);
+  expect(document.activeElement).not.toBe(document.body);
+});
+
+it("one Undo takes back a close-out and the follow-up it put on the backlog", async () => {
+  keep("a", { startTime: "10:00", intention: "Draft" });
+  await open();
+  await press("Close out Draft");
+  const field = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Follow-up"))?.querySelector("input");
+  await act(async () => { if (field) { field.value = "Send it"; field.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await act(async () => { [...host.querySelectorAll("label")].find(l => l.textContent?.includes("Put the follow-up"))?.querySelector("input")?.click(); });
+  await submit("Save close-out");
+  expect([...store.keys()].filter(k => k.startsWith("capital.backlog."))).toHaveLength(1);
+  await press("Undo"); await settle();
+  expect([...store.keys()].filter(k => k.startsWith("capital.backlog."))).toEqual([]);
+  expect(store.get("capital.hours.a")).toMatchObject({ status: "planned" });
+});
+
+it("the undo key works from the empty field that a removed hour leaves the keyboard in, not over words", async () => {
+  keep("a", { startTime: "10:00", intention: "Draft" });
+  await open();
+  await press("More for Draft"); await press("Remove from plan");
+  const field = document.getElementById("intention") as HTMLInputElement;
+  field.focus(); field.value = "Half a thought";
+  await key({ key: "z", ctrlKey: true });
+  expect(rows()).toEqual([]);
+  field.value = "";
+  await key({ key: "z", ctrlKey: true });
+  expect(rows()).toEqual(["10:00 AM · Draft"]);
+});
+
+it("a section opened with a key keeps the keyboard, and so does Start Focus timer", async () => {
+  keep("a", { startTime: "10:00", intention: "Draft" });
+  await open(); await drawn();
+  await keyed("Start Focus timer for Draft");
+  expect(focused()).toBe("Start Focus timer for Draft");
+  await key({ key: "3", code: "Digit3", altKey: true });
+  expect(focused()).toBe("Backlog");
+  expect(document.activeElement?.getAttribute("aria-current")).toBe("page");
+});
+
+it("shows the same week again after a visit to another section", async () => {
+  keep("a", { date: "2026-12-30", startTime: "10:00", intention: "Next week's plan" });
+  await open();
+  await press("Week"); await press("Later week");
+  const title = () => host.querySelector(".week-nav h2")?.textContent;
+  const before = title();
+  expect(before).toContain("Next week");
+  await press("Backlog"); await press("Today");
+  expect(title()).toBe(before);
+  await press("This week");
+  expect(title()).toContain("This week");
+});
+
+it("shows categories in everyday words and saves the name Capital has always kept", async () => {
+  keep("a", { startTime: "10:00", intention: "Draft", category: "Work & Domain Depth" });
+  await open();
+  expect(host.querySelector("article .row-main p")?.textContent).toBe("Planned · Main work");
+  const select = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Category"))?.querySelector("select");
+  await act(async () => { if (select) { select.value = "Artifact Creation"; select.dispatchEvent(new Event("change", { bubbles: true })); } });
+  expect(select?.selectedOptions[0]?.textContent).toBe("Making things");
+  await type("#intention", "Slides");
+  await submit("Plan hour");
+  expect([...store.values()].find(h => (h as { intention?: string }).intention === "Slides")).toMatchObject({ category: "Artifact Creation" });
+  expect(host.textContent).not.toMatch(/Artifact Creation|Domain Depth|Opportunity Development/);
+});
