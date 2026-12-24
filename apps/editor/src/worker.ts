@@ -1,5 +1,6 @@
 // Headless file access for agents, the CLI and other apps. Everything goes through host.fs, which confines paths to the workspace.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { actionPath } from "./openPath";
 import { relPath, toHostPath } from "./paths";
 import { isNoWorkspaceError, projectWidget, recentWidget, scanChanged, type FsListEntry } from "./widgets";
 import { recentKey } from "./recent";
@@ -138,7 +139,7 @@ const isPerson = (actor: unknown) => (actor as { kind?: unknown } | null | undef
 
 export default defineWorker<EditorActions>({
   async "editor.read.v1"(input, ctx) {
-    const rel = relPath(input?.path);
+    const rel = await actionPath(input?.path, (path) => ctx.cap("host.fs", "stat", { path }));
     if (!rel) throw new Error('"path" must name a file, not the workspace root');
     const max = Math.min(HARD_MAX, Math.max(1, Math.floor(Number(input.maxBytes ?? DEFAULT_MAX))));
     const st = await ctx.cap<{ kind?: string; size?: number }>("host.fs", "stat", { path: toHostPath(rel) });
@@ -151,7 +152,7 @@ export default defineWorker<EditorActions>({
   },
 
   async "editor.write.v1"(input, ctx) {
-    const rel = relPath(input?.path);
+    const rel = await actionPath(input?.path, (path) => ctx.cap("host.fs", "stat", { path }));
     if (!rel) throw new Error('"path" must name a file, not the workspace root');
     if (typeof input.content !== "string") throw new Error('"content" must be a string');
     if (input.content.length > HARD_MAX) throw new Error(`content is too large (max ${HARD_MAX} characters)`);

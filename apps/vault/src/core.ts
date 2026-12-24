@@ -1,4 +1,5 @@
 import { isOldLogin } from "./age";
+import { WORDS } from "./wordlist";
 export interface Item { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean; /** Unix ms of the last change to anything on it. */ updatedAt?: number }
 export type Filter = "all" | "login" | "api_key" | "note" | "totp" | "old";
 const passes = (item: Item, filter: Filter): boolean => filter === "all" || (filter === "totp" ? item.hasTotp : filter === "old" ? isOldLogin(item) : item.kind === filter);
@@ -46,17 +47,17 @@ export function visibleFilters(items: Item[], selected: Filter): Filter[] {
 }
 export const groups = { lower: "abcdefghijklmnopqrstuvwxyz", upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", digits: "0123456789", symbols: "!@#$%^&*()-_=+" };
 export type Group = keyof typeof groups;
-const words = "acorn amber anchor apple arch arrow aspen atlas bamboo bay beach birch bloom blue breeze brook cedar cherry cloud clover coral cove dawn dune elm ember fern field finch flame flint forest frost garden glade gold harbor hazel hill honey island ivy jade lake leaf lemon light maple meadow moon moss north ocean olive orbit otter pearl pine rain reed river robin rose sage shore sky snow stone sun tide willow".split(" ");
-// Rejection sampling over batched random bytes avoids modulo bias while minimizing CSPRNG calls.
+// Rejection sampling over batched random numbers avoids modulo bias while minimizing CSPRNG calls. Sixteen bits each, so a
+// list longer than 256 can be drawn from evenly.
 function randomIndices(count: number, size: number): number[] {
-  const limit = 256 - (256 % size);
+  const limit = 65536 - (65536 % size);
   const result: number[] = [];
-  const buf = new Uint8Array(Math.min(256, Math.max(count * 2, 16)));
+  const buf = new Uint16Array(Math.min(256, Math.max(count * 2, 16)));
   while (result.length < count) {
     crypto.getRandomValues(buf);
-    for (let i = 0; i < buf.length && result.length < count; i++) {
-      const b = buf[i]!;
-      if (b < limit) result.push(b % size);
+    for (const drawn of buf) {
+      if (result.length === count) break;
+      if (drawn < limit) result.push(drawn % size);
     }
   }
   return result;
@@ -85,10 +86,16 @@ export function generatePassword(length: number, selected: Group[], easyToRead =
 /** Random words joined by hyphens. `forSites` starts each word with a capital and ends with a digit, for sites that ask for them. */
 export function generatePassphrase(count: number, forSites = false): string {
   if (!Number.isInteger(count) || count < 1) return "";
-  const picked = randomIndices(count, words.length).map(i => words[i] ?? "");
+  const picked = randomIndices(count, WORDS.length).map(i => WORDS[i] ?? "");
   if (!forSites) return picked.join("-");
   return `${picked.map(word => word.charAt(0).toUpperCase() + word.slice(1)).join("-")}-${randomIndices(1, 10)[0]}`;
 }
 export function entropy(length: number, alphabetSize: number): number { return alphabetSize > 1 ? length * Math.log2(alphabetSize) : 0; }
-export function passphraseEntropy(count: number): number { return entropy(count, words.length); }
+export function passphraseEntropy(count: number): number { return entropy(count, WORDS.length); }
 export function strength(bits: number): string { return bits < 40 ? "Weak" : bits < 60 ? "Fair" : bits < 80 ? "Strong" : "Excellent"; }
+/** What a passphrase is worth, in words: the random password it is as hard to guess as, and how many words to take when that is little. */
+export function passphraseWorth(count: number, forSites = false): string {
+  const bits = passphraseEntropy(count) + (forSites ? Math.log2(10) : 0);
+  const alike = Math.floor(bits / Math.log2(Object.values(groups).join("").length));
+  return `Each word is picked at random from ${WORDS.length.toLocaleString("en-US")}, so this is as hard to guess as ${alike} random characters.${bits < 60 ? " Use 6 words or more for anything that matters." : ""}`;
+}

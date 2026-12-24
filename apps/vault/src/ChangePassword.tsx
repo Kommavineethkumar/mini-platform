@@ -11,7 +11,7 @@ import { passwordPageUrl, type SaveTarget } from "./changeCore";
 import { focusFell } from "./focus";
 
 /** The generator publishes the password it holds here, so the card's one Copy button can take it. */
-export interface GeneratedStore { secret: string; rating: string; listeners: Set<() => void> }
+export interface GeneratedStore { secret: string; rating: string; listeners: Set<() => void>; /** Make another one, hidden: the one on offer now protects a saved login, and a second login must not get it too. */ renew?: () => void }
 export const generatedStore = (): GeneratedStore => ({ secret: "", rating: "", listeners: new Set() });
 
 const SHOWN_MS = 15_000;
