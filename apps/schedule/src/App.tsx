@@ -24,6 +24,7 @@ import { NO_LABS, labsOf } from "./labs";
 import { spanIn } from "./secondClock";
 import { useSecondClock } from "./SecondClockView";
 import { DayTogether } from "./DayTogether";
+import { GoToDate } from "./GoToDate";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import { write, type Written } from "./fitWrites";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
@@ -313,6 +314,8 @@ export function App() {
   const [wentOpen, setWentOpen] = useState(false);
   /** "Everyone's day" (Labs): Day has a column for each person. */
   const [together, setTogether] = useState(false);
+  /** The panel that goes to a date is open. */
+  const [dating, setDating] = useState(false);
   const filePicker = useRef<HTMLInputElement>(null);
   const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
@@ -931,6 +934,7 @@ export function App() {
   onShortcut.current = open || importReview || sharing || (repeating && repeatShown) || wentOpen ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
+    else if (s === "date") setDating(true);
     else if (s === "undo") undoLast.current?.();
     else stepBy(s === "previous" ? -1 : 1);
   };
@@ -1686,7 +1690,8 @@ export function App() {
           <IconButton icon="right" label={`Next ${period}`} shortcut="ArrowRight" onClick={() => stepBy(1)} />
           {!showsToday && <Button size="sm" title="Go to today (T)" onClick={goToday}>Today</Button>}
         </div>
-        <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days, now)}</h1>
+        <GoToDate title={view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days, now)} day={showsToday ? todayStart : startOfDay(anchor)}
+          open={dating} setOpen={setDating} onGo={(day) => { portfolio.close(); setAnchor(day); }} />
         {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3]!)}</Pill>}
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}

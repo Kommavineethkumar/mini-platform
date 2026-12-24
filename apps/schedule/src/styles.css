@@ -35,6 +35,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); white-space: nowrap; }
+/* The days on screen are a button: a press goes to any date. It lines up as the plain title did. */
+.schedule-app .range button { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.schedule-app .range button:hover, .schedule-app .range button[aria-expanded="true"] { background: var(--hover); }
+.schedule-app .range svg { flex: none; color: var(--muted); }
+.go-to-date { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
 .schedule-app .notice { flex: none; }
 .schedule-app p.hint { flex: none; margin: 0; padding: var(--sp-2) var(--sp-35); color: var(--muted); font-size: var(--fs-sm); }
 

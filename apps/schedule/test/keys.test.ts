@@ -16,6 +16,8 @@ it("jumps to search on / when nothing is being typed", () => {
 
 it("steps with the arrows only when focus rests on the page, and goes to today on T", () => {
   expect(shortcutFor(key("t"))).toBe("today");
+  expect(shortcutFor(key("g"))).toBe("date");
+  expect(shortcutFor(key("g", { target: inside("input") }))).toBeNull();
   expect(shortcutFor(key("ArrowLeft"))).toBe("previous");
   expect(shortcutFor(key("ArrowRight"))).toBe("next");
   expect(shortcutFor(key("ArrowRight", { target: inside("button") }))).toBeNull();
