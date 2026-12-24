@@ -5,7 +5,7 @@ import type { Measure } from "../../types";
 import { canAdd, canAverage } from "../fits";
 import { keysOf, NUMBER } from "../cells";
 import { QUIET, SPENDING } from "../lexicon";
-import { isId, isLevel, isMoneyColumn, single, splitName } from "../names";
+import { isId, isLevel, isMoneyColumn, isPieces, isWho, single, splitName } from "../names";
 import { figureStep } from "../say";
 import { namedInPart } from "../vocabulary";
 import { LIMITS } from "./conditions";
@@ -15,6 +15,8 @@ import { ROWS, SPEND, UNIT, unitOf } from "./words";
 /** Small words between the parts of a phrase. */
 const SOFT = "(?:(?:the|a|an|our|my|your|their|its|we|i|they|you|us|all|in|on|of|for|to|by|from|with|do|did|does|is|has) )*";
 const VERB = "(?:spend|spent|bought|buy|paid|pay|ordered|sold|worked|work|logged|made|had|earned)";
+/** The same small words after one. */
+const THEN = "(?: (?:the|a|an|our|my|your|their|its|we|i|they|you|us|all|in|on|of|for|to|by|from|with|do|did|does|is|has))*";
 
 // ------------------------------------------------------------------------------------------------ shares
 
@@ -34,7 +36,7 @@ export function readShares(draft: Draft): void {
     draft.mark = [value];
     return ";";
   };
-  const strong = "(?:(?:is|goes|went|comes|came|that|which|did|does|do|was) )+(?:(?:on|to|from|for|by|in|with|the|spent|made|up|of|has|a|live|lives|an|done) )*";
+  const strong = "(?:(?:is|goes|go|went|comes|come|came|that|which|did|does|do|was|live|lives) )+(?:(?:on|to|from|for|by|in|with|the|spent|made|up|of|has|a|live|lives|an|done) )*";
   const yes = (m: RegExpExecArray, col: string, not: boolean): string | null => {
     const c = line.ref(m[Number(col)], "col")?.cols.find((i) => draft.kind(i) === "yesno");
     return c === undefined ? null : mark(c, draft.yesno(c, !not));
@@ -46,7 +48,7 @@ export function readShares(draft: Draft): void {
     if (ref.hits.length > 1 || ref.doubt) draft.doubt = true;
     return mark(ref.hits[0].col, ref.hits[0].value);
   };
-  if (line.has(`(?:per|by|each|every|across|which) `)) { line.take("share", () => ";"); return; }
+  if (line.has("(?:per|by|across|which)")) { line.take("share", () => ";"); return; }
   // "What percentage of the time was Mia present": Mia says which rows, and "present" is asked about.
   line.take(`(?:is|was|did|has) (V\\d+)(?: is| was| been)* (not )?(C\\d+)`, (m) => { const got = yes(m, "3", !!m[2]); return got && m[1]; });
   if (!draft.mark) line.take(`${strong}(not )?(C\\d+)`, (m) => yes(m, "2", !!m[1]));
@@ -81,7 +83,7 @@ export function readWhole(draft: Draft): void {
   });
   if (draft.measure || line.has(`(?:total|C\\d+|sales|revenue|turnover|amount|value|${SPEND})`)) return;
   // Nothing said of what. In a table without amounts only the rows can be meant.
-  const adds = sheet.columns.some((c, i) => canAdd(c) && !isId(sheet, i));
+  const adds = sheet.columns.some((c, i) => canAdd(c) && !isId(sheet, i) && !isLevel(sheet, i));
   if (adds) return;
   draft.measure = { of: "rows" };
 }
@@ -96,7 +98,7 @@ export function readGroupLimits(draft: Draft): void {
   const lead = "(?:which|what|any|all|the|show|list|find|only)";
   for (const [cmp, limits] of LIMITS) {
     if (cmp.startsWith("(?:exactly")) continue;
-    line.take(`(?:${lead} )*(C\\d+|${UNIT}) ${link}(?:(average|median|total|number of|count of) ${SOFT})?(?:(C\\d+|${SPEND}|${ROWS}) )?(?:(?:is|of|for|at|on|a|the|to|has) )*${cmp}(?: (?:(?:different|of the) )?(C\\d+|V\\d+|${ROWS}|${SPEND}|times))?( (?:in total|total|altogether|overall|together|combined))?`, (m) => {
+    line.take(`(?:${lead} )*(C\\d+|${UNIT}) ${link}(?:(average|median|total|number of|count of) ${SOFT})?(?:(C\\d+|ordered|sold|worked|logged|made|${SPEND}|${ROWS}) )?(?:(?:is|of|for|at|on|a|the|to|has) )*${cmp}(?: (?:(?:different|of the) )?(C\\d+|V\\d+|${ROWS}|${SPEND}|times))?( (?:in total|total|altogether|overall|together|combined))?`, (m) => {
       const marks = [...m.slice(1)], [group, sums, before] = marks, whole = marks.pop(), after = marks.pop(), ns = marks.slice(3).filter(Boolean).map((x) => line.ref(x, "number"));
       const [a, b] = ns, steps = !group.startsWith("C");
       if (draft.by || !a || (ns.length > 1 && !b)) return null;
@@ -128,25 +130,27 @@ function figureOf(draft: Draft, sums: string | undefined, before: string | undef
   const column = (mark: string): Measure | null => {
     const ref = line.ref(mark, "col"), will = (i: number): boolean => canAverage(sheet.columns[i]) && !isId(sheet, i);
     if (!ref) return null;
-    if (counting || !ref.cols.some(will)) return draft.counted(mark);
+    if (counting || !ref.cols.some(will)) { const counted = draft.counted(mark); if (maybePieces(draft, counted)) draft.doubt = true; return counted; }
     const c = draft.col(mark, will);
     if (c === null) return null;
     if (sums === "average" || sums === "median") return { of: sums === "average" ? "average" : "middle", column: c };
     return canAdd(sheet.columns[c]) ? { of: "sum", column: c } : null;
   };
   const main = (spending: boolean): Measure | null => { const f = draft.figure(true, spending); if (!f) return null; if (!f.sure) draft.doubt = true; return { of: sums === "average" ? "average" : sums === "median" ? "middle" : "sum", column: f.col }; };
-  if (after && after[0] !== "V" && !SPENDING.has(after) && isRows(after)) { if (after !== "times" && !draft.rowsAre(after)) draft.doubt = true; return { of: "rows" }; }
+  if (after && isRows(after)) { if (after !== "times" && !draft.rowsAre(after)) draft.doubt = true; return { of: "rows" }; }
   if (after?.startsWith("V")) return { of: "rows" };
   if (after?.startsWith("C")) return column(after);
   if (before?.startsWith("C")) return sums ? column(before) : null;
   if (before && isRows(before) && !SPENDING.has(before)) return counting ? { of: "rows" } : null;
+  // "Sold over 100": pieces, or money?
+  if (before && /^(sold|worked|logged|made)$/.test(before)) draft.doubt = true;
   if (before || sums === "total") return main(SPENDING.has(before ?? ""));
   return null;
 }
 
 // ------------------------------------------------------------------------------------------------ the biggest few
 
-const TOPS = "highest|lowest|top|bottom|latest|earliest|cheapest|most expensive|last|first", THINGS = "things|thing|items|ones|stuff";
+const TOPS = "highest|lowest|top|bottom|latest|earliest|youngest|cheapest|most expensive|last|first", THINGS = "things|thing|items|ones|stuff";
 /** "The 5 biggest expenses", "latest 10 payments", "the 3 cheapest lunches", "the order with the highest total". */
 export function readPicks(draft: Draft): void {
   const { line, sheet } = draft;
@@ -162,20 +166,31 @@ export function readPicks(draft: Draft): void {
     if (!counted || !few) return null;
     return ";";
   };
-  const pick = (word: string, n: string | undefined, named: number | null): boolean => {
+  const plural = (mark: string): boolean => /[^s]s$/i.test(line.raws[line.marks.indexOf(mark)] ?? "");
+  const pick = (word: string, n: string | undefined, named: number | null, { whole = false, who = false, many = false } = {}): boolean => {
     const top = n === undefined ? 1 : line.ref(n, "number")?.n ?? 0, timely = /latest|earliest|last|first/.test(word);
     if (draft.pick || !Number.isInteger(top) || top < 1) return false;
-    let column = named;
-    if (column === null && timely) column = draft.dateColumn();
+    // "The latest expenses" are more than one, and nobody said how many.
+    if (n === undefined && many) draft.doubt = true;
+    let column = named, down = /highest|top|latest|expensive|last/.test(word);
+    // The oldest people are not those who came first.
+    if (named === null && (word === "youngest" || (word === "earliest" && who && /\boldest\b/.test(draft.typed)))) {
+      const age = (words: RegExp): number => sheet.columns.findIndex((c, i) => (c.kind === "number" || c.kind === "date") && splitName(sheet.columns[i].name).some((w) => words.test(w)));
+      const years = age(/^age$/), born = age(/^(birth|birthday|born|dob|birthdate)$/);
+      if (years < 0 && born < 0) return false;
+      column = years >= 0 ? years : born;
+      down = (word !== "youngest") === (years >= 0);
+    } else if (column === null && timely) column = draft.dateColumn();
     else if (column === null) {
-      const price = /cheapest|expensive/.test(word) ? sheet.columns.flatMap((_, i) => isMoneyColumn(sheet, i) && splitName(sheet.columns[i].name).some((w) => /^(price|cost)$/.test(single(w))) ? [i] : []) : [];
-      const f = price.length === 1 ? { col: price[0], sure: true } : draft.figure(true);
+      // A cheap product has a low price. A cheap order comes to little.
+      const each = /cheapest|expensive/.test(word) ? draft.price() : null, f = each && !whole ? each : draft.figure(true);
+      if (whole && each && each.col !== f?.col) draft.doubt = true;
       if (!f) return false;
       if (!f.sure) draft.doubt = true;
       column = f.col;
     }
     if (column === null) return false;
-    draft.pick = { column, down: /highest|top|latest|expensive|last/.test(word), top };
+    draft.pick = { column, down, top };
     return true;
   };
   const number = (mark: string | undefined, timely = false): number | null => mark ? draft.col(mark, (i) => timely ? draft.kind(i) === "date" : draft.kind(i) === "number") : null;
@@ -200,17 +215,25 @@ export function readPicks(draft: Draft): void {
     const left = rows(m[6], false);
     if (left === null) return null;
     const by = m[7] ? number(m[7]) : null;
-    if ((m[7] && by === null) || !pick(word, n, by)) return null;
+    if ((m[7] && by === null) || !pick(word, n, by, { who: !!ref?.cols.some((i) => isWho(sheet, i)), whole: !!ref?.part || new RegExp(`^(?:${ROWS})$`).test(m[6]) })) return null;
     // The first rows of a file, or the first in time?
     if (/last|first/.test(word)) draft.doubt = true;
     figure(m[1]);
     return left;
   });
+  line.take(`which C\\d+ (?:is|are) the (?:(N\\d+) )?(youngest|earliest)|(?:the )?(youngest|earliest) (C\\d+)`, (m) => {
+    const person = m[4] ? line.ref(m[4], "col")?.cols.some((i) => isWho(sheet, i)) : true;
+    if (!person || (/earliest/.test(m[2] ?? m[3]) && !/\boldest\b/.test(draft.typed)) || (m[4] && draft.counted(m[4])?.of !== "rows")) return null;
+    return pick(m[2] ?? m[3], m[1], null, { who: true }) ? ";" : null;
+  });
   // One thing, that is to be named rather than measured.
-  line.take(`(?:(?:what|which|the) )*(cheapest|most expensive) (${THINGS}|C\\d+)`, (m) => { const left = rows(m[2], true); return left !== null && pick(m[1], undefined, null) ? left : null; });
-  line.take(`(?:the )?latest (${ROWS}|C\\d+)`, (m) => { if (line.ref(m[1], "col")?.cols.some((i) => draft.kind(i) === "date" && !line.ref(m[1], "col")?.part)) return null; const left = rows(m[1], false); return left !== null && pick("latest", undefined, null) ? left : null; });
+  line.take(`(?:(?:what|which|the) )*(cheapest|most expensive) (${THINGS}|C\\d+)`, (m) => { const left = rows(m[2], true); if (left === null) return null; const whole = !!line.ref(m[2], "col")?.part; if (whole && draft.counted(m[2])?.of !== "rows") draft.doubt = true; return pick(m[1], undefined, null, { whole, many: plural(m[2]) }) ? left : null; });
+  line.take(`(?:the )?latest (${ROWS}|C\\d+|V\\d+)`, (m) => { if (line.ref(m[1], "col")?.cols.some((i) => draft.kind(i) === "date" && !line.ref(m[1], "col")?.part)) return null; const left = rows(m[1], false); return left !== null && pick("latest", undefined, null, { many: plural(m[1]) }) ? left : null; });
   if (draft.pick) { if (!draft.measure && !line.has("how much|total|average|median")) draft.measure = { of: "rows" }; line.take(`(?:that )?(?:we |i |they )*${VERB}(?= |$)`, () => ";"); line.take("list|find", () => ";"); }
 }
+
+/** Kinds of things, or pieces of them? "More than 2 products" may be three lamps, in a table that knows how many. */
+const maybePieces = (draft: Draft, m: Measure | null): boolean => m?.of === "different" && splitName(draft.sheet.columns[m.column].name).some((w) => /^(product|item|article)$/.test(single(w))) && draft.sheet.columns.some((_, i) => isPieces(draft.sheet, i));
 
 // ------------------------------------------------------------------------------------------------ averages over groups
 
@@ -220,25 +243,29 @@ export function readMeans(draft: Draft): void {
   if (!by || draft.measure || draft.share || draft.pick || draft.which || draft.top !== undefined || !line.has("average")) return;
   const steps = !!by.every && by.every !== "weekday", used = (measure: Measure): string => { draft.measure = measure; draft.mean = true; return ";"; };
   // How many of something, on average: every group has one such number.
-  line.take(`(?:on )?average ${SOFT}(?:number|count)(?: of)? ${SOFT}(C\\d+|${ROWS})|how many ${SOFT}(C\\d+|${ROWS}) (?:(?!average)\\S+ )*?(?:on )?average`, (m) => {
+  line.take(`(?:on )?average ${SOFT}(?:number|count)(?: of)? ${SOFT}(C\\d+|V\\d+|${ROWS})|how many ${SOFT}(C\\d+|${ROWS}) (?:(?!average)\\S+ )*?(?:on )?average`, (m) => {
     const noun = m[1] ?? m[2];
     if (draft.measure) return null;
     if (m[2] && / [CVNTF]\d* /.test(m[0].slice(m[0].indexOf(m[2]) + m[2].length))) return null;
+    if (noun.startsWith("V")) { used({ of: "rows" }); return noun; }
     if (!noun.startsWith("C")) { if (!draft.rowsAre(noun)) draft.doubt = true; return used({ of: "rows" }); }
     const ref = line.ref(noun, "col"), sums = ref?.cols.filter((i) => canAdd(sheet.columns[i]) && !isId(sheet, i)) ?? [];
     if (sums.length) return steps && sums.length === 1 && !isLevel(sheet, sums[0]) ? used({ of: "sum", column: sums[0] }) : null;
     const counted = draft.counted(noun);
+    if (maybePieces(draft, counted)) draft.doubt = true;
     return counted && used(counted);
   });
   if (draft.measure || !steps) return;
   // Money, or whatever the table is about, of each month. An "average amount per month" may well be the average of the rows, so
-  // only words that speak of all of it will do.
-  const main = (spending: boolean): string | null => { const f = draft.figure(spending, spending); if (!f) return null; if (!f.sure) draft.doubt = true; return used({ of: "sum", column: f.col }); };
-  line.take(`(?:how much |what )?(?:is )?${SOFT}(?:on )?average (?:total )?${SOFT}(${SPEND})?`, (m) => {
-    if (draft.measure || /^(C|N|T)\d/.test(line.marks[line.marks.indexOf("average") + 1] ?? "") || line.has(`(?:number|count|${ROWS.split("|").filter((w) => !SPENDING.has(w)).join("|")}|C\\d+)`)) return null;
-    // "Average payments per month": how many, or how much?
-    if (m[1] && /^(payments|purchases|pay|costs?|worth)$/.test(m[1])) draft.doubt = true;
-    return main(!!m[1] || line.has(SPEND));
-  });
-  if (draft.measure) line.take("how much|(?:a|the) (?=;)", () => ";");
+  // only words that speak of all of it will do: "average spend per month", "how much do we spend a month on average".
+  const spends = line.marks.find((w) => SPENDING.has(w));
+  if (line.has(`(?:number|count|amount|value|${ROWS.split("|").filter((w) => !SPENDING.has(w)).join("|")}|C\\d+)`)) return;
+  // "Average payments per month": how many, or how much?
+  if (spends && /^(payments|purchases|pay|costs?|worth)$/.test(spends)) draft.doubt = true;
+  const main = draft.figure(!!spends, !!spends);
+  if (!main) return;
+  if (!main.sure) draft.doubt = true;
+  used({ of: "sum", column: main.col });
+  line.take(`(?:how much )?${SOFT}(?:on )?average(?: total)?${THEN}`, () => ";");
+  line.take(`how much|total|(?:a|the)(?= ;)`, () => ";");
 }

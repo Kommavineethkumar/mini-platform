@@ -189,6 +189,8 @@ export function readValues(draft: Draft): void {
   const all = (s: string): string[] => s.match(/V\d+/g) ?? [];
   line.take(`(?:but )?(?:is |do |did |was )?(?:not|except|without|excluding|other than|apart from|leaving out|no)(?: (?:in|from|by|for|on|the|is|with|at|to))* ${run}`, (m, at) => {
     const marks = all(m[1]);
+    // "Except food in March": all of March but the food, or all but March's food?
+    if (/^(?:but )?(?:except|without|excluding|other|apart|leaving)/.test(m[0]) && draft.next(marks[marks.length - 1]) === "F" && draft.only.some((o) => o.at === line.at[line.marks.indexOf(marks[marks.length - 1]) + 1] && draft.kind(o.filter.column) === "date")) draft.doubt = true;
     return pick(marks, true, at);
   });
   for (let guard = 0; guard < 2; guard++) line.take(run, (m, at) => {

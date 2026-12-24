@@ -19,6 +19,7 @@ export function readPhrases(draft: Draft): void {
   // "Less then 100" is how many people write it.
   line.take("(more|higher|greater|bigger|less|fewer|lower|smaller) then(?= N)", (m) => /^(more|higher|greater|bigger)$/.test(m[1]) ? "over" : "under");
   line.take("(?:what|which|how big|how large) (?:a )?part(?= of )", () => "share");
+  line.take("(?:percent|percentage) (?:change|increase|decrease|growth|difference|rise|drop)", () => "change");
   line.take("most recent(?:ly)?", () => "latest");
   line.take("(?:day|days) of (?:the )?week", () => "dayofweek");
   line.take("(?<=(?:by|per|each|every|which|what) (?:the )?)(?:weekday|week day)", () => "dayofweek");

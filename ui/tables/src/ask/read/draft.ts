@@ -128,6 +128,11 @@ export class Draft {
     const all = this.sheet.columns.flatMap((c, i) => canAverage(c) && !isId(this.sheet, i) ? [i] : []);
     return all.length === 1 ? { col: all[0], sure: true } : null;
   }
+  /** What one of something costs, for "cheapest": the price when the table has one, else what it is about. */
+  price(): { col: number; sure: boolean } | null {
+    const each = this.sheet.columns.flatMap((c, i) => isMoneyColumn(this.sheet, i) && splitName(c.name).some((w) => /^(price|cost)$/.test(single(w))) ? [i] : []);
+    return each.length === 1 ? { col: each[0], sure: true } : this.figure(true);
+  }
   /** The figure a table is mostly about, for "how much". `sure` when no other column could be meant. */
   figure(money: boolean, spending = false): { col: number; sure: boolean } | null {
     const { sheet } = this, name = (i: number, words: RegExp): boolean => splitName(sheet.columns[i].name).some((w) => words.test(single(w)));

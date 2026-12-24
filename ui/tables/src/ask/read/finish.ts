@@ -1,6 +1,6 @@
 // What is left over in the end, and whether the whole is sure enough to say so.
 import type { Filter, Question } from "../../types";
-import { keysOf, NUMBER } from "../cells";
+import { codeOf, keysOf, NUMBER, wordsOf } from "../cells";
 import { fits } from "../fits";
 import { canBeLatest } from "../groups";
 import { ALIKE, MEMBERS, PEOPLE, QUIET, SPENDING } from "../lexicon";
@@ -26,6 +26,8 @@ export function settle(draft: Draft): void {
   });
   // "The total of open orders": the orders are the rows. So are the people in "the average age of remote people".
   if (draft.measure) line.take("C\\d+", (m) => {
+    // "People who spent over 100" are not just any people: what is said of them is still to be told apart from the rows.
+    if (draft.unsaidLimit) draft.doubt = true;
     const ref = line.ref(m[0], "col"), raw = single(line.raws[line.marks.indexOf(m[0])]?.toLowerCase() ?? "");
     return ref?.part || (draft.measure?.of !== "rows" && draft.measure?.of !== "different" && (PEOPLE.has(raw) || MEMBERS.has(raw)) && draft.only.length) ? ";" : null;
   });
@@ -99,6 +101,8 @@ export function finish(draft: Draft, typed: string): Reading {
   if (draft.compare && draft.by) draft.doubt = true;
   // A share of an average, or of how many different ones there are, is no share.
   if (draft.share && draft.measure.of !== "sum" && draft.measure.of !== "rows") { draft.doubt = true; draft.share = false; }
+  // "Average spend on Mondays": of the purchases made then, or of the Mondays?
+  if (draft.measure.of === "average" && !draft.by && draft.only.some((o) => o.filter.is === "weekday")) draft.doubt = true;
   // The first five of nothing.
   if (draft.top !== undefined && !draft.by) missed.push(`top ${draft.top}`);
   // Chairs are pieces where a table knows how many pieces a row is.
@@ -126,6 +130,11 @@ export function finish(draft: Draft, typed: string): Reading {
   const spans = draft.only.filter((o) => o.filter.is === "between").map((o) => o.filter.column);
   if (new Set(spans).size < spans.length) draft.doubt = true;
 
+  // "What percentage of income goes on rent": no rent is in the income, so that is no part of it but one beside the other.
+  if (draft.mark && draft.by) {
+    const { code } = wordsOf(sheet, draft.by.column), marks = new Set(draft.mark.map((v) => codeOf(sheet, draft.by?.column ?? 0, v)));
+    if (!keep(sheet, draft.only.map((o) => o.filter)).some((r) => marks.has(code[r]))) draft.doubt = true;
+  }
   // A day without a purchase counts as nought here. Whoever asks for an average day may only mean the days there were any.
   if (draft.mean && draft.by?.every === "day" && quietDays(draft)) draft.doubt = true;
 

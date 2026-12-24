@@ -44,6 +44,8 @@ export function readFigure(draft: Draft): void {
     const c = mark ? draft.col(mark, (i) => canAverage(draft.sheet.columns[i])) : draft.onlyFigure()?.col ?? main(!!m[1] && SPENDING.has(m[1]), !!m[1] && SPENDING.has(m[1]));
     if (c === null) return null;
     if (draft.by?.every && of === "average" && !isLevel(draft.sheet, c)) draft.doubt = true;
+    // "Average quantity per order": of its lines, or of what the orders come to?
+    if (draft.by && of === "average" && isId(draft.sheet, draft.by.column) && !isLevel(draft.sheet, c)) draft.doubt = true;
     // "Average per person" may be each person's average, or the average of what the people add up to.
     if (draft.by && !mark) draft.doubt = true;
     draft.measure = { of: of === "average" ? "average" : "middle", column: c };
@@ -56,12 +58,14 @@ export function readFigure(draft: Draft): void {
     if (has()) return null;
     const timely = /latest|earliest|first|last/.test(m[1]), c = draft.col(m[2], (i) => (draft.kind(i) === "date") === timely && /number|date/.test(draft.kind(i)));
     if (c === null || /most|fewest/.test(m[1])) return null;
+    // "The latest orders" are to be shown, not to be given a date.
+    if (timely && line.ref(m[2], "col")?.part && /s$/i.test(line.raws[line.marks.indexOf(m[2])] ?? "")) draft.doubt = true;
     draft.measure = { of: /highest|latest|last/.test(m[1]) ? "highest" : "lowest", column: c };
     return ";";
   });
   line.take(`(?:the )?(highest|lowest|most expensive|cheapest) (?:single |ever )?((?:F ?)+|${ROWS}|${SPEND}|amount)`, (m) => {
     if (has() || draft.which) return null;
-    const c = main(true, SPENDING.has(m[2]));
+    const each = /cheapest|expensive/.test(m[1]) && m[2][0] === "F" ? draft.price() : null, c = each?.sure ? each.col : main(true, SPENDING.has(m[2]));
     if (c === null) return null;
     if (m[2] !== "amount" && m[2][0] !== "F" && !draft.rowsAre(m[2]) && !SPENDING.has(m[2])) draft.doubt = true;
     draft.measure = { of: /lowest|cheapest/.test(m[1]) ? "lowest" : "highest", column: c };
@@ -148,16 +152,16 @@ export function readFigure(draft: Draft): void {
     if (c === null) return null;
     const adds = canAdd(draft.sheet.columns[c]) && !isLevel(draft.sheet, c);
     // A single word may only have been typed to find it.
-    if (!adds || (!draft.by && !draft.only.length)) draft.doubt = true;
+    if (!adds || (!draft.by && !draft.only.length && !draft.compare)) draft.doubt = true;
     draft.measure = { of: adds ? "sum" : "average", column: c };
     return ";";
   });
   // "Spending by person", "expenses by month".
-  if (draft.by || draft.only.length || line.has("compare")) line.take(`(${SPEND}|sales|revenue|turnover|amount|value)`, (m) => {
+  if (draft.by || draft.only.length || draft.compare || line.has("compare")) line.take(`(${SPEND}|sales|revenue|turnover|amount|value)`, (m) => {
     if (has()) return null;
     const c = main(true, SPENDING.has(m[1]));
     if (c === null) return null;
-    if (!SPENDING.has(m[1]) || !draft.by || /^(buy|bought|purchases|payments|pay|paid)$/.test(m[1])) draft.doubt = true;
+    if (!SPENDING.has(m[1]) || !(draft.by || draft.compare) || /^(buy|bought|purchases|payments|pay|paid)$/.test(m[1])) draft.doubt = true;
     draft.measure = { of: "sum", column: c };
     return ";";
   });

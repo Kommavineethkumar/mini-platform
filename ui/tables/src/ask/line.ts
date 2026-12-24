@@ -73,6 +73,9 @@ const TOKEN = new RegExp([
 
 const SHORT: Record<string, string[]> = { cant: ["can", "not"], cannot: ["can", "not"], wont: ["will", "not"], shant: ["not"], lets: [], im: ["i"], ive: ["i"], weve: ["we"], were: ["we"], whats: ["what", "is"], whos: ["who", "is"], hows: ["how", "is"], wheres: ["where", "is"], thats: ["that", "is"], isnt: ["is", "not"], arent: ["are", "not"], wasnt: ["was", "not"], werent: ["were", "not"], didnt: ["did", "not"], doesnt: ["does", "not"], dont: ["do", "not"], hasnt: ["has", "not"], havent: ["have", "not"] };
 
+/** Those of them that are no word without the apostrophe either, and "wat", which is one letter away. */
+const BARE: Record<string, string[]> = { ...Object.fromEntries(["whats", "whos", "hows", "wheres", "thats", "isnt", "arent", "wasnt", "werent", "didnt", "doesnt", "dont", "hasnt", "havent", "cant", "ive", "weve"].map((w) => [w, SHORT[w]])), wat: ["what"], wats: ["what", "is"] };
+
 /** Longer than this is a letter, not a question. */
 export const LONGEST = 500;
 
@@ -97,6 +100,7 @@ export function lineOf(words: string, dateOf: (y: number, m: number, d: number) 
     if (g.mark) { line.push({ "≥": ">=", "≤": "<=", "&": "and", " - ": "-", ";": ",", "%": "percent" }[g.mark] ?? g.mark, raw); continue; }
     const lower = raw.toLowerCase().replace(/’/g, "'"), bare = lower.replace(/'/g, "");
     if (lower.includes("'") && Object.hasOwn(SHORT, bare)) { for (const w of SHORT[bare]) line.push(w, raw); continue; }
+    if (Object.hasOwn(BARE, lower)) { for (const w of BARE[lower]) line.push(w, raw); continue; }
     if (count.has(bare)) { line.push(line.mark({ is: "number", n: count.get(bare) ?? 0, money: false, percent: false, year: false, text: bare }), raw); continue; }
     const owner = /^(.+)'(s|re|ve|ll|d|m)?$/.exec(lower);
     if (owner) line.owned.set(line.raws.length, bare);

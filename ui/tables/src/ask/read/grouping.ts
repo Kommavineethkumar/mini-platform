@@ -18,6 +18,8 @@ export function readGroups(draft: Draft): void {
   const week = (): boolean => { const named = draft.sheet.columns.findIndex((_, i) => (calendarOf(draft.sheet, i) ?? []).length > 1 && wordsOf(draft.sheet, i).folds.slice(1).every((w) => weekdayNamed(w) >= 0)); if (named < 0) return inSteps("weekday"); if (draft.sheet.columns.some((c) => c.kind === "date")) draft.doubt = true; return set(named); };
   const busy = "(?:(?:is|has|on|the|are) )*(?:the )?(busiest|quietest)", busiest = (w: string): void => {
     draft.measure = { of: "rows" }; draft.order = w === "busiest" ? "most" : "least";
+    // A busy month has many rows. A busy person may have a few long ones.
+    if (draft.by && draft.kind(draft.by.column) !== "date") draft.doubt = true;
     // Four lines of one order are no four orders.
     if (draft.sheet.columns.some((_, i) => { const { different, filled } = spread(draft.sheet, i); return isId(draft.sheet, i) && different < filled; })) draft.doubt = true;
   };
