@@ -5,6 +5,6 @@
 .mset { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; min-height: var(--hit-sm); }
 .mset + .mset { border-top: .5px solid var(--hair); }
 .mset-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
-.mset-tx b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.mset-tx b { overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .mset-tx span { font-size: var(--fs-meta); color: var(--muted); }
 .mset-on { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--ok-ink, var(--ink)); }
