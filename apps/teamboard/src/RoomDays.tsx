@@ -1,9 +1,9 @@
 // The days beside each name in Who has room: a line of days on top, a strip for each person, and one day opened in words.
 // It is one Tab stop: the arrows go from day to day and from person to person. All of it is plain ink, as these rows are about
 // people: a taller fill is more of a day taken, and the number beside it says how much.
+import type { ComponentChildren } from "preact";
 import { gridStep } from "@mini/kit";
 import type { Task } from "./core";
-import { LabCard } from "./LabCard";
 import { dayLabel } from "./plan";
 import { busyTimes, cellOf, cellWords, coverWords, dayName, awayWords, shortLength } from "./roomAhead";
 import type { Ahead, RoomDay } from "./roomAhead";
@@ -62,8 +62,8 @@ export function moveDays(e: KeyboardEvent, columns: number): void {
 }
 
 /** One day of one person: when they are busy, without what it is about, and the tasks due. */
-export function RoomDayOpen({ panel, name, id, day, today, open, ahead, columnNames, onOpen }: {
-  panel: string; name: string; id: string | null; day: string; today: string; open: readonly Task[]; ahead: Ahead | null; columnNames: ReadonlyMap<string, string>; onOpen: (t: Task) => void;
+export function RoomDayOpen({ panel, name, id, day, today, open, ahead, card }: {
+  panel: string; name: string; id: string | null; day: string; today: string; open: readonly Task[]; ahead: Ahead | null; card: (t: Task) => ComponentChildren;
 }) {
   const c = cellOf(day, open, id, ahead);
   return (
@@ -73,7 +73,7 @@ export function RoomDayOpen({ panel, name, id, day, today, open, ahead, columnNa
       {c.spans.length > 0 && <p>Busy {lengthWords(c.minutes)}: {busyTimes(c.spans)}.</p>}
       {!c.away && c.spans.length === 0 && id !== null && <p class="muted">{c.unknown ? "Schedule has too many events to say more this far ahead." : ahead ? "No meetings or busy time shared for this day." : "Schedule has nothing to say here."}</p>}
       {c.due.length === 0 ? <p class="muted">No task due.</p>
-        : <ul class="whr-tasks" aria-label={`Due ${dayName(day, today)}`}>{c.due.map((t) => <li key={t.id}><LabCard plain task={t} columnName={columnNames.get(t.column) ?? ""} today={today} onOpen={onOpen} /></li>)}</ul>}
+        : <ul class="whr-tasks" aria-label={`Due ${dayName(day, today)}`}>{c.due.map((t) => <li key={t.id} class="whr-free">{card(t)}</li>)}</ul>}
     </section>
   );
 }

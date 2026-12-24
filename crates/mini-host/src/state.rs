@@ -580,6 +580,8 @@ pub struct HostState {
     pub(crate) people_here: Mutex<crate::people_here::PeopleHere>,
     /// When the current activity-row window of each app's reads of another app's action started (dispatch.rs, CR KI3).
     pub cross_reads: Mutex<std::collections::HashMap<String, i64>>,
+    /// When the last logged round of each app's own action that found nothing to do was (dispatch.rs `idle_round_again`).
+    pub idle_rounds: Mutex<std::collections::HashMap<String, i64>>,
     /// MCP servers the host uses as a client (mcp_client.rs).
     pub mcp: Arc<crate::mcp_client::McpHub>,
     /// Background Mini: the pause, what the desktop reported, requests to show a window (background.rs).

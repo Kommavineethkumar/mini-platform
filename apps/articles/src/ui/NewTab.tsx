@@ -56,7 +56,7 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
     </FoldList>
   );
   const cut = watched.length > WATCHED_SHOWN + 1 ? WATCHED_SHOWN : watched.length;
-  const waiting = state.waiting ? state.waiting.length - state.news.length : 0;
+  const waiting = useMemo(() => { const shown = new Set(state.news.map((p) => p.id)); return state.waiting?.filter((p) => !shown.has(p.id)).length ?? 0; }, [state.waiting, state.news]);
   return (
     <>
       {edition.total > 0 && (

@@ -5,6 +5,7 @@ import { readPartRef, type PartRef } from "../core/pagePart";
 import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
 import { blockedBy, parsePolicy } from "../core/orgRules";
 import { KV, type Tab, type TabsState } from "../core/types";
+import type { ParsedPost } from "../../../articles/src/core/feed";
 import { carriesSignIn } from "@mini/types/pageAddress";
 import { quietUntil, readPrefs } from "../core/updateSummary";
 import { atOf, everyOf, everyWords, isDue, tickMinutes } from "./core/cadence";
@@ -20,7 +21,10 @@ import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX,
 import { plansOn } from "../shop/core/plans";
 import { settleAnswer } from "../pageAnswer/core/step";
 import { enoughFor as drawnFor, kept, readFor, whole, type Reader } from "../pageAnswer/read";
-import { loadPage, type Loaded } from "./load";
+import { loadPage, type Blocked, type Loaded } from "./load";
+import { loadPosts, postsHere } from "./posts/load";
+import { knownOf } from "./posts/posts";
+import { settlePosts } from "./posts/step";
 import { forgetLog, logCheck, tellLogs } from "./log/log";
 import { changeWatches, get, mendTimes, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
@@ -208,13 +212,16 @@ async function answerCheck(ctx: Ctx, w: Watch, memory: Memory | undefined, read:
 /** A price that a script draws is not in the page's own text: then the page is worth opening. */
 const enoughFor = (rule: Rule, held: ShopState | undefined): { enough?: (r: Reading) => boolean } => (isShopRule(rule) ? { enough: (r) => !shopNow(r, rule, held).problem } : {});
 
+/** What the form says of the posts a page lists: how many, and the newest by name. */
+const postsNow = (posts: readonly ParsedPost[]): { n: number; newest: string[] } => ({ n: posts.length, newest: knownOf(posts.slice(0, 3)).map((k) => k.title) });
+
 /** A page that sells something and shows no price: its own script may still draw it. */
 const priceless = (p: Reading): boolean => { const r = readShopText(p); return sells(r) && !r.price && !r.choices.length && r.stock.state !== "out"; };
 
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
-export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): (url: string) => boolean {
+export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): Blocked {
   const policy = parsePolicy({ policy: ctx.policy });
-  return (url) => !!blockedBy(url, { agent: who.kind === "agent" }, policy);
+  return Object.assign((url: string) => !!blockedBy(url, { agent: who.kind === "agent" }, policy), { sites: policy.blockedDomains.flatMap((d) => { const site = d.split("/")[0]; return site ? [site] : []; }) });
 }
 
 type Ran = { watch: Watch; check: Check; events: WatchEvent[] };
@@ -233,11 +240,25 @@ async function save(ctx: Ctx, before: Watch, s: Settled): Promise<Ran | null> {
 async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }, o: { waiting: boolean; power?: Power }): Promise<{ settled: Settled; page?: Loaded; bytes: number }> {
   const from = Date.now(), blocked = blockedFor(ctx, w.owner);
   if (blocked(w.url)) return { settled: failed(w, "blocked", { now: from, ms: 0 }), bytes: 0 };
+  if (listsPosts(w)) return postsCheck(ctx, w, allowed, { ...o, from, blocked });
   const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), ...(w.part ? { part: w.part } : {}), allowed, waiting: o.waiting, blocked, ...(w.rule.kind === "answer" ? { drawn: drawnFor(w.ask) } : enoughFor(w.rule, w.shop)) }).catch((e): Loaded => {
     ctx.log?.("page watch: a page could not be read", String((e as { code?: string })?.code ?? "error"));
     return { ok: false, problem: "mini_error", bytes: 0 };
   })]);
   return { settled: await judged(ctx, w, memory, page, { from, ...(o.power ? { power: o.power } : {}) }), page, bytes: page.bytes };
+}
+/** New posts of a whole site or page are read in a way of their own (posts/). A part of a page that a person picked is compared like any other. */
+const listsPosts = (w: Pick<Watch, "rule" | "part">): boolean => w.rule.kind === "posts" && !w.part;
+async function postsCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }, o: { waiting: boolean; power?: Power; from: number; blocked: Blocked }): Promise<{ settled: Settled; bytes: number }> {
+  const memory = await readMemory(ctx, w.id), { etag: _e, modified: _m, ...place } = w.posts ?? { from: "page" as const };
+  // Without what was known, "nothing is different" would say nothing.
+  const was = w.posts && (memory?.posts ? w.posts : place);
+  const got = await loadPosts(ctx, w.url, { ...(was ? { was } : {}), allowed, waiting: o.waiting, blocked: o.blocked }).catch((e) => {
+    ctx.log?.("page watch: posts could not be read", String((e as { code?: string })?.code ?? "error"));
+    return { ok: false as const, problem: "mini_error" as const, bytes: 0 };
+  });
+  const took = { now: Date.now(), ms: Date.now() - o.from, ...(o.power ? { power: o.power } : {}) };
+  return { settled: got.ok ? settlePosts(w, memory, got, took) : failed(w, got.problem, { ...took, ...("retryAfter" in got && got.retryAfter ? { retryAfter: got.retryAfter } : {}) }), bytes: got.bytes };
 }
 /** What a page that was loaded means for one watch. */
 async function judged(ctx: Ctx, w: Watch, memory: Memory | undefined, page: Loaded, o: { from: number; power?: Power }): Promise<Settled> {
@@ -269,7 +290,7 @@ async function judged(ctx: Ctx, w: Watch, memory: Memory | undefined, page: Load
 }
 
 /** Load a page within what background pages may cost, and count it. `held` says until when it has to wait. */
-export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }, power?: Power) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
+export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }, computer: Conditions) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
   const computer = await conditions(ctx);
   const now = Date.now(), ledger = (await get<Ledger>(ctx, WATCH_KV.ledger)) ?? emptyLedger(now);
   const may = admit(ledger, { dueAt: ask.dueAt ?? now, byPerson: ask.byPerson }, now, computer);
@@ -277,7 +298,7 @@ export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: numbe
   await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: started(ledger, id, now) });
   let bytes: number | undefined;
   try {
-    const r = await load(may, computer.power);
+    const r = await load(may, computer);
     bytes = r.bytes;
     return { out: r.out };
   } finally {
@@ -289,13 +310,18 @@ type Looked = { settled: Settled; page?: Loaded };
 /** The last page that was read, for the watches of the same page that take the same look (`catchUp`). */
 let lastLook: { id: string; at: number; page: Loaded } | undefined;
 async function lookAt(ctx: Ctx, w: Watch, byPerson: boolean): Promise<Looked | { held: number; why: Waits }> {
-  const r = await withinLimits(ctx, w.id, { ...(w.nextAt ? { dueAt: w.nextAt } : {}), byPerson }, async (allowed, power) => { const { bytes, ...out } = await runCheck(ctx, w, allowed, { waiting: byPerson, ...(power ? { power } : {}) }); return { out, bytes }; });
+  const r = await withinLimits(ctx, w.id, { ...(w.nextAt ? { dueAt: w.nextAt } : {}), byPerson }, async (allowed, { power, online }) => {
+    const { bytes, ...out } = await runCheck(ctx, w, allowed, { waiting: byPerson, ...(power ? { power } : {}) }), { check, watch } = out.settled;
+    // Pressed without a connection: that is what failed, not the site.
+    if (online === false && watch.problem && NO_ANSWER.has(watch.problem.code)) out.settled = failed(w, "no_connection", { now: check.at, ms: check.ms });
+    return { out, bytes };
+  });
   if ("held" in r) return r;
   lastLook = r.out.page?.ok ? { id: w.id, at: Date.now(), page: r.out.page } : undefined;
   return r.out;
 }
-/** A watch of the whole page as it reads. A part, a price and an answer each load the page in their own way. */
-const wholePage = (w: Watch): boolean => !w.part && !isShopRule(w.rule) && w.rule.kind !== "answer";
+/** A watch of the whole page as it reads. A part, a price, an answer and new posts each load the page in their own way. */
+const wholePage = (w: Watch): boolean => !w.part && !isShopRule(w.rule) && w.rule.kind !== "answer" && w.rule.kind !== "posts";
 /** Two looks this near are one look: a page that is away until it changes comes back only when two agree. */
 const APART_MS = 55_000;
 /** The other watches of the page `w` watches that can go by the same look. */
@@ -405,7 +431,14 @@ export const watchActions = {
     const who = ownerOf(ctx), { ask = "", allowModel = false } = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), rule = ruleOf(ask), choice = choiceOf(input), blocked = blockedFor(ctx, who);
     needYes({ rule, ask, allowModel });
     if (blocked(url)) return { means: ruleWords(rule, ask), title: "", met: null, problem: { code: "blocked" as const, says: problemWords("blocked"), lasting: true } };
-    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, blocked, enough: (p) => (isShopRule(rule) ? !shopNow(p, rule, choice).problem : !priceless(p)) }); return { out: page, bytes: page.bytes }; });
+    if (rule.kind === "posts") {
+      const got = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const out = await loadPosts(ctx, url, { allowed, blocked, waiting: true }); return { out, bytes: out.bytes }; });
+      if ("held" in got) throw heldNow(got.held);
+      const says = { means: ruleWords(rule, ask), title: "", met: null as boolean | null };
+      if (!got.out.ok) return { ...says, problem: { code: got.out.problem, says: problemWords(got.out.problem), lasting: lasting(got.out.problem) } };
+      return { ...says, title: got.out.title || hostName(url), met: false, posts: postsNow(got.out.posts) };
+    }
+    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, blocked, html: who.kind === "person", enough: (p) => (isShopRule(rule) ? !shopNow(p, rule, choice).problem : !priceless(p)) }); return { out: page, bytes: page.bytes }; });
     if ("held" in r) throw heldNow(r.held);
     const answer = { means: ruleWords(rule, ask), title: "", met: null as boolean | null };
     const trouble = (code: ProblemCode) => ({ ...answer, problem: { code, says: problemWords(code), lasting: lasting(code) } });
@@ -425,9 +458,11 @@ export const watchActions = {
       const { text, sent } = question(ask, page, undefined, dayOf(Date.now()));
       try { verdict = answerOf(await askModel(ctx, text), page, undefined, sent); } catch (e) { ctx.log?.("page watch: model", String((e as { code?: string })?.code ?? "error")); return trouble("model_failed"); }
     }
+    // Whether the page lists posts, for the form to offer them.
+    const listed = who.kind === "person" && r.out.html ? postsHere(r.out.html, page.url) : null;
     return {
       ...answer, title: page.title || hostName(url), met: verdict.met, ...(verdict.met && verdict.quote ? { quote: verdict.quote } : {}),
-      ...(who.kind === "person" ? { page: { url: page.url, title: page.title, lines: page.lines, extra: page.extra, data: page.data, ...(page.shop ? { shop: page.shop } : {}) } } : {}),
+      ...(who.kind === "person" ? { page: { url: page.url, title: page.title, lines: page.lines, extra: page.extra, data: page.data, ...(page.shop ? { shop: page.shop } : {}), ...(listed ? { posts: postsNow(listed.posts) } : {}) } } : {}),
     };
   },
 
@@ -485,7 +520,7 @@ export const watchActions = {
       const parted = !samePart(next.part, was.part);
       if (other || words || choice || parted) {
         // Another question starts from a first look again: what held for the old one says nothing about it.
-        const { met: _m, confirm: _c, problem: _p, noticed: _n, gap: _g, lastMatch: _l, answer: _a, via, ...fresh } = next;
+        const { met: _m, confirm: _c, problem: _p, noticed: _n, gap: _g, lastMatch: _l, answer: _a, posts: _po, via, ...fresh } = next;
         // A size or a number the person pointed at holds for other words about the same page. The price a drop counts from starts again.
         const { shop: _sh, ...plain } = fresh, { size, pick } = choice ?? (other || parted ? {} : was.shop ?? {}), shop: ShopState = { ...(size ? { size } : {}), ...(pick ? { pick } : {}) };
         // How the page has to be read was found out for the part it had.
@@ -661,7 +696,7 @@ export const watchActions = {
       await follow(ctx);
       await syncSchedule(ctx, await readWatches(ctx), checked < due.length).catch(() => {});
     }
-    return { checked, matched, waiting: Math.max(0, due.length - checked) };
+    return { checked, matched, waiting: Math.max(0, due.length - checked), ...(due.length ? {} : { nothingToDo: true }) };
   },
 
   /** Pages with news the person has not looked at, one row a page, the newest first. What Mini's screens show and the summary counts. */

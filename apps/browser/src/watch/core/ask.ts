@@ -7,10 +7,12 @@ import { goesOn, judge, lineWith, priceMeant, ruleOf } from "./rule";
 import { BACK_IN_STOCK, isShopRule, PRICE_DROPS, priceWords, readShopText, sells, shopNow, shopRuleName, targetAsk, targetFor, type ShopRule } from "./shop";
 import { choicesOf, chooseWords } from "./priceChoice";
 import type { Choice } from "../../shop/core/read";
+import { NEW_POSTS, newWords } from "../posts/words";
 import type { Reading, Rule, ShopState } from "./types";
 
 /** What the form needs of a page: its own lines, in memory only. */
-export type PageNow = Pick<Reading, "title" | "lines" | "extra"> & Partial<Pick<Reading, "url" | "data" | "shop">>;
+export type PageNow = Pick<Reading, "title" | "lines" | "extra"> & Partial<Pick<Reading, "url" | "data" | "shop">> & { /** The posts it lists, when it lists any: how many, and the newest by name. */ posts?: PostsNow };
+export interface PostsNow { n: number; newest: string[] }
 
 export interface Hint {
   /**
@@ -73,7 +75,7 @@ export function waitingWords(page: PageNow | null | undefined): string[] {
 /** What to start from in an empty form: what this page itself suggests, then the plain ways to ask. */
 export function starters(page: PageNow | null | undefined): string[] {
   const shop = shopAsks(page);
-  return [ANY_CHANGE, ...shop, ...(shop.includes(BACK_IN_STOCK) ? [] : waitingWords(page).map(goneAsk))];
+  return [ANY_CHANGE, ...(page?.posts && page.posts.n > 1 && !shop.length ? [NEW_POSTS] : []), ...shop, ...(shop.includes(BACK_IN_STOCK) ? [] : waitingWords(page).map(goneAsk))];
 }
 
 const shopText = (page: PageNow) => ({ ...page, url: page.url ?? "" });
@@ -109,6 +111,13 @@ function shopHint(rule: ShopRule, page: PageNow, held: ShopState): Hint {
 /** Sold out in one size only: that is most likely the one that is meant. */
 const sizesOut = (page: PageNow): string[] => readShopText(shopText(page)).sizes.filter((s) => s.stock === "out").slice(0, 2).map((s) => `When size ${s.name.replace(/^size\s+/i, "")} is back in stock`);
 
+/** New posts: what the page lists now, so that the person sees which ones Mini goes by. */
+function postsHint(ask: string, page: PageNow | null | undefined): Hint {
+  const newest = page?.posts?.newest[0];
+  if (newest) return { kind: "new", text: `Mini tells you of ${newWords({ n: 2 }, ask).replace("2 ", "")} here from now on. The newest is:`, quote: newest, better: [] };
+  return { kind: "new", text: `Mini tells you when there are ${newWords({ n: 2 }, ask).replace("2 ", "")} here.`, better: [] };
+}
+
 /** Better ways to ask for the same thing: words that are on the page now and would go, then the words such pages use, then any change. */
 export function betterAsks(ask: string, page: PageNow | null | undefined): string[] {
   const said = clean(ask), out = waitingWords(page).map(goneAsk);
@@ -137,6 +146,7 @@ export function hintFor(ask: string, page: PageNow | null | undefined, rule: Rul
   if (/["“”„«]\s*["”»]/.test(ask)) return { kind: "unfinished", text: "Type the words between the quotes, as they stand on the page.", better: [] };
   const act = actIn(ask);
   if (act) return { kind: "cannot", text: "Mini can look and tell you. It can’t buy, book or send anything for you.", better: [...(act.rest ? [act.rest] : []), ...betterAsks(act.rest ?? ask, page)].filter((s, i, a) => a.indexOf(s) === i).slice(0, 3) };
+  if (rule.kind === "posts") return postsHint(ask, page);
   if (goesOn(rule)) return { kind: "new", text: page ? "Mini can read this page. It tells you what is new from now on." : "Mini tells you what is new from now on.", better: [] };
   if (rule.kind === "answer" || rule.kind === "meaning") return { kind: "reader", text: "Mini has to understand the page to tell this.", better: betterAsks(ask, page) };
   if (isShopRule(rule)) return page ? shopHint(rule, page, held) : { kind: "away", text: `Mini tells you when ${rule.kind === "stock" ? `it can be bought${rule.size ? ` in size ${rule.size}` : ""}` : rule.below !== undefined ? `it costs ${shopRuleName(rule)}` : rule.any ? "the price changes" : "the price drops"}.`, better: [] };
