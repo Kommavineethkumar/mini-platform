@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.47.0",
-    "sha256": "0b724305073e9535302ffd973bd445e379900163fd9facad069daa56e6b4ef76",
-    "size": 2041752,
+    "version": "1.48.0",
+    "sha256": "1352f127320dba5e8e0538ddc8ab6d9ef9250e1caf54024592102c5f12c46539",
+    "size": 2117710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.47.0",
+      "version": "1.48.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18,7 +18,8 @@
       "category": "agent",
       "entry": {
         "ui": "ui/index.html",
-        "worker": "worker.js"
+        "worker": "worker.js",
+        "widgetWorker": "widget-worker.js"
       },
       "skills": "skills/",
       "views": [
@@ -5418,8 +5419,8 @@
         {
           "key": "costBudgetUsd",
           "type": "string",
-          "title": "Cost budget per run (USD)",
-          "description": "Empty means unlimited; 0 prevents model calls. Estimated cost uses the model price table.",
+          "title": "Spending limit per run (USD)",
+          "description": "A run pauses and asks you before it goes over this, and stops if you are not there. Empty: no limit. 0 allows no model calls.",
           "default": ""
         },
         {
@@ -5820,8 +5821,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.3.0",
-    "sha256": "de1141abcb2bed4e898f63fbd7cabea3e8340f42c72e6a4cb3f90e601477a563",
-    "size": 313994,
+    "sha256": "c76159082536270597e804d4001187021d037bb2df43566b50d555351ece2b91",
+    "size": 322511,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7802,8 +7803,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.11.0",
-    "sha256": "113e37c35598abd35dfc07c5276565b90ddf5c8b7affe3a781cc797a06972d26",
-    "size": 277420,
+    "sha256": "483d3a3bb36056a3d7056dd18976d185ca6960e45cc3caa42e9cea117de03d04",
+    "size": 278484,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -10966,19 +10967,19 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.11.0",
-    "sha256": "e84ff04a38539e50731cc0889f965bdc9e1b4992f14ea04246f6ed40e3adfe25",
-    "size": 268477,
+    "version": "0.13.0",
+    "sha256": "1cbd0f4a84b0ef4bd8cb62e38144f760d4f078166bcf92bead82c1b996accf9f",
+    "size": 272675,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.11.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. In a team, also what the team pays for, who looks after it and what to keep.",
+      "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. In a team, also what the team pays for, who looks after it, what to keep and what somebody asks for.",
       "audience": "person",
       "icon": "icon.svg",
       "category": "productivity",
@@ -13990,7 +13991,7 @@
         {
           "id": "bills.team.v1",
           "title": "See the team's subscriptions",
-          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it. Use this when the person asks what the team pays for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
+          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}
@@ -14113,6 +14114,61 @@
                     "lookedAfterBy",
                     "state"
                   ]
+                }
+              },
+              "askedFor": {
+                "type": "array",
+                "description": "What somebody asks the team to pay for; nobody pays for these yet",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "description": "The entry in the team's list"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "cost": {
+                      "type": "number",
+                      "description": "What it would cost each time"
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "howOften": {
+                      "type": "string"
+                    },
+                    "askedBy": {
+                      "type": "string",
+                      "description": "“You”, or a teammate's name"
+                    },
+                    "askedOn": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "whatFor": {
+                      "type": "string"
+                    },
+                    "wouldUse": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Who said they would use it"
+                    },
+                    "notNeededBy": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Who said they do not need it"
+                    },
+                    "notNow": {
+                      "type": "string",
+                      "description": "Who said not now, when somebody did"
+                    }
+                  }
                 }
               },
               "count": {
@@ -14360,14 +14416,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.40.0",
-    "sha256": "7ba63ab70ec29fc49ea125c86af6b82322f3db1353d4107df78a59c2971698b9",
-    "size": 1246817,
+    "version": "1.41.0",
+    "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
+    "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.40.0",
+      "version": "1.41.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18961,8 +19017,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.11.0",
-    "sha256": "e7759c6e136211999584d238e4fb8d5078e61122458666bf890cfd7486ef6300",
-    "size": 1145982,
+    "sha256": "f91a4a7d7770b166e9e4018166dfc8eb06a0a651b4afaf1fb5628c01d20b5c5d",
+    "size": 1155676,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -19877,8 +19933,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.18.1",
-    "sha256": "56b8f8c129ed38013e26d02fc3c743e9f64ea9b623f242e801662db3543b7130",
-    "size": 776612,
+    "sha256": "7b5ed8b3833923c6b818eea4d6b69917573f5b1e9171fb273c16b1ec0b5cada3",
+    "size": 787755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -21710,8 +21766,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.10.0",
-    "sha256": "4c541048898bde1d2debaba5d3a498c18988e5c3e25ada94db03ca6e1ebc6a0e",
-    "size": 244921,
+    "sha256": "90d8fe07d974dd74f6ec0803b65c13b8fc8065411ebb88b8638ca85f28ff37c0",
+    "size": 250163,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -21752,11 +21808,11 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read your events from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, and share a follow-up to Board when you choose"
+          "reason": "Read your events from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
         },
         {
           "id": "shell.views",
-          "reason": "Open the Agent when you choose"
+          "reason": "Open the Agent, or your day in Schedule, when you choose"
         }
       ],
       "settings": [
@@ -21771,7 +21827,7 @@
           "key": "labsPlanDayHours",
           "type": "boolean",
           "title": "Labs: Plan the day in one go",
-          "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
+          "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each and never over what is on your schedule. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -22744,8 +22800,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.17.0",
-    "sha256": "e3d2be73598fbd6cc6a6376d303d8844eb53336f7a1cd7c3070a7af6157a1827",
-    "size": 305758,
+    "sha256": "b64c10ad054680296408d30370215730f5a0553552d62ac198c3fb9d4e3a67fe",
+    "size": 307057,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -23243,14 +23299,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.11.0",
-    "sha256": "2f142fbc1c4375ebc018316b25be79911d7aa812f4273e954588234485da3bf5",
-    "size": 242951,
+    "version": "0.13.0",
+    "sha256": "79d650d5ff99bed73199918d793d5567908a8f9b22b6849ab270101a1a14b0ff",
+    "size": 245827,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.11.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23503,6 +23559,26 @@
                     "turn": {
                       "type": "string",
                       "description": "Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away"
+                    },
+                    "asksForHand": {
+                      "type": "object",
+                      "description": "Whoever has the turn asks someone else to do it this time, and nobody has offered yet",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "note": {
+                          "type": "string",
+                          "description": "Their own words with it"
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ]
+                    },
+                    "doneFor": {
+                      "type": "string",
+                      "description": "Who asked, when “turn” does it for them this time"
                     },
                     "takeTurns": {
                       "type": "array",
@@ -25436,6 +25512,7 @@
                   {
                     "id": "chores.putoff.v1",
                     "label": "Put off a day",
+                    "hint": "Fri 25 Dec",
                     "icon": "clock",
                     "input": {
                       "id": "chore-1",
@@ -25446,6 +25523,7 @@
                   {
                     "id": "chores.putoff.v1",
                     "label": "Put off a week",
+                    "hint": "Thu 31 Dec",
                     "icon": "clock",
                     "input": {
                       "id": "chore-1",
@@ -25479,6 +25557,7 @@
                   {
                     "id": "chores.putoff.v1",
                     "label": "Put off a day",
+                    "hint": "Fri 25 Dec",
                     "icon": "clock",
                     "input": {
                       "id": "chore-2",
@@ -25489,6 +25568,7 @@
                   {
                     "id": "chores.putoff.v1",
                     "label": "Put off a week",
+                    "hint": "Thu 31 Dec",
                     "icon": "clock",
                     "input": {
                       "id": "chore-2",
@@ -25580,8 +25660,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.13.0",
-    "sha256": "72644bf945c7bc542802c7bef4f00c96c4f5d0509c0d78640594296fae006265",
-    "size": 311600,
+    "sha256": "bd9d14e42dd99e5d84782c14eb1aa8a8f43cab5fc89d1dd2bebfb0319b017bbf",
+    "size": 312668,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -28931,14 +29011,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.26.1",
-    "sha256": "534e4ac1921e80021b3184e09bcbcc132ff7015e8cc6586df5f94039c75129c3",
-    "size": 775173,
+    "version": "0.27.0",
+    "sha256": "c35dccd677ff32cec16bfd22db3e05f71b67ac79fc0652101eea430827dd3447",
+    "size": 807061,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.26.1",
+      "version": "0.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29785,8 +29865,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.21.0",
-    "sha256": "40b688f2e07fdf60fdcd000542628ba374306676c7062b7fb0465b120efaab2f",
-    "size": 437626,
+    "sha256": "ceb3972b3775499aed7454da86cddfbf31c743e7f268122aa5f0b29f81729193",
+    "size": 441158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -30305,8 +30385,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.16.0",
-    "sha256": "7a766651fbe9adf3ee91afb1b9de870e177a117bd710df1034ac176914ef9bee",
-    "size": 1117950,
+    "sha256": "2039444c39688831f3762c210e6b3e358a420a6e548cfb0fecabd62d08e2ed34",
+    "size": 1119199,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -31351,8 +31431,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "8bb5055aabc7de435af1697f99536d6f20a2702354191f9c4b72118af77ea0a9",
-    "size": 175370,
+    "sha256": "bde2511717f2f1e59fc9fd1d9fd5acfbcaaf093bd96c92ad3214963bb5ac54c8",
+    "size": 176544,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -31443,14 +31523,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.18.0",
-    "sha256": "b34a4077cf38408d0e925fee0fc4227c8eb70d0aec7921ebb50460fcf25f152b",
-    "size": 1122633,
+    "version": "1.19.0",
+    "sha256": "e594d90f08439f1bf0ea1b8c55dd3d6428ee3d1bf4ae418b69cb66f58ca1f180",
+    "size": 1188738,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33771,7 +33851,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, which files Files wrote together and that it has offered to tidy every week, on this device"
+          "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, which files Files wrote together, that it has offered to tidy every week, the files you marked, the folder layouts you kept and when you last looked in a folder, on this device"
         },
         {
           "id": "actions.invoke",
@@ -33941,20 +34021,41 @@
           "title": "Labs: Keep a folder as it is now",
           "description": "Adds “Keep or put back this folder…” to the More menu in Files. It keeps a copy of the whole folder, pictures and subfolders too. Later it shows which files changed, are gone or are new, and puts back the ones you tick. What they replace goes to Trash, and one Undo takes it all back. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsFlags",
+          "type": "boolean",
+          "title": "Labs: Files to come back to",
+          "description": "Adds “Mark…” to a file or folder. Give it a colour with a name you choose, a few words on what it waits for, and a day if there is one. “Marked” in the More menu lists them all, the nearest day first, wherever they are kept. Marks follow a file that is renamed or moved in Files, and the file itself never changes. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsFolderSetup",
+          "type": "boolean",
+          "title": "Labs: Start a folder the way you always do",
+          "description": "Adds “Keep this layout…” to a folder. It keeps the subfolders and the starter files you choose, and which words in their names change each time. “New from a layout…” then asks for those words, shows what will be made, and makes it. Nothing is replaced, and one Undo takes it away. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNewHere",
+          "type": "boolean",
+          "title": "Labs: What is new here",
+          "description": "Marks files that are new or changed since you last opened a folder, and adds “What is new here…” to the More menu: added, changed, renamed and gone, by day, in this folder and the ones inside it. Files remembers only names, sizes and dates, on this device. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ]
     }
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.13.0",
-    "sha256": "63f21f35932a636d6ef48718ca775948a3d57bcb5895b911a6924271bfc73f39",
-    "size": 265279,
+    "version": "0.14.1",
+    "sha256": "0fad6226a2819eceadcecec3ed6b76acaf3eadaf85ae73778498e1baeddb4baa",
+    "size": 268325,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.13.0",
+      "version": "0.14.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -36816,8 +36917,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.20.0",
-    "sha256": "50481d5c5e781b3571de97e6a70a8d5c27408fa1a8fe7cbb835023f1f708b513",
-    "size": 273489,
+    "sha256": "0cd323e14bdb4249a7f6310545b9c4ea9b50cc8b04972726283b2782002ce4fc",
+    "size": 275759,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -37355,6 +37456,47 @@
           "handler": "worker"
         },
         {
+          "id": "focus.task.time.v1",
+          "title": "Time focused on a task",
+          "description": "How many minutes of finished focus blocks were for one Board task, and when the last of them ended, from the blocks kept on this device. With since when older blocks are no longer kept. Answered only to Board and to the person.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "The task's id on Board."
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "task"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "minutes": {
+                "type": "integer"
+              },
+              "last": {
+                "type": "number",
+                "description": "When the last block ended, in milliseconds."
+              },
+              "since": {
+                "type": "number",
+                "description": "Blocks from before this are no longer counted, in milliseconds."
+              }
+            },
+            "required": [
+              "minutes"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "focus.presets.list.v1",
           "title": "Presets List",
           "description": "Manage your private focus blocks.",
@@ -37719,8 +37861,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.7.0",
-    "sha256": "77704385837490122341fa482749c646017e85178e6da464c06517047723d27f",
-    "size": 235836,
+    "sha256": "8d4065410ce141a6f499a944d0982f5f546ae7bea74f44a9ab19f3d1833da500",
+    "size": 236907,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -41040,8 +41182,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.3.0",
-    "sha256": "77d8fd6073bcc5b243f7411b3779ac722d4c30792b076ff991a2b399cdbdef87",
-    "size": 192600,
+    "sha256": "3e7c15bef8e213a85e6370c9b162461fdcb3bcb699039fbfed26f3c364aaa1be",
+    "size": 193859,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -41131,14 +41273,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.5.0",
-    "sha256": "7cb1a43b185b753bb625205ecae53031bfbfd5969c0a76d62759a1c169d9bf69",
-    "size": 240752,
+    "version": "0.6.0",
+    "sha256": "05cd8d8d7cdfdf2ec3cc94e4084be8a4a37e7731b09ed529100a14f4888e40c2",
+    "size": 242085,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44279,14 +44421,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.19.0",
-    "sha256": "907990f67c0eedd73a9aa809338e6c62bfe82baf8ce6bd855b19deeef3b647ba",
-    "size": 345835,
+    "version": "0.20.0",
+    "sha256": "c7e1f06734a4d95f0b37e27ddabacef177311c6a611e1ada5dcd23a1cdd0b3bc",
+    "size": 348295,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44915,14 +45057,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.42.0",
-    "sha256": "d8fc4523ebc2e8952c4df48fd9823f886f219a42adc7b0c9a102bef0387bfd39",
-    "size": 775156,
+    "version": "1.43.0",
+    "sha256": "dfc70d2f33cb844a9dafc7c6ccd1cf1b8fc2631faeccba3b71ab4e0a8a4c9b40",
+    "size": 842384,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.42.0",
+      "version": "1.43.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48033,6 +48175,34 @@
           "title": "Labs: Live windows",
           "description": "A Creative session's link on a line of its own in a note's preview becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in to open it beside the note. Creative's Live windows switch must be on too. The note's text never changes. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsLiveMarks",
+          "type": "boolean",
+          "title": "Labs: Text that looks like what it means",
+          "description": "While you write a note, headings stand out, bold looks bold, links and tags take their colours, ticked to-dos fade, and the marks around them step back. The note stays plain text, letters keep their place, and Preview is the same as before. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsBringBack",
+          "type": "boolean",
+          "title": "Labs: Bring a note back later",
+          "description": "Adds “Bring back…” to a note's More menu. Say tomorrow, next week or any day, and a few words on why if you like. That day the note stands at the top of the notes list until you press Done or choose another day. Nothing pops up and nothing leaves this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsMoveWords",
+          "type": "boolean",
+          "title": "Labs: Move words to another note",
+          "description": "Choose some lines in a note, then “Move to another note…” in the menu or by its key. Type to find the note, pick the heading to put them under or the end, and see how it will read. The words leave here and arrive there in one step, and one Undo puts both notes back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCards",
+          "type": "boolean",
+          "title": "Labs: See your notes as cards",
+          "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their first lines, open to-dos and first picture, pinned ones first, grouped by day, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -48072,8 +48242,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.6.0",
-    "sha256": "da876e3eb880238b2ddb71ba01d578b8a2969138c7f0aaf48740084990d90751",
-    "size": 308370,
+    "sha256": "76627ccf79a541b0ec6fd8a12ba7b4a96a5b9d68b0efe02478b285a60f2393f5",
+    "size": 311743,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -48883,6 +49053,74 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "people.add.v1",
+          "title": "Add a person by name",
+          "description": "Adds a person with the name exactly as it was typed. Undo takes them off again. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Adds {name} to People on this device; Undo takes them off again"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.star.v1",
+          "title": "Star a person",
+          "description": "Puts a star on a person, or takes it off. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "starred": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "starred"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Changes the star of one person on this device"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.widget.yours.v1",
+          "title": "Your people widget",
+          "description": "What the Your people widget shows. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "intents": [
@@ -48955,6 +49193,184 @@
           }
         ]
       },
+      "widgets": [
+        {
+          "id": "yours",
+          "title": "Your people",
+          "description": "What time it is for the people you starred, and who it is a good time to call. Add someone by name.",
+          "action": "people.widget.yours.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 60,
+          "privacy": "private",
+          "needs": [
+            "storage.person"
+          ],
+          "placements": [
+            "sidebar",
+            "dashboard",
+            "menubar"
+          ],
+          "detail": {
+            "view": "main"
+          },
+          "preview": {
+            "kind": "list",
+            "title": "Your people",
+            "value": 2,
+            "unit": "good to call",
+            "private": true,
+            "glance": {
+              "text": "2 good to call now",
+              "icon": "user"
+            },
+            "items": [
+              {
+                "id": "c_aaaaaaaaaaaaaaaa",
+                "title": "Asha Rao",
+                "subtitle": "14:20 there, good to call",
+                "icon": "star",
+                "tint": "ok",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.people",
+                  "view": "main",
+                  "params": {
+                    "person": "c_aaaaaaaaaaaaaaaa"
+                  }
+                },
+                "more": [
+                  {
+                    "id": "people.star.v1",
+                    "label": "Take the star off",
+                    "icon": "star",
+                    "input": {
+                      "id": "c_aaaaaaaaaaaaaaaa",
+                      "starred": false
+                    },
+                    "done": "Star taken off",
+                    "undo": {
+                      "id": "people.star.v1",
+                      "input": {
+                        "id": "c_aaaaaaaaaaaaaaaa",
+                        "starred": true
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "c_bbbbbbbbbbbbbbbb",
+                "title": "Tomas Lind",
+                "subtitle": "09:50 there, good to call",
+                "icon": "star",
+                "tint": "ok",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.people",
+                  "view": "main",
+                  "params": {
+                    "person": "c_bbbbbbbbbbbbbbbb"
+                  }
+                },
+                "more": [
+                  {
+                    "id": "people.star.v1",
+                    "label": "Take the star off",
+                    "icon": "star",
+                    "input": {
+                      "id": "c_bbbbbbbbbbbbbbbb",
+                      "starred": false
+                    },
+                    "done": "Star taken off",
+                    "undo": {
+                      "id": "people.star.v1",
+                      "input": {
+                        "id": "c_bbbbbbbbbbbbbbbb",
+                        "starred": true
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "c_cccccccccccccccc",
+                "title": "Mira Okafor",
+                "subtitle": "03:50 there, it is night",
+                "icon": "star",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.people",
+                  "view": "main",
+                  "params": {
+                    "person": "c_cccccccccccccccc"
+                  }
+                },
+                "more": [
+                  {
+                    "id": "people.star.v1",
+                    "label": "Take the star off",
+                    "icon": "star",
+                    "input": {
+                      "id": "c_cccccccccccccccc",
+                      "starred": false
+                    },
+                    "done": "Star taken off",
+                    "undo": {
+                      "id": "people.star.v1",
+                      "input": {
+                        "id": "c_cccccccccccccccc",
+                        "starred": true
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "c_dddddddddddddddd",
+                "title": "Dr Elena Marsh",
+                "subtitle": "Added today",
+                "icon": "user",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.people",
+                  "view": "main",
+                  "params": {
+                    "person": "c_dddddddddddddddd"
+                  }
+                },
+                "action": {
+                  "id": "people.star.v1",
+                  "label": "Star",
+                  "icon": "star",
+                  "input": {
+                    "id": "c_dddddddddddddddd",
+                    "starred": true
+                  },
+                  "done": "Starred",
+                  "undo": {
+                    "id": "people.star.v1",
+                    "input": {
+                      "id": "c_dddddddddddddddd",
+                      "starred": false
+                    }
+                  }
+                }
+              }
+            ],
+            "add": {
+              "id": "people.add.v1",
+              "label": "Add a person",
+              "field": "name",
+              "done": "Added to People"
+            }
+          }
+        }
+      ],
       "capabilities": [
         {
           "id": "storage.person",
@@ -48988,14 +49404,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.19.0",
-    "sha256": "a218ce3887a89e62dff6433f11452c0fb6b0670530b577f5cb3dd2714ab9c972",
-    "size": 54233,
+    "version": "1.20.0",
+    "sha256": "c934abe4a379cd5057d256102db122f96ea61f56968b3a8fa9c05f5f98fb62af",
+    "size": 61208,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49237,6 +49653,287 @@
           "sideEffect": "destructive",
           "handler": "worker",
           "timeoutMs": 600000
+        },
+        {
+          "id": "platform.project.new.v1",
+          "title": "Start an app project",
+          "description": "Makes a folder with a working starter app: a screen, a server with a database, tests, and a README that says how to change, build and pack it. Use it when an app needs many files, a real database, a server or packages. For a small app of one page, use Builder instead. Read the README it returns first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The folder and short name: lowercase letters, digits and dashes."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The app's name as people see it."
+              },
+              "stack": {
+                "type": "string",
+                "enum": [
+                  "react-python",
+                  "react-node"
+                ],
+                "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server. react-node: the same screen, TypeScript on Node.js and SQLite for the server, with npm packages."
+              }
+            },
+            "required": [
+              "name",
+              "stack"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string"
+              },
+              "files": {
+                "type": "string"
+              },
+              "readme": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "folder",
+              "files",
+              "readme"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 40000
+        },
+        {
+          "id": "platform.project.run.v1",
+          "title": "Run a command in a project",
+          "description": "Runs node, npm, python3 or mini in one project folder and returns its exit code and output: tests, type checks, builds, and mini app check and mini app pack. The system holds it to that folder: it cannot change anything else, read the person's other files or reach the internet, so it runs without asking. There is no shell: pass each argument separately. A server under test may listen on the port in the PORT environment variable. To add packages use platform.project.packages.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The project's folder in the workspace, for example stock."
+              },
+              "command": {
+                "type": "string",
+                "enum": [
+                  "node",
+                  "npm",
+                  "python3",
+                  "mini"
+                ]
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 8000
+                },
+                "maxItems": 100
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600000,
+                "description": "Default two minutes."
+              }
+            },
+            "required": [
+              "folder",
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "stdout": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string"
+              },
+              "timedOut": {
+                "type": "boolean"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "stdout",
+              "stderr",
+              "timedOut"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "platform.project.packages.v1",
+          "title": "Add packages to a project",
+          "description": "Downloads a project's packages from npm: the ones its package.json lists, plus any you name. The person is asked. The packages' own install scripts do not run.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The project's folder in the workspace, for example stock."
+              },
+              "packages": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "More packages to add, such as recharts. Leave out to install what package.json lists."
+              }
+            },
+            "required": [
+              "folder"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "stdout": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string"
+              },
+              "timedOut": {
+                "type": "boolean"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "stdout",
+              "stderr",
+              "timedOut"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 310000
+        },
+        {
+          "id": "platform.project.language.v1",
+          "title": "Get Node.js or Python for projects",
+          "description": "Downloads Node.js (up to 59 MB, from nodejs.org) or Python (up to 32 MB, from the python-build-standalone project on GitHub) into Mini's own folder, once. Use it only when a project tool says the language is not on this computer. The person is asked. Nothing else on the computer changes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "language": {
+                "type": "string",
+                "enum": [
+                  "node",
+                  "python"
+                ]
+              }
+            },
+            "required": [
+              "language"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "label": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ready"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "platform.project.try.v1",
+          "title": "Try a project's app",
+          "description": "Opens the app you are building in a throwaway Mini that holds only that app and none of the person's data, and returns its address on this computer. Build first. Then look at it with browser.check_url.v1 and use it with browser.snapshot.v1, browser.click.v1 and browser.type.v1, as a person would. Call it again after each build. To run one of the app's actions instead, use platform.project.run.v1 with mini and app, call, ., the action's id and its input as JSON.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The project's folder in the workspace, for example stock."
+              },
+              "keep": {
+                "type": "boolean",
+                "description": "Go on with what the last trial saved. Without it the app starts empty."
+              },
+              "stop": {
+                "type": "boolean",
+                "description": "End the trial and start none."
+              }
+            },
+            "required": [
+              "folder"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "running": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "running"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 40000
         },
         {
           "id": "platform.git.status.v1",
@@ -52810,7 +53507,8 @@
             "tail",
             "date",
             "uname",
-            "which"
+            "which",
+            "mini"
           ],
           "roots": [
             "${workspace}"
@@ -52831,7 +53529,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Keep small values an agent saves between steps, and the text of your reminders"
+          "reason": "Keep small values an agent saves between steps, the text of your reminders and the cities on your World clock"
         },
         {
           "id": "model",
@@ -52909,6 +53607,62 @@
               "icon": "bell"
             }
           }
+        },
+        {
+          "id": "clock",
+          "title": "World clock",
+          "description": "The time where your family, friends and colleagues are. Add a city by its name.",
+          "action": "platform.widget.clock.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 60,
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "needs": [
+            "storage.kv"
+          ],
+          "placements": [
+            "sidebar",
+            "menubar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "preview": {
+            "kind": "list",
+            "title": "World clock",
+            "value": "9:41 AM",
+            "unit": "London",
+            "items": [
+              {
+                "id": "p1",
+                "title": "London",
+                "badge": "9:41 AM",
+                "clock": "Europe/London"
+              },
+              {
+                "id": "p2",
+                "title": "New York",
+                "badge": "4:41 AM",
+                "clock": "America/New_York"
+              },
+              {
+                "id": "p3",
+                "title": "Tokyo",
+                "badge": "6:41 PM",
+                "clock": "Asia/Tokyo"
+              }
+            ],
+            "glance": {
+              "text": "London 9:41 AM",
+              "icon": "globe"
+            }
+          }
         }
       ],
       "launcher": {
@@ -52936,7 +53690,8 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.0",
+      "skills": "skills/"
     },
     "listing": {
       "summary": "Lets your agents use what Mini itself can do, under your rules.",
@@ -52954,8 +53709,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.17.0",
-    "sha256": "651dafff3ef9cb1bad8eb11b3864f6190fbaea47d0bf2ecd6d7481bb880d0913",
-    "size": 822846,
+    "sha256": "39c04719b16192026cce99843a53582c92ba4b73c85d6b5ea761582f816b6427",
+    "size": 831482,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -53773,8 +54528,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.13.0",
-    "sha256": "483e79047f8eace20d1a3742ef053a0bee3f38d3547cfebb63bb8ce460a25933",
-    "size": 1043152,
+    "sha256": "b7b7b6c64a8bdf8fe7bf2cc6465ee872e9b2244bbd58b28feac97b3c380a5983",
+    "size": 1068276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -54820,14 +55575,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.20.0",
-    "sha256": "522cabf5134197d3a311514aaacfdf59a96a528fd57fce7120a23be87e561a21",
-    "size": 452643,
+    "version": "1.21.0",
+    "sha256": "ae94dff7ac074354a44f24a31a653a7b6a8833a1625238f2d40753605e64b15c",
+    "size": 460348,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.20.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55037,6 +55792,28 @@
               },
               "weekdays": {
                 "type": "boolean"
+              },
+              "monthly": {
+                "type": "string",
+                "description": "Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day."
+              },
+              "weeks": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 52,
+                "description": "Every N weeks at at, counted from the day from, on that weekday."
+              },
+              "from": {
+                "type": "string",
+                "description": "The day weeks counts from, like 2027-01-04."
+              },
+              "once": {
+                "type": "string",
+                "description": "One day like 2027-01-04, at at. The routine turns itself off after it ran."
+              },
+              "at": {
+                "type": "string",
+                "description": "Time of day like 09:00 for monthly, weeks and once. 09:00 if left out."
               },
               "cron": {
                 "type": "string",
@@ -55790,7 +56567,7 @@
         {
           "id": "recipes.routine.create.v1",
           "title": "Create a routine",
-          "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.",
+          "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily, monthly, weeks, once or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.",
           "input": {
             "type": "object",
             "properties": {
@@ -55837,6 +56614,28 @@
               "catchUp": {
                 "type": "boolean",
                 "description": "Run once after waking if a scheduled run was missed."
+              },
+              "monthly": {
+                "type": "string",
+                "description": "Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day."
+              },
+              "weeks": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 52,
+                "description": "Every N weeks at at, counted from the day from, on that weekday."
+              },
+              "from": {
+                "type": "string",
+                "description": "The day weeks counts from, like 2027-01-04."
+              },
+              "once": {
+                "type": "string",
+                "description": "One day like 2027-01-04, at at. The routine turns itself off after it ran."
+              },
+              "at": {
+                "type": "string",
+                "description": "Time of day like 09:00 for monthly, weeks and once. 09:00 if left out."
               },
               "cron": {
                 "type": "string"
@@ -57092,8 +57891,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.12.0",
-    "sha256": "04defa21be2a30cbe7303d43e632d2e16eea439d4599c558ce179ac2bb2659a6",
-    "size": 370465,
+    "sha256": "fe6dbcb3d81c0df9768b0c5b824be7a21d3dd4f9fd4c64ae7f64beb1c3896cfc",
+    "size": 371655,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -57436,14 +58235,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.37.0",
-    "sha256": "7d53e08533b5356009ea6a7860368f0a6fe0782e8d0eb6fc8e032c8aec2ec631",
-    "size": 428789,
+    "version": "0.38.0",
+    "sha256": "c6600a4e75c34d7808174026c7b52a2cf7ffe91870486280f9eb5c65eadc9c55",
+    "size": 448238,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.37.0",
+      "version": "0.38.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -57513,6 +58312,28 @@
           "handler": "worker"
         },
         {
+          "id": "schedule.widget.calendars.v1",
+          "title": "Calendars a widget can show",
+          "description": "Whose events there are to choose from for the Up next widget: only in a team's workspace.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "schedule.widget.days.v1",
           "title": "Days until widget",
           "description": "The next whole days on your schedule with the days left until each, as a widget. To read events, use schedule.events.list.v1.",
@@ -57527,6 +58348,28 @@
                 "type": "string"
               }
             }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "schedule.widget.days.events.v1",
+          "title": "Days a widget can count down to",
+          "description": "The whole days ahead, to choose one from for the Days until widget. To read events, use schedule.events.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -58641,6 +59484,26 @@
           "needs": [
             "storage.kv"
           ],
+          "options": [
+            {
+              "id": "calendar",
+              "label": "Calendar",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "Every event"
+                }
+              ],
+              "from": "schedule.widget.calendars.v1"
+            },
+            {
+              "id": "wholeDays",
+              "label": "Whole days, like a trip",
+              "kind": "switch",
+              "default": true
+            }
+          ],
           "preview": {
             "kind": "timeline",
             "title": "Up next",
@@ -58714,6 +59577,20 @@
           "privacy": "private",
           "needs": [
             "storage.kv"
+          ],
+          "options": [
+            {
+              "id": "event",
+              "label": "Event",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "Whatever comes next"
+                }
+              ],
+              "from": "schedule.widget.days.events.v1"
+            }
           ],
           "preview": {
             "kind": "list",
@@ -58866,6 +59743,13 @@
           "default": false
         },
         {
+          "key": "labsDateDone",
+          "type": "boolean",
+          "title": "Labs: Tick off from Schedule",
+          "description": "Works with “Dates from your apps”. Press a chore, a bill you pay yourself or a day to say hello in Schedule and mark it done there, with Undo: it is recorded in Chores, Bills or Keep in touch, as if you had pressed it in that app. An event you set aside for one of them has the same button. Schedule runs only what that app offers for its own things, and only when you press. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsDateTime",
           "type": "boolean",
           "title": "Labs: Time for your dates",
@@ -58982,14 +59866,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.9.1",
-    "sha256": "93e2e3c2cc74a28a248794495570aedb0a68e0794fff56a3904e0af937dca8d7",
-    "size": 279040,
+    "version": "0.11.0",
+    "sha256": "8adb52dfef9f98d1fb11563e5a7a1f6d810ac189de74b303804842fdbe126ef9",
+    "size": 294236,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.9.1",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -64737,6 +65621,70 @@
           }
         },
         {
+          "id": "sharedcosts.dates.list.v1",
+          "title": "Give Schedule its dates",
+          "description": "For the person's Schedule: when each cost that comes every month comes next, by what it is for and its group. Never an amount or who pays. Schedule asks only when the person picked Shared costs there; other apps and assistants are refused. To answer a question, use sharedcosts.costs.list.v1 instead.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "icon": {
+                "type": "string"
+              },
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "open": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "day",
+                    "open"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "dates"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "sharedcosts.launcher.balances.v1",
           "title": "Who owes whom, for the launcher",
           "description": "The groups in use as a launcher screen.",
@@ -64767,6 +65715,19 @@
           "handler": "worker"
         }
       ],
+      "provides": [
+        {
+          "id": "dates.items",
+          "version": "1.0.0"
+        }
+      ],
+      "intents": [
+        {
+          "intent": "share.text",
+          "title": "Add a shared cost",
+          "view": "main"
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -64777,8 +65738,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "084e989a4e2778ed39a05e71a91673173df3b757ff6ca6ba2d254184897b263e",
-    "size": 244637,
+    "sha256": "054877e0274a7f7f4e53e959a74f289356cdc0bf3c63e6705741b6e989e94cf9",
+    "size": 245699,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -66477,8 +67438,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "d4f88d57f864986e3bac9cd65b85a10ae0d8d387143feea41b243f64a2614706",
-    "size": 254038,
+    "sha256": "784211853a16affd348b67e1b70f2af5a5034a70e8d681d780f436590fa63a1b",
+    "size": 255204,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -66949,8 +67910,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.5.0",
-    "sha256": "5d29b5492a0bcaa555fcbb6be1377536f844c8c8bec27d3b066e888f18724139",
-    "size": 339755,
+    "sha256": "b7f5b3532360cd8784141c731ddb7387a663d87071fe4b9f707b2f33c4f887a0",
+    "size": 341817,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -67102,6 +68063,154 @@
             "template": "Takes {path} off the list of tables opened lately; the file itself is never touched"
           },
           "handler": "worker"
+        },
+        {
+          "id": "tables.remember.v1",
+          "title": "Put a table back on the recent list",
+          "description": "Takes back tables.forget.v1, for the person only. The file itself is never touched.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "file"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Puts the file back on the list of tables opened lately; the file itself is never touched"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "tables.widget.recent.v1",
+          "title": "Recent tables widget",
+          "description": "The names of the table files opened lately and how many changes wait to be saved, for the person only. Nothing that is in a file is answered.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "recent",
+          "title": "Recent tables",
+          "description": "The CSV and Excel files you opened last, the ones with changes to save first. What is in them is not shown.",
+          "action": "tables.widget.recent.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Recent tables",
+            "private": true,
+            "value": 1,
+            "unit": "to save",
+            "glance": {
+              "text": "1 to save",
+              "icon": "grid"
+            },
+            "items": [
+              {
+                "id": "t0",
+                "title": "Household budget.xlsx",
+                "subtitle": "3 changes not saved",
+                "icon": "grid",
+                "tint": "warn",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.tables",
+                  "view": "main",
+                  "params": {
+                    "path": "Household budget.xlsx"
+                  }
+                }
+              },
+              {
+                "id": "t1",
+                "title": "Guest list.csv",
+                "subtitle": "Wedding",
+                "icon": "grid",
+                "time": 1798080000000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.tables",
+                  "view": "main",
+                  "params": {
+                    "path": "Wedding/Guest list.csv"
+                  }
+                },
+                "more": [
+                  {
+                    "id": "tables.forget.v1",
+                    "label": "Take off the list",
+                    "icon": "x",
+                    "input": {
+                      "path": "Wedding/Guest list.csv"
+                    },
+                    "done": "Taken off the list"
+                  }
+                ]
+              },
+              {
+                "id": "t2",
+                "title": "Orders 2026.csv",
+                "subtitle": "Shop",
+                "icon": "grid",
+                "time": 1797900000000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.tables",
+                  "view": "main",
+                  "params": {
+                    "path": "Shop/Orders 2026.csv"
+                  }
+                },
+                "more": [
+                  {
+                    "id": "tables.forget.v1",
+                    "label": "Take off the list",
+                    "icon": "x",
+                    "input": {
+                      "path": "Shop/Orders 2026.csv"
+                    },
+                    "done": "Taken off the list"
+                  }
+                ]
+              }
+            ],
+            "actions": [
+              {
+                "id": "tables.choose.v1",
+                "label": "Open a table",
+                "icon": "folder"
+              }
+            ]
+          }
         }
       ],
       "launcher": {
@@ -67228,8 +68337,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.21.0",
-    "sha256": "268daa6450c901443b253f4db52ee78b577d708b8b7ef6696201ec1a47d9f521",
-    "size": 656962,
+    "sha256": "219abc0a896b27b4c3f009e6bdcf76026f2223792f4437c2470cd1ed8c19fac3",
+    "size": 655635,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -69197,13 +70306,6 @@
           "default": false
         },
         {
-          "key": "labsEverywhere",
-          "type": "boolean",
-          "title": "Labs: My tasks everywhere",
-          "description": "My tasks in the sidebar can show your open tasks from every workspace you have in one list: what is assigned to you in each organisation, on every account, and what is open on your personal boards. Here shows this workspace and Everywhere shows them all, by day, each with a dot and the name of its workspace. Press a workspace's name to see only its tasks, once three or more have some. A task in another workspace opens there, and this window moves to that workspace. An organisation that cannot be read says so and holds up nothing else. An organisation's tasks are never stored. For personal boards, Board keeps a short list of the open tasks (title, column, date) on this device where only Board can read it, up to 200 for each board; a board joins once you have opened it with this on, and with this off the lists are removed when a personal board next opens. While Mini is locked or you are presenting, only the workspace you are in shows. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsHereAlready",
           "type": "boolean",
           "title": "Labs: Is it here already?",
@@ -69339,10 +70441,6 @@
           "reason": "Keep your personal board tasks on this device when working outside an organisation, and what you pick for today"
         },
         {
-          "id": "storage.person",
-          "reason": "With its Labs switch on, list your workspaces and keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
-        },
-        {
           "id": "shell.views",
           "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, open what is linked to a task in its own app, put tasks into a session in Creative, and open Recipes with a task to run one on it, and open Focus with a task when you press Focus on this"
         },
@@ -69361,8 +70459,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.26.0",
-    "sha256": "7b77f0f52c1910cc3ede8909551543c0aa84e01bd00bb961d02bb6aae63bb77e",
-    "size": 612135,
+    "sha256": "fe8293720275fcd0694aee0ecaff4ce9eb375f420a7a4639740454f29405a521",
+    "size": 613320,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -70957,8 +72055,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.2.0",
-    "sha256": "f9ee8de03a7ff30224db125fdb551524bb59cf79c00babd5b19e50dc7c3fa40c",
-    "size": 287246,
+    "sha256": "a955308a888f91d2dc99bff201f0afd2e63e78e3d4e9611e533cc77e41710c38",
+    "size": 288178,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -71537,14 +72635,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.11.0",
-    "sha256": "2c033392b67195a2cbe1dcfcc9a17a811759ec846f261fbb4124ab0068e167e0",
-    "size": 287952,
+    "version": "0.12.0",
+    "sha256": "48ca58024b873c9447ae8a95165ac605d559c41ca3f77114396f9b1ed5804698",
+    "size": 291664,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -71931,7 +73029,7 @@
         {
           "id": "trips.get.v1",
           "title": "Open a trip",
-          "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+          "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
           "input": {
             "type": "object",
             "properties": {
@@ -72598,6 +73696,81 @@
                     "can"
                   ]
                 }
+              },
+              "coming": {
+                "type": "object",
+                "description": "On a shared trip with dates, read from its bookings: how those who go get there and, once everyone is there, how they get home. Left out while they all go together or nothing is booked for it",
+                "properties": {
+                  "way": {
+                    "type": "string",
+                    "enum": [
+                      "there",
+                      "home"
+                    ]
+                  },
+                  "ways": {
+                    "type": "array",
+                    "description": "The first to arrive, or to leave, first",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "booking": {
+                          "type": "string",
+                          "description": "The id of the booking that says it"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "flight",
+                            "train",
+                            "bus",
+                            "car",
+                            "stay",
+                            "ticket",
+                            "other"
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "description": "Like “Arrives Fri 14 May, 12:40”, local to the place"
+                        },
+                        "who": {
+                          "type": "array",
+                          "description": "Ids from “people”",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "booking",
+                        "title",
+                        "type",
+                        "text",
+                        "who"
+                      ]
+                    }
+                  },
+                  "none": {
+                    "type": "array",
+                    "description": "Who has nothing booked for it yet: ids from “people”",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "all": {
+                    "type": "string",
+                    "description": "When the last of them arrives, once everyone’s time is known"
+                  }
+                },
+                "required": [
+                  "way",
+                  "ways",
+                  "none"
+                ]
               }
             },
             "required": [
@@ -75099,8 +76272,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.10.0",
-    "sha256": "3c867ed4548abf2b1417552103a1d2fab3e069c5e8e14a538d94f71163f9c708",
-    "size": 226929,
+    "sha256": "b7ea3e5fc8cca1d7af681894107d0f42f2a36e26f402c9e8b0a00567ee67dd3b",
+    "size": 228947,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -75270,8 +76443,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.13.0",
-    "sha256": "6780e852e69e8d6df6eab8f67eb4ba5a03a39f10e7263920a449eb5165fd0047",
-    "size": 309602,
+    "sha256": "02b8c9e6408344af3cfedc1f3ff5d009c352f528a00ac897cdc19bbde3c4a105",
+    "size": 310866,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -75829,7 +77002,8 @@
           "preview": {
             "kind": "list",
             "title": "Voice",
-            "subtitle": "settings",
+            "subtitle": "Your settings",
+            "value": "",
             "items": [
               {
                 "id": "shortcut",
