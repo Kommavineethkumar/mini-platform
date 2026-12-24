@@ -124,3 +124,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-foot-start { margin-inline-end: auto; }
 .kt-tickhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
 .kt-ticks { display: flex; flex-direction: column; gap: var(--sp-25); margin-top: calc(-1 * var(--sp-2)); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+
+/* Forced colours drop shadows and fills: the cards keep an edge. */
+@media (forced-colors: active) {
+  .kt-card, .kt-beside-card { border: 1px solid CanvasText; }
+}
