@@ -13,7 +13,7 @@ import { apps, contexts } from "../state/store";
 import { must } from "../testSupport";
 import { InboxButton } from "./Inbox";
 
-const opened = vi.hoisted(() => ({ shared: vi.fn(), view: vi.fn(() => "v1") }));
+const opened = vi.hoisted(() => ({ shared: vi.fn((): string | null => "v1"), view: vi.fn(() => "v1") }));
 vi.mock("../state/sharedItems", async (orig) => ({ ...(await orig<typeof import("../state/sharedItems")>()), openShared: opened.shared }));
 vi.mock("../state/store", async (orig) => ({ ...(await orig<typeof import("../state/store")>()), openView: opened.view }));
 
@@ -27,9 +27,9 @@ const panel = () => must(document.querySelector<HTMLElement>('[role="dialog"][ar
 const button = (words: string) => must([...panel().querySelectorAll("button")].find((b) => b.textContent === words || b.getAttribute("aria-label") === words));
 const press = (words: string) => act(() => button(words).click());
 const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 4)); });
-const show = async (n: OrgNotification) => {
-  vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string) => (method === "GET" ? { notifications: [n] } : {})) as unknown as typeof api.portal);
-  inboxItems.value = toItems("a", "o", "Acme", [n]);
+const show = async (n: OrgNotification, ...older: OrgNotification[]) => {
+  vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string) => (method === "GET" ? { notifications: [n, ...older] } : {})) as unknown as typeof api.portal);
+  inboxItems.value = toItems("a", "o", "Acme", [n, ...older]);
   act(() => render(h(InboxButton, {}), root));
   act(() => { inboxOpen.value = true; });
   await settle();
@@ -62,6 +62,22 @@ it("keeps the conversation under More", async () => {
   press("The conversation");
   expect(opened.shared).not.toHaveBeenCalled();
   expect(opened.view).toHaveBeenCalledWith(expect.objectContaining({ appId: "dev.mini.portal", params: { section: "messages", conversation: "cv_1", message: "ms_1" } }));
+});
+
+it("marks read only what was opened, and nothing when it did not open", async () => {
+  const other = must(itemLink({ app: NOTES, key: "n_2", workspace: "ws_1" })), at = Date.now();
+  const older: OrgNotification[] = [{ ...note("general", `@{user:u} and this one\n${other}`), id: "m2", messageId: "ms_2", createdAt: at - 1000 }, { ...note("general", `@{user:u} see\n${link("ws_1")}`), id: "m3", messageId: "ms_3", createdAt: at - 2000 }];
+  const unread = () => inboxItems.value.filter((i) => i.note.readAt === null).map((i) => i.note.id);
+  await show({ ...note("general", `@{user:u} look\n${link("ws_1")}`), id: "n0" }, ...older);
+  press("Open in Notes");
+  expect(unread()).toEqual(["m2"]);
+  act(() => { inboxOpen.value = false; });
+  // Notes is here, but nothing opens: the conversation does, and with it all of it is seen.
+  opened.shared.mockReturnValueOnce(null);
+  await show({ ...note("general", `@{user:u} look\n${link("ws_1")}`), id: "n1" }, { ...older[0], id: "n2" });
+  press("Open in Notes");
+  expect(opened.view).toHaveBeenCalledWith(expect.objectContaining({ params: { section: "messages", conversation: "cv_1", message: "ms_1" } }));
+  expect(unread()).toEqual([]);
 });
 
 it("opens the conversation where the link stands in a sentence, is for another team, or the app is not here", async () => {
