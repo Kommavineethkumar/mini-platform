@@ -72,11 +72,11 @@ describe("one meeting, one suggestion", () => {
     it(`is on the page and in the palette once${desk ? ", with the desk drawn too" : ""}`, () => {
       labDeskHour.value = desk;
       show();
-      expect(root.querySelector(".mise-title")?.textContent).toBe("Set the desk for Design review");
+      expect(root.querySelector(".mise-title")?.textContent).toBe("Get panes ready for Design review");
       expect(about("Design review")).toBe(1);
       expect(root.querySelector(".next-thing, .dh-note")).toBeNull();
       if (desk) expect(page()).toContain("Retro"); // the rest of today is still there
-      expect(palette()).toEqual(["Set the desk for Design review"]);
+      expect(palette()).toEqual(["Get panes ready for Design review"]);
     });
 
     it(`turned away on one card, it does not come back on the other${desk ? ", with the desk drawn too" : ""}`, () => {
@@ -86,7 +86,7 @@ describe("one meeting, one suggestion", () => {
       expect(root.querySelector(".mise, .next-thing, .dh-note")).toBeNull();
       expect(palette()).toEqual([]);
       act(() => { toasts.value.at(-1)?.onAction?.(); }); // Undo
-      expect(root.querySelector(".mise-title")?.textContent).toBe("Set the desk for Design review");
+      expect(root.querySelector(".mise-title")?.textContent).toBe("Get panes ready for Design review");
       press("Never for this");
       expect(root.querySelector(".mise, .next-thing, .dh-note")).toBeNull();
     });
@@ -125,7 +125,7 @@ describe("the season's offer takes its turn", () => {
 
   it("a meeting about to start is offered before the season, on either card", () => {
     show([review]);
-    expect(cards()).toEqual(["Set the desk for Design review"]);
+    expect(cards()).toEqual(["Get panes ready for Design review"]);
     act(() => { labMise.value = false; });
     expect(cards()).toEqual(["Open the notes for Design review"]);
   });
@@ -140,7 +140,7 @@ describe("the season's offer takes its turn", () => {
     expect(cards()).toEqual([]);
     expect(palette()).toEqual([]);
     later(11);
-    expect(cards()).toEqual(["Set the desk for Writing"]);
+    expect(cards()).toEqual(["Get panes ready for Writing"]);
     press("Not now");
     expect(cards()).toEqual([]);
     later(22);
@@ -153,7 +153,7 @@ describe("the season's offer takes its turn", () => {
     expect(cards()).toEqual([]);
     expect(seasonsPaletteCommands()[0]).toMatchObject({ title: "Change season to Work", sub: expect.stringMatching(/^Schedule: /) }); // still there to run
     act(() => { toasts.value.at(-1)?.onAction?.(); }); // Undo
-    expect(cards()).toEqual(["Set the desk for Design review"]);
+    expect(cards()).toEqual(["Get panes ready for Design review"]);
     press("Not now");
     later(11);
     expect(cards()).toEqual(["Change to Work?"]);
@@ -170,7 +170,7 @@ describe("the season's offer takes its turn", () => {
     press("Not now");
     expect(cards()).toEqual([]);
     act(() => { miseEvents.value = [review]; nextEvents.value = [review]; });
-    expect(cards()).toEqual(["Set the desk for Design review"]);
+    expect(cards()).toEqual(["Get panes ready for Design review"]);
   });
 
   it("the chip in the top bar keeps the season's offer whatever the page shows", () => {
@@ -190,7 +190,7 @@ describe("Schedule's private mark", () => {
   it("in a personal workspace marks everything, so a meeting is still offered by name", () => {
     contexts.value = personal;
     show([own]);
-    expect(root.querySelector(".mise-title")?.textContent).toBe("Set the desk for Design review");
+    expect(root.querySelector(".mise-title")?.textContent).toBe("Get panes ready for Design review");
     act(() => { labMise.value = false; });
     expect(root.querySelector(".next-thing-title")?.textContent).toBe("Open the notes for Design review");
     act(() => { labDeskHour.value = true; });

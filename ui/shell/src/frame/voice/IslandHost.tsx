@@ -17,6 +17,7 @@ import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, takeoverApp, voiceCommandApp, voi
 import { occlude, postDesktop, whenOcclusionReady } from "../../state/occlusion";
 import { activityNow, activityState, buildPresented, routeAct } from "../../state/islandActivities";
 import { audienceContext } from "../../state/audience";
+import { canStartTimers } from "../../state/reminderTimers";
 import { effectiveLook } from "../../state/glass";
 import { presenter, wireIsland } from "../../state/islandWire";
 import { criticallyDamped, sampleCurve } from "./curve";
@@ -181,14 +182,15 @@ export function IslandHost() {
       // offers Go to the pane the request came from when it is on screen and not in front (./tideIslandGoTo.ts).
       const items = tideWaitItems(tideGoToItems(tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()])));
       // `hold`: One island as a controller (labs.islandcc) is on, so a press and hold on the app's pill opens the control centre.
-      post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced(), hold: labIslandControls.peek() });
+      post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced(), hold: labIslandControls.peek(), timers: canStartTimers.peek() });
       noteTidePushed();
     };
     let lastSig = "";
     const stopSettled = watchSettledExpiry();
     const stopState = effect(() => {
       const items = tideWaitItems(tideGoToItems(tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()])));
-      const sig = `${labIslandControls.value ? 1 : 0}${JSON.stringify(items)}`;
+      // The presenter is in it: what was pushed before the app took the island over went nowhere, so it is told again.
+      const sig = `${presenter.value}${labIslandControls.value ? 1 : 0}${canStartTimers.value ? 1 : 0}${JSON.stringify(items)}`;
       if (sig === lastSig) return;
       lastSig = sig;
       pushState();
