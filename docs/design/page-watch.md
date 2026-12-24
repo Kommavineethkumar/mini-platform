@@ -133,7 +133,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.restore.v1` | `{watch, checks?}` | `{restored}`. Undo of a removal. The person's alone |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
 | `browser.watch.state.v1` | `{ref?}` | `{watches}`: id, ref, status, every, lastAt, lastOkAt, matchedAt and the problem's code, with nothing of the page. For an app that follows its own watches in the background: `list`, `results` and `events` hold the person's private content, so Mini asks them each time another app calls one (`reads: "sealed"`). What changed comes with `call` |
-| `browser.watch.choices.v1` | `{}` | `{watches}`: id, title, url, setBy, looksFor, once and changedAt of those that are on or paused, to choose one in Recipes. Only for the person and Recipes' own screen |
+| `browser.watch.choices.v1` | `{words?}` | `{watches}`: id, title, url, setBy, looksFor, once and changedAt of those that are on or paused, to choose one in Recipes. With `words` also `last`, what each said when it last had news. Only for the person and Recipes' own screen |
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks, prices?}`, checks newest first; `prices` is how a watched price has moved, oldest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |

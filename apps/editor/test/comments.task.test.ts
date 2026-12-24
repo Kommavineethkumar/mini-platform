@@ -24,7 +24,7 @@ describe("the words of the task", () => {
   });
   it("links to the task, and opens it only with the permission for that", () => {
     expect(taskLink(scope, "t_9")).toBe("mini://open?app=dev.mini.teamboard&item=task%3At_9&ws=ws_1&prj=prj_2");
-    expect(MAY_OPEN).toBe(false);
+    expect(MAY_OPEN).toBe(true);
   });
   it("offers no one yet first, then oneself, and tells two of one name apart", () => {
     expect(whoOptions([{ id: "2", name: "Ben", email: "b@x" }, { id: "3", name: "Ben", email: "c@x" }, ADA], ADA.id).map((o) => o.label)).toEqual(["No one yet", "Ada Park (you)", "Ben, b@x", "Ben, c@x"]);

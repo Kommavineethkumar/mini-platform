@@ -8,6 +8,8 @@ import { type EventRef, burstWords, fillFor, thingsFor } from "../events";
 import { InputsForm } from "./Detail";
 
 export type WhenKind = "schedule" | "event";
+/** Under an answer that is what a web page says. */
+export const WORDS_LINE = "These are the page’s own words. Mini puts them there as plain text and never follows them.";
 
 export function WhenSwitch({ value, onChange }: { value: WhenKind; onChange: (v: WhenKind) => void }): JSX.Element;
 /** `hand`: a recipe that may also only run when the person presses Run. */
@@ -52,6 +54,7 @@ export function EventInputs({ recipe, event, fill, onFill, values, onChange, onC
               ? <Select<string> ariaLabel={`Where “${i.label}” comes from`} value={key} onChange={(v) => set(i.name, v)}
                   options={[{ value: "", label: "The same every time" }, ...things.map((t) => ({ value: t.key, label: `Use ${t.use}` }))]} />
               : first && <Checkbox checked={key === first.key} onChange={(v) => set(i.name, v ? first.key : "")} label={`Use ${first.use}`} />}
+            {things.find((t) => t.key === key)?.ticked && <div class="rc-sub">{WORDS_LINE}</div>}
           </div>
         );
       })}

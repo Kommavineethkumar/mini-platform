@@ -1,6 +1,7 @@
 // The colour bar: a small row of colours just above the selection, so recolouring is one press away without opening
 // Inspect. Beside the colours, for shapes with words, is how large the words are. It shows only when something that has a colour or words is selected (not for cards of other apps' things alone), and steps aside while the board is moving
 // (a drag, a resize, a pan, a zoom, or shapes gliding to where Align, Distribute or Tidy put them), while text is being typed, while presenting and for people who can only read.
+import { mapOf } from "./codemap/since";
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, Popover } from "@mini/kit";
@@ -132,7 +133,7 @@ function SizeButton({ now, set }: { now: SizeChoice | null; set: (size: SizeChoi
 export function ColourBar(p: ColourBarProps) {
   const moving = useBoardMoving(p.stageRef, p.vp);
   // A locked shape keeps its colour, so with nothing else selected there is no bar.
-  const ids = p.selection.filter((id) => colourable(p.doc.get(id)) && !isLocked(p.doc.get(id)));
+  const ids = p.selection.filter((id) => colourable(p.doc.get(id)) && !isLocked(p.doc.get(id)) && !mapOf(p.doc.get(id))); // a map of code has its colours from its folders
   const { setTextSize } = p, sized = setTextSize ? sizableIn(p.doc, p.selection) : [];
   // Cards of other apps' things have a button of their own under them; their colour is in Inspect.
   if (p.off || moving || !(ids.length || sized.length) || p.selection.every((id) => thingOf(p.doc.get(id), false))) return null;
