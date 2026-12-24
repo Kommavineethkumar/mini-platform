@@ -1824,7 +1824,7 @@ button.todo-strip:hover { background: var(--hover); }
    moves for it; `.side` hangs in the empty space beside the column, and with no room there it is a short pill over the foot, above
    "Jump to latest". */
 .rp-dock { position: sticky; bottom: var(--sp-3); z-index: 3; /* style-ok: above the thread, under its popovers, as the jump pill is */ height: 0; margin-top: calc(-1 * var(--sp-35)); }
-.rp-float { position: absolute; bottom: 0; inset-inline-end: 0; max-width: min(260px, 40%); display: flex; align-items: center; border-radius: var(--c-pop-r, var(--r-pill)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); animation: rp-in var(--dur-enter) var(--ease) backwards; }
+.rp-float { position: absolute; bottom: 0; inset-inline-end: 0; max-width: min(260px, 40%); display: flex; align-items: center; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); animation: rp-in var(--dur-enter) var(--ease) backwards; }
 .rp-float.side { inset-inline: calc(100% + var(--sp-5)) auto; max-width: none; align-items: flex-end; padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-xl)); }
 .rp-float.up { bottom: var(--sp-8); max-width: min(260px, 100%); }
 .rp-float:not(.side) .rp-text { flex-direction: row; gap: var(--sp-1); }
