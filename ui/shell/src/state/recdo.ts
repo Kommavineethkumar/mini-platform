@@ -13,6 +13,7 @@
 // Generalising is a few local rules, no model: a value used in more than one place, or one that looks like a date, an amount, an
 // address or a name typed into a "title", "query" or similar field, starts as an input; everything else starts fixed. A value that
 // appears inside a longer one (a vendor inside a note's title) is linked, so one input fills both.
+import { localDay } from "@mini/sdk/days";
 import { humanize } from "./schema";
 import { cardNumbersIn, luhn, numberKind } from "./stainNumber";
 
@@ -536,7 +537,7 @@ export function toRecipe(d: Draft, title: string, now: number): Record<string, u
   }));
   const apps = [...new Set(d.steps.map((s) => s.appId).filter((a) => /^[a-z0-9.-]{3,100}$/.test(a)))].slice(0, 8);
   const cats = [...new Set(run.map((s) => CATEGORY_OF[s.appId] ?? "other"))];
-  const day = new Date(d.startedAt).toISOString().slice(0, 10);
+  const day = localDay(d.startedAt);
   return {
     id: `${slug(title)}-${now.toString(36).slice(-6)}`,
     title: title.trim().slice(0, 80),

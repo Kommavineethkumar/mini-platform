@@ -110,6 +110,15 @@ describe("a receipt's card", () => {
     expect(button("Save").disabled).toBe(true);
   });
 
+  it("says the day it was saved by the person's own clock", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      await draw(review({ savedBefore: Date.parse("2026-12-25T02:00:00Z"), rows: [{ id: "cost", app: "spending", on: false, fields: { what: "Tea", amount: 4, date: "2026-12-12" }, there: "Tea, 2026-12-12" }] }));
+      expect(root.textContent).toMatch(/You saved this receipt on [^.]*24[^.]*\./);
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+  });
+
   it("shows why a row was not saved and keeps the others", async () => {
     answer = (a) => { if (a.startsWith("belongings")) throw new Error("Belongings is busy."); return { entry: { id: "e1", category: "Home" } }; };
     await draw(review());
