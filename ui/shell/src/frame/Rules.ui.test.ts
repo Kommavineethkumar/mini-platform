@@ -119,6 +119,13 @@ describe("the rules a team has", () => {
     await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
     expect(kept()[0]?.on).toBe(true);
   });
+  it("says who changed it last by the Portal's word, whoever the rule says added it", async () => {
+    rule("a"); await open();
+    const said = () => dialog()?.querySelector("[data-rule=a] .rules-words + p")?.textContent;
+    expect(said()).toBe("Added by Asha");
+    await click(must(dialog()).querySelector<HTMLElement>("[data-rule=a] [role=switch]"));
+    expect(said()).toBe("Added by Asha, last changed by you");
+  });
   it("changes one, takes it out, and does not write over a teammate", async () => {
     rule("a"); await open();
     await click(button("Change the rule: When a task is finished, put it on the team shelf"));
