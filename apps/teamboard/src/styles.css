@@ -1291,9 +1291,6 @@ button.due-day:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 :root[data-motion="reduced"] :is(.t-here, .t-with) { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.t-here, .t-with) { animation: none; transition: none; } }
 @media (forced-colors: active) { .t-face { outline: 1px solid CanvasText; } }
-/* With more contrast asked for, a floating surface keeps a drawn edge round its shadow. */
-:root[data-contrast="more"] .tb-in-people { border-color: var(--hair3); }
-@media (prefers-contrast: more) { .tb-in-people { border-color: var(--hair3); } }
 /* Is it here already? (Labs): tasks with nearly the same title, under the box a new one is typed in. */
 .here { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; scroll-margin-bottom: var(--sp-12); }
 .here-cap { font-size: var(--fs-meta); color: var(--muted); }
