@@ -224,6 +224,18 @@ describe("one table, several people", () => {
     expect([host.title, host.onShow]).toEqual(["Lunch.csv", null]);
   });
 
+  it("gets another name for everyone from whoever may change it, and never comes back by it", async () => {
+    lunch(); await mount(); await open();
+    const field = () => document.querySelector("[role=dialog] input") as HTMLInputElement;
+    await press("More"); await press("Rename…");
+    expect([dialog().includes("Everyone in Flat 4 sees the new name."), field().value]).toEqual([true, "Lunch"]);
+    await words("  ", field()); await press("Rename");
+    expect(dialog()).toContain("Give the table a name.");
+    await words(" Lunch  on Friday ", field()); await press("Rename"); await wait(40);
+    expect(team.all("tables").map((e) => e.value)).toEqual([{ ...LUNCH, name: "Lunch on Friday" }]);
+    expect([dialog(), host.onShow, host.did.at(-1), rows().length]).toEqual(["", { key: "lunch", title: "Lunch on Friday" }, { words: "renamed it", key: "lunch", title: "Lunch on Friday" }, 3]);
+  });
+
   it("goes back to the team's table when the copy is not wanted", async () => {
     lunch(); await mount(); await open();
     await press("More"); await press("Save a copy…"); await press("Cancel");

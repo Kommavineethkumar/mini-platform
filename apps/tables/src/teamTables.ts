@@ -86,6 +86,8 @@ export interface Placed { id: string; row: TeamRow }
 export const inOrder = (a: Placed, b: Placed): number => (a.row.o < b.row.o ? -1 : a.row.o > b.row.o ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // ---------------------------------------------------------------- sharing one
+/** A table's name as it goes to the team, on one line. "" when nothing is left of it. */
+export const nameFor = (v: string): string => clean(v, MAX.name);
 export interface Ready { id: string; table: TeamTable; rows: Placed[] }
 /** What the dialog has to say no to, in words for the person; or the table as it goes into the rooms. Rows with nothing in them stay behind. */
 export function toShare(from: Making & { name: string }, by: TeamTable["by"], now: number): { no: string } | Ready {
@@ -111,7 +113,7 @@ export function toShare(from: Making & { name: string }, by: TeamTable["by"], no
     rows.push({ id: newKey(), row });
   }
   if (bytes > CAP.bytes) return { no: "This table holds too much for a team’s table. Share a smaller part of it." };
-  return { id: newKey(), table: { name: clean(from.name, MAX.name) || "Table", columns, by, at: now, rows: count }, rows };
+  return { id: newKey(), table: { name: nameFor(from.name) || "Table", columns, by, at: now, rows: count }, rows };
 }
 
 /** The table's own order as a table of its own, to save or open. */
