@@ -114,7 +114,7 @@ const ADDED_RULES: readonly string[] = [
   "@media (max-resolution: 1.99dppx){.code-cell[data-valid]{box-shadow: inset 0 0 0 var(--bw-strong) var(--ok);}}",
   "@media (max-resolution: 1.99dppx){.conn-pill{box-shadow: inset 0 0 0 1px var(--hair);}}",
   // A native select's chevron is as fine as the themed list's, and sits where it does.
-  "select.inp{background-size: 5px 5px, 5px 5px;background-position: calc(100% - 16px) 50%, calc(100% - 12px) 50%;background-image: linear-gradient(45deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)), linear-gradient(135deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px));}",
+  "select.inp{background-size: 4px 4px, 4px 4px;background-position: calc(100% - 16px) 50%, calc(100% - 13px) 50%;background-image: linear-gradient(45deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)), linear-gradient(135deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px));}",
   // A chip that is a button has no browser border.
   ":where(button.chip){border:0}",
   // The count at the end of a side list's row.
@@ -125,6 +125,31 @@ const ADDED_RULES: readonly string[] = [
   // A vertical step's name is level with its mark; the line under a loading title is centred like the title.
   '.stepper[data-orientation="vertical"] .step-label{padding-top: max(0px, calc((var(--sp-5) - 1lh) / 2));}',
   ".flow-state-load .es{text-align: center;}",
+  // Whole-pixel rings and lines below a 2x screen, icons and boxes level with their first line, tab strips with no bar and room for their
+  // focus ring, names in one column, solid materials on Linux. Entries without a class of their own replace the rule the golden had.
+  "textarea.inp::-webkit-resizer{background: right 3px bottom 3px / 9px 9px no-repeat linear-gradient(135deg, transparent calc(50% - 1.1px), var(--faint) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px) calc(78% - 1.1px), var(--faint) calc(78% - .4px) calc(78% + .4px), transparent calc(78% + 1.1px));}",
+  "@media (max-resolution: 1.99dppx){.mini-range:focus-visible::-webkit-slider-thumb{box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--focus-ring);}}",
+  "@media (max-resolution: 1.99dppx){.mini-range:focus-visible::-moz-range-thumb{box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--focus-ring);}}",
+  '@media (max-resolution: 1.99dppx){.door-chip[data-ghost="true"]{box-shadow: inset 0 0 0 1px var(--peer, var(--faint)), 0 0 0 2px var(--ground);}}',
+  '@media (max-resolution: 1.99dppx){.live-people > li[data-door="leaving"] .peer-chip{box-shadow: inset 0 0 0 1px var(--peer, var(--faint));}}',
+  ".code-err > svg{flex: none;margin-top: var(--icon-top-14);}",
+  ".mini-approval-title svg{flex: none;margin-top: var(--icon-top-14);color: var(--muted);}",
+  ".mini-approval-cell dd svg{flex: none;margin-top: var(--icon-top-12);color: var(--muted);}",
+  ".mini-approval-error svg{flex: none;margin-top: var(--icon-top-12);}",
+  ":root{--icon-top-14: round((1lh - 14px) / 2, 1px);--icon-top-12: round((1lh - 12px) / 2, 1px);}",
+  ':where(:root:not([data-platform="mac"])) *{scrollbar-width: thin;}',
+  ".mini-check > .box, .mini-radio > .box{margin-top: 1px;margin-top: round(down, (1lh - 16px) / 2, 1px);}",
+  ".mini-subnav-items > .row[aria-current]{background: var(--info-wash);color: var(--accent-text);font-weight: var(--fw-semibold);}",
+  ".mini-subnav-items > .row[aria-current] > .mini-subnav-ic{color: var(--accent-text);}",
+  ".mini-tabs{gap: 14px;}",
+  ".mini-tabs > button{padding-inline: 3px;}",
+  ':root[data-platform="linux"], :root[data-platform="linux"] :is(.mini, .dark){--mat-thin: rgb(var(--mat-rgb));--mat-regular: rgb(var(--mat-rgb));--mat-chrome: rgb(var(--mat-rgb));}',
+  ".live-bar-group{display: inline-flex;flex-wrap: wrap;align-items: center;gap: 6px;}",
+  ".live-people .peer-chip{min-width: 40px;}",
+  "@media (max-resolution: 1.99dppx){.mini-trail-story-rail{width: 15px;}}",
+  "@media (max-resolution: 1.99dppx){.mini-trail-story-line{left: 7px;width: 1px;}}",
+  "@media (max-resolution: 1.99dppx){.wg, .wg-themed{--wg-rim: var(--wgl-rim, inset 0 1px 0 var(--highlight), inset 0 0 0 1px var(--hair-0));--wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 1px var(--hair-0));}}",
+  ".wg-chip > .wg-chip-t:first-child{padding-left: 7px;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

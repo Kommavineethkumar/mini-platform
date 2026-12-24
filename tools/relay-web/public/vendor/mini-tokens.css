@@ -296,6 +296,9 @@
 :root[data-han="ko"] { --cjk: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "PingFang SC", "Hiragino Sans", "Microsoft YaHei"; }
 :root[data-han="zh-Hant"] { --cjk: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
 :root[data-han="zh-HK"] { --cjk: "PingFang HK", "Microsoft JhengHei", "Noto Sans CJK HK", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
+/* The top margin that sets a 14 or 12 px icon level with the first line of the words beside it, at every text size and on a whole pixel.
+   `1lh` is read where the token is used, so it is the line height of the icon's own row. */
+:root { --icon-top-14: round((1lh - 14px) / 2, 1px); --icon-top-12: round((1lh - 12px) / 2, 1px); }
 @supports (height: 1dvh) { :root { --dvh: 1dvh; } }
 /* A finger, not a mouse (phones, tablets, touch laptops in tablet mode): every control grows to a comfortable target.
    html[data-pointer] wins when it is set: platform.ts writes it from the same query, and a host or a test may choose. */
@@ -577,7 +580,8 @@ select.inp { cursor: default; }
 /* Scrollbars: macOS keeps the system's overlay scrollbars (any scrollbar-width or scrollbar-color in WebKit swaps them
    for always-drawn custom ones), so the thin themed bar is for the other platforms and the browser dev host only. */
 :root:not([data-platform="mac"]) { scrollbar-width: thin; scrollbar-color: var(--hair3) transparent; }
-:root:not([data-platform="mac"]) * { scrollbar-width: thin; }
+/* No weight of its own (:where), so a strip that hides its bar with one class (tabs, a pane switch) keeps it hidden here too. */
+:where(:root:not([data-platform="mac"])) * { scrollbar-width: thin; }
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--sys-accent); }
 
 /* Controls: arrow cursor, no text selection, the system's quick press without overshoot. */
@@ -643,6 +647,8 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-radio:not(.disabled):hover .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 8%); }
 .mini-radio:not(.disabled):active .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 16%); background-color: transparent; }
 .mini-check.disabled, .mini-radio.disabled { opacity: var(--op-disabled); }
+/* Level with the first line of the label at every text size, on a whole pixel so the ring stays crisp. */
+.mini-check > .box, .mini-radio > .box { margin-top: 1px; margin-top: round(down, (1lh - 16px) / 2, 1px); }
 /* The range thumb (controls.css) grows on hover; its press darkens the accent a step, as a checked box does. An invalid slider keeps its danger colour, and forced colours keep the system highlight. */
 @media (forced-colors: none) {
   .mini-range:active:not(:disabled):not([aria-invalid="true"])::-webkit-slider-thumb { background-color: color-mix(in srgb, var(--accent), #000 16%); }
@@ -656,8 +662,8 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-subnav-items > .row > .mini-subnav-ic { display: flex; color: var(--muted); }
 /* A count at the end of a row: as tall as it is wide for one digit, so "3" sits in a circle and "12" in a pill (it was a flat bar 11 px high). */
 .mini-subnav-n { flex: none; box-sizing: border-box; min-width: calc(16px * var(--text-scale)); padding: 0 5px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: calc(16px * var(--text-scale)); text-align: center; font-variant-numeric: tabular-nums; }
-.mini-subnav-items > .row[aria-current] { background: var(--c-row-sel-c, var(--info-wash)); color: var(--c-row-sel-ink-c, var(--accent)); font-weight: var(--fw-semibold); }
-.mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--c-row-sel-ink-c, var(--accent)); }
+.mini-subnav-items > .row[aria-current] { background: var(--c-row-sel-c, var(--info-wash)); color: var(--c-row-sel-ink-c, var(--accent-text)); font-weight: var(--fw-semibold); }
+.mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--c-row-sel-ink-c, var(--accent-text)); }
 html.mini-inactive .mini-subnav-items > .row[aria-current] { background: color-mix(in srgb, var(--c-row-sel-c, var(--info-wash)) var(--inactive-sel), transparent); }
 html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--muted); }
 
@@ -776,6 +782,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* The bar is positioned, so it paints over this fill; a selected tab takes no press (the bar already marks it). */
 .mini-tabs > button:active:not([aria-selected="true"]) { background-color: var(--press); }
 .mini-tabs > button:focus-visible { outline-offset: -2px; border-radius: var(--r-xs); }
+/* Room at the sides for that ring, which the scrolling strip would clip outside the button: at 1px it cut into the first and last letter.
+   The gap gives back what the padding takes, so the words stand as far apart as before. */
+.mini-tabs { gap: 14px; }
+.mini-tabs > button { padding-inline: 3px; }
 .mini-tabs .bar { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .mini-tabs:not(.ready) .bar { transition: none; }
 
@@ -891,6 +901,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .mini-dialog, :root:not([data-motion="full"]) .mini-sheet, :root:not([data-motion="full"]) .mini-menu, :root:not([data-motion="full"]) .mini-toast { animation-name: mini-fade; }
 }
+/* Linux gets a tinted solid (Settings says so): the web view there may draw no blur, and then the words behind a menu, the palette or a
+   toast read through the last few percent of the tint. Before the reduced forms below. */
+:root[data-platform="linux"], :root[data-platform="linux"] :is(.mini, .dark) { --mat-thin: rgb(var(--mat-rgb)); --mat-regular: rgb(var(--mat-rgb)); --mat-chrome: rgb(var(--mat-rgb)); }
+
 /* ---------------------------------------------------------------- materials turn opaque (NU9)
    When transparency is reduced (Mini's html[data-transparency="reduced"] or the system setting), contrast is raised or
    colours are forced, and where the engine cannot blur, every material becomes its solid surface with no blur and no rim.
@@ -1118,7 +1132,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .live-bar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .live-bar-meta { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .live-bar-meta[data-host="left"] { color: var(--warn-ink); }
-.live-bar-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.live-bar-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .live-bar-anchor { display: inline-flex; }
 .live-bar-note { flex-basis: 100%; margin: 0; color: var(--danger-ink); font-size: var(--fs-meta); }
 .live-timer { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--progress-wash); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1135,6 +1149,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .live-people { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 /* A row wraps in a narrow list: what the person is looking at drops to a line of its own. */
 .live-people > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: var(--hit-sm); padding: 2px 4px; border-radius: var(--r-sm); }
+/* Initials are one or two letters: one width for every chip, so the names beside them start on one line. */
+.live-people .peer-chip { min-width: 40px; }
 .live-people > li[data-me="true"] { background: var(--sel); }
 .live-person-name { flex: 1 1 48px; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-person-focus { order: 1; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
