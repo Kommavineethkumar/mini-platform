@@ -71,7 +71,7 @@ it("says why one could not be put back, and keeps it", async () => {
 it("deleting a recipe says it can be put back, and Undo on the message does it once", async () => {
   data.recipes = [{ id: "mine", title: "Mine", description: "", icon: "wand", category: "notes", mode: "ask", prompt: "x", inputs: [], steps: [], apps: [], actions: [] } satisfies Recipe];
   vi.spyOn(api, "deleteRecipe").mockImplementation(async () => { left = [item("mine", { title: "Mine" })]; return 0; });
-  await show(); await press("Mine"); await press("Edit"); await press("Delete recipe");
+  await show(); await press("Mine"); await press("More for this recipe"); await press("Edit"); await press("Delete recipe");
   expect(document.querySelector('[role="dialog"][aria-label="Delete this recipe?"]')?.textContent).toContain("put it back for 30 days");
   await press("Delete recipe");
   expect(toast).toHaveBeenCalledWith("Recipe deleted", "Undo");
