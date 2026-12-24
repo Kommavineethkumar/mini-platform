@@ -182,8 +182,8 @@ function OneByOne({ d, set, form, first, busy, add, ask, refresh }: {
 }
 
 /** Lines of a paste that are no cards as they stand. */
-const Lines = ({ title, rows }: { title: string; rows: readonly BadRow[] }) => (rows.length === 0 ? null : (
-  <div class="unread">
+const Lines = ({ title, ask, rows }: { title: string; ask?: boolean; rows: readonly BadRow[] }) => (rows.length === 0 ? null : (
+  <div class="unread" data-ask={ask ? "" : undefined}>
     <h2>{title}</h2>
     {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
     <ul role="list">{rows.slice(0, SHOWN_BAD).map((b) => <li key={b.line}><span class="muted num">{`Line ${b.line}`}</span><Words lines>{b.front ?? b.text}</Words>{!b.front && b.why !== NO_SIDES && <span class="muted">{b.why}</span>}</li>)}</ul>
@@ -235,7 +235,7 @@ function PasteList({ d, set, deck, stamp, busy, ask, onAdd }: { ask?: Ask; d: Dr
             options={[{ value: "auto", label: list.mark && mark === "auto" ? `Found by itself: ${MARK_WORDS[list.mark]}` : "Find it by itself" }, ...list.marks.map((m) => ({ value: m, label: `At ${MARK_WORDS[m]}` }))]} />}
           <BothWays on={d.both} set={set} />
           <p role="status">{counts}</p>
-          <Lines title="Without an answer" rows={halves} />
+          <Lines title="Without an answer" ask rows={halves} />
           <Lines title="Lines that could not be read" rows={bad} />
           {rows.length > 0 && (
             <table class="preview" aria-label="Cards in your list">
