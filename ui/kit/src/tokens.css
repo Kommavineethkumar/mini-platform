@@ -657,8 +657,8 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-subnav-items > .row > .mini-subnav-ic { display: flex; color: var(--muted); }
 /* A count at the end of a row: as tall as it is wide for one digit, so "3" sits in a circle and "12" in a pill (it was a flat bar 11 px high). */
 .mini-subnav-n { flex: none; box-sizing: border-box; min-width: calc(16px * var(--text-scale)); padding: 0 5px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: calc(16px * var(--text-scale)); text-align: center; font-variant-numeric: tabular-nums; }
-.mini-subnav-items > .row[aria-current] { background: var(--c-row-sel-c, var(--info-wash)); color: var(--c-row-sel-ink-c, var(--accent)); font-weight: var(--fw-semibold); }
-.mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--c-row-sel-ink-c, var(--accent)); }
+.mini-subnav-items > .row[aria-current] { background: var(--c-row-sel-c, var(--info-wash)); color: var(--c-row-sel-ink-c, var(--accent-text)); font-weight: var(--fw-semibold); }
+.mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--c-row-sel-ink-c, var(--accent-text)); }
 html.mini-inactive .mini-subnav-items > .row[aria-current] { background: color-mix(in srgb, var(--c-row-sel-c, var(--info-wash)) var(--inactive-sel), transparent); }
 html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--muted); }
 
