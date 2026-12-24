@@ -512,6 +512,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **After being away**, the sheet starts with what came of the items this person handed over ("Before you go").
 - **Their own first.** Items the person hears about stand first among what is new ("What is yours", above).
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar. Portal shows a project's own on the project's Home, together with what the portal knows of its tasks; it reads the room with `@mini/types/teamActivity`, as the shell does.
+- **On the phone** a phone paired with this Mini has "What your team did" on its Controls while there is something to tell: the same list without what the person did themselves, the first 20. A press opens the thing on the computer, and closing the list moves the mark there, forwards only. Nothing is there while Mini is locked, and a phone that may only read opens nothing and moves no mark. `ui/shell/src/state/phoneChanges.ts`, `apps/remote/src/changes.ts`.
 - **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas, Belongings, Bills, Recipes, Terminal, Voice and Moldable call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
