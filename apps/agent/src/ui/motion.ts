@@ -48,12 +48,27 @@ export function useSwapRoom(drawn: () => HTMLElement | null, shows: string, open
 }
 
 /**
+ * A part that is only there while it has something to show (answers, suggestions, what a check found): what a press brings fades in, and what
+ * is under it slides the distance it was pushed. Wear it on a box with the class `ag-room`, which is never drawn and so leaves no gap.
+ */
+export function useRoom(shows: string, opened?: string): RefObject<HTMLDivElement> {
+  const ref = useRef<HTMLDivElement>(null);
+  useMakesRoom(ref, shows, opened);
+  return ref;
+}
+
+/**
  * Words that a press put in the message box (a quote, a saved prompt, steps to change first) settle there, so it is seen where
  * they went. `words` counts how often that happened and `beside` says that the box held some already: those only dim.
  * Typing, and words that come back with a chat, are simply there.
  */
 export function useWordsLand(ref: RefObject<HTMLElement | null>, words: number, beside: boolean): void {
   useActedSettle(ref, words, beside ? { ...SETTLE_SM, opacity: 0.4 } : SETTLE_SM);
+}
+
+/** The same for a box that stays as it is around the words: an answer a teammate gave, filled in on the card by a press. */
+export function landWords(el: HTMLElement | null | undefined): void {
+  if (el && personActed()) settle(el, { ...SETTLE_SM, opacity: 0.4 });
 }
 
 /** Which rows of a checklist became done since `before`: their ticks pop. A row already done when it was first seen is not one. */
