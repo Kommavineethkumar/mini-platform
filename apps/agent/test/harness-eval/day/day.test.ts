@@ -167,6 +167,7 @@ describe("the middle of the day", () => {
     expect([done.walk, done.plants, done.bills[0], done.spent, done.events]).toEqual([1, true, "Electricity 2026-05-14", ["IKEA Pune 2698", "Tea 55"], expect.arrayContaining(["03-13T11:00 The villa", "03-13T16:00 Call the villa in Goa"])]);
     const item = d.conv.items[at]!, look = await d.c.previewRewind(item.id);
     expect([look.apps?.refused, look.stays]).toEqual([[], undefined]);
+    const told = structuredClone(d.conv.fileNotes);
     const back = await d.c.goBack(item.id, { apps: look.apps!.ready.map((a) => a.id) });
     expect(back).toMatchObject({ ok: true });
     expect(await all()).toEqual(before);
@@ -175,6 +176,7 @@ describe("the middle of the day", () => {
     expect(again).not.toMatchObject({ ok: false });
     expect(await all()).toEqual(done);
     expect(d.conv.items.length).toBeGreaterThan(at);
+    expect(d.conv.fileNotes, "the agent is told of a change that is not there any more").toEqual(told);
   });
 
   it("asks before a private appointment reaches the team, in the one question there is", async () => {

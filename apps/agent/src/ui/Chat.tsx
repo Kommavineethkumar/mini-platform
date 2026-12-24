@@ -64,7 +64,7 @@ import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
 import { chatDays, YESTERDAY } from "./chatDays";
 import { foundWords } from "./foundWords";
-import { pinChat, useThreadPlace } from "./chatPlace";
+import { pinChat, useThreadPlace, WENT_THERE } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
 import { GoBack } from "./GoBack";
 import { GoBackNote } from "./Replay";
@@ -376,6 +376,9 @@ export function HeaderMore({ items, color, attention }: { items: readonly BarIte
   );
 }
 
+/** How long after a press, a key or a turn of the wheel a scroll is still taken for the person's. */
+const HANDS_OFF_MS = 1000;
+
 /** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. A message of their own
  *  (`sent` counts them, in the chat `chatId`) brings it back down, so what they just sent is on screen. */
 export function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
@@ -390,8 +393,10 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     el.current = node;
     if (!node) return;
     pinned.current = true;
-    // The height when the last scroll was told, and the least since then.
-    let raf = 0, last = node.scrollHeight, low = last;
+    // The height when the last scroll was told, and the least since then; where the view stood, and how high it was.
+    let raf = 0, last = node.scrollHeight, low = last, stood = node.scrollTop, box = node.clientHeight;
+    // When the person last touched anything here, whether they hold on (a scroll bar), and when a move of the browser's own was let go by.
+    let touched = Number.NEGATIVE_INFINITY, held = false, excused = Number.NEGATIVE_INFINITY;
     const pinNow = () => {
       raf = 0;
       if (pinned.current) node.scrollTop = node.scrollHeight;
@@ -403,13 +408,27 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
       else pinNow();
     };
     // A thread that got shorter (an approval card goes once it is answered) scrolls by itself, and may have grown again by the time that
-    // is told. It was at its end then, so it is not a person who went up.
-    const on = () => {
-      const foot = node.scrollTop + node.clientHeight, end = node.scrollHeight - foot < 80;
-      if (!end && pinned.current && low < last && low - foot < 80) schedulePin();
+    // is told. It was at its end then, so it is not a person who went up. When both happen in one go, or the line under the chat goes
+    // away, nothing tells that it was shorter: the view just went up while the sizes changed and nobody touched anything.
+    const on = (e: Event) => {
+      const now = performance.now(), top = node.scrollTop, foot = top + node.clientHeight, end = node.scrollHeight - foot < 80;
+      const byItself = (low < last && low - foot < 80)
+        || (top < stood && (node.scrollHeight !== last || node.clientHeight !== box) && !held && now - touched > HANDS_OFF_MS && now - excused > HANDS_OFF_MS);
+      if (!end && pinned.current && byItself && (e as CustomEvent).detail !== WENT_THERE) { excused = now; schedulePin(); }
       else pinned.current = end;
       last = low = node.scrollHeight;
+      stood = top;
+      box = node.clientHeight;
     };
+    const touch = (e: Event) => {
+      touched = performance.now();
+      if (e.type === "pointerdown") held = true;
+      else if (e.type === "pointerup" || e.type === "pointercancel" || (e.type === "pointermove" && !(e as PointerEvent).buttons)) held = false;
+    };
+    const moved = (e: Event) => { if (held) touch(e); };
+    const hands = ["wheel", "touchmove", "keydown", "pointerdown", "pointerup", "pointercancel"] as const;
+    for (const h of hands) document.addEventListener(h, touch, { passive: true, capture: true });
+    document.addEventListener("pointermove", moved, { passive: true, capture: true });
     node.addEventListener("scroll", on, { passive: true });
     // Follow thread growth once per frame via ResizeObserver on direct children (avoids synchronous reflow on every DOM charData mutation).
     const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedulePin);
@@ -425,10 +444,13 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     // Without resize notifications, text inside an existing reply can still grow the thread.
     const mo = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { syncObserved(); schedulePin(); });
     syncObserved();
+    ro?.observe(node); // a line that comes in under the chat takes height from it
     mo?.observe(node, { childList: true, subtree: !ro, characterData: !ro });
     detach.current = () => {
       if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
       node.removeEventListener("scroll", on);
+      for (const h of hands) document.removeEventListener(h, touch, { capture: true });
+      document.removeEventListener("pointermove", moved, { capture: true });
       ro?.disconnect();
       mo?.disconnect();
     };

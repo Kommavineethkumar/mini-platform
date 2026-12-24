@@ -1678,9 +1678,8 @@ describe("Replay · replay", () => {
       expect(back!.replayUndo).toBeUndefined();
       expect(noteText()).toContain("The chat is back, with 1 file as before.");
       // The agent hears of both, with its next message.
-      expect(back?.fileNotes).toHaveLength(2);
-      expect(back?.fileNotes?.[0]).toContain("src/a.ts");
-      expect(back?.fileNotes?.[1]).toContain("written again as you left them: src/a.ts");
+      // Undone before the agent was told: there is nothing to tell it.
+      expect(back?.fileNotes).toBeUndefined();
     });
 
     it("leaves a file changed since alone, and Undo does not overwrite one changed after the rewind", async () => {
