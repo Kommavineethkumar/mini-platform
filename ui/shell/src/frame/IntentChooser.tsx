@@ -11,15 +11,15 @@
 // asked about a website it opens (`asksForSite`), and "Always use this" is not offered there. Delivery is the host's
 // (POST /api/v1/intents/deliver): an action runs as the sending app, so the receiver's rules apply; a view is
 // opened with `params: {intent, data}`. After an action the notice offers Open when the handler's manifest says which of its views
-// shows what it made (`result`). The sender only learns the chosen handler's id, never `open`. An app that cannot take anything
-// yet (Remote with no phone paired) is not offered (`usable`).
+// shows what it made (`result`). The sender only learns the chosen handler's id, never `open`. An app that needs a step
+// first (Remote with no phone paired) stands last and says so; one that cannot work here at all is not offered (`offered`).
 import { livePhones, type PairedPhones } from "../../../../apps/remote/src/phones";
 import type { IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { askingApp } from "../state/askWords";
-import { activeWorkspaceId, appById, openView, readSetting, failToast, toast } from "../state/store";
-import { DEFAULTS_KEY, asksForSite, choiceDoing, choiceNoun, defaultKey, fileFacts, fitting, mayAnswer, needsFacts, noAppWords, noteHanded, onlyView, opensDirectly, pinnedView, pressedAction, ranked, rememberedChoice, usable, withDefault } from "../state/intents";
+import { activeWorkspaceId, appById, openView, readSetting, relaySessionId, failToast, toast } from "../state/store";
+import { DEFAULTS_KEY, asksForSite, choiceDoing, choiceNoun, defaultKey, fileFacts, fitting, mayAnswer, needsFacts, noAppWords, noteHanded, onlyView, opensDirectly, pinnedView, pressedAction, ranked, rememberedChoice, offered, type Fact, type Offered, withDefault } from "../state/intents";
 import { lastHandler, noteHandler, usedHandlers } from "../state/intentLast";
 import { labsKnown } from "../state/labSignals";
 import { recordIntentSeam } from "../state/seamsSession";
@@ -58,13 +58,16 @@ async function saveDefault(key: string, handlerId: string | null) {
   catch (e) { failToast(e, { lead: "Could not remember that: " }); }
 }
 
-/** How long the chooser waits to hear whether a phone is paired before it goes on without the handlers that need one. */
+/** How long the chooser waits to hear whether a phone is paired before it offers the handlers that need one as they are. */
 const FACTS_WAIT_MS = 1200;
-/** `handlers` without those that would only say "not yet". The host is asked only when one of them depends on it. */
-async function ready(handlers: IntentHandler[]): Promise<IntentHandler[]> {
+/** `handlers` as they can be offered now (`offered`). The host is asked only when one of them depends on it. */
+async function ready(handlers: IntentHandler[]): Promise<Offered[]> {
   if (!needsFacts(handlers)) return handlers;
-  const asked = hostFetch<PairedPhones>("GET", "/api/v1/remote/pairing").then((r) => !!livePhones(r, Date.now()).devices?.length, () => false);
-  return usable(handlers, { phonePaired: await Promise.race([asked, new Promise<boolean>((done) => setTimeout(() => done(false), FACTS_WAIT_MS))]) });
+  // Remote's phones are paired with the computer itself: a Mini open on another device, or a host that will not say, cannot offer them.
+  const asked: Promise<Fact> = relaySessionId.peek() !== null ? Promise.resolve("no")
+    : hostFetch<PairedPhones>("GET", "/api/v1/remote/pairing").then((r) => (livePhones(r, Date.now()).devices?.length ? "yes" : "not-yet"), () => "no");
+  // Nothing heard in time: offered as it is. Remote itself says where it stands.
+  return offered(handlers, { phonePaired: await Promise.race([asked, new Promise<Fact>((done) => setTimeout(() => done("yes"), FACTS_WAIT_MS))]) });
 }
 
 const UNDO_MS = 10_000;

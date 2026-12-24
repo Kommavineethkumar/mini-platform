@@ -50,6 +50,7 @@ export { makeStatus, type MiniStatus } from "./status";
 export * from "./activities";
 export * from "./link";
 export * from "./kept";
+export * from "./dates";
 export * from "./source";
 export * from "./boardHandoff";
 export * from "./boardMarkdown";

@@ -22,6 +22,8 @@ const frame = (appId: string, itemId: string) => { const post = vi.fn(); return 
 const links = (post: ReturnType<typeof vi.fn>) => post.mock.calls.at(-1)?.[0].links as { handle: string; app: string; kind?: string }[];
 const back = { view: "main", params: { noteId: "n1" } };
 let t = 1_000_000;
+/** The next moment a pane may ask in. */
+const later = () => { t += 1000; return t; };
 
 beforeEach(async () => {
   localStorage.clear(); openView.mockClear(); labWentTo.value = true; answer = { ok: true, status: "opened" }; handler = editor;
@@ -36,7 +38,7 @@ describe("an app asking about its own item", () => {
   it("hears which app it went to, and what was made, by a handle that opens it after a press", async () => {
     await send("p1");
     const { ctx, post } = frame("dev.mini.notes", "p1");
-    onLinksOf(ctx, { id: "a1", ids: ["n1"] }, t += 1000);
+    onLinksOf(ctx, { id: "a1", ids: ["n1"] }, later());
     expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "links.result", re: "a1", links: [{ handle: expect.any(String), app: "Editor", at: expect.any(Number) }] }), "*");
     expect(JSON.stringify(post.mock.calls)).not.toMatch(/dev\.mini\.editor|n1/);
     const handle = links(post)[0]?.handle ?? "";
@@ -51,18 +53,18 @@ describe("an app asking about its own item", () => {
   it("hears nothing of another app's item, of what the launcher sent, of an app that is off, or when it asks in a loop", async () => {
     await send(); // the launcher
     const { ctx, post } = frame("dev.mini.notes", "p3");
-    onLinksOf(ctx, { id: "a1", ids: ["n1"] }, t += 1000);
+    onLinksOf(ctx, { id: "a1", ids: ["n1"] }, later());
     expect(links(post)).toEqual([]);
     await send("p3");
     onLinksOf(ctx, { id: "a2", ids: ["n1"] }, t + 10);
     expect(links(post)).toEqual([]);
-    onLinksOf(ctx, { id: "a3", ids: ["n1"] }, t += 1000);
+    onLinksOf(ctx, { id: "a3", ids: ["n1"] }, later());
     expect(links(post)).toHaveLength(1);
     const other = frame("dev.mini.focus", "p4");
-    onLinksOf(other.ctx, { id: "a4", ids: ["n1"] }, t += 1000);
+    onLinksOf(other.ctx, { id: "a4", ids: ["n1"] }, later());
     expect(links(other.post)).toEqual([]);
     apps.value = [app("dev.mini.notes", "Notes"), app("dev.mini.editor", "Editor", false)];
-    onLinksOf(ctx, { id: "a5", ids: ["n1"] }, t += 1000);
+    onLinksOf(ctx, { id: "a5", ids: ["n1"] }, later());
     expect(links(post)).toEqual([]);
   });
 
