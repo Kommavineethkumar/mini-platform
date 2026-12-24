@@ -670,7 +670,21 @@ describe("hero starters go through the composer's own submission", () => {
     const five = ["a", "b", "c", "d", "e"].map((slug) => ({ slug, prompt: `Do ${slug}` }));
     const t = setup({ skills: [...shipped, mine] });
     await act(async () => { render(<Composer c={t.c as never} s={t.s as never} hero={{ tagline: "test", starters: five }} />, root); });
-    expect([...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug)).toEqual(["recap", "a", "b", "c", "d", "e"]);
+    expect([...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug)).toEqual(["recap", "a", "b", "c", "d"]);
+  });
+
+  it("leaves another app's skills behind \"/\", and gives the person's own at most three places", async () => {
+    const skill = (name: string, source: string) => ({ id: `${source}:${name}`, name, description: name, source, shadowed: false });
+    const builder = ["design-theme", "design-widget", "draw-app-icon", "draw-picture", "build-full-app"].map((n) => skill(n, "app:dev.mini.builder"));
+    const own = ["one", "two", "three", "four"].map((n) => skill(n, "profile"));
+    const starters = ["a", "b", "c", "d", "e"].map((slug) => ({ slug, prompt: `Do ${slug}` }));
+    const slugs = async (skills: unknown[]) => {
+      const t = setup({ skills } as never);
+      await act(async () => { render(<Composer key={skills.length} c={t.c as never} s={t.s as never} hero={{ tagline: "test", starters }} />, root); });
+      return [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug);
+    };
+    expect(await slugs(builder)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(await slugs([...builder, ...own])).toEqual(["one", "two", "three", "a", "b"]);
   });
 
   it("fills a chip the starters leave free with a skill Mini ships", async () => {
@@ -691,7 +705,7 @@ describe("hero starters go through the composer's own submission", () => {
     expect(await offered()).toEqual(["draft-reply", "improve-writing"]);
     expect(await offered("terminal.read.v1")).toEqual(["draft-reply", "explain-error", "improve-writing"]);
     expect(await offered("browser.read.v1")).toEqual(["draft-reply", "improve-writing", "recap-my-browsing", "summarize-page"]);
-    expect(await offered("browser.read.v1", "notes.create.v1", "terminal.read.v1")).toHaveLength(6);
+    expect(await offered("browser.read.v1", "notes.create.v1", "terminal.read.v1")).toHaveLength(5);
   });
 
   it("names the skills Mini ships in plain words, never as a slash command; the person's own skills keep their /name", async () => {

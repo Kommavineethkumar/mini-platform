@@ -14,6 +14,7 @@ import { childRequest } from "./childRequests";
 import { CommandPalette } from "./CommandPalette";
 import { CustomsCarryingLine } from "./CustomsCarrying";
 import { IMODE_INFO } from "./Composer";
+import { PanelIdeas } from "./Ideas";
 import type { Controller, UiState } from "./controller";
 import { lazyModule } from "./lazy";
 
@@ -21,6 +22,7 @@ const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.M
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
 const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
 const LazyBotStudioModal = lazyModule(() => import("./BotStudio").then((m) => m.BotStudioModal));
+const LazyIdeasSheet = lazyModule(() => import("./Ideas").then((m) => m.IdeasSheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
@@ -258,7 +260,9 @@ export function Panel({ c }: { c: Controller }) {
           {noModels && !run ? (
             <NoModels c={c} />
           ) : !run && !s.conv?.items.length ? (
-            <Empty icon="agent" title={<h2 style={{ font: "inherit", margin: 0 }}>{s.conv?.bot ? `${s.conv.title} is idle` : "Nothing running"}</h2>} sub={s.conv?.bot ? "Ask it something, or switch to another bot or chat above." : "Ask the agent to do something. Its steps and what it may touch show here."} />
+            s.conv?.bot
+              ? <Empty icon="agent" title={<h2 style={{ font: "inherit", margin: 0 }}>{`${s.conv.title} is idle`}</h2>} sub="Ask it something, or switch to another bot or chat above." />
+              : <PanelIdeas c={c} s={s} />
           ) : (
             <>
               <PanelThread c={c} s={s} run={run} />
@@ -278,6 +282,7 @@ export function Panel({ c }: { c: Controller }) {
       <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : c.followUpDefault() === "queue" ? "Ask a follow-up (queued)" : runningWords("ask").placeholder) : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
       {s.memory.open && <LazyMemorySheet c={c} s={s} />}
       {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
+      {s.ideas?.open && <LazyIdeasSheet c={c} />}
       {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
       {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
       {s.modelCheck && <LazyModelCheck c={c} s={s} />}

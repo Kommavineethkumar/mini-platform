@@ -38,6 +38,8 @@ export interface AgentSettings {
   memory: boolean;
   rememberTasks: boolean;
   suggestSkills: boolean;
+  /** Show things worth asking on an empty screen, among them what fits today (core/ideasNow.ts). */
+  suggestIdeas: boolean;
   autoCompact: boolean;
   /** Run health: notice a run that went wrong, keep Issues. Off only for an explicit false. */
   runHealth: boolean;
@@ -143,6 +145,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,
     suggestSkills: s.suggestSkills !== false,
+    suggestIdeas: s.suggestIdeas !== false,
     autoCompact: s.autoCompact !== false,
     runHealth: s.runHealth !== false,
     failureAlerts: s.failureAlerts === true,

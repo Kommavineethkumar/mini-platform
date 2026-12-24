@@ -92,8 +92,14 @@ function Today({ state }: { state: WState }) {
 
 const loadDay = () => import("./DayLine");
 const SUGGESTIONS = ["What needs my attention today?", "Summarise what changed since yesterday", "Plan my day from my notes and tasks"];
-/** For a new Mini with nothing in it yet: each works from an empty start, with the question itself as all there is to go on. */
-const FIRST_SUGGESTIONS = ["What can you do for me?", "Help me plan my week", "Help me write a first draft"];
+/** For a new Mini with nothing in it yet (the first one opens the Agent's own list, so it is answered at once and costs nothing): each works from an empty start, with the question itself as all there is to go on. */
+const WHAT_CAN = "What can you do for me?";
+const FIRST_SUGGESTIONS = [WHAT_CAN, "Help me plan my week", "Help me write a first draft"];
+
+/** The Agent, at the list of what it can do (@mini/types agentIdeas.ts). */
+function showIdeas(store: ReturnType<typeof useStore>): void {
+  try { store.host.openView({ app: "dev.mini.agent", view: "main", params: { ideas: true } }); } catch { store.say("Couldn't open the Agent."); }
+}
 
 function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const store = useStore();
@@ -119,7 +125,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
           <>
             <Lately preview={preview} other={
               <div class="chips" role="group" aria-label="Suggestions">
-                {(fresh ? FIRST_SUGGESTIONS : SUGGESTIONS).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
+                {(fresh ? FIRST_SUGGESTIONS : SUGGESTIONS).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => (s === WHAT_CAN ? showIdeas(store) : ask(s))}>{s}</Chip>)}
               </div>
             } />
             <span class="c-spacer" />

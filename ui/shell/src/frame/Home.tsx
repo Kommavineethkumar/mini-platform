@@ -42,6 +42,7 @@ import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeAcross } from "./HomeAcross";
 import { HomeGoals } from "./HomeGoals";
 import { HomeAhead } from "./HomeAhead";
+import { HomeIdeas } from "./HomeIdeas";
 import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
 import { ElsewhereLine, YourProjects } from "./HomeProjects";
@@ -264,7 +265,7 @@ function Apps({ column, first = [] }: { column: number; /** Apps that come befor
 function onPageKey(ev: KeyboardEvent): void {
   if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.isComposing || !ev.key.startsWith("Arrow")) return;
   const page = ev.currentTarget as HTMLElement;
-  const stops = [...page.querySelectorAll<HTMLElement>(".home-ask-input, .ha-stop, .home-row, .hkw-open, .hk-more > button, .home-app")];
+  const stops = [...page.querySelectorAll<HTMLElement>(".home-ask-input, .home-idea, .ha-stop, .home-row, .hkw-open, .hk-more > button, .home-app")];
   const at = stops.indexOf(ev.target as HTMLElement);
   if (at < 0) return;
   // In the question the arrows are the caret's, until it is at the end it is going to.
@@ -348,6 +349,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         )}
         {note}
         <AskLine column={column} />
+        {!p && <HomeIdeas ask={(text) => { askHere(column, text); }} />}
         {/* What belongs to the place the window is in: also in a team's project, in the team's own space for it. */}
         {(!p || team) && (
           <>
