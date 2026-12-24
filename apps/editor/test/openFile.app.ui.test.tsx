@@ -133,3 +133,18 @@ it("tells Mini which file is in front, by its path and name", async () => {
   await vi.waitFor(() => expect(front()).toBe("src/a.ts"));
   expect(f.besideItem).toHaveBeenLastCalledWith({ kind: "file", path: "src/a.ts", title: "a.ts" });
 });
+
+it("the hand-off a view was opened with is not done again after a restart: the file the person went on to stays in front", async () => {
+  f.launched = { intent: "open.file", data: { path: `${ROOT}/src/a.ts`, page: { line: 3 } } };
+  await open();
+  await vi.waitFor(() => expect(front()).toBe("src/a.ts"));
+  await hand({ path: `${ROOT}/b.txt` });
+  await vi.waitFor(() => expect(front()).toBe("b.txt"));
+  await act(async () => { window.dispatchEvent(new Event("pagehide")); }); await flush();
+  await act(async () => { render(null, root); });
+  await open(); await flush();
+  await vi.waitFor(() => expect(front()).toBe("b.txt"));
+  // Asked for once more by a person, it opens.
+  await hand({ path: `${ROOT}/src/a.ts`, page: { line: 3 } });
+  await vi.waitFor(() => expect(front()).toBe("src/a.ts"));
+});

@@ -237,6 +237,10 @@ export function kTokens(n: number): string {
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : kind === "image" ? "eye" : "file");
 /** The same for a chip: a picked task, event or app shows as its own app does. */
 export const chipIcon = (a: Pick<ContextAttachment, "from"> & { kind: string }): string => (a.from?.kind === "task" || a.from?.kind === "event" || a.from?.kind === "app" ? REF_ICON[a.from.kind] : attIcon(a.kind));
+/** The small lock at the end of a chip whose words only the person can see, as props for its `Chip`. */
+export const chipLock = (a: Pick<ContextAttachment, "private">) => (a.private ? { count: <span class="ag-chip-lock" role="img" aria-label="Private"><Icon name="lock" size={11} /></span> } : {});
+/** Its line in the tooltip. A chat is shared with a team only when every run in it may share (`shareRefusal`), and one given this may not. */
+export const PRIVATE_CHIP = "Private: a chat that carries this can't be shared with a team";
 
 // ---------------------------------------------------------------- the checklist
 
@@ -299,9 +303,9 @@ export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[];
         <Icon name="check" size={12} />
         <b>Checklist</b>
         <span class="muted">{p.done} of {p.total} done</span>
-        {p.blocked > 0 && <span class="todo-blocked-count"><Icon name="warn" size={11} />{p.blocked} blocked</span>}
+        {p.blocked > 0 && <span class="todo-blocked-count"><Icon name="warn" size={12} />{p.blocked} blocked</span>}
         {!open && p.active ? <span class="todo-now muted" title={p.active.text}>{p.active.text}</span> : <span style={{ flex: 1 }} />}
-        <Icon name={open ? "down" : "up"} size={11} />
+        <Icon name={open ? "down" : "up"} size={12} />
       </button>
       {open && (
         <ul>
@@ -310,7 +314,7 @@ export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[];
               <span class="box" aria-hidden="true">{i.status === "done" ? <Icon name="check" size={10} /> : i.status === "in_progress" ? <span class="dot" /> : i.status === "blocked" ? <Icon name="warn" size={10} /> : null}</span>
               <span class="todo-main">
                 <span class="t">{i.text}</span>
-                {i.owner && <span class="todo-owner" title={`Owner: ${i.owner}`}><Icon name="user" size={10} />{i.owner}</span>}
+                {i.owner && <span class="todo-owner" title={`Owner: ${i.owner}`}><Icon name="user" size={12} />{i.owner}</span>}
                 {i.status === "blocked" && <span class="todo-reason"><Pill kind="warn">Blocked</Pill>{i.blockedReason && <span class="r">{i.blockedReason}</span>}</span>}
                 {i.note && <span class="todo-note">{i.note}</span>}
               </span>

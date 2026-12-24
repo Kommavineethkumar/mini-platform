@@ -1,7 +1,8 @@
 import type { ConversationSummary, ModelMessage } from "./types";
+import { sameWorkspace } from "./workspaceId";
 
 export function botInScope(bot: ConversationSummary, scope: { workspace?: string; project?: string }) {
-  return bot.bot && !bot.archived && (!bot.projectWorkspace || bot.projectWorkspace === scope.workspace)
+  return bot.bot && !bot.archived && (!bot.projectWorkspace || sameWorkspace(bot.projectWorkspace, scope.workspace))
     && (!bot.projectId || bot.projectId === scope.project);
 }
 

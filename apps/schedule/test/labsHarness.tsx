@@ -188,6 +188,7 @@ export const sdkMock = (real: object) => ({
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: lab.cap,
     call: (action: string, input: unknown) => lab.call(action, input),
+    invoke: async (action: string, input: unknown) => { try { return { status: "ok", output: await lab.call(action, input) }; } catch (error) { return { status: "error", error }; } },
     request: async () => lab.apps,
   },
 });

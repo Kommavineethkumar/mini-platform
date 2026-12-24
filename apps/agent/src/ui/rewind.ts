@@ -111,14 +111,14 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
   // An image nobody kept (neither the thread's copy nor the model's) cannot be sent again; the rest go as they were.
   const attachments: ContextAttachment[] = images.map((a, n) => {
     const src = isImageType(a.mediaType) && a.data ? { mediaType: a.mediaType, data: a.data } : fromHistory[n];
-    return src && isImageType(src.mediaType) ? { kind: "image" as const, label: a.label, text: "", mediaType: src.mediaType, data: src.data, ...(a.from ? { from: a.from } : {}) } : undefined;
+    return src && isImageType(src.mediaType) ? { kind: "image" as const, label: a.label, text: "", mediaType: src.mediaType, data: src.data, ...(a.from ? { from: a.from } : {}), ...(a.private ? { private: true as const } : {}) } : undefined;
   }).filter((a): a is NonNullable<typeof a> => !!a);
-  // The message itself remembers where each piece came from; the text the model saw only names it.
-  const places = (item.attachments ?? []).filter((a) => a.from);
+  // The message itself remembers where each piece came from and whether it is private; the text the model saw only names it.
+  const places = (item.attachments ?? []).filter((a) => a.from || a.private);
   for (const a of ctx.attachments) {
     const at = places.findIndex((p) => p.kind === a.kind && p.label.replace(/["<>]/g, "'") === a.label);
-    const from = at < 0 ? undefined : places.splice(at, 1)[0]?.from;
-    attachments.push(from ? { ...a, from } : a);
+    const kept = at < 0 ? undefined : places.splice(at, 1)[0];
+    attachments.push({ ...a, ...(kept?.from ? { from: kept.from } : {}), ...(kept?.private ? { private: true as const } : {}) });
   }
 
   const items = conv.items.slice(0, idx);

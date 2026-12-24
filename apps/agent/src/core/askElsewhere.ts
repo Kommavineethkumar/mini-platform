@@ -11,6 +11,7 @@ import { cardLine } from "./run-card";
 import { chatMayBeNamed } from "./sendTo";
 import { kindRefusal } from "./team/shared";
 import type { Conversation, ConvItem, Run } from "./types";
+import { bareId as bare, lacksAccount, workspaceIn } from "./workspaceId";
 
 const MAX_ID = 200, MAX_NAME = 80, MAX_PLACES = 500;
 
@@ -27,7 +28,6 @@ export interface AskPlace {
 }
 export interface Here { workspace?: string | undefined; project?: string | undefined }
 
-const bare = (id: string | undefined): string => id?.slice(id.lastIndexOf("/") + 1) ?? "";
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.slice(0, MAX_PLACES).filter(isRecord) : []);
 const idOf = (v: unknown): string => (typeof v === "string" && v.length <= MAX_ID && /^[\x21-\x7e]+$/.test(v) ? v : "");
@@ -41,7 +41,7 @@ export function readPlaces(raw: unknown): AskPlace[] {
   for (const w of list(isRecord(raw) ? raw.workspaces : undefined)) {
     const id = idOf(w.id), name = cardLine(w.name, MAX_NAME), account = idOf(w.account), org = isRecord(w.org) ? w.org : {}, orgId = idOf(org.id);
     if (!id || !name) continue;
-    const at: PlaceContext = { workspace: account ? `${account}/${bare(id)}` : id, ...(account ? { account } : {}), ...(orgId ? { org: orgId } : {}) };
+    const at: PlaceContext = { workspace: workspaceIn(id, account), ...(account ? { account } : {}), ...(orgId ? { org: orgId } : {}) };
     const team = cardLine(org.name, MAX_NAME);
     out.push({ key: at.workspace, name, line: team ? `Workspace · ${team}` : "Workspace", kind: "workspace", context: at });
     for (const p of list(w.projects)) {
@@ -52,7 +52,7 @@ export function readPlaces(raw: unknown): AskPlace[] {
   return out;
 }
 
-// A chat put in a project from the chat list keeps the workspace's bare id.
+// A chat put in a project from the chat list kept the workspace's bare id once.
 const sameWorkspace = (p: AskPlace, here: Here): boolean => !!here.workspace && (p.context.workspace === here.workspace || (!here.workspace.includes("/") && bare(p.context.workspace) === here.workspace));
 const isHere = (p: AskPlace, here: Here): boolean => sameWorkspace(p, here) && bare(p.context.project) === bare(here.project);
 
@@ -69,6 +69,16 @@ export function otherPlaces(places: readonly AskPlace[], here: Here): AskPlace[]
 export function findPlaces(places: readonly AskPlace[], typed: string): AskPlace[] {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   return places.filter((p) => { const text = `${p.name} ${p.line}`.toLowerCase(); return words.every((w) => text.includes(w)); });
+}
+
+/**
+ * The whole id of the workspace of a chat that holds only the bare one (core/workspaceId.ts), or undefined when it needs none, no
+ * place the person has fits it, or two do: the same bare id in two accounts.
+ */
+export function wholeWorkspace(places: readonly AskPlace[], chat: Pick<Conversation, "projectId" | "projectWorkspace">): string | undefined {
+  if (!chat.projectId || !lacksAccount(chat.projectWorkspace)) return undefined;
+  const fits = places.filter((p) => p.kind === "project" && isHere(p, { workspace: chat.projectWorkspace, project: chat.projectId }));
+  return fits.length === 1 ? fits[0]?.context.workspace : undefined;
 }
 
 /** Where a chat works: its project, or else where the window is. */

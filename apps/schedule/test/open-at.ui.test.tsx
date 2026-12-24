@@ -50,6 +50,10 @@ describe("opened at an event", () => {
     expect(field("Title").value).toBe("Dentist");
     expect(lab.besideItems.filter(Boolean)).toEqual([]);
   });
+  it("opens the one another app asks for by its id", async () => {
+    await handOver({ intent: "show.event", data: { id: "review" }, from: "com.example.app" });
+    expect(dialog()).toContain("Budget review");
+  });
   it("says so when the event is no longer on that day, and opens nothing", async () => {
     await handOver({ eventId: "standup", day: "2024-02-27" });
     await handOver({ eventId: "gone", day: "2024-02-28" });

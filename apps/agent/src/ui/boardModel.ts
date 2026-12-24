@@ -6,6 +6,7 @@ import { boardStatus, type BoardStatus } from "../core/liveboard/view";
 import { AUTO_MIN_STEPS, type BoardMode, type BoardTarget } from "../core/liveboard/types";
 import { readSettings } from "../core/settings";
 import type { Run } from "../core/types";
+import { sameWorkspace } from "../core/workspaceId";
 import type { ProjectChoice, UiState } from "./uiState";
 
 /** The Canvas app and the view a board opens in (the same pair the board's own links name, apps/canvas/src/links.ts). */
@@ -81,7 +82,7 @@ const STARTED: Record<NonNullable<BoardStatus["startedBy"]>, string> = {
 export function boardName(target: BoardTarget | undefined, contexts: ProjectChoice[] | null | undefined): string {
   if (target?.session) return "this chat's own board";
   if (!target?.ws) return "this workspace's board";
-  const ws = contexts?.find((c) => c.workspace === target.ws);
+  const ws = contexts?.find((c) => sameWorkspace(c.workspace, target.ws));
   if (target.prj) {
     const prj = ws?.projects.find((p) => p.id === target.prj);
     return prj ? `the ${prj.name} project's board` : "the project's board";

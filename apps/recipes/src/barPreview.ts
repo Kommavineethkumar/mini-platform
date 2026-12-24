@@ -14,17 +14,20 @@
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
 import {
   type Mode, type Recipe, type Routine, type SideEffect,
-  BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, allowed, describeSchedule, describeWhen, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
+  BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, stepAllowed, describeSchedule, describeWhen, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
+import { isQuestion } from "./question";
 import { nextRunOf } from "./skip";
 import { EACH_ASKS, eachAsks, eachLong, whenWords } from "./stepEach";
+import { fillFor, needsEvent } from "./events";
+import { eventOf } from "./when";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
 
 /** A routine as the view lists it: the stored routine, with the host's next run when known. */
 export type DryRoutine = Pick<Routine, "id" | "label" | "recipeId" | "enabled" | "schedule" | "tzOffsetMinutes" | "inputs" | "allow">
-  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil">>
+  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil" | "when" | "triggerOnEvent" | "eventInputs">>
   & { host?: { nextAt?: number | null; pausedReason?: string | null } };
 
 /** What the view holds when the shell asks. */
@@ -122,7 +125,7 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
     const name = step.action === BOT_TRIGGER && typeof step.input?.botTitle === "string" && !step.label
       ? `Trigger ${short(step.input.botTitle)}` : short(stepName(step));
     if (stopped) { out.push({ name, fate: "after", why: "not reached, because the run stops before it" }); continue; }
-    if (!allowed(recipe.actions, step.action) || (allow.length && !allowed([...allow], step.action))) {
+    if (!stepAllowed(recipe.actions, step.action) || (allow.length && !stepAllowed([...allow], step.action))) {
       out.push({ name, fate: "notAllowed", why: "skipped: it is not on the list of allowed actions" });
       continue;
     }
@@ -137,6 +140,7 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
     if (!mayRun(recipe.mode, side)) { out.push({ name, fate: "mode", why: `skipped: ${gateReason(side)}` }); continue; }
     if (eachAsks(step, side)) { out.push({ name, fate: "asks", why: `skipped: ${EACH_ASKS}` }); continue; }
     if (step.ask) { out.push({ name, fate: "asks", why: "skipped: it asks you first, and the bar can't say yes to it" }); continue; }
+    if (isQuestion(step)) { out.push({ name, fate: "runs", why: `would stop here and wait for your answer${step.when ? `, ${whenWords(step.when, recipe.inputs)}` : ""}` }); continue; }
     const extras = [...(step.each ? [eachLong(step.each)] : []), ...(step.when ? [whenWords(step.when, recipe.inputs)] : [])].map((x) => `, ${x}`).join("");
     out.push({ name, fate: "runs", why: `${side === "none" ? "would run, reading only" : side === "local" ? "would run, changing things on this device" : side === "external" ? "would run, and it reaches outside Mini" : "would run, and it deletes"}${extras}` });
   }
@@ -215,7 +219,7 @@ function routineRun(ask: DryAsk, ctx: RecipesDryContext) {
     return refused("routineRun", `Its recipe ${q(r.recipeId)} was deleted, so nothing would run and the routine would be paused, saying why.`, `${q(r.label)} would not run: its recipe was deleted`);
   }
   const steps = planSteps(recipe, r.allow ?? [], ctx.actions);
-  const problem = inputProblem(recipe, r.inputs ?? {});
+  const problem = (r.when ? needsEvent(eventOf(r), recipe.inputs, r.inputs ?? {}, fillFor(eventOf(r), recipe.inputs, r.eventInputs)) : null) ?? inputProblem(recipe, r.inputs ?? {});
   const agent: AgentPart = !recipe.prompt.trim() ? "none" : problem || stopsEarly(steps) ? "notReached" : "background";
   const asAsk = (r.createdBy ?? "you") !== "you";
   const bot = r.botTrigger ? short(r.botTrigger.botTitle || "a bot") : null;

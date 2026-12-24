@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plainTextOf } from "../src/ui/MessageMenu";
+import { plainTextOf } from "../src/ui/plainText";
 
 describe("Copy as plain text", () => {
   it("drops Markdown symbols and keeps the words", () => {

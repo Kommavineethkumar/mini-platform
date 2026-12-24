@@ -36,6 +36,7 @@ export function LimitsDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
     try {
       for (const c of changes) await spending.call("spending.limit.set.v1", { limit: c.limit, ...(c.name === ALL ? {} : { category: c.name }) });
       onClose();
+      if (changes.length) desk.say(changes.length === 1 ? "Limit saved." : "Limits saved.");
     } catch (e) {
       setError(messageOf(e));
       setBusy(false);
@@ -51,7 +52,7 @@ export function LimitsDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
     );
   };
   return (
-    <Dialog title="Monthly limit" sub="Spending shows what is left. It never stops you from adding an entry." width={420} onClose={onClose}
+    <Dialog title="Monthly limit" sub="Spending shows what is left. It never stops you from adding an entry." width={420} typed={[...now].filter(([, limit]) => limit)} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <div class="fields">
         <ErrorNote error={error} />
@@ -70,15 +71,16 @@ export function CategoriesDialog({ desk, onClose }: { desk: Desk; onClose: () =>
   const { categories } = desk.setup;
   const [names, setNames] = useState<Record<string, string>>({});
   const [fresh, setFresh] = useState("");
-  const [error, setError] = useState<{ id: string; message: string } | null>(null);
+  const [error, setError] = useState<{ id: string; message: string } | null>(null), [said, setSaid] = useState("");
   const adding = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
   useListMotion(list, categories.map((c) => c.id));
 
-  async function save(id: string, input: { category?: string; name?: string; hidden?: boolean }): Promise<boolean> {
+  async function save(id: string, input: { category?: string; name?: string; hidden?: boolean }, done: string): Promise<boolean> {
     setError(null);
     try {
       await spending.call("spending.category.save.v1", input);
       await desk.refresh();
+      setSaid(done);
       return true;
     } catch (e) {
       setError({ id, message: messageOf(e) });
@@ -88,27 +90,29 @@ export function CategoriesDialog({ desk, onClose }: { desk: Desk; onClose: () =>
   /** A new name is saved with Enter or on leaving the field; an empty one puts the old name back. */
   async function rename(id: string, was: string): Promise<void> {
     const name = names[id]?.trim();
-    if (name && name !== was && !(await save(id, { category: was, name }))) return;
+    if (name && name !== was && !(await save(id, { category: was, name }, `${was} is now ${name}.`))) return;
     setNames(({ [id]: _done, ...rest }) => rest);
   }
   async function add(): Promise<void> {
     if (!fresh.trim()) return;
-    if (await save("new", { name: fresh })) setFresh("");
+    if (await save("new", { name: fresh }, `Added ${fresh.trim()}.`)) setFresh("");
     adding.current?.querySelector("input")?.focus();
   }
 
   return (
-    <Dialog title="Categories" sub="A hidden category is not offered for new entries. Entries that have it keep it." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+    <Dialog title="Categories" sub="A hidden category is not offered for new entries. Entries that have it keep it." width={420} typed={[fresh.trim()]} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <div ref={adding} class="cat-add">
         <Field label="New category" value={fresh} placeholder="Pets" onInput={(v) => { setError(null); setFresh(v.slice(0, NAME_MAX)); }} onEnter={() => void add()} invalid={error?.id === "new"} describedBy="cat-problem" />
         <Button onClick={() => void add()} disabled={!fresh.trim()}>Add category</Button>
         {error?.id === "new" && <p id="cat-problem" class="cat-problem" role="alert">{error.message}</p>}
       </div>
-      <ul ref={list} class="cats">
+      <p class="sr-only" role="status">{said}</p>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul ref={list} class="cats" role="list">
         {categories.map((c) => (
           <li key={c.id} data-flip-key={c.id} data-hidden={c.hidden || undefined} onFocusOut={(e) => { if ((e.target as HTMLElement).tagName === "INPUT") void rename(c.id, c.name); }}>
             <Field ariaLabel={`Name of ${c.name}`} value={names[c.id] ?? c.name} onInput={(v) => setNames({ ...names, [c.id]: v.slice(0, NAME_MAX) })} onEnter={() => void rename(c.id, c.name)} error={error?.id === c.id ? error.message : undefined} />
-            {c.id !== "other" && <Button size="sm" kind="ghost" label={`${c.hidden ? "Show" : "Hide"} ${c.name}`} onClick={() => void save(c.id, { category: c.name, hidden: !c.hidden })}>{c.hidden ? "Show" : "Hide"}</Button>}
+            {c.id !== "other" && <Button size="sm" kind="ghost" label={`${c.hidden ? "Show" : "Hide"} ${c.name}`} onClick={() => void save(c.id, { category: c.name, hidden: !c.hidden }, c.hidden ? `${c.name} is offered again.` : `${c.name} is hidden.`)}>{c.hidden ? "Show" : "Hide"}</Button>}
           </li>
         ))}
       </ul>

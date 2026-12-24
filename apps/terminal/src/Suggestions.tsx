@@ -10,6 +10,12 @@ import type { TeamShare } from "./shareRoom";
 import { since } from "./SidePanel";
 import { MY_SUGGESTIONS_MOST, coverSuggestion, secretsInSuggestion, suggestProblem, tidySuggestion, type SuggestDraft, type TeamSuggestion } from "./suggest";
 
+/** Under a command with parts that each person fills in. */
+export function OwnParts({ command }: { command: string }) {
+  const parts = placeholders(command);
+  return parts.length ? <p class="shareleft">Put your own in place of {parts.map((x) => `{{${x}}}`).join(", ")} before you press Enter.</p> : null;
+}
+
 /** What a person may do with suggestions. */
 export interface SuggestActs {
   /** The workspace or project. */
@@ -48,23 +54,20 @@ export function Suggestions(p: {
   if (!acts && !suggestions.length) return null;
   const full = suggestions.filter((s) => s.mine).length >= MY_SUGGESTIONS_MOST;
 
-  const row = (s: TeamSuggestion) => {
-    const parts = placeholders(s.command);
-    return (
-      <li key={s.key} data-flip-key={s.key}>
-        <pre class="sharepre cmd">{s.command}</pre>
-        {s.note && <p class="sharenote" dir="auto">{s.note}</p>}
-        {parts.length > 0 && <p class="shareleft">Put your own in place of {parts.map((x) => `{{${x}}}`).join(", ")} before you press Enter.</p>}
-        <div class="suggestfoot">
-          <span class="suggestwho">{s.by}, {s.waiting ? "not sent yet" : since(s.at, p.now)}</span>
-          {s.mine && acts && <LinkButton tone="danger" label={`Stop sharing ${s.command}`} onClick={() => acts.onStop(s)}>Stop sharing</LinkButton>}
-          {mine && acts ? <Button size="sm" kind="ghost" icon={s.worked ? "check" : undefined} pressed={s.worked} label={`This worked: ${s.command}`} onClick={() => acts.onWorked(s.worked ? null : s)}>This worked</Button>
-            : s.worked && <span class="suggestworked"><Icon name="check" size={14} />This worked</span>}
-          {p.onPut && <Button size="sm" icon="term" label={`Put at the prompt: ${s.command}`} onClick={() => p.onPut?.(s.command)}>Put at the prompt</Button>}
-        </div>
-      </li>
-    );
-  };
+  const row = (s: TeamSuggestion) => (
+    <li key={s.key} data-flip-key={s.key}>
+      <pre class="sharepre cmd">{s.command}</pre>
+      {s.note && <p class="sharenote" dir="auto">{s.note}</p>}
+      <OwnParts command={s.command} />
+      <div class="suggestfoot">
+        <span class="suggestwho"><bdi>{s.by}</bdi>, {s.waiting ? "not sent yet" : since(s.at, p.now)}</span>
+        {s.mine && acts && <LinkButton tone="danger" label={`Stop sharing ${s.command}`} onClick={() => acts.onStop(s)}>Stop sharing</LinkButton>}
+        {mine && acts ? <Button size="sm" kind="ghost" icon={s.worked ? "check" : undefined} pressed={s.worked} label={`This worked: ${s.command}`} onClick={() => acts.onWorked(s.worked ? null : s)}>This worked</Button>
+          : s.worked && <span class="suggestworked"><Icon name="check" size={14} />This worked</span>}
+        {p.onPut && <Button size="sm" icon="term" label={`Put at the prompt: ${s.command}`} onClick={() => p.onPut?.(s.command)}>Put at the prompt</Button>}
+      </div>
+    </li>
+  );
 
   return (
     <section ref={box} aria-label="Suggested commands">
@@ -102,7 +105,7 @@ function SuggestForm(p: SuggestActs & { onDone(): void }) {
       <ErrorNote error={error} />
       <div class="suggestfoot">
         <Button onClick={done}>Cancel</Button>
-        <Button kind="primary" icon="share" busy={busy} disabled={busy || asks || !!wrong || !tidySuggestion(draft).command} onClick={share}>Share with {p.team}</Button>
+        <Button kind="primary" icon="users" busy={busy} disabled={busy || asks || !!wrong || !tidySuggestion(draft).command} onClick={share}>Share with {p.team}</Button>
       </div>
     </div>
   );

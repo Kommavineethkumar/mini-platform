@@ -58,7 +58,7 @@ export function bringRefusal(c: Summary, currentId?: string): BringWhy | undefin
  * share is then left out of the list, title and all. With no run given this cannot know, so it does not refuse: an older
  * walled run still shows the chat, and `bringChat` (which checks every run, and the sub-agents under them) has the last word.
  */
-export function bringable(c: Summary & Pick<ConversationSummary, "lastRunId">, currentId?: string, lastRun?: Pick<Run, "context" | "steps">): boolean {
+export function bringable(c: Summary & Pick<ConversationSummary, "lastRunId">, currentId?: string, lastRun?: Pick<Run, "context" | "steps" | "private">): boolean {
   return !bringRefusal(c, currentId) && !(lastRun && !runMayShare(lastRun));
 }
 

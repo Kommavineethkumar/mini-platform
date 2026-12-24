@@ -4,7 +4,8 @@
 import { computed, signal } from "@preact/signals";
 import type { CollabScope, ContextsTree, MiniEvent } from "@mini/types";
 import { collabScopeKey } from "@mini/types/collab";
-import { api } from "../api/client";
+import { HostError, api } from "../api/client";
+import { COMING_MS } from "./coming";
 import { readTeamRoom } from "./coreRooms";
 import { HELLO_MS, type Hello } from "./firstDay";
 import { peopleOf, readHellos } from "./firstDayStore";
@@ -15,7 +16,7 @@ import { goToPerson, peopleHere } from "./peopleHere";
 import { openShared } from "./sharedItems";
 import { STARTER_APPS } from "./starterApps";
 import { placePath, readStarted, type Started } from "./starters";
-import { appById, connection, contexts } from "./store";
+import { appById, connection, contexts, toast } from "./store";
 import { loadShelf, rowsOf } from "./teamShelf";
 
 const KEY = "mini.newhere.v1";
@@ -82,7 +83,8 @@ export async function lookIfNew(again = false): Promise<void> {
     if (!news && !again && Date.now() - (askedHello.get(scope.key) ?? 0) < HELLO_AGAIN_MS) return;
     askedHello.set(scope.key, Date.now());
     // What a teammate left for them shows also when the welcome itself is over: it was left for a first day, whenever that is.
-    const seen = new Set(mine.heard), hellos = (await readHellos(scope)).filter((h) => h.to === me && Date.now() - h.at < HELLO_MS && !seen.has(helloKey(h))).sort((a, b) => b.at - a.at);
+    const seen = new Set(mine.heard), mail = tree?.accounts.find((a) => a.id === account)?.user.email?.toLowerCase();
+    const hellos = (await readHellos(scope, [{ userId: me, ...(mail ? { mail } : {}) }])).filter((h) => h.to === me && Date.now() - h.at < (h.ahead ? COMING_MS : HELLO_MS) && !seen.has(helloKey(h))).sort((a, b) => b.at - a.at);
     if (!news && !hellos.length) { if (again && found.peek()?.key === scope.key) found.value = null; return; }
     const path = placePath(scope), get = (p: string) => api.portal<unknown>(account, "GET", p);
     const [about, members, board, started, meets] = await Promise.all([get(path), peopleOf(scope, me), get(`${path}/board`), readStarted(scope), meetsOf(scope, hellos), loadShelf(scope)]);
@@ -134,6 +136,14 @@ export function openThing(t: Thing): boolean {
   // Looking at when a hello is leaves the card: it is not something to be done with.
   if (ok && t.kind !== "hello") { opened.value = new Set([...opened.peek(), t.key]); if (!newHere.peek()?.first) gotIt(); }
   return ok;
+}
+/** Open a task that was kept for them, and make it theirs. Nobody else is told to do it. */
+export function takeThing(t: Thing): boolean {
+  const scope = activeTeamScope.peek(), me = scope?.self?.id;
+  if (t.kind !== "task" || !scope || !me || !openThing(t)) return false;
+  void api.portal(scope.account ?? "", "PATCH", `tasks/${encodeURIComponent(t.taskId)}`, { assignee: `user:${me}`, base: { assignee: null, assigneeLabel: null } })
+    .then(() => toast(`“${t.title}” is yours`), (e) => toast(e instanceof HostError && e.status === 409 ? `Somebody else took “${t.title}” a moment ago` : `Mini could not make “${t.title}” yours. Take it on the board.`, { icon: "warn" }));
+  return true;
 }
 /** Go to what a teammate has open. */
 export function joinThem(id: string): boolean { const p = peopleHere.peek().find((x) => x.id === id); return !!p && goToPerson(p); }

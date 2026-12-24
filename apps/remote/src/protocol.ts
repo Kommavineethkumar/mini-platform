@@ -18,8 +18,10 @@ import type { SayDigest } from "./sayland";
 import type { HandDigest } from "./remotehand";
 import type { RunCardDigest } from "./runcard";
 import type { ToPhone } from "./tophone";
+import type { Today } from "./today";
 import type { PadDigest } from "./phonepad";
 import type { StatusDigest } from "./mystatus";
+import type { MatesDigest } from "./mates";
 import type { TeamDigest } from "./teamcard";
 
 // ------------------------------------------------------------------ Shell <-> Host Sync
@@ -320,12 +322,16 @@ export interface RemoteSnapshot {
    * days. Taken out of `shell.statusItems` (as `TOPHONE_STATUS`), so the top bar never shows it. Checked again as it arrives.
    */
   tophone?: ToPhone | null;
+  /** Labs, Today on your phone: the next events and what is due, while the switch is on. Taken out of `shell.statusItems` (as `TODAY_STATUS`). */
+  today?: Today | null;
   /** The pad an app on the computer puts on the paired phone (`mini.phone`). Taken out of `shell.statusItems` (as `PHONEPAD_STATUS`). */
   phonepad?: PadDigest | null;
   /** What teammates handed to the person, and who asks them to join. Taken out of `shell.statusItems` (as `TEAM_STATUS`). */
   team?: TeamDigest | null;
   /** What the person says to their team of how things are with them. Taken out of `shell.statusItems` (as `MYSTATUS_STATUS`). */
   mystatus?: StatusDigest | null;
+  /** Who is here, and whom the person can write to. Taken out of `shell.statusItems` (as `MATES_STATUS`). */
+  mates?: MatesDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands

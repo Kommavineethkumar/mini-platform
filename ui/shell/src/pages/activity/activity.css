@@ -12,4 +12,9 @@
 .act-sum { container-type: inline-size; }
 @container (min-width: 533px) and (max-width: 803px) { .act-pair { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; } }
 /* What the list leaves out: the reads made in the person's own name. */
+/* The filters give way before the button drops to a line of its own. */
+.act-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); }
+.act-filters > div { flex: 1 1 124px; min-width: 0; max-width: 170px; }
+.act-filters > div:first-child { flex: 2 1 150px; max-width: 240px; }
+.act-filters-end { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
 .act-folded { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }

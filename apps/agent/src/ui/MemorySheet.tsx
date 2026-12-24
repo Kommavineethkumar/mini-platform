@@ -1,17 +1,18 @@
-// Memory (PAR5, MEM4, flow AGT-26): what the agent knows, as items with a type, a scope and a source, each of which can be
-// edited, pinned, moved to another scope or forgotten, with words on each of those buttons. Items can be shown by type (facts,
-// preferences, procedures); finished tasks are the Episodes tab. Suggested items (a proposal, or anything learned after a page tried to instruct the agent) wait here for
-// a yes. One learned while a page was trying to instruct the agent (the run's injection guard flagged it, `source.flagged`)
-// is held in red with its source, and its Save asks once more before it keeps it (flow AGT-27). Finished tasks are
-// listed with how long they stay. Everything can be exported.
+// Memory (PAR5, MEM4, flow AGT-26, D162): what the agent remembers, in plain words. Each note says where it came from, and can
+// be edited, forgotten, pinned, moved or put aside, each with Undo. "To check" gathers everything that needs the person: what
+// the agent only suggests, notes that disagree, notes taken from a page, a file or an app, and notes that may be out of date
+// (core/memory/upkeep.ts). A suggestion learned while a page was trying to instruct the agent (`source.flagged`) is held in
+// red with its source, and its Save asks once more before it keeps it (flow AGT-27). Finished tasks are listed with how long
+// they stay. Everything can be exported.
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
 import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, textPx, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
-import { heldReason, scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
+import { appsRead, cameFrom, heldReason, memoryChecks, scopeWords, showCommit, typeWords, unconfirmed, type Commit, type MemoryChecks, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import type { DreamMode } from "../core/memory/config";
 import { plural, type Controller, type UiState } from "./controller";
@@ -31,10 +32,10 @@ const KINDS: { value: Kind; label: string }[] = [
   { value: "all", label: "All" },
   { value: "fact", label: "Facts" },
   { value: "preference", label: "Preferences" },
-  { value: "procedure", label: "Procedures" },
+  { value: "procedure", label: "How-tos" },
 ];
 
-/** The tab that lists a note: Episodes for a finished task, Suggested for a proposal, Faded for one that faded or was replaced. */
+/** The tab that lists a note: Past tasks for a finished task, To check for a suggestion, Not in use for one that faded or was replaced. */
 export function focusTab(it: Pick<MemoryItem, "type" | "status">): Tab {
   if (it.status === "proposed") return "suggested";
   if (it.status === "dormant" || it.status === "superseded") return "faded";
@@ -65,7 +66,12 @@ const heldSuggestion = (it: MemoryItem) => it.status === "proposed" && it.source
 /** Where a held suggestion came from, in words: the pages the run had read, or a page when none was kept. */
 const heldSource = (it: MemoryItem) => `Source: ${it.source.web?.length ? it.source.web.slice(0, 3).join(", ") : "a web page the agent read"}, not you.`;
 
-function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
+/** What a row in "To check" asks about its note: why it is there, and the one press that settles it. */
+interface Ask { why?: string; yes: string; onYes: () => void }
+
+function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask?: Ask }) {
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const [details, setDetails] = useState(false);
   const [confirmSave, setConfirmSave] = useState(false);
   const held = heldSuggestion(it);
   const [edit, setEdit] = useState<string | undefined>();
@@ -99,6 +105,19 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
   // The edit box takes the keyboard when it opens (`autoFocus` alone does nothing in a page that already had a focus).
   useLayoutEffect(() => { if (edit !== undefined) rowRef.current?.querySelector<HTMLInputElement>("input")?.focus(); }, [edit !== undefined]);
   const cancelEdit = () => { if (!savingEdit.current) changeEdit(undefined); };
+  // Escape while a note is being changed leaves the change, not the whole sheet; the next Escape closes the sheet.
+  // Listens on the window, before the sheet's own Escape (as the paste form does).
+  useEffect(() => {
+    if (edit === undefined) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || !rowRef.current?.contains(e.target as Node)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      cancelEdit();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [edit !== undefined]);
   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
   const m = s.memory;
   // Opened at this note (a row from Notes' shelf): brought into view once.
@@ -112,13 +131,17 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
   const here = typeof c.sheetRoom === "function" ? c.sheetRoom() : undefined;
   const sendBack = it.brought && it.room && here?.id === it.room ? (it.brought.fromName ? `Send it back to ${it.brought.fromName}` : "Send it back") : undefined;
   // Move to: this chat, this project, this workspace, or everywhere (it follows the person into each personal workspace).
-  const moves: { value: ScopeKind | ""; label: string }[] = [
-    { value: "", label: "Move to…" },
-    ...(m.ctx.chatId && it.scope !== "chat" ? [{ value: "chat" as const, label: "This chat" }] : []),
-    ...(m.ctx.project && it.scope !== "project" ? [{ value: "project" as const, label: "This project" }] : []),
-    ...(it.scope !== "workspace" ? [{ value: "workspace" as const, label: "This workspace" }] : []),
-    ...(m.personWide && !it.origin.org && !m.ctx.org && it.scope !== "person" ? [{ value: "person" as const, label: "Everywhere" }] : []),
+  const moves: { value: ScopeKind; label: string }[] = [
+    ...(m.ctx.chatId && it.scope !== "chat" ? [{ value: "chat" as const, label: "Use only in this chat" }] : []),
+    ...(m.ctx.project && it.scope !== "project" ? [{ value: "project" as const, label: "Use in this project" }] : []),
+    ...(it.scope !== "workspace" ? [{ value: "workspace" as const, label: "Use in this workspace" }] : []),
+    ...(m.personWide && !it.origin.org && !m.ctx.org && it.scope !== "person" ? [{ value: "person" as const, label: "Use everywhere" }] : []),
   ];
+  const used = it.status === "active" && !it.struck;
+  // What a suggestion would take the place of, unless its reason already says so.
+  const replaces = it.status === "proposed" ? s.memory.items.filter((i) => it.conflictWith?.includes(i.id) && !it.why?.includes(i.text.slice(0, 80))) : [];
+  const editable = it.type !== "episode" && it.status !== "superseded";
+  const pick = (go: () => void) => () => { setMenuAt(null); go(); };
   return (
     <li ref={rowRef} data-flip-key={it.id} class={`mem-item ${it.status}${held ? " held" : ""}${focused ? " focus" : ""}`} aria-current={focused ? "true" : undefined}>
       <div class="mem-main">
@@ -129,25 +152,25 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
             trailing={<><Button size="sm" kind="primary" onClick={() => void saveEdit()} disabled={saving}>{saving ? "Saving…" : "Save"}</Button><Button size="sm" onClick={cancelEdit} disabled={saving}>Cancel</Button></>} />
         )}
         {it.type === "episode" && it.detail && <div class="mem-sub">{it.detail.slice(0, 160)}</div>}
+        <div class="mem-sub mem-from"><From c={c} it={it} chat={chat} />{it.type === "episode" ? ` · ${daysLeft(it)}` : ""}</div>
+        {held && <div class="mem-sub mem-held-source">{heldSource(it)}</div>}
+        {(ask?.why ?? it.why) && <div class="mem-sub">{ask?.why ?? it.why}</div>}
+        {replaces.length > 0 && <div class="mem-sub">Saving it replaces {replaces.map((i) => `“${i.text}”`).join(" and ")}.</div>}
         <div class="mem-chips">
           {held && <Pill kind="danger" icon="warn">Held: a page tried to instruct</Pill>}
-          <Pill>{it.digest ? (it.digest.period === "week" ? "Weekly digest" : "Daily digest") : typeWords(it.type)}</Pill>
-          <Pill icon={it.scope === "person" ? "user" : it.scope === "project" ? "folder" : "note"}>{scopeWords(it.scope)}</Pill>
+          {it.digest && <Pill>{it.digest.period === "week" ? "Weekly summary" : "Daily summary"}</Pill>}
           {it.room && <Pill kind="neutral" icon="grid">{roomWords(it)}</Pill>}
           {it.brought && <Pill kind="neutral" icon="lock">{broughtWords(it)}</Pill>}
           {it.pinned && <Pill icon="pin">Pinned</Pill>}
-          {it.struck ? <Pill kind="neutral" icon="minus">Struck out: not used</Pill> : null}
+          {it.struck ? <Pill kind="neutral" icon="minus">Not used: you turned it off</Pill> : null}
           {!it.struck && readSettings(c.mini.settings).memoryConfig.hold && heldReason(it) ? <Pill kind="warn" icon="warn">Waiting for you in Notebook</Pill> : null}
           {it.author === "dream" && <Pill kind="neutral">Tidied</Pill>}
-          {it.status === "dormant" && <Pill kind="neutral" icon="clock">Faded</Pill>}
+          {it.status === "dormant" && <Pill kind="neutral" icon="clock">Not used for a long time</Pill>}
           {it.status === "superseded" && <Pill kind="neutral">Replaced</Pill>}
-          {it.conflictWith?.length ? <Pill kind="warn" icon="warn">May disagree with another note</Pill> : null}
+          {!ask && used && it.conflictWith?.length ? <Pill kind="warn" icon="warn">May disagree with another note</Pill> : null}
+          {!ask && used && unconfirmed(it) ? <Pill kind="warn" icon="warn">Not confirmed by you</Pill> : null}
         </div>
-        {held && <div class="mem-sub mem-held-source">{heldSource(it)}</div>}
-        <div class="mem-sub">{sourceLine(it, chat)}{it.type === "episode" ? ` · ${daysLeft(it)}` : ""}</div>
-        {it.why && <div class="mem-sub">{it.why}</div>}
-        {it.about && <div class="mem-sub">About {it.about.name}</div>}
-        {it.aliases?.length ? <div class="mem-sub">Also found by: {it.aliases.join(", ")}</div> : null}
+        {details && <Details c={c} it={it} />}
       </div>
       <div class="mem-acts">
         {held ? (
@@ -168,22 +191,108 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
           </>
         ) : (
           <>
-            {it.digest ? null : it.type === "episode" ? (
+            {ask && <Button size="sm" label={`${ask.yes}: ${it.text}`} disabled={edit !== undefined} onClick={ask.onYes}>{ask.yes}</Button>}
+            {!ask && it.type !== "episode" && !used && <Button size="sm" label={`Use again: ${it.text}`} onClick={() => void (it.struck ? c.strikeMemory(it.id, false) : c.useMemoryAgain(it.id))}>Use again</Button>}
+            {it.type === "episode" && !it.digest && (
               <button type="button" class="pick" aria-pressed={it.kept} title={it.kept ? "Kept longer" : "Keep longer than the usual 30 days"} onClick={() => void c.keepTask(it.id, !it.kept)}>
-                <Icon name="pin" size={11} />{it.kept ? "Kept" : "Keep"}
+                <Icon name="pin" size={12} />{it.kept ? "Kept" : "Keep"}
               </button>
-            ) : (
-              <Button size="sm" kind="ghost" icon="pin" label={it.pinned ? `Unpin: ${it.text}` : `Pin: ${it.text}`} pressed={it.pinned} onClick={() => void c.pinMemory(it.id, !it.pinned)}>{it.pinned ? "Unpin" : "Pin"}</Button>
             )}
-            {it.type !== "episode" && it.status !== "superseded" && <Button size="sm" kind="ghost" icon="edit" label={`Edit: ${it.text}`} disabled={edit !== undefined}
+            {editable && <Button size="sm" kind="ghost" icon="edit" label={`Edit: ${it.text}`} disabled={edit !== undefined}
               onClick={() => { if (!savingEdit.current && currentEdit.current === undefined) changeEdit(it.text); }}>Edit</Button>}
-            {moves.length > 1 && it.type !== "episode" && it.status !== "superseded" && <Select<ScopeKind | ""> ariaLabel={`Move to: ${it.text}`} value="" options={moves} onChange={(v) => v && void c.moveMemory(it.id, v)} width={124} />}
             {sendBack && <Button size="sm" kind="ghost" label={`${sendBack}: ${it.text}`} onClick={() => void c.sendBackMemory(it.id)}>{sendBack}</Button>}
             <Button size="sm" kind="ghost" icon="trash" label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)}>Forget</Button>
+            <IconButton icon="more" size={14} label={`More for: ${it.text}`} title="More" haspopup="menu" expanded={!!menuAt} disabled={edit !== undefined}
+              onClick={(e) => {
+                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                setMenuAt(menuAt ? null : { x: r.left, y: r.bottom + 4 });
+              }} />
+            {menuAt && (
+              <Popover x={menuAt.x} y={menuAt.y} width={MORE_VIEWS_WIDTH} label="More for this note" onClose={() => setMenuAt(null)}>
+                {editable && <MenuItem icon="pin" onClick={pick(() => void c.pinMemory(it.id, !it.pinned))}>{it.pinned ? "Unpin" : "Pin"}</MenuItem>}
+                {editable && used && <MenuItem icon="minus" onClick={pick(() => void c.strikeMemory(it.id, true))}>Stop using</MenuItem>}
+                {editable && moves.map((v) => <MenuItem key={v.value} onClick={pick(() => void c.moveMemory(it.id, v.value))}>{v.label}</MenuItem>)}
+                <MenuItem icon="info" onClick={pick(() => setDetails(!details))}>{details ? "Hide details" : "Show details"}</MenuItem>
+              </Popover>
+            )}
           </>
         )}
       </div>
     </li>
+  );
+}
+
+/** Where a note came from, in one line: who, in which chat (which opens it), after reading what, and when. */
+function From({ c, it, chat }: { c: Controller; it: MemoryItem; chat?: string }) {
+  const id = it.source.chatId;
+  const inChat = id && it.source.kind !== "sheet" && it.source.kind !== "migration";
+  return (
+    <>
+      {cameFrom(it)}
+      {inChat ? (chat ? <> in <button type="button" class="mem-chat" title="Open this chat" onClick={() => c.openMemoryChat(id)}>{chat}</button></> : " in a chat that is gone") : null}
+      {` · ${fullDay(it.source.at || it.createdAt)}`}
+    </>
+  );
+}
+
+/** The rest of what is known about a note, for who asks. */
+function Details({ c, it }: { c: Controller; it: MemoryItem }) {
+  const often = readSettings(c.mini.settings).memoryConfig;
+  const rows: [string, string][] = [
+    ["Kind", typeWords(it.type)],
+    ["Applies to", scopeWords(it.scope)],
+    ["Used", it.uses ? `${plural(it.uses, "time")}${it.lastUsedAt ? `, last on ${fullDay(it.lastUsedAt)}` : ""}` : "Not yet"],
+    ...(it.updatedAt > it.createdAt ? [["Last changed", fullDay(it.updatedAt)] as [string, string]] : []),
+    ...(it.checkedAt ? [["Confirmed by you", fullDay(it.checkedAt)] as [string, string]] : []),
+    ...(it.source.web?.length ? [["Pages read before", it.source.web.join(", ")] as [string, string]] : []),
+    ...(it.source.tools?.length ? [["Also looked at", appsRead(it.source.tools)] as [string, string]] : []),
+    ...(it.about ? [["About", it.about.name] as [string, string]] : []),
+    ...(it.aliases?.length ? [["Also found by", it.aliases.join(", ")] as [string, string]] : []),
+    ...(it.supersededAt ? [["Deleted for good", `after ${often.supersededDays} days`] as [string, string]] : []),
+  ];
+  return <dl class="mem-details">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+}
+
+/** Rows shown at once in each part of To check. */
+const CHECK_ROWS = 5;
+
+function CheckPart({ title, sub, action, rows }: { title: string; sub: string; action?: ComponentChildren; rows: ComponentChildren[] }) {
+  const [all, setAll] = useState(false);
+  if (!rows.length) return null;
+  const rest = rows.length - CHECK_ROWS;
+  return (
+    <section class="mem-check" aria-label={title}>
+      <div class="mem-check-head">
+        <div><div class="menu-head">{title}</div><div class="mem-sub">{sub}</div></div>
+        {action}
+      </div>
+      <ul class="mem-list">{all ? rows : rows.slice(0, CHECK_ROWS)}</ul>
+      {!all && rest > 0 && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${rest} more`}</Button>}
+    </section>
+  );
+}
+
+/** Everything that needs the person, most important first, each with the one press that settles it. */
+function Checks({ c, s, checks }: { c: Controller; s: UiState; checks: MemoryChecks }) {
+  const { waiting, disagree, outside, old } = checks;
+  if (!checks.count) return <Empty icon="check" title="Nothing to check" sub="When the agent is not sure about something it remembers, it asks here." />;
+  return (
+    <>
+      <CheckPart title="Suggested" sub="The agent does not use these until you save them."
+        rows={waiting.map((i) => <Row key={i.id} c={c} s={s} it={i} />)} />
+      <CheckPart title="These disagree" sub="Keep the one that is right. The agent stops using the other."
+        rows={disagree.map((group) => (
+          <li key={group[0].id} class="mem-group">
+            <ul class="mem-list">{group.map((i) => <Row key={i.id} c={c} s={s} it={i} ask={{ yes: "Keep this one", onYes: () => void c.settleMemory(i.id) }} />)}</ul>
+            <Button size="sm" onClick={() => void c.bothRightMemory(group[0].id)}>{group.length > 2 ? "All are right" : "Both are right"}</Button>
+          </li>
+        ))} />
+      <CheckPart title="Not your words" sub="The agent took these from a page, a file or an app. It treats them with care until you keep them."
+        action={outside.length > 1 ? <Button size="sm" onClick={() => void c.confirmMemory(outside.map((i) => i.id))}>Keep all</Button> : undefined}
+        rows={outside.map((i) => <Row key={i.id} c={c} s={s} it={i} ask={{ yes: "Keep", onYes: () => void c.confirmMemory([i.id]) }} />)} />
+      <CheckPart title="May be out of date" sub="Change or forget what is no longer true."
+        rows={old.map(({ item, why }) => <Row key={item.id} c={c} s={s} it={item} ask={{ why, yes: "Still true", onYes: () => void c.confirmMemory([item.id]) }} />)} />
+    </>
   );
 }
 
@@ -192,7 +301,7 @@ const BY: Record<string, string> = { person: "You", agent: "The agent", dream: "
 const byWords = (by: string) => by.split(", ").map((b) => BY[b] ?? b).map((w, i) => (i ? w.toLowerCase() : w)).join(" and ");
 const fullDay = (t: number) => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
-/** The notes as the agent reads them: a list of files, or one file's text. Read-only; notes are edited under Items. */
+/** The notes as the agent reads them: a list of files, or one file's text. Read-only; notes are edited under Notes. */
 function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; onOpen: (path?: string) => void }) {
   const f = open ? files.find((x) => x.path === open) : undefined;
   const previewHead = useRef<HTMLDivElement>(null);
@@ -228,12 +337,12 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
   if (!files.length) return <Empty icon="file" title="No files yet" sub="What the agent remembers is also laid out as a folder of files it can list, read and search. They appear once something is remembered." />;
   return (
     <div>
-      <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-2) 0 var(--sp-05)" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Items.</div>
+      <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-2) 0 var(--sp-05)" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Notes.</div>
       <ul class="mem-list" aria-label="Memory files" ref={fileList}>
         {files.map((x) => (
           <li key={x.path}>
             <button type="button" class="mem-filerow" onClick={(e) => go(e, x.path, "preview")}>
-              <Icon name="file" size={13} />
+              <Icon name="file" size={14} />
               <span class="mem-path">{x.path}</span>
               {x.ids.length > 0 && <span class="muted">{plural(x.ids.length, "note")}</span>}
             </button>
@@ -278,7 +387,7 @@ function TidySetting({ c, mode, onChosen }: { c: Controller; mode: DreamMode; on
   return (
     <div class="mem-tidy-setting">
       <Select<DreamMode> label="Tidying" value={mode} options={TIDY_MODES} onChange={(v) => void choose(v)} disabled={saving} width={160}
-        hint="Apply tidies on its own, and each tidy can be undone. Propose waits for your yes under Suggested. Off never tidies." />
+        hint="Apply tidies on its own, and each tidy can be undone. Propose waits for your yes under To check. Off never tidies." />
       {error && <ErrorNote error={error} />}
     </div>
   );
@@ -394,14 +503,14 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     setKind("all");
   }, [focusItem?.id]);
   const items = m.open && available ? m.items : [];
-  const proposed = items.filter((i) => i.status === "proposed");
-  const live = items.filter((i) => i.status === "active" && i.type !== "episode");
+  const checks = memoryChecks(items);
+  const live = items.filter((i) => i.status === "active" && i.type !== "episode" && !i.struck);
   const shown = matchNotebook(kind === "all" ? live : live.filter((i) => i.type === kind), find);
-  const tasks = items.filter((i) => i.type === "episode" && i.status !== "proposed");
-  const faded = items.filter((i) => i.status === "dormant" || i.status === "superseded");
+  const tasks = items.filter((i) => i.type === "episode" && i.status !== "proposed" && !i.struck);
+  const faded = items.filter((i) => i.status === "dormant" || i.status === "superseded" || (!!i.struck && i.status === "active"));
   const groups: ScopeKind[] = ["person", "workspace", "project", "chat"];
   // An item forgotten, added or moved to another scope: its row goes, comes or travels. Another view or kind is another list.
-  const listed = tab === "suggested" ? proposed : tab === "tasks" ? tasks : tab === "faded" ? faded : tab === "items" ? shown : [];
+  const listed = tab === "tasks" ? tasks : tab === "faded" ? faded : tab === "items" ? shown : [];
   const listRef = useRef<HTMLDivElement>(null);
   useListMotion(listRef, groups.flatMap((g) => listed.filter((i) => i.scope === g).map((i) => i.id)), { view: `${tab}|${kind}|${find}` });
   if (!m.open) return null;
@@ -418,7 +527,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     : dream === "off"
       ? { can: false, line: "Tidying is off in the Agent's settings." }
       : dream === "propose"
-        ? { can: true, line: `The agent suggests tidy-ups ${often} and waits for your yes under Suggested.` }
+        ? { can: true, line: `The agent suggests tidy-ups ${often} and waits for your yes under To check.` }
         : { can: true, line: `The agent tidies its notes ${often}: it merges repeats and drops what is stale. Each tidy can be undone.` };
   const canImport = available && !off && !offHere && !m.hereFailed;
   // Customs (labs): in a Room, what is typed here is kept in that Room, so the field says so.
@@ -462,14 +571,14 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         })}
       </div>
     );
-  // Notebook, Items and Episodes are always tabs; Suggested and Faded only when they hold something. The rest are rows
+  // Notebook, Notes and Past tasks are always tabs; To check and Not in use only when they hold something. The rest are rows
   // of "More memory views", and the open one is a tab while it is open.
   const views: { value: Tab; label: string; shown: boolean }[] = [
     ...(notebookOn ? [{ value: "notebook" as const, label: "Notebook", shown: true }] : []),
-    { value: "items", label: `Items${live.length ? ` · ${live.length}` : ""}`, shown: true },
-    { value: "tasks", label: `Episodes${tasks.length ? ` · ${tasks.length}` : ""}`, shown: true },
-    { value: "suggested", label: `Suggested${proposed.length ? ` · ${proposed.length}` : ""}`, shown: proposed.length > 0 },
-    { value: "faded", label: `Faded${faded.length ? ` · ${faded.length}` : ""}`, shown: faded.length > 0 },
+    { value: "items", label: `Notes${live.length ? ` · ${live.length}` : ""}`, shown: true },
+    { value: "suggested", label: `To check${checks.count ? ` · ${checks.count}` : ""}`, shown: checks.count > 0 },
+    { value: "tasks", label: `Past tasks${tasks.length ? ` · ${tasks.length}` : ""}`, shown: true },
+    { value: "faded", label: `Not in use${faded.length ? ` · ${faded.length}` : ""}`, shown: faded.length > 0 },
     { value: "files", label: "Files", shown: false },
     { value: "history", label: "History", shown: false },
   ];
@@ -500,7 +609,8 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   }, [leavePasteOnEscape, m.importBusy, c]);
   // Focus follows the form: the paste box when it opens, the Import button when Escape or Cancel leaves it (a tab pick keeps
   // the focus the person chose). Without this the box disappears under the cursor and the keyboard falls back to the page.
-  // A note forgotten, kept or declined leaves the list: the keyboard goes to the one that took its place.
+  // A note forgotten, kept or declined leaves the list: the keyboard goes to the one that took its place. Undo goes once it is
+  // pressed: the keyboard goes to the open tab, above the list.
   useEffect(() => {
     const sheet = footRef.current?.closest<HTMLElement>(".mini-sheet");
     if (!sheet) return;
@@ -509,7 +619,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       const to = row ?? rows[Math.min(at, rows.length - 1)];
       return (row && to?.querySelector<HTMLElement>('[aria-label^="Edit: "]:not(:disabled)'))
         || to?.querySelector<HTMLElement>(".mem-acts button:not(:disabled), .nb-acts button:not(:disabled)") || sheet.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    }, { rows: ".mem-item, .nb-line", only: ".mem-item, .nb-line" });
+    }, { rows: ".mem-item, .nb-line", only: ".mem-item, .nb-line, .mem-notice" });
   }, [m.open]);
   const formShown = !!m.importing && canImport && !m.loading && !m.readFailed;
   useEffect(() => {
@@ -524,7 +634,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   }, [formShown]);
   const moreViews = views.filter((v) => !v.shown && v.value !== tab);
   return (
-    <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
+    <Sheet title="Memory" sub="What the agent remembers, and where it came from." width={560} onClose={close} label="Agent memory">
       {off && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -549,11 +659,11 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       {available && <HereSwitch c={c} s={s} />}
       {m.error && <ErrorNote error={m.error} />}
       {exportError && <ErrorNote error={exportError} />}
-      {available && m.notice && (
-        <Banner tone="ok" role="status" action={m.undo ? <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button> : undefined}>{m.notice}</Banner>
-      )}
-      {available && !m.notice && m.undo && (
-        <Banner tone="ok" role="status" action={<Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button>}>Saved.</Banner>
+      {/* Undo stays in sight wherever the list is scrolled to. */}
+      {available && (m.notice || m.undo) && (
+        <div class="mem-notice">
+          <Banner tone="ok" role="status" action={m.undo ? <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button> : undefined}>{m.notice ?? "Saved."}</Banner>
+        </div>
       )}
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
@@ -561,7 +671,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <div ref={formRef} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <TextArea label="Memories to import" value={paste} onInput={setPaste} rows={8} disabled={m.importBusy}
             placeholder="Paste the list here, one note per line"
-            hint="In ChatGPT, ask: What do you remember about me? Copy the answer and paste it here. Mini adds each note to Suggested so you can keep or skip it." />
+            hint="In ChatGPT, ask: What do you remember about me? Copy the answer and paste it here. Mini puts each note under To check so you can keep or skip it." />
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center" }}>
             {m.importBusy && <Spinner size={14} />}
             <Button kind="ghost" onClick={leaveForm} disabled={m.importBusy}>Cancel</Button>
@@ -574,48 +684,49 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <>
           {!offHere && !m.hereFailed && (<>
             <Field label="Add something" value={note} onInput={value => { noteText.current = value; noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
-            <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-              <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
-              <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
-            </div>
+            <details class="mem-more"><summary>More options</summary><div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+              <Select<MemoryType> ariaLabel="Kind of note" value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
+              <Select<ScopeKind> ariaLabel="Where it applies" value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
+            </div></details>
           </>)}
-          {live.length > 0 && (
-            <fieldset aria-label="Show items" class="mem-kinds">
+          {(new Set(live.map((i) => i.type)).size > 1 || kind !== "all") && (
+            <fieldset aria-label="Show notes" class="mem-kinds">
               {KINDS.map((k) => {
                 const n = k.value === "all" ? live.length : live.filter((i) => i.type === k.value).length;
+                if (!n && k.value !== kind) return null;
                 return <Button key={k.value} size="sm" kind={kind === k.value ? undefined : "ghost"} pressed={kind === k.value} onClick={() => setKind(k.value)}>{n ? `${k.label} · ${n}` : k.label}</Button>;
               })}
             </fieldset>
           )}
           {live.length > 3 && (
-            <Field value={find} onInput={setFind} icon="search" placeholder="Find an item" ariaLabel="Find a remembered item"
+            <Field value={find} onInput={setFind} icon="search" placeholder="Find a note" ariaLabel="Find a remembered item"
               trailing={find ? <IconButton icon="x" size={12} label="Clear" onClick={() => setFind("")} /> : <kbd class="ag-find-kbd" title="Press / to find">/</kbd>} />
           )}
           {live.length > 0 && shown.length === 0 && find.trim()
             ? <div class="muted">Nothing here matches “{find.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setFind("")}>Clear the search</button></div>
             : live.length > 0 && shown.length === 0
             ? <Empty icon="note" title={`No ${KINDS.find((k) => k.value === kind)?.label.toLowerCase()} yet`} sub="Pick All to see everything the agent keeps." />
-            : list(shown, "Items", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
+            : list(shown, "Notes", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
           <StainSent c={c} />
           <StainKept c={c} />
           <StainWritten c={c} />
         </>
       ) : tab === "suggested" ? (
-        list(proposed, "Suggested", { title: "Nothing waiting", sub: "When the agent is not sure it should keep something, it asks here first." })
+        <Checks c={c} s={s} checks={checks} />
       ) : tab === "files" ? (
         <Files files={m.files} open={file} onOpen={setFile} />
       ) : tab === "history" ? (
         <History c={c} commits={m.commits} tidying={!!m.tidying} why={tidy} mode={dream} onMode={setTidyChoice} open={commit} onOpen={setCommit} />
       ) : tab === "tasks" ? (
-        list(tasks, "Episodes", { title: "No finished tasks", sub: `Tasks the agent finishes are kept for ${cfg.memoryConfig.episodeDays} days so it can recall them. Keep one to hold it ${cfg.memoryConfig.keptDays} days.` })
+        list(tasks, "Past tasks", { title: "No finished tasks", sub: `Tasks the agent finishes are kept for ${cfg.memoryConfig.episodeDays} days so it can recall them. Keep one to hold it ${cfg.memoryConfig.keptDays} days.` })
       ) : (
-        list(faded, "Faded", { title: "Nothing has faded", sub: "Items nobody uses fade out of the agent's view before they are deleted. They come back when you pin or edit them." })
+        list(faded, "Not in use", { title: "Everything is in use", sub: "Notes that were replaced, turned off or not used for a long time are kept here. The agent does not use them." })
       )}
       <div ref={footRef} class="mem-foot">
         <span class="muted">
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
-        <Button size="sm" kind="ghost" icon="popout" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
+        <Button size="sm" kind="ghost" icon="note" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
         {canImport && <Button size="sm" kind="ghost" icon="upload" disabled={!!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>}
         <Button size="sm" kind="ghost" icon="download" disabled={exporting || !available} onClick={() => void exportFile("markdown")}>Export</Button>
         <Button size="sm" kind="ghost" disabled={exporting || !available} onClick={() => void exportFile("json")} title="A file another tool can read">Export as JSON</Button>

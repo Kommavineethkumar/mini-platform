@@ -114,7 +114,7 @@ export const REF_ICON: Record<Exclude<SourceRef["kind"], "page">, string> = {
 };
 /** The app each kind is kept in, by the name a person knows it by. */
 export const REF_APP: Record<SourceRef["kind"], string> = {
-  page: "Browser", document: "Reader", note: "Notes", chat: "Agent", task: "Board", event: "Schedule", file: "Editor", board: "Canvas", session: "Creative", app: "Builder",
+  page: "Browser", document: "Reader", note: "Notes", chat: "Agent", task: "Board", event: "Schedule", file: "Files", board: "Canvas", session: "Creative", app: "Builder",
 };
 
 /** The run's sources with the workspace and project they were read in, so each opens there later, wherever the person is then. */
@@ -260,6 +260,7 @@ export function sourceMarkdown(s: Source): string | null {
   switch (ref.kind) {
     case "page": return `[${title || siteOf(ref.url)}](${linkUrl(ref.url)})`;
     case "document": return [title && title !== ref.path ? title : "", `${plain(ref.path)}${ref.page ? `, page ${ref.page}` : ""}`].filter(Boolean).join(" · ");
+    case "file": return [title && title !== ref.path ? title : "", plain(ref.path)].filter(Boolean).join(" · ");
     case "note": return title ? `[[${title}]]` : "A note";
     case "chat": return title ? `${title} · a chat` : "A chat";
     case "file": return [title && title !== ref.path ? title : "", `${plain(ref.path)}${ref.line ? `, line ${ref.line}` : ""}`].filter(Boolean).join(" · ");
@@ -282,7 +283,7 @@ export function sourcesMarkdown(sources: readonly Source[], room = Number.POSITI
   return "";
 }
 
-/** The sources that may leave the Agent with an answer: the ones that were read, and none from a run that used a private tab. */
-export function keptSources(run: Pick<Run, "sources" | "steps" | "context">, wasPrivate: (run: Pick<Run, "context" | "steps">) => boolean): Source[] {
+/** The sources that may leave the Agent with an answer: the ones that were read, and none from a run that was private. */
+export function keptSources(run: Pick<Run, "sources" | "steps" | "context" | "private">, wasPrivate: (run: Pick<Run, "context" | "steps" | "private">) => boolean): Source[] {
   return wasPrivate(run) ? [] : shownSources(run).read;
 }

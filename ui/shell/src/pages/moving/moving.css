@@ -26,7 +26,7 @@
 .mv-status { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); text-align: right; }
 .mv-box[data-state="unpacked"] .mv-status, .mv-box[data-state="sealed"] .mv-status { color: var(--ok-ink); }
 
-.mv-rule, .mv-why, .mv-note, .mv-fine { margin: 0; font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.mv-rule, .mv-why, .mv-note, .mv-fine { margin: 0; font-size: var(--fs-sm); line-height: 1.45; text-wrap: wrap; } /* not "pretty": WebKit evens the lines out, and in a box this narrow half of it stays empty */
 .mv-rule { color: var(--muted); }
 .mv-why, .mv-fine { display: flex; gap: var(--sp-1); align-items: flex-start; color: var(--muted); }
 .mv-why svg, .mv-fine svg { flex: none; margin-top: var(--sp-05); }

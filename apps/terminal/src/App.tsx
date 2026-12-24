@@ -42,6 +42,8 @@ import { EditorFolderRow } from "./editorFolder";
 import { findSend, findable } from "./findInFiles";
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
+import { placeElsewhere } from "./linkPlace";
+import type { FolderStat } from "@mini/kit/src/workspacePath";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
@@ -464,6 +466,7 @@ export function App() {
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
+    onPutNext: (id, command, cwd) => { const why = last.put(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onAskLast: (id) => { last.ask(id); },
     onShowLast: (id) => showStart(live.current.get(id)),
     onAfterLine: () => setAfterLine((n) => n + 1),
@@ -893,8 +896,8 @@ export function App() {
   })).current;
   const runAgain = async (id = activeRef.current) => { const why = await last.again(id); if (why && !ptyTaken()) mini.ui.toast(why); };
 
-  const openLink = (uri: string) => {
-    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current) })
+  const openLink = (uri: string, beside = false) => {
+    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current), ...(beside ? { beside } : {}) })
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {});
   };
 
@@ -903,7 +906,7 @@ export function App() {
     // A place in a file means text, whatever its name says (Makefile, an extension nobody knows).
     const page = l.line ? { line: l.line, ...(l.col ? { column: l.col } : {}) } : undefined;
     const mime = page || /(?:^|[\\/])[^\\/.]+$/.test(path) ? { mime: "text/plain" } : {};
-    void mini.intents.send({ intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } })
+    void (async () => mini.intents.send((l.line && await placeElsewhere(l, path, cwd, ((p) => mini.fs.stat(p)) as FolderStat)) || { intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } }))()
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); })
       .catch((e) => mini.ui.toastError(explain(e)));
   };
@@ -1759,7 +1762,7 @@ export function App() {
     session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
   });
   const serving = useServers({
-    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: openLink, select,
+    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: (url) => openLink(url, true), select,
   });
   servers.current = serving;
   const lists = useCommandLabs({
@@ -1849,14 +1852,18 @@ export function App() {
         const lead = t.name ? "" : shellPrefix(sessions?.find((s) => s.id === t.focus));
         const ta = tabAgent(ids.map((id, k) => ({ agent: views[k]?.agent, unseen: unseen.has(id) })));
         return (
-          <div key={t.key} role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids) })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
-            draggable onDragStart={() => { dragTab.current = i; }} onDragOver={(e) => e.preventDefault()}
+          // The close button stands beside its tab and is drawn on it: a control inside a tab is one a screen reader never hears of.
+          // biome-ignore lint/a11y/noStaticElementInteractions: only takes a drop, a middle click and a right click for the two inside, which have keys of their own
+          <div key={t.key} class="tab-cell" role="presentation"
+            onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveTab(tabsRef.current, dragTab.current, i)); dragTab.current = null; }}
+            onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.key); } }}
+            onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}>
+          <div role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids) })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
+            draggable onDragStart={() => { dragTab.current = i; }}
             onClick={() => setTabs(tabsRef.current, t.key)}
             onFocus={(e) => { setTabStop(t.key); if (e.currentTarget.matches(":focus-visible")) e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }}
             onDblClick={() => setRenaming({ key: t.key, value: tabLabel(t) })}
-            onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.key); } }}
-            onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}
             onKeyDown={(e) => onTabKey(e, t, i)}
             title={`${tabTitle(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}${ta ? ` · ${ta.tip}` : ""}`.replace(/^(.+) · (?=\1 )/, "")}>
             {ta
@@ -1890,7 +1897,8 @@ export function App() {
             ) : <><span class="tlabel">{lead && <span class="tshell">{lead}</span>}{name.slice(lead.length)}</span>{dup > 0 && <span class="tdup">{dup}</span>}</>}
             {repeats.repeats(ids) && <RepeatMark />}
             {ids.length > 1 && <span class="tcount" title={isFilled(t) ? `1 of ${ids.length} panes shows. ${sk("fillPane")} shows them all` : `${ids.length} sessions in this tab`}>{isFilled(t) ? `1/${ids.length}` : ids.length}</span>}
-            <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { e.stopPropagation(); if (e.detail === 0) void closeTabByKey(t.key, i); else void closeTab(t.key); }}><Icon name="x" size={11} /></button>
+          </div>
+          <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { if (e.detail === 0) void closeTabByKey(t.key, i); else void closeTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
         );
       })}
@@ -1927,8 +1935,8 @@ export function App() {
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
       <main class="main">
         <h1 class="sr-only">Terminal</h1>
-        {/* The screen is a picture to a screen reader until this is on. It is for the reader's own cursor, so Tab passes it. */}
-        <button type="button" class="sr-only" tabIndex={-1} aria-pressed={reading} onClick={() => void mini.updateSettings({ screenReader: !reading }).catch(() => {})}>Let a screen reader read the terminal output</button>
+        {/* The screen is a picture to a screen reader until this is on. The first Tab stop, drawn only while the keyboard is on it. */}
+        <button type="button" class="btn sm sr-only term-read" aria-pressed={reading} onClick={() => void mini.updateSettings({ screenReader: !reading }).catch(() => {})}>Let a screen reader read the terminal output</button>
         <div class="sr-only" role="status">{serving.said || cmdSaid}</div>
         {tabBar}
         {takenBanner
@@ -2101,9 +2109,9 @@ export function App() {
           </>}
           <Rare n={tab?.broadcast ? 0 : 3}>{broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}</Rare>
           <Rare n={3}>{setupsLab.rows(() => setMoreMenu(null), noStart)}</Rare>
-          {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
+          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
           {ended.size > 1 && <>
-            <MenuItem icon="plus" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded([...ended]); }}>{`Start all ${ended.size} stopped shells`}</MenuItem>
+            <MenuItem icon="play" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded([...ended]); }}>{`Start all ${ended.size} stopped shells`}</MenuItem>
             <MenuItem icon="x" disabled={busy} onClick={() => { setMoreMenu(null); void closeEnded(); }}>{`Close all ${ended.size} stopped shells`}</MenuItem>
           </>}
           {(activeId || broadcastable || closedName() || ended.size > 1) && <MenuSep />}
@@ -2131,7 +2139,7 @@ export function App() {
           <MenuItem icon="download" onClick={() => { setTabMenu(null); void exportSession(menuTab.focus); }} shortcut={sk("export")}>Export output…</MenuItem>
           <MenuSep />
           <MenuItem icon="x" onClick={() => { setTabMenu(null); void closeTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
-          {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
+          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
         </Popover>
       )}
 
@@ -2151,6 +2159,7 @@ export function App() {
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
           share={!team.canShare ? undefined : selectionRef.current.trim() ? () => { setMenu(null); team.shareText(selectionRef.current); }
             : activeLive()?.last.entry ? () => { setMenu(null); team.shareLast(); } : undefined}
+          runbook={team.canShare && activeLive()?.last.entry ? () => { setMenu(null); team.bookOfCommands(); } : undefined}
           copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
           runAgain={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void runAgain(); } : undefined}
           repeat={repeats.row(() => setMenu(null))}
@@ -2244,6 +2253,8 @@ function TerminalMenu(p: {
   repeat?: ComponentChildren;
   /** Share the selection with the workspace, or the last command when nothing is selected; absent where there is nothing to share or no team. */
   share?: () => void;
+  /** Make a runbook for the team from what ran here; absent like `share`. */
+  runbook?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   /** Out of the terminal to the row of tabs: Tab is the shell's, so the row shows the key that leaves. */
   leave: () => void;
@@ -2271,7 +2282,7 @@ function TerminalMenu(p: {
         {p.tell && <MenuItem icon="chat" onClick={p.tell.askNew}>Ask in a new chat</MenuItem>}
         {send}
       </>}
-      {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
+      {!p.selected && p.share && <MenuItem icon="users" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.findFiles && <MenuItem icon="filter" onClick={p.findFiles}>Find in files</MenuItem>}
@@ -2279,7 +2290,7 @@ function TerminalMenu(p: {
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
         {!snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {send}
-        {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
+        {p.share && <MenuItem icon="users" onClick={p.share}>Share selection…</MenuItem>}
       </>}
       {!p.selected && !p.runAgain && send}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
@@ -2289,6 +2300,7 @@ function TerminalMenu(p: {
         <MenuItem icon="x" onClick={p.clear} shortcut={`${MOD}K`}>Clear output</MenuItem>
         <MenuItem icon="history" onClick={p.history} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
         <MenuItem icon="zap" onClick={p.snippets} shortcut={sk("snippets")}>Snippets…</MenuItem>
+        {p.runbook && <MenuItem icon="list" onClick={p.runbook}>Make a runbook from commands…</MenuItem>}
         <MenuItem icon="split" onClick={p.splitRight} shortcut={sk("splitRight")}>Split right</MenuItem>
         <MenuItem icon="dock" onClick={p.splitDown} shortcut={sk("splitDown")}>Split down</MenuItem>
         <MenuItem icon="download" onClick={p.exportOutput} shortcut={sk("export")}>Export output…</MenuItem>

@@ -104,7 +104,7 @@ function Rows({ list, rows, scope, canWrite, editing, setEditing, onOpen }: {
           {at > 0 && <MenuItem icon="up" onClick={run(() => { void moveOnShelf(scope, on.id, -1); })}>Move up</MenuItem>}
           {at < rows.length - 1 && <MenuItem icon="down" onClick={run(() => { void moveOnShelf(scope, on.id, 1); })}>Move down</MenuItem>}
           <MenuSep />
-          <MenuItem icon="x" onClick={run(() => { void takeOffShelf(scope, on.id); })}>Take off the team shelf</MenuItem>
+          <MenuItem icon="trash" onClick={run(() => { void takeOffShelf(scope, on.id); })}>Take off the team shelf</MenuItem>
         </Popover>
       )}
     </>

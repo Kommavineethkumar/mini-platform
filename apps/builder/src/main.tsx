@@ -1,6 +1,7 @@
 import { inShell, watchProjectHere, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
 import { h, render } from "preact";
 import { mini, workFeedbackSource, workHereSource, type MiniLink, type MiniShared } from "@mini/sdk";
+import type { TaskLink } from "@mini/sdk/taskLink";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
 import { HANDOFF_SEEN_KEY, projectParam, startParam } from "./core/handoff";
@@ -181,6 +182,7 @@ async function boot() {
       onShown: (f: () => void) => mini.on("visibility", (shown: boolean) => { if (shown) f(); }),
       away: { now: () => mini.visible === false, tell: (note) => { void mini.activities.trigger(note.name, {}, note.fallback).catch(() => {}); } } satisfies Host["away"],
       openView: (target: Parameters<typeof mini.ui.openView>[0]) => { mini.ui.openView(target); },
+      addToTask: (link: TaskLink) => mini.intents.send(link),
       onLiveCards: (f: (on: boolean) => void) => { liveCardsTold.add(f); f(liveCardsOn); return () => { liveCardsTold.delete(f); }; },
       // Hand-offs (core/handoff.ts): view params now and later, the ids already offered, and the installed apps.
       onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),

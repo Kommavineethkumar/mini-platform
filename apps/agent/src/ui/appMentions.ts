@@ -30,6 +30,8 @@ export interface AppPick {
   from: PickedSource;
   /** What the chip tells the model. */
   text: string;
+  /** Only the person can see it: its chip says so, and a run that is given it counts as private. */
+  private?: true;
   /** Finished: offered only when tasks were asked for, after the open ones. */
   done?: true;
   /** Words that find it again, to read it afresh when it is picked. */
@@ -101,23 +103,25 @@ export function tasksFrom(raw: unknown, now: Date): AppPick[] | undefined {
 
 /**
  * The coming events, each once (a repeating one at its next time), then the ones of today that are over. An event only the person
- * can see is never offered: as a busy block it has no words, and with them (`private`) it must not be passed on, which a chip
- * could not say.
+ * can see is a busy block with no words, which is never offered, until they turn on "Let Chat read my Only me events" in Schedule's
+ * settings. Then Schedule gives the Agent its words, marked `private`, here as in a run, and the mark goes on the chip.
  */
 export function eventsFrom(raw: unknown, now: Date): AppPick[] | undefined {
   const out = rec(raw);
   if (!Array.isArray(out.events) || out.problem) return undefined;
   const at = `${dayOf(now)}T${pad(now.getHours())}:${pad(now.getMinutes())}`, found = new Map<string, { over: boolean; pick: AppPick }>();
   for (const e of out.events.map(rec)) {
-    if (e.busy === true || e.private === true) continue;
+    if (e.busy === true) continue;
     const title = tabText(e.title, 120), start = stamp(e.start), end = stamp(e.end), from = parseSource({ kind: "event", id: e.id, day: e.day ?? start?.day, title });
     if (from?.kind !== "event" || !title || !start) continue;
     const over = typeof e.end === "string" && e.end <= at, had = found.get(from.id);
     if (had && (!had.over || over)) continue;
-    const notes = long(e.notes, MAX_NOTES);
+    const notes = long(e.notes, MAX_NOTES), only = e.private === true;
+    // In the order of the time it is listed at, not of the one before.
+    found.delete(from.id);
     found.set(from.id, { over, pick: {
-      title: tabText(title, MAX_TITLE), from,
-      sub: `Event · ${dayWords(start.day, now)}${start.time ? ` ${start.time}` : ""}`,
+      title: tabText(title, MAX_TITLE), from, ...(only ? { private: true as const } : {}),
+      sub: `Event · ${dayWords(start.day, now)}${start.time ? ` ${start.time}` : ""}${only ? " · Private" : ""}`,
       text: lines([["Event on the Schedule", title], ["Day", start.day], ["Time", start.time && end?.time ? `${start.time} to ${end.day === start.day ? "" : `${end.day} `}${end.time}` : start.time],
         ["Repeats", tabText(e.repeats, 40)], ["Link", tabText(e.link, 500)], ["Host", tabText(e.host, 60)], ["People", texts(e.people, 50).join(", ")]])
         + (notes ? `\n\nNotes:\n${notes}` : ""),
@@ -151,8 +155,6 @@ interface AppKind {
   once?: true;
   /** Read again when it is picked: it may have changed since the row was drawn. */
   fresh?: true;
-  /** Only what other people see too is offered, and a personal workspace has none of that: it is not asked there. */
-  shared?: true;
   /** What the list says when it has none to show: for the words typed, and for none. */
   none: (q: string) => string;
   /** The app by its name, for when it did not answer. */
@@ -166,9 +168,9 @@ const KINDS: Record<PickedKind, AppKind> = {
     none: (q) => (q ? `No tasks match “${q}”.` : "No tasks on the board here yet."),
   },
   event: {
-    app: "dev.mini.schedule", action: /^schedule\.events\.list\.v\d+$/, name: "Schedule", once: true, shared: true, read: eventsFrom,
+    app: "dev.mini.schedule", action: /^schedule\.events\.list\.v\d+$/, name: "Schedule", once: true, read: eventsFrom,
     input: (_q, now) => ({ from: dayOf(now), to: dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + DAYS_AHEAD)), limit: MAX_EVENTS }),
-    none: (q) => `${q ? `No events in the next ${DAYS_AHEAD} days match “${q}”.` : `No events in the next ${DAYS_AHEAD} days.`} Events only you can see are not listed.`,
+    none: (q) => `${q ? `No events in the next ${DAYS_AHEAD} days match “${q}”.` : `No events to list in the next ${DAYS_AHEAD} days.`} Private ones are listed when “Let Chat read my Only me events” is on in Schedule’s settings.`,
   },
   app: {
     app: "dev.mini.builder", action: /^builder\.apps\.list\.v\d+$/, name: "Builder", read: appsFrom,
@@ -186,8 +188,8 @@ export function pickAction(actions: readonly Pick<ActionInfo, "id" | "appId" | "
 const readOnly = (actions: readonly Pick<ActionInfo, "id" | "appId" | "sideEffect">[] | undefined, app: string, action: RegExp): string | undefined =>
   (actions ?? []).filter((a) => a.appId === app && action.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0]?.id;
 
-/** Whether a kind can be offered here: its app is there, and has something of that kind to offer in this workspace. */
-export const canPick = (c: Pick<Controller, "mini" | "state">, kind: PickedKind): boolean => !!pickAction(c.state?.actions, kind) && (!KINDS[kind].shared || !!c.mini?.context?.org);
+/** Whether a kind can be offered here: its app is there. */
+export const canPick = (c: Pick<Controller, "state">, kind: PickedKind): boolean => !!pickAction(c.state?.actions, kind);
 
 /** Ask one app for `q`, or for what is recent or coming when it is empty. Undefined when it did not answer. */
 export async function findPicks(c: Pick<Controller, "mini" | "state">, kind: PickedKind, q: string, now = new Date()): Promise<AppPick[] | undefined> {
@@ -226,7 +228,7 @@ export const MAX_SHARED = 3;
 
 /** The chip of a picked thing: its words, as data, and the way back to it in the workspace and project it was found in. */
 export const pickChip = (p: AppPick, context: unknown): ContextAttachment =>
-  ({ kind: "doc", label: tabText(p.title, 40), refId: pickedRefId(p.from), text: p.text, untrusted: true, from: placedSource(p.from, context) });
+  ({ kind: "doc", label: tabText(p.title, 40), refId: pickedRefId(p.from), text: p.text, untrusted: true, from: placedSource(p.from, context), ...(p.private ? { private: true as const } : {}) });
 
 /** What `attachRead` puts on the message for a pick. A task is read again first, and one that is gone is said to be. */
 async function readPick(c: Pick<Controller, "mini" | "state">, p: AppPick): Promise<ContextAttachment> {
@@ -317,7 +319,6 @@ export function useAppMentions(c: Controller, key: string | undefined, q: string
   return {
     picks: kinds.flatMap((k) => found[k]?.picks ?? []),
     waiting: kinds.some((k) => found[k]?.for !== q),
-    note: !only ? "" : found[only]?.silent === false ? KINDS[only].none(q)
-      : KINDS[only].shared && !c.mini?.context?.org ? "Events in a personal workspace are private, so they are not listed here." : `${KINDS[only].name} could not be searched right now.`,
+    note: !only ? "" : found[only]?.silent === false ? KINDS[only].none(q) : `${KINDS[only].name} could not be searched right now.`,
   };
 }

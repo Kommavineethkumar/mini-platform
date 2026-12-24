@@ -21,7 +21,7 @@ export function FromYourWork({ c, onDone, beside }: { c: Controller; onDone: () 
       <div class="menu-head" aria-hidden="true">From your work</div>
       {rows.map((r) => (
         <button key={r.id} type="button" role="menuitem" class="mrow" onClick={() => { void c.attachRead(r.kind, r.read); onDone(); }}>
-          <span class="l"><Icon name={r.icon} size={13} />{r.label}</span>
+          <span class="l"><Icon name={r.icon} size={14} />{r.label}</span>
           <span class="s" style={{ overflowWrap: "anywhere" }}>{r.sub}</span>
         </button>
       ))}

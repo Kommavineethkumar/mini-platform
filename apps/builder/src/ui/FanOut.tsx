@@ -243,14 +243,14 @@ export function FanOut({ draft, onApply, onKeep, onUsed, onClose, preview, start
         style={nudge.x || nudge.y ? `transform:translate(${nudge.x}px,${nudge.y}px)` : undefined}>
         {tucked ? (
           <button type="button" class="fo-tab" onClick={() => setTucked(false)} aria-label="Show Builder's note">
-            <Icon name="wand" size={14} />
+            <Icon name="puzzle" size={14} />
             <span>Builder</span>
             {tiles && after.kind === "none" && <span class="fo-dot" aria-hidden="true" />}
           </button>
         ) : (
           <>
             <div class="fo-note-h" onPointerDown={drag}>
-              <Icon name="wand" size={14} />
+              <Icon name="puzzle" size={14} />
               <b>Builder</b>
               <span class="grow" />
               <button type="button" class="fo-icon" aria-label={side === "right" ? "Move the note to the left" : "Move the note to the right"} title="Move to the other side"

@@ -8,7 +8,7 @@
 // MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON, and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
-import { readIcon } from "../draw/iconArt";
+import { readIcon } from "@mini/draw";
 import type { AppHeader, AppPermission } from "./format";
 import { reviveIcon } from "../appIcon";
 import { isTeamKey, newTeamKey } from "./team";
@@ -22,11 +22,11 @@ export const MAX_TURNS = 100;
 /** The most the serialised `app` may take, leaving room under the 1 MiB kv value for the rest of the draft. */
 export const APP_BUDGET_BYTES = 600 * 1024;
 /**
- * Matches check.ts's `html.size` error (SIZE_ERROR_BYTES): a source this large is never stored. Anything smaller passes
- * the checks without a repair turn, so it must save. The first and the current source (2 × 96 KB, plus JSON escaping)
+ * The most check.ts's `html.size` allows: a source this large is never stored. Anything smaller passes
+ * the checks without a repair turn, so it must save. The first and the current source (2 × 160 KB, plus JSON escaping)
  * still fit inside APP_BUDGET_BYTES.
  */
-export const MAX_SOURCE_BYTES = 96 * 1024;
+export const MAX_SOURCE_BYTES = 160 * 1024;
 /** The most of a new app's plan (its build brief, on the first turn) that is stored or read back, in characters. */
 export const MAX_PLAN_CHARS = 12000;
 /** The most of a later change's plan that is stored or read back, so a hundred turns of plans stay well inside the budget. */

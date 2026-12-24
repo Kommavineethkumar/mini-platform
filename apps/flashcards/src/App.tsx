@@ -8,14 +8,17 @@ import { type DeckRow, perDay } from "./decks";
 import { DecksView } from "./DecksView";
 import { DeckView } from "./DeckView";
 import { NewPerDay } from "./dialogs";
+import { ExportDialog } from "./ExportDialog";
+import { ImportDialog } from "./ImportDialog";
 import { useSettled } from "./motion";
 import { ReviewView } from "./ReviewView";
 import { SAMPLE, SAMPLE_NAME } from "./sample";
 import { readSent, type Sent } from "./sent";
 import { RoundView } from "./RoundView";
+import { OwnRounds, OwnRoundView } from "./OwnRound";
 import { newTag } from "./teamRoom";
 import { RoundPlans } from "./RoundPlans";
-import { deckOfRound, questions, roundKey } from "./round";
+import { deckOfOwn, deckOfRound, ownKey, questions, roundKey } from "./round";
 import { LiveRounds, SharedDecks } from "./TeamView";
 import { Follow, useTeamDecks } from "./useTeamDecks";
 
@@ -30,6 +33,8 @@ type Page =
   | { at: "add"; deck: string; how: "one" | "list"; from?: string; turn?: number }
   /** A live round of the shared deck `id`. */
   | { at: "round"; id: string; name: string; from?: string }
+  /** The round of it that people take in their own time. */
+  | { at: "own"; id: string; name: string; from?: string }
   /** `deck`: only this one. `all`: every card of it, due or not. `sitting` tells one review from the next. */
   | { at: "review"; deck?: string; from?: string; all?: boolean; sitting: number };
 
@@ -44,6 +49,8 @@ export function App() {
   const [toasts, setToasts] = useState<StackToast[]>([]);
   const [limit, setLimit] = useState(() => perDay(mini.settings));
   const [askingLimit, setAskingLimit] = useState(false);
+  /** A file coming in or going out; `deck`: the one that is open. */
+  const [files, setFiles] = useState<{ way: "import" | "export"; deck?: string } | null>(null);
   /** The deck the person was just in, or "" after another screen: the list of decks puts the focus there. Null when the app opens. */
   const [lastDeck, setLastDeck] = useState<string | null>(null);
   const draft = useRef<Draft>(EMPTY_DRAFT);
@@ -117,7 +124,7 @@ export function App() {
   }, [changesAt, refresh]);
 
   useEffect(() => {
-    if (page.at === "review" || page.at === "round" || !library) return;
+    if (page.at === "review" || page.at === "round" || page.at === "own" || !library) return;
     mini.ui.setTitle("Flashcards", library.ready ? `${counted(library.ready, "card")} to review` : library.decks.length ? "Nothing to review" : "No decks yet");
   }, [page.at, library]);
 
@@ -129,31 +136,43 @@ export function App() {
   useEffect(() => mini.shared?.onOpen((key) => setWanted(key)), []);
   useEffect(() => {
     if (!wanted || !team) return;
-    const inRound = deckOfRound(wanted), key = inRound ?? wanted, own = team.deckOf(key);
-    if ((!own || inRound) && !team.ready) return;
+    const inRound = deckOfRound(wanted), inOwn = deckOfOwn(wanted), key = inRound ?? inOwn ?? wanted, own = team.deckOf(key);
+    if ((!own || inRound || inOwn) && !team.ready) return;
     setWanted("");
     // Asked into a round: straight to it. One that is over by now leads to its deck.
     const round = inRound && team.rounds.find((r) => r.id === inRound);
     if (round) { toRound(round.id, round.name); return; }
-    if (inRound) tell("That live round is over.");
+    const time = inOwn && team.ownRounds.find((r) => r.id === inOwn);
+    if (time) { toOwn(time.id, time.name); return; }
+    if (inRound || inOwn) tell(inRound ? "That live round is over." : "That round is over.");
     if (own) { go({ at: "deck", id: own.id }); return; }
     setLastDeck(null); go({ at: "decks" });
-    if (team.others.some((d) => d.id === key)) setToRow(key); else if (!inRound) tell(`That deck is not shared with ${team.place} any more.`);
+    if (team.others.some((d) => d.id === key)) setToRow(key); else if (!inRound && !inOwn) tell(`That deck is not shared with ${team.place} any more.`);
   }, [wanted, team?.key, team?.ready]);
   // A round is in one workspace: in another there is nothing of it to show.
-  useEffect(() => { if (page.at === "round") toDecks(); }, [team?.key]);
+  useEffect(() => { if (page.at === "round" || page.at === "own") toDecks(); }, [team?.key]);
   const open = page.at === "deck" ? library?.decks.find((d) => d.id === page.id) : undefined;
   const seen = team && open?.team?.place === team.key ? open.team.id : undefined;
   // Only a shared deck and a round of it are others' to hear of, by the name they already see. Never what a person reviews.
-  const item = seen && open ? { key: seen, title: open.name } : team && page.at === "round" ? { key: roundKey(page.id), title: `Live round of ${page.name}` } : null;
+  const item = seen && open ? { key: seen, title: open.name } : team && page.at === "round" ? { key: roundKey(page.id), title: `Live round of ${page.name}` } : team && page.at === "own" ? { key: ownKey(page.id), title: `Round of ${page.name}` } : null;
   useEffect(() => { mini.shared?.show(item); }, [item?.key, item?.title]);
   const toRound = (id: string, name: string, from?: string) => go({ at: "round", id, name, from });
+  const toOwn = (id: string, name: string, from?: string) => go({ at: "own", id, name, from });
   /** A round takes its cards from the person's own copy, which is the workspace's while they are there. */
+  const deal = async (d: DeckRow) => {
+    const asked = questions((await call("flashcards.deck.get.v1", { deck: d.id })).cards, newTag());
+    if (!asked.length) tell("A round needs at least four cards with different answers.");
+    return asked;
+  };
+  const startOwn = async (d: DeckRow, day: number) => {
+    const asked = team && d.team ? await deal(d) : [];
+    if (!team || !d.team || !asked.length) return;
+    await team.startOwn(d, asked, day);
+    toOwn(d.team.id, d.name, d.id);
+  };
   const startRound = async (d: DeckRow) => {
-    if (!team || !d.team) return;
-    const { cards } = await call("flashcards.deck.get.v1", { deck: d.id });
-    const asked = questions(cards, newTag());
-    if (!asked.length) { tell("A live round needs at least four cards with different answers."); return; }
+    const asked = team && d.team ? await deal(d) : [];
+    if (!team || !d.team || !asked.length) return;
     await team.startRound(d, asked);
     toRound(d.team.id, d.name, d.id);
   };
@@ -161,6 +180,7 @@ export function App() {
   const live = team && <>
     <LiveRounds team={team} onJoin={(r) => toRound(r.id, r.name)} />
     <RoundPlans team={team} tell={tell} onStart={(id) => { const d = team.deckOf(id); return d && (() => startRound(d).catch((e) => tell(words(e)))); }} />
+    <OwnRounds team={team} tell={tell} onOpen={(r) => toOwn(r.id, r.name)} />
   </>;
   const shared = team && <SharedDecks team={team} focus={toRow} onFocused={() => setToRow("")} onAdd={async (d) => {
     const { id, name } = await team.add(d);
@@ -171,7 +191,7 @@ export function App() {
 
   // Another screen settles in, and so does the list once the first deck is in it. A sitting settles its cards itself.
   const screen = useRef<HTMLDivElement>(null);
-  useSettled(screen, page.at === "deck" ? page.id : page.at === "review" ? page.sitting : page.at === "round" ? `round ${page.id}` : page.at === "decks" && library && !library.decks.length ? "first" : page.at);
+  useSettled(screen, page.at === "deck" ? page.id : page.at === "review" ? page.sitting : page.at === "round" || page.at === "own" ? `${page.at} ${page.id}` : page.at === "decks" && library && !library.decks.length ? "first" : page.at);
 
   async function addSample() {
     try {
@@ -204,18 +224,19 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onSample={addSample} tell={tell} limit={limit} dayFor={team?.dayFor} askedOf={team?.askedOf} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
+          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onSample={addSample} tell={tell} limit={limit} dayFor={team?.dayFor} askedOf={team?.askedOf} openOf={team?.openOf} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} limit={limit} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
-          onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onRound={startRound} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
+          onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onRound={startRound} onOwn={startOwn} onTake={(r) => toOwn(r.id, r.name, page.id)} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} onExport={() => setFiles({ way: "export", deck: page.id })} />
       )}
       {page.at === "round" && team && (
         <RoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} again={((d) => (d && team.mayWrite ? () => startRound(d) : undefined))(team.deckOf(page.id))}
           onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} />
       )}
+      {page.at === "own" && team && <OwnRoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} />}
       {page.at === "add" && (
-        <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} forAll={forAll} refresh={refresh}
+        <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} team={team} tell={tell} forAll={forAll} refresh={refresh}
           onHow={(how) => setPage({ ...page, how })} onDeck={(deck) => setPage({ ...page, deck })}
           onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
           onListAdded={(r, left) => {
@@ -228,6 +249,8 @@ export function App() {
           onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>
+      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
+      {files?.way === "export" && <ExportDialog decks={library?.decks ?? []} deck={files.deck} tell={tell} onClose={() => setFiles(null)} />}
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
         setLimit(perDay(await mini.updateSettings({ newPerDay: n })));
         setAskingLimit(false);

@@ -97,7 +97,7 @@ describe("Renew (in place)", () => {
     expect(renewPreview).toHaveBeenCalledWith("rule:r1");
     expect(renew).not.toHaveBeenCalled();
     expect(root.querySelector("fieldset.tl-add")).toBeNull();
-    expect(root.querySelector(".tl-renew-line")?.textContent).toContain("its limits and its uses kept, for 30 days more");
+    expect(root.querySelector(".tl-renew-line")?.textContent).toContain("The same permission, with its limits, for 30 days more");
     await act(async () => { button("Renew for 30 days")!.click(); await Promise.resolve(); });
     await flush();
     expect(renew).toHaveBeenCalledWith("rule:r1", {});
@@ -122,7 +122,7 @@ describe("Renew (in place)", () => {
     await act(async () => { button(PAY)!.click(); await Promise.resolve(); });
     await flush();
     expect(renew).toHaveBeenCalledWith("rule:r1", { confirm: PAY });
-    expect(root.textContent).toContain("Mini's sentence for this line is now the one shown.");
+    expect(root.textContent).toContain("Mini's sentence for this permission is now the one shown.");
     expect(button(`${PAY}.`)!.disabled).toBe(true);
     type("Type the sentence above to confirm", `${PAY}.`);
     await act(async () => { button(`${PAY}.`)!.click(); await Promise.resolve(); });
@@ -134,7 +134,7 @@ describe("Renew (in place)", () => {
   it("shows Renew in place of Restore for a line that ended while struck", async () => {
     lines = [line({ status: "revoked", revokedAt: Date.now() - 5 * DAY, expiresAt: Date.now() - DAY })];
     await mount();
-    expect(root.querySelector(".tl-chip.end")?.textContent).toBe("Expired while struck");
+    expect(root.querySelector(".tl-chip.end")?.textContent).toBe("Ended after you removed it");
     expect(button("Restore")).toBeUndefined();
     await act(async () => { button("Renew")!.click(); await Promise.resolve(); });
     await flush();
@@ -148,8 +148,8 @@ describe("Renew (in place)", () => {
     const row = root.querySelector<HTMLElement>("li.tl-row")!;
     expect(row.classList.contains("expired")).toBe(true);
     expect(row.querySelector(".tl-chip.end")?.textContent).toMatch(/^Ended .+\. It asks again\.$/);
-    expect(button("Strike")).toBeUndefined();
-    expect(root.querySelector(".tl-summary")?.textContent).toBe("No lasting yeses.");
+    expect(button("Remove")).toBeUndefined();
+    expect(root.querySelector(".tl-summary")?.textContent).toBe("No permissions yet.");
     expect(root.querySelector(".tl-who .muted")?.textContent).toBe("1 ended");
     await act(async () => { button("Renew")!.click(); await Promise.resolve(); });
     await flush();
@@ -241,7 +241,7 @@ describe("Renew (in place)", () => {
     await openMenu();
     await act(async () => { menuItem("Renew")!.click(); await Promise.resolve(); });
     await flush();
-    expect(root.textContent).toContain("This version of Mini can't renew lines here yet.");
+    expect(root.textContent).toContain("This version of Mini can't renew permissions here yet.");
     expect(root.querySelector(".tl-renew-line")).toBeNull();
   });
 });
@@ -291,7 +291,7 @@ describe("Export", () => {
   it("saves the lines on screen as mini-trust.v1 JSON or CSV, with no inputs", async () => {
     lines = [line(), line({ id: "rule:r2", ref: { store: "rule", id: "r2" }, decision: "deny", action: "mail.send.v1", where: "*", whereLabel: "Anywhere" })];
     await mount();
-    act(() => { button("Export lines")!.click(); });
+    act(() => { button("Export this list")!.click(); });
     await act(async () => { menuItem("As JSON")!.click(); await Promise.resolve(); });
     await flush();
     expect(download).toHaveBeenCalledTimes(1);
@@ -301,8 +301,8 @@ describe("Export", () => {
     const v = JSON.parse(text);
     expect(v.format).toBe("mini-trust.v1");
     expect(v.lines.map((l: { id: string }) => l.id)).toEqual(["rule:r1"]); // the Blocks view is not on screen
-    expect(said()).toBe("Exported 1 line. Inputs and previews are never in the file.");
-    act(() => { button("Export lines")!.click(); });
+    expect(said()).toBe("Exported 1 permission. Inputs and previews are never in the file.");
+    act(() => { button("Export this list")!.click(); });
     await act(async () => { menuItem("As CSV")!.click(); await Promise.resolve(); });
     await flush();
     expect(download.mock.calls[1][0]).toMatch(/\.csv$/);
@@ -313,7 +313,7 @@ describe("Export", () => {
     lines = [line(), line({ id: "rule:r2", ref: { store: "rule", id: "r2" }, decision: "deny", action: "mail.send.v1", where: "*", whereLabel: "Anywhere" })];
     trustExport.mockImplementation(async () => ({ format: "mini-trust.v1", exportedAt: Date.now(), device: { name: "studio", os: "macos" }, lines }));
     await mount();
-    act(() => { button("Export lines")!.click(); });
+    act(() => { button("Export this list")!.click(); });
     await act(async () => { menuItem("As JSON")!.click(); await Promise.resolve(); });
     await flush();
     const v = JSON.parse(download.mock.calls[0][1]);
@@ -327,28 +327,28 @@ describe("Export", () => {
     // Opened twice: the first opening paints the lines the test before left in the read cache.
     await mount(); act(() => { render(null, root); });
     await mount();
-    expect(button("Export lines")).toBeUndefined();
-    expect(root.querySelector('input[aria-label="Search the ledger"]')).toBeNull();
+    expect(button("Export this list")).toBeUndefined();
+    expect(root.querySelector('input[aria-label="Search permissions"]')).toBeNull();
     expect(root.querySelector('select[aria-label="Sort"]')).toBeNull();
-    expect(button("Add a line")).toBeDefined();
+    expect(button("Add a permission")).toBeDefined();
   });
 });
 
-describe("legacy yeses (step 13)", () => {
+describe("legacy permissions (step 13)", () => {
   const legacy = (id: string) => line({ id: `rule:${id}`, ref: { store: "rule", id }, action: `notes.${id}.v1`, expiresAt: null, endsWith: undefined, legacy: true, status: "active" });
 
   it("shows the banner and gives every legacy yes 30 days in place, in one call", async () => {
     lines = [legacy("a"), legacy("b"), line({ id: "rule:c", ref: { store: "rule", id: "c" }, expiresAt: Date.now() + 40 * DAY, status: "active" })];
     await mount();
     const banner = root.querySelector(".tl-banner")!;
-    expect(banner.textContent).toContain("Give them 30 days, or strike any you don't need. Nothing changes until you do.");
+    expect(banner.textContent).toContain("Give them 30 days, or remove any you don't need. Nothing changes until you do.");
     expect(keepTrust).not.toHaveBeenCalled();
     await act(async () => { button("Give them 30 days")!.click(); await Promise.resolve(); });
     await flush();
     expect(keepTrust).toHaveBeenCalledWith({ ids: ["rule:a", "rule:b"], days: 30 });
     expect(createRule).not.toHaveBeenCalled();
     expect(deleteRule).not.toHaveBeenCalled();
-    expect(said()).toMatch(/^Gave 2 yeses 30 days\. They end on /);
+    expect(said()).toMatch(/^Gave 2 permissions 30 days\. They end on /);
   });
 
   it("keeps one legacy yes from its row, and says how many when one is skipped", async () => {
@@ -360,14 +360,14 @@ describe("legacy yeses (step 13)", () => {
     keepTrust.mockImplementationOnce(async () => ({ kept: [legacy("a")], skipped: [{ id: "rule:b", reason: "has_end" }] }));
     await act(async () => { button("Give them 30 days")!.click(); await Promise.resolve(); });
     await flush();
-    expect(said()).toMatch(/^Gave 1 of 2 yeses 30 days\. It ends on .+\. The rest still have no end\.$/);
+    expect(said()).toMatch(/^Gave 1 of 2 permissions 30 days\. It ends on .+\. The rest still have no end\.$/);
   });
 
   it("keeps a legacy yes with limits too: the host keeps its limits", async () => {
     lines = [{ ...legacy("a"), constraints: { agent: "ag_1" } }];
     await mount();
     expect(button("Keep 30 days")).toBeDefined();
-    expect(button("Strike")).toBeDefined();
+    expect(button("Remove")).toBeDefined();
     await act(async () => { button("Give them 30 days")!.click(); await Promise.resolve(); });
     await flush();
     expect(keepTrust).toHaveBeenCalledWith({ ids: ["rule:a"], days: 30 });
@@ -380,7 +380,7 @@ describe("legacy yeses (step 13)", () => {
     await mount();
     await act(async () => { button("Give them 30 days")!.click(); await Promise.resolve(); });
     await flush();
-    expect(root.textContent).toContain("This version of Mini can't give these yeses an end here yet.");
+    expect(root.textContent).toContain("This version of Mini can't give these permissions an end here yet.");
     expect(createRule).not.toHaveBeenCalled();
   });
 
@@ -406,7 +406,7 @@ describe("a link to one line (the mark left after a permission, spec 5.9)", () =
     expect(document.activeElement).toBe(row);
     expect(row.querySelector(".tl-details")).not.toBeNull();
     expect(root.querySelector("#tl-line-rule_r1")!.classList.contains("lit")).toBe(false);
-    expect(said()).toMatch(/^This is the yes that allowed it: /);
+    expect(said()).toMatch(/^This is the permission that allowed it: /);
   });
 
   it("a block line opened from a refusal (Pre-mended, STA-07) says it stopped it", async () => {
@@ -415,23 +415,23 @@ describe("a link to one line (the mark left after a permission, spec 5.9)", () =
     const lit = root.querySelector<HTMLElement>("#tl-line-rule_r3");
     if (!lit) throw new Error("Expected the rule_r3 line");
     expect(lit.classList.contains("lit")).toBe(true);
-    expect(said()).toMatch(/^This is the line that stopped it: Never let /);
+    expect(said()).toMatch(/^This is the rule that stopped it: Never let /);
   });
 
   it("says so when the line is no longer listed", async () => {
     lines = [line()];
     await mountAt("rule:gone");
     expect(root.querySelector(".tl-row.lit")).toBeNull();
-    expect(said()).toBe("That yes is no longer in the ledger. It may have ended or been struck.");
+    expect(said()).toBe("That permission is no longer in the list. It may have ended or been removed.");
   });
 });
 
 describe("the expiring banner (spec 6.11)", () => {
-  it("counts the yeses that end within 3 days and can be renewed", async () => {
+  it("counts the permissions that end within 3 days and can be renewed", async () => {
     lines = [line(), line({ id: "rule:r2", ref: { store: "rule", id: "r2" }, action: "notes.edit.v1" }), line({ id: "rule:r3", ref: { store: "rule", id: "r3" }, expiresAt: Date.now() + 40 * DAY, status: "active" })];
     await mount();
     // Round two hundred and forty-four: the banner has its own Renew, so its words no longer send the person to each row's menu.
-    expect(root.querySelector(".tl-banner span")?.textContent).toBe("2 yeses end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.");
+    expect(root.querySelector(".tl-banner span")?.textContent).toBe("2 permissions end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.");
   });
   it("is not shown when nothing ends soon", async () => {
     lines = [line({ expiresAt: Date.now() + 40 * DAY, status: "active" })];
@@ -464,12 +464,12 @@ describe("guests (TRUST-HOST.md Part 5)", () => {
     expect(chips).toContain("via MCP");
     expect(row.querySelector(".tl-chip.end")?.classList.contains("active")).toBe(true);
     expect(root.querySelector(".tl-banner")).toBeNull(); // no end date is not a missing end here
-    expect(buttonsIn(row, "Strike")).toEqual([]);
+    expect(buttonsIn(row, "Remove")).toEqual([]);
     await openMenu();
     expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim())).toEqual(["Details"]);
     act(() => { buttonsIn(row, "Disconnect")[0]!.click(); });
     expect(document.body.textContent).toContain("Disconnect Claude Code?");
-    expect(document.body.textContent).toContain("its yeses for panes are struck");
+    expect(document.body.textContent).toContain("its permissions for panes are removed");
     expect(revokeAgent).not.toHaveBeenCalled();
     await act(async () => { buttonsIn(document, "Disconnect").at(-1)!.click(); await Promise.resolve(); });
     await flush();
@@ -514,11 +514,11 @@ describe("guests (TRUST-HOST.md Part 5)", () => {
     expect(details).toContain("Claude Code (ag_1)");
     expect(details).toContain("Over MCP");
     expect(details).toContain("mcp_s1, started 5 min ago");
-    await act(async () => { buttonsIn(row, "Strike")[0]!.click(); await Promise.resolve(); });
+    await act(async () => { buttonsIn(row, "Remove")[0]!.click(); await Promise.resolve(); });
     await flush();
     expect(revoke).toHaveBeenCalledWith("rule:p1");
     expect(revokeAgent).not.toHaveBeenCalled(); // the session goes on: the next call asks
-    expect(said()).toBe("Struck: Let Claude Code edit in Notes. It will ask next time.");
+    expect(said()).toBe("Removed: Let Claude Code edit in Notes. It will ask next time.");
   });
 
   it("names a task yes given in an MCP session by its session", async () => {

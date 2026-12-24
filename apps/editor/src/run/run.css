@@ -8,6 +8,8 @@
 .ed .status .ed-run-stop { margin-left: calc(var(--sp-2) * -1); color: var(--ink); }
 /* A narrow status bar keeps how the run goes; what the file says for itself gives way. */
 .ed.compact .status:has(.ed-run[data-phase]) :is(.sb.lang, .sb.lines) { display: none; }
+/* The results are open and say it in their first line: in a narrow pane the bar keeps its room for what only it says (Unsaved, Saved). */
+.ed.compact:has(.run-panel) .status .ed-run[data-phase], .ed.compact:has(.run-panel) .status .ed-run-stop { display: none; }
 
 /* The list */
 .ed .run-pick { width: min(560px, calc(100% - 24px)); }

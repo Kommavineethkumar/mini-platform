@@ -8,13 +8,22 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./columns": "./src/columns.ts",
     "./csv": "./src/csv.ts",
+    "./days": "./src/days.ts",
+    "./found": "./src/found.ts",
+    "./day": "./src/day.ts",
+    "./html": "./src/html.ts",
     "./ics": "./src/ics.ts",
+    "./icsRead": "./src/icsRead.ts",
+    "./importWindow": "./src/importWindow.tsx",
     "./text": "./src/text.ts",
     "./unzip": "./src/unzip.ts",
     "./zip": "./src/zip.ts",
+    "./often": "./src/often.ts",
     "./save": "./src/save.ts",
-    "./drop": "./src/drop.tsx"
+    "./drop": "./src/drop.tsx",
+    "./preview": "./src/preview.tsx"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",

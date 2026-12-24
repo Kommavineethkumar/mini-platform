@@ -4,8 +4,9 @@ import { restoreProblem, stateBefore, undoCancel, undoEnd, undoExtend, undoPause
 import { digestText } from "./digestText";
 import { cleanTitle } from "./blockPlan";
 import { focusScreen } from "./launcherScreen";
+import { mayAskTaskTime, taskTime } from "./taskTime";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
-import { blockOrigin, isRecord, readOrigin } from "./sentIn";
+import { blockOrigin, packFrom, readFrom } from "./sentIn";
 import { changeKey, readKey } from "./store";
 import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
 import { placeOf, type TaskPlace } from "./focusTasks";
@@ -13,12 +14,13 @@ import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
 import { focusWidget } from "./widget";
 import { showBlock } from "./blockActivity";
+import { BREAK_KEY, breakNow, endBreak, startBreak } from "./takeBreak";
 import { tellTimes, timeToStart, togetherAnswered, togetherDue } from "./togetherStart";
 import { minutesLeft } from "./focusTogether";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.task.time.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1" | "focus.break.start.v1" | "focus.break.end.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /** The board that task is on: the one in front when the block was started. */ linkedPlace?: TaskPlace; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string; /** Started by a recipe or an agent: its end starts no routine. */ unattended?: true };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -36,18 +38,21 @@ async function set(c: WorkerCtx, key: string, value: unknown, i: Input) {
   try { return await c.cap("storage.kv", "setGuarded", {key,value,expectedWorkspace:i.expectedWorkspace}); }
   catch (e) { if (!(e instanceof Error) || !/Unknown capability op storage\.kv\/setGuarded/i.test(e.message)) throw e; guard(i,c); return c.cap("storage.kv", "set", {key,value}); }
 }
-// Where the block on the timer came from ("Focus on this", sentIn.ts), beside the session and by its start, which no other block
-// has: a session is read by other apps and agents, and what the person was sent from is only for Focus's own screen.
+// Where the last blocks came from ("Focus on this", sentIn.ts), beside the session and its log and by their start, which no other
+// block has: a session is read by other apps and agents, and what the person was sent from is only for Focus's own screen.
 const SELF = "dev.mini.focus", FROM_KEY = "focus.from";
 async function keepOrigin(c: WorkerCtx, i: Input, s: Session) {
  const origin = blockOrigin({ from: i.from, back: i.back, title: s.title }, c.actor, SELF);
  // The block has started: a line that could not be kept is never in its way.
- if (origin) await set(c, FROM_KEY, { startedAt: s.startedAt, origin }, i).catch(() => {});
+ if (origin) await get<unknown>(c, FROM_KEY).then(kept => set(c, FROM_KEY, packFrom([...readFrom(kept).filter(([at]) => at !== s.startedAt), [s.startedAt, origin]]), i)).catch(() => {});
+}
+/** Where blocks came from, for Focus's own screen; empty for anyone else who asks. */
+async function origins(c: WorkerCtx) {
+ const own = c.actor?.kind === "user" || (c.actor?.kind === "app" && c.actor.appId === SELF);
+ return new Map(own ? readFrom(await get<unknown>(c, FROM_KEY).catch(() => undefined)) : []);
 }
 async function withOrigin<T extends { session?: Session | undefined }>(c: WorkerCtx, answer: T) {
- const own = c.actor?.kind === "user" || (c.actor?.kind === "app" && c.actor.appId === SELF);
- const kept = own && answer.session ? await get<unknown>(c, FROM_KEY).catch(() => undefined) : undefined;
- const from = isRecord(kept) && kept.startedAt === answer.session?.startedAt ? readOrigin(kept.origin) : null;
+ const from = answer.session ? (await origins(c)).get(answer.session.startedAt) : undefined;
  return from ? { ...answer, from } : answer;
 }
 function remaining(s: Session) { return Math.max(0, s.status === "paused" ? s.remainingMs ?? 0 : Date.parse(s.endsAt) - Date.now()); }
@@ -141,8 +146,8 @@ async function status(c: WorkerCtx, completeExpired = true) {
  }
  const ms = session && (session.status === "active" || session.status === "paused") ? remaining(session) : 0;
  const active = !!session && (session.status === "active" || session.status === "paused") && ms > 0;
- const last=digestRows[0];
- return {status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:count ?? 0, ...(last?{lastDigest:last}:{})};
+ const last=digestRows[0], pause=active ? null : breakNow(await get(c,BREAK_KEY).catch(()=>undefined),Date.now());
+ return {break:pause, status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:count ?? 0, ...(last?{lastDigest:last}:{})};
 }
 async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"cancel") {
  guard(i,c);
@@ -227,6 +232,7 @@ async function rename(i: Input, c: WorkerCtx) {
  return { session: next, undo: undoRename(next, s.title, c.context.workspace) };
 }
 async function alarm(i: Input, c: WorkerCtx) {
+ if (i.breakUntil !== undefined) return {fired:(await endBreak(c,i.breakUntil)).ended,completed:false};
  const s=await get<Session>(c,"focus.session");
  // A resumed block keeps its start identity but gets a new deadline. Only its current alarm should act.
  const mine = !!s && s.status === "active" && (i.startedAt === undefined || i.startedAt === s.startedAt)
@@ -325,7 +331,7 @@ function linkedTask(i: Input, c: WorkerCtx): Pick<Session, "linkedTaskId" | "lin
   return linkedTaskId ? { linkedTaskId, ...(linkedPlace ? { linkedPlace } : {}) } : {};
 }
 
-async function begin(i: Input, c: WorkerCtx) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await keepOrigin(c,i,session); await arm(c,session); await showBlock(c,{state:"running",endsAt:now+minutes*60000,durationMin:minutes,fresh:true}); await togetherAnswered(c,storeOf(c),now); return {session, undo: undoStart(session, c.context.workspace)}; }
+async function begin(i: Input, c: WorkerCtx) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await keepOrigin(c,i,session); if(current.break) await endBreak(c,undefined,true).catch(()=>{}); await arm(c,session); await showBlock(c,{state:"running",endsAt:now+minutes*60000,durationMin:minutes,fresh:true}); await togetherAnswered(c,storeOf(c),now); return {session, undo: undoStart(session, c.context.workspace)}; }
 /** The times to focus together, kept for the workspace in front (togetherStart.ts). */
 const storeOf = (c: WorkerCtx) => ({ get: (key: string) => get<unknown>(c, key), set: (key: string, value: unknown) => set(c, key, value, {}) });
 async function due(c: WorkerCtx) {
@@ -354,8 +360,13 @@ export default defineWorker<Actions>({
  async "focus.together.times.v1"(i,c) { guard(i,c); return tellTimes(c, storeOf(c), i.times, typeof i.place === "string" ? i.place : "", Date.now()); },
  async "focus.together.due.v1"(_i,c) { return due(c); },
  async "focus.together.start.v1"(i,c) { return startTogether(i,c); },
- async "focus.session.digest.v1"(i,c) { return digest(i,c); },
+ async "focus.session.digest.v1"(i,c) { const r=await digest(i,c), from=await origins(c); return {...r,recent:r.recent.map(d=>{ const o=from.get(d.id); return o ? {...d,from:o} : d; })}; },
  async "focus.digest.list.v1"(i,c) { return digestList(i,c); },
+ async "focus.task.time.v1"(i,c) {
+   if (!mayAskTaskTime(c.actor, c.task)) throw Object.assign(new Error("Only Board can ask how long you focused on a task."), { code: "forbidden" });
+   guard(i,c); await settle(c);
+   return taskTime(await digests(c), i.task);
+ },
  async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,PRESETS_KEY) ?? defaults}; },
  async "focus.presets.save.v1"(i,c) {
    if (!validPresets(i.presets)) throw new Error("Invalid presets");
@@ -399,4 +410,6 @@ export default defineWorker<Actions>({
  async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },
  async "focus.sites.now.v1"(i,c) { return sitesNow(i,c); },
  async "focus.sites.keep.v1"(i,c) { return sitesKeep(i,c); },
+ async "focus.break.start.v1"(i,c) { guard(i,c); if((await status(c)).status !== "idle") throw Object.assign(new Error("A focus block is on. Finish it before you take a break."),{code:"conflict"}); return startBreak(c,i.minutes === undefined ? 5 : i.minutes); },
+ async "focus.break.end.v1"(i,c) { guard(i,c); return endBreak(c); },
 });

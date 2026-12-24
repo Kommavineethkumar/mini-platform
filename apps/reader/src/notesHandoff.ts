@@ -1,5 +1,5 @@
 // What the Reader hands Notes: "Save selection / page to Notes" and "Save PDF to Notes" open Notes' capture sheet (the person
-// chooses what is kept and presses Save there; nothing is saved by the hand-off), and "Notes about this PDF" opens Notes'
+// chooses what is kept and presses Save there; nothing is saved by the hand-off), and "Where you used this PDF" opens Notes'
 // panel of what is kept about the open document. Pure: the view sends what these build.
 //
 // Every hand-off names the document by its workspace-relative path and the page on screen, so the note cites where it came
@@ -18,8 +18,6 @@ export interface OpenDoc { title: string; path: string; page: number; web?: stri
 
 const where = (d: OpenDoc) => (d.path ? { path: d.path, page: d.page, ...(d.web ? { web: d.web } : {}) } : {});
 
-/** The Reader's citation, with the address the PDF came from on a line of its own. */
-export const citeWithWeb = (citation: string, web: string | undefined): string => (web ? `${citation}\n${web}` : citation);
 /** Words for the Agent, with the address the PDF came from after them. The Agent opens nothing by itself. */
 export const textWithWeb = (text: string, web: string | undefined): string => (web && text ? `${text}\n\nThis PDF came from ${web}` : text);
 

@@ -1,23 +1,24 @@
 // The app: the groups, or one of them, with the dialogs over it. App holds what is on screen; every change goes through the
 // worker's actions, and what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
-import { EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
+import { EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW_MS, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm } from "./CostForm";
 import { guessCurrency } from "./currencies";
 import { EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
 import { GroupPage, type Ask } from "./GroupPage";
 import { GroupsPage } from "./GroupsPage";
+import { ImportCosts } from "./ImportCosts";
 import { useShown } from "./motion";
 import { EntryDialog, ExplainDialog, SummaryDialog } from "./InfoDialogs";
 import { AskDialog } from "./Questions";
 import { PaymentForm } from "./PaymentForm";
 import { groupOfTrip } from "./group";
-import { costs, type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, saveFile, showing, type Sharing, type Undo } from "./shared";
+import { costs, type Desk, type EntryOut, type GroupFull, type GroupRow, messageOf, minorOf, personCalled, saveFile, showing, type Sharing, type Undo } from "./shared";
 import { ShareDialog, StopDialog } from "./ShareDialog";
 import { SpendingDialog } from "./SpendingDialog";
-import type { Made } from "./teamRooms";
 import { type CostStart, type ForTrip, tripAsked } from "./trip";
+import { fromText, type Sent, sentText } from "./fromText";
 import { useCosts } from "./useCosts";
 import { useSpending } from "./useSpending";
 import { moneyIn } from "./viewMoney";
@@ -37,10 +38,10 @@ function firstCurrency(): string {
 const FOLLOW_MS = 600;
 
 interface Told { id: number; text: string; sub?: string; bad?: boolean; undo?: Undo }
-type Open = { kind: "new"; name?: string; trip?: ForTrip } | { kind: "add"; start?: CostStart } | { kind: "payment" | "people" | "edit" | "summary" | "spending" | "share" | "stop" } | { kind: "entry"; entry: EntryOut; read?: Made["read"] } | { kind: "question"; entry: EntryOut } | { kind: "explain"; person: string };
+type Open = { kind: "new"; name?: string; trip?: ForTrip; sent?: Sent } | { kind: "import"; group?: string } | { kind: "add"; start?: CostStart; sent?: Sent; /** Stays in the form until the group picked instead is read. */ was?: GroupFull } | { kind: "payment" | "people" | "edit" | "summary" | "spending" | "share" | "stop" } | { kind: "entry"; entry: EntryOut } | { kind: "question"; entry: EntryOut } | { kind: "explain"; person: string };
 
 export function App() {
-  const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null), [made, setMade] = useState("");
   const messages = useRef(0), root = useRef<HTMLElement>(null), focus = useRef<string[]>([]), busy = useRef(false);
   const tell: Desk["tell"] = (text, undo, sub) => setTold({ id: ++messages.current, text, undo, sub });
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
@@ -65,6 +66,7 @@ export function App() {
 
   // The groups, one of them, and the first cost of a group are each another page.
   const column = useRef<HTMLDivElement>(null);
+  useKeepFocus(column); // deleting the only group turns the list into the first page, and its New group button is another one
   useShown(column, !lists || (openId && !group) ? "" : group ? `${group.id} ${group.entries.length > 0}` : used.length ? "groups" : "none");
 
   const desk: Desk = { today, say, tell, fail, refresh, spending };
@@ -83,22 +85,44 @@ export function App() {
 
   // Trips asks for the group that keeps a trip's costs. It is opened when there is one, and otherwise offered as a new one: nothing is
   // kept until the person says so. A teammate's group may only be known once the team's list has come.
+  const busyWith = useRef<Open | null>(null), WAITS = "What you sent comes once this is closed.";
+  busyWith.current = dialog;
   const [asked, setAsked] = useState<ForTrip | null>(() => tripAsked(mini.view?.params));
-  useEffect(() => mini.on("params", (p) => { const t = tripAsked(p); if (t) setAsked(t); }), []);
-  // The pane keeps what it was opened with, so the question would come again with every start of Mini.
-  useEffect(() => { if (asked) mini.ui.openView({ view: mini.view.id, slot: mini.view.slot, params: {} }); }, [asked]);
+  useEffect(() => mini.on("params", (p) => { const t = tripAsked(p); if (t) { setAsked(t); if (busyWith.current && busyWith.current.kind !== "new") tell(WAITS); } }), []);
+  // "Add a shared cost", from text in another app. It fills in the form, and is kept only once the person adds the cost. Texts wait for
+  // each other, and for whatever is open: nothing the person typed goes away for them.
+  const [texts, setTexts] = useState<Sent[]>([]), sent = texts[0];
+  useEffect(() => mini.on("intent", (i) => { const s = sentText(i); if (!s) return; setTexts((all) => [...all, s]); if (busyWith.current) tell(WAITS); }), []);
+  // The pane keeps what it was opened with, so the question or the text would come again with every start of Mini.
+  useEffect(() => { if (asked || sent) mini.ui.openView({ view: mini.view.id, slot: mini.view.slot, params: {} }); }, [asked, sent]);
+  /** The groups in use, once the team's list has come. */
+  const known = async (): Promise<GroupRow[]> => { await team?.listRead; return (await costs.call("sharedcosts.groups.list.v1", {})).groups.filter((g) => !g.shared || (team && !team.personal)); };
+  const free = !dialog || (dialog.kind === "new" && !!dialog.trip);
   useEffect(() => {
-    if (!asked || !lists) return;
+    if (!asked || !lists || !free) return;
     let on = true;
     void (async () => {
-      await team?.listRead;
-      const { groups } = await costs.call("sharedcosts.groups.list.v1", {}), its = groupOfTrip(groups.filter((g) => !g.shared || (team && !team.personal)), asked.id);
+      const its = groupOfTrip(await known(), asked.id);
       if (!on) return;
       setDialog(its ? asked.cost ? { kind: "add", start: asked.cost } : null : { kind: "new", name: asked.name, trip: asked });
       if (its) { setAsked(null); show(its.id); }
     })().catch(fail);
     return () => { on = false; };
-  }, [asked, !lists, team?.scope?.key]);
+  }, [asked, !lists, free, team?.scope?.key]);
+  /** A cost can be added to it: not to one that can only be looked at. */
+  const takes = (g: Pick<GroupRow, "shared">): boolean => !g.shared || !!team?.canWrite;
+  useEffect(() => {
+    if (!sent || !lists || dialog) return;
+    let on = true;
+    void (async () => {
+      const its = (await known()).filter(takes), into = its.find((g) => g.id === openId) ?? its[0];
+      if (!on) return;
+      setTexts((all) => all.slice(1));
+      setDialog(into ? { kind: "add", sent } : { kind: "new", sent });
+      if (into) void open(into.id);
+    })().catch(fail);
+    return () => { on = false; };
+  }, [sent, !lists, !dialog, team?.scope?.key]);
   /** The group of the trip is there now: on to the cost that was on its way. */
   const forTrip = (trip: ForTrip, id: string): void => { setAsked(null); setDialog(trip.cost ? { kind: "add", start: trip.cost } : null); show(id, ".mini-empty-panel .btn.primary"); };
 
@@ -115,7 +139,12 @@ export function App() {
   }
   async function takeBack(undo: Undo): Promise<void> {
     setTold(null);
-    try { const r: { spending?: string } | undefined = await costs.call(undo.action as "sharedcosts.entry.delete.v1", undo.input as { id: string }, { undo: true }); await refresh(); tell("Undone.", undefined, r?.spending); } catch (e) { fail(e); }
+    try {
+      const r: { spending?: string; message?: string } | undefined = await costs.call(undo.action as "sharedcosts.entry.delete.v1", undo.input as { id: string }, { undo: true });
+      await refresh();
+      // An import says what it left, because it was changed since.
+      if (undo.action === "sharedcosts.import.undo.v1" && r?.message) tell(r.message); else tell("Undone.", undefined, r?.spending);
+    } catch (e) { fail(e); }
   }
 
   const amountOf = (e: EntryOut): string => say(minorOf(e.amount, e.currency), e.currency);
@@ -159,6 +188,7 @@ export function App() {
 
   function ask(g: GroupFull, a: Ask): void {
     if (a === "export") void run(async () => { const f = await costs.call("sharedcosts.export.v1", { group: g.id }); if (!saveFile(f.name, f.csv)) throw new Error("The file could not be saved from this window."); return { text: `Saved ${countWord(f.rows, "row")} as ${f.name}.` }; });
+    else if (a === "import") setDialog({ kind: "import", group: g.id });
     else if (a === "archive" || a === "unarchive") void run(async () => { const r = await costs.call("sharedcosts.group.update.v1", { group: g.id, archived: a === "archive" }); if (a === "archive") back(true); else focus.current = ["h1[tabindex]"]; return { text: a === "archive" ? `Archived ${g.name}${g.shared ? " for everyone" : ""}. It is under Archived groups.` : `${g.name} is in use again.`, undo: r.undo }; });
     else if (a === "delete") void run(async () => { const r = await costs.call("sharedcosts.group.delete.v1", { group: g.id }); back(true); return { text: `Deleted ${g.name} and its costs.`, undo: r.undo, sub: r.spending }; });
     else setDialog({ kind: a });
@@ -167,20 +197,31 @@ export function App() {
   /** Who the person is in a shared group: someone in it, someone new, or nobody again, which brings the question back. */
   const iAm = (g: GroupFull, person: { id: string } | "new" | null): void => void run(async () => {
     await team?.iAm(g.id, person);
+    focus.current = ["h1[tabindex]"];
     return { text: person === null ? "Pick your name at the top of the group." : person === "new" ? `You are in ${g.name} now. You join new costs, not the ones before.` : `You are ${g.people.find((p) => p.id === person.id)?.name} in ${g.name}.` };
   });
 
-  const dialogs = dialog && (dialog.kind === "new" ? (
-    <NewGroupDialog key={dialog.trip?.id} name={dialog.name} currency={lists?.groups.length ? lists.currency : firstCurrency()} onClose={() => { setAsked(null); close(); }}
-      trip={dialog.trip && { people: dialog.trip.people, groups: used.filter((g) => !g.trip && (!g.shared || (sharing?.canWrite && !g.shared.notRead))), onUse: async (id) => { const r = await costs.call("sharedcosts.group.update.v1", { group: id, trip: dialog.trip?.id }); forTrip(dialog.trip as ForTrip, id); tell(`${r.group.name} keeps this trip’s costs now.`, r.undo); } }}
-      onSave={async (v) => { const { trip } = dialog, r = await costs.call("sharedcosts.group.add.v1", { ...v, ...(trip ? { trip: trip.id } : {}) }); if (trip) { forTrip(trip, r.group.id); return; } close(); show(r.group.id, ".mini-empty-panel .btn.primary"); }} />
+  const adding = dialog?.kind === "add" ? dialog : null, read = adding?.sent, its = group && !group.shared?.notRead ? group : adding?.was, home = its?.currency;
+  const start = useMemo(() => (read && home ? fromText(read, home, today) : adding?.start), [read, home, today, adding?.start]);
+  /** It was not opened from a button, so there is none for the keyboard to go back to. */
+  const leave = (): void => { if (read) focus.current = ["h1[tabindex]"]; close(); };
+  const addable = used.filter(takes);
+
+  const dialogs = dialog && (dialog.kind === "import" ? (
+    <ImportCosts group={dialog.group} onClose={close} onFail={fail} onDone={async (text, id, undo) => { if (id && id !== openId) show(id); else await refresh(); tell(text, undo); }} />
+  ) : dialog.kind === "new" ? (
+    <NewGroupDialog key={dialog.trip?.id} name={dialog.name} sub={dialog.sent && "A cost is shared by a group. Make one, and the cost comes next."} currency={lists?.groups.length ? lists.currency : firstCurrency()} onClose={() => { setAsked(null); close(); }}
+      trip={dialog.trip && { people: dialog.trip.people, groups: used.filter((g) => !g.trip && takes(g) && !g.shared?.notRead), onUse: async (id) => { const r = await costs.call("sharedcosts.group.update.v1", { group: id, trip: dialog.trip?.id }); forTrip(dialog.trip as ForTrip, id); tell(`${r.group.name} keeps this trip’s costs now.`, r.undo); } }}
+      onSave={async (v) => { const { trip } = dialog, r = await costs.call("sharedcosts.group.add.v1", { ...v, ...(trip ? { trip: trip.id } : {}) }); if (trip) { forTrip(trip, r.group.id); return; } setMade(`Made the group ${r.group.name}.`); if (dialog.sent) { setDialog({ kind: "add", sent: dialog.sent }); void open(r.group.id); return; } close(); show(r.group.id, ".mini-empty-panel .btn.primary"); }} />
+  ) : adding ? its && takes(its) && (
+    <CostForm desk={desk} group={its} start={start} groups={read && addable.length > 1 ? addable : undefined} onGroup={(id) => { setDialog({ ...adding, was: its }); void open(id); }}
+      onClose={leave} onSave={async (f) => { const added = costs.call("sharedcosts.cost.add.v1", { group: its.id, ...f }); await added; leave(); await kept(its, "Added", added); }} />
   ) : group && (
     dialog.kind === "entry" ? (group.shared && !sharing?.canWrite ? <EntryDialog desk={desk} group={group} entry={dialog.entry} onClose={close} /> : dialog.entry.kind === "payment"
-      ? <PaymentForm desk={desk} group={group} entry={dialog.entry} onClose={close} onDelete={() => void remove(group, dialog.entry)} onSave={(f) => kept(group, "Saved:", costs.call("sharedcosts.payment.update.v1", { id: dialog.entry.id, ...f }, { read: dialog.read }))} />
-      : <CostForm desk={desk} group={group} entry={dialog.entry} onClose={close} onDelete={() => void remove(group, dialog.entry)} onSave={(f) => kept(group, "Saved", costs.call("sharedcosts.cost.update.v1", { id: dialog.entry.id, ...f }, { read: dialog.read }))} />)
+      ? <PaymentForm desk={desk} group={group} entry={dialog.entry} onClose={close} onDelete={() => void remove(group, dialog.entry)} onSave={(f) => kept(group, "Saved:", costs.call("sharedcosts.payment.update.v1", { id: dialog.entry.id, ...f }, { read: dialog.entry }))} />
+      : <CostForm desk={desk} group={group} entry={dialog.entry} onClose={close} onDelete={() => void remove(group, dialog.entry)} onSave={(f) => kept(group, "Saved", costs.call("sharedcosts.cost.update.v1", { id: dialog.entry.id, ...f }, { read: dialog.entry }))} />)
     : dialog.kind === "question" ? <AskDialog desk={desk} group={group} entry={dialog.entry} onClose={close} onAsk={(text) => question(group, dialog.entry, text)} />
     : dialog.kind === "explain" ? <ExplainDialog desk={desk} group={group} person={dialog.person} onClose={close} />
-    : dialog.kind === "add" ? !group.shared?.notRead && (!group.shared || sharing?.canWrite) && <CostForm desk={desk} group={group} start={dialog.start} onClose={close} onSave={(f) => kept(group, "Added", costs.call("sharedcosts.cost.add.v1", { group: group.id, ...f }))} />
     : dialog.kind === "payment" ? <PaymentForm desk={desk} group={group} onClose={close} onSave={(f) => kept(group, "Wrote down:", costs.call("sharedcosts.payment.add.v1", { group: group.id, ...f }))} />
     : dialog.kind === "people" ? <PeopleDialog desk={desk} group={group} onClose={close} onNotMe={() => { close(); iAm(group, null); }} />
     : dialog.kind === "share" ? <ShareDialog group={group} place={sharing?.place ?? ""} onClose={close} onShare={async () => { await team?.share(group.id); close(); tell(`Shared ${group.name} with ${team?.place}.`); await refresh(); }} />
@@ -198,15 +239,16 @@ export function App() {
           <>
             <ErrorNote error={error} />
             {group ? (
-              <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => { const was = group.shared ? team?.readsNow(group.id, entry.id) : undefined; setDialog({ kind: "entry", entry, ...(was === undefined ? {} : { read: { id: entry.id, was } }) }); }} onRemove={(e) => void remove(group, e)} onSpend={(e) => void toSpending(e)} onConfirm={(e, came) => void confirm(group, e, came)} onQuestion={(entry, on) => { if (on) setDialog({ kind: "question", entry }); else void unask(group, entry); }} onRight={(e) => void right(group, e)} onAgain={(e) => void again(group, e)} onExplain={(person) => setDialog({ kind: "explain", person })}
+              <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => setDialog({ kind: "entry", entry })} onRemove={(e) => void remove(group, e)} onSpend={(e) => void toSpending(e)} onConfirm={(e, came) => void confirm(group, e, came)} onQuestion={(entry, on) => { if (on) setDialog({ kind: "question", entry }); else void unask(group, entry); }} onRight={(e) => void right(group, e)} onAgain={(e) => void again(group, e)} onExplain={(person) => setDialog({ kind: "explain", person })}
                 onPaid={(p) => void run(async () => {
-                  const r = await costs.call("sharedcosts.payment.add.v1", { group: group.id, ...p });
+                  const r = await costs.call("sharedcosts.payment.add.v1", { group: group.id, from: p.from, to: p.to, amount: p.amount, owed: true });
                   return { text: `Wrote down: ${wordsOf(group, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo };
                 })} />
-            ) : <GroupsPage lists={lists} onOpen={show} onAdd={(name) => setDialog({ kind: "new", name })} />}
+            ) : <GroupsPage lists={lists} onOpen={show} onAdd={(name) => setDialog({ kind: "new", name })} onImport={() => setDialog({ kind: "import" })} />}
           </>
         )}
       </div>
+      <p class="sr-only" role="status">{made}</p>
       {dialogs}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{
         id: told.id, text: told.text, ...(told.sub ? { sub: told.sub } : {}), duration: UNDO_WINDOW_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : { icon: "check" }),
