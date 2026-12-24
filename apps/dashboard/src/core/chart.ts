@@ -4,7 +4,7 @@ import type { WidgetData } from "./types";
 
 export interface Box { w: number; h: number; left: number; right: number; top: number; bottom: number }
 export interface Pt { x: number; y: number; label: string; value: number; series: number }
-export interface Bar { x: number; y: number; w: number; h: number; label: string; value: number; series: number }
+export interface Bar { /** Where its point stands on the axis: the same for every series. */ at: number; x: number; y: number; w: number; h: number; label: string; value: number; series: number }
 export interface ChartGeo {
   labels: string[]; ticks: { value: number; y: number }[]; xTicks: { label: string; x: number }[];
   lines: { name: string; d: string; area: string; pts: Pt[] }[]; bars: Bar[]; baseline: number; empty: boolean;
@@ -45,7 +45,7 @@ export function buildChart(series: NonNullable<WidgetData["series"]>, kind: "lin
       for (const p of pts) {
         const x = p.x - group / 2 + si * bw;
         const top = Math.min(p.y, baseline), h = Math.max(1, Math.abs(baseline - p.y));
-        bars.push({ x: r(x + 0.5), y: r(top), w: r(Math.max(2, bw - 1)), h: r(h), label: p.label, value: p.value, series: si });
+        bars.push({ at: p.x, x: r(x + 0.5), y: r(top), w: r(Math.max(2, bw - 1)), h: r(h), label: p.label, value: p.value, series: si });
       }
       lines.push({ name: s.name, d: "", area: "", pts });
       return;

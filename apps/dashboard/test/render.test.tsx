@@ -34,6 +34,14 @@ describe("WidgetData renderers", () => {
     expect(act.run).toHaveBeenCalledWith({ id: "notes.done.v1", label: "Done", input: { id: 1 } });
   });
 
+  it("chart: the tip has the value under the pointer, also when several points are of one day", () => {
+    const at = (h: number) => new Date(2026, 0, 5, h).getTime();
+    draw({ kind: "chart", chart: "line", series: [{ name: "Load", points: [[at(8), 10], [at(12), 20], [at(16), 30]] }] });
+    const svg = q(".chart svg")!;
+    svg.dispatchEvent(new PointerEvent("pointermove", { clientX: 270, bubbles: true }));
+    return new Promise((done) => setTimeout(done, 0)).then(() => expect(q(".tip span")?.textContent).toBe("30"));
+  });
+
   it("table: header and rows", () => {
     draw({ kind: "table", columns: ["Name", "Qty"], rows: [["Oat milk", 2], ["Coffee", 1]] });
     expect(qa("th").map((x) => x.textContent)).toEqual(["Name", "Qty"]);
