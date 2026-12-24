@@ -373,7 +373,7 @@
 .flk-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .flk-title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .flk-badge { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); border: 1px solid currentColor; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; }
-.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
+p.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 .flk-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-25); }
 .flk-count { font-size: var(--fs-sm); }
 .flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent-fill); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
