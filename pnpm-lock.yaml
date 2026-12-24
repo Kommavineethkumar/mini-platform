@@ -35,6 +35,9 @@ importers:
       '@mini/deck':
         specifier: workspace:*
         version: link:../../ui/deck
+      '@mini/filetext':
+        specifier: workspace:*
+        version: link:../../ui/filetext
       '@mini/genui':
         specifier: workspace:*
         version: link:../../ui/genui
@@ -1407,6 +1410,15 @@ importers:
         specifier: 3.2.7
         version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
 
+  ui/filetext:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
   ui/genui:
     dependencies:
       '@mini/deck':
@@ -1456,6 +1468,9 @@ importers:
 
   ui/shell:
     dependencies:
+      '@mini/filetext':
+        specifier: workspace:*
+        version: link:../filetext
       '@mini/kit':
         specifier: workspace:*
         version: link:../kit
