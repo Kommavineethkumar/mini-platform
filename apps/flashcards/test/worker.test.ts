@@ -212,6 +212,60 @@ describe("finding and changing cards", () => {
     expect(await run("flashcards.deck.get.v1", { deck: "German" })).toEqual(before);
     await expect(run("flashcards.cards.delete.v1", { deck: "German", cards: [] })).rejects.toThrow("Name 1 to 400 cards by their ids.");
   });
+  describe("say how to take a change back, to the Agent too", () => {
+    const agent: Caller = { actor: { kind: "agent" }, task: "t1" } as Caller;
+    const back = (u: { action: string; input: Record<string, unknown> } | null | undefined, caller?: Caller) => run(u?.action as "flashcards.cards.update.v1", u?.input as never, caller);
+    const german = () => run("flashcards.deck.get.v1", { deck: "German" });
+    it("changed words, only while nobody changed them again", async () => {
+      const before = await german(), card = before.cards[0]!;
+      const { undo } = await run("flashcards.cards.update.v1", { deck: "German", card: card.id, back: "a loaf" }, agent);
+      expect(undo).toEqual({ action: "flashcards.cards.update.v1", input: { deck: before.deck.id, card: card.id, back: card.back, expected: { back: "a loaf" } }, title: "Change the card back" });
+      await run("flashcards.cards.update.v1", { deck: "German", card: card.id, back: "my own words" });
+      await expect(back(undo, agent)).rejects.toThrow("changed since");
+      await run("flashcards.cards.update.v1", { deck: "German", card: card.id, back: "a loaf", paused: true });
+      await back(undo, agent);
+      expect((await german()).cards[0]).toEqual({ ...card, paused: true });
+      expect((await run("flashcards.cards.update.v1", { deck: "German", card: card.id, back: card.back })).undo).toBeNull();
+    });
+    it("a paused card, a moved one and a new name for the deck", async () => {
+      const before = await german(), card = before.cards[0]!;
+      const paused = await run("flashcards.cards.update.v1", { deck: "German", card: card.id, paused: true });
+      expect(paused.undo).toMatchObject({ input: { paused: false, expected: { paused: true } }, title: "Show the card again" });
+      await back(paused.undo);
+      const named = await run("flashcards.deck.rename.v1", { deck: "German", name: "Deutsch" }, agent);
+      const moved = await run("flashcards.cards.move.v1", { deck: "Deutsch", cards: [card.id], to: "French" }, agent);
+      expect(moved.undo.title).toBe("Move 1 card back to Deutsch");
+      await back(moved.undo, agent); await back(named.undo, agent);
+      const after = await german();
+      expect(after.deck.name).toBe("German");
+      expect(after.cards.map((c) => c.front).sort()).toEqual(before.cards.map((c) => c.front).sort());
+      await run("flashcards.deck.rename.v1", { deck: "German", name: "Deutsch" });
+      const again = await run("flashcards.deck.rename.v1", { deck: "Deutsch", name: "Words" });
+      await expect(back(named.undo)).rejects.toThrow("renamed since");
+      expect(again.undo?.title).toBe("Call it Deutsch again");
+    });
+    it("deleted cards by an id, once and for 30 days, with the deck that went with them", async () => {
+      const before = await german(), cards = before.cards.map((c) => c.id);
+      const gone = await run("flashcards.cards.delete.v1", { deck: "German", cards, emptyDeckToo: true }, agent);
+      expect(gone.deckRemoved).toBe(true);
+      expect(JSON.stringify(gone.undo)).not.toContain(before.cards[0]!.front);
+      await back(gone.undo, agent);
+      expect(await german()).toEqual(before);
+      await expect(back(gone.undo, agent)).rejects.toThrow("cannot be brought back any more");
+      await expect(run("flashcards.cards.restore.v1", { deck: "German", cards: gone.removed }, agent)).rejects.toThrow("Only the person");
+      const late = await run("flashcards.cards.delete.v1", { deck: "German", cards });
+      host.clock.advance(31 * DAY);
+      await expect(back(late.undo)).rejects.toThrow("cannot be brought back any more");
+    });
+    it("keeps the newest 20 deletes", async () => {
+      await add("Many", 22);
+      const undo = [];
+      for (const c of (await run("flashcards.deck.get.v1", { deck: "Many" })).cards) { undo.push((await run("flashcards.cards.delete.v1", { deck: "Many", cards: [c.id] })).undo); host.clock.advance(1000); }
+      await expect(back(undo[0])).rejects.toThrow("cannot be brought back any more");
+      await back(undo[21]); await back(undo[2]);
+      expect((await run("flashcards.deck.get.v1", { deck: "Many" })).cards).toHaveLength(2);
+    });
+  });
 });
 
 describe("decks", () => {

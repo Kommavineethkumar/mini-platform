@@ -218,7 +218,7 @@ const LABEL = { w: 160, h: 28 };
 
 function addToSetMap(map: Map<ShapeId, Set<ShapeId>>, key: ShapeId, val: ShapeId): void {
   let s = map.get(key);
-  if (!s) map.set(key, (s = new Set()));
+  if (!s) { s = new Set(); map.set(key, s); }
   s.add(val);
 }
 

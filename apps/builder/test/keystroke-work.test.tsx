@@ -75,7 +75,7 @@ async function mount(draft: Draft, over: Partial<Host> = {}) {
 }
 
 async function open(draft: Draft, over: Partial<Host> = {}) {
-  const el = await mount(draft, over);
+  await mount(draft, over);
   await click("Code");
   await vi.waitFor(() => { editor(); frame(); }, { timeout: 10_000 }); // the panes load on first use, slowly on a busy machine
   await wait(400); // let the first preview build and every lazy pane settle

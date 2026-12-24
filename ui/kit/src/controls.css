@@ -52,9 +52,9 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 
 /* TextArea: no browser grip (resizing is opt-in and uses the themed grip below) and a themed scrollbar. */
 textarea.inp { resize: none; line-height: var(--lh-body, 1.45); }
+textarea.inp { vertical-align: top; }
 :root:not([data-platform="mac"]) textarea.inp { scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
 /* A text area sits on the text baseline by default, which left a line's descent under it: the hint stood 6 px further off than a field's. */
-textarea.inp { vertical-align: top; }
 textarea.inp[data-resizable] { resize: vertical; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar { width: 10px; height: 10px; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-thumb { background: var(--faint); border-radius: var(--r-round); border: 3px solid var(--field); }
@@ -103,6 +103,9 @@ textarea.inp::-webkit-resizer {
 .mini-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .mini-fieldset > legend { float: left; width: 100%; padding: 0; }
 .mini-fieldset > .mini-fieldset-in { clear: both; }
+/* The same double count for any other group with a legend in view, laid out as a column or a grid: a window opened that much too tall and shrank
+   at the first press. No taller than its own content is always right for a group, and it takes the extra out of the sum. */
+:where(fieldset:has(> legend:not(.sr-only, .sr, .visually-hidden))) { max-height: max-content; }
 
 /* ---------------------------------------------------------------- NumberField */
 .mini-num { position: relative; }

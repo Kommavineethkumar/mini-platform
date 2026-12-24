@@ -87,6 +87,17 @@ describe("people", () => {
     await expect(run("keepintouch.coming.v1", { days: 0 })).rejects.toThrow("from 1 to 366");
     await expect(run("keepintouch.notnow.v1", { name: "x" })).rejects.toThrow("week or month");
   });
+  it("all that was changed can be taken back, the last first, also once they were deleted", async () => {
+    const { id } = await add("Mia"), states = [await get(id)], undos = [];
+    for (const step of [() => run("keepintouch.person.update.v1", { id, phone: "1" }), () => run("keepintouch.note.add.v1", { id, text: "Likes tea" }), () => run("keepintouch.gift.add.v1", { id, idea: "Book" }),
+      () => run("keepintouch.promise.add.v1", { id, text: "Send the photo" }), () => run("keepintouch.talked.v1", { id }), () => run("keepintouch.person.update.v1", { id, phone: "2" }), () => run("keepintouch.note.add.v1", { id, text: "Moved" })]) {
+      undos.push((await step()).undo);
+      states.push(await get(id));
+    }
+    undos.push((await run("keepintouch.person.delete.v1", { id })).undo);
+    for (const back of undos.reverse()) { await undo(back); expect(await get(id)).toEqual(states.pop()); }
+    expect(states).toEqual([]);
+  });
   it("change field by field, and one change can be taken back after another", async () => {
     const { id } = await add("Ravi", { phone: "111", circles: ["Work"] });
     const phone = await run("keepintouch.person.update.v1", { id, phone: "222" });
@@ -94,7 +105,7 @@ describe("people", () => {
     await undo(phone.undo);
     expect(await get(id)).toMatchObject({ how: "Climbing", contact: { phone: "111" } });
     expect((await get(id)).circles).toBeUndefined();
-    await expect(undo(phone.undo)).rejects.toThrow("changed again since");
+    await expect(undo(phone.undo)).rejects.toThrow("taken back already");
     await expect(run("keepintouch.undo.v1", { id, change: "x" })).rejects.toThrow("too long ago to take back");
     const a = await run("keepintouch.person.update.v1", { id, name: "Ravi M" });
     await run("keepintouch.person.update.v1", { id, name: "Ravi Menon" });

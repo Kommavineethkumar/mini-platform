@@ -25,8 +25,9 @@ export interface PageActs {
   onRemind: (o: InvoiceOut) => void;
 }
 
-/** What is missing before it can go out, the most important first, and where it is filled in. */
+/** What is missing before it can go out, the most important first, and where it is filled in. A name can still be added after. */
 function missing(o: InvoiceOut): { text: string; label: string; where: "edit" | "details" } | null {
+  if (isOpen(o.state) && !o.from.name) return { text: "It went out without your name.", label: "Add your details", where: "details" };
   if (o.state !== "draft") return null;
   if (!o.client) return { text: "It does not say who it is for yet.", label: "Add the client", where: "edit" };
   if (!o.lines.length) return { text: "Nothing is on it yet.", label: "Add a line", where: "edit" };

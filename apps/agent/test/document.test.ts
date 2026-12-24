@@ -142,7 +142,7 @@ describe("what is refused", () => {
   const no = async (ask: unknown, said = "") => { const m = await prepareDocument(ask, reader(), { said }); return "error" in m ? m.error : ""; };
   it("figures the model typed, unless the person wrote them", async () => {
     const ask = { ...ASK, text: `${ASK.text}\n\nThat is 14% under the 700 we planned on 3 December.` };
-    expect(await no(ask)).toMatch(/typed into the text[^]*3 December, 14%, 700/);
+    expect(await no(ask)).toMatch(/typed into the text[\s\S]*3 December, 14%, 700/);
     expect(await no(ask, "we planned 700, and I guess 14% off, on Dec 3")).toBe("");
     expect(typedFigures("1. First\n10. Tenth\nDay 3 of 2026, in 2 parts, with {{x12}}", "")).toEqual([]);
     expect(typedFigures("From 9:30, 1,200 people", "")).toEqual(["9:30", "1,200"]);

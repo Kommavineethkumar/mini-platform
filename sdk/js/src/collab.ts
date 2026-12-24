@@ -103,6 +103,9 @@ export interface CollabRoom<T, A> {
   readonly status: CollabStatus;
   /** Set on a fork: where it was copied from. */
   readonly origin: CollabOrigin | undefined;
+  /** What the portal says it does for this room beyond storing it, once it has answered. Empty with an older portal, or before
+   *  the first answer; always empty for a personal room. */
+  readonly features?: readonly string[];
 
   get(id: string): CollabEntry<T> | undefined;
   entries(): CollabEntry<T>[];
@@ -286,6 +289,7 @@ export type CollabDriverEvent =
 
 export interface CollabDriver {
   readonly roomGeneration?: string;
+  readonly features?: readonly string[];
   load(since?: number): Promise<CollabLoadResult>;
   /** Capture the room generation before these changes join the asynchronous send chain. */
   pinGeneration?(ops: WireOp[]): void;
@@ -453,7 +457,8 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
       if ("tomb" in e && e.at < cutoff) { delete r.doc.entries[id]; void store.drop("e", id).catch(() => {}); }
     }
     origin = isRecord(r.meta?.origin) ? (r.meta?.origin as unknown as CollabOrigin) : undefined;
-    return (doc = r.doc);
+    doc = r.doc;
+    return doc;
   };
   const meta = (d: Pick<CollabDoc<unknown, unknown>, "head">) => ({ v: 1, head: d.head, ...(origin ? { origin } : {}) });
   const relay = (payload: WireLocal) => host.post?.("collab.local", { room: ctx.room, scopeKey: relayKey, payload });
@@ -737,6 +742,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   // A first offline open and legacy queue rows can target only a room with no recorded deletion.
   const initialGeneration = "initial";
   let roomGeneration: string | undefined;
+  let features: readonly string[] = [];
   // Unlike roomGeneration, this never comes from KV, a POST receipt or the initial fallback.
   // Only a live Portal load can establish support for the strict one-shot generation guard.
   let loadedGeneration: string | undefined;
@@ -1019,14 +1025,15 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     return drafts;
   }
 
-  async function flushQueue(renew: () => Promise<boolean>) {
+  /** `last`: the room is closed. What is refused then stays in the queue: the next one to open the room is told. */
+  async function flushQueue(renew: () => Promise<boolean>, last = false) {
     await cleanCompleted();
     for await (const part of outbox.batches(COLLAB_LIMITS.opsPerRequest)) {
       if (part.some((draft) => kept.has(draft.stored.id))) return flushLater(undefined, 1_000);
       const wait = Math.max(...part.map((draft) => draft.stored.notBefore ?? 0)) - Date.now();
       if (wait > 0) return flushLater(undefined, wait);
-      if (closed || accessRemoved || !await renew()) return;
-      if (closed || accessRemoved) return;
+      if ((closed && !last) || accessRemoved || !await renew()) return;
+      if ((closed && !last) || accessRemoved) return;
       const ops = part.map((draft) => draft.op);
       let res: CollabSendResult;
       try { res = await post(ops, undefined, part); } catch (e) {
@@ -1036,6 +1043,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const code = e instanceof MiniApiError && e.status === 403 ? "forbidden" : e instanceof MiniApiError && e.status === 413 ? "too_large" : "invalid";
         res = { head, applied: [], rejected: part.map((_, i) => ({ i, code })) };
       }
+      if (last) res = { ...res, rejected: [] };
       const receipts = new Map(res.rejected.map(({ i }) => [i, false]));
       for (const { i } of res.applied) receipts.set(i, true);
       accepted(ops, res);
@@ -1055,6 +1063,15 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (!accessRemoved) relayResults(part, res);
       if (part.some((_, i) => !receipts.has(i))) return flushLater(undefined);
     }
+  }
+
+  /**
+   * A change can still wait for a run under way when its room is closed, as in an app that opens a room for one change. Nobody
+   * else would send it before the room is opened again. Without a connection it waits, as any other.
+   */
+  async function sendRest() {
+    await syncing;
+    if (scopeReadable && !accessRemoved) await outbox.drain((renew) => flushQueue(renew, true)).catch(() => {});
   }
 
   /** Flush the queue in order, then, when we were offline, check the portal answers and ask the room to reload. */
@@ -1230,7 +1247,8 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (force) catchUpRequested = true;
     if (catchingUp) return catchingUp;
     if (!online || (covered >= head && !catchUpRequested)) return Promise.resolve();
-    return (catchingUp = fillGap());
+    catchingUp = fillGap();
+    return catchingUp;
   }
   async function fillGap(): Promise<void> {
     try {
@@ -1422,6 +1440,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
 
   return {
     get roomGeneration() { return roomGeneration; },
+    get features() { return features; },
     load: async function load(since = 0): Promise<CollabLoadResult> {
       loadedGeneration = undefined;
       await prepare();
@@ -1445,6 +1464,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const ops = Array.isArray(r?.ops) ? r.ops.filter(validOp) : undefined;
         const doc = raw ? normalizeDoc(raw, room) : undefined;
         if (recheckingAccess && !doc) { schedule(); return denied; }
+        if (isRecord(r)) features = Array.isArray(r.features) ? r.features.filter((f): f is string => typeof f === "string") : [];
         const next = typeof r.roomGeneration === "string" ? r.roomGeneration : undefined;
         const q = await loadDrafts(next);
         if (version !== accessVersion) return denied;
@@ -1589,6 +1609,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       // Only now that the queue holds these changes itself.
       await dropCopies();
       if (accessRemoved) await savingCache;
+      else if (closed) { if (online || syncing) void sendRest(); }
       // Also while still offline: a run that has already emptied the queue may be about to say the room is live.
       else if (syncing) flushRequested = true;
       else if (online) void sync();
@@ -1621,6 +1642,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (closed) return;
       host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "bye", session } satisfies WireLocal });
       closed = true;
+      if (shownDrafts.size && !flushTimer && (online || syncing)) void sendRest();
       if (timer) { clearTimeout(timer); timer = null; }
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       if (recoverTimer) { clearTimeout(recoverTimer); recoverTimer = null; }
@@ -2375,6 +2397,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     get readOnly() { return !roomCaps().canWrite; },
     get status() { return status; },
     get origin() { return origin; },
+    get features() { return driver.features ?? []; },
 
     get: entryOf,
     removedBy(id) { const r = canRead() ? doc.entries[id] : undefined; return r && "tomb" in r && !entryOf(id) ? { by: r.by, at: r.at } : undefined; },

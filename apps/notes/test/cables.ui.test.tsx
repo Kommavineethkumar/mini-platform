@@ -52,7 +52,7 @@ describe("Notes takes a patch cable", () => {
     expect(editor().value).toBe("Plan\nfirst line\nfrom the page second");
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
     await tick();
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", expect.objectContaining({ text: "Plan\nfirst line\nfrom the page second" }), expect.anything());
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", expect.objectContaining({ text: "Plan\nfirst line\nfrom the page second" }), expect.anything(), expect.any(Number));
   });
 
   it("takes the line back out on undo, and says so when it is gone", async () => {

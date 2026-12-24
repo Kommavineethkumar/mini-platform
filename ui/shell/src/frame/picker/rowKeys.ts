@@ -5,7 +5,7 @@ import type { CatalogEntry, Overrides } from "../../state/shortcutsModel";
 import { pinName } from "../palette/pins";
 
 export const ROW_KEY = "row:";
-export const LAUNCHER_GROUP = "Launcher";
+export const LAUNCHER_GROUP = "Command bar";
 
 /** What a key for `row` is bound to. A command and an app keep the name they already have in the list, so neither has two keys. */
 export function cmdForRow(row: string, has: (cmd: string) => boolean): string {
@@ -26,6 +26,6 @@ export function rowEntries(s: LauncherSettings, overrides: Overrides, asked: rea
     const cmd = cmdForRow(row, (c) => have.has(c));
     if (!cmd.startsWith(ROW_KEY)) return [];
     const { name, listed } = pinName(row, titles), alias = s.aliases[row];
-    return [{ cmd, title: own.get(row) ?? name, sub: alias ? `Your word: ${alias}` : titles.size && !listed && !own.has(row) ? "Not in the launcher right now" : undefined, keywords: ["launcher", "alias", "word", row], group: LAUNCHER_GROUP, target: { kind: "window" } }];
+    return [{ cmd, title: own.get(row) ?? name, sub: alias ? `Your word: ${alias}` : titles.size && !listed && !own.has(row) ? "Not in the command bar right now" : undefined, keywords: ["launcher", "alias", "word", row], group: LAUNCHER_GROUP, target: { kind: "window" } }];
   });
 }

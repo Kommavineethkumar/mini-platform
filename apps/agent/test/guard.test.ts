@@ -46,7 +46,7 @@ describe("prompt-injection guard (H7)", () => {
     const seen = resultText(p.requests[1].messages.at(-1)!);
     expect(seen).toContain('<untrusted source="a.example"');
     expect(seen).toContain('flagged="true"');
-    expect(seen).toMatch(/\[Mini: a\.example contained text aimed at AI agents, so this run is now in Ask mode/);
+    expect(seen).toMatch(/\[Mini: a\.example contained text aimed at AI agents, so this run now asks first/);
   });
 
   it("a benign page keeps the mode and raises no notice", async () => {
@@ -226,7 +226,7 @@ describe("parallel runs keep their own browser tab (H3)", () => {
     const p = new FakePlatform({
       actions: [browser("browser.navigate.v1"), browser("browser.read.v1")],
       script: [[tool("t1", "browser__navigate__v1", { url: "https://a.example/" }), done("tool_use")], [tool("t2", "browser__read__v1", {}), done("tool_use")], [text("ok"), done()]],
-      invoke: (a) => ({ status: "ok", output: page({ tabId: "agent-tab-9" }) }),
+      invoke: () => ({ status: "ok", output: page({ tabId: "agent-tab-9" }) }),
     });
     const r = await runTurn(p, { text: "go", options: opts() });
     expect(p.invocations[0].input).toMatchObject({ url: "https://a.example/", newTab: true, runId: r.run.id });

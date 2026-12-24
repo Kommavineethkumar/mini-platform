@@ -9,7 +9,7 @@ export const CABLE_SOURCE = "cable";
 /** The most a cable puts in the message box at once. */
 export const CABLE_MAX = 2000;
 
-const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
+const HIDDEN = /(?![\t\n\r])[\p{Cc}​-‏‪-‮⁠-⁤⁦-⁩﻿]/gu;
 
 /** The text of a `cable.in` / `cable.undo` input: hidden characters dropped, trimmed, cut to CABLE_MAX. */
 export function cableText(input: unknown): string {

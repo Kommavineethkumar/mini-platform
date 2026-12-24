@@ -4,7 +4,7 @@ import type { EditorState, Text, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, focusOrFirstKey, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useListMotion, useScrollEdges } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, focusOrFirstKey, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useListMotion, useScrollEdges, Tile } from "@mini/kit";
 import { answerSelection, SEND_TO, selectedMarkdown, sendTo } from "@mini/sdk/sendTo";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { fileRequest, fileToTask } from "./sendTo";
@@ -14,6 +14,7 @@ import { DraftSaver, DraftStore, browserStorage } from "./drafts";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaved } from "./saved";
 import { saveFailureCard, saveFailureKind, type SaveFailureCard } from "./saveFailure";
+import { savedWords, toSave } from "./saveAll";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
 import { fileIcon } from "./fileIcon";
@@ -339,6 +340,8 @@ export function App() {
   const newFileJob = useRef<symbol | null>(null);
   const [creatingFile, setCreatingFile] = useState(false);
   const [newFileError, setNewFileError] = useState<string | null>(null);
+  /** The file that is here already under the name typed for a new one. */
+  const [newFileThere, setNewFileThere] = useState<string | null>(null);
   type SaveAsDraft = { token: symbol; path: string; name: string; closeAfter: boolean; copy?: boolean };
   const [saveAs, paintSaveAs] = useState<SaveAsDraft | null>(null);
   const activeSaveAs = useRef<SaveAsDraft | null>(null);
@@ -628,6 +631,7 @@ export function App() {
     onQuickOpen: () => { void openQuick(); },
     onFormat: () => { formatDocument(); },
     marks: () => isMarkdownPath(activeRef.current ?? ""),
+    onFindAll: (text: string) => act.current.openFind(text),
     onNoComment: () => { const t = tabsRef.current.find((x) => x.path === activeRef.current); mini.ui.toast(`${t ? kindLabel(t.name, t.lang) : "This kind of file"} has no comments`); },
     onTurned: (_v: EditorView, to: Indent) => { if (activeRef.current) indents.now()?.choose(activeRef.current, to); },
     onFilled: (v: EditorView) => { const t = tabsRef.current.find((x) => x.path === activeRef.current); if (t) indents.now()?.again(t.path, v.state.doc.toString(), t.lang); },
@@ -1231,6 +1235,18 @@ export function App() {
     }
   }, [patchTab, saver]);
 
+  /** Every file with unsaved edits, one after another. The one in front goes first, as Save does it: that takes away an older error, and must not take one of the others. */
+  const saveAll = async () => {
+    const seq = contextSeq.current, front = (p: string) => Number(p === activeRef.current), paths = toSave(tabsRef.current).sort((a, b) => front(b) - front(a));
+    let done = 0, failed = 0;
+    for (const p of paths) {
+      const ok = p === activeRef.current ? await save() : await save(false, p, true);
+      if (seq !== contextSeq.current || folderTaken()) return;
+      if (ok || !isEdited(p)) done++; else if (!desks.tab(p)?.external) failed++;
+    }
+    mini.ui.toast(savedWords(done, tabsRef.current, failed));
+  };
+
   /** Let go of the text of a file that is open nowhere any more, with the draft of it. */
   const forget = (path: string) => {
     states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path);
@@ -1470,7 +1486,7 @@ export function App() {
 
   const openNewFile = (dir = fileList.into, name = "") => {
     if (newFileJob.current) return;
-    setNewFileError(null);
+    setNewFileError(null); setNewFileThere(null);
     setNewFile({ name, dir });
   };
   const closeNewFile = () => { if (!newFileJob.current) setNewFile(null); };
@@ -1482,9 +1498,10 @@ export function App() {
     const ticket = Symbol();
     newFileJob.current = ticket;
     setCreatingFile(true);
-    setNewFileError(null);
+    setNewFileError(null); setNewFileThere(null);
+    let rel = "";
     try {
-      const rel = relPath(join(dir, name.trim()));
+      rel = relPath(join(dir, name.trim()));
       if (!rel) throw new Error("Give the file a name.");
       const refused = nameRefused(rel);
       if (refused) { setNewFileError(refused); return; }
@@ -1495,7 +1512,13 @@ export function App() {
       // The new file is on disk, but a newer choice of tab stays in front.
       if (picks.current === pick) void openFile(rel).catch(() => {});
     } catch (e) {
-      if (live(seq)) setNewFileError(`Could not create the file: ${explain(e)}`);
+      if (!live(seq)) return;
+      const there = (e as { code?: string } | null)?.code === "conflict" ? await fsx.stat(rel).catch(() => null) : null;
+      if (!live(seq)) return;
+      if (there && there.exists !== false) {
+        setNewFileError(`${basename(rel)} is already here${there.kind === "dir" ? ", as a folder" : ""}. Nothing was changed.`);
+        if (there.kind !== "dir") setNewFileThere(rel);
+      } else setNewFileError(`Could not create the file: ${explain(e)}`);
     } finally {
       if (newFileJob.current === ticket) {
         newFileJob.current = null;
@@ -1579,7 +1602,10 @@ export function App() {
       if (!live(seq)) return null;
       if (out?.from !== from || out.path !== to) return "The rename could not be confirmed. Refresh the files before you try again.";
     } catch (e) {
-      return live(seq) ? `Could not rename ${basename(from)}: ${explain(e)}` : null;
+      if (!live(seq)) return null;
+      // Files does the renaming (its bookmarks and history follow the name), and somebody can take it out of Mini.
+      if (/^No installed app provides files\./.test((e as { message?: string } | null)?.message ?? "")) return "Renaming needs the Files app, and it isn't in Mini here. You can add it from the Library.";
+      return `Could not rename ${basename(from)}: ${explain(e)}`;
     } finally {
       renameBusy.current = false;
       if (live(seq) && autosaveOn()) for (const t of within) if (isEdited(t.path)) autosaver.touch(t.path);
@@ -2608,6 +2634,8 @@ export function App() {
     });
     const onFocus = () => { if (!hidden) void checkExternal(); };
     const onHide = () => { gridLink.commit(); saver.flush(); openTabs.flush(); keepPlace(); void left.flush(); lastWork.flush(); };
+    // A new version of the Editor comes in: this document is told so, and goes before the next draft would be kept.
+    const offLast = mini.on("lifecycle", ({ state }) => { if (state === "discarding") onHide(); });
     // A parked frame can be the only copy of an unsaved edit. Acknowledge only after
     // the host has stored the exact document revisions we saw when asked.
     const offCheckpoint = mini.handle("view.checkpoint.v1", async () => {
@@ -2728,7 +2756,7 @@ export function App() {
       else if (e.shiftKey && (k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "r" ? "review" : "fix"); }
     };
     window.addEventListener("keydown", key);
-    return () => { autosaver.clear(); saver.flush(); openTabs.flush(); offCheckpoint(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offSbClose(); offIntent(); offShared(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
+    return () => { autosaver.clear(); saver.flush(); openTabs.flush(); offCheckpoint(); offLast(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offSbClose(); offIntent(); offShared(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
   }, []);
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
@@ -3008,6 +3036,7 @@ export function App() {
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
   const dirtyTab = tab?.dirty;
+  const unsavedFiles = toSave(tabs).length;
   useFileShown(bodyRef, host, tab?.path ?? "", shown);
   textShows.current = showEditor && !looking;
   leaveLook.current = () => looks?.close();
@@ -3236,8 +3265,8 @@ export function App() {
           {tab && tab.kind !== "text" && shown !== "log" && shown !== "database" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
             action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Show in Files</Button>} /></div>}
           {!tab && !desks.coming && (
-            <div class="center"><div class="welcome">
-              <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
+            <div class="center"><div class="mini-empty welcome">
+              <Tile icon="code" size={48} color="var(--ink2)" bg="var(--raised)" radius={14} />
               <h2 class="welcome-t">{tabs.length ? "Select a tab" : dirs[""]?.entries?.length === 0 ? "No files yet" : desks.here ? nothingOpenIn(desks.here) : "Open a file"}</h2>
               {/* An empty workspace folder has no file to pick or find, so the welcome offers to make the first one. */}
               {!tabs.length && dirs[""]?.entries?.length === 0 ? <>
@@ -3397,6 +3426,7 @@ export function App() {
         <Popover x={moreMenu.x} y={moreMenu.y} width={288} label="More" onClose={() => setMoreMenu(null)}>
           {/* About ten rows at a time: past that the ones with a key or another place of their own wait behind More…, those first that are found most easily without it. */}
           <FoldedRows>
+          {unsavedFiles > 1 && <MenuItem icon="check" sub={`${unsavedFiles} have unsaved edits`} onClick={() => { setMoreMenu(null); void saveAll(); }}>Save all files</MenuItem>}
           {showEditor && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) loadedEditorCore()?.openSearchPanel(v); }}>Find in this file</MenuItem>}
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {/* With Review and commit on, the status bar has it. */}{git.offered && !(git.one && git.ready) && <MenuItem icon="branch" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>}
@@ -3477,8 +3507,9 @@ export function App() {
       {newFile !== null && (
         <Dialog title="New file" sub={newFileIn(newFile.dir, fileList.gone !== null && newFile.dir === fileList.home.root)} width={400} onClose={closeNewFile}
           footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>
-          <Field label="File name" disabled={creatingFile} value={newFile.name} onInput={(name) => setNewFile({ ...newFile, name })} placeholder="notes.md or plans/launch.md" onEnter={() => void createFile()} />
+          <Field label="File name" disabled={creatingFile} value={newFile.name} onInput={(name) => { setNewFile({ ...newFile, name }); if (newFileThere) { setNewFileThere(null); setNewFileError(null); } }} placeholder="notes.md or plans/launch.md" onEnter={() => void createFile()} />
           {newFileError && <ErrorNote error={newFileError} />}
+          {newFileThere && <div class="there"><Button icon="file" disabled={creatingFile} onClick={() => { closeNewFile(); void openFile(newFileThere).catch(() => {}); }}>Open {basename(newFileThere)}</Button></div>}
         </Dialog>
       )}
       {diskReview && (

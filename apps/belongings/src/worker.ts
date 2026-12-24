@@ -15,7 +15,7 @@ import { keptList, NOTHING_KEPT } from "./kept";
 import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, type Photo, photoKey, THUMB_MAX, URL_MAX } from "./photos";
 import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
 import { keepMorning, morningOf, readReminded, reminder } from "./reminder";
-import { readCopies, readHere } from "./teamCopy";
+import { readCopies, readHere } from "@mini/sdk/teamCopy";
 import { type SharedList, sharedList, type TeamCopy, teamLinks } from "./teamGlance";
 import {
   compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,

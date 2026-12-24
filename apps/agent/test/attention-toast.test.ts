@@ -33,6 +33,8 @@ describe("settledToast: needs you, and bot chats", () => {
   it("says a run that stopped to ask for approval needs you, once", () => {
     expect(settledToast(run({ status: "waiting" }), away)).toEqual({ text: "Book a table needs you.", error: false, runId: "r1" });
     expect(settledToast(run({ status: "waiting" }), { ...away, was: "waiting" })).toBeUndefined();
+    // The shell raises a request itself, with the answer on it, so it is not told twice.
+    expect(settledToast(run({ status: "waiting", steps: [{ id: "s", status: "waiting", request: "req_1" }] as never }), away)).toBeUndefined();
     expect(settledToast(run({ status: "waiting" }), { ...away, visible: true })).toBeUndefined();
   });
   it("counts a bot's mail and task chats as the bot's", () => {

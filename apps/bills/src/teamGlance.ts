@@ -1,5 +1,5 @@
 // The team's subscriptions where Bills is not open: the launcher's "Upcoming bills", the widget, and an agent that is asked what the team
-// pays for. All of it from the copy on this device (teamCopy.ts), so each says which day that was read. Pure.
+// pays for. All of it from the copy on this device (@mini/sdk/teamCopy), so each says which day that was read. Pure.
 import type { LinkedItem } from "@mini/sdk/linked";
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { dateText, daysBetween, fullDate, rhythmText } from "./days";
@@ -7,14 +7,14 @@ import { plainMoney } from "@mini/sdk/money";
 import { limitOf, limitText } from "./limit";
 import { capital } from "./outlook";
 import { asksFirst, asksUse, questionOf } from "./asking";
-import { type Copy, TEAM_WORDS } from "./teamCopy";
+import { type Copy, TEAM_WORDS } from "@mini/sdk/teamCopy";
 import { byText, cashOf, changeText, countText, howOften, type Me, needsMe, type Row, rowsOf, stateText, type Value, yearly } from "./teamSubs";
 import { wishesOf } from "./wishes";
 
 const APP = "dev.mini.bills";
 export type TeamCopy = Copy<Value>;
 
-const meOf = (c: TeamCopy): Me => ({ id: c.me, name: "", manages: false, looks: c.looks });
+const meOf = (c: TeamCopy): Me => ({ id: c.me, name: "", manages: false, looks: c.looks === true });
 const asOf = (c: TeamCopy, today: string): string => (c.day === today ? "" : `as of ${dateText(c.day, today)}`);
 /** A worker has no locale of the person's, so amounts are plain, as everywhere Bills answers from there. */
 const price = (amount: number, currency: string, about?: boolean): string => `${about ? "about " : ""}${plainMoney(amount, cashOf(currency))}`;

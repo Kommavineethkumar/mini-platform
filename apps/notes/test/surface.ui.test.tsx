@@ -100,7 +100,7 @@ describe("One surface in Notes", () => {
       textarea().dispatchEvent(new Event("input", { bubbles: true }));
     });
     { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(() => { put.click(); }); }
-    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1", expect.any(Number));
     await state({ on: false, objects: [] });
     if (reenabled) await state({ on: true, objects: [] });
     await act(async () => { finish({ ...PLAN, text: edited }); });
@@ -127,7 +127,7 @@ describe("One surface in Notes", () => {
       textarea().dispatchEvent(new Event("input", { bubbles: true }));
     });
     { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(() => { put.click(); }); }
-    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1", expect.any(Number));
     const other = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(row => row.textContent?.includes(next.title));
     await act(() => need(other, "second note").click());
     await act(async () => { finish({ ...PLAN, text: edited }); });
@@ -333,7 +333,7 @@ describe("One surface in Notes", () => {
     expect(ui.toast).toHaveBeenCalledWith("Note moved to Trash. Still on Launch canvas.");
   });
 
-  it("'Put on a board' asks the shell to place this note, the same note, on the Team board", async () => {
+  it("'Put on a board' asks the shell to place this note, the same note, in Board", async () => {
     await state({ on: true, objects: [] });
     // a note that lives nowhere else shows no strip: the places are in More → "Also on…"
     expect(host.querySelector(".surface-strip")).toBeNull();
@@ -349,7 +349,7 @@ describe("One surface in Notes", () => {
     expect(await alsoOn("Put on a board")).toBeDefined();
     await closeMenus();
     const both: SurfaceState = { on: true, objects: [{ ...need(linked(PLAN.text).objects[0], "object"), elsewhere: [
-      { app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }, { app: "dev.mini.teamboard", appName: "Team board", where: "Personal board" },
+      { app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }, { app: "dev.mini.teamboard", appName: "Board", where: "Personal board" },
     ] }] };
     await state(both);
     expect(host.querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas, Personal board");
@@ -363,8 +363,8 @@ describe("One surface in Notes", () => {
   });
 
   it("while it is on its way somewhere, no second 'Put on' is offered", async () => {
-    await state({ on: true, objects: [{ id: "obj_abcd1", text: PLAN.text, rev: 1, here: [{ scope: "local:ws_1", item: "n_1", rev: 1 }], elsewhere: [], pending: { app: "dev.mini.teamboard", appName: "Team board" } }] });
-    expect(host.querySelector(".surface-also")?.textContent).toBe("On its way to Team board…");
+    await state({ on: true, objects: [{ id: "obj_abcd1", text: PLAN.text, rev: 1, here: [{ scope: "local:ws_1", item: "n_1", rev: 1 }], elsewhere: [], pending: { app: "dev.mini.teamboard", appName: "Board" } }] });
+    expect(host.querySelector(".surface-also")?.textContent).toBe("On its way to Board…");
     expect(menuRows("Also on").length).toBe(0);
     await openAlsoOn();
     expect(menuRows("Also on").filter((b) => rowName(b)?.startsWith("Put on")).map((b) => b.disabled)).toEqual([true, true]);

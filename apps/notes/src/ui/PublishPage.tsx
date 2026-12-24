@@ -1,7 +1,7 @@
 // The one question between a note and its organisation (orgPage.ts, D93): who will read it, and, once it is published,
 // whether the page still says what the note says, with Take down beside it.
 import { mini } from "@mini/sdk";
-import { Button, Dialog, ErrorNote, Spinner, ago } from "@mini/kit";
+import { AskLeave, Button, Dialog, ErrorNote, Spinner, ago } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { readKept, type Kept } from "../leave/kept";
 import { pageMarkdown } from "../leave/render";
@@ -38,7 +38,7 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
   }, [note.id, note.org]);
 
   /** `run` answers the page as it now is: then the dialog stays and says so, with the page one press away. */
-  const act = async (what: "publish" | "takeDown", run: () => Promise<PageRecord | void>, said: string) => {
+  const act = async (what: "publish" | "takeDown", run: () => Promise<PageRecord | undefined>, said: string) => {
     if (busy) return;
     // The note was read where the dialog opened: nothing is published from another workspace than the one on screen.
     if (mini.context?.workspace !== note.workspace || mini.context?.org !== note.org) { onClose(); return; }
@@ -55,13 +55,13 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
   };
   const written = how && `${how.as}${how.as === "asIs" ? "" : ` ${how.style}`}`;
   const publish = () => act("publish", () => publishNote(deps, note, note.org, was ?? null, setWaiting, how && written ? { content: pageMarkdown(turnSources(note.text, { ...how, known: facts ?? undefined })), how: written } : undefined), was ? "The page is up to date." : "Published to your organisation.");
-  const takeDown = () => act("takeDown", async () => { if (was) await takeDownNote(deps, note.id, was, setWaiting); }, "The page was taken down.");
+  const takeDown = () => act("takeDown", async () => { if (was) await takeDownNote(deps, note.id, was, setWaiting); return undefined; }, "The page was taken down.");
   const edited = !!was && was.text !== textMark(note.text), changed = edited || (!!was && !!written && was.sources !== written), wait = cites && (!how || !facts);
 
   return (
     <Dialog title={was ? "This note is a page in your organisation" : "Publish to your organisation?"} sub={note.title} width={440} onClose={onClose}
-      footer={was ? <>
-        <Button kind={sure ? "danger" : "ghost"} busy={busy === "takeDown"} disabled={!!busy} onClick={() => (sure ? void takeDown() : setSure(true))}>{sure ? "Take it down for everyone" : "Take down"}</Button>
+      footer={was ? sure ? <AskLeave question="Take the page down?" stay="Keep it" leave="Take it down for everyone" onStay={() => setSure(false)} onLeave={() => { setSure(false); void takeDown(); }} /> : <>
+        <Button kind="ghost" busy={busy === "takeDown"} disabled={!!busy} onClick={() => setSure(true)}>Take down</Button>
         <span style={{ flex: 1 }} />
         <Button disabled={!!busy} onClick={() => { void mini.ui.openView(pageView(was.pageId)); onClose(); }}>Open the page</Button>
         <Button kind="primary" busy={busy === "publish"} disabled={!!busy || !changed || wait} onClick={() => void publish()}>Publish changes</Button>

@@ -33,7 +33,7 @@ describe("searchSettings", () => {
     expect(searchSettings(all, "relay running")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
     expect(searchSettings(all, "remote access button")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
     expect(searchSettings(all, "account settings")[0]).toMatchObject({ value: "accounts", row: "account" });
-    for (const w of ["join an organisation", "join an organization"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "accounts", row: "connect-portal" });
+    for (const w of ["join an organisation", "join an organisation"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "accounts", row: "connect-portal" });
     expect(searchSettings(all, "connect a portal")[0]).toMatchObject({ value: "accounts", row: "connect-portal", match: "Join an organisation" });
     expect(searchSettings(all, "engine options")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     expect(searchSettings(all, "how mini browses")[0]).toMatchObject({ value: "engine", row: "engines-list" });
@@ -160,7 +160,7 @@ const FILES: Record<string, string[]> = {
   appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "WhereYouAre", "ChangedSettings", "Background", "PalettePins", "YourLauncher", "LinkApps", "TipsSoFar"], shortcuts: ["Shortcuts", "Gestures"], notifications: ["Notifications", "DoNotDisturb", "NotificationApps", "InboxBell", "AgentSound"], voice: ["Voice"], tabs: ["Tabs"], menubar: ["MenuBar", "../../frame/MenubarCustomize"], lasso: ["Lasso"], handoff: ["Handoff"], relay: ["../relay/index", "../relay/Pairing", "../relay/PersistentLink", "../relay/FollowHostApps", "../relay/Devices"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics", "DiagnosticsSummary", "SlowMomentRow", "LogActions"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "AgentApps", "TrustLedger"],
   models: ["Models", "RunCosts", "AgentHarness"], agents: ["Agents", "PlatformTools"], "mcp-servers": ["McpServers", "AgentIds"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
-  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard", "PrivacyRecall", "PrivacyTeam", "PrivacyTouch"],
+  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "KeptCopies", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard", "PrivacyRecall", "PrivacyTeam", "PrivacyTouch"],
 };
 const BUILT: Record<string, string[]> = {
   agent: ["trust"], // Only the global TrustLedger sets this id; trustLedgerForApp.ui.test.ts checks both variants.

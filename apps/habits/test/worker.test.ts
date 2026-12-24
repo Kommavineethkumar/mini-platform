@@ -165,9 +165,25 @@ describe("changing a habit", () => {
     await refused("habits.add.v1", { name: "Read" }).toThrow("You stopped tracking Read. Start it again from Stopped habits, or give this one another name.");
     expect((await run("habits.update.v1", { id, stopped: false })).habit).toMatchObject({ status: "active", run: { count: 9 } });
   });
+  it("says how to take a change back, and that does", async () => {
+    const { id } = await add({ name: "Read", from: back(9), amount: 20, unit: "pages" });
+    await run("habits.update.v1", { id, pausedFrom: back(-10), pausedUntil: back(-12) });
+    const now = async () => (await run("habits.list.v1", {})).habits[0], before = await now();
+    for (const change of [{ name: "Read more" }, { times: 3 }, { days: ["mon"], amount: 1, unit: "" }, { from: back(3) }, { ticksWith: { app: "focus" } }, { paused: true }, { pausedUntil: back(-4) }, { pausedUntil: back(-11) }, { pausedFrom: null }, { pausedFrom: back(-3) }, { stopped: true }, { name: "Books", paused: true }] as Actions["habits.update.v1"]["input"][]) {
+      const { undo } = await run("habits.update.v1", { id, ...change });
+      expect(undo, JSON.stringify(change)).toMatchObject({ action: "habits.update.v1", input: { id }, title: "Put “Read” back as it was" });
+      await run("habits.update.v1", undo?.input as Actions["habits.update.v1"]["input"]);
+      expect(await now(), JSON.stringify(change)).toEqual(before);
+    }
+    expect((await run("habits.update.v1", { id, name: "Read" })).undo).toBeNull();
+  });
   it("keeps the order it is given, with the rest after", async () => {
     const [a, b, c] = [await add({ name: "A" }), await add({ name: "B" }), await add({ name: "C" })];
-    expect((await run("habits.order.v1", { ids: [c.id, "gone", c.id] })).ids).toEqual([c.id, a.id, b.id]);
+    const order = await run("habits.order.v1", { ids: [c.id, "gone", c.id] });
+    expect(order.ids).toEqual([c.id, a.id, b.id]);
+    expect((await run("habits.order.v1", order.undo?.input as { ids: string[] })).ids).toEqual([a.id, b.id, c.id]);
+    expect((await run("habits.order.v1", { ids: [a.id] })).undo).toBeNull();
+    await run("habits.order.v1", { ids: [c.id] });
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["C", "A", "B"]);
     await add({ name: "D" });
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["C", "A", "B", "D"]);

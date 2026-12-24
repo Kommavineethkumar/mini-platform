@@ -1448,6 +1448,21 @@
           "paused": {
             "type": "boolean",
             "description": "true pauses the card, false shows it again."
+          },
+          "expected": {
+            "type": "object",
+            "description": "For an undo: changes the card only while it still reads like this.",
+            "properties": {
+              "front": {
+                "type": "string"
+              },
+              "back": {
+                "type": "string"
+              },
+              "paused": {
+                "type": "boolean"
+              }
+            }
           }
         },
         "required": [
@@ -1458,6 +1473,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "card": {
             "type": "object",
             "properties": {
@@ -1620,6 +1650,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Flashcards' own actions and its input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "deck": {
             "type": "object",
             "properties": {
@@ -1657,7 +1702,7 @@
     {
       "id": "flashcards.cards.delete.v1",
       "title": "Delete flashcards",
-      "description": "Deletes cards from a deck, with what was learned about them. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead. In a deck shared with a workspace the cards change for everyone there.",
+      "description": "Deletes cards from a deck, with what was learned about them. They can be put back for 30 days. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -1687,6 +1732,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Flashcards' own actions and its input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "removed": {
             "type": "array",
             "items": {
@@ -1825,7 +1885,7 @@
     {
       "id": "flashcards.cards.restore.v1",
       "title": "Bring back deleted flashcards",
-      "description": "Puts back cards that were just deleted, as they were. Flashcards uses it for Undo; it works only for the person, in Flashcards.",
+      "description": "Puts back deleted cards as they were: with kept, those of one delete, by the id in its undo. Giving the cards themselves works only for the person, in Flashcards.",
       "input": {
         "type": "object",
         "properties": {
@@ -1954,11 +2014,14 @@
             "minItems": 1,
             "maxItems": 400,
             "description": "The cards as Delete flashcards returned them."
+          },
+          "kept": {
+            "type": "string",
+            "description": "The id in the undo of Delete flashcards."
           }
         },
         "required": [
-          "deck",
-          "cards"
+          "deck"
         ]
       },
       "output": {
@@ -2247,6 +2310,10 @@
             "type": "string",
             "description": "The new name.",
             "maxLength": 60
+          },
+          "expected": {
+            "type": "string",
+            "description": "For an undo: renames the deck only while it is still called this."
           }
         },
         "required": [
@@ -2257,6 +2324,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "deck": {
             "type": "object",
             "properties": {
@@ -3881,8 +3963,8 @@
     },
     {
       "id": "flashcards.launcher.find.v1",
-      "title": "Find a flashcard in the launcher",
-      "description": "Decks and cards that have the words, as a screen of Mini's launcher. To read them, use flashcards.cards.search.v1.",
+      "title": "Find a flashcard in the command bar",
+      "description": "Decks and cards that have the words, as a screen of Mini's command bar. To read them, use flashcards.cards.search.v1.",
       "input": {
         "type": "object",
         "properties": {

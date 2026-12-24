@@ -24,6 +24,12 @@ import { PIN_KEY } from "./palette/pins";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { homeRequests } from "../state/homeShown";
+import { entries } from "../state/sidebar";
+import { requestRowKeys } from "../state/attention";
+import { keyOf } from "../state/sidebarModel";
+import { onScreenKeys } from "../state/threadModel";
+import { columnSlots, sidePanelOf } from "../state/layout";
+import { agentPanelView } from "../state/agentPanel";
 import { useToastLift } from "./toastLift";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
@@ -124,12 +130,26 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
   // So does the home page, for the ones it is showing.
   const listed = homeRequests.value;
+  // And so does the chat that asked, while it is on screen: its card has the same way to answer. The island still says who waits.
+  const side = entries.value;
+  const here = onScreenKeys(layout.value, side);
+  const inChat = (r: ApprovalRequest) => {
+    const [key] = requestRowKeys([r], side, now);
+    const run = key ? side.find((e) => keyOf(e) === key) : undefined;
+    if (!run) return false;
+    // The app's own main view, or its panel beside another app: a run's page shows no such card.
+    const views = appById.value.get(run.appId)?.manifest.views ?? [];
+    const cards = [views[0]?.id, agentPanelView({ id: run.appId, views })];
+    const open = [...columnSlots(layout.value, layout.value.mode), sidePanelOf(layout.value)];
+    if (!open.some((v) => v?.appId === run.appId && cards.includes(v.viewId))) return false;
+    return here.has(keyOf(run)) || (!!run.parentId && here.has(keyOf({ appId: run.appId, id: run.parentId })));
+  };
   const snoozes = tide ? snoozedRequests.value : null;
   const stainLab = stainLabOn.value;
   const pending = pendingRequests.value;
   const toastable = pending
     .filter((r) => {
-      if (r.id === open || held.has(r.id) || listed.has(r.id) || (!snoozes && gone.has(r.id))) return false;
+      if (r.id === open || held.has(r.id) || listed.has(r.id) || inChat(r) || (!snoozes && gone.has(r.id))) return false;
       // Requests wait for an answer: age never takes the toast away, only an answer or a snooze does (so a request
       // that was never snoozed is still raised after the freshness window, and after a reload that forgot its snooze).
       if (snoozes) return snoozeState(r.id, now, snoozes) !== "snoozed";
@@ -330,7 +350,7 @@ const inPalette = (typed: string): string => `${formatShortcut("Mod+K")}, then t
  * command carries it. Exported for the chord-collision tests.
  */
 export const SHORTCUTS: [string, [string, Keys][]][] = [
-  ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
+  ["General", [["Command bar", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
   ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["Focus mode (hide sidebar)", sc("Mod+Shift+\\")], ["Peek at hidden sidebar", sc("Mod+Alt+\\")], ["Show or hide side panel", sc("Mod+;")], ["Hide side panels (full view)", sc("Mod+Shift+;")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
   ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Start a workspace from a template", inPalette("template")], ["Save this workspace as a template", inPalette("save template")]]],
   ["Palette", [["Move through results", ["↑", "↓"]], ["Move a page", ["Page Up", "Page Down"]], ["Next group of results", sc("Mod+ArrowDown")], ["Previous group of results", sc("Mod+ArrowUp")], ["First or last result", "Home or End, with the caret already at that end"], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
@@ -555,7 +575,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const [sheet, setSheet] = useState<Offer | undefined>();
   // Simple first: the longer ways to allow wait behind "More ways to allow"; once shown they stay, also after the scope sheet.
   const [moreWays, setMoreWays] = useState(false);
-  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Always allow…", which comes back with
+  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Allow for a while…", which comes back with
   // the card's buttons, instead of falling to the page with the sheet. A focus is not a press, so the click guard is untouched.
   const sheetBack = useRef(false);
   const closeSheet = () => { sheetBack.current = true; setSheet(undefined); };
@@ -615,7 +635,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       await decideShown(r, d, limits); await refreshRequests();
       // Round two hundred and fifty-six: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line.
       const ledger = decidedLedgerAction(r.id, d);
-      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can take it back in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
+      toast(d === "deny" ? `Not allowed. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can take it back in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
       close();
     } catch (e) {
       const no = decideRefusal(e);

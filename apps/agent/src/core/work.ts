@@ -410,7 +410,7 @@ export function threadResults(m: { from: Address | SystemAddress; notice?: unkno
 }
 
 /** Whether a message is work at all: the portal's own notice never is, so nothing, its owner included, starts a bot on it. */
-export const isMailWork = (m: Message, bot: BotAddress): m is PersonMessage => !(m.notice || isSystemAddress(m.from));
+export const isMailWork = (m: Message): m is PersonMessage => !(m.notice || isSystemAddress(m.from));
 
 /** Mail from these starts the bot at once under its rules (the defaults: the owner, the owner's bots, its "Also accept mail from"). */
 export function mailStartsBot(from: Address | SystemAddress, bot: BotAddress, allow: readonly Address[] = [], rules?: ResolvedRules): boolean {

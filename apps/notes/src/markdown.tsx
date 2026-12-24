@@ -251,6 +251,9 @@ function FootNotes({ foot, c }: { foot: Footnotes; c: Ctx }) {
   );
 }
 
+/** "rtl" for text that starts in Arabic, Hebrew or a script like them: `dir="auto"` passes over parts that say their own direction, as the cells of a table do. */
+const sideOf = (text: string): "rtl" | undefined => (/^[^\p{L}]*[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/u.test(text) ? "rtl" : undefined);
+
 function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [], tables = new Map<string, number>();
   let i = 0;
@@ -266,7 +269,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       while (lines[i] && !lines[i]?.text.trim()) i++;
     }
     const first = lines[i];
-    if (first?.text.trim() && first.text.trim().length <= TITLE_MAX && !starts(i)) { out.push(<h1 data-block-line={first.n}>{inline(first.text.trim(), c)}</h1>); i++; }
+    if (first?.text.trim() && first.text.trim().length <= TITLE_MAX && !starts(i)) { out.push(<h1 dir="auto" data-block-line={first.n}>{inline(first.text.trim(), c)}</h1>); i++; }
   }
   while (i < lines.length) {
     const { text } = lines[i];
@@ -294,7 +297,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const n = lines[i].n;
       const fold = c.note ? c.folds?.at(n) : undefined, kids = inline(h[2], c);
       const H = `h${level}` as "h1";
-      out.push(<H data-line={n} data-block-line={n} aria-labelledby={fold && foldId(n)}>{fold && c.folds ? <FoldMark line={n} fold={fold} view={c.folds}>{kids}</FoldMark> : kids}</H>);
+      out.push(<H dir="auto" data-line={n} data-block-line={n} aria-labelledby={fold && foldId(n)}>{fold && c.folds ? <FoldMark line={n} fold={fold} view={c.folds}>{kids}</FoldMark> : kids}</H>);
       if (fold?.folded) while ((lines[i + 1]?.n ?? fold.end) < fold.end) i++;
       i++; continue;
     }
@@ -308,7 +311,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       while (i < lines.length && QUOTE.test(lines[i].text)) { inner.push({ text: lines[i].text.match(QUOTE)![1], n: lines[i].n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
       const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
-      out.push(<blockquote class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
+      out.push(<blockquote dir={sideOf(inner[0]?.text ?? "")} class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
       continue;
     }
 
@@ -321,10 +324,10 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const draw = (raw: string) => ({ raw, shown: inline(raw, c) });
       const head = names.map(draw), rows = body.map((r) => names.map((_, k) => draw(r[k] ?? "")));
       const plain = (
-        <div class="md-table" role="region" aria-label="Table" tabIndex={0} data-block-line={from}>
+        <div class="md-table" dir={sideOf(names.join(" "))} role="region" aria-label="Table" tabIndex={0} data-block-line={from}>
           <table>
-            <thead><tr>{head.map((h2, k) => <th scope="col" style={align[k] ? { textAlign: align[k] } : undefined}>{h2.shown}</th>)}</tr></thead>
-            <tbody>{rows.map((r) => <tr>{r.map((d, k) => <td style={align[k] ? { textAlign: align[k] } : undefined}>{d.shown}</td>)}</tr>)}</tbody>
+            <thead><tr>{head.map((h2, k) => <th scope="col" dir="auto" style={align[k] ? { textAlign: align[k] } : undefined}>{h2.shown}</th>)}</tr></thead>
+            <tbody>{rows.map((r) => <tr>{r.map((d, k) => <td dir="auto" style={align[k] ? { textAlign: align[k] } : undefined}>{d.shown}</td>)}</tr>)}</tbody>
           </table>
         </div>
       );
@@ -348,20 +351,20 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
         const m = line.text.match(ITEM)!;
         const depth = Math.min(6, Math.floor(m[1].replace(/\t/g, "  ").length / 2));
         const task = line.text.match(TASK_LINE);
-        const style = depth ? { marginLeft: `${depth * 1.4}em` } : undefined;
+        const style = depth ? { marginInlineStart: `${depth * 1.4}em` } : undefined;
         if (task) {
           const done = task[2] !== " ";
           const body = task[3].slice(1).trim();
           const kids = c.names ? inline(body, c).map((k) => (typeof k === "string" ? c.names?.(k) : k)) : inline(body, c);
           items.push(
-            <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
+            <li dir="auto" class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
               <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? (done ? doneWords(kids) : kids) : <span class="md-faint">Empty task</span>}</span>} />
               {body && c.lineEnd?.(line.n)}
             </li>,
           );
         } else {
           const ordered = DIGIT_RE.test(m[2]);
-          items.push(<li style={style} data-block-line={line.n}><span class="md-marker" aria-hidden="true" style={ordered && digits > 1 ? { minWidth: `calc(${digits}ch + .35em)` } : undefined}>{ordered ? m[2].replace(")", ".") : "•"}</span><span>{inline(m[3], c)}</span></li>);
+          items.push(<li dir="auto" style={style} data-block-line={line.n}><span class="md-marker" aria-hidden="true" style={ordered && digits > 1 ? { minWidth: `calc(${digits}ch + .35em)` } : undefined}>{ordered ? m[2].replace(")", ".") : "•"}</span><span>{inline(m[3], c)}</span></li>);
         }
         i++;
       }
@@ -389,7 +392,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       else para.push(...inline(lines[i].text.trim(), c));
       i++;
     }
-    out.push(<p data-block-line={at}>{para}</p>);
+    out.push(<p dir="auto" data-block-line={at}>{para}</p>);
   }
   return out;
 }

@@ -2548,8 +2548,8 @@
     },
     {
       "id": "chores.launcher.done.v1",
-      "title": "Show the chores in the launcher",
-      "description": "The chores as a screen of Mini's launcher, due ones first. To read them, use chores.list.v1.",
+      "title": "Show the chores in the command bar",
+      "description": "The chores as a screen of Mini's command bar, due ones first. To read them, use chores.list.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2570,8 +2570,8 @@
     },
     {
       "id": "chores.launcher.find.v1",
-      "title": "Find a chore in the launcher",
-      "description": "The chores as a screen of Mini's launcher, opened first and marked done second. To read them, use chores.list.v1.",
+      "title": "Find a chore in the command bar",
+      "description": "The chores as a screen of Mini's command bar, opened first and marked done second. To read them, use chores.list.v1.",
       "input": {
         "type": "object",
         "properties": {

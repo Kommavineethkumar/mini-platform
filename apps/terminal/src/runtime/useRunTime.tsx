@@ -270,7 +270,7 @@ export function useRunTime(d: RunTimeDeps): RunTime {
     if (!press || seen.current === press.at) return;
     seen.current = press.at;
     if (going()) now.current.open(find(press));
-    else mini.ui.toast(`Turn on ${NAME} in Settings › Labs to put this command at the prompt`);
+    else mini.ui.toast(`Turn on ${NAME} in Settings › Advanced › Labs to put this command at the prompt`);
   };
 
   useEffect(() => {

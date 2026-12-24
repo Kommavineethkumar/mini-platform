@@ -1631,6 +1631,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "meal": {
             "type": "object",
             "properties": {
@@ -1686,7 +1687,7 @@
             "description": "What was done, as a sentence."
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "properties": {
               "action": {
                 "type": "string"
@@ -3617,8 +3618,8 @@
     },
     {
       "id": "cookbook.launcher.dishes.v1",
-      "title": "Find a dish in the launcher",
-      "description": "The screen behind the launcher's “Find a dish”.",
+      "title": "Find a dish in the command bar",
+      "description": "The screen behind the command bar's “Find a dish”.",
       "input": {
         "type": "object",
         "properties": {

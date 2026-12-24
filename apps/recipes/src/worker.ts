@@ -164,7 +164,7 @@ import { countOnly, isPrivateRead, personStarted, personsRoutine, saidWho } from
 import { asAsked, fromTeamIn, teamNote } from "./teamAsks";
 import { recipePageLinks } from "./pageLinks";
 import { scheduleWords } from "./routineWords";
-import { entriesHere } from "./teamCopy";
+import { roomHere } from "@mini/sdk/teamCopy";
 import { TEAM_ROOM, teamList } from "./teamRecipes";
 import { resultList } from "./teamResults";
 import { isPageLinksActor } from "@mini/sdk/page-links";
@@ -2328,7 +2328,7 @@ export default withWholeText(defineWorker<RecipesActions>({
    */
   async "recipes.linked.items.v1"(input, ctx) {
     const who = whoAsksLinked(ctx.actor, ctx.task);
-    const [recipes, routines, team] = await Promise.all([allRecipes(ctx), listRoutinesOnly(ctx), who === "person" ? entriesHere(ctx, TEAM_ROOM) : []]);
+    const [recipes, routines, team] = await Promise.all([allRecipes(ctx), listRoutinesOnly(ctx), who === "person" ? roomHere(ctx, TEAM_ROOM, () => null).then((r) => r?.entries ?? []) : []]);
     return linkedItems(input, [
       ...recipes.filter((r) => !r.builtin).map((r) => ({ key: mineKey(r.id), title: r.title, kind: "Recipe" })),
       ...routines.map((r) => ({ key: mineKey(r.id), title: r.label, kind: "Routine", detail: scheduleWords(r.schedule) })),

@@ -846,7 +846,7 @@ it("opens nothing for a key that is no share, with the switch off, or alone", as
   await act(() => render(null, root));
   await mount({ on: false });
   await mini.go(newToken());
-  expect(sdk.toast).toHaveBeenLastCalledWith("Shared files is off. Turn it on in Settings › Labs.");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Shared files is off. Turn it on in Settings › Advanced › Labs.");
   expect(server.opened).toEqual([]);
   expect(mini.shows().filter(Boolean)).toEqual([]);
 });

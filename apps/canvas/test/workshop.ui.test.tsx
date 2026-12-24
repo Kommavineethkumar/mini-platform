@@ -55,7 +55,7 @@ function relay(name = "canvas"): Relay {
   let head = 0, paused = false, allowed = Infinity, generation = 0;
   let queued = false, flush: (() => Promise<void>) | undefined;
   const rooms = new Map<string, Relay>();
-  const other = (room: string): Relay => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
+  const other = (room: string): Relay => { let r = rooms.get(room); if (!r) { r = relay(room); rooms.set(room, r); } return r; };
   const entries = new Map<string, Stored>();
   const arrangement = new Map<string, Stored>();
   const members = new Set<{ user: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
@@ -1596,7 +1596,7 @@ describe("a facilitated workshop", () => {
     expect(b.button("Remove your vote for: First rapid vote")).not.toBeNull();
     const writes = workshop.log.filter(op => op.op === "set" && op.id === id);
     expect(writes).toHaveLength(2);
-    expect((workshop.entries.get(id)?.value as { ideas: string[] }).ideas).toHaveLength(2);
+    expect((workshop.entries.get(id)?.value as { ideas: string[] } | undefined)?.ideas).toHaveLength(2);
   });
 
   it("does not cast a Canvas Workshop vote for an optimistic idea awaiting sharing confirmation", async () => {
@@ -2227,18 +2227,18 @@ describe("a facilitated workshop", () => {
     await b.kv.set(key, next);
     const exchange = vi.spyOn(b.kv, "compareExchange");
     const writes = net.room(WORKSHOP_ROOM).log.length;
-    await b.click("Remove draft: " + first);
+    await b.click(`Remove draft: ${first}`);
     expect(await b.kv.get(key)).toEqual(next);
     expect(exchange).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(b.text()).toContain("The saved ideas changed. Review the current copies before discarding."));
     expect(b.text()).toContain(updated.text);
     if (change === "sharing status") {
       expect(b.text()).toContain("Sharing not confirmed");
-      expect(b.button("Remove draft: " + updated.text)?.disabled).toBe(true);
-      await b.click("Remove draft: " + other);
+      expect(b.button(`Remove draft: ${updated.text}`)?.disabled).toBe(true);
+      await b.click(`Remove draft: ${other}`);
       expect(await b.kv.get(key)).toEqual([updated]);
     } else {
-      await b.click("Remove draft: " + updated.text);
+      await b.click(`Remove draft: ${updated.text}`);
       expect(await b.kv.get(key)).toEqual(next.filter(d => d.id !== original.id));
     }
     expect(exchange).toHaveBeenCalledTimes(1);

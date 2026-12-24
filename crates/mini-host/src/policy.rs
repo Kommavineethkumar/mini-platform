@@ -560,7 +560,7 @@ pub fn warnings(eff: &Effective, version: &str) -> Vec<Value> {
         if older_than(version, min) {
             out.push(json!({
                 "key": "devices.minVersion",
-                "message": format!("This Mini is {version}; your organization asks for {} or newer. Update Mini.", min.trim()),
+                "message": format!("This Mini is {version}; your organisation asks for {} or newer. Update Mini.", min.trim()),
             }));
         }
     }
@@ -991,7 +991,7 @@ mod tests {
         publish("acct_1", "org_b", None);
         publish("acct_2", "org_c", Some(json!({"allowedClaudeAccounts": ["beta.io", "acme.com"]})));
         let rules = claude_account_rules_on_device(&state).unwrap();
-        assert_eq!(rules, vec![list(&["acme.com"]), list(&["beta.io", "acme.com"])], "one list per organization that sets one, whatever workspace is open");
+        assert_eq!(rules, vec![list(&["acme.com"]), list(&["beta.io", "acme.com"])], "one list per organisation that sets one, whatever workspace is open");
         assert!(rules.iter().all(|r| claude_account_listed(r, Some("ana@acme.com"), None)));
         assert!(!rules.iter().all(|r| claude_account_listed(r, Some("bo@beta.io"), None)), "the strictest list wins");
         // An organization that never published the key, or has no cached policy yet, adds nothing.

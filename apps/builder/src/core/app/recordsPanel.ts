@@ -506,7 +506,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const kept = new Map<string, AppRecord[]>();
     const rowsOf = (name: string) => {
       let rows = kept.get(name);
-      if (!rows) kept.set(name, (rows = io.rows(name)));
+      if (!rows) { rows = io.rows(name); kept.set(name, rows); }
       return rows;
     };
     const goes = cells.goes(t, j.map);

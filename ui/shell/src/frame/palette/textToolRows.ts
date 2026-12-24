@@ -185,14 +185,14 @@ function under(s: Source, out: () => TextResult): string {
   return r.ok ? cut(r.text) : r.why;
 }
 
-const PART = `Apps give the launcher at most ${SELECTION_MAX.toLocaleString("en-US")} characters of a selection. Copy it first, then try again here.`;
+const PART = `Apps give the command bar at most ${SELECTION_MAX.toLocaleString("en-US")} characters of a selection. Copy it first, then try again here.`;
 const row = (tool: Tool, title: string, sub: string, data: Omit<TextRow, "tool">, id = tool.id): PaletteItem =>
   ({ id: PREFIX + id, kind: "view", title, sub, icon: tool.icon, keywords: [...tool.names, ...(tool.also ?? [])], data: { tool: tool.id, ...data } satisfies TextRow });
 
 function working(tool: Tool, s: Source, does: (text: string) => TextResult): () => TextResult {
   return once(() => {
     if (s.part && s.from === "selected") return { ok: false, why: PART };
-    const why = s.from === "none" ? `Type the words after “${tool.names[0]}”, or select some text before you open the launcher.` : cannotUse(s.text);
+    const why = s.from === "none" ? `Type the words after “${tool.names[0]}”, or select some text before you open the command bar.` : cannotUse(s.text);
     return why ? { ok: false, why } : does(s.text);
   });
 }
@@ -395,5 +395,5 @@ export const textSaid = (r: TextRow, way: TextWay) => ({
 export function textToSend(it: PaletteItem): { text: string; from: string; appId?: string } | null {
   const r = textRowOf(it), out = r && !r.secret && !r.fill ? r.out() : null;
   if (!r || !out?.ok) return null;
-  return { text: out.text, from: r.selection?.from ?? (r.from === "copied" ? "your clipboard" : "the launcher"), ...(r.selection?.appId ? { appId: r.selection.appId } : {}) };
+  return { text: out.text, from: r.selection?.from ?? (r.from === "copied" ? "your clipboard" : "the command bar"), ...(r.selection?.appId ? { appId: r.selection.appId } : {}) };
 }

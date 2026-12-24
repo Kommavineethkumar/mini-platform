@@ -4,8 +4,12 @@ import { useEffect, useState } from "preact/hooks";
 import type { EntryOut } from "./answers";
 import { NOTE_MAX } from "./book";
 import { readMoney } from "./entryText";
+import { sameWords } from "./guess";
 import { decimalsToShow, toDecimal } from "./money";
 import { type Desk, messageOf, minorOf, spending } from "./shared";
+
+/** As many as one step moves (worker.ts). */
+const ALIKE_MAX = 500;
 
 export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry: EntryOut; /** Whether it holds something that is not saved. */ onTyped?: (on: boolean) => void; onClose: () => void }) {
   const { setup, money } = desk;
@@ -22,6 +26,15 @@ export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry
 
   const fields = [amount, what, category, date, back, note], holds = JSON.stringify(fields), [first] = useState(holds);
   useEffect(() => { onTyped?.(holds !== first); return () => onTyped?.(false); }, [holds !== first]);
+  /** After one entry of a shop went to another category: the rest of them, often from the same statement, still in the old one. */
+  async function alike(e: EntryOut): Promise<string[]> {
+    if (!e.what) return [];
+    const { entries } = await spending.call("spending.search.v1", { query: e.what.replace(/\d+/g, " ").trim() || e.what, limit: ALIKE_MAX });
+    return entries.filter((x) => x.id !== e.id && x.category === e.category && sameWords(x.what, e.what)).map((x) => x.id);
+  }
+  async function move(ids: string[], to: string): Promise<void> {
+    try { const r = await spending.call("spending.categories.set.v1", { entries: ids.map((id) => ({ id, category: to })) }); desk.tell(r.message, r.undo); await desk.refresh(); } catch (e) { desk.fail(e); }
+  }
 
   async function save(): Promise<void> {
     // An amount left as it was is not read again: it may have more decimals than the currency has now.
@@ -33,7 +46,9 @@ export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry
     try {
       const r = await spending.call("spending.update.v1", { id: entry.id, amount: toDecimal(read.minor, money.cash), what, category, date, moneyBack: back, note });
       onClose();
-      desk.tell("Entry saved.", r.undo);
+      const more = r.entry.category !== entry.category && r.entry.what === entry.what ? await alike(entry).catch(() => []) : [];
+      desk.tell(more.length ? `Entry saved. ${more.length === 1 ? "1 more like it is" : `${more.length} more like it are`} in ${entry.category}.` : "Entry saved.", r.undo ?? undefined,
+        more.length ? { label: `Move ${more.length === 1 ? "it" : "them"} to ${r.entry.category}`, run: () => void move(more, r.entry.category) } : undefined);
       await desk.refresh();
     } catch (e) {
       setProblem({ other: messageOf(e) });

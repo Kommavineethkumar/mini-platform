@@ -1,0 +1,72 @@
+// Which shared record the person has open in an app made in Builder, told to Mini as one of the team's items (CONTRACT § 5, "Shared
+// items"): teammates then see who has it open, it can be handed to one of them, kept on the team shelf and linked to, and Mini opens
+// the app at that record again (docs/design/builder-team-data.md, "A record is one of the team's items").
+//
+// Only a record that is shared now is named. What the app's own code says is on show is looked up in the shared records first, so a
+// private one never leaves the page. Pure: no DOM.
+import { parseSharedInfo, parseSharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
+import type { TeamRecords } from "./teamRecords";
+
+export interface RecordAt { table: string; id: string }
+/** Who says it: the line above the app (its comments), Mini's own window of a record, or the app's own page of one. The first of these counts. */
+export type ShownBy = "line" | "sheet" | "page";
+const ORDER: readonly ShownBy[] = ["line", "sheet", "page"];
+
+/** How long a press on "Hand to a teammate" waits for Mini to know the record. */
+const ASK_MS = 4000;
+
+/** The key Mini knows a record by. Mini gives it back to open it (installedRuntime.ts reads it). */
+export const recordKey = ({ table, id }: RecordAt): string => `record:${table}:${id}`;
+
+export interface TeamShown {
+  /** This place shows that record now, or none. */
+  at(by: ShownBy, on: RecordAt | null): void;
+  /** The records or who may see them changed: what Mini was told may not hold any more. */
+  look(): void;
+  /** Whether this person can hand this record to somebody now. */
+  can(on: RecordAt): boolean;
+  /** Opens Mini's "Hand to a teammate" for it. Who gets it is chosen there; `to` is chosen already, and can be changed. */
+  hand(on: RecordAt, to?: SharedTo): void;
+}
+
+export function teamShown(
+  mini: { post(type: string, payload: Record<string, unknown>): void; on(type: string, cb: (m: Record<string, unknown>) => void): void },
+  team: Pick<TeamRecords, "state" | "records" | "say">,
+  titleOf: (table: string, value: Record<string, unknown>) => string,
+): TeamShown {
+  const places = new Map<ShownBy, RecordAt>();
+  let sent: ShownItem | null = null, asked: { on: RecordAt; to?: SharedTo; key: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  const itemOf = (on: RecordAt | undefined): ShownItem | null => {
+    if (!on || team.state().using !== "team") return null;
+    const r = team.records().find((x) => x.table === on.table && x.id === on.id);
+    const item = r ? parseSharedItem({ key: recordKey(on), title: titleOf(on.table, r.value) }) : null;
+    // The app has its own comments on a record: Mini offers handing it over, and no second place to talk about it.
+    return item && { ...item, discussion: "handOver" };
+  };
+  const look = () => {
+    const place = ORDER.find((p) => places.has(p)), item = itemOf(asked?.on ?? (place && places.get(place)));
+    if (item?.key === sent?.key && item?.title === sent?.title) return;
+    sent = item;
+    mini.post("shared.show", { item });
+  };
+  const settle = () => { if (asked) clearTimeout(asked.timer); asked = null; look(); };
+  mini.on("shared.info", (m) => {
+    if (!asked || m.key !== asked.key || !parseSharedInfo(m).available) return;
+    mini.post("shared.ask", { act: "handOver", ...(asked.to ? { to: asked.to } : {}) });
+    settle();
+  });
+  const can = (on: RecordAt) => { const s = team.state(); return !s.readOnly && !s.offline && !s.opening && !!itemOf(on); };
+  return {
+    look,
+    can,
+    at(by, on) { if (on) places.set(by, on); else places.delete(by); look(); },
+    hand(on, to) {
+      if (!can(on)) { if (team.state().offline) team.say("You are offline. It can be handed over when you are connected again."); return; }
+      if (asked) clearTimeout(asked.timer);
+      asked = { on, ...(to ? { to } : {}), key: recordKey(on), timer: setTimeout(() => { settle(); team.say("Mini did not answer. Try handing it over again."); }, ASK_MS) };
+      // Mini says what it knows of an item once, when it comes on show: it is shown anew to hear it now.
+      if (sent?.key === asked.key) { mini.post("shared.show", { item: null }); sent = null; }
+      look();
+    },
+  };
+}

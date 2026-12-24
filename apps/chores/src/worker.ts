@@ -12,7 +12,7 @@ import { doneScreen, dueWidget, findScreen } from "./glances";
 import { choreDates } from "./forSchedule";
 import { remind } from "./remind";
 import { entryProblem, MOVED, ROOM, type SharedValue, waitingFor } from "./shared";
-import { readCopies, readHere } from "./teamCopy";
+import { readCopies, readHere } from "@mini/sdk/teamCopy";
 import { type TeamChores, type TeamCopy, teamDates, teamLinks, teamList } from "./teamGlance";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
@@ -293,7 +293,7 @@ export default defineWorker<Actions>({
       // What the shared chores say must not keep the person from hearing about their own.
       const [all, teams] = await Promise.all([readAll(ctx), readCopies<SharedValue>(ctx, ROOM, entryProblem, day).catch(() => [])]);
       const rows = all.map((c) => rowOf(c, day)), text = reminderText(rows, teams.reduce((n, t) => n + waitingFor(t.entries, t.me, day), 0));
-      return text ? { text, ...(reminderText(rows) ? {} : { side: "shared" }) } : null;
+      return text ? { text, ...(reminderText(rows) ? {} : { open: { side: "shared" } }) } : null;
     });
   },
 

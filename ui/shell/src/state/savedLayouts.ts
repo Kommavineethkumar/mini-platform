@@ -511,6 +511,24 @@ function persist(next: SavedLayout[]) {
     toast("This change to your saved layouts is not saved, because Mini's storage on this device is full.", { icon: "warn" });
   }
 }
+/** Layouts from a backup (state/deviceLook.ts), added after those here. Answers the ids that were new. */
+export function bringSavedLayouts(raw: unknown): string[] {
+  const here = new Set(savedLayouts.value.map((s) => s.id));
+  const fresh = parseSavedLayouts(raw).filter((s) => !here.has(s.id)).slice(0, Math.max(0, MAX_SAVED_LAYOUTS - here.size));
+  if (fresh.length) persist([...savedLayouts.value, ...fresh]);
+  return fresh.map((s) => s.id);
+}
+/** And out again, when the restore is undone. One that was changed since is told apart by the caller. */
+export function dropSavedLayouts(ids: readonly string[]): void {
+  if (savedLayouts.value.some((s) => ids.includes(s.id))) persist(savedLayouts.value.filter((s) => !ids.includes(s.id)));
+}
+/** Puts layouts from a kept copy (state/keptCopies.ts) after the ones here. Throws, with nothing changed, when they cannot be saved. */
+export function addSavedLayouts(back: readonly SavedLayout[]): void {
+  const next = [...savedLayouts.peek(), ...back];
+  keepUnread();
+  localStorage.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next));
+  savedLayouts.value = next;
+}
 // Another window of this app saved or pinned a layout: follow it.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => { if (e.key === SAVED_LAYOUTS_KEY) savedLayouts.value = load(); });
@@ -596,7 +614,7 @@ export function planSavedRecipe(id: string, input: RecipeInput): RecipePlan | nu
 export async function launchRecipe(id: string, input: RecipeInput, confirm: (plan: RecipePlan) => Promise<boolean>): Promise<RecipeLaunch> {
   const s = savedLayouts.value.find((x) => x.id === id);
   const missing: RecipePlan = { recipeId: id, workspace: "", layout: emptyLayout(), apps: [], skipped: [], url: null, command: null, problems: [] };
-  if (!s || s.kind !== "recipe") return { ok: false, plan: { ...missing, problems: [s ? `“${s.name}” is not a recipe.` : "That recipe no longer exists."] } };
+  if (s?.kind !== "recipe") return { ok: false, plan: { ...missing, problems: [s ? `“${s.name}” is not a recipe.` : "That recipe no longer exists."] } };
   const plan = planRecipe(s, input, env());
   if (plan.problems.length) { toast(plan.problems[0], { icon: "warn" }); return { ok: false, plan }; }
   if (!(await confirm(plan))) return { ok: false, plan };

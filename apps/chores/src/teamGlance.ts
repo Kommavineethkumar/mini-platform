@@ -1,5 +1,5 @@
 // The shared chores where Chores is not open: the launcher's "Mark a chore done", the widget, and an agent that is asked whose turn it is.
-// All of it from the copy on this device (teamCopy.ts), so each says which day that was read. A worker can not write in the team's list,
+// All of it from the copy on this device (@mini/sdk/teamCopy), so each says which day that was read. A worker can not write in the team's list,
 // so a shared chore opens in Chores to be marked done. Pure.
 import type { DateItem } from "@mini/sdk/dates";
 import type { LinkedItem } from "@mini/sdk/linked";
@@ -8,7 +8,7 @@ import { turnsAhead } from "./ahead";
 import { summaryText } from "./core";
 import { addDays, capital, dateText, fullDate } from "./days";
 import { lastText, partsText, readShared, type SharedChore, type SharedValue, turnText, waitsFor } from "./shared";
-import { type Copy, TEAM_WORDS } from "./teamCopy";
+import { type Copy, TEAM_WORDS } from "@mini/sdk/teamCopy";
 
 const AHEAD = 28, NEXT = 6;
 const APP = "dev.mini.chores";

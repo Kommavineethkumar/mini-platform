@@ -84,12 +84,12 @@ describe("entries", () => {
   it("keeps thumbnails inside a size budget", () => {
     let s = emptyTabs();
     for (let i = 0; i < 30; i++) s = open(s, `t${i}`, { activate: false }, i);
-    const big = "data:image/jpeg;base64," + "A".repeat(60_000);
+    const big = `data:image/jpeg;base64,${"A".repeat(60_000)}`;
     const thumbs = Object.fromEntries(s.tabs.map((t) => [t.id, big]));
     const withThumb = buildEntries(s, { now: 1, thumbs }).filter((e) => e.thumbnail);
     expect(withThumb.length).toBeGreaterThan(5);
     expect(withThumb.length * big.length).toBeLessThanOrEqual(900_000);
-    expect(buildEntries(s, { now: 1, thumbs: { t1: "data:image/jpeg;base64," + "A".repeat(70_000) } }).some((e) => e.thumbnail)).toBe(false); // over 64 KB
+    expect(buildEntries(s, { now: 1, thumbs: { t1: `data:image/jpeg;base64,${"A".repeat(70_000)}` } }).some((e) => e.thumbnail)).toBe(false); // over 64 KB
   });
 
   it("the context menu follows the tab's state", () => {
@@ -288,7 +288,7 @@ describe("waking snoozed tabs without a view", () => {
 
 describe("pause, hand back and inspect from the sidebar", () => {
   const withAgent = (control: "agent" | "person", paused?: boolean) => {
-    const s = apply(emptyTabs(), { type: "open", id: "ag", url: "https://a.example/", agent: true, now: 1 } as any, { type: "control", id: "ag", control, paused } as any);
+    const s = apply(emptyTabs(), { type: "open", id: "ag", url: "https://a.example/", agent: true, now: 1 } as never, { type: "control", id: "ag", control, paused } as never);
     return { s, t: s.tabs[0] };
   };
   it("an agent tab being driven offers Pause and Take over; a paused one offers Resume agent", () => {
@@ -311,14 +311,14 @@ describe("pause, hand back and inspect from the sidebar", () => {
     const d = withAgent("agent");
     expect(planAction(d.s, d.t, "pause", env).effects).toEqual([{ kind: "pause", id: "ag" }]);
     expect(planAction(d.s, d.t, "inspect", env).effects).toEqual([{ kind: "inspect", id: "ag" }]);
-    const mine = r(emptyTabs(), { type: "open", id: "m", url: "https://m.example/", now: 1 } as any);
+    const mine = r(emptyTabs(), { type: "open", id: "m", url: "https://m.example/", now: 1 } as never);
     expect(() => planAction(mine, mine.tabs[0], "pause", env)).toThrow(/Only the agent's tabs/);
-    const internal = r(emptyTabs(), { type: "open", id: "n", url: "mini://newtab", now: 1 } as any);
+    const internal = r(emptyTabs(), { type: "open", id: "n", url: "mini://newtab", now: 1 } as never);
     expect(() => planAction(internal, internal.tabs[0], "inspect", env)).toThrow(/web pages/);
   });
   it("Hand back clears the pause", () => {
     const p = withAgent("person", true);
-    const back = r(p.s, { type: "control", id: "ag", control: "agent" } as any);
+    const back = r(p.s, { type: "control", id: "ag", control: "agent" } as never);
     expect(back.tabs[0]).toMatchObject({ control: "agent", paused: undefined });
   });
 });

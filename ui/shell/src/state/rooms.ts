@@ -10,6 +10,7 @@ import { bundleLayout, captureLayout, cleanName, matchesSaved, parseSavedLayout,
 import { checkEntryKin } from "@mini/types";
 import { keyOf, pilesOf, timeOf, type Pile, type SbEntry } from "./sidebarModel";
 import { parseLanes, type RoomLanes } from "./lanes";
+import { mergeList, mergeParts } from "./twoWindows";
 import { parseFork, type ForkInfo } from "./forkMoment";
 import { AGENT_APP, TERMINAL_APP } from "./labs";
 
@@ -670,7 +671,10 @@ function keepKin(tabs: Partial<Record<PaneKey, PaneTabs>>, before: Room): void {
   const merge = (r: EntryRef): EntryRef => {
     const was = old.get(refKey(r));
     // The links the row publishes now lead; the remembered ones follow, at most 3 in all.
-    return was ? was.reduce((ref, k) => (ref.from?.some((x) => same(x, k)) ? ref : { ...ref, from: [...(ref.from ?? []), k].slice(0, 3) }), r) : r;
+    if (!was) return r;
+    const from = [...(r.from ?? [])];
+    for (const k of was) if (from.length < 3 && !from.some((x) => same(x, k))) from.push(k);
+    return from.length === (r.from?.length ?? 0) ? r : { ...r, from };
   };
   for (const [k, t] of Object.entries(tabs) as [PaneKey, PaneTabs][]) tabs[k] = { active: t.active ? merge(t.active) : null, recent: t.recent.map(merge) };
 }
@@ -1079,6 +1083,17 @@ export function parseRooms(raw: unknown): RoomsState {
   const sa = num(v.suggestedAt);
   if (sa !== undefined) out.suggestedAt = sa;
   return out;
+}
+
+/** The rooms as two windows have them: `was` is what was stored before either change, `mine` this window's, `theirs` stored now. */
+export function mergeRooms(was: RoomsState, mine: RoomsState, theirs: RoomsState): RoomsState {
+  const undone = new Set(was.dismissed.filter((d) => !mine.dismissed.includes(d)));
+  const suggestedAt = Math.max(mine.suggestedAt ?? 0, theirs.suggestedAt ?? 0);
+  return {
+    v: ROOMS_VERSION, rooms: mergeList(was.rooms, mine.rooms, theirs.rooms, (r) => r.id), seen: mergeParts(was.seen, mine.seen, theirs.seen),
+    dismissed: [...new Set([...theirs.dismissed.filter((d) => !undone.has(d)), ...mine.dismissed.filter((d) => !was.dismissed.includes(d))])].slice(-MAX_DISMISSED),
+    ...(suggestedAt ? { suggestedAt } : {}),
+  };
 }
 
 /** JSON for storage, trimmed under the cap: recents go first, then visits, then sightings. */

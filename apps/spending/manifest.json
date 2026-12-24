@@ -1085,6 +1085,83 @@
             "type": "string"
           },
           "undo": {
+            "type": ["object", "null"],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Null when nothing changed."
+          }
+        },
+        "required": [
+          "entry",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes one entry; Undo puts it back as it was"
+      }
+    },
+    {
+      "id": "spending.categories.set.v1",
+      "title": "Put entries in other categories",
+      "description": "Moves several entries at once, each to the category given. Use this when the person wants all entries of a shop in one category, after a bank statement for example. Find the ids with spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string",
+                  "description": "A category by its name, like Food."
+                }
+              },
+              "required": [
+                "id",
+                "category"
+              ]
+            }
+          }
+        },
+        "required": [
+          "entries"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "description": "How many went to another category. Those there already are not counted."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
             "type": "object",
             "properties": {
               "action": {
@@ -1106,16 +1183,15 @@
           }
         },
         "required": [
-          "entry",
-          "message",
-          "undo"
+          "changed",
+          "message"
         ]
       },
       "sideEffect": "local",
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Changes one entry; Undo puts it back as it was"
+        "template": "Moves those entries to another category; Undo puts them back"
       }
     },
     {
@@ -1645,6 +1721,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "currency": {
             "type": "object",
             "properties": {
@@ -1705,6 +1796,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "category": {
             "type": "object",
             "properties": {
@@ -2215,9 +2321,168 @@
       }
     },
     {
+      "id": "spending.copy.list.v1",
+      "title": "List kept copies",
+      "description": "Use this when entries or categories are missing after Mini said that some could not be read. The copies Mini kept of them, newest first, with how much in each can come back.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "copies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string",
+                  "description": "Like: Entries in December 2026"
+                },
+                "at": {
+                  "type": "integer",
+                  "description": "When it was kept, in unix milliseconds"
+                },
+                "back": {
+                  "type": "integer",
+                  "description": "How many things in it can come back now"
+                },
+                "says": {
+                  "type": "string",
+                  "description": "The same in words, with what cannot be read"
+                }
+              },
+              "required": [
+                "id",
+                "what",
+                "at",
+                "back",
+                "says"
+              ]
+            }
+          }
+        },
+        "required": [
+          "copies"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.copy.restore.v1",
+      "title": "Bring back a kept copy",
+      "description": "Use this when someone wants back what a kept copy holds. It adds what is not there yet and changes nothing else, and the copy stays. For something the person deleted, use spending.restore.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "From spending.copy.list.v1"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "added",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds what can be read in the copy and is not here yet"
+      }
+    },
+    {
+      "id": "spending.copy.file.v1",
+      "title": "Get a kept copy as a file",
+      "description": "Use this when a kept copy cannot be read and someone wants to save it themselves: a name for the file and the copy as it was kept.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "From spending.copy.list.v1"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.copy.delete.v1",
+      "title": "Delete a kept copy",
+      "description": "Use this only when someone asks to delete a kept copy. What Mini could not read in it is then gone for good; entries or categories in the app stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "From spending.copy.list.v1"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes one kept copy for good"
+      }
+    },
+    {
       "id": "spending.launcher.month.v1",
-      "title": "Show this month in the launcher",
-      "description": "This month's spending as a screen of Mini's launcher. To read it, use spending.month.v1.",
+      "title": "Show this month in the command bar",
+      "description": "This month's spending as a screen of Mini's command bar. To read it, use spending.month.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2262,8 +2527,8 @@
     },
     {
       "id": "spending.launcher.find.v1",
-      "title": "Find spending in the launcher",
-      "description": "Entries that have the words, as a screen of Mini's launcher. To read them, use spending.search.v1.",
+      "title": "Find spending in the command bar",
+      "description": "Entries that have the words, as a screen of Mini's command bar. To read them, use spending.search.v1.",
       "input": {
         "type": "object",
         "properties": {

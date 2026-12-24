@@ -28,7 +28,7 @@ export function saveRuntimeLayout(id: string, l: ShellLayout, now = Date.now(), 
 export function loadRuntimeLayout(id: string, s: Store | null = store()): ShellLayout | null {
   if (!s || !isRuntimeId(id)) return null;
   const e = read<{ v?: number; layout?: Partial<Layout> }>(s, RUNTIME_KEY(id));
-  if (!e || e.v !== 1 || !e.layout || typeof e.layout !== "object") return null;
+  if (e?.v !== 1 || !e.layout || typeof e.layout !== "object") return null;
   const l = fromLayout(e.layout);
   return l.items.length ? l : null;
 }

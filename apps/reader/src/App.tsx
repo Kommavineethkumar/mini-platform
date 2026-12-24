@@ -36,7 +36,7 @@ import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { JumpBackButton, useJumpBack } from "./useJumpBack";
 import { usePlaces } from "./usePlaces";
-import { type SelectedPages, pagesWords, selectedPages, selectionOn } from "./selectionPages";
+import { type SelectedPages, pagesWords, selectedPages, selectionOn, selectWholeWords } from "./selectionPages";
 import { arrivalQuote, useArrival } from "./useArrival";
 import { dropLeftRow, useOpenPdfs } from "./useOpenPdfs";
 import { bookmarkWords } from "./bookmarks";
@@ -44,6 +44,8 @@ import { BookmarkList, useBookmarks } from "./useBookmarks";
 import { openRowId, shownPath, occupied } from "./openPdfs";
 import { asksForSample, SAMPLE_NAME, SAMPLE_PATH } from "./sample/start";
 import { useOwnView } from "./useOwnView";
+import { useHoldPlace } from "./useHoldPlace";
+import { useSpot } from "./useSpot";
 import { useFolderPdfs } from "./sample/useFolderPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
@@ -79,6 +81,7 @@ import { toTask } from "./toTask";
 import { useStudy, useStudyLab } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { useAllStudies } from "./study/useAllStudies";
+import { useStudyReading } from "./study/ReadingMarks";
 import { readingExcerpt } from "./study/readingExcerpt";
 import { arrivedFrom } from "./home/home";
 import { FindPdf } from "./home/FindPdf";
@@ -183,6 +186,11 @@ async function projectChoices(): Promise<ProjectChoice[]> {
   const me = await portal.request<{ orgs?: { name: string; workspaces?: { name: string; projects?: { id: string; name: string }[] }[] }[] }>(account, "GET", "/me");
   return (me?.orgs ?? []).flatMap((o) => (o.workspaces ?? []).flatMap((w) => (w.projects ?? []).map((p) => ({ projectId: p.id, label: `${p.name} · ${w.name} · ${o.name}` }))));
 }
+
+/** How many matches Find steps through in the reading view: in a long book a common word has to reach the page being read. */
+const REFLOW_HITS = 2000;
+/** The strip at the top of the pane that the toolbar and Find cover. */
+const UNDER_BARS = 104;
 
 export function App() {
   const s = useSession().state;
@@ -685,7 +693,7 @@ export function App() {
     reviewComments: async (ask: { from?: unknown; limit?: unknown; open?: unknown }) => {
       const { commentsForAgent, nothingForAgent } = await import("./tasks/model");
       const at = agentReview.current?.();
-      return at ? commentsForAgent(at.view, at.revision, at.me, at.known, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Labs. Reader lists the comments of a review the person has open.");
+      return at ? commentsForAgent(at.view, at.revision, at.me, at.known, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Advanced › Labs. Reader lists the comments of a review the person has open.");
     },
   });
   /** What an agent may read of the review in front: only what the panel shows (tasks/). Null when that is nothing. */
@@ -711,7 +719,7 @@ export function App() {
 
   // ---- title, announcements, reading position ---------------------------------------------------------------
   useEffect(() => {
-    const flushReading = () => { session.flushSave(); flushPrefs(); ownView.flush(); };
+    const flushReading = () => { session.flushSave(); flushPrefs(); ownView.flush(); spot.flush(); };
     // What it can touch: shown again while the folder is taken, the Reader looks once (session.lookAgain); nothing else asks.
     const off = mini.on("lifecycle", ({ state }) => {
       if (state !== "active") flushReading();
@@ -766,6 +774,7 @@ export function App() {
   }, [ready, view, seq, s.page, s.generation]);
   const reflowOn = ready && view === "reflow" && !!reflowModel;
   useReflowScroll(scroller, reflowOn, seq, s.page, blockTarget);
+  useHoldPlace(scroller, reflowOn, seq, reflowModel, `${prefs.fontPx}/${prefs.lineHeight}`);
   // The last jump the reading view has placed. Declared after `useReflowScroll`, so in each flush this runs after the hook
   // has written the jump's first placement: while `session.gotoSeq` is ahead of it, a jump is still waiting to be placed.
   const placedSeq = useRef(-1);
@@ -818,6 +827,8 @@ export function App() {
   const go = useCallback((n: number) => session.goto(n), []);
   // The way back after a jump (jumpBack.ts). Turning pages is not one; every other move by a press says so first.
   const jump = useJumpBack({ session, view: () => ui.current.view(), pages: pagesHandle, stage: scroller, block: blockTarget, say: (t) => say(t) });
+  // The line on its page a PDF was left at (spot.ts), not while something of its own is over the pages.
+  const spot = useSpot({ session, view, shown: view === "page" ? ready : reflowOn, off: presenting || fill.on || cover.on, placed: () => !!places.pinned, pages: pagesHandle, stage: scroller, block: blockTarget });
 
   // ---- pins as places (place.ts, usePlaces.ts) ----------------------------------------------------------------------
   // A pinned PDF keeps where the person was (page, point on it, zoom) and comes back there from Mini's sidebar; only the
@@ -879,7 +890,7 @@ export function App() {
   const webCard = webPdf.now && <WebPdfCard pdf={webPdf.now} onGet={webPdf.get} onStop={webPdf.stop}
     onBrowser={(url) => { webPdf.stop(); try { mini.ui.openView(sourceView({ kind: "page", url })); } catch { setNotice("The Browser could not be opened. Check that Browser is installed."); } }} />;
   const studied = s.sample ? { ...s, path: SAMPLE_PATH } : s; // the sample has no file, and keeps excerpts all the same
-  const study = useStudy({ session, pages: pagesHandle, selectedInText: () => readingExcerpt(session.doc, scroller.current), view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t),
+  const study = useStudy({ session, pages: pagesHandle, selectedInText: () => readingExcerpt(session.doc, scroller.current), view: () => ui.current.view(), narrow: () => widthRef.current > 0 && widthRef.current <= 760, tell: (t) => mini.ui.toast(t), say: (t) => say(t),
     seek: (quote, page, path) => void arrivalRef.current?.seek(quote, page, path) }, studied, !!teamScope, home.moves);
   studyRef.current = study;
   /** A teammate's card is among this PDF's, not in the list of every PDF's. */
@@ -899,6 +910,8 @@ export function App() {
   const recall = useRecall(study, s, { tell: (t) => mini.ui.toast(t), say: (t) => say(t) }, home.moves);
   const recallCovered = recall.round && !recall.round.shown ? recall.current?.id ?? null : null;
   const teamReading = useTeamReading(team?.marks ?? NO_SPOTS, view === "reflow" ? model : null, openCard);
+  // While an excerpt is being recalled the reading view does not give it away.
+  const ownReading = useStudyReading(recall.round ? null : study.scroller, study.study.excerpts, view === "reflow" ? model : null);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned PDF this pane shows, so going back to it opens here.
   useGravityPlace(places.pinned ? places.rowNow() ?? null : null, gravityLab);
 
@@ -1383,17 +1396,28 @@ export function App() {
       setFindText("");
     }
   }, [findOpen, presenting]);
-  const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
+  const found = useMemo(() => (model && query ? searchModel(model, query, REFLOW_HITS) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
   const reflowMatchCount = found.truncated ? `${found.hits.length} shown` : String(found.total);
   const [cursor, setCursor] = useState(0);
   const liveCursor = useRef(0);
   // Before the new count shows: an Enter pressed as soon as it does must not be set back to the first match.
-  useLayoutEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
+  // The search starts where the person is reading, as it does on the pages: at the first match from this page on, else at the first.
+  const newSearch = useRef(false);
+  useLayoutEffect(() => {
+    const next = found.hits.findIndex((h) => h.page >= session.state.page), at = next >= 0 ? next : found.truncated ? found.hits.length - 1 : 0;
+    newSearch.current = found.hits.length > 0;
+    liveCursor.current = at; setCursor(at);
+  }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { jump.leave(h.page, "find"); blockTarget.current = h.blockId; session.goto(h.page); }, []);
   // The match Find is at stands out from the others in the reading view, as it does on the pages.
   useLayoutEffect(() => {
     const pane = scroller.current, hit = reflowOn ? found.hits[cursor] : undefined;
     if (pane && reflowOn) markCurrent(pane, hit ? { blockId: hit.blockId, nth: found.hits.slice(0, cursor).filter((h) => h.blockId === hit.blockId).length } : null);
+    // A new search shows its match: the pane moves only when that is not in sight already.
+    if (!hit || !reflowOn || !newSearch.current || cursor !== liveCursor.current) return;
+    newSearch.current = false;
+    const view = pane?.getBoundingClientRect(), mark = pane?.querySelector("mark.hit.current")?.getBoundingClientRect();
+    if (view && mark && (mark.top < view.top + UNDER_BARS || mark.bottom > view.bottom)) jumpHit(hit);
   }, [found, cursor, reflowOn]);
   const chooseReflowHit = (index: number) => {
     const hit = found.hits[index];
@@ -1627,13 +1651,20 @@ export function App() {
     setPopover("");
     if (view) mini.ui.openView(view); else setNotice("There are no words to read aloud here.");
   };
+  // A selection drawn with the pointer takes the words it cuts whole as it is let go, so the shell's card beside it (Save to Notes,
+  // Copy, Explain) gets what the page shows as selected. Before the SDK's own listener reads it.
+  useEffect(() => {
+    const letGo = (e: MouseEvent) => { if (e.button === 0) selectWholeWords(scroller.current); };
+    document.addEventListener("mouseup", letGo, true);
+    return () => document.removeEventListener("mouseup", letGo, true);
+  }, []);
   // The same, for "Send to…" on the shell's card beside the selection.
   const selectedPassage = useRef(passageNow); selectedPassage.current = passageNow;
   useEffect(() => answerSelection(mini, () => selectedPassage.current(selectedPages(scroller.current))), []);
   // "Take notes beside this" (notebook/): the note this PDF's words go to.
   const readingNote = useReadingNote({ path: s.status === "ready" ? s.path : "", title: s.title, page: s.page, web: home.web?.url }, () => {
     const at = selectedPages(scroller.current);
-    return at && model ? { text: (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text, from: at.from } : at;
+    return at && model ? { text: (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text, from: at.from, source: citation(s.title, model, at.from, undefined, at.to).label } : at;
   }, popover === "more" && !!passage);
   openNotes.current = readingNote.open;
   useLayoutEffect(() => {
@@ -1647,6 +1678,7 @@ export function App() {
   }, [popover, s.generation, s.page]);
   const sendToNotes = async () => {
     if (!model || notesPending.current === s.generation || !currentMenuPage()) return;
+    selectWholeWords(scroller.current);
     const picked = selectionOn(scroller.current, s.page), sel = picked?.text ?? "", from = picked?.from ?? s.page;
     const c = citation(s.title, model, from, sel || undefined, picked?.to);
     // Notes' capture sheet opens with the selection (or the page's text) and where it came from; nothing is saved until the
@@ -1721,6 +1753,7 @@ export function App() {
   // The PDF as a reference in the person's style (cite/); with words selected, the words first and the page they are on.
   const copyCitation = async (whole = false) => {
     if (!whole && !currentMenuPage()) return;
+    if (!whole) selectWholeWords(scroller.current);
     const picked = whole ? null : selectionOn(scroller.current, s.page), quote = picked?.text.replace(/\s+/g, " ").trim();
     // The number printed on the page, where the PDF says it.
     const printed = (n: number) => { const label = Number(pageLabels?.[n - 1]); return Number.isSafeInteger(label) && label > 0 ? label : n; };
@@ -1938,12 +1971,17 @@ export function App() {
         reviews={labs.on.reviewMarks && isTeamWorkspace(mini.context) && client ? <ReviewsHere client={client} onOpen={(r) => void openReview(r)} /> : undefined} />;
     }
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
-    if (s.status === "error") return <div class="center err" role="alert">
-      <Icon name="warn" size={22} /><p>{s.error}</p>
-      {session.fileMissing() && <Button kind="primary" onClick={() => home.find(s.path)}>Find it</Button>}
-      {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => retryOpening(s.generation)}>Retry opening PDF</Button>}
-      <Button onClick={(event) => backFromOpenError(s.generation, event.currentTarget === rootRef.current?.ownerDocument.activeElement)}>Back</Button>
-    </div>;
+    if (s.status === "error") {
+      // The first sentence says what happened, and the rest what to do about it.
+      const [, what = s.error, then] = /^(.+?[.!?])\s+(.+)$/s.exec(s.error) ?? [];
+      return <div class="center err" role="alert">
+        <EmptyState icon="warn" title={<>{what} </>} sub={then} action={<>
+          {session.fileMissing() && <Button kind="primary" onClick={() => home.find(s.path)}>Find it</Button>}
+          {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => retryOpening(s.generation)}>Retry opening PDF</Button>}
+          <Button onClick={(event) => backFromOpenError(s.generation, event.currentTarget === rootRef.current?.ownerDocument.activeElement)}>Back</Button>
+        </>} />
+      </div>;
+    }
     if (s.status === "password") {
       const current = () => session.state.generation === s.generation && session.state.status === "password";
       return <PasswordForm key={s.generation} name={s.name} retry={s.passwordRetry}
@@ -1954,7 +1992,7 @@ export function App() {
       if (reflowModel) return <>
         {s.textFailed && shownNotices.includes("partial") && <div class="notice partial"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
         {paper.reading}
-        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} team={teamReading} pass={presenting ? null : pass} stop={sitting?.stop} beside={echoes?.reading} />
+        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} team={teamReading} own={ownReading} pass={presenting ? null : pass} stop={sitting?.stop} beside={echoes?.reading} />
         {aloud.inFlow}
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;

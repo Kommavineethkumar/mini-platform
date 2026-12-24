@@ -59,6 +59,19 @@ describe("a report in a chat", () => {
     expect(w.notes.get("n_1")!.text).toContain("[^bills]: [Rent](mini://open?app=dev.mini.bills&item=mine%3ARent) in Bills, 1 listed.");
   });
 
+  it("has its title once, also when the text starts with it", async () => {
+    const w = new World();
+    await runTurn(start(w, [write({ ...ASK, text: `# My month\n\n${ASK.text}` }), [text("Done."), done()]]), { text: "Write up my month", options: opts({ rememberTasks: false }) });
+    expect(w.notes.get("n_1")?.text.match(/# My month/g)).toHaveLength(1);
+  });
+
+  it("says so when no try at it was written, whatever the answer says, and not once one was", async () => {
+    const bad = { ...ASK, facts: [{ ...ASK.facts[0], value: "nowhere" }, ASK.facts[1]] };
+    const run = async (...tries: unknown[]) => (await runTurn(start(new World(), [...tries.map((t) => write(t)), [text("Your report is in Notes."), done()]]), { text: "Write up my month", options: opts({ rememberTasks: false }) })).run;
+    expect((await run(bad)).unresolved).toEqual([expect.stringMatching(/ \(failed: a fact in it could not be used\)$/)]);
+    expect((await run(bad, ASK)).unresolved).toBeUndefined();
+  });
+
   it("asks once, with the finished words, and writes nothing on a no", async () => {
     const w = new World(), p = start(w, [write(), [text("Not done."), done()]]);
     let shown = "";

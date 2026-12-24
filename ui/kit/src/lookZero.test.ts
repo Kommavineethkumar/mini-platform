@@ -18,6 +18,8 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A menu's line with no row on one of its sides: the rows beside it are held back from somebody who may not use them.
+  ".mi-sep + .mi-sep, .mini-menu-rows > .mi-sep:first-child, .mini-menu-rows > .mi-sep:last-child{display: none;}",
   // A small widget card with a state line: the line's first words, a short button, and a ring beside its label (widgets.css).
   '.wv-state-s, .wg[data-wsize="s"] .wv-state-l, .wg[data-wsize="s"] .wv-state > svg{display: none;}',
   '.wg[data-wsize="s"] .wv-state-s{display: inline;}',
@@ -569,6 +571,11 @@ const ADDED_RULES: readonly string[] = [
   ':root .mini-toasts[data-behind="picker"]{z-index: var(--z-picker-scrim);}',
   // No icon slot in a menu where no row has an icon.
   ":is(.mini-menu, .mini-menu-rows):not(:has(.mi > .mi-ic:first-child:not(:empty))) .mi > .mi-ic:first-child{display: none;}",
+  // A text button that starts a line: its words start where the line does (tokens.css).
+  ".btn.ghost.flush{margin-inline-start:-12px}",
+  ".btn.ghost.sm.flush{margin-inline-start:-9px}",
+  // A window's group with a name is as tall as what it holds, on Linux too (controls.css).
+  ":where(fieldset:has(> legend:not(.sr-only, .sr, .visually-hidden))){max-height: max-content;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

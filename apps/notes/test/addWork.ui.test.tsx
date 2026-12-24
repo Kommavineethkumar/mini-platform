@@ -58,3 +58,20 @@ it("waits until the team has the note, then hands it over", async () => {
   await add();
   expect(mocks.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { addWork: expect.objectContaining({ title: "Plan for May", back: { noteId: "n_a" } }) } });
 });
+
+it("is not offered to someone whose access is view only, since Board would refuse it; Board itself is still one press away", async () => {
+  const net = sharedNotes();
+  net.portal.set("n_a", note("n_a", "Plan"));
+  const scope = noteScope("viewer"), device = net.device(scope);
+  mocks.collab = {
+    scope: () => scope, teamScope: () => scope, onScope: () => () => {}, setMode: () => {},
+    room: async (name: string, opts: object) => { const r = await createCollabRoom<Note>(device.host, name, { ...opts, presenceMs: 0 }); rooms.push(r); return r; },
+  } as unknown as MiniCollab;
+  await act(async () => { render(<App />, host); });
+  await tick();
+  await press(host.querySelector(".item"));
+  await press(host.querySelector('.editor .bar [aria-label="More"]'));
+  const rows = [...document.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent ?? "");
+  expect(rows.some((r) => r.startsWith("Add to a task…"))).toBe(false);
+  expect(rows).toContain("Open Board");
+});

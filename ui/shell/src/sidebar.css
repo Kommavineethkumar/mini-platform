@@ -98,9 +98,11 @@
 .ctx-btn { border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px var(--sp-15); border-radius: var(--r-sm); display: flex; align-items: center; gap: 5px; font-weight: var(--fw-semibold); font-size: var(--fs-body); min-width: 0; color: var(--sb-label); }
 .ctx-btn:hover { background: var(--sb-fill2); }
 .ctx-btn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ctx-btn .ws-mosaic { margin-right: var(--sp-05); }
+/* In a project: its name, and the workspace it is in after it. The workspace gives way first. */
+.ctx-in { flex: 0 9 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2); font-weight: var(--fw-regular); }
 /* A workspace's mosaic badge (frame/sidebar/WorkspaceMosaic.tsx): 14 px of dithered pixels, kept crisp when scaled. */
 .ws-mosaic { display: block; width: 14px; height: 14px; flex: none; border-radius: var(--r-xs); image-rendering: pixelated; image-rendering: crisp-edges; outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); outline-offset: -1px; }
+.ctx-btn .ws-mosaic { margin-right: var(--sp-05); }
 /* An organisation's logo or colour (frame/sidebar/TeamMark.tsx), the size and corners of a mosaic. */
 .team-mark { display: block; flex: none; object-fit: contain; border-radius: var(--r-xs); }
 span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); outline-offset: -1px; }

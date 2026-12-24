@@ -24,8 +24,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bi-over-limit { color: var(--warn-ink); font-weight: var(--fw-medium); }
 .bi-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); text-align: center; }
 .bi-starters { justify-content: center; }
-.bi-first > .bi-line { width: 100%; max-width: 440px; }
 .bi-line { display: flex; flex-direction: column; gap: var(--sp-2); }
+.bi-first > .bi-line { width: 100%; max-width: 440px; }
 .bi-line-row { display: flex; align-items: center; gap: var(--sp-2); }
 .bi-line-row > .inp { flex: 1; min-width: 0; }
 .bi-line-says { min-height: 1.5em; color: var(--muted); font-size: var(--fs-sm); text-align: start; overflow-wrap: anywhere; }
@@ -126,7 +126,7 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .bi-field { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .bi-field > legend.lbl { padding: 0 0 var(--sp-15); margin: 0; }
-:is(.bi-field, .bi-form) > .mini-seg { align-self: flex-start; }
+:is(.bi-field, .bi-form) > .mini-seg { align-self: flex-start; justify-self: start; }
 .bi-price > .hint { margin: 0; }
 .bi-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); }
 .bi-every { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

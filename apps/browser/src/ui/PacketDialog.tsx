@@ -53,6 +53,8 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     && mini.context?.project === contextProject && mini.context?.org === contextOrg;
   const [destinations, setDestinations] = useState<{ account: string; choices: ProjectChoice[] } | null>(null);
   const choices = destinations && destinations.account === account ? destinations.choices : null;
+  /** Where a new pack can go. */
+  const mayTake = choices?.filter((c) => !c.guest);
   const [destinationError, setDestinationError] = useState<string | null>(null);
   const retryDestinations = useRef<() => void>(() => {});
   const [project, setProject] = useState("");
@@ -139,7 +141,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         const c = await projectChoices(mini.portal, account);
         if (!live || !isCurrent()) return;
         setDestinations({ account, choices: c });
-        setProject(p => c.some(choice => choice.projectId === p) ? p : c[0]?.projectId ?? "");
+        setProject(p => { const to = c.filter(choice => !choice.guest); return to.some(choice => choice.projectId === p) ? p : to[0]?.projectId ?? ""; });
       } catch (e) {
         if (live && isCurrent()) { failed = true; setDestinationError(messageOf(e)); }
       } finally { reading = false; }
@@ -423,7 +425,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     if (!account) return;
     setDestinations({ account, choices: c });
     // Losing a project must not silently redirect the reviewed draft to the first remaining project.
-    setProject(id => c.some(choice => choice.projectId === id) ? id : "");
+    setProject(id => c.some(choice => choice.projectId === id && !choice.guest) ? id : "");
   };
 
   async function refreshRevisionSupport() {
@@ -766,7 +768,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         <p role="alert">Couldn’t load Portal projects. {destinationError}</p>
         <Button size="sm" onClick={() => retryDestinations.current()}>Retry loading projects</Button>
       </div> : <p role="status">Loading Portal projects…</p>)}
-      {account && choices && !choices.length && !error && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>You are not in any Portal project yet.</div>}
+      {account && choices && !(revisionLink ? choices : mayTake)?.length && !error && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>{choices.length ? "You are a guest in your Portal projects. You can open the packs sent to you there, but not send one." : "You are not in any Portal project yet."}</div>}
       {revisionLink && !base && <div class="pkt-acts">
         {baseError ? <p role="alert">{baseError}</p> : <p role="status">Checking the pack you opened in Portal…</p>}
         {baseCanRetry && <button type="button" class="btn sm" aria-disabled={!baseError || undefined}
@@ -777,8 +779,8 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         <Button size="sm" disabled={busy} onClick={() => void refreshRevisionSupport()}>Check Portal again</Button>
       </div>}
       {revisionLink && base && target?.versionedPackets && <div role="status">Based on revision {revisionLink.revision}. This sends a new copy to {target?.projectName ?? "the original project"} without changing the earlier one.</div>}
-      {!revisionLink && choices && choices.length > 0 && (
-        <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...choices.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={value => editPacket(() => setProject(value))} />
+      {!revisionLink && mayTake && mayTake.length > 0 && (
+        <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...mayTake.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={value => editPacket(() => setProject(value))} />
       )}
       {draftAllowed && <section aria-label="Private pack draft" class="pkt-acts">
         <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>

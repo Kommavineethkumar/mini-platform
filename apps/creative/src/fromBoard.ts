@@ -12,7 +12,8 @@
 // bring in, so it is not offered again. Both are kept on this device only (`mini.creative.boardback.v1`), a few sessions' worth.
 //
 // Pure: the hook and the sheet are BoardBack.tsx.
-import { feedbackNoteId, type CollabOp, type WorkBoardNote } from "@mini/sdk";
+import { feedbackNoteId, type CollabOp, type CollabRoom, type WorkBoardNote } from "@mini/sdk";
+import { untouched, type BroughtCard } from "./lastTime";
 import { LANES, LIMITS, type Card, type Item, type Kind, type Person } from "./model";
 
 /** Where what this device remembers is kept. */
@@ -93,31 +94,49 @@ export function boardBackPlan(notes: readonly WorkBoardNote[], cards: readonly B
   return { added: added.sort(byLane((x) => x.lane)), moved: moved.sort(byLane((x) => x.to)) };
 }
 
-/** The writes that bring in what was picked, and the writes that take it back again (one step, undo.tsx `restore`). */
+/** The card a sticky comes in as: the same one for everybody, so two people who bring it in at the same moment make one card. */
+export const broughtId = (note: string): string => `b:${feedbackNoteId("creative-board", note)}`;
+
+/** The writes that bring in what was picked, and what they made and moved, for the way back (`takeBackOps`). A move goes with the card as
+ *  it was read, so words somebody writes on it at the same moment stay. */
 export function bringInOps(
-  plan: BoardBackPlan, picked: ReadonlySet<string>, current: (id: string) => Item | undefined, by: Person, now: number, newId: () => string,
-): { ops: CollabOp<Item, unknown>[]; back: CollabOp<Item, unknown>[]; added: string[]; moved: string[] } {
-  const ops: CollabOp<Item, unknown>[] = [], back: CollabOp<Item, unknown>[] = [];
-  const added: string[] = [], moved: string[] = [];
+  plan: BoardBackPlan, picked: ReadonlySet<string>, current: (id: string) => Item | undefined, by: Person, now: number, idOf: (note: string) => string = broughtId,
+): { ops: CollabOp<Item, unknown>[]; added: BroughtCard[]; moved: BoardBackMove[] } {
+  const ops: CollabOp<Item, unknown>[] = [], added: BroughtCard[] = [], moved: BoardBackMove[] = [];
   let at = now;
   for (const a of plan.added) {
     if (!picked.has(a.note)) continue;
-    const id = newId();
+    const id = idOf(a.note);
     // One millisecond apart, so the new cards keep the board's order in a lane ordered by when cards were written.
     const card: Card = { t: "card", text: a.text, lane: a.lane, by, at: at++ };
     ops.push({ op: "set", id, value: card });
-    back.push({ op: "del", id });
-    added.push(id);
+    added.push({ id, card });
   }
   for (const m of plan.moved) {
     if (!picked.has(m.key)) continue;
     const was = current(m.card);
     if (was?.t !== "card" || was.lane !== m.from) continue;
-    ops.push({ op: "set", id: m.card, value: { ...was, lane: m.to } });
-    back.push({ op: "set", id: m.card, value: { ...was, lane: m.from } });
-    moved.push(m.card);
+    ops.push({ op: "set", id: m.card, value: { ...was, lane: m.to }, base: was });
+    moved.push(m);
   }
-  return { ops, back, added, moved };
+  return { ops, added, moved };
+}
+
+/** Taking a bring-in back (one step, undo.tsx `restore`): a new card nobody has changed or answered since goes, and a card still in the
+ *  lane it was moved to goes back to its own. `kept` counts the ones that stay because of what someone did since. */
+export function takeBackOps(r: Pick<CollabRoom<Item, unknown>, "entries" | "get">, done: { added: readonly BroughtCard[]; moved: readonly BoardBackMove[] }, me: string): { ops: CollabOp<Item, unknown>[]; kept: number } {
+  // One that somebody else brought in at the same moment is theirs too.
+  const mine = done.added.filter((c) => { const v = r.get(c.id)?.value; return v?.t !== "card" || v.by?.id === me; });
+  const news = untouched(r, mine, me);
+  const ops: CollabOp<Item, unknown>[] = [...news.ops];
+  let kept = news.kept + done.added.length - mine.length;
+  for (const m of done.moved) {
+    const now = r.get(m.card)?.value;
+    if (now?.t !== "card") continue;
+    if (now.lane === m.to) ops.push({ op: "set", id: m.card, value: { ...now, lane: m.from }, base: now });
+    else if (now.lane !== m.from) kept++;
+  }
+  return { ops, kept };
 }
 
 /** What is kept, read strictly: well-formed sessions only, each once, the newest last. */

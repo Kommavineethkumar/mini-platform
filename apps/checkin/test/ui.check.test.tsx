@@ -79,7 +79,7 @@ it("discards an old preview if the schedule is edited while it loads", async () 
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
   await act(() => { button("Preview").click(); });
-  const time = host.querySelector('input[placeholder="09:00"]') as HTMLInputElement;
+  const time = [...host.querySelectorAll("input")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent?.trim() === "Time")) as HTMLInputElement;
   await act(() => {
     time.value = "11:30";
     time.dispatchEvent(new Event("input", { bubbles: true }));
@@ -268,7 +268,7 @@ it("keeps the weekly check on Cancel and removes it only after one fresh confirm
 
 it("distinguishes a saved Weekly Check from a failed host schedule update", async () => {
   let saved = false;
-  const scheduleWarning = "The host schedule was not updated: scheduler unavailable";
+  const scheduleWarning = "The schedule was not updated: scheduler unavailable";
   mocks.call.mockImplementation(async (action: string) => {
     if (action === "checkin.check.list.v1") return saved ? listed : { checks: [] };
     if (action === "checkin.check.preview.v1") return {

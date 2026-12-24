@@ -53,3 +53,31 @@ export function selectionOn(stage: HTMLElement | null, page: number): SelectedPa
 
 /** "page 3", or "pages 3 to 4". */
 export const pagesWords = (from: number, to: number): string => (to > from ? `pages ${from} to ${to}` : `page ${from}`);
+
+const LETTER = /[\p{L}\p{M}\p{N}]/u;
+/** Scripts written without spaces: there the end of a selection says nothing about where a word ends. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const inWord = (text: string, at: number): boolean => { const a = text[at - 1] ?? "", b = text[at] ?? ""; return LETTER.test(a) && LETTER.test(b) && !UNSPACED.test(a + b); };
+
+/** `r` with the words it cuts taken whole, for what is kept from it: a drag starts or ends a letter off more often than not. A part
+ *  of one word was meant as that, and stays. */
+export function wholeWords(r: Range): Range {
+  const out = r.cloneRange();
+  if (!/\S\s+\S/.test(rangeText(r))) return out;
+  const { startContainer: from, endContainer: to } = r;
+  if (from.nodeType === 3) { const t = from.nodeValue ?? ""; let at = r.startOffset; while (inWord(t, at)) at--; out.setStart(from, at); }
+  if (to.nodeType === 3) { const t = to.nodeValue ?? ""; let at = r.endOffset; while (inWord(t, at)) at++; out.setEnd(to, at); }
+  return out;
+}
+
+/** The person's own selection in `stage` grows to whole words, so what they see marked is what is kept. */
+export function selectWholeWords(stage: HTMLElement | null): void {
+  const selection = stage?.ownerDocument.getSelection();
+  if (!stage || !selection?.rangeCount || selection.isCollapsed) return;
+  const r = selection.getRangeAt(0), whole = wholeWords(r);
+  if (!stage.contains(r.commonAncestorContainer) || (whole.startOffset === r.startOffset && whole.endOffset === r.endOffset)) return;
+  // Drawn from its end to its start, it stays so: Shift and an arrow go on from the end the person moved.
+  const back = selection.anchorNode === r.endContainer && selection.anchorOffset === r.endOffset;
+  const start = [whole.startContainer, whole.startOffset] as const, end = [whole.endContainer, whole.endOffset] as const;
+  if (back) selection.setBaseAndExtent(...end, ...start); else selection.setBaseAndExtent(...start, ...end);
+}

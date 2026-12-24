@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WireOp } from "@mini/types";
 import { createCollabRoom, teamDriver } from "../src/collab";
 import { CollabConflictError, MiniApiError } from "../src/errors";
-import { fakeCollabDriver, fakeCollabHost, fakeCollabRelay, fakeKv, fakePortal, teamScope, tick } from "./harness";
+import { fakeCollabDriver, fakeCollabHost, fakeCollabRelay, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
 
 type Card = { title: string };
 const TEAM_KEY = "j:acc_1/org_1/ws_1/prj_1";
@@ -35,6 +35,26 @@ function deltaPortal() {
 }
 
 describe("sync", () => {
+  it("says what the portal does for the room, and nothing for an older portal or a personal room", async () => {
+    const portal = fakePortal();
+    let features: unknown;
+    const { host } = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) { return { ...(await portal.request(method, path, body) as object), ...(features === undefined ? {} : { features }) }; },
+    });
+    const seen = async () => {
+      const room = await createCollabRoom<Card>(host, "board", { presenceMs: 0 });
+      try { return room.features; } finally { room.close(); }
+    };
+    expect(await seen()).toEqual([]);
+    features = ["unsigned", 7];
+    expect(await seen()).toEqual(["unsigned"]);
+    features = "unsigned";
+    expect(await seen()).toEqual([]);
+    const own = await createCollabRoom<Card>(fakeCollabHost(personalScope()).host, "board", { presenceMs: 0 });
+    expect(own.features).toEqual([]);
+    own.close();
+  });
+
   it("keeps delayed window echoes out of a replacement room", async () => {
     const portal = fakePortal();
     portal.roomGeneration = "original";
@@ -247,6 +267,44 @@ describe("sync", () => {
     await vi.waitFor(() => expect(storedOps(kv)).toEqual([]));
     expect(room.get("b")?.pending).toBeUndefined();
     room.close();
+  });
+
+  /** A room that is live while its first look for missed changes has no answer yet: what is changed now waits for that look. */
+  const lookingRoom = async () => {
+    const portal = fakePortal(), kv = fakeKv("ws_1");
+    let answer = () => {}, reads = 0;
+    const h = fakeCollabHost(teamScope("member"), { kv, async request(method, path, body) {
+      if (method === "GET" && ++reads <= 2) {
+        // The host's feed opens while the room is being read.
+        if (reads === 1) { h.hostEmit("portal.feed", { account: "acc_1", orgId: "org_1", open: true }); await new Promise((r) => setTimeout(r, 15)); }
+        else await new Promise<void>((resolve) => { answer = resolve; });
+      }
+      return portal.request(method, path, body);
+    } });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    expect(room.status).toBe("live"); expect(reads).toBe(2);
+    return { portal, kv, h, room, answer: () => { answer(); } };
+  };
+  it("sends a change that still waited when its room was closed, without waiting for the room to be opened again", async () => {
+    const { portal, kv, room, answer } = await lookingRoom();
+    await room.update("a", { title: "one thing" });
+    room.close(); answer();
+    await vi.waitFor(() => expect(portal.entries.a?.value).toEqual({ title: "one thing" }));
+    await vi.waitFor(() => expect(storedOps(kv)).toEqual([]));
+    expect(portal.opsPosted()).toHaveLength(1);
+  });
+  it("keeps a change that was refused after its room was closed, and says so when the room is opened again", async () => {
+    const { portal, kv, h, room, answer } = await lookingRoom();
+    portal.reject = () => ({ code: "forbidden" });
+    await room.update("a", { title: "one thing" });
+    room.close(); answer();
+    await vi.waitFor(() => expect(portal.opsPosted()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(storedOps(kv)).toHaveLength(1);
+    const again = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 }), refused = vi.fn();
+    again.subscribe("refused", refused);
+    await vi.waitFor(() => expect(refused).toHaveBeenCalledTimes(1));
+    again.close();
   });
 
   it("says which offline changes were refused later, once and with their words, and nothing about the rest", async () => {

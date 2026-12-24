@@ -13,7 +13,7 @@ import { Keep, pathKey, type Recent, readRecent, type Store } from "./keep";
 import { tablesScreen } from "./launcherScreen";
 import { linkId, type PageLink, readLink, readPage, PAGE_PREFIX, stampOf, startLink, stopLink, type Startup, type Updated, updateLink } from "./pageLink";
 import { basename, folderOf, hostPath, requireTable } from "./policy";
-import { entriesHere } from "./teamCopy";
+import { roomHere } from "@mini/sdk/teamCopy";
 import { badTable, idOf, LIST_ROOM, type TeamTable } from "./teamTables";
 import { findTables, type Listed } from "./walk";
 import { recentTables } from "./widget";
@@ -164,7 +164,7 @@ export default defineWorker<TablesActions>({
   // The tables the team shares here, by the key their page gives Mini. A file of the person's own has no name but its path, so it can't be
   // linked. An assistant hears of none, as of the person's list.
   async "tables.linked.items.v1"(input, ctx) {
-    const who = whoAsksLinked(ctx.actor, ctx.task), entries = who === "person" ? await entriesHere(ctx, LIST_ROOM) : [];
+    const who = whoAsksLinked(ctx.actor, ctx.task), entries = (who === "person" && (await roomHere(ctx, LIST_ROOM, () => null))?.entries) || [];
     const tables = entries.filter((e) => badTable(e.id, e.value) === null).map((e) => ({ id: idOf(e.id), ...(e.value as TeamTable) })).sort((a, b) => b.at - a.at);
     return linkedItems(input, tables.map((t) => ({ key: t.id, title: t.name, kind: "Table", detail: "Shared with your team" })));
   },

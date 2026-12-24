@@ -1527,7 +1527,7 @@ describe("Bot · engine-v3", () => {
   const say = (t: string) => [{ type: "text", text: t }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } }];
 
   function fakeCtx(respond: (args: any, n: number) => unknown, kv = new Map<string, unknown>()) {
-    const calls: { cap: string; op: string; args: any }[] = [];
+    const calls: { cap: string; op: string; args: unknown }[] = [];
     let n = 0;
     const ctx: Record<string, unknown> = {
       actor: { kind: "user" as const },
@@ -1624,7 +1624,7 @@ describe("Bot · engine-v3", () => {
       const { ctx, kv, models } = fakeCtx(() => say("ran"));
       const caps: string[] = [];
       const base = (ctx as any).cap.bind(ctx);
-      (ctx as any).cap = async (cap: string, op: string, args: any) => { caps.push(cap); return base(cap, op, args); };
+      (ctx as any).cap = async (cap: string, op: string, args: unknown) => { caps.push(cap); return base(cap, op, args); };
       const sched = { id: "daily", kind: "schedule" as const, label: "Daily check", enabled: true, scheduleHint: "daily at 08:00", timeZone: "UTC" };
       kv.set("conv:bot", botConv("bot", { botTriggers: [sched], botWorkRules: { rows: { schedule: { start: "ask", results: "post" } } } }));
       // in a team workspace (the bot works on org tasks): the run still waits on this device, not the portal
@@ -2530,7 +2530,7 @@ describe("Bot · history", () => {
       const newer = version(2, { botMode: "read", botMaxSteps: 7, botIdentity: { greeting: "Hello", starters: ["What changed?"] } });
       expect(versionDiff(older, newer)).toEqual([
         { label: "first words", removed: [], added: ["Greets with “Hello”", "Suggests “What changed?”"] },
-        { label: "access", removed: ["Asks before acting"], added: ["Read only"] },
+        { label: "access", removed: ["Ask first"], added: ["Look only"] },
         { label: "limits", removed: [], added: ["At most 7 steps a run"] },
       ]);
     });
@@ -2547,7 +2547,7 @@ describe("Bot · history", () => {
         ["tagline", ["Finds things out"]],
         ["role", ["Researcher"]],
         ["instructions", ["Be brief."]],
-        ["access", ["Asks before acting"]],
+        ["access", ["Ask first"]],
       ]);
     });
   });

@@ -18,8 +18,8 @@ const LAYER_STYLE = { position: "absolute", left: "0", top: "0", width: "100%", 
 const markStyle = (r: MarkRect) =>
   ({ position: "absolute", left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
 
-export function MarksLayer({ rects }: { rects: MarkRect[] }): JSX.Element {
-  if (rects.length === 0) return <></>;
+export function MarksLayer({ rects }: { rects: MarkRect[] }): JSX.Element | null {
+  if (rects.length === 0) return null;
   return (
     <div class="marksLayer" aria-hidden="true" style={LAYER_STYLE}>
       {rects.map((r, i) => <div key={i} class={`mark${r.current ? " current" : ""}${r.passage ? " passage" : ""}`} style={markStyle(r)} />)}
@@ -43,7 +43,7 @@ export function rectsFor(textDivs: readonly HTMLElement[], ranges: readonly Item
   let range: Range | null = null;
   for (const { item, start, end } of ranges) {
     const div = textDivs[item];
-    if (!div || !div.isConnected) continue;
+    if (!div?.isConnected) continue;
     const node = div.firstChild;
     if (!node || node.nodeType !== TEXT_NODE) continue;
     if (start < 0 || start > end || end > (node as Text).length) continue;

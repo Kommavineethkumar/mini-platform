@@ -10,7 +10,7 @@ import { dishesScreen, type DishOut, dishOut, tonightWidget } from "./answers";
 import { DINNERS, dinnerProblem, type DinnersValue } from "./dinners";
 import { entryProblem, ROOM, type SharedValue } from "./shared";
 import { shoppingWidget } from "./shoppingWidget";
-import { type Copy, readCopies, readHere } from "./teamCopy";
+import { type Copy, readCopies, readHere } from "@mini/sdk/teamCopy";
 import { clockNow, remind } from "./remind";
 import { TEAM_DISHES, teamDishProblem, type TeamValue } from "./teamDishes";
 import { type TeamAnswer, teamAnswer, teamDates, teamLinks, teamSection, teamToBuy, teamTonight } from "./teamGlance";
@@ -61,7 +61,7 @@ export type Actions = {
   "cookbook.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
   "cookbook.team.v1": { input: Record<string, never>; output: TeamAnswer };
   "cookbook.week.get.v1": { input: { from?: string }; output: WeekOut };
-  "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number; match?: boolean }; output: Said & { meal: MealOut } };
+  "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number; match?: boolean }; output: Omit<Said, "undo"> & { meal: MealOut; /** Asked for again by an assistant: it is there, and nothing was added. */ already?: true; undo?: Undo | null } };
   "cookbook.week.fill.v1": { input: FillInput; output: Said & Filled & { shopping?: FilledShopping } };
   "cookbook.avoid.get.v1": { input: Record<string, never>; output: { items: string[] } };
   "cookbook.avoid.change.v1": { input: { add?: string[]; remove?: string[] }; output: Said & { items: string[]; planned: string[] } };
@@ -391,14 +391,19 @@ export default defineWorker<Actions>({
   async "cookbook.week.plan.v1"(input, ctx) {
     const date = dayFrom(input?.date, "date"), servings = servingsOf(input?.servings), line = input?.text === undefined ? "" : oneLine(textOf(input.text, "text", MEAL_NAME_MAX));
     if (!input?.dish && !line) throw refuse("Say what to plan: a dish, or text like “Leftovers”.");
+    const assists = !!ctx.task || ctx.actor.kind === "agent" || ctx.actor.kind === "external";
+    let there = false;
     const { out, undo } = await change(ctx, { days: [date] }, (s) => {
       const same = input.match === true ? [...s.rows.values()].filter((r) => r.name.toLowerCase() === line.toLowerCase()) : [];
       const row = input.dish ? dishIn(s, input.dish, " To plan it without a dish, give it as text.") : same.length === 1 ? same[0] ?? null : null;
+      const had = assists ? Object.values(s.meals).find((m) => m.date === date && m.name === (row?.name ?? line) && m.dish === row?.id && (!row || m.serves === (servings ?? row.serves))) : undefined;
+      if (had) { there = true; return mealOut(had, s.rows, s.shopping.meals); }
       if (Object.values(s.meals).filter((m) => m.date === date).length >= DAY_MAX) throw refuse(`A day holds up to ${DAY_MAX} entries.`, "conflict");
       const m: Meal = { id: newId("m"), date, at: Date.now(), name: row?.name ?? line, ...(row ? { dish: row.id, serves: servings ?? row.serves } : {}) };
       s.meals[m.id] = m;
       return mealOut(m, s.rows, {});
     });
+    if (there) return { meal: out, message: `${out.name} is planned already, ${dayInWords(date, today())}.`, already: true, undo: null };
     const now = await read(ctx, { dishes: out.dish ? [out.dish] : [] }), names = namedIn(now.avoid, (out.dish && now.dishes[out.dish]) || { name: out.name });
     const warn = names.length ? ` It has ${listed(names)}, which you leave out.` : "";
     return { meal: out, message: `Planned ${out.name}${out.servings ? ` for ${out.servings}` : ""}, ${dayInWords(date, today())}.${warn}`, ...undoOf(undo, `Take ${out.name} off the plan`) };

@@ -18,10 +18,10 @@
 .look-was h3:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--sp-05); border-radius: var(--r-sm); }
 .look-was ul { margin: 0; padding: 0; list-style: none; }
 .look-was li { line-height: var(--lh); overflow-wrap: anywhere; }
+.look-last > svg, .look-last > .btn { flex: none; }
 .look-was section > .btn { align-self: flex-start; margin-inline-start: calc(var(--sp-2) * -1); }
 
 .look-last { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); }
-.look-last > svg, .look-last > .btn { flex: none; }
 .look-last > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* What others wrote waits until this person has written, or wants to read it. */
 .look-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); padding: var(--sp-6) var(--sp-4); border-radius: var(--r-lg); background: var(--wash); text-align: center; }
@@ -43,7 +43,7 @@
 .look-by > .btn { flex: none; }
 .look-by > .btn:last-child { margin-inline-end: calc(var(--sp-15) * -1); }
 .look-too { font-variant-numeric: tabular-nums; }
-.look-too > :last-child { margin-inline-start: var(--sp-1); }
+.look-too > span:not(.sr-only) { margin-inline-start: var(--sp-1); }
 .look-too[aria-pressed="true"] { color: var(--ink); font-weight: var(--fw-semibold); background: var(--fill2); }
 :is(.look-note, .look-sec > h3):focus { outline: none; }
 :is(.look-note, .look-sec > h3):focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--sp-05); border-radius: var(--r-sm); }

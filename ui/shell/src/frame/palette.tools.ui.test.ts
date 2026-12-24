@@ -60,7 +60,7 @@ vi.mock("../api/client", async (orig) => {
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 
 const env = usePaletteRecallEnv();
-const { field, options, option } = env;
+const { options, option } = env;
 beforeEach(() => { resetMockApi(); });
 describe("Palette · anchor", () => {
   const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -70,9 +70,6 @@ describe("Palette · anchor", () => {
     Object.assign(mockApi, {
       actions: async () => [], coreSettings: async () => ({}), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     apps.value = [];
     layout.value = emptyLayout();
     focusedId.value = null;
@@ -127,9 +124,6 @@ describe("Palette · incomplete", () => {
     Object.assign(mockApi, {
       actions: () => actions(), coreSettings: async () => ({}), invoke: async () => ({ status: "ok", invocation: "i", output: {} }), usage: async () => ({ enabled: false, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     answer = "fail"; actions.mockClear();
     apps.value = []; contexts.value = null; layout.value = { mode: 1, items: [] }; layoutMode.value = "shell"; usageInfo.value = null; toasts.value = [];
   });
@@ -303,7 +297,6 @@ describe("Palette · link", () => {
   const CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes";
   const LINK = "mini://open?app=dev.mini.canvas&view=main&go=s1:2";
 
-  let unregister: (() => void) | null = null;
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const input = () => must(env.root.querySelector<HTMLInputElement>(".pal-head input"), "palette input");
   const type = async (text: string) => {
@@ -331,9 +324,6 @@ describe("Palette · link", () => {
     Object.assign(mockApi, {
       actions: async () => [], coreSettings: async () => ({}), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     install();
     layout.value = emptyLayout();
     focusedId.value = null;
@@ -374,7 +364,6 @@ describe("Palette · link", () => {
       const win = { postMessage: vi.fn() };
       const reg = registerFrame({ itemId: "c1", appId: CANVAS, win: win as unknown as Window, hostOrigin: "http://localhost", handler: () => {} });
       reg.ctx.ready = true;
-      unregister = reg.unregister;
       await show();
       await type(LINK);
       await press("Enter");
@@ -461,9 +450,6 @@ describe("Palette · snippets", () => {
     Object.assign(mockApi, {
       actions: async () => [], coreSettings: async () => ({}), invoke: async () => ({ status: "ok", invocation: "i", output: {} }), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     writeText = vi.fn(async () => {});
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText, readText: vi.fn(async () => "never read") } });
     apps.value = [];
@@ -763,9 +749,6 @@ describe("Palette · text tools", () => {
     Object.assign(mockApi, {
       actions: async () => [], coreSettings: async () => ({}), invoke: async () => ({ status: "ok", invocation: "i", output: {} }), iconUrl: () => "",
     });
-  });
-
-  beforeEach(() => {
     writeText = vi.fn(async () => {});
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     apps.value = []; toasts.value = []; clipboardHistory.value = []; labBar.value = true; lassoSelection.value = null;
