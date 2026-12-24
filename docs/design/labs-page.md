@@ -37,6 +37,8 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * It opens as a list of groups, all closed: the parts of Mini, then the mini apps by name. Each says how many of its switches
   are on. Apps that are not installed, or are turned off, wait together under one more fold at the end.
 * Open a group and its name stays at the top while its switches scroll. Groups a person opened stay open while the window lives.
+* A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative and Agent today. A lab with no
+  part shows last, under More. Give a group parts when it passes fifteen labs.
 * **Find a switch** looks through names, the older words Settings search knows, the group, where the lab shows, and the sentence.
   Every word has to match. Closer matches come first. Escape clears it.
 * **Turned on** keeps only the switches that are on. One turned off while the filter is pressed stays in sight.
@@ -44,12 +46,14 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * A person who has not moved a switch yet is offered three labs to try first (`TRY_FIRST` in `labsGroups.ts`): easy to see at
   work, nothing to set up, easy to turn off. The card goes away on the next visit after the first switch is moved.
 * An app's own page in the Library links to its group here.
+* Settings search finds a group by name ("Canvas experiments") and opens it (`LAB_GROUP_WORDS` in `state/labPlaces.ts`).
 * The command bar finds a lab by name and opens its switch here (`frame/labsPalette.ts`): three rows at most, from three letters on.
   It never turns the switch.
 * **New** keeps only the labs that arrived with a newer Mini, for two weeks from the first visit that shows them. The days are in
   this device's localStorage (`labsNew.ts`). On the very first visit nothing is new, and the chip is not there.
 * Turning on a lab that lives in an app offers to open that app. A lab that is on but waits on another (`alsoNeeds`) offers to
-  turn that one on too.
+  turn that one on too. `orNeeds` names a second lab that does as well.
+* Saves wait in one queue for as long as the window lives, so leaving Labs, coming back and pressing Undo stays in order.
 * A link or a Settings search pick names a row (`lab-kin`) or a group (`labs-in-canvas`). The folds around it open, and the find
   field and the filter clear if they were hiding it.
 * An open group shows all its switches, which can be more than the six rows a card usually has. The person has just asked for

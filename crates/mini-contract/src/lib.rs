@@ -705,6 +705,7 @@ pub const CAPABILITIES: &[&str] = &[
     "channels.send",
     "host.desktop",
     "skills.write",
+    "shell.launcher",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
@@ -1158,6 +1159,13 @@ impl Actor {
             Actor::Agent { run_id, .. } => format!("Agent ({run_id})"),
             Actor::External { name, .. } => name.clone(),
             Actor::System => "Mini".into(),
+        }
+    }
+    /// The name a person reads in a question ("Agent wants to create a note"): no run id, which the request carries itself.
+    pub fn name(&self) -> String {
+        match self {
+            Actor::Agent { .. } => "Agent".into(),
+            _ => self.label(),
         }
     }
 }

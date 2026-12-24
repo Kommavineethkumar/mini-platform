@@ -83,6 +83,22 @@ describe("Voice settings", () => {
     expect(shown).not.toContain("Input device");
   });
 
+  it("plays a sample of the voice, and the same button stops it", async () => {
+    const [speak, cancel] = [tts.speak, tts.cancel];
+    let stopped = 0;
+    try {
+      tts.speak = () => {}; tts.cancel = () => { stopped++; };
+      const el = await openSettings();
+      await act(() => fold(el).click());
+      const button = () => must(el.querySelector<HTMLButtonElement>(".rate button"));
+      expect(button().textContent).toBe("Hear it");
+      await act(() => button().click());
+      expect(button().textContent).toBe("Stop");
+      await act(() => button().click());
+      expect([button().textContent, stopped]).toEqual(["Hear it", 1]);
+    } finally { tts.speak = speak; tts.cancel = cancel; }
+  });
+
   it("starts open when something inside was changed", async () => {
     const el = await openSettings({ wake: "tap" });
     expect(fold(el).getAttribute("aria-expanded")).toBe("true");

@@ -506,13 +506,13 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
  */
 export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   const uses = surfacesOf(app.html);
-  const out: string[] = [];
+  // First what it does without being asked: the panels show the first few and fold the rest.
+  const out: string[] = jobNotes(app.html);
   if (uses.widget) out.push("It has a widget you can put on the Dashboard or in the sidebar.");
   out.push(...recordNotes(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn it on in Settings, Running: Mini leaves background work off until you do.");
   out.push(...toolNotes(app.html));
-  out.push(...jobNotes(app.html));
   return out;
 }
 

@@ -97,10 +97,13 @@ export class CopilotOverlay {
       this.lastHint = said;
       const b = document.createElement("b");
       b.textContent = lead;
+      const say = document.createElement("span");
+      say.className = "say";
+      say.textContent = text;
       const keys = document.createElement("span");
       keys.className = "keys";
       keys.textContent = v.ghost ? "→ fills it in · Enter is yours" : "";
-      this.hint.replaceChildren(...(lead ? [b, document.createTextNode(" ")] : []), document.createTextNode(text), keys);
+      this.hint.replaceChildren(...(lead ? [b, document.createTextNode("\u00a0")] : []), say, keys);
     }
   }
 

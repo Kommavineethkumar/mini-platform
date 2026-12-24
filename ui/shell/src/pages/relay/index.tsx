@@ -145,7 +145,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
           {/* The kit's progress line: its fill follows Reduce Motion, which a hand-made width transition did not. */}
           <ProgressLine value={prog.percent / 100} label="Relay startup progress"
             color={status.state === "error" ? "var(--danger)" : status.state === "running" ? "var(--ok)" : "var(--accent)"} />
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "var(--sp-15)" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(calc(112px * var(--text-scale)), 1fr))", gap: "var(--sp-15)" }}>
             {prog.steps.map((step) => {
               const color = step.state === "done" ? "var(--ok)" : step.state === "error" ? "var(--danger)" : step.state === "active" ? "var(--accent)" : "var(--muted)";
               const icon = step.state === "done" ? "check" : step.state === "error" ? "x" : step.state === "active" ? "refresh" : "dot";
@@ -154,8 +154,8 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
                   <span aria-hidden="true" style={{ color, marginTop: "var(--sp-05)", flex: "none" }}><Icon name={icon} size={12} /></span>
                   <div style={{ minWidth: 0 }}>
                     {/* The icon and its colour show the step's state to the eye; these words say it to a screen reader. */}
-                    <div style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: step.state === "pending" ? "var(--muted)" : "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><span class="sr-only">{STEP_STATE[step.state]}: </span>{step.label}</div>
-                    <div title={step.detail} style={{ fontSize: "var(--fs-micro)", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.detail}</div>
+                    <div style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: step.state === "pending" ? "var(--muted)" : "var(--ink)", overflowWrap: "anywhere" }}><span class="sr-only">{STEP_STATE[step.state]}: </span>{step.label}</div>
+                    <div style={{ fontSize: "var(--fs-micro)", color: "var(--muted)", overflowWrap: "anywhere" }}>{step.detail}</div>
                   </div>
                 </div>
               );

@@ -123,7 +123,8 @@ it("makes a board from the sidebar, asks its name, and goes from one to the othe
   await command("create", { id: "" });
   await settle();
   expect(label()).toBe("Canvas with 0 shapes");
-  expect(nameField()?.value).toBe("Board 2");
+  // The made-up name shows behind an empty field: selected words would bring up what Mini offers for selected text.
+  expect([nameField()?.value, nameField()?.placeholder]).toEqual(["", "Board 2"]);
   await typeName("Launch plan");
   expect(titles()).toEqual(["My space", "Launch plan"]);
   expect(active()).toEqual(["Launch plan"]);

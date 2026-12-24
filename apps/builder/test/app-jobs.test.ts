@@ -11,7 +11,7 @@ import { deriveCaps } from "../src/core/app/permissions";
 import { appBootSource } from "../src/core/app/runtime";
 import { sanitize } from "../src/core/app/sanitize";
 import { smokeDoc } from "../src/core/app/smoke";
-import { appWorkerSource, surfaceManifest, surfacesOf } from "../src/core/app/surfaces";
+import { appWorkerSource, surfaceManifest, surfaceNotes, surfacesOf } from "../src/core/app/surfaces";
 import { draftToManifest } from "../src/core/generate";
 import { installPackage } from "../src/core/package";
 import { buildAppDoc } from "../src/core/preview";
@@ -111,6 +111,8 @@ describe("reading the jobs of a page", () => {
     for (const code of ['document.title = "x";', "window.x = 1;", 'alert("x");', "setInterval(f, 1);", "await mini.fs.read('a');", 'new Intl.RelativeTimeFormat("en");', 'd.toLocaleString("en", { dateStyle: "medium" });']) {
       expect(messages(page(block(code))), code).toContain('The job "daily-summary" uses');
     }
+    expect(messages(page(block('const f = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", currencyDisplay: "narrowSymbol" }); return f.format(1);')))).toContain("leave it out; style, currency");
+    expect(messages(page(block('const f = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }); return f.format(1);')))).toBe("");
     expect(messages(page(block('// document.title\nreturn "Read the document. window. alert(now)";')))).toBe("");
   });
 
@@ -129,6 +131,10 @@ describe("reading the jobs of a page", () => {
     expect(caps.sites).toEqual(["api.example.org"]);
     expect(usedActions(html).ids).toEqual(["notes.list.v1"]);
     expect(surfacesOf(html).widget).toBe(true);
+  });
+
+  it("is the first thing said about the app before it is added", () => {
+    expect(surfaceNotes({ html: page(TABLES + block(), 'mini.table("leads").all(); localStorage.setItem("app:widget", "1");') })[0]).toContain("It works by itself, also while it is closed");
   });
 
   it("gives a job the kit helpers it calls", () => {
@@ -429,7 +435,11 @@ describe("a job over the app's own tables", () => {
     const look = seed(), sum = 'return mini.table("leads").all().map((l) => l.company + " " + l.value).join();';
     expect((await jobOf(draft(page(TABLES + block(sum), 'mini.table("leads").all();')))({ why: "time" }, look)).text).toBe("Acme 40");
     const m = seed(), before = [...m.kv.keys()].filter((k) => !k.startsWith("mb:")).sort();
-    await expect(jobOf(draft(page(TABLES + block(REPORT), 'mini.table("leads").all();')))({ why: "time" }, m)).rejects.toThrow(/shared with the workspace.*Run now/);
+    const report = jobOf(draft(page(TABLES + block(REPORT), 'mini.table("leads").all();')));
+    // By time it is not a failure for Mini, which pauses all of an app's work after five in a row; the app's panel says it.
+    expect(await report({ why: "time" }, m)).toEqual({ ok: false, text: expect.stringMatching(/shared with the workspace.*Run now/) });
+    expect((m.kv.get(`${JOB_PREFIX}daily-summary`) as Json).runs[0].ok).toBe(false);
+    await expect(report({}, m)).rejects.toThrow(/shared with the workspace.*Run now/);
     expect([...m.kv.keys()].filter((k) => !k.startsWith("mb:")).sort()).toEqual(before);
   });
 
@@ -466,6 +476,13 @@ describe("the kit both sides share", () => {
     expect([over.storage.getItem("a"), over.storage.getItem("c"), over.storage.length]).toEqual([null, "3", 2]);
     expect(over.changes()).toEqual([["c", "3"], ["a", null]]);
     expect(base.get("a")).toBe("1");
+  });
+  it("knows when Mini does not run the job by itself, also after it was turned off or paused", () => {
+    const run = (t: number, asked?: boolean) => ({ at: t, ok: true, text: "", ...(asked ? { asked } : {}) });
+    expect(kit.asleep({ runs: [] })).toBe(true);
+    expect(kit.asleep({ woken: at(8, 30), runs: [run(at(8, 30))] })).toBe(false);
+    expect(kit.asleep({ woken: at(8, 30), runs: [run(at(10), true), run(at(8, 30))] })).toBe(false);
+    expect(kit.asleep({ woken: at(8, 30, 20), runs: [run(at(8, 32)), run(at(8, 30, 20))] })).toBe(true);
   });
   it("cuts what a run says, and reads a damaged note as nothing", () => {
     expect(kit.clean("one\ntwo three four")).toBe("one two th");

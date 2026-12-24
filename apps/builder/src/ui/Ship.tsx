@@ -82,14 +82,31 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
   const downloadZip = () => { const now = current(); if (now.ok) download(`${slug}.zip`, zipFiles(now.files, slug)); };
   const copyAll = () => bundleText(current().files);
 
-  const why = !ok ? "Fix the errors above to export." : undefined;
+  const packable = Boolean(settled.app);
+  const downloadApp = () => {
+    try { download(`${slug}.minipkg`, installPackage(draft)); setError(null); } catch (e) { setError((e as Error).message || "Could not make the file."); }
+  };
+
+  const why = !ok ? "Fix what is listed under Problems, then export." : undefined;
   return (
     <>
     {set && <FirstLookEditor draft={draft} set={set} />}
     <section class="ship" aria-label="Export">
-      <h3 class="cap-t">Install and export</h3>
-      <LocalInstall draft={draft} ok={ok} busy={busy} fsState={fsState} slug={slug} onError={setError} />
-      {writable ? (
+      <h3 class="cap-t">{packable ? "The app as a file" : "Install and export"}</h3>
+      {packable && (
+        // An app made in the chat is one page, not the code project its draft started from: the copy is the app itself, as one file.
+        <div class="stack" data-testid="app-file">
+          <div class="srow">
+            <span class="ico"><Icon name="box" size={14} /></span>
+            <span class="txt"><b>{slug}.minipkg</b><span class="muted">One file to keep or give to someone. They add it with Library › Install from file…</span></span>
+          </div>
+          <div class="row-gap">
+            <button type="button" class="btn primary" onClick={downloadApp} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}><Icon name="download" size={14} />Download app</button>
+          </div>
+        </div>
+      )}
+      {!packable && <LocalInstall draft={draft} ok={ok} busy={busy} fsState={fsState} slug={slug} onError={setError} />}
+      {packable ? null : writable ? (
         <div class="stack">
           <div>
             <label class="lbl" for="folder">Folder in your workspace</label>
@@ -119,6 +136,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
       {why && <p id="ship-why" class="muted small">{why}</p>}
       {done && <Banner tone="ok">Wrote {done.n} files to {done.folder}/. Next: <code>pnpm install</code> then build it (see README.md).</Banner>}
       <ErrorNote error={error} />
+      {!packable && <>
       <ul class="files" aria-label="Files in the export">
         {Object.entries(files).map(([p, t]) => <li key={p}><span class="mono ell">{p}</span><span class="muted num">{(byteLength(t) / 1024).toFixed(1)} KB</span></li>)}
       </ul>
@@ -126,6 +144,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
         <span class="muted small num">{(total / 1024).toFixed(1)} KB of {LIMITS.totalBytes / 1024} KB</span>
         <progress max={LIMITS.totalBytes} value={total} aria-label="Size of the export against the budget" />
       </div>
+      </>}
     </section>
     </>
   );

@@ -9,6 +9,9 @@ import { AssigneeMark, BlockedPill, RiskPills } from "./parts";
 import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
+import { SinceLine } from "./SinceYou";
+import { PickBox } from "./SelectBar";
+import type { Several } from "./SelectBar";
 
 /** The most custom fields shown as their own columns; the rest are in the task. */
 const MAX_FIELD_COLUMNS = 4;
@@ -23,6 +26,10 @@ export function TableView(p: {
   filtered: boolean; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean; doneColumn?: string;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn?: (taskId: string) => string;
+  /** Since you last looked (Labs): a few words by task id while only those tasks are shown. */
+  since?: ReadonlyMap<string, string> | null;
+  /** Change several tasks (Labs): the selection. */
+  several?: Several | undefined;
   onSort: (key: string) => void; onOpen: (t: Task) => void; onStatus: (t: Task, column: string) => void;
 }) {
   const defs = p.defs.slice(0, MAX_FIELD_COLUMNS);
@@ -52,7 +59,7 @@ export function TableView(p: {
   return (
     <div class="tv-wrap">
       {p.addSlot}
-      <table class="tv">
+      <table class={`tv${p.several?.on ? " can-pick" : ""}`} data-picking={p.several?.picking || p.several?.selected.length ? "" : undefined}>
         <caption class="tb-sr">Tasks{sort ? `, sorted by ${sortedField?.name ?? BUILT_IN_SORT_NAMES[sort.key] ?? sort.key} ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}</caption>
         <thead>
           <tr>
@@ -78,19 +85,21 @@ export function TableView(p: {
             const labels = blockedByServer(t) ? t.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : t.labels;
             const also = p.alsoOn?.(t.id) ?? "";
             return (
-              <tr key={t.id} data-flip-key={t.id} class={p.selected === t.id ? "sel" : ""} onClick={(e) => {
+              <tr key={t.id} data-flip-key={t.id} class={p.selected === t.id ? "sel" : ""} data-picked={p.several?.has(t.id) ? "" : undefined} onClick={(e) => {
                 // The whole row lights up under the pointer, so all of it opens the task; the title button is the keyboard's way in.
                 if ((e.target as Element).closest("button, select, a") || window.getSelection()?.toString()) return;
-                p.onOpen(t);
+                if (!p.several?.took(t, e)) p.onOpen(t);
               }}>
                 <td class="tv-c-title">
-                  <button type="button" class="tv-open" data-task={t.id} onClick={() => p.onOpen(t)}>{t.title}</button>
+                  {p.several && <PickBox several={p.several} task={t} />}
+                  <button type="button" class="tv-open" data-task={t.id} aria-pressed={p.several?.picking ? p.several.has(t.id) : undefined} onClick={(e) => { if (!p.several?.took(t, e)) p.onOpen(t); }}>{t.title}</button>
                   <span class="tv-tags">
                     <BlockedPill task={t} />
                     <RiskPills task={t} personal={p.personal} />
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
+                  <SinceLine words={p.since?.get(t.id)} />
                   <span class="tv-sub">{unowned ? null : who}{due || target ? <>{unowned ? null : " · "}{date()}</> : null}{milestone ? <>{unowned && !due && !target ? null : " · "}{milestone}</> : null}</span>
                 </td>
                 <td class="tv-c-status">

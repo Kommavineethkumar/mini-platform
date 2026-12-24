@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -413,8 +413,93 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "focus.launcher.timer.v1",
+      "title": "Show the focus timer in the launcher",
+      "description": "The focus block as a screen of Mini's launcher. To read it, use focus.session.status.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "start",
+        "title": "Start a focus block",
+        "icon": "play",
+        "keywords": [
+          "focus",
+          "timer",
+          "pomodoro",
+          "deep work"
+        ],
+        "mode": "run",
+        "action": "focus.session.start.v1",
+        "arguments": [
+          {
+            "name": "title",
+            "title": "Working on"
+          },
+          {
+            "name": "minutes",
+            "title": "Length",
+            "options": [
+              {
+                "value": "15",
+                "title": "15 minutes"
+              },
+              {
+                "value": "25",
+                "title": "25 minutes"
+              },
+              {
+                "value": "50",
+                "title": "50 minutes"
+              },
+              {
+                "value": "60",
+                "title": "60 minutes"
+              },
+              {
+                "value": "90",
+                "title": "90 minutes"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "timer",
+        "title": "Show my focus timer",
+        "subtitle": "Time left, with pause and finish",
+        "icon": "clock",
+        "keywords": [
+          "focus",
+          "pause focus",
+          "stop focus",
+          "time left"
+        ],
+        "mode": "screen",
+        "action": "focus.launcher.timer.v1"
+      }
+    ]
+  },
   "intents": [
     {
       "intent": "focus.start",
@@ -447,12 +532,17 @@
       },
       "placements": [
         "sidebar",
+        "menubar",
         "dashboard"
       ],
       "preview": {
         "kind": "markdown",
         "title": "Focus",
-        "markdown": "Focus · Idle"
+        "glance": {
+          "text": "12 min left",
+          "icon": "clock"
+        },
+        "markdown": "Focus · 12m left"
       },
       "privacy": "private"
     }

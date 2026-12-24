@@ -69,6 +69,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/local/workspaces", post(create_workspace))
         .route("/local/workspaces/{id}", patch(update_workspace).delete(delete_workspace))
         .route("/local/workspaces/{id}/seed", post(seed_workspace))
+        .route("/team/workspace-folder", put(set_team_folder))
         .route("/accounts", get(list_accounts).post(connect_account))
         .route("/accounts/{id}", delete(delete_account))
         .route("/accounts/{id}/refresh", post(refresh_account))
@@ -314,7 +315,21 @@ fn capability_availability(s: &S) -> Value {
 fn contexts_json(s: &S) -> Result<Value, ApiError> {
     let active = s.current_context()?;
     let local: Vec<Value> = s.cached_workspaces()?.iter().map(to_value).collect();
-    let accounts: Vec<Value> = s.cached_accounts()?.iter().map(portal::account_tree).collect();
+    let mut accounts: Vec<Value> = s.cached_accounts()?.iter().map(portal::account_tree).collect();
+    // Which team workspaces have a folder on this computer (D104). Added here: the portal does not know it.
+    let folders = s.team_folders()?;
+    if !folders.is_empty() {
+        for account in &mut accounts {
+            for org in account["orgs"].as_array_mut().into_iter().flatten() {
+                for workspace in org["workspaces"].as_array_mut().into_iter().flatten() {
+                    let folder = workspace["id"].as_str().and_then(|id| folders.get(id)).cloned();
+                    if let Some(folder) = folder {
+                        workspace["folder"] = json!(folder);
+                    }
+                }
+            }
+        }
+    }
     Ok(json!({ "local": local, "accounts": accounts, "active": active }))
 }
 
@@ -453,8 +468,7 @@ async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>,
         Some(Value::Null) => Some(None),
         Some(Value::String(f)) if f.is_empty() => Some(None),
         Some(Value::String(f)) => {
-            crate::state::validate_folder(f)?;
-            Some(Some(f.clone()))
+            Some(Some(crate::state::folder_from(f)?))
         }
         Some(_) => return Err(err(ErrorCode::InvalidInput, "folder must be a string")),
         None => None,
@@ -464,6 +478,33 @@ async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>,
     }
     s.emit(Event::new("contexts.changed", json!({ "workspace": id })));
     ok(to_value(&s.store.workspace_get(&id)?))
+}
+
+#[derive(Deserialize)]
+struct TeamFolder {
+    context: Context,
+    folder: Option<String>,
+}
+
+/// `PUT /team/workspace-folder`: the folder a team workspace has on this computer (D104); null or "" takes it away. The
+/// person's own choice in Settings: it opens a folder to every app of that workspace that was granted the workspace folder.
+async fn set_team_folder(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<TeamFolder>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    // One folder for the workspace; its projects use it too.
+    let ctx = Context { project: None, ..b.context };
+    let Some(account) = ctx.account.as_deref() else {
+        return Err(err(ErrorCode::InvalidInput, "Set a personal workspace's folder on the workspace itself."));
+    };
+    if !portal::context_known(&portal::account(&s, account)?, &ctx) {
+        return Err(err(ErrorCode::NotFound, "That workspace is not in this account."));
+    }
+    let folder = match b.folder.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(f) => Some(crate::state::folder_from(f)?),
+    };
+    s.set_team_folder(&ctx.workspace, folder.as_deref())?;
+    s.emit(Event::new("contexts.changed", json!({ "workspace": ctx.workspace })));
+    ok(json!({ "workspace": ctx.workspace, "folder": folder }))
 }
 
 async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -1419,7 +1460,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
         let raw = axum::body::Bytes::from(serde_json::to_vec(&payload).unwrap_or_default());
         let etag = format!("\"{}\"", &crate::state::sha256_hex(&raw)[..16]);
         let gz = if raw.len() >= 1024 {
-            assets::gzip_maybe_offload(raw.clone()).await.filter(|g| g.len() < raw.len())
+            assets::gzip_to_keep(raw.clone()).await.filter(|g| g.len() < raw.len())
         } else {
             None
         };
@@ -2803,6 +2844,8 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
     if obj.keys().any(|key| key.starts_with("channels.")) {
         return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
     }
+    // Nobody changes the launcher between its check here and its write below.
+    let launcher = obj.contains_key(crate::launcher::SETTING).then(crate::launcher::writing);
     for (k, v) in obj {
         if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
             return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
@@ -2846,6 +2889,10 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
         if k == "palette" {
             crate::quicklinks::validate_parent(v)?;
         }
+        // What the person changed about the launcher (CONTRACT § 3.17), checked against what is stored.
+        if k == crate::launcher::SETTING {
+            crate::launcher::validate(v, s.store.setting_get(k)?.as_ref())?;
+        }
         // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
         if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s)) {
             crate::engines::devmode::validate_setting(&s, v)?;
@@ -2866,6 +2913,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
         batch.push((k.as_str(), (!v.is_null()).then_some(v)));
     }
     s.store.settings_apply_many(&batch)?;
+    drop(launcher);
     let engine_after = crate::engines::current(&s);
     if engine_before != engine_after {
         s.emit(Event::new("engine.changed", json!({"from":engine_before,"to":engine_after})));

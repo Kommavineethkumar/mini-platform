@@ -1,15 +1,16 @@
-// The shell's lab keys from inside an app frame: the cue sheet's ⌘⇧G (labs.cuesheet) and the Commons' ⌘⇧H (labs.commons), Ctrl+Shift
-// elsewhere. Keyboard focus in an app frame keeps every key from the shell's window, so the shell's own handler (frame/Frame.tsx) never
-// sees them there. As for Glide's chord, the shell tells each frame which of these keys it keeps right now (`shell.keys {keys}`, sent
-// right behind `init` and again whenever the list changes), and the frame's SDK runtime forwards only those (`shell.labkey {combo}`, its name
-// only; sdk/js/src/shellKeys.ts `installLabKeys`). A key is kept only while its lab is on and it still runs its lab's command
-// (Settings › Shortcuts may move it), and never in an app that uses it for itself (APPS_KEEP): there it stays the app's own.
+// The shell's lab keys from inside an app frame: the cue sheet's ⌘⇧G (labs.cuesheet), the Commons' ⌘⇧H (labs.commons) and Zoom out to
+// the desk's ⌘⇧D (labs.zoomout), Ctrl+Shift elsewhere. Keyboard focus in an app frame keeps every key from the shell's window, so the
+// shell's own handler (frame/Frame.tsx) never sees them there. As for Glide's chord, the shell tells each frame which of these keys it
+// keeps right now (`shell.keys {keys}`, sent right behind `init` and again whenever the list changes), and the frame's SDK runtime
+// forwards only those (`shell.labkey {combo}`, its name only; sdk/js/src/shellKeys.ts `installLabKeys`). A key is kept only while its
+// lab is on and it still runs its lab's command (Settings › Shortcuts may move it), and never in an app that uses it for itself
+// (APPS_KEEP): there it stays the app's own.
 //
 // Nothing here sends anything off the device or lets anything do more: a forwarded key runs the same command the key runs in the
 // shell, under the same rules.
 import { computed, effect } from "@preact/signals";
 import { LAB_KEYS, type LabKey } from "@mini/types/shellKeys";
-import { labCommons, labCueSheet } from "../state/labSignals";
+import { labCommons, labCueSheet, labZoomOut } from "../state/labSignals";
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { activeBindings, shortcutOs } from "../state/shortcuts";
@@ -19,25 +20,30 @@ import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from ".
 import { runCommandSoon } from "./commandsLoader";
 
 /** The command each lab key runs (state/shortcutsModel.ts DEFAULT_KEYS; frame/cueSheetCommands.ts CUE_GO, frame/commonsCommands.ts
- *  COMMONS_TOGGLE), spelled out so the frame's module does not load either lab's store. */
-export const LAB_KEY_COMMAND: Readonly<Record<LabKey, string>> = { "Mod+Shift+G": "cuesheet.go", "Mod+Shift+H": "commons.toggle" };
+ *  COMMONS_TOGGLE, frame/zoomCommands.ts ZOOM_TOGGLE), spelled out so the frame's module does not load any lab's store. */
+export const LAB_KEY_COMMAND: Readonly<Record<LabKey, string>> = { "Mod+Shift+G": "cuesheet.go", "Mod+Shift+H": "commons.toggle", "Mod+Shift+D": "zoomout.toggle" };
 
 /**
  * Apps that already use a lab key for themselves keep it: the shell never asks their frames to forward it. Found by reading every
  * app's own keys (apps/*): ⌘⇧G (Ctrl+Shift+G) is Find previous in the Terminal on a Mac and Find next elsewhere
  * (apps/terminal/src/keys.ts), and Find previous in the Editor (CodeMirror's search keymap, apps/editor/src/cm.ts). No app uses ⌘⇧H.
+ * ⌘⇧D (Ctrl+Shift+D) splits the pane in the Terminal and opens the changes in the Agent (apps/agent/src/ui/shortcuts.ts). The Browser and
+ * the Canvas read their ⌘D (bookmark, duplicate) without looking at Shift (apps/browser/src/ui/Main.tsx, apps/canvas/src/keymap.ts), so
+ * there it is theirs too. The Editor has only ⌘D.
  */
 export const APPS_KEEP: Readonly<Record<LabKey, readonly string[]>> = {
   "Mod+Shift+G": ["dev.mini.terminal", "dev.mini.editor"],
   "Mod+Shift+H": [],
+  "Mod+Shift+D": ["dev.mini.terminal", "dev.mini.agent", "dev.mini.browser", "dev.mini.canvas"],
 };
 
-const labOn = (k: LabKey): boolean => (k === "Mod+Shift+G" ? labCueSheet.value : labCommons.value);
+/** The lab each key belongs to. */
+const LAB_OF: Readonly<Record<LabKey, typeof labCueSheet>> = { "Mod+Shift+G": labCueSheet, "Mod+Shift+H": labCommons, "Mod+Shift+D": labZoomOut };
 
 /** The lab keys the shell keeps now: each one's lab is on and the key still runs its lab's command (not moved in Settings › Shortcuts). */
 export const labKeysOn = computed<LabKey[]>(() => {
   const list = activeBindings.value;
-  return LAB_KEYS.filter((k) => labOn(k) && dispatchFor(canonical(k, shortcutOs), list, shortcutOs).kind === "default");
+  return LAB_KEYS.filter((k) => LAB_OF[k].value && dispatchFor(canonical(k, shortcutOs), list, shortcutOs).kind === "default");
 });
 
 /** The lab keys a frame of `appId` forwards: those kept now, less the ones that app keeps for itself. */

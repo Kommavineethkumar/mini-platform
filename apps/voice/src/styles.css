@@ -45,6 +45,12 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .grow { flex: 1 1 96px; min-width: 0; }
 /* At rest the words get their room first, so in a narrow pane the two buttons go under them together instead of squeezing them. */
 .voice .grow.wide { flex-basis: 230px; }
+/* Who the call is with stays on one line, with the clock always beside it. */
+.voice .call-with { display: flex; gap: var(--sp-15); min-width: 0; margin: 0; }
+.voice .call-with .num { flex: none; }
+/* The words keep the room the meter takes, so Mute and Hang up under them stay put from turn to turn. */
+.voice .talk-head .grow.wide:has(.state-row) { display: flex; flex-direction: column; justify-content: center; min-height: 50px; }
+.voice .on-call .grow.wide:has(.state-row) { min-height: 68px; }
 .voice .acts { display: flex; align-items: center; gap: var(--sp-2); flex: none; }
 /* The head of the talk card keeps one height through a session (the meter comes and goes), so the round button and the words under it stay put. */
 .voice .talk-head { min-height: 54px; }
@@ -67,16 +73,16 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   flex: 0 1 200px;
   min-width: 0;
   max-width: 100%;
-  height: 28px;
+  min-height: max(28px, var(--row));
   padding: 0 var(--sp-2);
   border-radius: var(--c-field-r, var(--r-sm));
-  border: 1px solid var(--hair);
+  border: 1px solid var(--faint);
   background: var(--field);
   color: var(--ink);
   font: inherit;
   font-size: calc(12.5px * var(--text-scale));
 }
-.voice .vbody > label select:hover { border-color: var(--hair2); }
+.voice .vbody > label select:hover { border-color: var(--muted); }
 .voice .vbody > label select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .voice .vcard {
@@ -94,8 +100,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .vcard.err { background: var(--danger-wash); box-shadow: inset 0 0 0 1px var(--hair); }
 .voice .vcard.setup { padding: var(--sp-15) var(--sp-3) var(--sp-4); }
 .voice .title { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -.01em; color: var(--ink); }
-.voice .state-line { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
-.voice .state-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.voice .state-line { min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
+.voice .state-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.voice .listen-timer { flex: none; }
 .voice .vcard.live .state-line::before {
   content: "";
   width: 6px;
@@ -152,7 +159,12 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   transition: transform var(--t-press) var(--ease), box-shadow 70ms linear;
 }
 .voice .orb.ink { color: #fff; background: radial-gradient(circle at 36% 30%, #ffd9b0 0, #fc9e3d 40%, #6b4cf5 100%); box-shadow: 0 0 18px color-mix(in srgb, #fc9e3d 35%, transparent); }
+/* The mic and the speaker are white over the light's amber, about 2:1 on their own: a dark rim in the light's own deep violet draws them. */
+.voice .orb:is(.on, .ink) > svg { filter: drop-shadow(0 0 1px #2a1f6e) drop-shadow(0 0 1px #2a1f6e); } /* style-ok: the orb's own deep violet, as in its gradient */
 .voice .orb.bad { background: var(--danger-wash); color: var(--danger-ink); box-shadow: inset 0 0 0 1px var(--hair); cursor: default; }
+
+/* A slip (nothing heard, let go too soon) is not a fault: the plain card, with a quiet microphone. */
+.voice .orb.slip { color: var(--muted); }
 
 /* The input level as a gradient waveform (amber at the newest sample, violet behind it).
    It fills the width it has: the newest sample is at the right edge and the oldest fade out at the left. */
@@ -194,7 +206,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .settings { min-width: 0; }
 .voice .settings .h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: -.01em; }
 .voice .settings .vnote { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); }
-.voice .settings .vmore { margin-top: var(--sp-3); }
+/* The fold's own padding hangs outside the column, so its rows line up with the rows above it. */
+.voice .settings .vmore { margin: var(--sp-3) calc(-1 * var(--sp-2)) 0; }
+/* A change that could not be saved is said at the foot of what is on screen, however far down the person is. */
+.voice .settings .save-err { position: sticky; bottom: 0; border-radius: var(--r-md); background: var(--ground); }
 .voice .settings .vgroup-h { margin-top: var(--sp-3); }
 .voice .settings .lbl { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .voice .settings select { max-width: 100%; min-width: 0; }
@@ -242,6 +257,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 @media (forced-colors: active) {
   .voice .vcard, .voice .orb, .voice .note, .voice .history li { border: 1px solid CanvasText; box-shadow: none; }
   .voice .vcard.live .state-line::before { background: Highlight; }
+  /* The closing countdown's bar and the lit orb are only fills. */
+  .voice .closing-bar { border: 1px solid CanvasText; }
+  .voice .closing-bar > i { background: Highlight; }
+  .voice .orb.on { border: 3px solid Highlight; }
 }
 
 /* Speech models that can be downloaded to this computer (Settings). */

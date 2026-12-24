@@ -56,7 +56,7 @@ describe("touch targets", () => {
 
   it("keeps the mouse sizes outside the coarse block", () => {
     expect(css).toMatch(/\.canvas-app \.colour-chip \{[^}]*width: 28px; height: 28px;/);
-    expect(css).toMatch(/\.canvas-app \.review-swatch \{ width: 20px; height: 20px;/);
+    expect(css).toMatch(/\.canvas-app \.review-swatch \{ width: 24px; height: 24px;/);
   });
 
   it("presses toolbar buttons and swatches to .96 with the fast token, on a finger only", () => {

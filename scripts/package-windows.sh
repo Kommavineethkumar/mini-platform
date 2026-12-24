@@ -107,7 +107,7 @@ if [ -z "$no_installer" ]; then
     setup=$OUT/$base-setup.exe
     rm -f "$setup"
     nsis_args=(-V2 -DVERSION="$version" -DVERSION_NUMERIC="$numeric" -DEXE="$stage/$name/mini.exe" -DOUTFILE="$setup"
-               -DICON="$ROOT/assets/brand/mini.ico" -DWELCOME_BMP="$pkgdir/welcome.bmp" -DHEADER_BMP="$pkgdir/header.bmp")
+               -DICON="$ROOT/assets/brand/mini.ico")
     [ -z "$loader" ] || nsis_args+=(-DLOADER_DLL="$loader")
     nsis_args+=(-DNOTICES="$stage/$name/THIRD_PARTY_NOTICES.md" -DLICENSE_TXT="$stage/$name/LICENSE.txt" -DNOTICE_TXT="$stage/$name/NOTICE.txt")
     log "makensis"

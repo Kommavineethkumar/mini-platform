@@ -162,6 +162,9 @@ export const runtime = signal<RuntimeSession>(createRuntime(selfWindowId(), "", 
 // ------------------------------------------------------------------ UI signals
 export const paletteOpen = signal(false);
 export const paletteSeed = signal("");
+/** The row the palette opens at, by its id (`launch:<app>/<command>`, `own:<id>` …), when `launcher.open` named one. Gone once it closes. */
+export const paletteRow = signal<string | null>(null);
+paletteOpen.subscribe((open) => { if (!open) paletteRow.value = null; });
 /**
  * Open workspace search: the palette's "All" scope, which searches the open Browser tabs, the files open in the Editor and
  * the agent's chats of the workspace in front (state/crossSearch.ts). `query` fills the field (a palette that is already
@@ -1314,6 +1317,19 @@ export function restoreDefaultArrangement(): { changed: boolean; kept: number } 
   commit(next, [], columns(next)[0]?.id);
   return { changed: true, kept: hiddenAfterRestore(next) };
 }
+/**
+ * Show the home page (docs/design/home.md): the panes and the dock go out of sight, as when another app opens over them, so every
+ * app stays open and its row brings it back as it was left. Undoable. False when the page is already all there is.
+ */
+export function goHome(): boolean {
+  const l = layout.value;
+  const stays = (i: ViewItem) => i.slot === "sidebar-panel";
+  const away = l.items.filter((i) => !stays(i));
+  if (isRuntimeWindow || !away.length) return false;
+  recordLayout();
+  commit({ ...l, mode: 1, items: l.items.filter(stays) }, away, null);
+  return true;
+}
 /** True when "Restore default layout" would change nothing: the arrangement is already the default. */
 export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(layout.value, focusedId.value), layout.value);
 /**
@@ -2137,6 +2153,13 @@ function later(key: string, fn: () => Promise<unknown>, ms = 120) {
 }
 const s = (v: unknown) => (typeof v === "string" ? v : undefined);
 
+/** Is a "show this" event for the shell of this computer or this Relay session? */
+function shownHere(ev: MiniEvent): boolean {
+  const theirs = s(ev.relaySession) ?? null, mine = relaySessionId.value;
+  if (mine === null) return theirs === null;
+  return theirs !== null ? theirs === mine : relayFollowHostApps.value;
+}
+
 /** Extra listeners for host events (the core sidebar listens for `sidebar.changed`, state/sidebar.ts). */
 export const eventTaps = new Set<(ev: MiniEvent) => void>();
 
@@ -2201,13 +2224,7 @@ export function handleEvent(ev: MiniEvent) {
     case "view.open": {
       const appId = s(ev.appId);
       if (!appId || isTeamFrameReader(appId, s(ev.viewId) ?? (ev.type === "view.open" ? s(ev.view) : undefined))) break;
-      const evRelay = s(ev.relaySession) ?? null;
-      const myRelay = relaySessionId.value;
-      if (myRelay === null) {
-        if (evRelay !== null) break;
-      } else if (evRelay !== null ? evRelay !== myRelay : !relayFollowHostApps.value) {
-        break;
-      }
+      if (!shownHere(ev)) break;
       if (ev.type === "view.open.here") {
         const expected = parseOpenContext(ev.context);
         const app = appById.value.get(appId), viewId = s(ev.viewId);
@@ -2240,6 +2257,13 @@ export function handleEvent(ev: MiniEvent) {
       // this event): refresh once before deciding it is unavailable.
       else if (appId !== CORE && !appById.value.get(appId)) void refreshApps().then(() => openView(req));
       else openView(req);
+      break;
+    }
+    // An app or an agent shows the launcher (CONTRACT § 3.17): in the window that would open a view, and nothing runs.
+    case "launcher.open": {
+      if (!shownHere(ev) || !isPrimary(isRuntimeWindow ? selfWindowId() : "main")) break;
+      if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow();
+      batch(() => { openWorkspaceSearch(s(ev.query) ?? ""); paletteRow.value = s(ev.row) ?? null; });
       break;
     }
     case "badge": {

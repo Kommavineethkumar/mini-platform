@@ -118,6 +118,44 @@ expect(checkLauncherScreen(await worker["books.find.v1"]({}, ctx))).toBeNull();
 
 Notes is a complete example: `launcher` in `apps/notes/manifest.json`, `apps/notes/src/launcherScreen.ts` and `apps/notes/test/launcher.test.ts`.
 
+## What the person changed, and the agent
+
+A person can give any row an alias, pin it or hide it, and make commands of their own: ask the agent something, run an action, open a view or open an address. All of it is one setting, for all of their windows.
+
+Mini's agent can do it for them ("add a command to my launcher that…", "pin…", "hide…"), and so can an outside agent, with three actions of the Platform tools app:
+
+| Action | What it does |
+| --- | --- |
+| `platform.launcher.get.v1` | Reads the setting and lists the commands apps add, with their row ids |
+| `platform.launcher.update.v1` | Makes up to 50 changes, all or none |
+| `platform.launcher.open.v1` | Shows the launcher at a row, or with text typed in it. It never runs anything |
+
+An app does the same with the capability [`shell.launcher`](capabilities.md#shelllauncher):
+
+```ts
+await ctx.cap("shell.launcher", "update", {
+  changes: [
+    { do: "command", command: { id: "standup", title: "Write my standup", do: "ask", prompt: "Write my standup from today's notes. {input}" } },
+    { do: "alias", row: "own:standup", alias: "su" },
+    { do: "pin", row: "launch:dev.example.books/find", at: 0 },
+  ],
+});
+```
+
+| `do` | Fields |
+| --- | --- |
+| `alias` | `row`, `alias`: one word of up to 20 characters, or `null` to remove it |
+| `hide`, `show`, `unpin` | `row` |
+| `pin` | `row`, `at?` (0 is first). Up to nine pins |
+| `command` | `command`: adds it, or replaces the one with its `id`. It needs an `id`, a `title` and one of `do: "ask"` with `prompt`, `do: "run"` with `action` and `input?`, `do: "open"` with `app`, `view?` and `params?`, or `do: "link"` with `url`. `{input}` in a prompt or an address is what the person types |
+| `remove` | `id` of a command |
+
+A row id is `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>`.
+
+**A command that an app or an agent makes is not the person's yet.** Mini keeps who made it. The first time the person uses it, Mini shows exactly what it will do and asks, and asks again after a change. The action it runs keeps its own confirmation and approval as well.
+
+Because a person's alias, pin and choice to hide are kept under a command's `id`, keep the `id` when you rename a command.
+
 ## Other ways into the launcher
 
 - Every action and view you declare is already a row, under your app's name. Add a command when a better title, an argument or a screen helps.
