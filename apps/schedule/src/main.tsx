@@ -50,7 +50,10 @@ mini.handle(POINT_ADD, (input: unknown, ctx) => runAddPoint(input, ctx.actor, ct
 mini.handle(POINT_UNDO, (input: unknown, ctx) => runTakePoint(input, ctx.actor, ctx.task));
 mini.handle(UNDO_ACTION, (input: unknown, ctx) => runUndo(input, ctx.actor, undefined, undefined, ctx.task));
 // Moving one of the person's own events, or taking it off (askedChange.ts).
-mini.handle(CHANGE_ACTION, (input: unknown, ctx) => runChange(input, ctx.actor, ctx.task));
+mini.handle(CHANGE_ACTION, (input: unknown, ctx) => {
+  const message = fromRefused(input, ctx.actor);
+  return message ? { changed: false, message } : runChange(input, ctx.actor, ctx.task);
+});
 mini.handle(REMOVE_ACTION, (input: unknown, ctx) => runRemove(input, ctx.actor, ctx.task));
 // A day plan the Agent worked out (dayPlan.ts), once the person agreed to it.
 mini.handle(DAY_SAVE_ACTION, (input: unknown) => runSave(input));

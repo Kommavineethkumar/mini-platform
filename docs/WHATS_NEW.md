@@ -563,6 +563,7 @@ In Labs, off until you turn it on:
 - **See page updates where you look:** A watched page that changed gets a mark on its tab, a row in the sidebar and a place in the "Page updates" widget on the Dashboard.
 - **Get one thing from a page:** Ask for a price or an opening time, once or every hour, day or week, and see just the answer with the page's own line under it.
 - **Open pages at a set time:** Give a tab group a time, and its pages wait for you as one group, already loaded.
+- **Have a few saved pages ready:** At the time you set, Mini picks a few from Read later, says why, and keeps their words so you can read offline.
 
 In Labs, off until you turn them on:
 

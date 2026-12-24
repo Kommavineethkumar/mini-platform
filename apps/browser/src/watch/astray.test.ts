@@ -42,7 +42,7 @@ describe("a page that leads elsewhere", () => {
 
 describe("a page opened out of sight", () => {
   /** An engine that keeps the page where it was: it reads as the shell its script left, and `list` says why. */
-  function held(stayedOut: string | undefined, text = "") {
+  function heldBack(stayedOut: string | undefined, text = "") {
     const opened: any[] = [];
     const cap = vi.fn(async (capability: string, op: string, args: any = {}): Promise<any> => {
       switch (`${capability}/${op}`) {
@@ -57,15 +57,22 @@ describe("a page opened out of sight", () => {
     return { cap, opened };
   }
   it("tells the engine where it may not go: the person's own network and the organisation's list", async () => {
-    const m = held(undefined, TEXT), no = blockedFor({ policy: { browser: { blockedDomains: ["Blocked.example/x", "*.worse.example"] } } }, { kind: "person" });
+    const m = heldBack(undefined, TEXT), no = blockedFor({ policy: { browser: { blockedDomains: ["Blocked.example/x", "*.worse.example"] } } }, { kind: "person" });
     expect(await loadPage(m, PAGE, { blocked: no })).toMatchObject({ ok: true });
     expect(m.opened[0].stayOut).toEqual({ ownNetwork: true, sites: ["blocked.example", "*.worse.example"] });
   });
+  it("of a watch an agent set up may go only where the organisation lets an agent act, and a person's anywhere", async () => {
+    const policy = { browser: { httpsOnly: true }, agent: { domains: ["shop.example", "*.docs.example"] } };
+    for (const [kind, held] of [["agent", { only: ["shop.example", "*.docs.example"], httpsOnly: true }], ["person", { httpsOnly: true }]] as const) {
+      const m = heldBack(undefined, TEXT); await loadPage(m, PAGE, { blocked: blockedFor({ policy }, { kind }) });
+      expect(m.opened[0].stayOut).toEqual({ ownNetwork: true, ...held });
+    }
+  });
   it.each([["site", "blocked"], ["ownNetwork", "not_public"], [undefined, "empty"]])("that was kept from an address (%s) and shows nothing says why: %s", async (why, problem) => {
-    expect(await loadPage(held(why), PAGE)).toMatchObject({ ok: false, problem });
+    expect(await loadPage(heldBack(why), PAGE)).toMatchObject({ ok: false, problem });
   });
   it("is read as it stands when it has something to say all the same", async () => {
-    expect(await loadPage(held("ownNetwork", TEXT), PAGE)).toMatchObject({ ok: true, reading: { url: PAGE } });
+    expect(await loadPage(heldBack("ownNetwork", TEXT), PAGE)).toMatchObject({ ok: true, reading: { url: PAGE } });
   });
 });
 

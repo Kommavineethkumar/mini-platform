@@ -14,8 +14,7 @@ import { mini } from "./mini";
 import { tabs, uid } from "./state";
 import { REFUSED, TEAM_CLOSED, askOfTeam, frontTeamPage, hideNote, markTeamPage, putTeamPage, said, teamHere, teamNoteFor, teamPages, teamPagesStatus, teamPassages, teamPlace, teamRowOf, teamWhy } from "./teamPages";
 
-/** The row in every menu on selected words. */
-export const POINT_OUT_LABEL = "Point this out to the team…";
+export { POINT_OUT_LABEL } from "./core/teamPassages";
 /** What the dialog is asked to share. */
 export const teamPassageAsk = askOfTeam<{ offer: Offer; quote: string; cut: boolean }>();
 

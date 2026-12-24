@@ -15,11 +15,11 @@ import { BOARD, TEAM_WORDS, linkTo, membersOf, placeOf, portal, readRoom, roomPa
 import { endOf, strings } from "./teamQuestion";
 import { agentName, flat, mayNot, newId, saidBy, type OpsAnswer } from "./teamWrite";
 
-type NameOf = (id: string) => string;
-/** Names by user id. The list of members can fail, or miss somebody who left: then the answer still says how many. */
+type NameOf = (id: string, said?: string) => string;
+/** Names by user id. The list of members can fail, or miss somebody who left: then it is what they called themselves (`said`), if they did. */
 async function namesHere(ctx: WorkerCtx, at: Place): Promise<NameOf> {
   const list = await membersOf(ctx, `${at.kind}s/${encodeURIComponent(at.id)}`).catch(() => []), by = new Map(list.map((m) => [m.id, m.name]));
-  return (id) => (id === at.me.id ? "You" : by.get(id) ?? "A teammate");
+  return (id, said = "A teammate") => (id === at.me.id ? "You" : by.get(id) ?? said);
 }
 const iso = (t: number): string => new Date(t).toISOString();
 const entriesOf = async (ctx: WorkerCtx, at: Place): Promise<CoreEntry[]> => (await readRoom(ctx, at, "asked")).entries;
@@ -46,7 +46,7 @@ export interface TeamPolls { place: { kind: Place["kind"]; name: string }; open:
 function shown(c: Counted, nameOf: NameOf, me: string): AskedPoll {
   const { poll: p, tally: t } = c, who = (id: string) => `${nameOf(id)}${t.via[id] ? ` via ${t.via[id]}` : ""}`;
   return {
-    poll: p.key, from: p.by === me ? "You" : p.byName, ...(p.via ? { via: p.via } : {}), at: iso(p.asked), text: p.question.text,
+    poll: p.key, from: nameOf(p.by, p.byName), ...(p.via ? { via: p.via } : {}), at: iso(p.asked), text: p.question.text,
     answers: p.question.answers.map((a, i) => ({ text: a, ...(t.lost ? {} : { by: t.picked[i].map(who) }) })), ...(p.question.several ? { several: true as const } : {}),
     open: t.open, ...(t.until ? { closes: iso(t.until) } : {}), ...(t.lost ? {} : { people: t.people }), ...(myPicks(t, me).length ? { answered: true as const } : {}), ...(c.ended ? { closed: iso(c.ended) } : {}),
   };
@@ -111,14 +111,14 @@ export interface TeamLooks { place: { kind: Place["kind"]; name: string }; looks
 
 export async function teamLooks(ctx: WorkerCtx, input: { limit?: unknown }): Promise<TeamLooks> {
   const limit = bounded(input.limit, 3, 1, 10), at = await placeOf(ctx), [entries, nameOf] = await Promise.all([entriesOf(ctx, at), namesHere(ctx, at)]);
-  const { open, over } = looksOf(entries, Date.now()), all = [...open, ...over], some = all.slice(0, limit), me = at.me.id;
+  const { open, over } = looksOf(entries, Date.now()), all = [...open, ...over], some = all.slice(0, limit);
   const step = await steps(ctx, at, some.some((l) => l.next.length));
-  const note = (n: Looked["notes"][number]): LookNote => ({ from: n.by === me ? "You" : n.byName, ...(n.via ? { via: n.via } : {}), text: n.text, ...(n.too.length ? { too: n.too.map(nameOf) } : {}) });
+  const note = (n: Looked["notes"][number]): LookNote => ({ from: nameOf(n.by, n.byName), ...(n.via ? { via: n.via } : {}), text: n.text, ...(n.too.length ? { too: n.too.map((id) => nameOf(id)) } : {}) });
   const part = (l: Looked, p: Part) => l.notes.filter((n) => n.part === p).map(note);
   return {
     place: { kind: at.kind, name: at.name },
     looks: some.map((l) => ({
-      look: l.look.id, about: l.look.about, from: l.look.by === me ? "You" : l.look.byName, ...(l.look.via ? { via: l.look.via } : {}), at: iso(l.look.asked), open: l.open, ...(l.ended ? { closed: iso(l.ended) } : {}),
+      look: l.look.id, about: l.look.about, from: nameOf(l.look.by, l.look.byName), ...(l.look.via ? { via: l.look.via } : {}), at: iso(l.look.asked), open: l.open, ...(l.ended ? { closed: iso(l.ended) } : {}),
       went_well: part(l, "well"), did_not: part(l, "hard"), change: part(l, "change"), people: l.people.length,
       next: l.next.map(step),
     })),
