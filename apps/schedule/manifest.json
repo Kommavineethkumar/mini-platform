@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -29,11 +29,11 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep the schedule, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
+      "reason": "Keep the schedule, your Only me events, which other apps' dates you show, the plan of your day, and the changes you make offline, on this device"
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask"
+      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask. With the Labs switch Plan today on, also read your own Board tasks and the dated to-dos in Notes to plan your day, and start a Focus block for a planned task when you press Start focus"
     },
     {
       "id": "shell.views",
@@ -324,6 +324,58 @@
       "handler": "ui"
     },
     {
+      "id": "schedule.plan.read.v1",
+      "title": "Read the plan of a day",
+      "description": "Reads what Plan today put on the person's Schedule for one day: each planned thing with its time now, the app it came from and how to open it. It does not say what is done. Planned blocks are Only me events, so only the person and their own Dashboard get the words; any other caller, agents included, gets busy blocks (\"A private event\") with a time and nothing else. Empty when nothing was planned or the Labs switch is off. Read only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "Optional. The day, YYYY-MM-DD, local. Default today. Today, the days ahead and the last planned day before today are kept."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "block": {"type": "string", "description": "things with the same one share a block"},
+                "title": {"type": "string"},
+                "start": {"type": "number", "description": "unix milliseconds"},
+                "end": {"type": "number", "description": "unix milliseconds"},
+                "source": {"type": "string", "description": "board or notes"},
+                "sourceId": {"type": "string", "description": "the id that app gives it"},
+                "project": {"type": "string", "description": "the board's project, when it has one"},
+                "carried": {"type": "boolean", "description": "true when it was planned before and was still open"},
+                "open": {"type": "object", "description": "app, view and params that open it"},
+                "busy": {"type": "boolean", "description": "true for a private block"}
+              }
+            }
+          },
+          "private": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.launcher.next.v1",
       "title": "Show what's next in the launcher",
       "description": "The coming events as a screen of Mini's launcher. To read the schedule, use schedule.events.list.v1.",
@@ -541,6 +593,13 @@
       "type": "boolean",
       "title": "Labs: To-dos from your notes",
       "description": "Open checkboxes in your notes whose line names a date, such as “- [ ] Send the photos 12 Jan”, show on that day beside your events, the way Board tasks do. A press opens the note at that line, and ticking it there takes it off the schedule. Only you see them: nothing is added to this schedule or sent to anyone, and Notes is only read. The More menu can hide them. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPlanDay",
+      "type": "boolean",
+      "title": "Labs: Plan today in one pass",
+      "description": "One line above the calendar says how many things wait for today and how much time is free: your own Board tasks that are due or under way, and to-dos in your notes with a date up to today. A press shows them already laid between your meetings in working hours (8 AM to 6 PM), with some time left open. Leave things out, change how long they take or move them, then add them as Only me events, with one undo. When the day is over it plans the next working day. A planned block offers to start Focus. Board and Notes are only read, nobody is told, and the plan is kept on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -36,7 +36,11 @@ export function quarterFrom(ts: number): number {
 
 /** The parts of a weekday's working hours that no span covers, none of them before `from`. A weekend has none. */
 export function openStretches(busy: Span[], dayStart: number, from: number): Span[] {
-  if (isWeekend(dayStart)) return [];
+  return isWeekend(dayStart) ? [] : openHours(busy, dayStart, from);
+}
+
+/** The same 8 AM to 6 PM on any day, for a person who asked about that very day: a Saturday is planned like a Tuesday. */
+export function openHours(busy: Span[], dayStart: number, from: number): Span[] {
   const day = workDay(dayStart);
   const out: Span[] = [];
   let at = Math.max(day.from, from);

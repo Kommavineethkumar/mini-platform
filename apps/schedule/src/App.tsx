@@ -15,6 +15,11 @@ import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, wo
 import { River } from "./RiverView";
 import { FindTime } from "./FindTimeView";
 import { HoldFocusLine } from "./HoldFocusLine";
+import { PlanDay } from "./PlanDay";
+import { PlannedNow } from "./PlannedNow";
+import type { PlanItem } from "./planRecord";
+import { focusIsHere } from "./planSources";
+import { usePlanBook } from "./usePlanBook";
 import { dayLoads, weekSaid } from "./dayLoad";
 import { endedEarly, type EndEarly } from "./endEarly";
 import { TypeEventLine } from "./TypeEventLine";
@@ -262,6 +267,10 @@ export function App() {
   const noteTodosRef = useRef(labs.noteTodos);
   noteTodosRef.current = labs.noteTodos;
   const asked = (s: (typeof OVERLAY_SOURCES)[number]) => shownRef.current[s] && (s !== "notes" || noteTodosRef.current);
+  // "Plan today in one pass" (Labs, PlanDay.tsx): the blocks it added, how often it was asked for, and whether its line is up.
+  const plan = usePlanBook(labs.planDay);
+  const [planAsked, setPlanAsked] = useState(0);
+  const [planLine, setPlanLine] = useState(false);
   const { clock: secondClock, dialog: clockDialog } = useSecondClock(labs.secondClock, now, hour12);
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
@@ -641,10 +650,12 @@ export function App() {
   }, []);
   // Header shortcuts (keys.ts): read through a ref so the listener stays put while the handler sees this render's state.
   const onShortcut = useRef<((s: Shortcut) => void) | null>(null);
+  const planOn = useRef(labs.planDay);
+  planOn.current = labs.planDay;
   useEffect(() => {
     const listen = (e: KeyboardEvent) => {
       const s = shortcutFor(e);
-      if (!s || !onShortcut.current) return;
+      if (!s || !onShortcut.current || (s === "plan" && !planOn.current)) return;
       e.preventDefault();
       onShortcut.current(s);
     };
@@ -706,6 +717,7 @@ export function App() {
   onShortcut.current = open || importReview || sharing ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
+    else if (s === "plan") planToday();
     else stepBy(s === "previous" ? -1 : 1);
   };
   const goToday = () => { portfolio.close(); setAnchor(startOfDay(now)); };
@@ -984,6 +996,19 @@ export function App() {
       plan: { hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly },
     });
   };
+  // "Plan today" (Labs) writes there too, or says why it cannot.
+  const planToday = () => {
+    setInfo(null);
+    if (planWhere === null) { setNotice(privateRoom ? "Your Only me events cannot be changed right now, so nothing can be planned." : "Your Only me events are not open here, so a plan has no place that only you see."); return; }
+    setNotice(null);
+    setPlanAsked((n) => n + 1);
+  };
+  /** The things of a planned block, when "Plan today" (Labs) added it. */
+  const plannedIn = (eventId: string, isPrivate: boolean): PlanItem[] => plan.book?.plans.flatMap((p) => p.items.filter((i) => i.event === eventId && (i.room === "private") === isPrivate)) ?? [];
+  const plannedNow = (o: { eventId: string; private: boolean; value: ScheduleEvent }, list = false) => {
+    const items = plannedIn(o.eventId, o.private);
+    return items.length === 0 ? undefined : <PlannedNow items={items} value={o.value} now={now} focusHere={() => focusIsHere(overlayClient)} list={list} onError={setNotice} />;
+  };
   const riverDay = days[0]!;
   const currentRiverDay = useRef(riverDay);
   currentRiverDay.current = riverDay;
@@ -1141,7 +1166,7 @@ export function App() {
     const left = review.read.skipped.length + review.plan.same + review.plan.changed.length;
     setInfo(`Imported ${eventsSaid(done)}${review.private ? " as Only me events" : ""}.${left > 0 ? ` ${left} in the file ${left === 1 ? "was" : "were"} left out.` : ""}`);
   };
-  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || (labs.everyonesDay && view === "day");
+  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.planDay || labs.shareFree || (labs.everyonesDay && view === "day");
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1181,12 +1206,14 @@ export function App() {
     : privateRecovery && privateRecovery !== "loading" ? "missing" : "opening";
   // "How full each day is" (Labs, dayLoad.ts), whatever the search shows. The line of Hold focus time already speaks of the open
   // time of the week, so with both on there is still one line.
-  const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
+  // "Plan today" speaks first: while its line is up, no other stands beside it.
+  const planShown = labs.planDay && planWhere !== null;
+  const holdShown = labs.holdFocus && planWhere !== null && eventsRead && !(planShown && planLine);
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
     const all = dayLoads(occurrences, days, mine, now);
-    return { days: all, said: holdShown ? null : weekSaid(all, occurrences, mine, now) };
+    return { days: all, said: holdShown || (planShown && planLine) ? null : weekSaid(all, occurrences, mine, now) };
   };
 
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
@@ -1256,8 +1283,9 @@ export function App() {
             {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
           </>}
-          {(labs.shareFree || (labs.everyonesDay && view === "day")) && <>
+          {(labs.planDay || labs.shareFree || (labs.everyonesDay && view === "day")) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
+            {labs.planDay && <MenuItem icon="sun" shortcut="P" onClick={() => moreRow(planToday)}>Plan today</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
             {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
           </>}
@@ -1294,11 +1322,19 @@ export function App() {
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
                   <span class="grow" />
                   {(v.link || v.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
+                  {plannedNow(o)}
                 </div>
               </article>
             );
           })}
         </section>
+      )}
+
+      {planShown && (
+        <PlanDay key={roomContext.current ?? ""} stored={stored} me={me} allMine={scope.kind === "personal"} now={now} hour12={hour12} ready={eventsRead}
+          roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} roomKind={planWhere === "private" ? "private" : "own"}
+          lineHere={(view === "week" || view === "day" || view === "agenda") && showsToday} personal={!isTeamWorkspace(mini.context)} project={mini.context?.project}
+          client={overlayClient} plan={plan} asked={planAsked} onLine={setPlanLine} />
       )}
 
       {view === "river" ? (
@@ -1368,6 +1404,7 @@ export function App() {
                       {status === "live" && <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>}
                       {o.id === agendaNextId && g.day === startOfDay(v.start) && <Pill kind="progress">{startsIn(v.start - now)}</Pill>}
                       {(v.link || v.live) && status !== "past" && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
+                      {(status === "live" || status === "soon") && plannedNow(o)}
                     </li>
                   );
                 })}
@@ -1474,6 +1511,7 @@ export function App() {
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
+          planned={plannedNow({ eventId: editing.id, private: editing.private, value: editing.value }, true)}
           finder={finderFor(editing.id)}
           elsewhere={elsewhere}
           onClose={() => setOpen(null)}

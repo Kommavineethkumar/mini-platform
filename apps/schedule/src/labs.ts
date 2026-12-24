@@ -19,9 +19,11 @@ export interface Labs {
   everyonesDay: boolean;
   /** "To-dos from your notes" (overlays.ts). */
   noteTodos: boolean;
+  /** "Plan today in one pass" (planDay.ts). */
+  planDay: boolean;
 }
 
-export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false };
+export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false, planDay: false };
 
 export function labsOf(settings: unknown): Labs {
   const s = typeof settings === "object" && settings !== null ? (settings as Record<string, unknown>) : {};
@@ -29,5 +31,6 @@ export function labsOf(settings: unknown): Labs {
     findTime: s.labsFindTime === true, holdFocus: s.labsHoldFocus === true, secondClock: s.labsSecondClock === true,
     typeEvent: s.labsTypeEvent === true, dayLoad: s.labsDayLoad === true, endEarly: s.labsEndEarly === true,
     shareFree: s.labsShareFree === true, everyonesDay: s.labsEveryonesDay === true, noteTodos: s.labsNoteTodos === true,
+    planDay: s.labsPlanDay === true,
   };
 }

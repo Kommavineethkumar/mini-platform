@@ -496,3 +496,81 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The word stays in sight at the left edge while the columns scroll under it. */
 .schedule-app .together-word { position: sticky; left: var(--gutter); display: inline-block; padding: var(--sp-05) var(--sp-15); color: var(--ok-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .schedule-app .together-open li { outline: 1px dashed CanvasText; outline-offset: -1px; } }
+
+/* ---------------------------------------------------------------- plan today (Labs: labsPlanDay) */
+.schedule-app .plan-line .grow { min-width: 0; }
+.plan-dialog .df .btn { font-variant-numeric: tabular-nums; }
+.plan-note { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-sm); }
+.plan-said { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.plan-said.refused { color: var(--ink); }
+.plan-wait { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 180px; margin: 0; color: var(--muted); }
+/* The things on the left, the day they land on beside them. The day keeps its place while a long list scrolls. */
+.plan-body:has(> .plan-side) { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: var(--sp-6); align-items: start; }
+.plan-side { position: sticky; top: 0; }
+.plan-things { min-width: 0; }
+.plan-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.plan-row { display: flex; align-items: center; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); }
+.plan-row:hover { background: var(--hover); }
+.plan-tick { flex: 1; min-width: 0; }
+.plan-tick .mini-check > span:last-child, .plan-plain { min-width: 0; }
+.plan-t { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-weight: var(--fw-medium); }
+.plan-when { color: var(--ink); font-variant-numeric: tabular-nums; }
+.plan-late { color: var(--warn-ink); }
+.plan-long { flex: none; }
+.plan-long select.inp { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.plan-move { flex: none; display: inline-flex; }
+.plan-h { margin: var(--sp-35) 0 var(--sp-05); color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.plan-list.rest .plan-t { color: var(--ink2); font-weight: var(--fw-regular); }
+.plan-plain { display: flex; flex-direction: column; }
+.plan-sub { color: var(--muted); font-size: var(--fs-sm); }
+.plan-full { margin: 0 0 var(--sp-2); }
+.plan-silent { margin: var(--sp-3) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+/* The day to scale. --a and --b are a block's ends in hundredths of the hours shown, so the same picture stands or lies. */
+.plan-whole { margin: 0 0 var(--sp-2); overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.plan-pic { position: relative; height: calc(var(--hours) * 36px); margin: var(--sp-2) 0; padding-left: 46px; /* style-ok: the room the hours take, as in the grid's gutter */ }
+.plan-track { position: absolute; inset: 0 0 0 46px; }
+.plan-hour { position: absolute; top: calc(var(--a) * 1%); right: 0; left: 0; }
+.plan-hour i { position: absolute; right: 0; left: 46px; border-top: 1px solid var(--hair); }
+.plan-hour.odd i { opacity: 0.5; }
+.plan-hour b { position: absolute; left: 0; width: 38px; color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; transform: translateY(-50%); }
+.plan-ev { position: absolute; top: calc(var(--a) * 1% + 1px); left: calc(var(--lane) * 100% / var(--lanes)); width: calc(100% / var(--lanes) - 2px); height: calc((var(--b) - var(--a)) * 1% - 2px); min-height: 5px; box-sizing: border-box; padding: var(--sp-05) var(--sp-15); overflow: hidden; border-left: 3px solid var(--k); border-radius: var(--r-xs); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-micro); line-height: 1.25; }
+.plan-ev b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+/* A quarter of an hour is thinner than its words: the block alone marks it, and the list names it. */
+.plan-ev.slim { padding-block: 0; }
+.plan-ev.slim b { display: none; }
+.plan-ev.new { border-left: 0; background: var(--accent-fill); color: var(--on-accent); transition: box-shadow var(--dur-base) var(--ease); }
+.plan-ev.new.hot { box-shadow: 0 0 0 1px var(--raised), 0 0 0 3px var(--focus-ring); }
+.plan-gone { position: absolute; top: 0; right: 0; left: 0; height: calc(var(--b) * 1%); background: repeating-linear-gradient(135deg, var(--hair) 0 1px, transparent 1px 6px); }
+.plan-now { position: absolute; top: calc(var(--a) * 1%); right: 0; left: -4px; border-top: 2px solid var(--danger); }
+/* What a planned block offers where it is shown: on its card, in its Agenda row and in its dialog. */
+.planned-now { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.planned-now ul { margin: 0; padding: 0; list-style: none; }
+.planned-now li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
+.planned-now li .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.planned-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); }
+.planned-said { color: var(--muted); font-size: var(--fs-sm); }
+/* A narrow pane: the day lies above the things, as wide as the pane, and stays in sight while they scroll. */
+@media (max-width: 640px) {
+  .plan-body:has(> .plan-side) { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+  .plan-side { position: static; order: -1; }
+  .plan-pic { height: 58px; margin: 0; padding: 0; }
+  .plan-track { inset: 0 0 18px; }
+  .plan-hour { top: 0; right: auto; bottom: 0; left: calc(var(--a) * 1%); }
+  .plan-hour i { top: 0; right: auto; bottom: 18px; left: 0; border-top: 0; border-left: 1px solid var(--hair); }
+  .plan-hour b { top: auto; bottom: 0; width: auto; transform: translateX(-50%); }
+  .plan-hour:first-child b { transform: none; }
+  .plan-hour:nth-last-child(2) b { transform: translateX(-100%); }
+  .plan-hour.few b { display: none; }
+  .plan-ev { top: calc(var(--lane) * 100% / var(--lanes)); left: calc(var(--a) * 1%); width: calc((var(--b) - var(--a)) * 1% - 1px); height: calc(100% / var(--lanes) - 1px); min-height: 0; min-width: 3px; padding: 0; border-left-width: 2px; }
+  .plan-ev b { display: none; }
+  .plan-gone { right: auto; bottom: 0; width: calc(var(--b) * 1%); height: auto; }
+  .plan-now { top: -2px; right: auto; bottom: 0; left: calc(var(--a) * 1%); border-top: 0; border-left: 2px solid var(--danger); }
+  .plan-row { flex-wrap: wrap; }
+  .plan-tick { flex: 1 0 100%; }
+  .plan-list:not(.rest) .plan-long { margin-left: 24px; /* style-ok: under the words, past the tick box */ }
+}
+@media (forced-colors: active) {
+  .plan-ev { border: 1px solid CanvasText; }
+  .plan-ev.new { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .plan-now { border-color: Highlight; }
+}

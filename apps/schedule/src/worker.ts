@@ -6,10 +6,12 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { READ_CAP, islandsWidget, nextWidget, scheduleRooms, storedEvents, type ScheduleWidget } from "./widgets";
 import { riverLab } from "./river";
 import { chatReadsPrivate, listEvents, type EventList } from "./agentEvents";
-import type { Stored } from "./model";
+import { dayFromKey, dayKey, type Stored } from "./model";
 import { ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
+import { PLAN_KEY, parseBook, planAnswer, readsPlan, type PlanAnswer } from "./planRecord";
+import { labsOf } from "./labs";
 import type { LauncherAnswer } from "@mini/types";
 
 export type ScheduleActions = {
@@ -18,6 +20,7 @@ export type ScheduleActions = {
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number } | undefined; output: EventList };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
+  "schedule.plan.read.v1": { input: { day?: string } | undefined; output: PlanAnswer };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
 };
 
@@ -118,6 +121,30 @@ export default defineWorker<ScheduleActions>({
       // A locked Mini refuses the read (`sealed_locked`): say so, so the person unlocks instead of retrying. Nothing is shown from before the lock.
       const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";
       return { ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: locked ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again." };
+    }
+  },
+
+  // The plan "Plan today" (Labs, planRecord.ts) made for a day, for a look back at it in the Dashboard. The blocks are Only me
+  // events: anyone but this person's own screen gets busy stretches, stricter than the list above (no setting widens it).
+  async "schedule.plan.read.v1"(input, ctx) {
+    const given = input?.day;
+    const day = given === undefined ? dayKey(Date.now()) : given;
+    if (typeof day !== "string" || dayFromKey(day) === null) return { day: "", items: [], problem: "Give the day as YYYY-MM-DD, for example 2026-03-14." };
+    if (!labsOf(ctx.settings).planDay) return { day, items: [] };
+    try {
+      const book = parseBook(await readKv(ctx, PLAN_KEY));
+      const planned = book.plans.find((p) => p.day === day)?.items ?? [];
+      // Only the plan's own blocks are read, each once and by its id, from the two rooms of this device.
+      const blocks = new Map<string, Stored | null>();
+      for (const i of planned) {
+        if (blocks.has(i.event)) continue;
+        const record = await readKv(ctx, `collab/v1/p/${i.room === "private" ? "schedule-private" : "schedule"}/e/${i.event}`);
+        blocks.set(i.event, storedEvents([{ id: i.event, record }], true)[0] ?? null);
+      }
+      return planAnswer(book, day, readsPlan(ctx.actor, ctx.task), (i) => blocks.get(i.event)?.value ?? null);
+    } catch (e) {
+      const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";
+      return { day, items: [], problem: locked ? "Mini is locked. Unlock it, then ask again." : "Could not read the plan. Try again." };
     }
   },
 

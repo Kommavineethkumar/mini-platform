@@ -82,6 +82,15 @@ export function dueMinuteOf(due: string): number | undefined {
   return minute === 0 ? undefined : minute;
 }
 
+/** The column that holds a board's finished work, in lower case: the one it names, or the last one of an older board. */
+export function doneColumnOf(value: unknown): { id: string; name: string } {
+  const board = rec(value);
+  const columns = Array.isArray(board?.columns) ? board.columns : [];
+  const configured = str(board?.doneColumn);
+  const done = configured ? columns.map(rec).find(c => c?.id === configured) : rec(columns.at(-1));
+  return { id: (configured || str(done?.id)).toLowerCase(), name: str(done?.name).toLowerCase() };
+}
+
 /**
  * Open tasks of the board that have a due date, as all-day items. `out` is what `teamboard.tasks.list.v1` answers:
  * `{ board: { columns, doneColumn? }, tasks }`. Leave out finished work by configured column, or the last column for older boards.
@@ -90,12 +99,7 @@ export function dueMinuteOf(due: string): number | undefined {
 export function boardOverlays(out: unknown): OverlayItem[] | null {
   const r = rec(out);
   if (!r || !Array.isArray(r.tasks)) return null;
-  const board = rec(r.board);
-  const columns = Array.isArray(board?.columns) ? board.columns : [];
-  const configured = str(board?.doneColumn);
-  const done = configured ? columns.map(rec).find(c => c?.id === configured) : rec(columns.at(-1));
-  const doneId = (configured || str(done?.id)).toLowerCase();
-  const doneName = str(done?.name).toLowerCase();
+  const { id: doneId, name: doneName } = doneColumnOf(r.board);
   return r.tasks.flatMap((x): OverlayItem[] => {
     const t = rec(x);
     const id = t && str(t.id), title = t && oneLine(str(t.title));
