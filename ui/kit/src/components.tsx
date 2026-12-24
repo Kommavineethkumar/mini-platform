@@ -8,6 +8,7 @@ import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
+import { useFreeOfArrivals } from "./freeOverlay";
 import { useQuietTitles } from "./quietTitles";
 import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
@@ -1052,6 +1053,7 @@ export function Ticks({ done, total, current, w = 12, h = 3, gap = 2 }: { done: 
 /** The dimmed backdrop behind a dialog. A press on it closes; keyboard users close with Escape, so screen readers skip it. */
 export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  useFreeOfArrivals(ref);
   useExit(ref);
   return <div ref={ref} class="mini-scrim" aria-hidden="true" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
 }
@@ -1176,6 +1178,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
+  useFreeOfArrivals(ref);
   useExit(ref);
   useExit(scrimRef);
   return (

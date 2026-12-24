@@ -12,11 +12,12 @@ import { discussionTitle } from "@mini/types/itemDiscussion";
 import { DID_ITS_DISCUSSION, DID_SHELF, didHandOver, parseActivity, type ActivityEntry } from "@mini/types/teamActivity";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
+import { openQuestions, type AskedQuestion } from "./teamQuestion";
 import { askedPerson, decisionOf, kept, linkTo, orgPath, placeOf, portal, readRoom, shownMessage, TEAM_WORDS, words, type Place, type TeamDecision, type TeamMessage, type Untrusted } from "./team";
 
 const HOUR = 3_600_000;
 /** A recap is read in one go: past these, it says how many more there are. */
-const MAX = { discussions: 10, look: 30, messages: 10, tasks: 30, changes: 30, forYou: 20, text: 600 };
+const MAX = { questions: 5, discussions: 10, look: 30, messages: 10, tasks: 30, changes: 30, forYou: 20, text: 600 };
 /** The Portal's change feed keeps at most 1024 lines, fewer after a quiet time, and does not say how many. */
 const FEED = { page: 500, back: [1000, 200, 40, 8] };
 
@@ -43,9 +44,11 @@ export interface TeamRecap {
   place: { kind: Place["kind"]; name: string }; since: string; until: string;
   /** Whose doings these are, when one person was asked about: a teammate, or "You". */
   person?: string;
+  /** Open questions of teammates the person has not answered yet, also from before `since`. Not there when one person was asked about. */
+  questions?: AskedQuestion[];
   forYou: RecapForYou[]; discussions: RecapDiscussion[]; shelf: RecapKept[]; changes: RecapChange[]; tasks: RecapTask[];
   /** How many more there are of each than this answer holds. */
-  more?: { forYou?: number; discussions?: number; changes?: number; tasks?: number };
+  more?: { questions?: number; forYou?: number; discussions?: number; changes?: number; tasks?: number };
   /** What could not be read or is not known. Say it with the answer. */
   gaps: string[];
   untrusted: Untrusted;
@@ -210,7 +213,7 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
   const part = async <T>(what: string, read: Promise<T>): Promise<T | null> => {
     try { return await read; } catch (e) { failures.push(e); gaps.push(`${what} could not be read: ${(e as Error).message}`); return null; }
   };
-  const [shelfDoc, talkDoc, changeDoc, mine, board, changes, told] = await Promise.all([
+  const [shelfDoc, talkDoc, changeDoc, mine, board, changes, told, asks] = await Promise.all([
     part("The team shelf", readRoom(ctx, at, "shelf")),
     part("The discussions", readRoom(ctx, at, "items")),
     part("What changed in the apps", readRoom(ctx, at, "activity")),
@@ -218,6 +221,7 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
     part("The task board", portal(ctx, "GET", `${at.kind}s/${enc(at.id)}/board`)),
     feed(ctx, at, since).catch(() => null),
     part("What was sent to the person", portal<{ notifications?: unknown }>(ctx, "GET", orgPath(at, "notifications"))),
+    one ? null : part("Which questions wait for the person", openQuestions(ctx, at, "waiting", MAX.questions)),
   ]);
   if (!shelfDoc && !talkDoc && !changeDoc && !board && !told) throw failures[0];
 
@@ -259,11 +263,12 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
       return { who, what: action, ...(title ? { title } : {}), text: cut(words(str(n.body) ?? "", names)), at: iso(n.createdAt), ...("taskId" in n ? { taskId: n.taskId } : {}), read: n.readAt != null };
     });
 
-  const more = { forYou: forMe.length - MAX.forYou, discussions: (one ? talked : news).length - MAX.discussions, changes: changed.length - MAX.changes, tasks: tasks.length - MAX.tasks };
+  gaps.push(...(asks?.gaps ?? []));
+  const more = { questions: asks?.more ?? 0, forYou: forMe.length - MAX.forYou, discussions: (one ? talked : news).length - MAX.discussions, changes: changed.length - MAX.changes, tasks: tasks.length - MAX.tasks };
   const over = Object.fromEntries(Object.entries(more).filter(([, n]) => n > 0));
   return {
     place: { kind: at.kind, name: at.name }, since: iso(since), until: iso(now), ...(one ? { person: one.id === me ? "You" : one.name } : {}),
-    forYou: forMe.slice(0, MAX.forYou), discussions, shelf, changes: changed.slice(0, MAX.changes), tasks: tasks.slice(0, MAX.tasks),
+    ...(asks?.questions.length ? { questions: asks.questions } : {}), forYou: forMe.slice(0, MAX.forYou), discussions, shelf, changes: changed.slice(0, MAX.changes), tasks: tasks.slice(0, MAX.tasks),
     ...(Object.keys(over).length ? { more: over } : {}), gaps, untrusted: TEAM_WORDS,
   };
 }
