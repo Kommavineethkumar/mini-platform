@@ -97,6 +97,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
     expect(await t.of("Asha").action("chores.team.v1", {})).toMatchObject({ place: "Studio", count: 1, chores: [{ name: "Take out the bins", lastDoneBy: ["Ben"], turn: "You", takeTurns: ["You", "Ben"] }] });
 
+    // Ben pauses it for everyone, and Asha turns it on again: it is her turn, as it was.
+    await ben.press("More for Take out the bins");
+    (await until("the way to pause it", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Pause for everyone")))).click();
+    for (const p of [asha, vic]) await p.says("Paused (1)");
+    expect(vic.root.textContent).not.toContain("Asha's turn");
+    await asha.press("Paused (1)"); await asha.press("Take out the bins"); await asha.says("Paused by Ben");
+    await asha.press("Turn on again");
+    await vic.says("Asha's turn");
+    await asha.press("Close");
+
     // A chore with parts: each ticks one on their own computer, and with the last it is done by both.
     await asha.press("Add chore");
     const fill = async (label: string, value: string) => {
