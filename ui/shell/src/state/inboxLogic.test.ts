@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppNotification, ContextsTree, OrgNotification } from "@mini/types";
-import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, quiet, pruneBook, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
+import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
 const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: "t_" + id, commentId: "c1" });
@@ -65,7 +65,7 @@ describe("inbox rows", () => {
     const item = (body: string, title: string | null) => ({ ...msg, body, title }) as OrgNotification;
     expect(one(item("@{user:u} I have this.", "comments:dev.mini.canvas:c1"))).toMatchObject({ what: "has", title: "Launch plan" });
     expect(one(item("@{user:u} I have this.", "general")).what).toBe("mentioned you in");
-    expect([said("a", 5, "I have this. @{u}"), said("a", 5, "Finished. @{u}"), msg].map((n) => quiet(n, "u"))).toEqual([true, false, false]);
+    expect([said("a", 5, "I have this. @{u}"), said("a", 5, "Finished. @{u}"), msg].map((n) => hush(toItems("a", "o", "O", [n]), "u")[0].note.readAt !== null)).toEqual([true, false, false]);
   });
   it("words what a teammate asks for on a task, and puts it with what waits on the reader", () => {
     const said = (id: string, at: number, body: string) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Ben", body }) as OrgNotification;

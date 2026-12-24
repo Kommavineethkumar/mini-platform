@@ -1926,6 +1926,16 @@ export interface ChatSchedule {
 
 export interface Step { cause?: import("./observability").StepCause }
 export interface Run { cost?: import("./pricing").Cost; costBudgetUsd?: number }
+/** Easy steps of this run that a cheaper model did (core/easy-steps.ts). Absent: none did. */
+export interface Run { easy?: import("./easy-steps").EasyUse }
+export interface RunOptions {
+  /** Summaries, the tidy of memory and look-ups may run on a cheaper model: the one named here, else one Mini picks. Absent: off. */
+  easySteps?: { model?: string };
+}
+export interface Step {
+  /** The model this step ran on, when it is not the run's own. */
+  model?: string;
+}
 export interface RunOptions { costBudgetUsd?: number; modelPrices?: unknown; costLedger?: import("./pricing").CostLedger; cause?: import("./observability").StepCause }
 
 /** A tool call remains here until its result is durably recorded. */
