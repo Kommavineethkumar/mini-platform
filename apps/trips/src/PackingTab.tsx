@@ -6,6 +6,7 @@ import { PackForm, StartPacking } from "./PackingForms";
 import { groupsOf, progressText, type PackGroup } from "./packs";
 import { useLineOpens } from "./motion";
 import { AddSection } from "./parts";
+import { useRowStops } from "./rowStops";
 import { attempt, moveRows, trips, under, type Desk } from "./shared";
 import type { TripOut } from "./worker";
 
@@ -25,6 +26,7 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
+  useRowStops(box);
   const going = useRef(new Set<string>());
   // A tick shows at once. A read made after it was kept takes over; one made while it is on its way must not turn it back.
   useEffect(() => setTicks((t) => new Map([...t].filter(([id]) => going.current.has(id)))), [data]);
@@ -53,6 +55,13 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
   useListMotion(box, [...front.flatMap((g) => g.items), ...back].map((i) => i.id), { view: empty ? "none" : "", layout: away ? "away" : "" });
   useLineOpens(box, naming !== null);
 
+  /** Closes the line for a new group. One that is made opens its own line; else the keyboard goes back to the button, or to the group of that name. */
+  const named = (name: string) => {
+    setFresh(name || null);
+    setNaming(null);
+    const there = groupsOf(all).find((g) => g.name.toLowerCase() === name.toLowerCase());
+    if (!name || there) requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(there ? `[aria-label="${CSS.escape(`Add to ${there.name}`)}"]` : "[data-new-group] button")?.focus());
+  };
   const row = (i: PackItem) => {
     const packed = ticks.get(i.id) ?? i.packed;
     return (
@@ -108,11 +117,11 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
         <span class="tr-track" aria-hidden="true"><span style={{ width: `${(packed / all.length) * 100}%` }} /></span>
       </div>}
       {shown.map((g) => part(g, whole.get(g.name)))}
-      {back.length > 0 && <section class="tr-part" aria-label="Already packed"><header class="tr-part-head"><h3>Already packed</h3></header><ul class="tr-card tr-pack">{back.map(row)}</ul></section>}
-      {naming === null ? <div><Button size="sm" kind="ghost" icon="plus" onClick={() => setNaming("")}>Add a group</Button></div> : (
-        <fieldset class="tr-add" aria-label="New group" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setNaming(null); } }}>
-          <div class="tr-grow"><Field ariaLabel="Name of the group" placeholder="Snorkelling" value={naming} onInput={setNaming} autoFocus onEnter={() => { setFresh(naming.trim() || null); setNaming(null); }} /></div>
-          <Button onClick={() => { setFresh(naming.trim() || null); setNaming(null); }}>Add group</Button>
+      {back.length > 0 && <section class="tr-part" aria-label="Already packed"><header class="tr-part-head"><h3>Already packed</h3></header><ul class="tr-card tr-pack" onKeyDown={moveRows}>{back.map(row)}</ul></section>}
+      {naming === null ? <div data-new-group=""><Button size="sm" kind="ghost" icon="plus" onClick={() => setNaming("")}>Add a group</Button></div> : (
+        <fieldset class="tr-add" aria-label="New group" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); named(""); } }}>
+          <div class="tr-grow"><Field ariaLabel="Name of the group" placeholder="Snorkelling" value={naming} onInput={setNaming} autoFocus onEnter={() => named(naming.trim())} /></div>
+          <Button onClick={() => named(naming.trim())}>Add group</Button>
         </fieldset>
       )}
     </div>

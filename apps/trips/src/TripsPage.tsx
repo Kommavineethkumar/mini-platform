@@ -6,6 +6,7 @@ import { whenOf } from "./cards";
 import { moveRows, type Tab } from "./shared";
 import { progressText } from "./packs";
 import { dots } from "./parts";
+import { useRowStops } from "./rowStops";
 import type { TripList } from "./worker";
 
 const STARTERS = ["Weekend away", "Summer holiday", "Family visit"];
@@ -37,6 +38,7 @@ export function TripsPage({ list, column, onOpen, onAdd, onMore }: { list: TripL
   const others = trips.filter((t) => t !== main && t.status !== "past"), past = trips.filter((t) => t.status === "past");
   // The first one is drawn large. The trip that takes its place there settles in: its small row does not grow into it.
   useListMotion(column, [...(main ? [`first ${main.id}`] : []), ...[...others, ...past].map((t) => t.id)]);
+  useRowStops(column);
   const rows = (some: readonly TripRow[]) => (
     <ul class="tr-card" onKeyDown={moveRows}>{some.map((t) => <li key={t.id} data-id={t.id} data-flip-key={t.id}><ListRow size="lg" wrap data-col="open" title={t.name} onClick={() => onOpen(t.id)} sub={dots(t.status !== "past" && t.when, t.dates, t.places)} /></li>)}</ul>
   );

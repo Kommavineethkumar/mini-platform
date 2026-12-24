@@ -79,6 +79,13 @@ export function AddSection({ title, aside, add, placeholder, onAdd, open = false
   );
 }
 
+/** Enter in a number, date or time box saves, as it does in a text box. */
+export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
+  if (e.key !== "Enter" || e.repeat || !(e.target instanceof HTMLInputElement) || !/^(number|date|time)$/.test(e.target.type)) return;
+  e.preventDefault();
+  save();
+};
+
 /** Saving from a form: one at a time, and a problem stays in the form, beside what was typed. */
 export function useSaving(work: () => Promise<void>): { busy: boolean; error: string; save: () => void } {
   const [busy, setBusy] = useState(false);

@@ -1,7 +1,7 @@
 // What is on screen: the list of trips, or one trip on one of its tabs. Every change goes through the worker's actions; App says what
 // was done and holds the way back.
 import { mini } from "@mini/sdk";
-import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, type StackToast } from "@mini/kit";
+import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
@@ -68,6 +68,7 @@ export function App() {
   const column = useRef<HTMLDivElement>(null), drawn = useRef<ComponentChildren>(null), at = useRef({ screen: "", tab: "" }), slow = useDelayed(!!waiting);
   if (!waiting) at.current = { screen: place?.trip ?? (list.trips.length ? "trips" : "none"), tab: place?.tab ?? "" };
   const { screen, tab } = at.current;
+  useKeepFocus(column);
   useScreenSettles(column, screen);
   // Each page and each tab starts at its top.
   useEffect(() => page.current?.scrollTo?.(0, 0), [screen, tab]);

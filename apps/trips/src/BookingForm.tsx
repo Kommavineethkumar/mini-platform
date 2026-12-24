@@ -2,7 +2,7 @@
 import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, Select, TextArea, TimeField } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { BOOKING_TYPES, type BookingType } from "./core";
-import { useSaving } from "./parts";
+import { enterSaves, useSaving } from "./parts";
 import { readBooking, typeOf, type Suggestion } from "./paste";
 import { momentsOf, TYPE_NAMES } from "./plan";
 import type { TripRow } from "./core";
@@ -25,7 +25,8 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
   return (
     <Dialog title={booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} onClose={onClose}
       footer={<>{onBack && <Button kind="ghost" class="tr-foot-start" onClick={onBack}>Back to the text</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{booking ? "Save changes" : "Add booking"}</BusyButton></>}>
-      <div class="tr-form">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
+      <div class="tr-form" onKeyDown={enterSaves(save)}>
         {found && <div class="tr-found">
           <Icon name="info" size={16} />
           <div>
