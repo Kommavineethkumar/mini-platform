@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, appName, bytes, cpu, duration, plural } from "../src/core/format";
+import { ago, appName, bytes, cpu, duration, plural, share } from "../src/core/format";
 
 describe("formatting", () => {
   it("writes sizes with three significant figures", () => {
@@ -42,5 +42,8 @@ describe("formatting", () => {
     expect(appName("dev.mini.terminal")).toBe("Terminal");
     expect(appName("dev.acme.maps")).toBe("maps");
     expect(appName(null)).toBe("");
+  });
+  it("says a small part of something as under 1%, never as nothing", () => {
+    expect([share(0, 800), share(3, 800), share(12.4, 800), share(5, 0)]).toEqual(["0%", "under 1%", "2%", "0%"]);
   });
 });

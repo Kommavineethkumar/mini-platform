@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
-import type { ComponentChildren, RefObject } from "preact";
+import type { ComponentChildren, ComponentType, RefObject } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
@@ -25,6 +25,8 @@ import { AppIdeaCard } from "./AppIdeas";
 import { StarterPicture } from "./StarterPictures";
 import { READY, READY_CARDS } from "../core/ready";
 import { ReadyChoice, useReadyChoice } from "./ReadyChoice";
+import { drawFrame } from "./repaint";
+import type { ReadyShelfProps } from "./ReadyShelf";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 import { agoInside } from "./when";
 
@@ -112,6 +114,9 @@ export interface StartScreenProps {
   onPrefs?: (change: (now: StartPrefs) => StartPrefs) => void;
   /** Opens a ready-made app as a new app of the person's own (core/ready). Absent: a starter only fills the box. */
   onUseReady?: (id: string) => Promise<void>;
+  /** The list of all ready-made apps, opened from outside Start (Mini's launcher): on one of them, or on all. A new `key` opens it again. */
+  shelf?: { key: number; id?: string };
+  theme?: "light" | "dark";
   /** The apps that teammates show while they make them (ui/TeamShelf.tsx), under "Your apps". */
   team?: ComponentChildren;
   /** What the team already has that is like the words in the box (ui/TeamSame.tsx), right under it. */
@@ -206,6 +211,16 @@ export function StartScreen(p: StartScreenProps) {
     void p.onUseReady?.(id).finally(() => { making.current = false; });
   };
 
+  // All of the ready-made apps (ui/ReadyShelf.tsx), read when it is opened.
+  const [shelf, setShelf] = useState<{ id?: string } | null>(null);
+  const [Shelf, setShelfView] = useState<ComponentType<ReadyShelfProps> | null>(null);
+  const openShelf = (id?: string) => {
+    setShelf(id ? { id } : {});
+    if (!Shelf) import("./ReadyShelf").then((m) => setShelfView(() => m.ReadyShelf), () => setShelf(null));
+  };
+  useEffect(() => { if (p.shelf && p.onUseReady) openShelf(p.shelf.id); }, [p.shelf?.key]);
+  const seeAll = p.onUseReady && <Button kind="ghost" size="sm" haspopup="dialog" label="See all ready-made apps" onClick={() => openShelf()}>See all</Button>;
+
   // Your apps: a renamed app keeps the keyboard; a deleted one hands it to the app that took its place, or to the box above.
   // Watched from here, since the list itself goes with the last app.
   const start = useRef<HTMLElement>(null);
@@ -228,11 +243,8 @@ export function StartScreen(p: StartScreenProps) {
         {p.trouble}
         {noModel && p.onUseReady && (
           <section class="bd-start-ideas" aria-labelledby="bd-start-ready-h">
-            <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2></div>
+            <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2>{seeAll}</div>
             <StarterCards onPick={(ex) => useReady(READY_CARDS[ex.picture])} />
-            <ChipGroup class="bd-start-chips" label="More ready-made apps">
-              {READY.filter((r) => !(r.id in READY_CARDS)).map((r) => <Chip key={r.id} title={r.has.join(". ")} onClick={() => useReady(r.id)}>{r.name}</Chip>)}
-            </ChipGroup>
           </section>
         )}
         {!p.trouble && model?.access === "denied" && (
@@ -272,6 +284,7 @@ export function StartScreen(p: StartScreenProps) {
         {!noModel && !p.seed && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
           <div class="bd-start-ideas-head">
             <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">{!p.onUseReady ? "Or start from an idea" : p.appIdeas?.length ? "Or start with one of these" : "Or start with a ready-made app"}</h2>
+            {seeAll}
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
             <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={(e) => { fold((e.currentTarget as HTMLElement).closest<HTMLElement>(".bd-start-ideas"), moreIdeas, ".bd-start-chips"); setMoreIdeas(!moreIdeas); }}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
           </div>
@@ -302,6 +315,10 @@ export function StartScreen(p: StartScreenProps) {
           <button type="button" class="bd-start-end-btn" onClick={() => setKeysOpen(true)}>Keyboard shortcuts <span class="kbd" aria-hidden="true">?</span></button>
         </div>
       </div>
+      {shelf && Shelf && p.onUseReady && (
+        <Shelf theme={p.theme ?? "light"} {...(shelf.id ? { at: shelf.id } : {})} onUse={p.onUseReady} onClose={() => setShelf(null)}
+          {...(noModel ? {} : { onDescribe: (words: string) => { setShelf(null); fill(words); } })} />
+      )}
       {keysOpen && <KeysDialog keys={START_KEYS} onClose={() => setKeysOpen(false)} />}
     </main>
   );
@@ -564,7 +581,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
               {/* The picture is only a look at the app: the Open button below stretches over it, so a press anywhere opens. */}
               {pic && (
                 <span class="bd-app-pic" aria-hidden="true">
-                  <iframe title={`A look at ${appName(a)}`} tabIndex={-1} sandbox="" srcDoc={pic.doc} loading="lazy" referrerpolicy="no-referrer" />
+                  <iframe title={`A look at ${appName(a)}`} tabIndex={-1} sandbox="" srcDoc={pic.doc} onLoad={(e) => drawFrame(e.currentTarget)} loading="lazy" referrerpolicy="no-referrer" />
                 </span>
               )}
               {appBody(a)}

@@ -130,7 +130,7 @@ function Maker({ host, s, chosen, unsaved, box, go: press, broke, memory, onOpen
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(); } }} />
       <AgentMessage host={host} s={s} chosen={chosen} unsaved={late} text={text} onText={setText} box={box} />
       {hint && <p id={id} class={`gc-hint${ask && !text.trim() ? " need" : ""}`} role="status">{hint}</p>}
-      {left.asking ? <LeftoverAsk left={left} onOpen={onOpen} onAnyway={() => { left.anyway(); make(); }} /> : <><LeftoverLine left={left} onOpen={onOpen} onOut={(paths) => onOut(chosen.filter((c) => paths.includes(c.path)))} />
+      {left.asking ? <LeftoverAsk left={left} onOpen={onOpen} onStay={() => { left.cancel(); box.current?.focus(); }} onAnyway={() => { left.anyway(); make(); }} /> : <><LeftoverLine left={left} onOpen={onOpen} onOut={(paths) => onOut(chosen.filter((c) => paths.includes(c.path)))} />
       <div class="gc-go">
         <Button kind="primary" disabled={!!s.busy || !!held || nothing} onClick={go}>
           {s.busy === "saving" || s.busy === "committing" ? <><Spinner label="" color="currentColor" /> {s.busy === "saving" ? "Saving…" : "Committing…"}</> : <>{buttonWord(chosen.length, late.length, s.doing)}<Kbd silent>{formatShortcut("Mod+Enter")}</Kbd></>}
@@ -177,7 +177,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
     const ro = new ResizeObserver(([e]) => { if (e) look(e.contentRect.width); });
     ro.observe(el);
     // What the view covers is not to be reached with the keyboard behind it.
-    const under = [...(el.parentElement?.children ?? [])].filter((x) => x !== el && !x.classList.contains("status") && !x.classList.contains("sr-only"));
+    const under = [...(el.parentElement?.children ?? [])].filter((x) => x !== el && !x.matches(".status, .sr-only, .qo, .qo-scrim"));
     for (const x of under) x.setAttribute("inert", "");
     return () => { ro.disconnect(); for (const x of under) x.removeAttribute("inert"); };
   }, []);
@@ -209,6 +209,8 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
   useEffect(() => { if (!wide && reading) body.current?.focus({ preventScroll: true }); }, [reading, wide]);
   useEffect(() => { if (!changes.length) setReading(false); }, [changes.length]);
   useEffect(() => { if (!confirm && root.current && (document.activeElement === document.body || !document.activeElement)) (list.current ?? root.current).focus({ preventScroll: true }); });
+  // Something is listed again (brought back, undone) while the keyboard waits on the view itself, where nothing shows it.
+  useEffect(() => { if (changes.length && document.activeElement === root.current) list.current?.focus({ preventScroll: true }); }, [!changes.length]);
   useEffect(() => onOffer(host, () => setReading(false)), [host]); // the box is in the list's half
   const back = () => { setReading(false); requestAnimationFrame(() => list.current?.focus({ preventScroll: true })); };
 
@@ -255,7 +257,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
   const keys = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing) return;
     const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
-    if (e.key === "Escape") { e.preventDefault(); if (find && e.target instanceof HTMLInputElement) { setFind(""); return; } if (!wide && reading) back(); else onClose(); return; }
+    if (e.key === "Escape") { e.preventDefault(); if (find && e.target instanceof HTMLInputElement) { setFind(""); return; } if ((!wide && reading) || (e.target instanceof Element && e.target.closest(".gc-read"))) back(); else onClose(); return; }
     if (e.key === "F8" && !e.altKey && !e.ctrlKey && !e.metaKey && named?.list.length) { e.preventDefault(); places.take(named, "the check", e.shiftKey ? named.list.length - 1 : 0); return; }
     if (typing) return;
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); step(e.key === "ArrowDown" ? 1 : -1); return; }
@@ -287,7 +289,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
   const acts = review && (
     <span class="gc-review">
       {reviewable(git.files).length > 0 && <Button size="sm" kind="ghost" icon="agent" disabled={git.handing} title="Puts the changes in the Agent's box, for you to read and send" onClick={() => void git.review()}>Review with the Agent</Button>}
-      <Button size="sm" icon="eye" title="Look at one file after another, and say which look fine" onClick={() => git.startReview()}>{!git.look.left ? "Look again" : seen ? "Go on reviewing" : "Review"}</Button>
+      <Button size="sm" icon="eye" title="Look at one file after another, and tick what looks fine" onClick={() => git.startReview()}>{!git.look.left ? "Look again" : seen ? "Go on reviewing" : "Review"}</Button>
     </span>
   );
 
@@ -309,14 +311,14 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
         {!diff || (diff.path !== here.path && !("d" in diff)) ? <Middle><Spinner color="var(--muted)" /></Middle>
           : "trouble" in diff ? <Middle><Empty icon="warn" title="Can't show this change" sub={diff.trouble.text} /></Middle>
           : diff.d.binary ? <Middle><Empty icon="file" title="Not shown as text" sub="This file is a picture or another kind that has no lines, or it is very long. It can go into a commit all the same." /></Middle>
-          : diff.d.rows.length ? <DiffView rows={diff.d.rows} note={diff.d.note} label={`Changes to ${basename(diff.path)} since the last commit`} />
+          : diff.d.rows.length ? <DiffView rows={diff.d.rows} note={diff.d.note} label={`Changes to ${basename(diff.path)} since your last commit`} />
           : <Middle><p class="gc-quiet">{diff.d.note}</p></Middle>}
       </section>
     </div>
   );
 
   return (
-    <section ref={root} class={`ed-commit${wide ? " wide" : ""}`} aria-label="Changes since the last commit" tabIndex={-1} onKeyDown={keys} data-mini-region="changes" data-mini-region-label="Changes">
+    <section ref={root} class={`ed-commit${wide ? " wide" : ""}`} aria-label="Changes since your last commit" tabIndex={-1} onKeyDown={keys} data-mini-region="changes" data-mini-region-label="Changes">
       {showsList && (
         <header class="gc-head">
           <h2>Changes</h2>
@@ -352,12 +354,12 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
                   {first > 0 && !words && <div class="gc-group" role="presentation">{came?.title ?? "What you came to see"}</div>}
                   {rows.map((c, k) => { const on = ticked(c, ticks, doing), row = <Row key={c.path} looked={looked.get(c.path)} id={`${id}-${k}`} c={c} here={k === i} on={on} fixed={!tickable(c, doing) && !locked(c, doing)} note={noteOf(c, doing, on)} unsaved={unsaved.includes(c.path)} onAt={read} onTick={flip} />; return first > 0 && !words && k === first ? [<div key="others" class="gc-group" role="presentation">Other changes</div>, row] : row; })}
                 </div>
-              ) : <Middle><Empty icon="check" title="Nothing to commit" sub={s.head ? "Every file reads as it did at the last commit." : "This folder has no files to commit yet."} /></Middle>}
+              ) : <Middle><Empty icon="check" title="Nothing to commit" sub={s.head ? "Every file reads as it did at your last commit." : "This folder has no files to commit yet."} /></Middle>}
               {s.stagedOnly.length > 0 && <p class="gc-line">{s.stagedOnly.length === 1 ? basename(s.stagedOnly[0] ?? "") : filesWord(s.stagedOnly.length)} {s.stagedOnly.length === 1 ? "has" : "have"} a staged version that is not on disk. It stays staged, and out of a commit from here.</p>}
               {unseen.length > 0 && <p class="gc-line"><span>{unseen.length === 1 ? `${basename(unseen[0] ?? "")} has edits that are not saved, so they are` : `${filesWord(unseen.length)} have edits that are not saved, so they are`} not in this list.</span> <Button size="sm" onClick={() => { for (const p of unseen) onSave(p); }}>{unseen.length === 1 ? "Save it" : "Save them"}</Button></p>}
               {aside && <SetAsideList aside={aside} busy={!!s.busy} />}
               <div class="gc-foot">
-                <div role="status" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
+                <div role="status" aria-atomic="false" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
                   {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
                 <Send host={host} s={s} />
                 <DescribeBranch s={s} quiet={chosen.length > 0} />
@@ -371,7 +373,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
       {confirm && (
         <Dialog title={confirm.c.kind === "new" ? `Delete ${basename(confirm.c.path)}?` : `Put ${basename(confirm.c.path)} back?`} sub={confirm.c.path} width={440} alert onClose={() => setConfirm(null)}
           footer={<><Button onClick={() => setConfirm(null)}>Cancel</Button><Button kind="danger" onClick={() => { const { c, undoable } = confirm; setConfirm(null); void host.putBack(c, undoable); }}>{confirm.c.kind === "new" ? "Delete file" : "Put it back"}</Button></>}>
-          <p>{confirm.c.kind === "new" ? "git has never kept this file, so it goes from the folder." : confirm.c.kind === "renamed" ? `It gets its old name back, ${confirm.c.from}, and reads as it did at the last commit.` : `Every change since the last commit goes${confirm.c.added !== undefined ? ` (${confirm.c.added.toLocaleString("en-US")} lines added, ${(confirm.c.removed ?? 0).toLocaleString("en-US")} removed)` : ""}.`}
+          <p>{confirm.c.kind === "new" ? "git has never kept this file, so it goes from the folder." : confirm.c.kind === "renamed" ? `It gets its old name back, ${confirm.c.from}, and reads as it did at your last commit.` : `Every change since your last commit goes${confirm.c.added !== undefined ? ` (${confirm.c.added.toLocaleString("en-US")} lines added, ${(confirm.c.removed ?? 0).toLocaleString("en-US")} removed)` : ""}.`}
             {confirm.c.staged === "part" ? " What is staged of it goes too, and Undo does not bring that back." : ""}
             {unsaved.includes(confirm.c.path) ? " Your unsaved edits stay in its tab." : ""}
             {confirm.undoable ? " You can undo it for 10 minutes." : " The Editor can't keep a copy of it, so this can't be undone."}</p>

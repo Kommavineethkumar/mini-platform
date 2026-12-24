@@ -33,10 +33,12 @@ export interface GatherPanelProps {
   /** Other people can open the note. */
   shared: boolean;
   onOpen: (source: SourceRef) => void;
+  /** Ask the Agent about these rows (askset/ask.ts). Answers whether it opened. */
+  onAsk: (rows: readonly Gathered[]) => Promise<boolean>;
 }
 export interface GatherPanel { /** Absent where nothing can be added. */ start?: () => void; column: ComponentChildren; sheet: ComponentChildren }
 
-export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor, taRef, previewRef, composition, fixed, shared, onOpen }: GatherPanelProps): GatherPanel {
+export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor, taRef, previewRef, composition, fixed, shared, onOpen, onAsk }: GatherPanelProps): GatherPanel {
   const key = sel.kind === "note" ? sel.id : sel.kind;
   const offered = (sel.kind === "note" || sel.kind === "new") && !fixed;
   const [open, setOpen] = useState<{ key: string; basis: string; times: number } | null>(null);
@@ -141,6 +143,16 @@ export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor,
       return true;
     } finally { busy.current = false; }
   };
+  const ask = async (rows: readonly Gathered[], whole: (g: Gathered) => Promise<Gathered>): Promise<boolean> => {
+    if (busy.current) return false;
+    busy.current = true;
+    try {
+      const opened = await onAsk(await Promise.all(rows.map(whole)));
+      // Over the text, the sheet would cover the note the answer comes back to.
+      if (opened && !column) setOpen(null);
+      return opened;
+    } finally { busy.current = false; }
+  };
   const openIt = (g: Gathered) => {
     const own = ownView(g);
     if (own) mini.ui.openView({ app: own.app, view: own.view, ...(own.params ? { params: own.params } : {}) });
@@ -160,7 +172,7 @@ export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor,
   };
 
   const list = shown && open && (
-    <GatherList key={open.key === "new" ? "new" : key} notes={notes} openId={sel.kind === "note" ? sel.id : null} basis={open.basis} text={text} shared={shared} onAdd={add} onOpen={openIt} field={field} />
+    <GatherList key={open.key === "new" ? "new" : key} notes={notes} openId={sel.kind === "note" ? sel.id : null} basis={open.basis} text={text} shared={shared} onAdd={add} onOpen={openIt} onAsk={ask} field={field} />
   );
   return {
     start: offered ? start : undefined,

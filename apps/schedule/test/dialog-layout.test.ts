@@ -36,7 +36,7 @@ describe("the row and the menu", () => {
     expect(questionOf(["askTimes", "several", "readyThere"])).toBe("readyThere");
     expect(questionOf([])).toBeNull();
   });
-  it("has one order for the folded lines", () => expect(foldsInOrder([{ id: "ready" }, { id: "earlier" }, { id: "people" }, { id: "talk" }]).map((f) => f.id)).toEqual(["people", "talk", "earlier", "ready"]));
+  it("has one order for the folded lines", () => expect(foldsInOrder([{ id: "ready" }, { id: "earlier" }, { id: "away" }, { id: "people" }, { id: "talk" }]).map((f) => f.id)).toEqual(["people", "away", "talk", "earlier", "ready"]));
   it("keeps room only for what may come", () => {
     expect(roomFor({ acts: false, notes: false, repeats: true, people: false })).toEqual({ row: false, line: false, late: 0 });
     expect(roomFor({ acts: false, notes: true, repeats: true, people: true })).toEqual({ row: true, line: true, late: 2 });
@@ -73,6 +73,8 @@ describe("the folded lines", () => {
   it("says how much there is to talk about, and afterwards what came of it", () => {
     expect(talkSaid([], NOTHING, false)).toEqual({ title: "What to talk about" });
     expect(talkSaid([p("a"), p("b")], NOTHING, false)).toEqual({ title: "What to talk about", said: "2 points" });
+    expect(talkSaid([p("a")], NOTHING, false, 2)).toEqual({ title: "What to talk about", said: "1 point, 2 steps still open from before" });
+    expect(talkSaid([], NOTHING, false, 1)).toEqual({ title: "What to talk about", said: "1 step still open from before" });
     expect(talkSaid([p("a", true), p("b")], NOTHING, false)).toEqual({ title: "What to talk about", said: "2 points, 1 still open" });
     expect(talkSaid([p("a", true), p("b"), p("c")], left, true)).toEqual({ title: "What came of it", said: "1 decided, 1 next step, 2 not talked about" });
     expect(talkSaid([], NOTHING, true)).toEqual({ title: "What came of it" });

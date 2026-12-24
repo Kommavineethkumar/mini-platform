@@ -241,7 +241,7 @@ const out = await ctx.invoke("keepintouch.talked.v1", {});
 | `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
 | `date` | string | The day it was noted on. |
 | `already` | boolean | It was noted before, so nothing was added. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 
 ## Add a person
 
