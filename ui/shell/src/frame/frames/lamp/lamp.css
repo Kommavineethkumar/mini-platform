@@ -46,6 +46,10 @@
 }
 :root[data-frame="lamp"] .lamp-apps { display: flex; flex-direction: column; gap: var(--sp-05); min-height: 0; margin-bottom: var(--sp-25); overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="lamp"] .lamp-apps::-webkit-scrollbar { display: none; }
+/* A cut edge fades (data-fade, LampFrame.tsx): the rail has no scrollbar, so the fade says there are more apps. */
+:root[data-frame="lamp"] .lamp-apps[data-fade="end"] { mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 28px), transparent); }
+:root[data-frame="lamp"] .lamp-apps[data-fade="start"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px); }
+:root[data-frame="lamp"] .lamp-apps[data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px, var(--ink) calc(100% - 28px), transparent); }
 :root[data-frame="lamp"] .lamp-rw { position: relative; display: grid; flex: none; }
 :root[data-frame="lamp"] .lamp-lib { margin-top: auto; }
 :root[data-frame="lamp"] .lamp-mew { display: grid; }
