@@ -12,6 +12,7 @@ import { canvasShelf } from "./core/kitShelf";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
+import { liveCardWord } from "./core/liveCard";
 import { Store, type KvLike } from "./core/persist";
 import type { SharePackage } from "./ui/ShareButton";
 import { App, paneFrom, type Host } from "./ui/App";
@@ -101,6 +102,10 @@ function fanOutStart(i: { intent?: unknown; data?: unknown } | null | undefined)
 }
 
 async function boot() {
+  // Live cards (Labs): the shell says so as soon as this document is ready, so listen from the start and keep the word.
+  let liveCardsOn = false;
+  const liveCardsTold = new Set<(on: boolean) => void>();
+  mini.on("command", (cmd: unknown) => { const on = liveCardWord(cmd); if (on !== null) { liveCardsOn = on; liveCardsTold.forEach((f) => f(on)); } });
   const inside = await connect({ ready: () => mini.ready(), framed: inShell(), timeoutMs: 1500 });
   // Framed but unanswered: running standalone would silently keep drafts in memory only, so say so instead.
   if (!inside && inShell()) throw new Error("Builder could not reach Mini. Close this view and open it again.");
@@ -155,6 +160,7 @@ async function boot() {
       probeFs: probe,
       onShown: (f: () => void) => mini.on("visibility", (shown: boolean) => { if (shown) f(); }),
       openView: (target: Parameters<typeof mini.ui.openView>[0]) => { mini.ui.openView(target); },
+      onLiveCards: (f: (on: boolean) => void) => { liveCardsTold.add(f); f(liveCardsOn); return () => { liveCardsTold.delete(f); }; },
       // Hand-offs (core/handoff.ts): view params now and later, the ids already offered, and the installed apps.
       onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),
       handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
