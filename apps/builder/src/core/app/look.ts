@@ -152,19 +152,25 @@ export function styleCss(input: Style): string {
 
 /**
  * The page structure for one layout: a short body the build prompt shows as the example to follow, with every slot
- * filled, and the helpers the app may call (kit.ts `APP_HELPERS`, which assembly puts in the app's script).
+ * filled, and the helpers the app may call (kit.ts `APP_HELPERS` and blocks.ts `BLOCKS`, which code adds for the app).
  */
 export function frameFor(style: Style): { markup: string; helpers: string } {
   return { markup: FRAMES[parseStyle(style.layout).layout], helpers: HELPER_SIGNATURES };
 }
 
-/** The signatures of kit.ts `APP_HELPERS`, as the model reads them. app-look.test.ts checks each name exists there. */
+/** The signatures of kit.ts `HELPER_NAMES`, as the model reads them. app-look.test.ts checks that they are the same names. */
 export const HELPER_SIGNATURES = [
   'uid() -> "m4k2x9ab3f": a new id, for something that is not a table record',
   'load(key, fallback) -> the value saved under "app:"+key, or fallback; save(key, value) -> true, or false if it could not',
   "demo(examples) -> copies marked demo: true, for examples outside the tables; real(list) -> any list without its examples (export and reminders take real(list))",
   'days(records, "date", "amount", 14) -> [{ day: "2026-12-05", label: "Dec 5", value: 0 }, ...], oldest first, a day with nothing is 0',
   "ticks(max, 4) -> { top: 100, values: [0, 25, 50, 75, 100] }: a round chart axis",
+  "Finished, tested blocks. Use them instead of writing your own form fields, board, calendar, chart or filter; give each its own empty <div>, call it again to redraw, and never name a variable or function of yours like one:",
+  'const form = fields(div, "leads", record or {}) -> labelled inputs for every field of that table; leads.add(form.read()) or leads.update(id, form.read(), opened) in try/catch with form.error(err.message); form.focus(), form.dirty(). Call it when the form opens, not at each redraw',
+  'board(div, { columns: ["New", "Won"], records, by: "stage", title: (r) => r.company, sub: (r) => r.owner, onMove: (id, column) => leads.update(id, { stage: column }), onOpen: (id) => ... }): drag, keys and a Move menu',
+  'month(div, { records, date: "due", end: "until" (optional), title: (r) => r.name, at: "2026-12", onOpen: (id) => ..., onDay: ("2026-12-24") => ..., onMonth: ("2027-01") => ... })',
+  'chart(div, { rows: [{ label, value }], kind: "bars", "line" or "split" (shares of a total), format: (v) => money(v), label: "Spending per day" })',
+  'picker(div, { options: ["All", "Open"], value, onPick: (v) => ..., label: "Show" }): a filter; undoToast("Lead removed", () => leads.restore(removed))',
 ].join("\n");
 
 const HEADER = (action: string) => `  <header class="toolbar"><h1 class="grow">Title</h1><button class="button primary" id="add">${action}</button></header>`;
@@ -205,13 +211,13 @@ const FRAMES: Readonly<Record<Layout, string>> = {
   board: [
     '<main class="page">',
     HEADER("Add card"),
-    '  <div class="lanes" id="board"><!-- one .lane per column, drawn from the same saved records -->',
-    '    <section class="lane" data-lane="todo">',
-    '      <header class="toolbar"><h2 class="grow">To do</h2><span class="tag">2</span></header>',
-    '      <ul class="list"><li class="tile" draggable="true" data-id="a1">Card title<span class="sub">detail</span><button class="button quiet" data-move="a1">Move to next column</button></li></ul>',
-    '      <p class="sub" hidden>Nothing in this column.</p>',
-    "    </section>",
-    "  </div>",
+    '  <div class="toolbar"><div id="filter"></div></div><!-- picker(filter, ...), only when there is something to filter by -->',
+    '  <div id="board"></div><!-- board(boardDiv, { ... }) draws the lanes, counts, cards and the ways to move them -->',
+    `  ${EMPTY}`,
+    '  <dialog class="dialog" id="edit" aria-labelledby="edit-title"><form>',
+    '    <h2 id="edit-title">Card title</h2><div id="edit-fields"></div><!-- fields(editFields, ...) -->',
+    '    <div class="toolbar"><button class="button">Save</button><button class="button quiet" type="button">Cancel</button></div>',
+    "  </form></dialog>",
     "</main>",
   ].join("\n"),
   dashboard: [
@@ -220,7 +226,7 @@ const FRAMES: Readonly<Record<Layout, string>> = {
     '  <div class="dash">',
     '    <section class="panel"><p class="result"><span class="sub">This week</span><strong class="digits" id="total">$0.00</strong></p>',
     '      <p class="sub" id="change">Up $12.40 on last week</p></section>',
-    '    <section class="panel plot" aria-label="Last 14 days"><svg id="chart" viewBox="0 0 640 220" role="img" aria-label="Amount per day"></svg></section>',
+    '    <section class="panel"><h2>Last 14 days</h2><div id="per-day"></div></section><!-- chart(perDay, { rows: days(...), ... }) -->',
     '    <section class="panel history"><h2>History</h2><ul class="list" id="items"></ul>',
     `    ${EMPTY}</section>`,
     "  </div>",
