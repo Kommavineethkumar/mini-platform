@@ -10,7 +10,7 @@ import { LongList } from "./LongList";
 import { Setting, SettingGroup } from "./SettingsUi";
 
 const Choice = ({ app, busy, onChange }: { app: AgentApp; busy: boolean; onChange: (use: AgentUse) => void }) => (
-  <Select ariaLabel={`What agents may do with ${app.name}`} width={160} value={app.use} disabled={busy} onChange={(v) => onChange(v as AgentUse)} options={AGENT_USES} />
+  <Select ariaLabel={`What agents may do with ${app.name}`} width={220} value={app.use} disabled={busy} onChange={(v) => onChange(v as AgentUse)} options={AGENT_USES} />
 );
 
 export function AgentApps() {
