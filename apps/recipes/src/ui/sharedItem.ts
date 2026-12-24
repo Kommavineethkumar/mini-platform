@@ -18,11 +18,11 @@ export function useSharedItem(item: TeamRecipe | undefined): Discuss | undefined
   if (!item || !item.waiting) there.current = item?.key ?? "";
   const named = item && looking && there.current === item.key ? item : undefined;
   const key = named?.key, title = named?.opened.recipe.title;
-  useEffect(() => { mini.shared.show(key && title ? { key, title } : null); }, [key, title]);
-  useEffect(() => () => mini.shared.show(null), []);
-  const [info, setInfo] = useState(() => mini.shared.info());
-  useEffect(() => mini.shared.onInfo(setInfo), []);
-  return named && info.available ? { count: info.comments, open: () => mini.shared.discuss() } : undefined;
+  useEffect(() => { mini.shared?.show(key && title ? { key, title } : null); }, [key, title]);
+  useEffect(() => () => mini.shared?.show(null), []);
+  const [info, setInfo] = useState(() => mini.shared?.info());
+  useEffect(() => mini.shared?.onInfo(setInfo), []);
+  return named && info?.available ? { count: info.comments, open: () => mini.shared?.discuss() } : undefined;
 }
 
 /** A teammate's link to a shared recipe. It can come before the room or the recipes have loaded, so it waits for both. */
@@ -36,7 +36,7 @@ export function useSharedOpen({ team, ready, held, onWait, onOpen }: {
   const [wanted, setWanted] = useState<string | null>(null);
   const holds = useRef(held);
   holds.current = held;
-  useEffect(() => mini.shared.onOpen((key) => { if (holds.current()) openAnother({ [SHARED_PARAM]: key }); else setWanted(key); }), []);
+  useEffect(() => mini.shared?.onOpen((key) => { if (holds.current()) openAnother({ [SHARED_PARAM]: key }); else setWanted(key); }), []);
   useEffect(() => {
     if (!wanted) return;
     if (team) { onWait(); return; }

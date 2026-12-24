@@ -9,7 +9,7 @@
 import type { CollabRoomOptions, Kv, MiniCollab } from "@mini/sdk";
 import { definitionDigest } from "@mini/sdk/runs";
 import type { CollabEntry } from "@mini/types";
-import { type Recipe, type RecipeInput, KEY, MODE_INFO, newId } from "./core";
+import { type Recipe, type RecipeInput, KEY, MODE_INFO, OWN_THINGS, newId } from "./core";
 import { type OpenedRecipe, makeRecipeFile, readRecipeFile, stepRows } from "./recipeFile";
 import { changeWords, diffValues } from "./runDiff";
 import { eachLong, whenWords } from "./stepEach";
@@ -208,12 +208,12 @@ export function standing(item: TeamRecipe, recipes: readonly Recipe[], links: Te
   return { is: "added", recipe: copy, newer: other, edited: links[copy.id]?.copy !== recipeDigest(copy) };
 }
 
-/** A newer version for the person's copy: the notes they chose for it stay chosen, as a note is never shared. */
+/** A newer version for the person's copy: the note, task or event they chose for it stays chosen, as that is never shared. */
 export const withNotesOf = (copy: Recipe, next: Recipe): Recipe => ({
   ...next,
   inputs: next.inputs.map((i) => {
-    const note = i.type === "note" && copy.inputs.find((c) => c.name === i.name && c.type === "note")?.default;
-    return note ? { ...i, default: note } : i;
+    const chosen = OWN_THINGS.has(i.type) && copy.inputs.find((c) => c.name === i.name && c.type === i.type)?.default;
+    return chosen ? { ...i, default: chosen } : i;
   }),
 });
 
