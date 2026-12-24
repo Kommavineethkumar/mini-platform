@@ -123,7 +123,7 @@ describe("Bot Studio: blueprints", () => {
     expect(field("Role").value).toBe("Daily briefing writer");
     expect(field<HTMLTextAreaElement>("Instructions").value).toContain("briefing");
     const radios = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-    expect(radios.find((r) => r.checked)!.closest("label")!.textContent).toContain("Read only");
+    expect(radios.find((r) => r.checked)!.closest("label")!.textContent).toContain("Look only");
     const checked = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter((x) => x.checked).map((x) => x.closest("label")!.textContent);
     expect(checked.join(" ")).toContain("notes.*");
     expect(checked.join(" ")).toContain("teamboard.*");
@@ -188,7 +188,7 @@ describe("Bot Studio: settings and recovery", () => {
     const sheet = await appears<HTMLElement>('.mini-sheet[aria-label="Bot settings"]');
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     await type(byLabel<HTMLInputElement>("Edit bot role")!, "Field researcher");
-    const readOnly = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent.includes("Read only"))!;
+    const readOnly = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent.includes("Look only"))!;
     await act(() => { readOnly.click(); });
     const files = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent.includes("files.*"))!;
     await act(() => { files.click(); });
@@ -247,7 +247,7 @@ describe("Bot Studio: settings and recovery", () => {
     data.set(`conv-lock:${id}`, { id: "run_stopped", at: Date.now() - LOCK_QUIET_MS - 1000, unresolvedRequests: ["req_1", "req_2"] });
     await act(async () => { await c.refreshBotStatus(id); });
     const banner = await appears<HTMLElement>(".bot-recovery");
-    const group = banner.querySelector<HTMLElement>('[aria-label="Approval requests still open on the host"]')!;
+    const group = banner.querySelector<HTMLElement>('[aria-label="Requests still open"]')!;
     expect([...group.querySelectorAll("code")].map((x) => x.textContent)).toEqual(["req_1", "req_2"]);
     expect(group.textContent).toContain("may still approve them");
     const boxes = () => [...banner.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
@@ -414,7 +414,7 @@ describe("Responsibilities and quiet checks", () => {
     expect(whenText(now + 10 * 60_000, now)).toBe("in 10 min");
     expect(whenText(new Date(2026, 10, 11, 18, 5).getTime(), now)).toBe("today 18:05");
     expect(whenText(new Date(2026, 10, 12, 8, 30).getTime(), now)).toBe("tomorrow 08:30");
-    expect(accessLine({ mode: "ask", scopes: [] })).toBe("Asks before acting · any app");
+    expect(accessLine({ mode: "ask", scopes: [] })).toBe("Ask first · any app");
     expect(BLUEPRINTS.map((b) => b.id)).toEqual(["morning", "triage", "watcher", "research", "custom"]);
   });
 });

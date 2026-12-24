@@ -74,7 +74,7 @@ fn check_manager(tx: &mut Tx<'_>, org_id: &str, member: &str, manager: &str) -> 
         return Err(MiniError::invalid("A person cannot be their own manager.").with_detail(json!({"code": "manager_self"})));
     }
     let Some(m) = tx.org_member(org_id, manager)?.filter(|m| m.status == MemberStatus::Active) else {
-        return Err(MiniError::invalid("The manager must be an active member of this organization."));
+        return Err(MiniError::invalid("The manager must be an active member of this organisation."));
     };
     if m.role == OrgRole::Guest {
         return Err(MiniError::invalid("A guest cannot be anyone's manager.").with_detail(json!({"code": "manager_guest"})));

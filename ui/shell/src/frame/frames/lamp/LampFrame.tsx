@@ -98,7 +98,7 @@ function useRailTip() {
   };
   // The tip reaches over the pane beside the rail, where a native page would draw on top of it.
   useOverlayHold("lamp-rail-tip", !!tip?.text);
-  const element = tip && tip.text ? <span class="lamp-tip" role="presentation" aria-hidden="true" style={{ top: `${tip.y}px` }}>{tip.text}</span> : null;
+  const element = tip?.text ? <span class="lamp-tip" role="presentation" aria-hidden="true" style={{ top: `${tip.y}px` }}>{tip.text}</span> : null;
   return { handlers, element };
 }
 

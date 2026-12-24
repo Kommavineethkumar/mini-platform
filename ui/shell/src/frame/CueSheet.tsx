@@ -405,7 +405,7 @@ function FindCard({ c }: { c: Cue }) {
   }, [q]);
   return (
     <div class="cs-find">
-      <input type="search" aria-label="Find a Team board card or a note to put on this step" placeholder="Find a card or note…" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
+      <input type="search" aria-label="Find a Board card or a note to put on this step" placeholder="Find a card or note…" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
       {hits.length > 0 && (
         <ul class="cs-objs">
           {hits.map((h) => {

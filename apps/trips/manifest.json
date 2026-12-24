@@ -5095,8 +5095,8 @@
     },
     {
       "id": "trips.launcher.open.v1",
-      "title": "Show the trips in the launcher",
-      "description": "The screen behind “Open a trip” in the launcher.",
+      "title": "Show the trips in the command bar",
+      "description": "The screen behind “Open a trip” in the command bar.",
       "input": {
         "type": "object",
         "properties": {

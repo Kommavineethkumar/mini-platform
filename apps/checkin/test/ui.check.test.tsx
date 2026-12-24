@@ -268,7 +268,7 @@ it("keeps the weekly check on Cancel and removes it only after one fresh confirm
 
 it("distinguishes a saved Weekly Check from a failed host schedule update", async () => {
   let saved = false;
-  const scheduleWarning = "The host schedule was not updated: scheduler unavailable";
+  const scheduleWarning = "The schedule was not updated: scheduler unavailable";
   mocks.call.mockImplementation(async (action: string) => {
     if (action === "checkin.check.list.v1") return saved ? listed : { checks: [] };
     if (action === "checkin.check.preview.v1") return {

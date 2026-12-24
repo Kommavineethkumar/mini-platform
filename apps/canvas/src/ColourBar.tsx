@@ -43,6 +43,8 @@ export interface ColourBarProps {
   addText?(id: ShapeId): void;
   /** Says what happened to screen readers. */
   say?(text: string): void;
+  /** The bar's mousedown (keymap.ts `keepBoardKeys`): a press on a chip leaves the keyboard on the board. */
+  keepKeys?(e: MouseEvent): void;
   /** The shapes whose boxes may meet a board rect (the board's spatial index), so the bar can keep clear of them. */
   near?(r: Rect): readonly ShapeId[];
 }
@@ -173,7 +175,7 @@ export function ColourBar(p: ColourBarProps) {
     // Keyed by the selection: a new one (Duplicate, Select all, an undo) brings the bar in afresh at its new place,
     // fading in with the selection outline, instead of jumping there.
     <div key={p.selection.join(" ")} class="colour-bar" role="group" aria-label={!ids.length ? "Text size" : ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
-      data-below={at.below ? "" : undefined} data-over-add={overAdd(at.x, at.y, size.w, stage.clientWidth) ? "" : undefined} style={{ left: at.x, top: at.y }}>
+      data-below={at.below ? "" : undefined} data-over-add={overAdd(at.x, at.y, size.w, stage.clientWidth) ? "" : undefined} style={{ left: at.x, top: at.y }} onMouseDown={p.keepKeys}>
       {ids.length > 0 && BAR_FILLS.map((f) => (
         <button key={f} type="button" class="colour-chip" data-fill={f} title={FILL_LABEL[f]} aria-label={FILL_LABEL[f]} aria-pressed={now === f}
           onClick={() => pick(f)}>

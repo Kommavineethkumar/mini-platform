@@ -109,7 +109,7 @@ export function ChangePassword({ change, target, earlier, asideFirst, generator,
     <h4 class="change-title">Password changed</h4>
     <p class="transfer-text">{target.ok ? `Vault now holds the new password for ${login.name}.` : `${login.name} was changed in Settings.`}</p>
     {kept && (busy === "remove" ? <p class="transfer-text" role="status">Deleting the extra copy…</p> : <>
-      <p class="transfer-text" role="alert">The extra copy is still in Vault: “{kept.name}”. {problem} You can also delete it in the list here, or in Settings, Vault, under Notes.</p>
+      <p class="transfer-text" role="alert">The extra copy is still in Vault: “{kept.name}”. {problem} You can also delete it in the list here, or in Settings › Privacy and security › Vault, under Notes.</p>
       <div class="change-actions"><Button size="sm" onClick={() => void change.removeKept()}>Delete the extra copy</Button></div>
     </>)}
     {earlier.length > 0 && <>
@@ -172,9 +172,9 @@ export function ChangePassword({ change, target, earlier, asideFirst, generator,
           <p>Once {site} has accepted the new password. Mini asks you to allow it.</p>
           {step === "save" && <div class="change-actions"><Button kind={change.copied ? "primary" : ""} size="sm" class={change.copied ? "change-main" : undefined} disabled={saving} busy={saving} onClick={() => void change.store()}>{saving ? "Saving…" : "Save new password"}</Button></div>}
         </> : <>
-          <p>{target.why} Once {site} has accepted the new password, paste it in Settings, Vault: choose {login.name}, then Edit.</p>
+          <p>{target.why} Once {site} has accepted the new password, paste it in Settings › Privacy and security › Vault: choose {login.name}, then Edit.</p>
           {step === "save" && <div class="change-actions">
-            <Button kind={change.copied ? "primary" : ""} size="sm" class={change.copied ? "change-main" : undefined} onClick={openSettings}>Open Settings, Vault</Button>
+            <Button kind={change.copied ? "primary" : ""} size="sm" class={change.copied ? "change-main" : undefined} onClick={openSettings}>Open Vault settings</Button>
             <Button size="sm" kind="ghost" busy={busy === "check"} onClick={() => void change.storedElsewhere()}>I saved it there</Button>
           </div>}
         </>}
@@ -204,10 +204,10 @@ export function KeptNote({ login, copies, openSettings, showCopy }: { login: Ite
   return <section class="change-ask kept-note" aria-label="New password not saved on this login">
     <p>{changedSince(login, newest) ? `Vault still has a new password from a change of this login: “${newest.name}”. ${login.name} was changed after that. If you can sign in at ${site} with the password it has now, delete the copy.`
       : `A new password for this login was made and not saved on it. Vault has it as “${newest.name}”.`}</p>
-    {!changedSince(login, newest) && <p>If {site} already has it: in Settings, Vault, find that note under Notes, press Show and copy it. Then choose {login.name}, Edit, and paste it as the password.</p>}
+    {!changedSince(login, newest) && <p>If {site} already has it: in Settings › Privacy and security › Vault, find that note under Notes, press Show and copy it. Then choose {login.name}, Edit, and paste it as the password.</p>}
     {copies.length > 1 && <p>There {plural(copies.length - 1, "is 1 more", `are ${copies.length - 1} more`)} from earlier tries.</p>}
     <div class="change-actions">
-      <Button size="sm" onClick={openSettings}>Open Settings, Vault</Button>
+      <Button size="sm" onClick={openSettings}>Open Vault settings</Button>
       <Button size="sm" kind="ghost" onClick={() => showCopy(newest)}>Go to the copy</Button>
     </div>
   </section>;

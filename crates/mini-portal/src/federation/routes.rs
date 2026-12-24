@@ -310,7 +310,7 @@ async fn put_me(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<M
                 Some(k) => {
                     let o = find_org(tx, k)?;
                     if !super::active(tx, &o.id, &c.user.id)? {
-                        return Err(MiniError::invalid("Choose an organization you are an active member of."));
+                        return Err(MiniError::invalid("Choose an organisation you are an active member of."));
                     }
                     Some(o.id)
                 }

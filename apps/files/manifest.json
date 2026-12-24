@@ -66,8 +66,8 @@
     { "id": "files.trash.open.v1", "title": "Open Trash", "input": { "type": "object", "properties": {} }, "output": { "type": "object" }, "sideEffect": "none", "handler": "ui" },
     {
       "id": "files.launcher.search.v1",
-      "title": "Search files in the launcher",
-      "description": "Workspace files by name as a screen of Mini's launcher. To search files, use files.search.v1.",
+      "title": "Search files in the command bar",
+      "description": "Workspace files by name as a screen of Mini's command bar. To search files, use files.search.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -166,42 +166,42 @@
       "key": "labsPreviews",
       "type": "boolean",
       "title": "Labs: See a folder's pictures as a grid",
-      "description": "A folder that holds pictures can show them as a grid, so you find one by how it looks. Press a picture to see it larger. Nothing in your files changes. Off by default; also in Settings › Labs.",
+      "description": "A folder that holds pictures can show them as a grid, so you find one by how it looks. Press a picture to see it larger. Nothing in your files changes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTables",
       "type": "boolean",
       "title": "Labs: Sort and add up a table",
-      "description": "A CSV or TSV file opens as a table you can work with: press a heading to sort, type to keep only the rows you want, and read the total, average, lowest and highest of each number column under it. The file itself never changes. Off by default; also in Settings › Labs.",
+      "description": "A CSV or TSV file opens as a table you can work with: press a heading to sort, type to keep only the rows you want, and read the total, average, lowest and highest of each number column under it. The file itself never changes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPick",
       "type": "boolean",
       "title": "Labs: Pick several files",
-      "description": "Pick several files and folders at once, with the tick box on a row, with ⌘ or Ctrl, Shift or Space, then move, copy, rename or move them all to Trash. It shows how far it is, can be stopped, and one Undo takes the whole job back. Off by default; also in Settings › Labs.",
+      "description": "Pick several files and folders at once, with the tick box on a row, with ⌘ or Ctrl, Shift or Space, then move, copy, rename or move them all to Trash. It shows how far it is, can be stopped, and one Undo takes the whole job back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSpace",
       "type": "boolean",
       "title": "Labs: Where the space goes",
-      "description": "Adds “What takes up space” to the More menu in Files. It looks through the folder on screen and shows its folders and files by size, the biggest files, and files kept more than once, each of which you can open or move to Trash. Off by default; also in Settings › Labs.",
+      "description": "Adds “What takes up space” to the More menu in Files. It looks through the folder on screen and shows its folders and files by size, the biggest files, and files kept more than once, each of which you can open or move to Trash. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCompare",
       "type": "boolean",
       "title": "Labs: Compare two files",
-      "description": "Adds “Compare with…” to a file’s More menu. It says which of two files is newer and what is different: words in a text, rows in a CSV, pictures side by side. Nothing in your files changes. Off by default; also in Settings › Labs.",
+      "description": "Adds “Compare with…” to a file’s More menu. It says which of two files is newer and what is different: words in a text, rows in a CSV, pictures side by side. Nothing in your files changes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFolderNote",
       "type": "boolean",
       "title": "Labs: A folder’s own notes",
-      "description": "While no file is chosen, the empty side of Files shows the folder’s README laid out as a page. Where a folder has none, it offers to add one, named and ready to write in. Choosing a file puts it away. Off by default; also in Settings › Labs.",
+      "description": "While no file is chosen, the empty side of Files shows the folder’s README laid out as a page. Where a folder has none, it offers to add one, named and ready to write in. Choosing a file puts it away. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -215,161 +215,161 @@
       "key": "labsNames",
       "type": "boolean",
       "title": "Labs: Names from what is inside",
-      "description": "Adds “Suggest better names…” to the More menu of a folder that holds names like scan0012 or IMG_2034. Files reads the start of each one on this device and offers a name from its heading, first line, email subject or the date a photo was taken, written like the other names in the folder. You can change or leave out any of them, and one Undo puts the old names back. Off by default; also in Settings › Labs.",
+      "description": "Adds “Suggest better names…” to the More menu of a folder that holds names like scan0012 or IMG_2034. Files reads the start of each one on this device and offers a name from its heading, first line, email subject or the date a photo was taken, written like the other names in the folder. You can change or leave out any of them, and one Undo puts the old names back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTree",
       "type": "boolean",
       "title": "Labs: The whole folder tree",
-      "description": "Adds “Show as a tree” to the More menu in Files. Folders then open in place with their own arrow, or with the right and left arrow keys, so you can see several at once, and the folders of the open file open for you. Kept for each workspace. Off by default; also in Settings › Labs.",
+      "description": "Adds “Show as a tree” to the More menu in Files. Folders then open in place with their own arrow, or with the right and left arrow keys, so you can see several at once, and the folders of the open file open for you. Kept for each workspace. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsGitMarks",
       "type": "boolean",
       "title": "Labs: What changed since your last commit",
-      "description": "For a folder kept in git, the list says which files are new or changed since your last commit and how many a folder holds. “Changed” shows them all together, a file opens at what changed, and its history is in its More menu. It only reads git. Off by default; also in Settings › Labs.",
+      "description": "For a folder kept in git, the list says which files are new or changed since your last commit and how many a folder holds. “Changed” shows them all together, a file opens at what changed, and its history is in its More menu. It only reads git. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsShelf",
       "type": "boolean",
       "title": "Labs: Shared files",
-      "description": "In a team workspace, adds “Share with” to a file's More menu and “Shared files” to the folder's. Sharing puts a copy of that one file where everyone in the workspace can look at it, comment on it and save it; nothing is shared until you press “Share file”. When you update one you can say what changed; teammates see the difference and can bring the copy they saved up to date. Files there can be put in groups, and teammates see which ones you open. You can also ask teammates for a file, share several picked files at once, and send words there from other apps with “Send to…”. Personal workspaces have no teammates, so nothing changes there. Off by default; also in Settings › Labs.",
+      "description": "In a team workspace, adds “Share with” to a file's More menu and “Shared files” to the folder's. Sharing puts a copy of that one file where everyone in the workspace can look at it, comment on it and save it; nothing is shared until you press “Share file”. When you update one you can say what changed; teammates see the difference and can bring the copy they saved up to date. Files there can be put in groups, and teammates see which ones you open. You can also ask teammates for a file, share several picked files at once, and send words there from other apps with “Send to…”. Personal workspaces have no teammates, so nothing changes there. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCopies",
       "type": "boolean",
       "title": "Labs: Clear out copies",
-      "description": "Adds “Find copies…” to the More menu in Files. It looks through the folder for files that are exactly the same and for pictures that look alike, marks one of each to keep and says why, first of all a file your notes link to. One button moves the rest to Trash, and one Undo puts them all back. Pictures are compared on this device. Off by default; also in Settings › Labs.",
+      "description": "Adds “Find copies…” to the More menu in Files. It looks through the folder for files that are exactly the same and for pictures that look alike, marks one of each to keep and says why, first of all a file your notes link to. One button moves the rest to Trash, and one Undo puts them all back. Pictures are compared on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPapers",
       "type": "boolean",
       "title": "Labs: Photos of papers to a PDF",
-      "description": "Adds “Make a PDF from photos…” to picked photos, to a photo's More menu and to a folder that holds photos of papers. Each paper is found, straightened and cleaned on this device: shadows go, the paper is white. You put the pages in order, turn them, set the corners yourself where needed and choose the look. The PDF is saved beside the photos, which stay as they are, and one Undo takes it back. Off by default; also in Settings › Labs.",
+      "description": "Adds “Make a PDF from photos…” to picked photos, to a photo's More menu and to a folder that holds photos of papers. Each paper is found, straightened and cleaned on this device: shadows go, the paper is white. You put the pages in order, turn them, set the corners yourself where needed and choose the look. The PDF is saved beside the photos, which stay as they are, and one Undo takes it back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPhotos",
       "type": "boolean",
       "title": "Labs: Go through photos",
-      "description": "Adds “Look through photos” to a folder that is mostly photos. They stand in rows in their own shapes, day by day. Press one to see it large, and say Keep, Leave or Not sure with one key each. Shots of the same moment are shown side by side, with a hint about which is sharpest. Your choices stay on this device, so you can stop and go on another day. At the end you copy or move the kept ones to a folder, or move the others to Trash, and one Undo takes it back. No file is touched before that. Off by default; also in Settings › Labs.",
+      "description": "Adds “Look through photos” to a folder that is mostly photos. They stand in rows in their own shapes, day by day. Press one to see it large, and say Keep, Leave or Not sure with one key each. Shots of the same moment are shown side by side, with a hint about which is sharpest. Your choices stay on this device, so you can stop and go on another day. At the end you copy or move the kept ones to a folder, or move the others to Trash, and one Undo takes it back. No file is touched before that. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPdfPages",
       "type": "boolean",
       "title": "Labs: Arrange PDF pages",
-      "description": "Adds “Arrange pages…” to a PDF's More menu, and “Put into one PDF…” to picked PDFs and pictures. You see every page, drag them into order, turn them, leave some out, add another file, or split a PDF into several. Everything happens on this device. The pages are copied as they are, so nothing gets blurred and text can still be searched. It always makes a new file, your own stay as they are, and one Undo takes the new one away. Off by default; also in Settings › Labs.",
+      "description": "Adds “Arrange pages…” to a PDF's More menu, and “Put into one PDF…” to picked PDFs and pictures. You see every page, drag them into order, turn them, leave some out, add another file, or split a PDF into several. Everything happens on this device. The pages are copied as they are, so nothing gets blurred and text can still be searched. It always makes a new file, your own stay as they are, and one Undo takes the new one away. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFileStory",
       "type": "boolean",
       "title": "Labs: About this file",
-      "description": "Adds “About this file” to a file’s More menu: the web page it was saved from or the file it was made from, the notes, tasks and files that point to it, and its copies. When you rename, move or trash a file that something links to, one line says so and can update the link. Everything stays on this device. Off by default; also in Settings › Labs.",
+      "description": "Adds “About this file” to a file’s More menu: the web page it was saved from or the file it was made from, the notes, tasks and files that point to it, and its copies. When you rename, move or trash a file that something links to, one line says so and can update the link. Everything stays on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFilesTable",
       "type": "boolean",
       "title": "Labs: Make a table from these files",
-      "description": "Adds “Make a table from these files…” to a folder's More menu and to picked files. Files reads each invoice, receipt, letter or order on this device and fills one row for it: date, who, number, total, tax, or columns you name. Press a cell to see the place in the file it came from. Cells it is not certain of are marked and offered to check, and an empty one stays empty. It points out the same invoice twice and sums that do not come out. Save it as an Excel or CSV file beside the others; your corrections are kept for the next time. Off by default; also in Settings › Labs.",
+      "description": "Adds “Make a table from these files…” to a folder's More menu and to picked files. Files reads each invoice, receipt, letter or order on this device and fills one row for it: date, who, number, total, tax, or columns you name. Press a cell to see the place in the file it came from. Cells it is not certain of are marked and offered to check, and an empty one stays empty. It points out the same invoice twice and sums that do not come out. Save it as an Excel or CSV file beside the others; your corrections are kept for the next time. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSmallPdf",
       "type": "boolean",
       "title": "Labs: Make a PDF smaller",
-      "description": "Adds “Make it smaller…” to a PDF's More menu, and to picked PDFs. Choose what the copy is for: reading on a screen, a form that allows only so many MB, or the same quality with nothing left over in the file. You see the real size of each before anything is saved, and can compare a page before and after. Text, links and forms stay as they are. Everything happens on this device, your own file is never touched, and one Undo takes the copy away. Off by default; also in Settings › Labs.",
+      "description": "Adds “Make it smaller…” to a PDF's More menu, and to picked PDFs. Choose what the copy is for: reading on a screen, a form that allows only so many MB, or the same quality with nothing left over in the file. You see the real size of each before anything is saved, and can compare a page before and after. Text, links and forms stay as they are. Everything happens on this device, your own file is never touched, and one Undo takes the copy away. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsAskFolder",
       "type": "boolean",
       "title": "Labs: Ask this folder",
-      "description": "Adds “Ask this folder…” to the More menu in Files. Ask in your own words and it shows where your text files talk about it, on this device. Press “Answer from these” and the Agent answers from those passages alone, with a number for each source. Off by default; also in Settings › Labs.",
+      "description": "Adds “Ask this folder…” to the More menu in Files. Ask in your own words and it shows where your text files talk about it, on this device. Press “Answer from these” and the Agent answers from those passages alone, with a number for each source. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSendReady",
       "type": "boolean",
       "title": "Labs: Pictures ready to send",
-      "description": "Adds “Get ready to send…” to a picture's menu in Files, and to a folder that holds several. It makes copies that are small enough for a message or a form, takes out what a photo says about you, like where it was taken, on which phone and when, and shows you each copy beside the original. Your originals stay as they are, and one Undo takes the copies away. Everything happens on this device. Off by default; also in Settings › Labs.",
+      "description": "Adds “Get ready to send…” to a picture's menu in Files, and to a folder that holds several. It makes copies that are small enough for a message or a form, takes out what a photo says about you, like where it was taken, on which phone and when, and shows you each copy beside the original. Your originals stay as they are, and one Undo takes the copies away. Everything happens on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsZip",
       "type": "boolean",
       "title": "Labs: Look inside a zip",
-      "description": "Press a .zip in Files to see what it holds, look at a file in it without unpacking, and see what you already have from it. Unpack all of it, some files, or only what is new or changed. “Make a zip” packs a folder or the files you picked. Nothing is ever replaced, and one Undo takes it back. Off by default; also in Settings › Labs.",
+      "description": "Press a .zip in Files to see what it holds, look at a file in it without unpacking, and see what you already have from it. Unpack all of it, some files, or only what is new or changed. “Make a zip” packs a folder or the files you picked. Nothing is ever replaced, and one Undo takes it back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPictureEdit",
       "type": "boolean",
       "title": "Labs: Crop and resize a picture",
-      "description": "Adds “Edit picture…” to a picture. Crop it, turn it, make it smaller or save it as PNG, JPEG or WebP, with the size of the new file shown before you save. It is saved as a copy beside the first one, and the place and camera details in a photo are left out of the copy. Off by default; also in Settings › Labs.",
+      "description": "Adds “Edit picture…” to a picture. Crop it, turn it, make it smaller or save it as PNG, JPEG or WebP, with the size of the new file shown before you save. It is saved as a copy beside the first one, and the place and camera details in a photo are left out of the copy. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsKinds",
       "type": "boolean",
       "title": "Labs: See Word, Excel, sound and video",
-      "description": "Word documents, Excel sheets and PowerPoint slides show their words in the preview, and sound and video files play there. Files are only read, on this device. Layout, pictures and comments in a document are not shown, and the preview says so. Off by default; also in Settings › Labs.",
+      "description": "Word documents, Excel sheets and PowerPoint slides show their words in the preview, and sound and video files play there. Files are only read, on this device. Layout, pictures and comments in a document are not shown, and the preview says so. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsOtherWorkspace",
       "type": "boolean",
       "title": "Labs: Copy files to another workspace",
-      "description": "Adds “Copy to another workspace…” to a file’s or folder’s menu and to picked files. You choose the workspace, and Mini says what goes along and what stays. The original does not change, nothing there is replaced, and one Undo moves the copies to that workspace’s Trash. An organisation’s files stay in its workspaces. Off by default; also in Settings › Labs.",
+      "description": "Adds “Copy to another workspace…” to a file’s or folder’s menu and to picked files. You choose the workspace, and Mini says what goes along and what stays. The original does not change, nothing there is replaced, and one Undo moves the copies to that workspace’s Trash. An organisation’s files stay in its workspaces. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFinder",
       "type": "boolean",
       "title": "Labs: Find a file you half remember",
-      "description": "Adds “Find a file…” to the More menu in Files. Choose what you still know: the kind of file, when it changed, how big it was, part of its name or a word inside it. It looks through every folder here and shows what fits, newest first. Keep a search to run it again. Off by default; also in Settings › Labs.",
+      "description": "Adds “Find a file…” to the More menu in Files. Choose what you still know: the kind of file, when it changed, how big it was, part of its name or a word inside it. It looks through every folder here and shows what fits, newest first. Keep a search to run it again. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFolderCheckpoint",
       "type": "boolean",
       "title": "Labs: Keep a folder as it is now",
-      "description": "Adds “Keep or put back this folder…” to the More menu in Files. It keeps a copy of the whole folder, pictures and subfolders too. Later it shows which files changed, are gone or are new, and puts back the ones you tick. What they replace goes to Trash, and one Undo takes it all back. Off by default; also in Settings › Labs.",
+      "description": "Adds “Keep or put back this folder…” to the More menu in Files. It keeps a copy of the whole folder, pictures and subfolders too. Later it shows which files changed, are gone or are new, and puts back the ones you tick. What they replace goes to Trash, and one Undo takes it all back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsMakeFrom",
       "type": "boolean",
       "title": "Labs: Make something from a file",
-      "description": "Adds “Make from this…” to the menu of a file or folder in Files, in place of “Add to a task…”. Choose a note, a task or an event. It has the file's name and a link that opens the file again, also after you rename or move it in Files. The link works on this computer only and does not say where the file is kept. “Send to…” then takes the same link along. Off by default; also in Settings › Labs.",
+      "description": "Adds “Make from this…” to the menu of a file or folder in Files, in place of “Add to a task…”. Choose a note, a task or an event. It has the file's name and a link that opens the file again, also after you rename or move it in Files. The link works on this computer only and does not say where the file is kept. “Send to…” then takes the same link along. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFlags",
       "type": "boolean",
       "title": "Labs: Files to come back to",
-      "description": "Adds “Mark…” to a file or folder. Give it a colour with a name you choose, a few words on what it waits for, and a day if there is one. “Marked” in the More menu lists them all, the nearest day first, wherever they are kept. Marks follow a file that is renamed or moved in Files, and the file itself never changes. Off by default; also in Settings › Labs.",
+      "description": "Adds “Mark…” to a file or folder. Give it a colour with a name you choose, a few words on what it waits for, and a day if there is one. “Marked” in the More menu lists them all, the nearest day first, wherever they are kept. Marks follow a file that is renamed or moved in Files, and the file itself never changes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFolderSetup",
       "type": "boolean",
       "title": "Labs: Start a folder the way you always do",
-      "description": "Adds “Keep this layout…” to a folder. It keeps the subfolders and the starter files you choose, and which words in their names change each time. “New from a layout…” then asks for those words, shows what will be made, and makes it. Nothing is replaced, and one Undo takes it away. Off by default; also in Settings › Labs.",
+      "description": "Adds “Keep this layout…” to a folder. It keeps the subfolders and the starter files you choose, and which words in their names change each time. “New from a layout…” then asks for those words, shows what will be made, and makes it. Nothing is replaced, and one Undo takes it away. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNewHere",
       "type": "boolean",
       "title": "Labs: What is new here",
-      "description": "Marks files that are new or changed since you last opened a folder, and adds “What is new here…” to the More menu: added, changed, renamed and gone, by day, in this folder and the ones inside it. Files remembers only names, sizes and dates, on this device. Off by default; also in Settings › Labs.",
+      "description": "Marks files that are new or changed since you last opened a folder, and adds “What is new here…” to the More menu: added, changed, renamed and gone, by day, in this folder and the ones inside it. Files remembers only names, sizes and dates, on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ]

@@ -2191,7 +2191,7 @@
     {
       "id": "schedule.dates.day.v1",
       "title": "List dates from your apps",
-      "description": "The days that the apps picked under Dates from your apps know, such as a trip, a bill or a chore, for the launcher's answer about a day or a week. Answered only to the person; every other app and every assistant is refused. Empty while that Labs switch is off or no app is picked.",
+      "description": "The days that the apps picked under Dates from your apps know, such as a trip, a bill or a chore, for the command bar's answer about a day or a week. Answered only to the person; every other app and every assistant is refused. Empty while that Labs switch is off or no app is picked.",
       "input": {
         "type": "object",
         "properties": {
@@ -2416,8 +2416,8 @@
     },
     {
       "id": "schedule.launcher.next.v1",
-      "title": "Show what's next in the launcher",
-      "description": "The coming events as a screen of Mini's launcher. To read the schedule, use schedule.events.list.v1.",
+      "title": "Show what's next in the command bar",
+      "description": "The coming events as a screen of Mini's command bar. To read the schedule, use schedule.events.list.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -2829,147 +2829,147 @@
       "key": "labsRiver",
       "type": "boolean",
       "title": "Labs: The day at a glance",
-      "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told (if you share when you are busy, others see only that you are). Off by default; also in Settings › Labs.",
+      "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told (if you share when you are busy, others see only that you are). Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFindTime",
       "type": "boolean",
       "title": "Labs: Find a time",
-      "description": "While you make or edit an event with people on it, the form offers the next few times of that length on weekdays between 8 AM and 6 PM when nobody on it is busy, and says when someone is busy at the time you chose. A press fills in the start and the end. It goes by the events on this schedule, your own Only me events, whose titles are never shown there, and the busy times other people share; other calendars are not visible to it. Nothing is saved until you save, and nobody is told. Off by default; also in Settings › Labs.",
+      "description": "While you make or edit an event with people on it, the form offers the next few times of that length on weekdays between 8 AM and 6 PM when nobody on it is busy, and says when someone is busy at the time you chose. A press fills in the start and the end. It goes by the events on this schedule, your own Only me events, whose titles are never shown there, and the busy times other people share; other calendars are not visible to it. Nothing is saved until you save, and nobody is told. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsHoldFocus",
       "type": "boolean",
       "title": "Labs: Hold focus time",
-      "description": "In the Week and Day views, one line says how many open stretches of 90 minutes or more are left in the week's working hours (weekdays, 8 AM to 6 PM), around the events you are on. Time your team keeps free of meetings is offered first. A press holds up to two hours of one as an Only me event called Focus time, with an undo. It stays on this device, nobody is told (if you share when you are busy, others see only that you are), and no other event is changed. Off by default; also in Settings › Labs.",
+      "description": "In the Week and Day views, one line says how many open stretches of 90 minutes or more are left in the week's working hours (weekdays, 8 AM to 6 PM), around the events you are on. Time your team keeps free of meetings is offered first. A press holds up to two hours of one as an Only me event called Focus time, with an undo. It stays on this device, nobody is told (if you share when you are busy, others see only that you are), and no other event is changed. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSecondClock",
       "type": "boolean",
       "title": "Labs: Second clock",
-      "description": "Choose one more city or time zone and give it a short name: the Week and Day views then show its time beside each hour, and an event says when it is there, with the day when it is another one. Each day is worked out on its own, so half-hour zones and changes of clocks are right. The choice stays on this device. Off by default; also in Settings › Labs.",
+      "description": "Choose one more city or time zone and give it a short name: the Week and Day views then show its time beside each hour, and an event says when it is there, with the day when it is another one. Each day is worked out on its own, so half-hour zones and changes of clocks are right. The choice stays on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTypeEvent",
       "type": "boolean",
       "title": "Labs: Type an event",
-      "description": "New event first shows one line to type in, such as “Design review Tue 3pm 45 min with Asha”. It shows the day, time, length, people and repeat it understood while you type, and Enter opens the event form filled in, to look at before you save. Words it does not understand become the title. It reads English only, on this device with no AI, and matches people only to those already on this schedule. Off by default; also in Settings › Labs.",
+      "description": "New event first shows one line to type in, such as “Design review Tue 3pm 45 min with Asha”. It shows the day, time, length, people and repeat it understood while you type, and Enter opens the event form filled in, to look at before you save. Words it does not understand become the title. It reads English only, on this device with no AI, and matches people only to those already on this schedule. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsDayLoad",
       "type": "boolean",
       "title": "Labs: How full each day is",
-      "description": "In the Week view, each weekday shows a slim bar and a few words, such as “5 hr booked” or “Mostly free”, for the part of its working hours (8 AM to 6 PM) covered by events you host or are on; events at the same time count once. When one day stands out, a line names it and an open part of the week, unless Hold focus time already has its line there. It goes by this schedule and your own Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
+      "description": "In the Week view, each weekday shows a slim bar and a few words, such as “5 hr booked” or “Mostly free”, for the part of its working hours (8 AM to 6 PM) covered by events you host or are on; events at the same time count once. When one day stands out, a line names it and an open part of the week, unless Hold focus time already has its line there. It goes by this schedule and your own Only me events; other calendars are not visible to it. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsEndEarly",
       "type": "boolean",
       "title": "Labs: End a little early",
-      "description": "A new event whose length you have not chosen starts out a little shorter, so there is a gap before the next: 5 minutes off half an hour or more, 10 off an hour or more, so the usual hour starts as 50 minutes. The form says so, and one press uses the full length. Find a time then looks for the shorter length. A length or an end you type, a time you draw on the grid, planned live sessions, imports and events that already exist are left as they are. Off by default; also in Settings › Labs.",
+      "description": "A new event whose length you have not chosen starts out a little shorter, so there is a gap before the next: 5 minutes off half an hour or more, 10 off an hour or more, so the usual hour starts as 50 minutes. The form says so, and one press uses the full length. Find a time then looks for the shorter length. A length or an end you type, a time you draw on the grid, planned live sessions, imports and events that already exist are left as they are. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsShareFree",
       "type": "boolean",
       "title": "Labs: Share when you are free",
-      "description": "Adds “Copy my free times” to the More menu. It lists your open times in working hours (weekdays, 8 AM to 6 PM) over the next 3, 5 or 10 working days, lets you leave some out, shows the text they make and copies it for you to paste. With the Second clock experiment on and set, each time is also given in that place's time. The text has no event titles or people, and nothing is sent. It goes by the events you are on in this schedule and your Only me events, and leaves out time your team keeps free of meetings; other calendars are not visible to it. Off by default; also in Settings › Labs.",
+      "description": "Adds “Copy my free times” to the More menu. It lists your open times in working hours (weekdays, 8 AM to 6 PM) over the next 3, 5 or 10 working days, lets you leave some out, shows the text they make and copies it for you to paste. With the Second clock experiment on and set, each time is also given in that place's time. The text has no event titles or people, and nothing is sent. It goes by the events you are on in this schedule and your Only me events, and leaves out time your team keeps free of meetings; other calendars are not visible to it. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsEveryonesDay",
       "type": "boolean",
       "title": "Labs: Everyone's day",
-      "description": "Adds “Everyone's day” to the More menu in the Day view: one narrow column for each person, yours first, then the people named on this schedule, those with events that day before the others (8 at first, then more on a press). A soft band marks when nobody shown is busy in working hours (weekdays, 8 AM to 6 PM), and pressing it starts a new event at that time with the people shown, in the usual form. Only events on this schedule and the busy times people share count; other calendars are not visible to it. A busy time someone shares appears as “Busy” in their column, with nothing to open. Your Only me events appear as “Busy”, in your own column. Off by default; also in Settings › Labs.",
+      "description": "Adds “Everyone's day” to the More menu in the Day view: one narrow column for each person, yours first, then the people named on this schedule, those with events that day before the others (8 at first, then more on a press). A soft band marks when nobody shown is busy in working hours (weekdays, 8 AM to 6 PM), and pressing it starts a new event at that time with the people shown, in the usual form. Only events on this schedule and the busy times people share count; other calendars are not visible to it. A busy time someone shares appears as “Busy” in their column, with nothing to open. Your Only me events appear as “Busy”, in your own column. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNoteTodos",
       "type": "boolean",
       "title": "Labs: To-dos from your notes",
-      "description": "Open checkboxes in your notes whose line names a date, such as “- [ ] Send the photos 12 Jan”, show on that day beside your events, the way Board tasks do. A press opens the note at that line, and ticking it there takes it off the schedule. Only you see them: nothing is added to this schedule or sent to anyone, and Notes is only read. The More menu can hide them. Off by default; also in Settings › Labs.",
+      "description": "Open checkboxes in your notes whose line names a date, such as “- [ ] Send the photos 12 Jan”, show on that day beside your events, the way Board tasks do. A press opens the note at that line, and ticking it there takes it off the schedule. Only you see them: nothing is added to this schedule or sent to anyone, and Notes is only read. The More menu can hide them. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFitTasks",
       "type": "boolean",
       "title": "Labs: Fit my tasks into the week",
-      "description": "Adds “Fit my tasks” to the More menu in the Week and Day views, and one line above them when tasks of yours due that week have no time set aside. It proposes a time for each Board task you tick, and for each to-do in your notes with a date in that week or up to two weeks past: on weekdays between 8 AM and 6 PM, around the events you are on, before the task is due, at most four hours a day. A to-do gets 15 minutes, and up to four quick ones share one block. You can move a proposed time, choose another or leave it out; nothing is added until you press Add, and one press undoes it. The blocks are Only me events on this device: nobody is told, and the Board and Notes are only read, unless you press Tick it off on a to-do in its block. Notes is read only while the panel is open or a block for one of its to-dos is on your schedule. A block that passed while its task is still open can be moved on or dropped, and time kept for a finished task can be freed. Off by default; also in Settings › Labs.",
+      "description": "Adds “Fit my tasks” to the More menu in the Week and Day views, and one line above them when tasks of yours due that week have no time set aside. It proposes a time for each Board task you tick, and for each to-do in your notes with a date in that week or up to two weeks past: on weekdays between 8 AM and 6 PM, around the events you are on, before the task is due, at most four hours a day. A to-do gets 15 minutes, and up to four quick ones share one block. You can move a proposed time, choose another or leave it out; nothing is added until you press Add, and one press undoes it. The blocks are Only me events on this device: nobody is told, and the Board and Notes are only read, unless you press Tick it off on a to-do in its block. Notes is read only while the panel is open or a block for one of its to-dos is on your schedule. A block that passed while its task is still open can be moved on or dropped, and time kept for a finished task can be freed. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRepeatWeek",
       "type": "boolean",
       "title": "Labs: Repeat a week",
-      "description": "Adds “Repeat a week…” to the More menu. It lists the single events of a week that you host or are on, and makes the ones you tick again in another week, at the same times. Events that repeat are left out. Each row says when an event is there already or when the time overlaps with something of yours. A copy keeps the notes and join link; Only me events stay Only me, and other people are left off shared copies unless you choose to keep them. Nothing is added until you press Add, and one Undo takes back all that was added. Off by default; also in Settings › Labs.",
+      "description": "Adds “Repeat a week…” to the More menu. It lists the single events of a week that you host or are on, and makes the ones you tick again in another week, at the same times. Events that repeat are left out. Each row says when an event is there already or when the time overlaps with something of yours. A copy keeps the notes and join link; Only me events stay Only me, and other people are left off shared copies unless you choose to keep them. Nothing is added until you press Add, and one Undo takes back all that was added. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsWeekWent",
       "type": "boolean",
       "title": "Labs: Where the week went",
-      "description": "Adds “Where the week went…” to the More menu in the Week view. It says how many hours of the week shown were in events, how that compares with the week before, how much of the working hours (weekdays, 8 AM to 6 PM) it was, the longest open stretch, and what took the most time, by title. It counts only your own time: events you host or are on and your Only me events, without those you answered Can’t, by the times on the schedule. A week that is not over counts up to now; one still ahead is called planned. You can copy it as text. Nothing is kept or sent. Off by default; also in Settings › Labs.",
+      "description": "Adds “Where the week went…” to the More menu in the Week view. It says how many hours of the week shown were in events, how that compares with the week before, how much of the working hours (weekdays, 8 AM to 6 PM) it was, the longest open stretch, and what took the most time, by title. It counts only your own time: events you host or are on and your Only me events, without those you answered Can’t, by the times on the schedule. A week that is not over counts up to now; one still ahead is called planned. You can copy it as text. Nothing is kept or sent. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsBring",
       "type": "boolean",
       "title": "Labs: Have things ready for a meeting",
-      "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. A note or file that was written in since last time says so. Other apps are only asked while you search, and Notes and Files about what is on the list while it is on screen. Off by default; also in Settings › Labs.",
+      "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. A note or file that was written in since last time says so. Other apps are only asked while you search, and Notes and Files about what is on the list while it is on screen. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsDateDone",
       "type": "boolean",
       "title": "Labs: Tick off from Schedule",
-      "description": "Works with “Dates from your apps”. Press a chore, a bill you pay yourself or a day to say hello in Schedule and mark it done there, with Undo: it is recorded in Chores, Bills or Keep in touch, as if you had pressed it in that app. An event you set aside for one of them has the same button. Schedule runs only what that app offers for its own things, and only when you press. Off by default; also in Settings › Labs.",
+      "description": "Works with “Dates from your apps”. Press a chore, a bill you pay yourself or a day to say hello in Schedule and mark it done there, with Undo: it is recorded in Chores, Bills or Keep in touch, as if you had pressed it in that app. An event you set aside for one of them has the same button. Schedule runs only what that app offers for its own things, and only when you press. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsDateTime",
       "type": "boolean",
       "title": "Labs: Time for your dates",
-      "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Pressing a trip also lists your events on its days and, in a schedule others see, offers to fill in an event called Away for those days: it says nothing of the trip, and nobody sees it until you create it. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see the hours you set aside. Off by default; also in Settings › Labs.",
+      "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Pressing a trip also lists your events on its days and, in a schedule others see, offers to fill in an event called Away for those days: it says nothing of the trip, and nobody sees it until you create it. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see the hours you set aside. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRestOfDay",
       "type": "boolean",
       "title": "Labs: Move the rest of the day",
-      "description": "Adds “Running late…” to the More menu in Schedule: choose 15, 30, 45 or 60 minutes, or start again from now, and see where the rest of today would go before anything moves. Only time you set aside for tasks or focus moves, and other Only me events when you tick them; meetings, repeating events and shared events stay. The new times keep to your working hours. What does not fit today can go to the next open time or stay. Undo puts it all back, and nobody is told. One line above the days also says when a Focus block goes on into the next block you planned; for that, Focus is asked once a minute while you have one today. Off by default; also in Settings › Labs.",
+      "description": "Adds “Running late…” to the More menu in Schedule: choose 15, 30, 45 or 60 minutes, or start again from now, and see where the rest of today would go before anything moves. Only time you set aside for tasks or focus moves, and other Only me events when you tick them; meetings, repeating events and shared events stay. The new times keep to your working hours. What does not fit today can go to the next open time or stay. Undo puts it all back, and nobody is told. One line above the days also says when a Focus block goes on into the next block you planned; for that, Focus is asked once a minute while you have one today. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsAppDates",
       "type": "boolean",
       "title": "Labs: Dates from your apps",
-      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Where you pick the apps you can also ask for one note in the morning with what they have on that day. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+      "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The command bar names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Where you pick the apps you can also ask for one note in the morning with what they have on that day. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsGetReady",
       "type": "boolean",
       "title": "Labs: Get ready for what is next",
-      "description": "From half an hour before one of your meetings, its card in Up next also says who is coming, what there is to talk about, and what last time left: the points nobody got to and the next steps, yours first. With “Have things ready for a meeting” on, what you put on the event opens from the card too. Everything on it is in the event already, so nobody sees more than before, and a cross puts it away for that meeting. Off by default; also in Settings › Labs.",
+      "description": "From half an hour before one of your meetings, its card in Up next also says who is coming, what there is to talk about, and what last time left: the points nobody got to and the next steps, yours first. With “Have things ready for a meeting” on, what you put on the event opens from the card too. Everything on it is in the event already, so nobody sees more than before, and a cross puts it away for that meeting. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsEarlier",
       "type": "boolean",
       "title": "Labs: Earlier times of a meeting",
-      "description": "Adds “Earlier” to a repeating event of a shared schedule: what was decided on earlier dates, the next steps and whose they were, and what nobody got to, the latest date first, for the last 90 days. A step that became a task opens it on the Board, and one press puts a step or a point on the list for this time. Everyone here can read those dates already; nothing is added until you press. Off by default; also in Settings › Labs.",
+      "description": "Adds “Earlier” to a repeating event of a shared schedule: what was decided on earlier dates, the next steps and whose they were, and what nobody got to, the latest date first, for the last 90 days. A step that became a task opens it on the Board, and one press puts a step or a point on the list for this time. Everyone here can read those dates already; nothing is added until you press. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsWorkHours",
       "type": "boolean",
       "title": "Labs: My working hours",
-      "description": "Adds “My working hours…” to the More menu: the hours you work on each day, your days off, and a time for lunch if you want it kept free. Fit my tasks, Find a time, Hold focus time, Copy my free times, How full each day is and Where the week went then go by them, and so do Board, Capital, Focus, the Dashboard and Mini's launcher when they offer you time. A new offer of open hours starts from them. The rest of the day is shaded a little in the Week and Day views. The hours stay on this device: nobody else sees them, no event is made, and assistants are answered as before. Until you set hours, Monday to Friday, 8 AM to 6 PM counts. Off by default; also in Settings › Labs.",
+      "description": "Adds “My working hours…” to the More menu: the hours you work on each day, your days off, and a time for lunch if you want it kept free. Fit my tasks, Find a time, Hold focus time, Copy my free times, How full each day is and Where the week went then go by them, and so do Board, Capital, Focus, the Dashboard and Mini's command bar when they offer you time. A new offer of open hours starts from them. The rest of the day is shaded a little in the Week and Day views. The hours stay on this device: nobody else sees them, no event is made, and assistants are answered as before. Until you set hours, Monday to Friday, 8 AM to 6 PM counts. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -2982,56 +2982,56 @@
       "key": "labsAfterwards",
       "type": "boolean",
       "title": "Labs: After a meeting",
-      "description": "Adds two buttons to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
+      "description": "Adds two buttons to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsDuring",
       "type": "boolean",
       "title": "Labs: While a meeting is on",
-      "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Keep it beside opens the same card in the side panel, with what was written down and what you have ready, next to the call or the board. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
+      "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Keep it beside opens the same card in the side panel, with what was written down and what you have ready, next to the call or the board. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNextSteps",
       "type": "boolean",
       "title": "Labs: Your next steps",
-      "description": "Adds “Your next steps…” to More: what you said you would do in the meetings on this schedule, what is due first, and below it what others took on in your meetings or because you wrote it down for them. Tick a step off there or in its event, make it a task on the Board, or open the meeting it came from. Everyone on the schedule sees in the event that a step is done, and who said so. A step that is a task already is left to the Board. Off by default; also in Settings › Labs.",
+      "description": "Adds “Your next steps…” to More: what you said you would do in the meetings on this schedule, what is due first, and below it what others took on in your meetings or because you wrote it down for them. Tick a step off there or in its event, make it a task on the Board, or open the meeting it came from. Everyone on the schedule sees in the event that a step is done, and who said so. A step that is a task already is left to the Board. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFindSaid",
       "type": "boolean",
       "title": "Labs: Find what was said",
-      "description": "The search in Schedule also looks through what was written down in the meetings of this schedule: decisions, next steps with who has them, and what there was to talk about. The latest meeting comes first, each line says which meeting it is from, and a press opens that meeting. It finds only what you can read in the events already, as far back as meetings keep it. Off by default; also in Settings › Labs.",
+      "description": "The search in Schedule also looks through what was written down in the meetings of this schedule: decisions, next steps with who has them, and what there was to talk about. The latest meeting comes first, each line says which meeting it is from, and a press opens that meeting. It finds only what you can read in the events already, as far back as meetings keep it. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCatchUp",
       "type": "boolean",
       "title": "Labs: Catch up on meetings",
-      "description": "Adds “Catch up on meetings…” to More: what came of your meetings in the last two weeks, the latest first, with what was decided and who does what next. It marks what others wrote since you last closed the list, and the meetings you said you could not come to. It shows only what you can read in the events already. When you last looked stays on this device. Off by default; also in Settings › Labs.",
+      "description": "Adds “Catch up on meetings…” to More: what came of your meetings in the last two weeks, the latest first, with what was decided and who does what next. It marks what others wrote since you last closed the list, and the meetings you said you could not come to. It shows only what you can read in the events already. When you last looked stays on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsAway",
       "type": "boolean",
       "title": "Labs: Days away",
-      "description": "Mark whole days of yours, like a holiday, with “I’m away then”, and Schedule lists what falls inside them: meetings, Board tasks due, and time you planned. Say you can’t come, give a task another date, or free or move your own time, each with one press and an Undo. “Say you are away…” there tells your team the days, with them filled in. An answer shows on its meeting to everyone on the schedule, and a new date to everyone on the Board. The tick itself stays on this device, and nothing changes without a press. Off by default; also in Settings › Labs.",
+      "description": "Mark whole days of yours, like a holiday, with “I’m away then”, and Schedule lists what falls inside them: meetings, Board tasks due, and time you planned. Say you can’t come, give a task another date, or free or move your own time, each with one press and an Undo. “Say you are away…” there tells your team the days, with them filled in. An answer shows on its meeting to everyone on the schedule, and a new date to everyone on the Board. The tick itself stays on this device, and nothing changes without a press. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsEventTasks",
       "type": "boolean",
       "title": "Labs: Meetings on Board tasks",
-      "description": "Adds “Add to a task…” to an open event. It opens the Board, where you choose the task or make a new one; the task then lists the meeting under Linked work with when it is next, and says so when the meeting is after its due date. The event says which tasks it is on. A repeating event is added as a whole. Everyone on the Board sees the event's title there, so it is offered only for events they can see on this schedule, never for an Only me event in a team. Off by default; also in Settings › Labs.",
+      "description": "Adds “Add to a task…” to an open event. It opens the Board, where you choose the task or make a new one; the task then lists the meeting under Linked work with when it is next, and says so when the meeting is after its due date. The event says which tasks it is on. A repeating event is added as a whole. Everyone on the Board sees the event's title there, so it is offered only for events they can see on this schedule, never for an Only me event in a team. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPointSets",
       "type": "boolean",
       "title": "Labs: Points to start from",
-      "description": "Adds “Start from…” under what to talk about in an event: a short agenda for a meeting, a brainstorm, a build session, a review or a talk of two people, and the sets of points you kept from other meetings. What you pick goes into the box, for you to change before you add it. “Keep these points for another meeting” makes a set of what is there. Your sets are kept on this device, and nobody else sees them. Off by default; also in Settings › Labs.",
+      "description": "Adds “Start from…” under what to talk about in an event: a short agenda for a meeting, a brainstorm, a build session, a review or a talk of two people, and the sets of points you kept from other meetings. What you pick goes into the box, for you to change before you add it. “Keep these points for another meeting” makes a set of what is there. Your sets are kept on this device, and nobody else sees them. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

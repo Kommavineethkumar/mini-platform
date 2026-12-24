@@ -1455,7 +1455,7 @@ describe("Replay · turn-apps", () => {
           expect(s.notes.get("n_plan")).toBe("live");
           await show(s.c);
           await settleUntil(() => !!undoButton());
-          expect(toastText()).toContain("“Make “Plan”” stays: Denied in Requests.");
+          expect(toastText()).toContain("“Make “Plan”” stays: Not allowed in Requests.");
         }
       } finally { vi.unstubAllGlobals(); }
     });
