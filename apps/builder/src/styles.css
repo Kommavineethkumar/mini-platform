@@ -1101,3 +1101,4 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 /* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
 @media (forced-colors: active) { .bd-start-box:focus-within, .bd-thread-composer:focus-within { outline: 2px solid Highlight; outline-offset: -1px; } }
 @media (forced-colors: active) { .bd-start-box, .bd-app, .bd-thread-composer, .bd-build, .bd-compare-tag, .panel, .skill, .tile, .rp-take, .fo-tile, .pv-toast, .palette, .fo-note { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .draftbar, .db-sheet, .st-talk, .sa, .kind { border: 1px solid CanvasText; } .bd-name-glyph[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

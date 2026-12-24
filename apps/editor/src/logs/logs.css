@@ -73,6 +73,7 @@
 .lg-ref { padding: 0; border: 0; background: transparent; color: var(--link); font: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
 .lg-ref:hover { text-decoration-color: currentColor; }
 .lg-jump { position: absolute; right: var(--sp-4); bottom: var(--sp-3); display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 var(--sp-3) 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--card-lift); color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+@media (forced-colors: active) { .lg-find, .lg-jump { border: 1px solid CanvasText; } }
 .lg-jump:hover { background: linear-gradient(var(--hover), var(--hover)), var(--pop); }
 
 .lg-foot { display: flex; flex: none; align-items: center; gap: var(--sp-05); min-height: calc(var(--hit) + var(--sp-1)); padding: 0 var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }
