@@ -25,7 +25,7 @@ export interface SameFound {
   unread: number;
 }
 
-const AT_ONCE = 4;
+const AT_ONCE = 8;
 /** Split `files`, all of one size, into those whose bytes are equal. Reading stops for a file as soon as no other is like it. */
 async function split(files: readonly CopyFile[], size: number, io: SameIo, limits: SameLimits, over: () => boolean, read: (bytes: number) => void): Promise<{ equal: CopyFile[][]; unread: number; cut: boolean }> {
   let groups = [[...files]], unread = 0;

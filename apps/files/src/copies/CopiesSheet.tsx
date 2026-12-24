@@ -133,11 +133,13 @@ export function CopiesSheet({ folder, onClear, onClose }: {
   const notes = scanned ? notesOf(scanned, pictures, later) : [];
   const ended = scanned ? endedWords(scanned.walked) : "";
   const nothing = !!scanned && !same.length && !!pictures && !alike.length;
+  // The pictures come later and under a list that may be long, so the foot says they are on their way, and that they are there.
+  const below = !pictures ? "Still comparing pictures…" : open.length ? `${plural(open.length, "set")} of look-alike pictures below.` : "";
   const footer: ComponentChildren = scanned && (same.length > 0 || open.length > 0) && <>
-    <span class="copies-freed">{freedWords(freed.bytes)}</span>
+    <span class="copies-freed">{freedWords(freed.bytes)}{same.length > 0 && below && <em role="status">{below}</em>}</span>
     <Button kind="primary" disabled={!freed.count} onClick={() => setRefused(onClear(clear) ?? "")}>{clearWords(freed.count, seenAlike)}</Button>
   </>;
-  return <Sheet title={`Copies in ${placeName(folder)}`} sub="One file of every set always stays. The ticked ones go to Trash, and one Undo puts them back." width={600} scrim onClose={onClose} footer={footer}>
+  return <Sheet title={`Copies in ${placeName(folder)}`} sub={footer ? "One file of every set always stays. The ticked ones go to Trash, and one Undo puts them back." : undefined} width={600} scrim onClose={onClose} footer={footer}>
     <span class="sr-only" role="status">{failed ? "" : !scanned ? stepWords(folder, step && { ...step, done: 0 }) : nothing ? "No copies in this folder" : same.length ? `${plural(same.length, "set")} of files that are exactly the same` : ""}</span>
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
     {refused && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setRefused("")}>{refused}</Banner>}

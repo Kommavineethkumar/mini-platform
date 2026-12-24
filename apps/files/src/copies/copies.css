@@ -53,8 +53,9 @@
 .copies-notes > summary { cursor: pointer; }
 .copies-notes ul { margin: var(--sp-1) 0 0; padding-inline-start: var(--sp-4); line-height: 1.5; }
 .copies-freed { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; font-variant-numeric: tabular-nums; }
+.copies-freed > em { display: block; font-style: normal; }
 .mini-sheet .df:has(> .copies-freed) { flex-wrap: wrap; }
-.mini-sheet .df:has(> .copies-freed) > .copies-freed { flex-basis: 160px; }
+.mini-sheet .df:has(> .copies-freed) > .copies-freed { flex-basis: 240px; }
 
 @media (forced-colors: active) { .copies-keep[aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
 @media (pointer: coarse) { .copies-keep { min-height: var(--hit); } }
