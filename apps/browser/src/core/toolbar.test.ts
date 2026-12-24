@@ -243,6 +243,13 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
   });
+  it("offers Refresh when files are saved only on a page this computer serves, first, with a check while it is on", () => {
+    expect(ids(base)).not.toContain("menu:refreshOnSave");
+    expect(ids({ ...base, refreshOnSave: false, web: false })).not.toContain("menu:refreshOnSave");
+    expect(toolbarMenu({ ...base, refreshOnSave: false })[0]).toEqual({ id: "menu:refreshOnSave", label: "Refresh when files are saved", icon: "refresh", sub: "Files you save in the Editor" });
+    expect(toolbarMenu({ ...base, refreshOnSave: true })[0]?.check).toBe(true);
+    expect(parseToolbarState(toolbarState({ ...base, refreshOnSave: true }))?.menu[0]).toMatchObject({ id: "menu:refreshOnSave", check: true });
+  });
   it("offers Translate page only with its Labs switch on, on a web page, beside Find", () => {
     expect(ids(base)).not.toContain("menu:translate");
     expect(ids({ ...base, translate: true, web: false })).not.toContain("menu:translate");

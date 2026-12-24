@@ -10,15 +10,15 @@ import { localOrigin } from "@mini/sdk/coding-site";
 import { onEditorSave } from "@mini/sdk/editor-saved";
 import type { Tab } from "./core/types";
 import { quietToast } from "./live";
-import { mini } from "./mini";
-import { control, evalIn, pages } from "./pages";
+import { mini, viewInstance } from "./mini";
+import { control, evalIn, owners, pages } from "./pages";
+import { canPlace } from "./core/ownership";
+import { activate } from "./tabActions";
 import { tabs } from "./state";
 import { FORM_CHECK_MS, FORM_DIRTY_SCRIPT } from "./tabManager";
 
 /** Several files saved together are one refresh. */
 export const REFRESH_AFTER_MS = 350;
-export const REFRESH_LABEL = "Refresh when files are saved";
-export const REFRESH_SUB = "Files you save in the Editor";
 export const HELD_WORDS = "Not refreshed, because you typed something on this page";
 
 const origins = signal<ReadonlySet<string>>(new Set());
@@ -67,6 +67,21 @@ export function startRefreshOnSave(): () => void {
     else if (!any && off) { off(); off = null; clearTimeout(timer); held.clear(); }
   });
   return () => { stop(); off?.(); off = null; clearTimeout(timer); };
+}
+
+/**
+ * A page of this computer that another app sends ("Open" in Terminal, "See your site beside" in the Editor) and that is open in this pane
+ * already: that tab comes forward, up to date, in place of one more tab of the same page each time. False when there is none.
+ */
+export async function showLocalTab(url: string): Promise<boolean> {
+  if (!localOrigin(url)) return false;
+  const me = viewInstance(), now = Date.now();
+  const tab = tabs.peek().tabs.find((t) => t.url === url && !t.private && !t.agent && !t.profile && !t.peek && !t.snoozedUntil && canPlace(owners.peek(), t.id, me, now));
+  if (!tab) return false;
+  const live = pages.peek()[tab.id] !== undefined;
+  await activate(tab.id);
+  if (live && !(await typedIn(tab.id))) await control(tab.id, "reload").catch(() => {});
+  return true;
 }
 
 /** For tests: nothing is chosen. */

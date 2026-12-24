@@ -61,6 +61,8 @@ export interface ToolbarInput {
   inspectable: boolean;
   /** What the page's print entry says (printPage.ts `printLabel`), where its engine can print this page. Absent: no entry, as in the Browser's own menu. */
   print?: string;
+  /** "Refresh when files are saved" (src/refreshOnSave.ts), on a page this computer serves: whether it is on. Absent: no entry. */
+  refreshOnSave?: boolean;
   standalone: boolean;
   canShare: boolean;
   /** Mini is in a team's workspace or project, and this page can go on its reading list. */
@@ -157,6 +159,10 @@ const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save whatâ€
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabsâ€¦", icon: "search", shortcut: "Mod+Alt+F" };
+/** The one row of src/refreshOnSave.ts, here and in the Browser's own More menu. */
+export const REFRESH_ITEM = "menu:refreshOnSave";
+export const REFRESH_LABEL = "Refresh when files are saved";
+export const REFRESH_SUB = "Files you save in the Editor";
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" },
   { id: "page:notePage", label: "Save page to Notes", icon: "file" },
@@ -256,6 +262,8 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     MENU_READ_LATER,
     MENU_SEP_2,
   ];
+  // Only on a page this computer serves, and what a person building that page comes for: first, so the band's fold leaves it in sight.
+  if (i.web && i.refreshOnSave !== undefined) m.unshift({ id: REFRESH_ITEM, label: REFRESH_LABEL, icon: "refresh", sub: REFRESH_SUB, ...(i.refreshOnSave ? { check: true } : {}) });
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
   if (i.web && i.translate) m.push(MENU_TRANSLATE);
