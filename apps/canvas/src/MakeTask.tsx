@@ -11,6 +11,7 @@ import type { CanvasRoom } from "./collab";
 import { commands, type CommandContext } from "./commands";
 import { KIND_NAME } from "./kinds";
 import type { Doc, Rect, ShapeId } from "./model";
+import { besideBoard } from "./teamBoards";
 import type { Viewport } from "./tools";
 import {
   boardNow, canBeTask, CREATE_TASK, linkProblem, linksOf, LIST_PEOPLE, makeShapeTask, MAKING_MS, NOTES_MAX, openTask, standing, taskPlace, TASKS_ROOM, taskWords, TITLE_MAX, useBoardReads,
@@ -113,7 +114,7 @@ function useTaskRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null):
   useEffect(() => {
     if (!collab || !canvas) return;
     let live = true, opened: TaskRoom | null = null;
-    collab.room<LinkValue, never>(TASKS_ROOM, { validate: linkProblem, presenceMs: 0, notifySetConfirmation: true }).then((r) => {
+    collab.room<LinkValue, never>(besideBoard(TASKS_ROOM, canvas.name), { validate: linkProblem, presenceMs: 0, notifySetConfirmation: true }).then((r) => {
       if (live && r.scope.key === canvas.scope.key) { opened = r; setState({ canvas, room: r }); } else r.close();
     }, () => { /* the board works without its links */ });
     return () => { live = false; opened?.close(); };

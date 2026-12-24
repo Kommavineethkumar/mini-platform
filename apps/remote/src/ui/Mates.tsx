@@ -1,0 +1,103 @@
+// "Your team" on the paired phone: who is here now, and a direct message to one of them or to anybody else there. One row until it is
+// pressed. Only on a paired phone. The computer sends the message. The pure part is ../mates.ts.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Avatar, Button, Field, TextArea } from "@mini/kit";
+import { MATES_MAX, MATES_TEXT_MAX, hereSays, type Mate, type MatesDigest, type MatesWire } from "../mates";
+import type { RemoteCommandResult } from "../protocol";
+import { newCmdId } from "../runcard";
+import { usePress } from "./usePress";
+
+export interface MatesProps {
+  /** What the computer publishes; null when there is no team in front. */
+  digest: MatesDigest | null;
+  /** The link to the computer is up now. */
+  online: boolean;
+  send(params: MatesWire): Promise<RemoteCommandResult>;
+  haptic?(): void;
+  /** Test hook: a press's id. */
+  newId?: () => string;
+}
+
+/** It was paired with less than full access. */
+const MAY_NOT = "This phone may not do that. Pair it again with full access to write to your team from it.";
+/** With more people than this, a name is quicker to type than to look for. */
+const FIND_FROM = 8;
+
+export function Mates({ digest, online, send, haptic, newId = newCmdId }: MatesProps) {
+  const [open, setOpen] = useState(false);
+  const [find, setFind] = useState("");
+  /** Whom the message is for, kept with the place: the same words must not go to somebody of another team. */
+  const [to, setTo] = useState<{ place: string; mate: Mate } | null>(null);
+  const [text, setText] = useState("");
+  const looking = useRef("");
+  const box = useRef<HTMLElement>(null);
+  const { busy, done, said, press } = usePress({ last: digest?.last, online, newId, mayNot: MAY_NOT });
+  const place = digest?.place ?? "";
+  const mate = to && to.place === place ? to.mate : null;
+  useEffect(() => { if (done && done !== looking.current) { setOpen(false); setTo(null); setText(""); setFind(""); } }, [done]);
+  // What was pressed is gone: focus goes to what took its place.
+  const step = !open ? "rest" : mate ? "write" : "pick", was = useRef(step);
+  useEffect(() => {
+    if (was.current === step) return;
+    was.current = step;
+    box.current?.querySelector<HTMLElement>(step === "write" ? "textarea" : "button:not(:disabled)")?.focus({ preventScroll: true });
+  }, [step]);
+  if (!digest) return null;
+
+  const off = !online || busy;
+  /** Not everybody could be read, which another try may mend. */
+  const short = digest.read === "part" && digest.people.length < MATES_MAX;
+  const show = () => {
+    haptic?.();
+    setOpen(true);
+    if (online && (digest.read === "some" || short)) press((cmd) => { looking.current = cmd; return send({ mates: 1, place, cmd, press: "look" }); });
+  };
+  const words = text.trim(), q = find.trim().toLowerCase();
+  const write = () => {
+    if (off || !mate || !words) return;
+    haptic?.();
+    press((cmd) => send({ mates: 1, place, cmd, press: "write", to: mate.id, text: words }));
+  };
+  const people = q ? digest.people.filter((p) => p.name.toLowerCase().includes(q)) : digest.people;
+  const back = () => { if (mate) setTo(null); else { setOpen(false); setFind(""); } };
+  return (
+    <section class="deck-sec ms mt" aria-labelledby="mt-h" ref={box} onKeyDown={(e) => { if (open && e.key === "Escape" && !e.isComposing) { e.stopPropagation(); back(); } }}>
+      <div class="ms-top">
+        <div>
+          <h2 id="mt-h" class="m-h">Your team</h2>
+          {!open && <p class="mt-here">{hereSays(digest.people)}</p>}
+        </div>
+        {!mate && <button type="button" class="tb-btn" aria-expanded={open} disabled={!open && !online} onClick={open ? back : show}>{open ? "Close" : "Write to someone"}</button>}
+      </div>
+      {open && (mate ? (
+        <form class="ms-form" onSubmit={(e) => { e.preventDefault(); write(); }}>
+          <TextArea label={`Message to ${mate.name}`} rows={3} value={text} maxLength={MATES_TEXT_MAX} disabled={busy} onInput={setText} />
+          <p>{mate.line ? `${mate.line}. ` : ""}Only {mate.name} can read it.</p>
+          <div class="ms-do">
+            <Button kind="ghost" onClick={back} disabled={busy}>Back</Button>
+            <Button type="submit" kind="primary" busy={busy} disabled={off || !words}>Send</Button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {digest.people.length > FIND_FROM && <Field label="Find someone" value={find} onInput={setFind} />}
+          <ul class="mt-list" aria-label={digest.where ? `People in ${digest.where}` : "People"}>
+            {people.map((p) => (
+              <li key={p.id}>
+                <button type="button" class="mt-one" onClick={() => { haptic?.(); setTo({ place, mate: p }); }}>
+                  <Avatar name={p.name} size={28} />
+                  <span><strong>{p.name}</strong>{p.line && <span class="mt-line">{p.line}</span>}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {q && !people.length && <p class="mt-line">Nobody here by that name.</p>}
+          {!digest.people.length && digest.read !== "some" && <p class="mt-line">Nobody else is in {digest.where || "this workspace"} yet.</p>}
+          {digest.read === "part" && !busy && <p class="mt-line">{short ? "Not everyone could be read. Close this and open it again to try once more." : `The first ${MATES_MAX} people are listed.`}</p>}
+          {busy && <p class="mt-line">Reading who else is there</p>}
+        </>
+      ))}
+      <p class="pp-said" role="status">{said}</p>
+    </section>
+  );
+}

@@ -68,7 +68,7 @@ const choose = (el: HTMLSelectElement, v: string) => act(() => { el.value = v; e
 const order = () => [...root.querySelectorAll<HTMLElement>("li.tl-row:not(.static)")].map((r) => r.id);
 const said = () => root.querySelector('[role="status"].tl-said')?.textContent ?? "";
 const tab = (text: string) => must([...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === text));
-const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]'));
+const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]'));
 const typeSearch = (v: string) => act(() => { const el = search(); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
 const keyCalls = (spy: { mock: { calls: readonly (readonly unknown[])[] } }) => spy.mock.calls.filter(([k]) => k === PICK_STORAGE_KEY).length;
 const nothingChanged = () => { expect(revoke).not.toHaveBeenCalled(); expect(restore).not.toHaveBeenCalled(); };
@@ -77,7 +77,7 @@ describe("the Trust ledger's picks across a reload of the window", () => {
   it("opens Settings again sorted, on Blocks, with the source, but with no search, and never writes the search", async () => {
     await mount();
     choose(sortList(), "newest");
-    tab("Blocks").click();
+    tab("Blocked").click();
     await flush();
     choose(must(sourceList()), "app");
     typeSearch("files");
@@ -88,11 +88,11 @@ describe("the Trust ledger's picks across a reload of the window", () => {
     expect(JSON.parse(kept)).toEqual({ settings: { sort: "newest", source: "app", view: "blocks" } });
     await reload();
     expect(sortList().value).toBe("newest");
-    expect(tab("Blocks").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Blocked").getAttribute("aria-selected")).toBe("true");
     expect(must(sourceList()).value).toBe("app");
     expect(search().value).toBe("");
     expect(order()).toEqual(["tl-line-grant_g1"]);
-    expect(said()).toBe("Showing 1 block marked App.");
+    expect(said()).toBe("Showing 1 rule marked App.");
     nothingChanged();
   });
 
@@ -124,21 +124,21 @@ describe("the Trust ledger's picks across a reload of the window", () => {
     sessionStorage.setItem(PICK_STORAGE_KEY, JSON.stringify({ settings: { sort: "loudest", view: "everything", source: "<b>x</b>", query: "planted" } }));
     await mount();
     expect(sortList().value).toBe("expiry");
-    expect(tab("Yeses").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Allowed").getAttribute("aria-selected")).toBe("true");
     expect(search().value).toBe("");
     expect(order()).toHaveLength(4);
   });
 
   it("lets a link to a line open its own list without changing what is stored", async () => {
     await mount();
-    tab("Blocks").click();
+    tab("Blocked").click();
     await flush();
     const before = sessionStorage.getItem(PICK_STORAGE_KEY);
     await reload({ focusLine: "rule:n1" });
-    expect(tab("Yeses").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Allowed").getAttribute("aria-selected")).toBe("true");
     expect(sessionStorage.getItem(PICK_STORAGE_KEY)).toBe(before);
     await reload();
-    expect(tab("Blocks").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Blocked").getAttribute("aria-selected")).toBe("true");
   });
 });
 
@@ -150,14 +150,14 @@ describe("with What it can touch off", () => {
     await mount();
     expect(sortList().value).toBe("expiry");
     choose(sortList(), "newest");
-    tab("Blocks").click();
+    tab("Blocked").click();
     await flush();
     await mount();
     // Still remembered for the session, in memory, as round two hundred and twenty built.
     expect(sortList().value).toBe("newest");
     await reload();
     expect(sortList().value).toBe("expiry");
-    expect(tab("Yeses").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Allowed").getAttribute("aria-selected")).toBe("true");
     expect(keyCalls(getItem)).toBe(0);
     expect(keyCalls(setItem)).toBe(0);
     nothingChanged();
