@@ -186,6 +186,8 @@ export interface Settings {
   labsDarkPages: boolean;
   /** Labs, Fill in your details (detailsGate.ts, details.ts): a form's name, address, phone and email fields filled in one press. Off by default. */
   labsDetails: boolean;
+  /** Labs, Notes on a video (videoNotesGate.ts, videoNotes.ts): notes beside a long video, each with its time as the way back. Off by default. */
+  labsVideoNotes: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -229,6 +231,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsNotices: false,
   labsDarkPages: false,
   labsDetails: false,
+  labsVideoNotes: false,
 };
 
 export const KV = {
@@ -313,6 +316,11 @@ export const KV = {
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
   details: "browser.details",
+  /** Labs, Notes on a video (videoNotes.ts): the pages with notes, the speed of each site, and whether the video waits. Nothing of a private tab. */
+  videoNotes: "browser.videoNotes",
+  /** The same: one key for each page's notes (by a hash of its address), and one for each picture (by the note's id). No agent action, widget or message reads them. */
+  videoNotesPage: "browser.videoNotes.page.",
+  videoNotesPicture: "browser.videoNotes.picture.",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**

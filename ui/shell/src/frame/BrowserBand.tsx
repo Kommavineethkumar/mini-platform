@@ -21,6 +21,7 @@ import { sidebarCommand } from "./sidebar/commands";
 import { sidebarGlidingIn, sidebarGlidingOut, sidebarSliding } from "./sidebarSlide";
 import { MENU_BUDGET, MORE_LABEL, folds, useMoreFold } from "./menuFold";
 import "./browserBand.css";
+import { focusFrontView } from "./focusReturn";
 
 // ---------------------------------------------------------------- room
 
@@ -150,7 +151,12 @@ function anchorFor(el: Element | null | undefined, itemId: string) {
   const ox = fr?.left ?? 0, oy = fr?.top ?? 0;
   return { left: r.left - ox, top: r.top - oy, right: r.right - ox, bottom: r.bottom - oy };
 }
-const press = (view: BandView, id: string, el?: Element | null) => void toolbarCall(view.itemId, "toolbar.item", { id, anchor: anchorFor(el, view.itemId) });
+/** Presses that put a field in the Browser's own frame to write in: the keyboard goes along, or the first words would be lost here. */
+const WRITES_NEXT: ReadonlySet<string> = new Set(["videoNotes", "menu:videoNotes"]);
+const press = (view: BandView, id: string, el?: Element | null) => {
+  void toolbarCall(view.itemId, "toolbar.item", { id, anchor: anchorFor(el, view.itemId) });
+  if (WRITES_NEXT.has(id)) focusFrontView();
+};
 
 // ---------------------------------------------------------------- the left: navigation and the address pill
 

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>A lesson with an advert</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; } video, iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #222; }</style>
+<h1>A lesson with an advert</h1>
+<video id="v" src="lesson.webm" controls muted autoplay></video>
+<p><button id="ad">Play an advert</button> <button id="back">Back to the lesson</button> in the same player, as many sites do.</p>
+<script>
+  const v = document.getElementById("v"); let at = 0;
+  document.getElementById("ad").onclick = () => { at = v.currentTime; v.src = "../player/film.webm"; v.play(); };
+  document.getElementById("back").onclick = () => { v.src = "lesson.webm"; v.currentTime = at; v.play(); };
+</script>
+</html>
