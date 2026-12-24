@@ -43,7 +43,7 @@ describe("recordVisit", () => {
   });
 
   it("marks agent visits", () => {
-    expect(recordVisit([], { url: "https://example.com/", at: T0 }, { by: "agent" })[0]!.by).toBe("agent");
+    expect(recordVisit([], { url: "https://example.com/", at: T0 }, { by: "agent" })[0].by).toBe("agent");
   });
 
   it("merges a quick re-visit of the same page into one entry", () => {
@@ -73,8 +73,8 @@ describe("recordVisit", () => {
     let l: HistoryEntry[] = [];
     for (let i = 0; i < HISTORY_CAP + 25; i++) l = recordVisit(l, { url: `https://example.com/p${i}`, title: `P${i}`, at: T0 + i * 1000 });
     expect(l).toHaveLength(HISTORY_CAP);
-    expect(l[0]!.url).toBe("https://example.com/p25");
-    expect(l[l.length - 1]!.url).toBe(`https://example.com/p${HISTORY_CAP + 24}`);
+    expect(l[0].url).toBe("https://example.com/p25");
+    expect(l[l.length - 1].url).toBe(`https://example.com/p${HISTORY_CAP + 24}`);
   });
 
   it("honours a smaller cap and does not mutate its input", () => {
@@ -109,7 +109,7 @@ describe("search and titles", () => {
 
   it("fills in a late title", () => {
     const l = recordVisit([], { url: "https://a.com/", at: 1 });
-    expect(updateTitle(l, "https://a.com/", "Late")[0]!.title).toBe("Late");
+    expect(updateTitle(l, "https://a.com/", "Late")[0].title).toBe("Late");
   });
   it("groups by day", () => {
     const now = Date.parse("2026-11-07T12:00:00");

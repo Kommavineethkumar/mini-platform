@@ -22,7 +22,7 @@ describe("openView", () => {
     const r = openView(l, { appId: "a", viewId: "main", params: { q: 1 } });
     expect(r.id).toBe("a1");
     expect(columns(r.layout)).toHaveLength(1);
-    expect(columns(r.layout)[0]!.params).toEqual({ q: 1 });
+    expect(columns(r.layout)[0].params).toEqual({ q: 1 });
   });
   it("newInstance forces a second copy", () => {
     const l = open(emptyLayout(2), "a").layout;
@@ -484,7 +484,7 @@ describe("sparse split columns", () => {
 
     const back = moveView(moved, "a1", { slot: "pane", index: 0 });
     expect(columnSlots(back).map((c) => c?.id ?? null)).toEqual(["a1", null]);
-    expect("col" in columns(back)[0]!).toBe(false);
+    expect("col" in columns(back)[0]).toBe(false);
   });
 
   it("fills the empty first slot when a second view opens, and round-trips sparse col through persistence", () => {

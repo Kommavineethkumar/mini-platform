@@ -6,10 +6,10 @@
 // it done once. What a rule writes says "via Team rule", and nothing that says so starts a rule: there is no chain and no circle.
 //
 // A task starts one by the Portal's events (`heard`). Anything else, a note put on the shelf or a page that looks good to somebody, by
-// what this window saw them do (`happened`).
+// what this window saw them do (`happened`). A day that passes is nobody's doing: teamRulesLate.ts.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { TEAMBOARD_APP } from "./inboxLogic";
-import { RULE_VIA, fits, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
+import { RULE_VIA, fits, hasLabel, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
 import { HostError, api, explain } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
@@ -61,29 +61,30 @@ export function heard(ev: MiniEvent): void {
   it.timer = setTimeout(() => { doing.delete(key); void look(it); }, Math.max(0, Math.min(SETTLE_MS, it.since + SETTLE_MAX_MS - Date.now())));
   doing.set(key, it);
 }
-const cause = (w: When, it: Doing): Seen | undefined => (w.on === "added" ? it.added : w.on === "given" ? it.given : it.moved);
+const cause = (w: When, it: Doing): Seen | undefined => (w.on === "added" ? it.added : w.on === "given" ? it.given : w.on === "done" || w.on === "moved" ? it.moved : undefined);
 
-interface TaskNow { id: string; title: string; column: string; assignee: string | null; bot: string | null; updatedAt: number; createdAt: number; comments: number; done: boolean; projectId: string }
-async function readTask(account: string, id: string): Promise<TaskNow | null> {
+const labelsOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((l): l is string => typeof l === "string" && !!l) : []);
+interface TaskNow { id: string; title: string; column: string; assignee: string | null; bot: string | null; updatedAt: number; createdAt: number; comments: number; done: boolean; projectId: string; labels: string[]; due: string | null; made: boolean }
+export async function readTask(account: string, id: string): Promise<TaskNow | null> {
   const r = await api.portal<unknown>(account, "GET", `tasks/${encodeURIComponent(id)}`), t = isObj(r) && isObj(r.task) ? r.task : null, standing = isObj(r) && isObj(r.standing) ? r.standing : {};
   if (!t || !str(t.id) || !str(t.title)) return null;
   const who = str(t.assignee);
-  return { id: str(t.id), title: str(t.title), column: str(t.column), assignee: who.startsWith("user:") ? who.slice(5) : null, bot: who.startsWith("bot:") ? who : null, updatedAt: num(t.updatedAt), createdAt: num(t.createdAt), comments: num(t.commentCount), done: standing.done === true, projectId: str(t.projectId) };
+  return { id: str(t.id), title: str(t.title), column: str(t.column), assignee: who.startsWith("user:") ? who.slice(5) : null, bot: who.startsWith("bot:") ? who : null, updatedAt: num(t.updatedAt), createdAt: num(t.createdAt), comments: num(t.commentCount), done: standing.done === true, projectId: str(t.projectId), labels: labelsOf(t.labels), due: str(t.due) || null, made: t.via === RULE_VIA };
 }
 
 /** The rules of a place that are on, when this person may act there and has not switched them off for themselves. */
-async function rulesFor(scope: CollabScope | null | undefined): Promise<Rule[]> {
+export async function rulesFor(scope: CollabScope | null | undefined): Promise<Rule[]> {
   if (!scope?.self || !scope.capabilities.canWrite) return [];
   const entries = await rulesIn(scope);
   return offFor(entries, scope.self.id) ? [] : rulesOf(entries).filter((r) => r.on && !r.newer);
 }
 /** What a rule acts on: the item, what its new tasks are named after, and how the task is now when it is one. */
-interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true }
-/** Do what one rule says, if nobody has yet. `what` names what started it, the same in each Mini that hears of it. */
-async function runRule(scope: CollabScope, rule: Rule, what: string, about: About, again = false): Promise<void> {
-  const steps = rule.does.filter((s) => !needless(s, about.now)), { item, now } = about;
-  const run = steps.length ? await once(scope, rule, what, item, again) : null;
-  if (!run) return;
+interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** Its day passed: nobody did anything. */ late?: true }
+/** Do what one rule says, if nobody has yet, and say whether it was done now. `what` names what started it, the same in each Mini that hears of it. */
+export async function runRule(scope: CollabScope, rule: Rule, what: string, about: About, again = false): Promise<boolean> {
+  const steps = rule.does.filter((s) => !needless(s, about.now)), { now } = about;
+  const run = steps.length ? await once(scope, rule, what, about, again) : null;
+  if (!run) return false;
   const done: StepDone[] = [];
   for (const s of steps) {
     const r = await step(scope, s, about);
@@ -92,6 +93,7 @@ async function runRule(scope: CollabScope, rule: Rule, what: string, about: Abou
     done.push(r);
   }
   tell(scope, await settle(scope, { ...run, steps: done, state: "done" }));
+  return true;
 }
 
 async function look(it: Doing): Promise<void> {
@@ -132,7 +134,7 @@ async function lookAbout(it: DoneItem, moment: Moment, at: number): Promise<void
     if (moment.m === "kept") { await loadShelf(scope); if (!keptEntry(it)) return; }
     const task = it.appId === TEAMBOARD_APP ? await readTask(scope.account ?? "", it.key) : null;
     const item: RunItem = { app: it.appId, key: it.key, title: it.title };
-    const about: About = { item, words: (moment.m === "decided" && ruleLine(moment.text, TASK_TITLE_MAX)) || it.title, now: task && { ...task }, ...(it.discussion === false ? { mute: true as const } : {}) };
+    const about: About = { item, words: (moment.m === "decided" && ruleLine(moment.text, TASK_TITLE_MAX)) || it.title, now: task && { ...task, made: false }, ...(it.discussion === false ? { mute: true as const } : {}) };
     // Two things decided about one item are two things to see to, however close together.
     for (const rule of may) await runRule(scope, rule, `${moment.m}\u0000${scope.key}\u0000${it.appId}\u0000${it.key}\u0000${at}`, about, moment.m === "decided");
   } catch { /* as above */ }
@@ -142,7 +144,7 @@ async function lookAbout(it: DoneItem, moment: Moment, at: number): Promise<void
 
 let lately: number[] = [], warned = 0;
 /** Begin a run, if nobody has. Null when it was begun already, was done a moment ago (unless it may run `again`), or too much is going on. */
-async function once(scope: CollabScope, rule: Rule, what: string, item: RunItem, again: boolean): Promise<Run | null> {
+async function once(scope: CollabScope, rule: Rule, what: string, { item, late }: About, again: boolean): Promise<Run | null> {
   const now = Date.now(), me = scope.self;
   lately = lately.filter((t) => now - t < 60_000);
   if (!me) return null;
@@ -152,7 +154,7 @@ async function once(scope: CollabScope, rule: Rule, what: string, item: RunItem,
   }
   const entries = (await readCoreRoom(scope, "ruleruns"))?.entries ?? [];
   if (!again && runsOf(entries).some((r) => r.rule === rule.id && r.item.app === item.app && r.item.key === item.key && now - r.at < APART_MS)) return null;
-  const id = runId(rule.id, what), run: Omit<Run, "id" | "seq"> = { rule: rule.id, words: ruleWords(rule), item, steps: [], state: "doing", who: { id: me.id, name: me.name || "A teammate" }, at: now };
+  const id = runId(rule.id, what), run: Omit<Run, "id" | "seq"> = { rule: rule.id, words: ruleWords(rule), item, steps: [], state: "doing", who: { id: me.id, name: me.name || "A teammate" }, at: now, ...(late ? { late } : {}) };
   const r = await writeCoreRoom(scope, "ruleruns", rulesSession, [{ op: "set", id, value: runValue(run), ifSeq: 0 }, ...oldRuns(entries, now).map((e) => ({ op: "del" as const, id: e.id, ifSeq: e.seq }))]);
   const mine = r?.applied.find((a) => a.i === 0);
   if (!mine) return null;
@@ -227,11 +229,18 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute }: Abo
       case "move":
         await api.portal(account, "PATCH", task, { column: s.column.id, via: RULE_VIA });
         return { ok: true, words: `Moved it to ${s.column.name}`, ...(now ? { back: { kind: "move", was: now.column, to: s.column.id } } : {}) };
+      case "label": {
+        // The Portal takes a task's labels all at once: a teammate's newest ones stay.
+        const labels = (await readTask(account, item.key))?.labels ?? [];
+        if (hasLabel(labels, s.label)) return { ok: true, words: `It had the label ${s.label} already` };
+        await api.portal(account, "PATCH", task, { labels: [...labels, s.label], via: RULE_VIA });
+        return { ok: true, words: `Added the label ${s.label}`, back: { kind: "label", label: s.label } };
+      }
       case "note": return await startNote(scope, s, item, words);
       case "event": return await startEvent(scope, s, item, words);
     }
   } catch (e) {
-    const not = { task: "The task was not added", shelf: "Not put on the team shelf", say: "Nothing was written on it", give: `Not given to ${s.do === "give" ? s.to.name : ""}`, move: `Not moved to ${s.do === "move" ? s.column.name : ""}`, hand: `Not handed to ${s.do === "hand" ? s.to.name : ""}`, note: "The note was not started", event: "Nothing was put on the Schedule" }[s.do];
+    const not = { task: "The task was not added", shelf: "Not put on the team shelf", say: "Nothing was written on it", give: `Not given to ${s.do === "give" ? s.to.name : ""}`, move: `Not moved to ${s.do === "move" ? s.column.name : ""}`, hand: `Not handed to ${s.do === "hand" ? s.to.name : ""}`, label: "The label was not added", note: "The note was not started", event: "Nothing was put on the Schedule" }[s.do];
     return { ok: false, words: `${not}: ${why(e)}` };
   }
 }
@@ -260,6 +269,11 @@ async function takeBack(scope: CollabScope, item: RunItem, b: Back): Promise<boo
   if (!now) return b.kind === "task";
   if (b.kind === "task") { if (now.updatedAt !== b.at || now.comments) return false; await api.portal(account, "DELETE", `tasks/${enc(b.id)}`); return true; }
   if (b.kind === "give") { if (now.assignee !== b.to) return false; await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { assignee: b.was && !b.was.includes(":") ? `user:${b.was}` : b.was, via: RULE_VIA }); return true; }
+  if (b.kind === "label") {
+    if (!hasLabel(now.labels, b.label)) return false;
+    await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { labels: now.labels.filter((l) => !hasLabel([l], b.label)), via: RULE_VIA });
+    return true;
+  }
   if (now.column !== b.to) return false;
   await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { column: b.was, via: RULE_VIA });
   return true;

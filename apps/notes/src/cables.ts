@@ -33,7 +33,7 @@ export function removeLine(draft: string, line: string): string | null {
   if (!line) return null;
   const lines = draft.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
-    const candidate = lines[i]!;
+    const candidate = lines[i];
     if (candidate !== line && (i === lines.length - 1 || candidate !== `${line}\r`)) continue;
     lines.splice(i, 1);
     return lines.join("\n");

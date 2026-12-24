@@ -28,7 +28,7 @@ describe("seams model", () => {
     let log: Seam[] = [];
     for (let i = 0; i < SEAM_CAP + 5; i++) log = addSeam(log, seam(browser, notes, i));
     expect(log).toHaveLength(SEAM_CAP);
-    expect(log[0]!.at).toBe(5);
+    expect(log[0].at).toBe(5);
     expect(log.at(-1)!.at).toBe(SEAM_CAP + 4);
     const before = log;
     const after = addSeam(before, seam(notes, browser, 999), 3);
@@ -40,7 +40,7 @@ describe("seams model", () => {
     const log = [seam(browser, notes, 1), seam(browser, agent, 2, "share", "text"), seam(notes, browser, 3, "paste", "text"), seam(browser, notes, 4, "drop", "file")];
     const pairs = seamPairs(log);
     expect(pairs.map((p) => p.key)).toEqual([pairKey(browser, notes), pairKey(browser, agent)]);
-    const bn = pairs[0]!;
+    const bn = pairs[0];
     expect(pairKey(notes, browser)).toBe(bn.key);
     expect(bn).toMatchObject({ count: 3, aToB: 2, bToA: 1, lastAt: 4, kinds: { share: 1, paste: 1, drop: 1 }, contents: { link: 1, text: 1, file: 1 } });
     expect(bn.a).toEqual(browser);
@@ -62,11 +62,11 @@ describe("seams model", () => {
     const names: Record<string, string> = { "dev.mini.browser": "Browser", "dev.mini.notes": "Notes" };
     const nameOf = (a: string) => names[a] ?? a;
     const [one] = seamPairs([seam(browser, notes, 1), seam(browser, notes, 2), seam(browser, notes, 3, "share", "file")]);
-    expect(pairLine(one!, nameOf)).toBe("Browser → Notes: 2 links, 1 file");
+    expect(pairLine(one, nameOf)).toBe("Browser → Notes: 2 links, 1 file");
     const [back] = seamPairs([seam(notes, browser, 1, "paste", "text")]);
-    expect(pairLine(back!, nameOf)).toBe("Notes → Browser: 1 piece of text");
+    expect(pairLine(back, nameOf)).toBe("Notes → Browser: 1 piece of text");
     const [both] = seamPairs([seam(notes, browser, 1, "paste", "image"), seam(browser, notes, 2, "share", "image")]);
-    expect(pairLine(both!, nameOf)).toBe("Browser ↔ Notes: 2 pictures");
+    expect(pairLine(both, nameOf)).toBe("Browser ↔ Notes: 2 pictures");
     expect(contentsLine({ contents: {} })).toBe("");
   });
 });

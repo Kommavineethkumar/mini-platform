@@ -40,7 +40,7 @@ export function fakeDeps(snaps: MetricsSnapshot[] | ((n: number) => MetricsSnaps
     async cap<T>(op: string, args?: unknown): Promise<T> {
       calls.push({ op, args });
       if (op === "history") return { intervalMs: 2000, capacity: 150, samples: [] } as T;
-      const r = typeof snaps === "function" ? snaps(n++) : snaps[Math.min(n++, snaps.length - 1)]!;
+      const r = typeof snaps === "function" ? snaps(n++) : snaps[Math.min(n++, snaps.length - 1)];
       if (r instanceof Error) throw r;
       return r as T;
     },
