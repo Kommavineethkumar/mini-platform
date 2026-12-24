@@ -56,7 +56,6 @@ export function ChorePage({ row, version, onDone, onDoneOn, onResume, onMenu, on
         <h3 class="ch-group">History</h3>
         {error ? <ErrorNote error={error} /> : !history ? slow && <Skeleton height={34} />
           : history.length === 0 ? <p class="muted ch-none">No dates yet. Press Done once it is done, or give the day it was last done.</p>
-          // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the arrow keys only move between the buttons inside
           : <ul class="ch-history" onKeyDown={moveRows}>{shown?.map((e) => (
               <li key={e.date} data-flip-key={e.date}><ListRow wrap data-col="open" title={fullDate(e.date)} sub={e.note} meta="Change" aria-label={`Change ${fullDate(e.date)}${e.note ? `, ${e.note}` : ""}`} onClick={() => onEntry(row, e)} /></li>
             ))}</ul>}

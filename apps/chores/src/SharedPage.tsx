@@ -64,7 +64,6 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onMenu, onEntry
       <section ref={times}>
         <h3 class="ch-group">History</h3>
         {c.history.length === 0 ? <p class="muted ch-none">No dates yet.</p>
-          // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the arrow keys only move between the buttons inside
           : <ul class="ch-history" onKeyDown={moveRows}>{shown.map((h) => <Entry key={keyOf(h)} id={keyOf(h)} h={h} mayChange={mayWrite} me={me.id} onEntry={onEntry}
               onThank={mayWrite && mayThank(h, c, me.id, today) ? () => onTell(`You thanked ${h.by?.name}`, () => shared.thank(c, h.day)) : undefined} />)}</ul>}
         {c.history.length > SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${c.history.length}`}</Button>}
