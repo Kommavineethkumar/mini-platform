@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { must } from "../testSupport";
 import { PRESENCE_TTL_MS, type PresenceEvent } from "./inboxLogic";
-import { FOLLOW_IDLE_MS, PEOPLE_TARGET, SESSIONS_MAX, applyPeople, followFront, followNext, followNote, followSays, idleWait, liveOf, mayName, parseLive, peopleIn, placeOf, prunePeople, startFollowing, wasLed, type Following, type Mine, type PeopleBook, type Person } from "./peopleHereLogic";
+import { FOLLOW_IDLE_MS, PEOPLE_TARGET, SESSIONS_MAX, applyPeople, followFront, followNext, followNote, followSays, idleWait, liveOf, mayName, parseLive, peopleIn, placeOf, prunePeople, reachedIn, startFollowing, wasLed, type Following, type Mine, type PeopleBook, type Person } from "./peopleHereLogic";
 
 const CANVAS = "dev.mini.canvas", NOW = 1_000_000;
 const NAMES: Record<string, string> = { [CANVAS]: "Canvas", "dev.mini.terminal": "Terminal", "dev.mini.off": "Off" };
@@ -97,6 +97,14 @@ describe("who is here", () => {
       expect(here(bookOf(beat({ live: l })))).toEqual([{ id: "priya", name: "Priya", seenAt: NOW, led: false }]);
     }
     expect(placeOf({})).toBe("Online");
+  });
+  it("reaches only those in exactly this place, and only while they are heard from", () => {
+    const b = bookOf(beat({}), beat({ id: "bo", project: "acc/p1" }), beat({ id: "cy", ws: "acc/ws2" }), beat({ id: "di", org: "org2" }));
+    const reached = (ctx: object | undefined, at = NOW) => [...reachedIn(b, ctx as never, at)];
+    expect(reached(active)).toEqual(["priya"]);
+    expect(reached({ ...active, project: "acc/p1" })).toEqual(["bo"]);
+    expect(reached(active, NOW + PRESENCE_TTL_MS + 1)).toEqual([]);
+    for (const none of [undefined, { workspace: "personal" }]) expect(reached(none)).toEqual([]);
   });
   it("adds teammates heard from elsewhere once, by name", () => {
     const got = peopleIn(bookOf(beat({ live: live() })), active as never, NOW, appOf, [{ id: "priya", name: "Priya", seenAt: 1 }, { id: "bo", name: "Bo", seenAt: 1 }]);
