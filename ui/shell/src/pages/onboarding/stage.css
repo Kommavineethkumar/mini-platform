@@ -1,52 +1,71 @@
 /* First run's page (docs/design/onboarding-and-tactile-craft.md, section 1.2): one large line and one choice or one form at
-   the left, on Mini's plain ground; at the right a picture, Mini's flower with the apps gathered round it (Bloom.tsx). The
-   flower opens a petal with each step and an app lights up as it is picked, so the picture is also the progress.
+   the left, on Mini's plain ground; at the right a picture of Mini's window that fills in with each choice (Preview.tsx).
 
    The left side is all kit tokens, so a theme pack, Increase contrast and the rest apply to it as anywhere. Only the
-   picture has colours of its own: the mark's butter and apricot by day, its indigo by night (assets/brand/mini). */
+   picture has colours of its own: a clear sky by day and by night behind the drawn window. */
 
 .onb-stage { --onb-move: cubic-bezier(.3, .9, .25, 1); --onb-r-outer: 20px; --onb-pad: 6px; --onb-r-inner: 14px; --onb-hit: 42px;
   /* This page's one strong colour is ink: the picture has the colour, and one black button is the next step. */
   --sys-accent: var(--ink); --accent: var(--ink); --accent-fill: var(--ink-fill); --on-accent: var(--on-ink); --accent-text: var(--ink); --focus-ring: var(--ink);
   position: relative; z-index: 1; container: onb-page / size; display: block; overflow: hidden; padding: 0; background: transparent; } /* style-ok: the page is the stage; its size decides the two sides */
-.onb-stage > .onb-card { position: absolute; inset: 0 auto 0 0; width: 49%; max-width: none; max-height: none; box-sizing: border-box; display: flex; flex-direction: column; background: transparent; border: 0; box-shadow: none; border-radius: 0; overflow: hidden; animation: none; /* style-ok: the page is the card */
+.onb-stage > .onb-card { position: absolute; inset-block: 0; inset-inline: 0 auto; width: 49%; max-width: none; max-height: none; box-sizing: border-box; display: flex; flex-direction: column; background: transparent; border: 0; box-shadow: none; border-radius: 0; overflow: hidden; animation: none; /* style-ok: the page is the card */
   padding: calc(clamp(20px, 5cqh, 48px) + var(--safe-top)) clamp(24px, 3.6cqw, 44px) calc(clamp(16px, 4cqh, 40px) + var(--bottom-inset)) calc(clamp(24px, 5.6cqw, 68px) + var(--safe-left)); } /* style-ok: the margins follow the page's width */
 .onb-stage .onb-step { flex: 1 1 auto; justify-content: center; min-height: 0; }
+/* The welcome page has no fixed row of buttons: in a short window, or with large text, all of it scrolls. */
+.onb-stage[data-step="welcome"] .onb-step { justify-content: flex-start; overflow-y: auto; margin-inline: -8px -14px; padding-inline: 8px 14px; } /* style-ok: room for the focus ring and the scroll bar */
+.onb-stage[data-step="welcome"] .onb-hello { margin-block: auto; }
 
 /* ---------------------------------------------------------------- the picture */
-.onb-scene { position: absolute; inset: 14px 14px 14px 49%; border-radius: 24px; overflow: hidden; container: onb-scene / size; /* style-ok: a framed picture beside the words */
-  --onb-field: radial-gradient(110% 80% at 50% 58%, #ffcf6b 0, #ffdf90 36%, #ffedba 68%, #fff4d6 100%); --onb-glow: rgba(214, 112, 14, .26); --onb-off: rgba(33, 23, 66, .1); /* style-ok: the field, from the petals' two colours */
-  background: var(--onb-field); }
-.dark .onb-scene { --onb-field: radial-gradient(90% 70% at 50% 58%, #5b3660 0, #39275c 40%, #241a49 74%, #1b1339 100%); --onb-glow: rgba(252, 158, 61, .34); --onb-off: rgba(255, 238, 200, .13); } /* style-ok: the field by night, from the mark's indigo */
-.onb-ring { --onb-box: min(94cqw, 86cqh, 660px); position: absolute; left: 50%; top: 50%; width: var(--onb-box); height: var(--onb-box); transform: translate(-50%, -50%); } /* style-ok: the ring's own size, from the picture's */
-.onb-orbit { position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); display: flex; width: 0; height: 0; align-items: center; justify-content: center; }
-.onb-orbit > * { flex: none; width: calc(var(--onb-box) * .105) !important; height: calc(var(--onb-box) * .105) !important; filter: drop-shadow(0 8px 10px rgba(80, 40, 0, .22)); transition: transform 420ms cubic-bezier(.34, 1.45, .5, 1), opacity var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease); /* style-ok: an app lights up with a small spring */
-  animation: onb-gather 700ms var(--onb-move) backwards; animation-delay: calc(200ms + var(--k) * 28ms); } /* style-ok: the apps gather in turn, once */
-.onb-ring[data-two] .onb-orbit > * { width: calc(var(--onb-box) * .088) !important; height: calc(var(--onb-box) * .088) !important; }
-@keyframes onb-gather { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
-.onb-orbit[data-app-state="off"] > * { opacity: .3; filter: grayscale(1); transform: scale(.82); }
-.onb-orbit[data-app-state="busy"] > * { opacity: .75; transform: scale(.92); }
-
-.onb-bloom { --face-hi: #ffe489; --face-lo: #fc9e3d; --face-eye: #211742; --ex: -3.6px; --ey: .4px; /* style-ok: the mark's own colours (assets/brand/mini), and where it looks before anything moves */
-  position: absolute; left: 50%; top: 50%; width: 54%; height: 54%; transform: translate(-50%, -50%); transition: transform 700ms var(--onb-move); } /* style-ok: the flower in the middle of its ring */
-.onb-ring[data-two] .onb-bloom { transform: translate(-50%, -50%) scale(.8); }
-.onb-bloom::before { content: ""; position: absolute; inset: -14%; border-radius: var(--r-round); background: radial-gradient(circle, var(--onb-glow) 40%, transparent 70%); }
-.onb-bloom > svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
-.onb-petal-hi { stop-color: var(--face-hi); } .onb-petal-lo { stop-color: var(--face-lo); }
-.onb-core { fill: var(--face-lo); }
-.onb-petals { transform-origin: 32px 32px; }
-.onb-petals-off { fill: var(--onb-off); }
-/* A petal opens out from the centre. */
-.onb-petal { transform-origin: 32px 32px; opacity: 0; transform: scale(.55); transition: transform 620ms cubic-bezier(.34, 1.45, .5, 1), opacity 180ms linear; } /* style-ok: a petal opening */
-.onb-petal[data-on] { opacity: 1; transform: none; }
-.onb-gaze { fill: var(--face-eye); transform: translate(var(--ex), var(--ey)); transition: transform 260ms cubic-bezier(.2, .8, .2, 1); } /* style-ok: the eyes follow, a beat behind */
-.onb-lids, .onb-smile { fill: none; stroke: var(--face-eye); stroke-width: 2.4; stroke-linecap: round; opacity: 0; }
-.onb-eyes { transform-origin: 32px 31px; animation: onb-blink 3.4s linear 1.2s 1; } /* style-ok: two blinks after a step opens, then still */
-@keyframes onb-blink { 0%, 6%, 74%, 80%, 100% { transform: none; } 3%, 77% { transform: scaleY(.08); } }
-.onb-bloom[data-shut] .onb-eyes, .onb-bloom[data-mood="happy"] .onb-eyes { opacity: 0; }
-.onb-bloom[data-shut] .onb-lids, .onb-bloom[data-mood="happy"]:not([data-shut]) .onb-smile { opacity: 1; }
-.onb-bloom[data-mood="busy"] .onb-petals { animation: onb-turn 9s linear infinite; } /* style-ok: it turns only while the apps install */
-@keyframes onb-turn { to { transform: rotate(360deg); } }
+/* Everything in the drawn window is in em of one size taken from the picture's width, so the drawing keeps its proportions at every
+   window size and does not grow with the person's text size: it is a picture, and the words that matter are beside it. */
+.onb-scene { position: absolute; inset-block: 14px; inset-inline: 49% 14px; direction: ltr; forced-color-adjust: none; border-radius: 24px; overflow: hidden; container: onb-scene / size; pointer-events: none; user-select: none; -webkit-user-select: none; /* style-ok: a framed picture beside the words */
+  --w-ground: #fcfcfd; --w-side: #f1f1f4; --w-ink: #17181d; --w-soft: #6d6f7a; --w-line: rgba(20, 22, 40, .11); --w-fill: rgba(20, 22, 40, .06); --w-go: #17181d; --w-on-go: #ffffff; /* style-ok: the drawing's own colours, day */
+  background: linear-gradient(168deg, #6fa3dc 0, #a9cbea 34%, #dfe6ea 62%, #f6dcc0 100%); } /* style-ok: a clear sky */
+.dark .onb-scene { --w-ground: #141417; --w-side: #0c0c0f; --w-ink: #f3f3f6; --w-soft: #9a9aa8; --w-line: rgba(255, 255, 255, .11); --w-fill: rgba(255, 255, 255, .07); --w-go: #f3f3f6; --w-on-go: #17181d; /* style-ok: the drawing's own colours, night */
+  background: linear-gradient(168deg, #101d33 0, #223a5c 40%, #4d4a66 72%, #8a5d56 100%); } /* style-ok: the same sky after sunset */
+.onb-win { position: absolute; left: 9%; top: 11.5%; bottom: 8%; width: 124%; font-size: clamp(8px, 2.24cqw, 15px); display: grid; grid-template-columns: 14em minmax(0, 1fr); overflow: hidden; border-radius: 1.25em; background: var(--w-ground); color: var(--w-ink); line-height: 1.35; /* style-ok: the drawing, in em of the picture */
+  box-shadow: 0 0 0 1px rgba(10, 14, 40, .1), 0 4em 7em -1.5em rgba(16, 20, 60, .45); animation: onb-win-in 800ms var(--onb-move) backwards; } /* style-ok: the drawn window's own shade; it arrives once */
+@keyframes onb-win-in { from { opacity: 0; transform: translate(4%, 3%); } to { opacity: 1; transform: none; } }
+.onb-win :is(h2, p) { margin: 0; } .onb-win em { font-style: normal; } .onb-win small { font-size: .95em; /* style-ok: the drawing is sized in em with its frame */ color: var(--w-soft); }
+.onb-win-art { flex: none; display: block; width: 100%; height: 100%; overflow: hidden; } .onb-win-art > * { width: 100% !important; height: 100% !important; } .onb-win-art > :not(.mini-app-icon) { visibility: hidden; }
+.onb-win-side { padding: 1.2em 1.1em; background: var(--w-side); min-width: 0; } /* style-ok: the drawing, in em */
+.onb-win-name { display: flex; align-items: center; gap: .55em; font-weight: 650; } /* style-ok: the drawing, in em */
+.onb-win-name > i { flex: none; width: 1.1em; height: 1.1em; border-radius: .3em; background: linear-gradient(135deg, #4f7bff, #2636c9); } /* style-ok: the drawing's own mark */
+.onb-win-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb-win-find { display: flex; align-items: center; gap: .5em; margin-top: 1.1em; height: 2.2em; padding: 0 .7em; border-radius: .6em; background: var(--w-fill); color: var(--w-soft); font-size: .92em; white-space: nowrap; overflow: hidden; } /* style-ok: the drawing, in em */
+.onb-win-pins { display: grid; grid-template-columns: repeat(4, 2.15em); justify-content: space-between; gap: .9em 0; margin-top: 1.3em; } /* style-ok: the drawing, in em */
+.onb-win-pins > span { display: block; width: 2.15em; height: 2.15em; } /* style-ok: the drawing, in em */
+.onb-win-tabs { display: flex; flex-direction: column; gap: .15em; margin-top: 1.4em; color: var(--w-soft); } /* style-ok: the drawing, in em */
+.onb-win-tabs > * { padding: .4em .6em; border-radius: .55em; font-weight: 500; } .onb-win-tabs > b { background: var(--w-ground); color: var(--w-ink); } /* style-ok: the drawing, in em */
+.onb-win-main { min-width: 0; padding: 4.2em 2.6em 0; animation: onb-view-in 520ms var(--onb-move) backwards; } /* style-ok: the drawing, in em; each part of Mini comes in as its step does */
+@keyframes onb-view-in { from { opacity: 0; transform: translateY(1.2em); } to { opacity: 1; transform: none; } }
+.onb-win-main h2 { font-size: 1.9em; font-weight: 650; letter-spacing: -.025em; line-height: 1.2; } /* style-ok: the drawing, in em */
+.onb-win-ask { display: flex; align-items: center; gap: .75em; height: 3.5em; margin-top: 1.5em; padding: 0 1.1em; border-radius: 1em; box-shadow: inset 0 0 0 1px var(--w-line); color: var(--w-soft); font-size: 1.05em; } /* style-ok: the drawing, in em */
+.onb-win-ask > .onb-win-art, .onb-win-list .onb-win-art { width: 1.7em; height: 1.7em; } /* style-ok: the drawing, in em */
+.onb-win-list { margin-top: 1.6em; border-radius: 1em; box-shadow: inset 0 0 0 1px var(--w-line); } /* style-ok: the drawing, in em */
+.onb-win-list > div { display: flex; align-items: center; gap: .8em; padding: .82em 1.1em; border-top: 1px solid var(--w-line); font-weight: 550; } /* style-ok: the drawing, in em */
+.onb-win-list > div:first-child { border-top: 0; }
+.onb-win-list em { margin-left: auto; margin-right: 13.4em; color: var(--w-soft); font-weight: 400; white-space: nowrap; } /* style-ok: clear of the picture's edge, where the window is cut */
+.onb-win-list i { flex: none; width: 1.9em; height: 1.9em; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-weight: 650; font-size: .92em; color: #ffffff; background: hsl(calc(214 + var(--k) * 74), 46%, 46%); } /* style-ok: sample people */
+.onb-win-apps { display: grid; grid-template-columns: repeat(4, 5em); gap: 1.7em 1.1em; margin-top: 1.9em; } /* style-ok: the drawing, in em */
+.onb-win-apps > span { display: flex; flex-direction: column; align-items: center; gap: .6em; text-align: center; font-weight: 550; line-height: 1.2; } /* style-ok: the drawing, in em */
+.onb-win-apps .onb-win-art { width: 3.9em; height: 3.9em; } .onb-win-apps em { font-size: .94em; } /* style-ok: the drawing, in em */
+.onb-win-apps.all > span, .onb-win-pins > span { animation: onb-land 420ms cubic-bezier(.34, 1.45, .5, 1) backwards; } /* style-ok: a picked app lands */
+@keyframes onb-land { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+.onb-win-apps .mini-app-icon, .onb-win-pins .mini-app-icon { transition: opacity var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease); }
+.onb-win [data-state="busy"] .mini-app-icon { opacity: .35; filter: grayscale(1); }
+.onb-scene[data-view="page"] .onb-win-main { padding: 0; }
+.onb-win-bar { display: flex; align-items: center; gap: .9em; height: 3.6em; padding: 0 1.2em; border-bottom: 1px solid var(--w-line); color: var(--w-soft); } /* style-ok: the drawing, in em */
+.onb-win-bar > span { display: flex; align-items: center; gap: .5em; flex: 1; height: 2.2em; margin-right: 15em; padding: 0 .9em; border-radius: .7em; background: var(--w-fill); color: var(--w-ink); } /* style-ok: the drawing, in em */
+.onb-win-doc { display: flex; flex-direction: column; gap: 1em; padding: 3.2em 17em 0 3em; } /* style-ok: the drawing, in em */
+.onb-win-doc > b { height: 1.9em; width: 72%; border-radius: .5em; background: var(--w-ink); opacity: .82; } .onb-win-doc > i { height: .8em; border-radius: .4em; background: var(--w-line); } .onb-win-doc > i.short { width: 64%; } /* style-ok: the drawing, in em */
+.onb-win-doc > div { display: grid; grid-template-columns: 1.6fr 1fr; gap: 1em; margin: .8em 0; } .onb-win-doc u { height: 13em; border-radius: 1em; background: linear-gradient(160deg, #9cc2e6, #e9d9c6); } .onb-win-doc u + u { background: linear-gradient(200deg, #c9dcc4, #7fa58c); } /* style-ok: two sample pictures */
+.dark .onb-win-doc u { opacity: .62; }
+.onb-win-chat { display: flex; flex-direction: column; gap: 1.3em; padding-right: 13.6em; font-size: 1.05em; } /* style-ok: the drawing, in em */
+.onb-win-chat > .you { align-self: flex-end; padding: .7em 1.1em; border-radius: 1.2em 1.2em .35em 1.2em; background: var(--w-fill); font-weight: 550; } /* style-ok: the drawing, in em */
+.onb-win-asks { display: flex; flex-direction: column; gap: .75em; padding: 1.2em; border-radius: 1.1em; box-shadow: 0 0 0 1px var(--w-line), 0 1em 2em -1em rgba(16, 20, 60, .28); } /* style-ok: the drawing, in em */
+.onb-win-asks > span { display: flex; align-items: center; gap: .7em; } .onb-win-asks .onb-win-art { width: 1.9em; height: 1.9em; } /* style-ok: the drawing, in em */
+.onb-win-asks > div { display: flex; gap: .55em; margin-top: .3em; } .onb-win-asks i { padding: .55em 1.2em; border-radius: .7em; font-style: normal; font-weight: 600; box-shadow: inset 0 0 0 1px var(--w-line); } .onb-win-asks i.go { background: var(--w-go); color: var(--w-on-go); box-shadow: none; } /* style-ok: the drawing, in em */
 
 /* ---------------------------------------------------------------- the words */
 .onb-stage :is(.onb-head, .onb-body, .onb-foot, .onb-hello) { padding-inline: 0; }
@@ -56,7 +75,7 @@
 .onb-stage .onb-ask { display: inline; }
 .onb-where { margin-bottom: var(--sp-3); font-size: var(--fs-body); font-weight: var(--fw-medium, 500); color: var(--muted); }
 .onb-stage .onb-head { padding-block: 0 var(--sp-1); }
-.onb-stage .onb-body { flex: 0 1 auto; gap: var(--sp-35); padding-block: var(--sp-5) var(--sp-4); margin-inline: -4px -14px; padding-inline: 4px 14px; } /* style-ok: room for the edges and focus rings of what scrolls */
+.onb-stage .onb-body { flex: 0 1 auto; gap: var(--sp-35); padding-block: var(--sp-5) var(--sp-4); margin-inline: -8px -14px; padding-inline: 8px 14px; } /* style-ok: room for the edges and focus rings of what scrolls */
 .onb-stage .onb-body > p { margin: 0; }
 .onb-stage .onb-body .mini-seg { align-self: flex-start; }
 .onb-stage .onb-foot { border-top: 0; background: transparent; justify-content: flex-start; flex-wrap: wrap; gap: var(--sp-15); padding-block: var(--sp-3) var(--sp-1); }
@@ -66,7 +85,7 @@
 .onb-stage .inp { --field-h: 42px; border-radius: var(--c-field-r, var(--r-xl)); padding-inline: var(--sp-35); font-size: var(--fs-title); } /* style-ok: fields at the stage's size */
 .onb-stage[data-step="workspace"] .inp { --field-h: 58px; font-size: calc(21px * var(--text-scale)); font-weight: 600; letter-spacing: -.015em; padding-inline: 18px; border-radius: var(--c-field-r, 16px); } /* style-ok: the one field of its step is as large as what it names */
 
-/* The named steps stay for screen readers; the flower and "Step 2 of 5" say it to everyone else. */
+/* The named steps stay for screen readers; "Step 2 of 5" says it to everyone else. */
 .onb-stage .onb-dots { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } /* style-ok: kept for screen readers only */
 /* The lab's backdrop has no picture: a line across the top says how far along setup is. */
 .onb-progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 2; background: var(--hair); overflow: hidden; } /* style-ok: a hairline of progress */
@@ -83,6 +102,8 @@
 .onb-stage .onb-mode-hit { flex: none; gap: var(--sp-35); padding: var(--sp-4) 0; align-items: flex-start; min-height: 0; border-radius: var(--r-md); }
 .onb-stage .onb-engine { gap: var(--sp-35); padding: var(--sp-4) 0; }
 .onb-stage :is(.onb-mode-hit, .onb-engine) :is(.onb-tile, .lead-tile) { display: none; }
+.onb-stage .onb-mode-card:has(> .onb-mode-hit:focus-visible) { outline-offset: 2px; border-radius: var(--r-md); }
+.onb-stage .onb-engine:focus-visible { outline-offset: 2px; border-radius: var(--r-md); }
 /* The ring that marks the choice leads the row, as on any list of choices, and fills with a dot. */
 .onb-stage .onb-pick { order: -1; margin-top: 2px; } /* style-ok: on the first line's height */
 .onb-stage .onb-pick > svg { display: none; }
@@ -101,10 +122,11 @@
 .onb-stage .onb-app:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-md); }
 .onb-stage .onb-app .mini-app-icon { transition: opacity var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }
 .onb-stage .onb-app:not(.on) .mini-app-icon { filter: grayscale(1); opacity: .5; }
-.onb-stage .onb-app .tx { flex-direction: row; align-items: baseline; gap: var(--sp-25); }
+/* The name and its line stand on one row, and the line goes under the name where they do not both fit: it is never cut short. */
+.onb-stage .onb-app .tx { flex-flow: row wrap; align-items: baseline; gap: 0 var(--sp-25); }
 .onb-stage .onb-app .nm { flex: none; font-size: var(--fs-title); }
-.onb-stage .onb-app .ds { flex: 1; min-width: 0; display: block; font-size: var(--fs-body); white-space: nowrap; text-overflow: ellipsis; }
-.onb-stage .onb-app .ck { width: 18px; height: 18px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1.5px var(--ctl-line); color: var(--on-accent); }
+.onb-stage .onb-app .ds { display: block; font-size: var(--fs-body); overflow: visible; }
+.onb-stage .onb-app .ck { width: 18px; height: 18px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1.5px var(--ctl-line); color: var(--on-accent); } /* style-ok: the empty box is a control outline, not a shadow */
 .onb-stage .onb-app.on .ck { background: var(--accent-fill); box-shadow: none; }
 .onb-stage .onb-app[aria-disabled="true"] .ck { width: auto; background: none; }
 .onb-stage .onb-body > .btn.ghost.sm { align-self: flex-start; margin-inline-start: calc(-1 * var(--sp-2)); color: var(--muted); }
@@ -124,11 +146,6 @@
 .onb-conn { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; font-size: var(--fs-body); }
 .onb-dest { display: block; }
 
-/* Petals fall once across the stage when setup is done. */
-.onb-falling { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; } /* style-ok: over the stage, takes no pointer */
-.onb-falling > i { position: absolute; top: -24px; left: var(--x); width: 18px; height: 18px; border-radius: 90% 10% 90% 30%; background: linear-gradient(140deg, #ffe489, #fc9e3d); opacity: 0; animation: onb-fall var(--s) cubic-bezier(.3, .4, .5, 1) var(--d) both; } /* style-ok: a petal, in the mark's colours */
-@keyframes onb-fall { 0% { opacity: 0; transform: translateY(0) rotate(var(--r)); } 8%, 78% { opacity: 1; } 100% { opacity: 0; transform: translateY(calc(92 * var(--dvh))) translateX(calc((var(--h) - 1.5) * 42px)) rotate(calc(var(--r) + 300deg)); } }
-
 /* ---------------------------------------------------------------- how a step comes in: the words, then what it holds, then the buttons */
 .onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot) { animation: onb-rise-in 520ms var(--onb-move) backwards; } /* style-ok: stage motion */
 .onb-stage .onb-step .onb-body, .onb-stage .onb-hello > :nth-child(2) { animation-delay: 70ms !important; } /* style-ok: stagger */
@@ -137,19 +154,27 @@
 
 /* ---------------------------------------------------------------- narrow windows: the picture becomes a band above the words */
 @container onb-page (max-width: 820px) {
-  .onb-stage > .onb-card { inset: clamp(96px, 24cqh, 210px) 0 0 0; width: auto; padding-block-start: clamp(16px, 3.4cqh, 32px); } /* style-ok: the words take the page's width under the picture */
+  .onb-stage > .onb-card { inset: clamp(84px, 23cqh, 200px) 0 0 0; width: auto; padding-block-start: clamp(16px, 3.4cqh, 32px); } /* style-ok: the words take the page's width under the picture */
   .onb-stage .onb-step { justify-content: flex-start; }
-  .onb-scene { inset: 10px 10px auto 10px; height: calc(clamp(96px, 24cqh, 210px) - 10px); border-radius: 18px; } /* style-ok: the same picture as a band */
-  .onb-ring { --onb-box: min(120cqw, 760px); top: 50%; } /* style-ok: the ring runs past the band, the flower stays whole */
-  .onb-ring .onb-bloom, .onb-ring[data-two] .onb-bloom { width: 84cqh; height: 84cqh; transform: translate(-50%, -50%); }
+  .onb-scene { inset: 10px 10px auto 10px; height: calc(clamp(84px, 23cqh, 200px) - 10px); border-radius: 18px; } /* style-ok: the same picture as a band: the top of the window */
+  .onb-win { left: 8%; right: 8%; top: 18%; bottom: auto; width: auto; height: 44em; font-size: clamp(8px, 1.7cqw, 12px); } /* style-ok: the window's top edge, whole from side to side */
+  .onb-win-main { padding-top: 1.8em; } .onb-win-list em, .onb-win-bar > span { margin-right: 0; } .onb-win-chat { padding-right: 0; } /* style-ok: the drawing, in em; here the window is whole */
+  .onb-stage[data-step="welcome"] .onb-hello { margin-block: 0 auto; }
+}
+/* Too short for a picture and the words: the words have the page. */
+@container onb-page (max-width: 820px) and (max-height: 480px) {
+  .onb-scene { display: none; }
+  .onb-stage > .onb-card { inset: 0; }
 }
 
 /* ---------------------------------------------------------------- reduced motion, forced colours */
-:root[data-motion="reduced"] :is(.onb-bloom, .onb-petal, .onb-gaze, .onb-orbit > *, .onb-row > :first-child, .onb-progress > i) { transition: none; }
-:root[data-motion="reduced"] :is(.onb-eyes, .onb-petals, .onb-falling > i, .onb-orbit > *) { animation: none !important; }
-:root[data-motion="reduced"] :is(.onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
+:root[data-motion="reduced"] :is(.onb-win .mini-app-icon, .onb-row > :first-child, .onb-progress > i) { transition: none; }
+:root[data-motion="reduced"] :is(.onb-win, .onb-win-main, .onb-win-apps.all > span, .onb-win-pins > span, .onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) :is(.onb-bloom, .onb-petal, .onb-gaze, .onb-orbit > *, .onb-row > :first-child, .onb-progress > i) { transition: none; }
-  :root:not([data-motion="full"]) :is(.onb-eyes, .onb-petals, .onb-falling > i, .onb-orbit > *) { animation: none !important; }
-  :root:not([data-motion="full"]) :is(.onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
+  :root:not([data-motion="full"]) :is(.onb-win .mini-app-icon, .onb-row > :first-child, .onb-progress > i) { transition: none; }
+  :root:not([data-motion="full"]) :is(.onb-win, .onb-win-main, .onb-win-apps.all > span, .onb-win-pins > span, .onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
+}
+@media (forced-colors: active) {
+  .onb-stage :is(.onb-mode-card.on, .onb-engine[aria-checked="true"]) .onb-pick::before { background: Highlight; forced-color-adjust: none; }
+  .onb-stage .onb-app.on .ck { background: Highlight; color: HighlightText; forced-color-adjust: none; }
 }

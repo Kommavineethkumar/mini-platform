@@ -42,10 +42,10 @@ import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { needsRecovery } from "./recoveryModel";
 import { labBackdrop } from "../../state/labSignals";
 import { RequiredAppsReadiness } from "./RequiredAppsReadiness";
-import { Bloom, petalsAt, PETALS, type RingApp, Scene } from "./Bloom";
+import { Preview, type PreviewApp, previewView } from "./Preview";
 import { LookPicker, OnboardingBackdrop } from "./Backdrop";
 import {
-  DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
+  DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, appLine, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
   agentSummary, destinationKey, foundSummary, notReadySummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
   settledCount, sortFirstParty, stepInfo, workspacePlan, WELCOME_PATHS, moveChoice, teamDestinations, type JoinedDestination, type AgentGroup, type AutoConnect, type RowState, type Start, type Step,
 } from "./logic";
@@ -211,19 +211,14 @@ export function OnboardingPage(props: PageProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  // The flower's petals: one more with each step; while the apps install, one more as each group of them lands.
-  const installing = Object.keys(rows).length;
-  const before = express ? 0 : PETALS - 1;
-  const lit = step === "welcome" ? PETALS : step !== "done" ? petalsAt(info.index - 1, info.total - 1)
-    : cheer ? PETALS : Math.max(before, installing ? Math.floor((settledCount(rows) / installing) * (PETALS - 1)) : before);
-
-  // Round the flower: the starter pack, and any other app once it is picked. Before the apps step they are what Mini comes with.
-  const catalog = sortFirstParty(localEntries(cat.data ?? []));
-  const starter = catalog.filter((e) => e.installed || installedIds.includes(e.packageId) || defaultSelection(catalog).includes(e.packageId) || picked?.includes(e.packageId));
-  const ring: RingApp[] = starter.map((e) => {
-    const has = e.installed || installedIds.includes(e.packageId), row = rows[e.packageId];
-    const on = step === "done" ? has || row === "installed" : step === "apps" || step === "model" ? has || !picked || picked.includes(e.packageId) : true;
-    return { id: e.packageId, state: on ? "on" : row === "installing" ? "busy" : "off", art: <AppIcon icon={e.icon} name={e.name} category={e.category} size={56} /> };
+  // The window drawn beside the step: the starter pack before anything is picked, then what is picked, then what is in.
+  const [looking, setLooking] = useState<Start>(start);
+  const installing = step === "done" && !cheer;
+  const offered = sortFirstParty(localEntries(cat.data ?? []));
+  const pack = picked ?? offered.filter((e) => e.installed || installedIds.includes(e.packageId) || defaultSelection(offered).includes(e.packageId)).map((e) => e.packageId);
+  const drawn: PreviewApp[] = offered.filter((e) => e.installed || installedIds.includes(e.packageId) || pack.includes(e.packageId)).map((e) => {
+    const has = e.installed || installedIds.includes(e.packageId) || rows[e.packageId] === "installed";
+    return { id: e.packageId, name: e.name, state: installing && !has ? "busy" : "on", art: <AppIcon icon={e.icon} name={e.name} category={e.category} size={64} /> };
   });
 
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
@@ -235,7 +230,7 @@ export function OnboardingPage(props: PageProps) {
         <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} />
           <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
-            {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} note={quickNote} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
+            {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} onLook={setLooking} note={quickNote} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
             {step === "team" && <Team {...ctx} value={start} onChange={(value) => { if (value !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); } setStart(value); }} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
@@ -249,23 +244,11 @@ export function OnboardingPage(props: PageProps) {
           </fieldset>
           <div class="sr-only" role="status" data-onb-announce>{announce}</div>
         </div>
-        {!labBackdrop.value && (
-          <Scene apps={ring}>
-            <Bloom step={step} lit={lit} mood={step !== "done" ? "awake" : cheer ? "happy" : "busy"} />
-            {step === "done" && cheer && <Falling />}
-          </Scene>
-        )}
+        {!labBackdrop.value && <Preview view={previewView(step, step === "welcome" ? looking : start, installing)} name={naming ? name : tree?.local.find((w) => w.id === tree.active.workspace)?.name ?? name} apps={drawn} />}
       </div>
     </Page>
   );
 }
-
-/** Petals falling through the picture, once, when setup is done. Decoration; Reduce motion draws none. */
-const Falling = () => (
-  <div class="onb-falling" aria-hidden="true">
-    {Array.from({ length: 18 }, (_, i) => <i key={i} style={{ "--x": `${(i * 37 + 9) % 100}%`, "--d": `${(i * 53) % 700}ms`, "--r": `${(i * 47) % 360}deg`, "--s": `${2200 + ((i * 71) % 1200)}ms`, "--h": i % 4 }} />)}
-  </div>
-);
 
 export interface Ctx { start: Start; next: () => void; back: () => void; toast: PageProps["toast"]; navigate: PageProps["navigate"]; info: { index: number; total: number } }
 
@@ -340,10 +323,11 @@ export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size
 // For me is the large lead card and starts chosen and open, so Quick start stays one press away. The cards are one radio
 // group: the arrow keys (and Home, End) move the choice, Enter, Space or a click opens the chosen card in place with its
 // short detail and its buttons, and Enter on an open card runs its first button.
-function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<void>; note?: string; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
+function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => void; onQuick: () => Promise<void>; note?: string; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<Start>(c.start);
   const [open, setOpen] = useState<Start>(c.start);
+  useEffect(() => { c.onLook?.(sel); }, [sel]); // the picture beside the choices follows the one in hand
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
   const primary = (v: Start) => { if (busy) return; if (v === "me") void quick(); else c.onPath(v); };
@@ -518,7 +502,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
                   <button key={e.packageId} type="button" class={`onb-app${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-disabled={e.installed} data-app={e.packageId}
                     onClick={() => { if (!e.installed) toggle(e.packageId); }}>
                     <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={26} />
-                    <span class="tx"><span class="nm">{e.name}</span><span class="ds" title={e.description}>{e.description}</span></span>
+                    <span class="tx"><span class="nm">{e.name}</span><span class="ds">{appLine(e)}</span></span>
                     <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Installed</span> : on && <SwapIcon k="on" name="check" size={12} />}</span>
                   </button>
                 );

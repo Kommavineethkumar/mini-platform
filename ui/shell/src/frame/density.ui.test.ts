@@ -158,8 +158,8 @@ describe("safe areas and the viewport (NU5)", () => {
 });
 
 describe("text size in the shell (NU8)", () => {
-  // Glyph-like counters inside fixed badges, the onboarding logo, and the voice island's fixed microphone slot.
-  const FIXED = new Set([".sb-badge", ".app-btn .cnt", ".onb-mark", ".vi-mic"]);
+  // Glyph-like counters inside fixed badges, the window drawn beside setup (a picture, sized with its frame), and the voice island's fixed microphone slot.
+  const FIXED = new Set([".sb-badge", ".app-btn .cnt", ".onb-win", ".vi-mic"]);
 
   it("writes every type size on the scale, so Settings › General › Text size reaches all of it", () => {
     const fixed: string[] = [];

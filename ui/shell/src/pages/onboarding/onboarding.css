@@ -39,7 +39,6 @@
 /* ---------------------------------------------------------------- welcome: the mark settles, then each line follows */
 .onb-hello { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-25); padding: 44px var(--sp-10) 36px; }
 .onb-hello > * { animation: mini-line-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--t-stagger, 40ms) * var(--i, 0) + 80ms); }
-.onb-hello > .onb-mark { animation-name: mini-pop; animation-timing-function: var(--ease-pop); animation-delay: 0ms; margin-bottom: var(--sp-15); }
 .onb-hello > .t-head { --i: 1; margin: 0; }
 .onb-hello > p { --i: 2; margin: 0; max-width: 64ch; font-size: var(--fs-body); line-height: 1.45; }
 .onb-hello-acts { --i: 3; display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-25); }
