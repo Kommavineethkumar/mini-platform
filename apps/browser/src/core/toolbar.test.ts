@@ -250,6 +250,14 @@ describe("toolbarMenu", () => {
     expect(toolbarMenu({ ...base, refreshOnSave: true })[0]?.check).toBe(true);
     expect(parseToolbarState(toolbarState({ ...base, refreshOnSave: true }))?.menu[0]).toMatchObject({ id: "menu:refreshOnSave", check: true });
   });
+  it("offers Dark page only where it changes something, with a tick while the page is shown dark", () => {
+    const row = (i: Partial<ToolbarInput>) => toolbarMenu({ ...base, ...i }).find((e) => e.id === "menu:darkPage");
+    expect(row({})).toBeUndefined();
+    expect(row({ darkPage: true, web: false })).toBeUndefined();
+    expect(row({ darkPage: true })).toEqual({ id: "menu:darkPage", label: "Dark page", icon: "moon", check: true });
+    expect(row({ darkPage: false })).not.toHaveProperty("check");
+  });
+
   it("offers Translate page only with its Labs switch on, on a web page, beside Find", () => {
     expect(ids(base)).not.toContain("menu:translate");
     expect(ids({ ...base, translate: true, web: false })).not.toContain("menu:translate");

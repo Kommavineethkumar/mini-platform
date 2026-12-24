@@ -45,7 +45,7 @@ export interface ToolbarMenuEntry {
   sub?: string;
   disabled?: boolean;
   danger?: boolean;
-  /** A choice that is on now: the row wears a check. An older shell draws the row without it. */
+  /** A row that is on or off, and is on: drawn with a tick. */
   check?: boolean;
   /** `sep`: a separator; `title`: a small heading; `zoom`: the zoom row (value in `sub`, presses `zoom:out`, `zoom:reset`, `zoom:in`). */
   kind?: "sep" | "title" | "zoom";

@@ -19,7 +19,7 @@
 /* Greeting */
 .home-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); }
 .home-hello { min-width: 0; }
-.home-hi { margin: 0; font-size: calc(var(--fs-head) * 1.3); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.home-hi { margin: 0; font-size: calc(var(--fs-head) * 1.5); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .home-date { margin: var(--sp-1) 0 0; font-size: var(--fs-title); color: var(--muted); }
 
 /* The question */
@@ -53,8 +53,9 @@
 .home-state::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--agent); }
 .home-row:is([data-state="needs"], [data-state="stopped"]) .home-state { color: var(--warn-ink); }
 .home-row:is([data-state="needs"], [data-state="stopped"]) .home-state::before { background: var(--warn); }
-.home-row:is([data-state="done"], [data-state="here"]) .home-state { color: var(--ok-ink); }
-.home-row:is([data-state="done"], [data-state="here"]) .home-state::before { background: var(--ok); }
+.home-row:is([data-state="done"], [data-state="here"], [data-state="live"]) .home-state { color: var(--ok-ink); }
+.home-row:is([data-state="done"], [data-state="here"], [data-state="live"]) .home-state::before { background: var(--ok); }
+.home-row[data-state="soon"] .home-state::before { background: var(--muted); }
 .home-row[data-state="working"] .home-state::before { animation: home-breathe var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
 @keyframes home-breathe { from { opacity: 1; } to { opacity: 0.35; } }
 

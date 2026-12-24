@@ -1174,8 +1174,14 @@ async fn build_pairing_status(state: &S) -> Value {
         direct_url.clone()
     };
 
-    let mut devices: Vec<PairedDeviceInfo> =
-        p.direct_devices.iter().map(|d| d.info.clone()).collect();
+    // A phone whose time is over stays in the list until the next one asks for something: it is not paired any more.
+    let now = now_ms();
+    let mut devices: Vec<PairedDeviceInfo> = p
+        .direct_devices
+        .iter()
+        .filter(|d| d.expires_at > now)
+        .map(|d| d.info.clone())
+        .collect();
     devices.extend(p.relay_devices.iter().cloned());
     devices.sort_by_key(|d| d.paired_at);
 
@@ -2846,6 +2852,10 @@ mod tests {
                 .unwrap(),
         );
         assert!(verify_direct_client(&host.state, &sid, &headers, None).is_ok());
+        assert_eq!(
+            build_pairing_status(&host.state).await["devices"][0]["name"],
+            "Phone"
+        );
         let direct_port = host
             .state
             .remote
@@ -2891,6 +2901,8 @@ mod tests {
             active.direct_devices[0].expires_at = now_ms();
             active.pair_expires_at = now_ms();
         }
+        // Said as soon as it is so, without anything having asked for the phone first.
+        assert_eq!(build_pairing_status(&host.state).await["devices"], json!([]));
         assert!(verify_direct_client(&host.state, &sid, &headers, None).is_err());
         let expired = http_direct_pair(
             State(host.state.clone()),

@@ -19,7 +19,9 @@ test("tests and test helpers are not shipped; the kit's stylesheets, fonts and f
   for (const pkg of PACKAGES) {
     const { sources } = shippedFiles(pkg);
     assert.ok(sources.length > 10, pkg.name);
-    assert.deepEqual(sources.filter((f) => /\.test\.|(^|\/)test/.test(f) && !/^testing\.ts$|^testStorage\.ts$/.test(f)), [], pkg.name);
+    // What an app shows of a test run (testResults.ts) is a part of the kit, not a test of it.
+    // The three named here ship on purpose; `testResults.ts` reads what a test runner printed, for Terminal and the Editor.
+    assert.deepEqual(sources.filter((f) => /\.test\.|(^|\/)test/.test(f) && !/^(testing|testStorage|testResults)\.ts$/.test(f)), [], pkg.name);
   }
   const { assets } = shippedFiles(PACKAGES.find((p) => p.name === "@mini/kit"));
   for (const f of ["tokens.css", "fonts/GoogleSans-Variable-Latin.woff2", "fonts/OFL-GoogleSans.txt"]) assert.ok(assets.includes(f), f);

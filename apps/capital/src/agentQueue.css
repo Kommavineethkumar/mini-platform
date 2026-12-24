@@ -15,5 +15,4 @@
 .aq-empty { margin: var(--sp-3) 0; }
 
 /* Search sits above the chips; age reads as a quiet tail on the status line. */
-.aq-find { margin-bottom: 0; }
 .aq-age { color: var(--muted); font-variant-numeric: tabular-nums; }

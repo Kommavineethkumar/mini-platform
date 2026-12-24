@@ -23,7 +23,7 @@ import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, typ
 import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { PLACE_ROOM } from "@mini/types/places";
-import { SHARED_ASKS, parseDid, parseShownItem, parseSharedKey, type SharedAsk, type ShownItem } from "@mini/types/sharedItem";
+import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
@@ -60,7 +60,8 @@ export type AppMessage =
   | { type: "sidebar.shows"; id: string | null }
   /** The item this view shows that teammates can open too, or null (state/sharedItems.ts). */
   | { type: "shared.show"; item: ShownItem | null }
-  | { type: "shared.did"; words?: string }
+  /** The person changed the item on show, or the one named here (a row of a list). */
+  | { type: "shared.did"; words?: string; item?: SharedItem }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
@@ -389,8 +390,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
-      const words = parseDid(d.words);
-      return { type: "shared.did", ...(words ? { words } : {}) };
+      const words = parseDid(d.words), item = d.item === undefined ? undefined : parseSharedItem(d.item);
+      return item === null ? null : { type: "shared.did", ...(words ? { words } : {}), ...(item ? { item } : {}) };
     }
     case "ui/engineAction": {
       const request = parseEngineAction(d);

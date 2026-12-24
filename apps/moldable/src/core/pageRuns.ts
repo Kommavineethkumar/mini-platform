@@ -4,7 +4,7 @@
 // whose it is is the room's word. Nothing here runs anything. Pure.
 import { coverLines } from "@mini/kit/src/secretCover";
 import type { Snippet } from "./notebook";
-import { cleanLine, entryBytes, PARTS_MOST } from "./teamPages";
+import { calledBy, cleanLine, entryBytes, PARTS_MOST } from "./teamPages";
 import { sourceMark } from "./teamViews";
 
 /** A script that stopped. `n`: which snippet of the page it was then, counted from 1. */
@@ -81,11 +81,9 @@ export function runsOf(entries: readonly { id: string; value: unknown; by: strin
       const f = x as Partial<Record<keyof Stopped, unknown>> | null, n = count(f?.n, PARTS_MOST);
       return f && n && typeof f.part === "string" && PART.test(f.part) ? [{ part: f.part, n, error: typeof f.error === "string" ? cut(f.error).trim() : "" }] : [];
     }).slice(0, scripts);
-    const by = cleanLine(v.by, 60).trim();
     out.push({
       key: e.id, page, mark: v.mark, scripts, failed, stopped: Math.max(failed.length, count(v.stopped, scripts)), examples, passed: count(v.passed, examples),
-      // A teammate who calls themselves "You" would read as oneself.
-      at: e.at, by: !by || /^you$/i.test(by) ? "A teammate" : by, mine: e.by === me, waiting: !!e.pending,
+      at: e.at, by: calledBy(v.by), mine: e.by === me, waiting: !!e.pending,
     });
   }
   return out.sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));

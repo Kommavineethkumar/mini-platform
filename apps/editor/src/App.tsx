@@ -5,7 +5,7 @@ import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useListMotion, useScrollEdges } from "@mini/kit";
-import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
+import { answerSelection, SEND_TO, selectedMarkdown, sendTo } from "@mini/sdk/sendTo";
 import { fileRequest } from "./sendTo";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
@@ -2044,15 +2044,29 @@ export function App() {
     } catch (e) { await askDirect(kind, s, explain(e), current); }
   };
 
-  /** "Send to…": the selected text, else the whole file as it is here now, to an app the person picks (sendTo.ts). */
+  /** What "Send to…" sends: the selected text, else the whole file as it is here now, or with `picked` (words selected in Preview) those as the file has them. */
+  const sendRequest = (picked?: string) => {
+    const v = view.current, t = tabsRef.current.find((x) => x.path === activeRef.current);
+    if (t?.kind !== "text") return null;
+    const editing = v && showEditor, ext = extname(t.name), main = v?.state.selection.main, doc = () => stateOf(t.path)?.doc.toString() ?? "";
+    const s = editing && main && !main.empty ? selectionOf(v.state, t.path, ext) : null;
+    if (picked !== undefined && !s && !isMarkdownPath(t.path)) return null;
+    return { t, req: fileRequest({ path: t.path, name: t.name, ext, draft: t.draft }, picked !== undefined && !s ? selectedMarkdown(doc(), picked) : doc(), s, editing && main ? v.state.doc.lineAt(main.head).number : undefined) };
+  };
+  /** The words selected in the file or its Preview, for "Send to…" on the shell's card beside them. Words selected anywhere else here are not the file's. */
+  const selectedRequest = () => {
+    const sel = window.getSelection(), at = sel?.rangeCount ? sel.getRangeAt(0).commonAncestorContainer : null;
+    const el = at instanceof Element ? at : at?.parentElement, v = view.current;
+    if (el?.closest("[data-preview]")) return sendRequest(sel?.toString())?.req ?? null;
+    return v && showEditor && v.dom.contains(el ?? null) && !v.state.selection.main.empty ? sendRequest()?.req ?? null : null;
+  };
+  /** "Send to…": to an app the person picks (sendTo.ts). */
   const sendFile = async () => {
     setMoreMenu(null);
     gridLink.commit(); // a cell still being typed in the table is part of the file
-    const v = view.current, t = tabsRef.current.find((x) => x.path === activeRef.current);
-    if (t?.kind !== "text") return;
-    const editing = v && showEditor, ext = extname(t.name), main = v?.state.selection.main;
-    const s = editing && main && !main.empty ? selectionOf(v.state, t.path, ext) : null;
-    const req = fileRequest({ path: t.path, name: t.name, ext, draft: t.draft }, stateOf(t.path)?.doc.toString() ?? "", s, editing && main ? v.state.doc.lineAt(main.head).number : undefined);
+    const now = sendRequest();
+    if (!now) return;
+    const { t, req } = now;
     if (!req) { mini.ui.toast("There is no text in this file to send."); return; }
     await sendTo(mini, req, () => { if (activeRef.current === t.path) view.current?.focus(); });
   };
@@ -2070,8 +2084,8 @@ export function App() {
   const places = usePlaces({ index, loadIndex, held: folderGone, other: quick || find !== null || parts !== null || versions !== null || git.shown, taken: runErrors.errors.length > 0 || (problems.on && problems.told.now().count > 0), open: openFile, lines: (p) => stateOf(p)?.doc.lines, clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); git.close(); } });
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename });
-  act.current = { readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename };
+  const act = useRef({ readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, selectedRequest });
+  act.current = { readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, selectedRequest };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -2227,6 +2241,8 @@ export function App() {
     const offCite = mini.handle(SEAM_CITE, (input: unknown) => editorCite(input, fileRefs.current));
     return () => { offSource(); offLand(); offUndo(); offTake(); offUpdate(); offQuote(); offCite(); };
   }, []);
+
+  useEffect(() => answerSelection(mini, () => act.current.selectedRequest()), []);
 
   // Circle it (labs; src/ink.ts): the shell reads a pen stroke over this pane and asks which paragraph of the file in front
   // is under it (`ink.at`, read only, through CodeMirror's own hit-test). Only after the person pressed Do it does it pick
@@ -2897,7 +2913,7 @@ export function App() {
           {tab && shown === "preview" && (
             <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
-                {bufferText.trim() ? <div class="md"><LazyMarkdown text={bufferText} page={{ file: followLink, tick: tickTask, block: pageCommands }} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
+                {bufferText.trim() ? <div class="md" data-preview=""><LazyMarkdown text={bufferText} page={{ file: followLink, tick: tickTask, block: pageCommands }} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
               </div>
             </div>
           )}
