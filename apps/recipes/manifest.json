@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1019,7 +1019,7 @@
           },
           "triggerOnEvent": {
             "type": "string",
-            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, teamboard.task.assigned, teamboard.task.moved or teamboard.task.done."
+            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved or teamboard.task.done."
           },
           "eventInputs": {
             "type": "object",
@@ -1447,6 +1447,10 @@
           "started": {
             "type": "number",
             "description": "How many routines were started."
+          },
+          "busy": {
+            "type": "number",
+            "description": "How many wait for this and could not take it now, because one of their runs is still going."
           }
         }
       },
