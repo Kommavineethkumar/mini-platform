@@ -1,0 +1,139 @@
+// The dinners of the team workspace or project in front: the rules, without a page or a room.
+//
+// The room "dinners" holds small entries, so that people planning at the same time do not write over each other:
+//   d:<dinner>            what is planned for which day, and for how many; fields merge
+//   r:<dinner>            the dish as it was when it was planned: ingredients and steps, never the person's own notes
+//   c:<dinner>:<person>   "I'll cook": only that person's own word counts, so nobody can sign someone else up
+//   s:<dinner>            what it needs was put on the shared shopping list, for how many
+import { addDays, dayInWords, daysFrom, isDay, WEEK } from "./days";
+import { type Dish, LIMITS, readDish } from "./dish";
+import { DAY_MAX, lastDay, type Meal, MEAL_NAME_MAX, type MealOut, weekOut } from "./plan";
+import { cleanName, type Person } from "./shared";
+import type { NeededMeal, NeedState, WeekOut } from "./worker";
+
+export const DINNERS = "dinners";
+/** With a dish, two cooks and a mark each this stays under the 2,000 entries and the 4 MB a room holds. */
+export const DINNERS_MAX = 180;
+/** What one dish may take, in bytes. */
+export const DISH_BYTES = 18_000;
+const NAME_MAX = 200;
+
+export interface DinnerValue { date: string; at: number; name: string; /** For how many: only with a dish. */ serves?: number; minutes?: number }
+export type SharedDish = Pick<Dish, "name" | "serves" | "ingredients" | "steps"> & Partial<Pick<Dish, "minutes" | "source">> & { /** The steps were too long to go along. */ short?: true };
+export interface CookValue { name: string }
+export interface ShoppedValue { serves: number }
+export type DinnersValue = DinnerValue | SharedDish | CookValue | ShoppedValue;
+export interface DinnersEntry { id: string; value: DinnersValue; by: string; at: number }
+export type DinnersOp = { op: "set"; id: string; value: DinnersValue; base?: DinnersValue } | { op: "del"; id: string };
+
+export const dinnerKey = (id: string): string => `d:${id}`;
+export const dishKey = (id: string): string => `r:${id}`;
+export const cookKey = (id: string, person: string): string => `c:${id}:${person}`;
+export const shoppedKey = (id: string): string => `s:${id}`;
+
+const KEY = /^([drcs]):([A-Za-z0-9_-]{1,60})(?::(.{1,200}))?$/;
+export function dinnerOf(key: string): { kind: "d" | "r" | "c" | "s"; dinner: string; person?: string } | null {
+  const m = KEY.exec(key), kind = m?.[1] as "d" | "r" | "c" | "s";
+  return m && (kind === "c") === (m[3] !== undefined) ? { kind, dinner: m[2] as string, ...(m[3] ? { person: m[3] } : {}) } : null;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const whole = (v: unknown, max: number): boolean => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= max;
+const lines = (v: unknown, max: number, long: number): boolean => Array.isArray(v) && v.length <= max && v.every((t) => typeof t === "string" && t.length <= long);
+
+/** For the room: why a value is not one of ours, or null. */
+export function dinnerProblem(id: string, v: unknown): string | null {
+  const key = dinnerOf(id);
+  if (!key) return "id";
+  if (!isObj(v)) return "value";
+  if (key.kind === "s") return whole(v.serves, LIMITS.serves) ? null : "serves";
+  if (typeof v.name !== "string" || v.name.length > NAME_MAX) return "name";
+  if (key.kind === "c") return null;
+  if (!v.name.trim() || v.name.length > MEAL_NAME_MAX) return "name";
+  if (v.minutes !== undefined && !whole(v.minutes, LIMITS.minutes)) return "minutes";
+  if (key.kind === "d") return !isDay(v.date) ? "date" : typeof v.at !== "number" ? "at" : v.serves !== undefined && !whole(v.serves, LIMITS.serves) ? "serves" : null;
+  return !whole(v.serves, LIMITS.serves) ? "serves" : !lines(v.ingredients, LIMITS.ingredients, 2000) ? "ingredients" : !lines(v.steps, LIMITS.steps, LIMITS.step) ? "steps" : null;
+}
+
+export interface Dinner extends DinnerValue { id: string; dish?: SharedDish; cooks: Person[]; shopped?: number }
+
+export function readDinners(entries: readonly DinnersEntry[]): Dinner[] {
+  const all = new Map<string, Dinner>();
+  for (const e of entries) { const k = dinnerOf(e.id); if (k?.kind === "d") { const v = e.value as DinnerValue; all.set(k.dinner, { ...v, name: cleanName(v.name), id: k.dinner, cooks: [] }); } }
+  for (const e of [...entries].sort((a, b) => a.at - b.at)) {
+    const k = dinnerOf(e.id), d = k && all.get(k.dinner);
+    if (!k || !d) continue;
+    // Checked again on the way out: its web page can be pressed.
+    if (k.kind === "r") { const dish = readDish({ ...e.value, id: k.dinner }); if (dish) d.dish = { name: cleanName(dish.name), serves: dish.serves, ingredients: dish.ingredients, steps: dish.steps, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.source ? { source: dish.source } : {}), ...((e.value as SharedDish).short === true ? { short: true } : {}) }; }
+    if (k.kind === "c" && k.person === e.by) d.cooks.push({ id: e.by, name: cleanName((e.value as CookValue).name) });
+    if (k.kind === "s") d.shopped = (e.value as ShoppedValue).serves;
+  }
+  return [...all.values()];
+}
+
+export const mine = (d: Dinner, me: string): boolean => d.cooks.some((c) => c.id === me);
+/** "You cook", "Asha and Ben cook", "You, Asha and 2 others cook". */
+export function cooksText(cooks: readonly Person[], me: string): string {
+  const names = [...cooks.filter((c) => c.id === me).map(() => "You"), ...cooks.filter((c) => c.id !== me).map((c) => c.name)], [a, b, ...rest] = names;
+  if (!a) return "";
+  return !b ? `${a} ${a === "You" ? "cook" : "cooks"}` : !rest.length ? `${a} and ${b} cook` : `${a}, ${b} and ${rest.length === 1 ? rest[0] : `${rest.length} others`} cook`;
+}
+
+/** A planned meal as the week draws it. On the shared week also who cooks. */
+export type Planned = MealOut & { cooks?: { text: string; people: Person[]; mine: boolean } };
+export type PlannedWeek = Omit<WeekOut, "days"> & { days: (Omit<WeekOut["days"][number], "meals"> & { meals: Planned[] })[] };
+
+/** The dinners of seven days. `dish` is the dinner's own id when it has a dish that can be opened. */
+export function dinnersOut(dinners: readonly Dinner[], from: string, me: string, today: string): PlannedWeek {
+  const byId = new Map(dinners.map((d) => [d.id, d])), days = new Set(daysFrom(from));
+  const meals = dinners.filter((d) => days.has(d.date)).map(({ id, date, at, name }): Meal => ({ id, date, at, name }));
+  return {
+    from, to: lastDay(from), today, days: weekOut(from, meals, new Map(), {}, today).map((day) => ({ ...day, meals: day.meals.map((m): Planned => {
+      const d = byId.get(m.id);
+      return { ...m, dish: d?.dish ? m.id : null, servings: d?.serves ?? null, minutes: d?.minutes ?? null, shoppedFor: d?.shopped ?? null, cooks: { text: cooksText(d?.cooks ?? [], me), people: d?.cooks ?? [], mine: !!d && mine(d, me) } };
+    }) })),
+  };
+}
+
+export function stateOf(d: Dinner): NeedState {
+  if (!d.dish?.ingredients.length) return "nothing";
+  return d.shopped === undefined ? "new" : d.shopped === d.serves ? "there" : "changed";
+}
+export const neededOf = (d: Dinner, today: string): NeededMeal => ({ id: d.id, date: d.date, when: dayInWords(d.date, today), name: d.name, servings: d.serves ?? null, state: stateOf(d), shoppedFor: d.shopped ?? null });
+
+// ------------------------------------------------------------------ writing
+
+const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
+/** A dish as others may see it: without its notes and tags. One that is very long goes without its steps, and says so. */
+export function toShare({ name, serves, minutes, ingredients, steps, source }: Dish): SharedDish | null {
+  const all: SharedDish = { name, serves, ingredients, steps, ...(minutes ? { minutes } : {}), ...(source ? { source } : {}) }, short: SharedDish = { ...all, steps: [], short: true };
+  return bytes(all) <= DISH_BYTES ? all : bytes(short) <= DISH_BYTES ? short : null;
+}
+
+export interface NewDinner { date: string; at: number; name: string; serves?: number; dish?: SharedDish }
+export const planOps = (id: string, { dish, ...d }: NewDinner): DinnersOp[] => [
+  { op: "set", id: dinnerKey(id), value: { ...d, ...(dish?.minutes ? { minutes: dish.minutes } : {}) } }, ...(dish ? [{ op: "set" as const, id: dishKey(id), value: dish }] : []),
+];
+
+export const onDay = (dinners: readonly Dinner[], date: string): number => dinners.filter((d) => d.date === date).length;
+export const dayFull = (dinners: readonly Dinner[], date: string, more = 1): boolean => onDay(dinners, date) + more > DAY_MAX;
+
+/** Takes dinners off with their dishes. Who cooks and what was shopped stay a little longer, so that Undo brings them back too:
+ *  nobody can write another person's word again. `lostOps` clears them later. */
+export const removeOps = (entries: readonly { id: string }[], dinners: ReadonlySet<string>): DinnersOp[] =>
+  entries.flatMap((e): DinnersOp[] => { const k = dinnerOf(e.id); return k && (k.kind === "d" || k.kind === "r") && dinners.has(k.dinner) ? [{ op: "del", id: e.id }] : []; });
+/** What is left of dinners that were taken off. */
+export function lostOps(entries: readonly { id: string }[]): DinnersOp[] {
+  const have = new Set(entries.map((e) => e.id));
+  return entries.flatMap((e): DinnersOp[] => { const k = dinnerOf(e.id); return k && !have.has(dinnerKey(k.dinner)) ? [{ op: "del", id: e.id }] : []; });
+}
+
+/** What has to go so that `more` dinners fit: the oldest that are over, or null when there are not enough of them. */
+export function roomFor(dinners: readonly Dinner[], more: number, today: string): Set<string> | null {
+  const over = dinners.length + more - DINNERS_MAX;
+  if (over <= 0) return new Set();
+  // The last weeks can still be looked at.
+  const before = addDays(today, -4 * WEEK);
+  const old = dinners.filter((d) => d.date < before).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, over);
+  return old.length < over ? null : new Set(old.map((d) => d.id));
+}
