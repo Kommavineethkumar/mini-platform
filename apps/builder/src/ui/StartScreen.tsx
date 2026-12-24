@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
@@ -293,18 +293,20 @@ export function openFirst(apps: readonly ProjectInfo[], openId: string | undefin
   return [...apps.filter((a) => a.id === openId), ...apps.filter((a) => a.id !== openId)];
 }
 
-/** Arrow keys move between the apps in the list, so a keyboard user can walk it without tabbing past every More button. */
+/**
+ * Arrow keys move between the apps the way the cards stand on screen (Down goes to the card below, not to the next one along), so
+ * a keyboard user can walk them without tabbing past every More button. Up from the top row goes to the search.
+ */
 function moveAmongApps(e: KeyboardEvent) {
-  const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-  if (!step || !(e.target instanceof HTMLElement) || !e.target.classList.contains("bd-app-open")) return;
-  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".bd-app-open")];
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !(e.target instanceof HTMLElement) || !e.target.classList.contains("bd-app-open")) return;
+  const list = e.currentTarget as HTMLElement;
+  const all = [...list.querySelectorAll<HTMLElement>(".bd-app-open")];
   const at = all.indexOf(e.target);
-  const next = all[at + step];
-  if (next) { e.preventDefault(); next.focus(); }
-  else if (step < 0 && at === 0) {
-    const search = (e.currentTarget as HTMLElement).closest(".bd-apps")?.querySelector<HTMLElement>(".bd-apps-search-in");
-    if (search) { e.preventDefault(); search.focus(); }
-  }
+  const to = gridStep(e.key, at, all.length, { rects: all.map((b) => (b.closest(".bd-app") ?? b).getBoundingClientRect()), rtl: getComputedStyle(list).direction === "rtl" });
+  if (to === null) return;
+  const search = to === at && (e.key === "ArrowUp" || (e.key === "ArrowLeft" && at === 0)) ? list.closest(".bd-apps")?.querySelector<HTMLElement>(".bd-apps-search-in") : null;
+  e.preventDefault();
+  (search ?? all[to])?.focus();
 }
 
 /** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */

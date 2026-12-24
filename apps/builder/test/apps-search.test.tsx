@@ -218,16 +218,27 @@ describe("Describe hint", () => {
 });
 
 describe("Arrow keys in Your apps", () => {
-  it("move between apps, and back up to the search from the first", async () => {
+  it("move the way the cards stand on screen, and Up from the top row goes to the search", async () => {
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    // Two cards a row: 0 1 / 2 3.
+    [...root.querySelectorAll<HTMLElement>(".bd-app")].forEach((card, i) => { card.getBoundingClientRect = () => new DOMRect((i % 2) * 260, Math.floor(i / 2) * 60, 250, 52); });
     const opens = [...root.querySelectorAll<HTMLButtonElement>(".bd-app-open")];
-    opens[0]!.focus();
-    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
-    expect(document.activeElement).toBe(opens[1]);
-    await act(async () => { opens[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
-    expect(document.activeElement).toBe(opens[0]);
-    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
-    expect(document.activeElement).toBe(search());
+    const press = async (key: string) => {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await act(async () => { document.activeElement?.dispatchEvent(e); });
+      const at = opens.findIndex((o) => o === document.activeElement);
+      return at < 0 ? document.activeElement : at;
+    };
+    opens[0]?.focus();
+    expect(await press("ArrowRight")).toBe(1);
+    expect(await press("ArrowDown")).toBe(3);
+    expect(await press("ArrowDown")).toBe(3);
+    expect(await press("ArrowLeft")).toBe(2);
+    expect(await press("ArrowLeft")).toBe(1);
+    expect(await press("ArrowUp")).toBe(search());
+    opens[2]?.focus();
+    expect(await press("ArrowUp")).toBe(0);
+    expect(await press("ArrowLeft")).toBe(search());
   });
 });
 
