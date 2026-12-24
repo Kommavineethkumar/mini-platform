@@ -12,6 +12,7 @@ import { DEFAULT_STYLE, frameFor, type Style } from "./look";
 import { clip, withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
 import { RECORDS_BUILD_TEXT } from "./records";
+import { TOOLS_BUILD_TEXT } from "./tools";
 
 /** One chat message, the shape `mini.models` takes. */
 export interface PromptMessage {
@@ -118,6 +119,7 @@ MINI CALLS (use one only when the request or the build brief calls for it; \`min
 - await mini.use("<action id>", input): reads from another app, only with an id the brief names.
 - mini.inbox(function (text) { ... }): lines handed to the app from elsewhere in Mini; treat each like typed input.
 - Reminders at a set time: keep localStorage "app:reminders" as [{"at": <ms>, "text": "..."}]; Mini notifies when each is due.
+${TOOLS_BUILD_TEXT}
 - Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays"). The code has no page: localStorage, mini.table and the other mini calls only (no document, no Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through. Save its results in a table, or under a localStorage key only the job writes. In the page: mini.runJob("daily-summary") resolves to { ok, text }; mini.onJobRun(function () { load again and redraw }). Mini draws the panel with times, last run and switch itself.
 - Home widget: after every change the person makes, save localStorage "app:widget" as {"value","label","caption"}, worked out from their own records and never from the examples.
 - Files: <input type="file"> with FileReader to bring one in; a Blob with URL.createObjectURL and a[download] to save one.
@@ -212,7 +214,7 @@ FEATURES: <action → state change → visible result, including invalid input a
 RULES: <every calculation as a formula, validation, sort order, and how dates, money and counts are shown>
 STATES: <the empty state of each list or view (one sentence each), what an error looks like, and any loading or "Thinking…" state>
 SAMPLE: <up to four realistic examples in DATA format, or none. Supply real game content separately.>
-MINI: <what the app uses from Mini and how it is called; each scheduled job with its id, its times, what it reads, does and saves; the permissions for the header: "storage.kv", "notify", "net.fetch", "model" or none; and "host.fs" or "activity.read" for "uses" with a plain reason, only when it is needed>
+MINI: <what the app uses from Mini and how it is called; each tool with its id, title, inputs, answer and whether it reads, changes or removes; each scheduled job with its id, its times, what it reads, does and saves; the permissions for the header: "storage.kv", "notify", "net.fetch", "model" or none; and "host.fs" or "activity.read" for "uses" with a plain reason, only when it is needed>
 SWAPPED: <each wish Mini cannot do and what the app does in its place; "Nothing" when there is none>
 DONE WHEN: <one worked example with exact values, one failure or undo, one reopen check>
 TRY: <only when the worked example takes a few clicks: up to 12 lines, each one of press "<button label>", fill "<field label>" with "<value>", expect "<text shown>", expect no "<text>". It runs on the app as it first opens, with its examples showing, and the builder uses these labels and texts exactly. Leave TRY out for dragging, timing or drawing.>
