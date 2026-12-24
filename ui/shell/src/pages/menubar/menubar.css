@@ -300,6 +300,11 @@
   transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
+/* As the kit's primary button. */
+.mb-send:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
 .mb-send:active:not(:disabled, :focus-visible) {
   transform: scale(var(--press-scale));
 }
@@ -396,7 +401,7 @@ button.mb-stat:hover {
 }
 
 /* What reaches the sides of the scrolling middle has its ring inside its own edge: outside, the middle would cut it off. */
-.mb-pop .mb-body :is(.mb-row, .mb-tile, .mb-app, .chip, .mk-swap-ib):focus-visible {
+.mb-pop .mb-body :is(.mb-row, .mb-tile, .mb-app, .mb-stat, .chip, .mk-swap-ib):focus-visible {
   outline-offset: -2px;
 }
 
