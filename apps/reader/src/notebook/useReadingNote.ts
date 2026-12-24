@@ -3,8 +3,9 @@
 // title, path and page, and nothing else of it; Notes keeps the choice and writes. A PDF picked from the computer has no path to
 // come back to, so it is not offered.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini, SELECTION_ADD } from "@mini/sdk";
+import { mini } from "@mini/sdk";
 import { addToWords, readingNotes, type Reading, type ReadingNotesHost } from "@mini/sdk/readingNote";
+import { SELECTION_ADD } from "@mini/sdk/selection";
 import { MAX_SHARED_TEXT } from "../notesHandoff";
 
 export interface ReadingDoc { path: string; title: string; page: number; web?: string }

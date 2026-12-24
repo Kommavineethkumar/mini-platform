@@ -93,11 +93,14 @@ export function readingNotes(m: ReadingNotesHost, changed: () => void = () => {}
     const place = s.kind === "page" ? { url: s.url } : s.kind === "document" && "path" in r ? { path: s.path, ...(s.page ? { page: s.page } : {}), ...(r.web ? { web: r.web } : {}) } : {};
     m.ui.openView({ app: READING_NOTES_APP, view: "beside", slot: "pane", params: { ...place, ...(s.title ? { title: s.title } : {}), at: now(), ...(add ? { add } : {}) } });
   };
+  // Heard only once there is a toast to press.
+  let off: (() => void) | undefined;
   const tell = (text: string, reading: Reading, title: string, undo?: string) => {
     pressed = { reading, title, until: now() + HOLD_MS, ...(undo ? { undo } : {}) };
+    off ??= m.on("command", heard);
     if (undo) m.ui.toast(text, UNDO_ADD, OPEN_NOTE); else m.ui.toast(text, OPEN_NOTE);
   };
-  const off = m.on?.("command", (c) => {
+  const heard = (c: { name: string; args?: unknown }) => {
     if (c?.name !== "toast.action" || !pressed || now() > pressed.until) return;
     const action = (c.args as { action?: unknown } | undefined)?.action, p = pressed;
     if (action === OPEN_NOTE) { pressed = null; open(p.reading); return; }
@@ -107,7 +110,7 @@ export function readingNotes(m: ReadingNotesHost, changed: () => void = () => {}
       (out) => m.ui.toast((out as { removed?: unknown } | null)?.removed === true ? `Taken back out of “${short(p.title, 60)}”` : `“${short(p.title, 60)}” was changed since, so the words stay in it`),
       () => m.ui.toastError("The words could not be taken back. Open the note to take them out."),
     );
-  }) ?? (() => {});
+  };
 
   return {
     open, look,
@@ -134,6 +137,6 @@ export function readingNotes(m: ReadingNotesHost, changed: () => void = () => {}
       }
     },
     forget() { era++; keys = new Set(); asking = null; notes.clear(); pressed = null; },
-    stop: off,
+    stop() { off?.(); off = undefined; pressed = null; },
   };
 }
