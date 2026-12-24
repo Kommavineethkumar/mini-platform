@@ -464,6 +464,20 @@ describe("mini.messages delivery", () => {
     expect(seen.map((m) => (m.pending ? -1 : m.seq))).toEqual(Array.from({ length: 250 }, (_, i) => i + 2));
   });
 
+  it("sends what waits as soon as the portal's feed is open again, not when the back-off ends", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    t.portal.up = false;
+    await t.messages.open("cnv_1").send({ body: "waits" });
+    t.hostEmit("portal.feed", { account: "acc_1", orgId: "org_1", open: false });
+    t.portal.up = true;
+    await tick();
+    expect(t.queued()).toHaveLength(1); // a feed that stopped says nothing about when to send
+    t.hostEmit("portal.feed", { account: "acc_1", orgId: "org_1", open: true });
+    await vi.waitFor(() => expect(t.queued()).toEqual([]));
+    expect(t.portal.sent()).toEqual(["waits"]);
+  });
+
   it.each(["portal.resync", "hello", "events.lagged"])("a loaded empty conversation catches up on %s and a later gap", async (signal) => {
     const t = setup();
     t.portal.add("cnv_1");
