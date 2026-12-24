@@ -11,7 +11,7 @@ import { isLate } from "./useFitTasks";
 import type { OfferedMove, PlansMove } from "./usePlansMove";
 
 const TIMES_WIDTH = 230;
-const DELAY_WORDS: Record<Delay, string> = { now: "Start from now", 15: "15 min", 30: "30 min", 60: "1 hr" };
+const DELAY_WORDS: Record<Delay, string> = { now: "Start from now", 15: "15 min late", 30: "30 min late", 60: "1 hr late" };
 
 interface Common { plans: PlansMove; now: number; hour12: boolean }
 

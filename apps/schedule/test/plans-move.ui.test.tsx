@@ -173,7 +173,7 @@ it("running late shows the rest of today dashed first, then moves it with one pr
   expect(root.querySelectorAll('[data-event="report"]')).toHaveLength(1);
   expect(lab.mine.batch).not.toHaveBeenCalled();
   expect(said()).toBe("2 blocks move later today. Meetings stay where they are.");
-  await click([...need(line(), "line").querySelectorAll<HTMLElement>('[role="radio"]')].find((x) => x.textContent === "1 hr"), "1 hr");
+  await click([...need(line(), "line").querySelectorAll<HTMLElement>('[role="radio"]')].find((x) => x.textContent === "1 hr late"), "1 hr late");
   expect(ghosts()[0]?.getAttribute("aria-label")).toContain("10 – 11 AM");
   await press("Move 2 blocks");
   expect([time("report"), time("budget"), time("slides")]).toEqual(["7 10:00", "7 12:00", "7 16:00"]);

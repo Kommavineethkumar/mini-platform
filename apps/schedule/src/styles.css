@@ -455,7 +455,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- hold focus time (Labs: labsHoldFocus), above Week and Day */
 .schedule-app .hold-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .hold-line svg { flex: none; }
-.schedule-app .hold-said { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.schedule-app .hold-said { flex: 0 1 auto; min-width: 0; max-width: calc(100% - var(--sp-6)); /* beside its icon, however narrow */ overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .schedule-app .hold-line .btn { font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- second clock (Labs: labsSecondClock) */
