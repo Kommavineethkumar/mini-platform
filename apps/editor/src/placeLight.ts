@@ -11,6 +11,7 @@
 // The switch is a core setting the Editor cannot read: the shell says `labs.gravity {on}` to Editor frames
 // (ui/shell/src/frame/gravityBrowser.ts), as it does to the Browser, Notes and Schedule. No CodeMirror value is imported here
 // (the editor chunk is lazy, editorCore.ts): the caller hands in how to draw.
+import { createLabSwitch } from "@mini/kit";
 import type { FileSpot, Resolved } from "./place";
 
 /** The command the shell sends (the same name as `GRAVITY_COMMAND` in ui/shell/src/frame/gravityBrowser.ts). */
@@ -20,27 +21,11 @@ export const PLACE_LIT_MS = 2400;
 /** How long the fade takes (none under reduced motion: it just goes). */
 export const PLACE_LIT_FADE_MS = 600;
 
-let on = false;
-const subs = new Set<(on: boolean) => void>();
-
 /** Whether the shell said Gravity is on. */
-export const gravityLab = {
-  get on(): boolean { return on; },
-  set(next: boolean): void {
-    if (next === on) return;
-    on = next;
-    for (const fn of [...subs]) fn(on);
-  },
-  subscribe(fn: (on: boolean) => void): () => void { subs.add(fn); return () => { subs.delete(fn); }; },
-};
+export const gravityLab = createLabSwitch(GRAVITY_COMMAND);
 
 /** Follow the shell's `labs.gravity` command; returns a function that stops it. Safe to call before the handshake. */
-export function watchGravity(m: { on(ev: "command", fn: (cmd: { name: string; args?: unknown }) => void): () => void }): () => void {
-  return m.on("command", (cmd) => {
-    if (cmd?.name !== GRAVITY_COMMAND) return;
-    gravityLab.set((cmd.args as { on?: unknown } | undefined)?.on === true);
-  });
-}
+export const watchGravity = gravityLab.watch;
 
 /**
  * Should going back to this place light it: only when the spot was found by its own words (the words after it, or both

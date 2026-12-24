@@ -350,6 +350,39 @@ describe("the menu bar's ask, see, start parts", () => {
     expect(glanceAllows(buildGlance(input()), { kind: "switch", name: "dnd", on: true })).toBe(false);
   });
 
+  it("keeps what the window was left with, never the words while presenting, and nothing while locked", () => {
+    const keep = { text: "Buy oat milk", to: "notes" as const, view: "panel" as const };
+    expect(buildGlance(input({ keep })).keep).toEqual(keep);
+    expect(buildGlance(input({ audience: "presenting", keep })).keep).toEqual({ view: "panel" });
+    expect("keep" in buildGlance(input({ audience: "locked", keep }))).toBe(false);
+    expect(parseGlanceAct({ kind: "keep", keep: { text: " a ", to: "shell", view: "x" } })).toEqual({ kind: "keep", keep: { text: "a" } });
+    expect(parseGlanceAct({ kind: "keep" })).toBeNull();
+  });
+
+  it("times Do Not Disturb only, and only a few days ahead", () => {
+    const m = full("open"), dnd = (until: number) => glanceAllows(m, { kind: "switch", name: "dnd", on: true, until });
+    expect(dnd(Date.now() + 3_600_000)).toBe(true);
+    expect(dnd(Date.now() - 1)).toBe(false);
+    expect(dnd(Date.now() + 9 * 86_400_000)).toBe(false);
+    expect(parseGlanceAct({ kind: "switch", name: "presenting", on: true, until: 5 })).toBeNull();
+    expect(parseGlanceAct({ kind: "switch", name: "dnd", on: false, until: 5 })).toBeNull();
+  });
+
+  it("lets a message go to a bot on the list or the one on screen, and names no bot while presenting", () => {
+    const bot = { id: "b1", title: "Invoices", look: { seed: "b1" } };
+    const m = buildGlance(input({ ask: ["agent", "notes"], bots: [bot] }));
+    expect(m.bots).toEqual([bot]);
+    expect(glanceAllows(m, { kind: "ask", to: "agent", text: "x", bot: "b1" })).toBe(true);
+    expect(glanceAllows(m, { kind: "ask", to: "agent", text: "x", bot: "b2" })).toBe(false);
+    expect(glanceAllows(m, { kind: "ask", to: "notes", text: "x", bot: "b1" })).toBe(false);
+    expect(glanceAllows({ ...m, bots: undefined, chat: { ...chat, with: bot } }, { kind: "ask", to: "agent", text: "x", bot: "b1" })).toBe(true);
+    expect("bots" in buildGlance(input({ audience: "presenting", ask: ["agent"], bots: [bot] }))).toBe(false);
+    expect("bots" in buildGlance(input({ ask: ["notes"], bots: [bot] }))).toBe(false);
+    expect(parseGlanceAct({ kind: "ask", to: "agent", text: "x", bot: "b1" })).toEqual({ kind: "ask", to: "agent", text: "x", bot: "b1" });
+    expect(parseGlanceAct({ kind: "ask", to: "notes", text: "x", bot: "b1" })).toBeNull();
+    expect(parseGlanceAct({ kind: "ask", to: "agent", text: "x", bot: 5 })).toBeNull();
+  });
+
   it("reads its presses strictly", () => {
     expect(parseGlanceAct({ kind: "ask", to: "agent", text: "  hi " })).toEqual({ kind: "ask", to: "agent", text: "hi" });
     for (const bad of [{ kind: "ask", to: "shell", text: "x" }, { kind: "ask", to: "agent", text: " " }, { kind: "ask", to: "agent", text: "x".repeat(9000) }, { kind: "switch", name: "lock", on: true },

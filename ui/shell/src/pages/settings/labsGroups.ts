@@ -42,6 +42,15 @@ export function labGroups(labs: readonly Lab[] = LABS): { parts: LabGroup[]; app
   return { parts: parts.filter((g) => g.labs.length), apps: apps.filter((g) => g.labs.length) };
 }
 
+/** How many labs an app has, for the link from its own settings. */
+export const labCountFor = (app: string): number => LABS.filter((l) => labPlaceOf(l) === app).length;
+
+/**
+ * Labs that are easy to see at work, need nothing set up and are easy to turn off again: the page offers the first three that
+ * can be used here to a person who has not moved a switch yet.
+ */
+export const TRY_FIRST: readonly LabId[] = ["tabcards", "pair", "measure", "words", "termdrop", "quiet"];
+
 /** The other words Settings search knows each lab by ("stones" for Cairn), so an old name finds it here too. */
 const OTHER_WORDS: ReadonlyMap<string, string> = (() => {
   const out = new Map<string, string>();

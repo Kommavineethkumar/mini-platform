@@ -8,6 +8,7 @@ import { checkApp } from "../src/core/app/check";
 import { usedActions } from "../src/core/app/crossApp";
 import { JOB_LIMITS, JOB_OFF_PREFIX, JOB_PREFIX, jobKit, jobNotes, jobWords, jobsOf, readJobs } from "../src/core/app/jobs";
 import { deriveCaps } from "../src/core/app/permissions";
+import { appBootSource } from "../src/core/app/runtime";
 import { sanitize } from "../src/core/app/sanitize";
 import { smokeDoc } from "../src/core/app/smoke";
 import { appWorkerSource, surfaceManifest, surfacesOf } from "../src/core/app/surfaces";
@@ -341,6 +342,15 @@ describe("a job over the app's own tables", () => {
     expect([...m.kv.keys()].filter((k) => k.startsWith("tb:reports:"))).toEqual([]);
   });
 
+  it("while the records are shared it reads the shared ones, and changes none: every person's Mini runs it", async () => {
+    const seed = () => mini({ "tb:leads:a": lead("a", "Mine", 1), "team/v1/in-use": { at: "collab/v1/t/w:x/k.t-" }, "collab/v1/t/w:x/k.t-leads/e/s": { value: { company: "Acme", stage: "New", value: 40, createdAt: 1 }, seq: 1, at: 2 } });
+    const look = seed(), sum = 'return mini.table("leads").all().map((l) => l.company + " " + l.value).join();';
+    expect((await jobOf(draft(page(TABLES + block(sum), 'mini.table("leads").all();')))({ why: "time" }, look)).text).toBe("Acme 40");
+    const m = seed(), before = [...m.kv.keys()].filter((k) => !k.startsWith("mb:")).sort();
+    await expect(jobOf(draft(page(TABLES + block(REPORT), 'mini.table("leads").all();')))({ why: "time" }, m)).rejects.toThrow(/shared with the workspace.*Run now/);
+    expect([...m.kv.keys()].filter((k) => !k.startsWith("mb:")).sort()).toEqual(before);
+  });
+
   it("counts a table only a job uses as used, and one it does not have as a mistake", () => {
     const codes = (body: string) => checkApp(sanitize(page(TABLES + block(body))).html, { icon: ICON }).filter((p) => p.code === "app.tables").map((p) => p.message);
     expect(codes(REPORT)).toEqual([]);
@@ -424,6 +434,28 @@ describe("the page", () => {
     expect(win.document.getElementById("n").textContent).toBe("0 open, 0,1 open, 5");
     expect(win.__mb.errors).toEqual([]);
     win.close();
+  });
+
+  it("with shared records, a late job that would change them waits for a person; pressing Run now is their change", async () => {
+    const html = page(TABLES + block('mini.table("reports").add({ text: "made" }); return "Done";', 'id="daily-summary" data-title="Report" data-every="1h"'), "");
+    for (const shared of [true, false]) {
+      const m = mini({ "mb:job:daily-summary": { since: 1, runs: [] }, ...(shared ? { "team/v1/in-use": { at: "collab/v1/t/w:x/k.t-" } } : {}) });
+      const put: string[] = [], win = new Window() as Json;
+      new Function("window", "document", appBootSource(surfacesOf(html), html))(win, win.document);
+      win.__mbJob("daily-summary", async (_l: unknown, api: Json) => { api.table("reports").add({ text: "made" }); return "Done"; });
+      win.__mb.kv({ cap: m.cap, share: async (own: Json) => ({ ...own, put: (t: string) => put.push(t) }) });
+      let api: Json;
+      await win.__mb.start((_l: unknown, _s: unknown, given: Json) => { api = given; });
+      const last = () => (m.kv.get("mb:job:daily-summary") as Json).runs[0];
+      await vi.waitFor(() => expect(last()).toBeTruthy());
+      expect([last().ok, put]).toEqual(shared ? [false, []] : [true, ["reports"]]);
+      if (shared) {
+        expect(last().text).toMatch(/shared with the workspace/);
+        expect((await api.runJob("daily-summary")).ok).toBe(true);
+        expect(put).toEqual(["reports"]);
+      }
+      win.close();
+    }
   });
 
   it("is run once by the smoke run, which leaves Mini's own panel alone", () => {

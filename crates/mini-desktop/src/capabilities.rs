@@ -19,7 +19,7 @@ fn browser_for_engine(engine: Engine, separate: bool) -> Browser {
         jpeg_capture: !mac,
         site_blocking: engine == Engine::WebKitGtk,
         project_stores: !mac || separate,
-        clear_project_store: mac && separate,
+        clear_project_store: (mac && separate) || engine == Engine::WebKitGtk,
     }
 }
 
@@ -114,10 +114,11 @@ mod tests {
     }
 
     #[test]
-    fn webkitgtk_and_webview2_differ_on_site_filters() {
+    fn webkitgtk_and_webview2_differ_on_site_filters_and_clearing() {
         for engine in [Engine::WebKitGtk, Engine::WebView2] {
             let browser = browser_for_engine(engine, false);
-            assert!(browser.project_stores && !browser.clear_project_store);
+            assert!(browser.project_stores);
+            assert_eq!(browser.clear_project_store, engine == Engine::WebKitGtk);
             assert!(browser.full_page_capture && browser.jpeg_capture);
             assert_eq!(browser.site_blocking, engine == Engine::WebKitGtk);
         }
@@ -188,7 +189,7 @@ mod tests {
                 "display":"x11", "globalShortcuts":null, "notifications":"denied",
                 "tray":false, "screenCapture":false,
                 "browser":{"engine":"webKitGtk","fullPageCapture":true,"jpegCapture":true,
-                "siteBlocking":true,"projectStores":true,"clearProjectStore":false}
+                "siteBlocking":true,"projectStores":true,"clearProjectStore":true}
             })
         );
     }

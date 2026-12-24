@@ -85,9 +85,16 @@ impl Native {
         }
         self.shared.forget_store(store);
         let open = self.children.values().filter(|c| c.store == store).count();
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let done: Box<dyn FnOnce(Result<(), String>)> = Box::new(move |r| reply_with(&slot, r.map(|()| json!({ "cleared": true, "openPages": open })).map_err(MiniError::internal)));
         #[cfg(target_os = "macos")]
-        crate::macos::clear_store(store_identifier(store), Box::new(move |r| reply_with(&slot, r.map(|()| json!({ "cleared": true, "openPages": open })).map_err(MiniError::internal))));
-        #[cfg(not(target_os = "macos"))]
+        crate::macos::clear_store(store_identifier(store), done);
+        #[cfg(target_os = "linux")]
+        match self.store_view(store) {
+            Ok(view) => crate::auto_gtk::clear_store(view, done),
+            Err(e) => done(Err(e.message)),
+        }
+        #[cfg(windows)]
         {
             let _ = open;
             reply_with(&slot, Err(MiniError::new(ErrorCode::UnsupportedRole, "Clearing one project profile is not built for this system yet.")));

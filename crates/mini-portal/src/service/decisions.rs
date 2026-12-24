@@ -68,7 +68,7 @@ fn task_target(t: &TaskRow) -> Target {
 }
 
 /// The decision task, readable by `user`. Not-found for anything the user may not see, so existence does not leak.
-fn find_decision(tx: &mut dyn Tx, user: &User, task_id: &str) -> MiniResult<TaskRow> {
+fn find_decision(tx: &mut Tx<'_>, user: &User, task_id: &str) -> MiniResult<TaskRow> {
     let t = tx.task_by_id(task_id)?.ok_or_else(|| MiniError::not_found("Decision not found."))?;
     perm::require(tx, user, Perm::ReadTasks, &task_target(&t))?;
     if !is_decision(&t) {
@@ -81,7 +81,7 @@ fn find_decision(tx: &mut dyn Tx, user: &User, task_id: &str) -> MiniResult<Task
 /// lives. "Project manager" is the portal's `ManageProject` permission (project managers, workspace and org admins);
 /// for a workspace task with no project it is `ManageWorkspace`. Either way the person must still be able to write tasks
 /// there, so someone who lost write access cannot approve.
-pub fn can_decide(tx: &mut dyn Tx, user: &User, decision: &TaskRow, v: &DecisionVersion) -> MiniResult<bool> {
+pub fn can_decide(tx: &mut Tx<'_>, user: &User, decision: &TaskRow, v: &DecisionVersion) -> MiniResult<bool> {
     if !perm::can(tx, user, Perm::WriteTasks, &task_target(decision))? {
         return Ok(false);
     }
@@ -101,7 +101,7 @@ pub fn current(versions: &[DecisionVersion]) -> Option<&DecisionVersion> {
 
 /// May `user` open this snapshot now? It mirrors `snapshots::open` for a signed-in member: still live (not revoked or
 /// expired), in the decision's org, and its workspace or project visible to the reader.
-fn snapshot_readable(tx: &mut dyn Tx, user: &User, org_id: &str, s: &SnapshotRow, now: i64) -> bool {
+fn snapshot_readable(tx: &mut Tx<'_>, user: &User, org_id: &str, s: &SnapshotRow, now: i64) -> bool {
     if s.revoked_at.is_some() || s.expires_at <= now || s.org_id != org_id {
         return false;
     }
@@ -118,7 +118,7 @@ fn snapshot_readable(tx: &mut dyn Tx, user: &User, org_id: &str, s: &SnapshotRow
 }
 
 /// The title of a linked task or snapshot when `user` may open it now; `None` when it is gone or no longer theirs to see.
-fn linked_title(tx: &mut dyn Tx, user: &User, org_id: &str, kind: DecisionLinkKind, id: &str) -> MiniResult<Option<String>> {
+fn linked_title(tx: &mut Tx<'_>, user: &User, org_id: &str, kind: DecisionLinkKind, id: &str) -> MiniResult<Option<String>> {
     match kind {
         DecisionLinkKind::Task => {
             let Some(t) = tx.task_by_id(id)? else { return Ok(None) };
@@ -133,14 +133,14 @@ fn linked_title(tx: &mut dyn Tx, user: &User, org_id: &str, kind: DecisionLinkKi
     }
 }
 
-fn person(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+fn person(tx: &mut Tx<'_>, id: &str) -> MiniResult<Value> {
     Ok(match tx.user_by_id(id)? {
         Some(u) => json!({"id": u.id, "name": u.name}),
         None => json!({"id": id, "name": "Unknown"}),
     })
 }
 
-fn version_json(tx: &mut dyn Tx, user: &User, decision: &TaskRow, v: &DecisionVersion, current: Option<i64>) -> MiniResult<Value> {
+fn version_json(tx: &mut Tx<'_>, user: &User, decision: &TaskRow, v: &DecisionVersion, current: Option<i64>) -> MiniResult<Value> {
     let mut evidence = Vec::with_capacity(v.evidence.len());
     for e in &v.evidence {
         // A reader who may no longer open a link sees that it exists, not what it was.
@@ -201,7 +201,7 @@ fn clean_text(field: &str, s: &str, max: usize) -> MiniResult<String> {
 
 /// `GET /tasks/{id}/decision`: the current version, every version (suggestions included) and the work reviewed under
 /// each, as this reader may see it.
-pub fn view(tx: &mut dyn Tx, user: &User, task_id: &str) -> MiniResult<Value> {
+pub fn view(tx: &mut Tx<'_>, user: &User, task_id: &str) -> MiniResult<Value> {
     let decision = find_decision(tx, user, task_id)?;
     let versions = tx.decision_versions(task_id)?;
     let cur = current(&versions).map(|v| v.version);
@@ -234,7 +234,7 @@ pub fn view(tx: &mut dyn Tx, user: &User, task_id: &str) -> MiniResult<Value> {
 }
 
 /// `POST /tasks/{id}/decision/versions`: write a suggested version. It applies only once approved.
-pub fn suggest(tx: &mut dyn Tx, user: &User, task_id: &str, input: VersionIn) -> MiniResult<Value> {
+pub fn suggest(tx: &mut Tx<'_>, user: &User, task_id: &str, input: VersionIn) -> MiniResult<Value> {
     let decision = find_decision(tx, user, task_id)?;
     perm::require(tx, user, Perm::WriteTasks, &task_target(&decision))?;
     let versions = tx.decision_versions(task_id)?;
@@ -299,7 +299,7 @@ pub fn suggest(tx: &mut dyn Tx, user: &User, task_id: &str, input: VersionIn) ->
 }
 
 /// `POST /tasks/{id}/decision/versions/{n}/approve|decline`.
-pub fn decide(tx: &mut dyn Tx, user: &User, task_id: &str, version: i64, approve: bool) -> MiniResult<Value> {
+pub fn decide(tx: &mut Tx<'_>, user: &User, task_id: &str, version: i64, approve: bool) -> MiniResult<Value> {
     let decision = find_decision(tx, user, task_id)?;
     let versions = tx.decision_versions(task_id)?;
     let v = versions
@@ -338,7 +338,7 @@ pub fn decide(tx: &mut dyn Tx, user: &User, task_id: &str, version: i64, approve
 }
 
 /// `POST /tasks/{id}/decision/reviews`: record that a task or snapshot was reviewed under the decision as it stands now.
-pub fn record_review(tx: &mut dyn Tx, user: &User, task_id: &str, kind: DecisionLinkKind, ref_id: &str) -> MiniResult<Value> {
+pub fn record_review(tx: &mut Tx<'_>, user: &User, task_id: &str, kind: DecisionLinkKind, ref_id: &str) -> MiniResult<Value> {
     let decision = find_decision(tx, user, task_id)?;
     perm::require(tx, user, Perm::WriteTasks, &task_target(&decision))?;
     let ref_id = ref_id.trim();
@@ -382,7 +382,7 @@ pub fn record_review(tx: &mut dyn Tx, user: &User, task_id: &str, kind: Decision
 /// Called by `tasks::delete_task`. A decision task that already has versions is history the team relies on, so it can
 /// not be deleted (tasks cascade to their versions); supersede it instead. A decision task with no versions, and any
 /// reviewed work, deletes as before: reviews of deleted work keep their row and read as an unreadable link.
-pub fn guard_delete(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<()> {
+pub fn guard_delete(tx: &mut Tx<'_>, t: &TaskRow) -> MiniResult<()> {
     if is_decision(t) && !tx.decision_versions(&t.id)?.is_empty() {
         return Err(conflict(
             "This decision has recorded versions and cannot be deleted. Suggest a new version to supersede it instead.",
@@ -393,7 +393,7 @@ pub fn guard_delete(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<()> {
 
 /// `GET /tasks/{id}/decisions` (or a snapshot's): each decision this work was reviewed under that the reader may see,
 /// with the version that applied at the latest review, the current version, and whether that still applies.
-pub fn for_work(tx: &mut dyn Tx, user: &User, kind: DecisionLinkKind, id: &str) -> MiniResult<Value> {
+pub fn for_work(tx: &mut Tx<'_>, user: &User, kind: DecisionLinkKind, id: &str) -> MiniResult<Value> {
     let org_id = match kind {
         DecisionLinkKind::Task => {
             let t = tx.task_by_id(id)?.ok_or_else(|| MiniError::not_found("Not found."))?;
@@ -455,7 +455,7 @@ mod tests {
         p.rt.block_on(store(p).read(move |tx| Ok(tx.user_by_email(&email)?.unwrap().0))).unwrap()
     }
 
-    fn run<T: Send + 'static>(p: &TestPortal, f: impl FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static) -> MiniResult<T> {
+    fn run<T: Send + 'static>(p: &TestPortal, f: impl FnOnce(&mut Tx<'_>) -> MiniResult<T> + Send + 'static) -> MiniResult<T> {
         p.rt.block_on(store(p).write(f))
     }
 
