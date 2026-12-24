@@ -1,7 +1,9 @@
 // Seasons (labs.seasons) on the start page: the first empty pane offers the schedule's season with the reason, what it
 // brings and two answers (Change, Not now), unless another suggestion comes first (state/nextThingStore.ts `suggesting`);
-// otherwise it says in one quiet line which season is on and why. Nothing changes until a press.
+// otherwise it says in one quiet line which season is on and why, unless the day's list has it (labs.deskhour).
+// Nothing changes until a press.
 import { Button } from "@mini/kit";
+import { deskHourOn } from "../state/deskHourStore";
 import { labSeasons } from "../state/labs";
 import { offerWords } from "../state/seasons";
 import { shownSeasonOffer } from "../state/nextThingStore";
@@ -26,7 +28,7 @@ export function SeasonCard() {
     );
   }
   const season = activeSeason.value;
-  if (!season) return null;
+  if (!season || deskHourOn.value) return null;
   const why = seasonWhyNow.value;
   return <p class="season-line" data-season={season.id}><b>{why.title}.</b> {why.because}</p>;
 }

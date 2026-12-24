@@ -68,6 +68,9 @@ shell test suite.
   start, then the season the schedule offers, then Mise en place's desk for a usual room, then the next thing. The palette
   says the same one. After any of them is turned away nothing but a meeting is suggested for ten minutes. The season chip
   in the top bar keeps its offer either way. Tests: frame/emptyPaneOneSuggestion.ui.test.ts.
+- One thing, one row on that page (`listedAbove` in state/deskHourStore.ts): the tab or stone the card names, and the kept stone
+  in the day's list, are not in "Pick up where you left off" as well, and the season's quiet line gives way to its row in the
+  day's list. Tests: frame/homeStartLabs.ui.test.ts, with every "Start page and history" lab on.
 - The first empty pane (the shell's start page) shows one dashed card, never a list: the single next thing, a because line
   and what the press opens ("Nothing is sent or run."). The palette has the same one row ("The next thing: …") and Not now.
 - Local signals only, no network and no model; each source is read only while its own lab is on. Strongest first: a
