@@ -82,6 +82,11 @@ export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: Pl
     if (row) desk.say(`${row.e.name}, now ${i + by + 1} of ${form.rows.length}.`);
   };
 
+  const takeOut = (i: number, row: Row): void => {
+    rows((l) => l.filter((x) => x.key !== row.key));
+    desk.tell(`${row.e.name} taken out.`, () => rows((l) => (l.some((x) => x.key === row.key) ? l : [...l.slice(0, i), row, ...l.slice(i)])));
+  };
+
   async function save(): Promise<void> {
     if (!form.name.trim()) { setProblem({ name: "Give the plan a name, like Upper body." }); box.current?.querySelector("input")?.focus(); return; }
     const exercises: { id: string; sets?: number; each?: SetVals }[] = [];
@@ -124,7 +129,7 @@ export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: Pl
                   <span class="plan-acts">
                     <IconButton icon="up" label={`Move ${e.name} up`} disabled={i === 0} onClick={() => move(i, -1)} />
                     <IconButton icon="down" label={`Move ${e.name} down`} disabled={i === form.rows.length - 1} onClick={() => move(i, 1)} />
-                    <IconButton icon="x" label={`Take out ${e.name}`} onClick={() => rows((l) => l.filter((x) => x.key !== r.key))} />
+                    <IconButton icon="x" label={`Take out ${e.name}`} onClick={() => takeOut(i, r)} />
                   </span>
                   {problem.row === r.key && <p class="problem" role="alert"><Icon name="info" size={14} /> {problem.text}</p>}
                 </li>

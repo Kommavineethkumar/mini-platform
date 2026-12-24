@@ -186,7 +186,7 @@ body { background: var(--ground); color: var(--ink); }
 @container (min-width: 420px) { .wide { display: inline; } }
 @container (min-width: 560px) {
   .dish { grid-template-columns: minmax(200px, 4fr) minmax(0, 7fr); gap: var(--sp-8); }
-  .day { grid-template-columns: 170px minmax(0, 1fr); }
+  .day { grid-template-columns: calc(170px * var(--text-scale)) minmax(0, 1fr); }
   .day h2 { flex-direction: column; gap: 0; padding-top: var(--sp-15); }
 }
 /* With room, the ingredients stay in sight beside the step. */

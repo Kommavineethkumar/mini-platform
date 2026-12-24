@@ -393,7 +393,7 @@ pub async fn deliver(state: &S, ctx: &Context, d: Delivery<'_>) -> MiniResult<Va
 
     let action = def.action.clone().unwrap_or_default();
     let input = map_input(&def, d.data);
-    let req = InvokeRequest { action: action.clone(), input, context: Some(ctx.clone()), task: None, wait_ms: APPROVAL_WAIT_MS, stain: None, claim: None, idempotency_key: None, attended: false };
+    let req = InvokeRequest { action: action.clone(), input, context: Some(ctx.clone()), task: None, wait_ms: APPROVAL_WAIT_MS, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
     let res = dispatch::invoke_for_intent(state, actor.clone(), req).await;
     let mut made = None;
     let (body, result) = match res {

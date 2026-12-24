@@ -6,7 +6,7 @@ import type { RunNotice } from "../core/run-health-view";
 import type { Run } from "../core/types";
 import type { Controller } from "./controller";
 import { DIAGNOSE_TITLE } from "./diagnoseWords";
-import { runFailureWords } from "./runFailure";
+import { runFailure } from "./runFailure";
 import { noticeText } from "./runHealth";
 
 const FINISHED: readonly string[] = ["done", "error", "stopped"];
@@ -71,7 +71,7 @@ export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
     <div class="noticed" role="note">
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline" }}>
         {/* The failure just above already says why in plain words: a second, shorter reason here only argued with it. */}
-        {!(run.status === "error" && notice.bad[0]?.id === "run_failed" && runFailureWords(run.error)) && <span class="muted noticed-line">
+        {!(run.status === "error" && notice.bad[0]?.id === "run_failed" && runFailure(run)) && <span class="muted noticed-line">
           <Icon name="info" size={12} />
           <span>{text.line}</span>
         </span>}

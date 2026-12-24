@@ -271,7 +271,7 @@ describe("a model that is no longer in the list", () => {
     const { c, data, scout } = await h.setup();
     await h.patchBot(c, data, scout, gone);
     await h.open(c, scout, "builder");
-    const sel = selectOf("Fallback model (optional)");
+    const sel = selectOf("Backup model (optional)");
     expect(sel.value).toBe("test::retired");
     expect(shownOption(sel)).toBe("retired (no longer available)");
     expect(sel.getAttribute("aria-invalid")).toBe("true");
@@ -294,7 +294,7 @@ describe("a model that is no longer in the list", () => {
     const { c, data, scout } = await h.setup();
     await h.patchBot(c, data, scout, { botFallbackModel: "test::deep" });
     await h.open(c, scout, "builder");
-    const sel = selectOf("Fallback model (optional)");
+    const sel = selectOf("Backup model (optional)");
     expect(sel.value).toBe("test::deep");
     expect(sel.getAttribute("aria-invalid")).toBeNull();
     expect([...sel.options].some((o) => /no longer available/.test(o.textContent ?? ""))).toBe(false);
@@ -313,8 +313,8 @@ describe("a model that is no longer in the list", () => {
     const { c, data, scout } = await h.setup();
     await h.patchBot(c, data, scout, gone);
     await h.open(c, scout, "builder");
-    await h.choose(selectOf("Fallback model (optional)"), "");
-    const sel = selectOf("Fallback model (optional)");
+    await h.choose(selectOf("Backup model (optional)"), "");
+    const sel = selectOf("Backup model (optional)");
     expect(sel.getAttribute("aria-invalid")).toBeNull();
     await h.click(h.button("Save bot settings"));
     expect(h.stored(data, scout)?.botFallbackModel).toBeUndefined();

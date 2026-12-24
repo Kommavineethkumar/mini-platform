@@ -47,6 +47,7 @@ const LOOKING_FOR: Record<string, string> = {
   "bills.upcoming.v1": "bills that are due soon", "bills.paid.v1": "mark a bill as paid",
   "agent.receipt.review.v1": "sort a receipt into spending, belongings and bills",
   "teamboard.tasks.list.v1": "list the tasks on the board", "teamboard.task.create.v1": "add a task to the board", "teamboard.task.update.v1": "change a task on the board",
+  "agent.report.write.v1": "write a report with figures from several apps", "agent.report.refresh.v1": "update the figures of a report",
   "cookbook.week.fill.v1": "plan dinners for the week", "cookbook.shopping.list.v1": "what is on the shopping list", "cookbook.avoid.change.v1": "keep a food to leave out",
   "platform.reminder.set.v1": "set a reminder", "browser.navigate.v1": "open a web page", "browser.read.v1": "read the text of a web page",
   "browser.watch.plan.v1": "plan a page watch", "browser.watch.create.v1": "tell me when a web page changes", "browser.watch.list.v1": "what my page watches found", "browser.watch.remove.v1": "stop watching a page",

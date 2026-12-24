@@ -186,6 +186,38 @@ describe("usePointerInput", () => {
     expect(host.canvasRef.current?.style.cursor).toBe("");
   });
 
+  it("the pointer says what a press will do: pull a corner, draw with a tool in hand, move the board with Space", () => {
+    const cursor = () => host.canvasRef.current?.style.cursor;
+    host.selRef.current = [R];
+    api.onPointerMove(at(100, 100));
+    expect(cursor()).toBe("nwse-resize");
+    host.toolRef.current = "rect";
+    api.onPointerMove(at(100, 100));
+    expect(cursor()).toBe("");
+    host.toolRef.current = "select";
+    host.spaceDown.current = true;
+    api.onPointerMove(at(100, 100));
+    expect(cursor()).toBe("grab");
+    // The hand closes with the press, and is open again after it while Space is still held.
+    api.onPointerDown(at(100, 100));
+    expect([host.mode.current.kind, cursor()]).toEqual(["panning", "grabbing"]);
+    api.onPointerUp(at(100, 100));
+    expect(cursor()).toBe("grab");
+  });
+
+  it("a selected line's end is taken hold of, and the hand closes on it", () => {
+    const L = "a:9" as ShapeId, doc = new Map(host.store.current.doc);
+    doc.set(L, { kind: "connector", parent: { id: "root", pos: "Z" }, from: { x: 300, y: 300 }, to: { x: 500, y: 300 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent" });
+    host.store.current.update(doc);
+    host.selRef.current = [L];
+    api.onPointerMove(at(500, 300));
+    expect(host.canvasRef.current?.style.cursor).toBe("grab");
+    api.onPointerDown(at(500, 300));
+    expect([host.mode.current.kind, host.canvasRef.current?.style.cursor]).toEqual(["connecting", "grabbing"]);
+    api.onPointerMove(at(520, 320));
+    expect(host.canvasRef.current?.style.cursor).toBe("grabbing");
+  });
+
   it("several shapes are resized by a corner of the box round them, and not once someone else changed one", () => {
     const S = "a:3" as ShapeId, doc = new Map(host.store.current.doc);
     doc.set(S, rect({ x: 120, y: 0 }));
