@@ -194,7 +194,7 @@ describe("Bot Studio v2: Builder", () => {
     await act(() => { btn("Skeptical", persona)!.click(); });
     await act(() => { btn("Insert tone snippet", b)!.click(); });
     expect(byLabel<HTMLTextAreaElement>("Edit bot instructions")!.value).toContain("Tone: skeptical.");
-    await choose("Fallback model (optional)", "test::deep");
+    await choose("Backup model (optional)", "test::deep");
     await choose("Thinking", "hard");
     await type(field("Max steps"), "12");
     await type(field("Usage limit per run (tokens)"), "50000");

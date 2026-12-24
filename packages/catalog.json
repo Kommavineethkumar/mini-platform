@@ -6684,14 +6684,14 @@
   },
   {
     "packageId": "dev.mini.articles",
-    "version": "0.6.1",
+    "version": "0.7.0",
     "sha256": "213e83e9d6882e715a547b6eb4c4686ecb1fd2ebf8cd1d94e34c3fcd8253f85c",
     "size": 409003,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
       "name": "Articles",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65118,14 +65118,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.66.0",
+    "version": "1.67.0",
     "sha256": "6fa1891150bea720ffe3f1630c641949b3914963b4e0e7757ade5e9493caf567",
     "size": 1125877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.66.0",
+      "version": "1.67.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -69374,12 +69374,13 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Ask the Agent whether the note you have open is a report it wrote, and for its facts as they are now, only when you press Update facts. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
+          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list, and for passages in your PDFs that share words with a sentence, when you press Find support for this. Ask the Agent whether the note you have open is a report it wrote, and for its facts as they are now, only when you press Update facts. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
           "actions": [
             "*.kept.list.v1",
             "*.kept.about.v1",
             "*.kept.item.v1",
             "reader.cite.details.v1",
+            "reader.passages.find.v1",
             "agent.report.facts.v1",
             "recipes.note.run.v1",
             "recipes.note.stop.v1",
@@ -81200,19 +81201,19 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.22.1",
+    "version": "1.23.0",
     "sha256": "98d2c33239009ca2cd5d3df670d7b016cf1abd8cf6f4bcc4d400aa103bca1ac1",
     "size": 1226585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.22.1",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. The agent can read, search and cite what you are reading.",
+      "description": "Read PDFs in light, dark or sepia, or as plain text that fits a small screen. The agent can read, search and quote what you are reading.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -81649,6 +81650,48 @@
             },
             "required": [
               "documents"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.passages.find.v1",
+          "title": "Find passages in your PDFs for Notes",
+          "description": "For Find support for this in Notes: the sentences in this workspace's PDFs that share words with a sentence of a note, with each PDF's title and page, and how many PDFs could be looked in. Only from the text Reader kept when it looked in them for you, never by opening a file. Answers only the Notes app acting for you; any other caller gets nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "words": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "The words to look for. Small words are left out."
+              },
+              "cursor": {
+                "type": "string",
+                "description": "The next of an earlier answer, to go on from there."
+              }
+            },
+            "required": [
+              "words"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "passages": {
+                "type": "array"
+              },
+              "pdfs": {
+                "type": "number"
+              },
+              "next": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "passages",
+              "pdfs"
             ]
           },
           "sideEffect": "none",
