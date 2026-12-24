@@ -284,7 +284,7 @@ function UpdateBody({ u, at }: { u: ProjectUpdate; /** The project's workspace: 
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
         <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
-        {u.title && <b style={{ fontWeight: "var(--fw-semibold)" }} class="ell">{u.title}</b>}
+        {u.title && <b style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, overflowWrap: "anywhere" }}>{u.title}</b>}
       </div>
       <p class="portal-prose">{inFront(at) ? mark(u.body) : u.body}</p>
     </div>
@@ -562,7 +562,7 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
           {secret ? <span id="checkin-body-e" role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
             : show && errors.body ? <span id="checkin-body-e" role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>
             : <span>Never put passwords, tokens or keys in a check-in.</span>}
-          <span class="num" style={{ marginLeft: "auto", color: body.length > UPDATE_MAX_BODY ? "var(--danger-ink)" : undefined }}>{body.length} of {UPDATE_MAX_BODY}</span>
+          <span class="num" style={{ marginLeft: "auto", flex: "none", color: body.length > UPDATE_MAX_BODY ? "var(--danger-ink)" : undefined }}>{body.length} of {UPDATE_MAX_BODY}</span>
         </div>
       </div>
       {item && channels.length > 0 && <TellLine project={item} channels={channels} disabled={busy} onChange={(to) => { sayIn.current = to; }} />}
@@ -637,7 +637,7 @@ function Milestones({ row, today, fromRoadmap, fromLink, onChanged }: { row: Pro
                 <li key={m.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
                   <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0, flexWrap: "wrap" }}>
-                      <b class="ell" style={{ fontWeight: "var(--fw-semibold)", textDecoration: m.status === "closed" ? "line-through" : undefined }}>{m.title}</b>
+                      <b style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, overflowWrap: "anywhere", textDecoration: m.status === "closed" ? "line-through" : undefined }}>{m.title}</b>
                       {fromRoadmap && m === linked && <Pill kind="progress">From roadmap</Pill>}
                       {m.status === "closed" ? <Pill kind="ok" icon="check">Closed</Pill> : late ? <Pill kind="danger">Overdue</Pill> : null}
                       {m.dueDate && <span class="num muted" style={{ fontSize: "var(--fs-meta)", color: late ? "var(--danger-ink)" : undefined }}>{m.status === "closed" ? `Due ${day(m.dueDate)}` : dueText(m.dueDate, today)}</span>}

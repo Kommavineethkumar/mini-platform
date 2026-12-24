@@ -13,6 +13,7 @@ import { TASK_TITLE_MAX, canMakeTask, madeTasks, makeTask, openTask, taskPeople 
 import { decide, lookFor, undecide, type Thread } from "../state/itemThread";
 import { NO_WORDS, dayAt, lineOf, shownDecisions, taskNotes, viaWords, type Looked } from "../state/itemThreadLogic";
 import { appById, toast } from "../state/store";
+import { useFirstNew } from "../pages/common/firstNew";
 
 export type NameOf = (address: string) => string;
 export const placeOf = (t: Thread): string => (t.item.scope.kind === "project" ? t.item.scope.label.project : undefined) ?? t.item.scope.label.workspace;
@@ -167,8 +168,9 @@ export function TaskForm({ t, item, title: name, m, nameOf, onDone }: { t: Threa
 const FIND_FROM = 6;
 
 /** What the team decided in this place: one row for each item, the newest decision first, to look through and to copy out. Its lines are what was noted, not the comments. */
-export function DecidedList({ entries, place, me, now, appName, max, onOpen }: { entries: Iterable<DiscussionEntry>; place: string; me: string | undefined; now: number; appName: (id: string) => string; /** Only the newest so many, until the rest is asked for. */ max: number; onOpen: (e: DiscussionEntry) => void }) {
+export function DecidedList({ entries, place, me, now, appName, max, box, onOpen }: { entries: Iterable<DiscussionEntry>; place: string; me: string | undefined; now: number; appName: (id: string) => string; /** Only the newest so many, until the rest is asked for. */ max: number; /** What the rows scroll in. */ box: { readonly current: HTMLElement | null }; onOpen: (e: DiscussionEntry) => void }) {
   const [q, setQ] = useState(""), [all, setAll] = useState(false);
+  const toNew = useFirstNew(box, ".team-list > li");
   const rows = decidedRows(entries), canFind = rows.length > FIND_FROM, found = canFind ? findDecided(rows, q, appName) : rows;
   const n = found.reduce((sum, e) => sum + e.decided.length, 0), some = canFind && !!q.trim();
   const words = `${n} ${n === 1 ? "decision" : "decisions"}`;
@@ -182,7 +184,7 @@ export function DecidedList({ entries, place, me, now, appName, max, onOpen }: {
       {canFind && <span class="sr-only" role="status">{some ? `${words} found` : ""}</span>}
       {!found.length ? <Empty icon="search" title="No decision has those words" sub="Try another word, a teammate's name or the name of the item." />
         : <DecidedRows rows={all ? found : found.slice(0, max)} me={me} now={now} appName={appName} onOpen={onOpen} />}
-      {!all && found.length > max && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${found.length}`}</Button>}
+      {!all && found.length > max && <Button size="sm" kind="ghost" onClick={() => { toNew(); setAll(true); }}>{`Show all ${found.length}`}</Button>}
     </>
   );
 }
