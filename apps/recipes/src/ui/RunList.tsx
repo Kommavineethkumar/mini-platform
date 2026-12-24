@@ -1,7 +1,7 @@
 // "Run for a list" in a recipe's sheet: pick the input that changes, paste one value per line, and the recipe runs once for
 // each, one after another, through the same `api.run` as Run (../runList.ts has the rules). This file holds the list's state
 // and draws it; Detail shows it in place of the single run's inputs and buttons.
-import { Button, Icon, LinkButton, Select, Spinner, TextArea } from "@mini/kit";
+import { Button, Icon, LinkButton, Select, Spinner, TextArea, useUnfold } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -209,6 +209,8 @@ export function LastListLine({ list, recipeId, place, disabled }: { list: RunLis
 
 function Row({ row, actions, onUndone, share }: { row: ListRow; actions: readonly ActionInfo[]; onUndone?: () => unknown; share?: (run: RunRecord) => ComponentChildren }) {
   const [open, setOpen] = useState(false);
+  const line = useRef<HTMLLIElement>(null);
+  const pressed = useUnfold(line, open);
   const undone = undoneWord(row.run);
   // What it made, by name, says more than the fields of the last answer.
   const made = row.run?.steps.map((s) => s.made?.name).filter(Boolean).pop();
@@ -219,8 +221,8 @@ function Row({ row, actions, onUndone, share }: { row: ListRow; actions: readonl
     <span class="rlist-word">{undone ?? ROW_WORD[row.state]}</span>
   </>;
   return (
-    <li data-state={undone && undone !== "Undone" ? "partly" : row.state}>
-      {row.run ? <button type="button" class="rlist-row" aria-expanded={open} title={open ? "Hide the steps" : "Show the steps"} onClick={() => setOpen(!open)}>{words}</button> : <div class="rlist-row">{words}</div>}
+    <li ref={line} data-state={undone && undone !== "Undone" ? "partly" : row.state}>
+      {row.run ? <button type="button" class="rlist-row" aria-expanded={open} title={open ? "Hide the steps" : "Show the steps"} onClick={() => { pressed(); setOpen(!open); }}>{words}</button> : <div class="rlist-row">{words}</div>}
       {open && row.run && <RunResult run={row.run} actions={actions} onUndone={onUndone} share={share?.(row.run)} />}
     </li>
   );

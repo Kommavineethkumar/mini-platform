@@ -53,7 +53,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .btn.bi-did svg { animation: mini-tick var(--dur-layout) var(--ease-pop); }
 :root[data-motion="reduced"] .btn.bi-did svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .btn.bi-did svg { animation-name: mini-fade; } }
-.figure { white-space: nowrap; }
 .bi-decide { display: flex; flex-wrap: wrap; align-items: center; }
 .bi-decide > .mini-lr { flex: 1 1 260px; width: auto; }
 .bi-decide-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }

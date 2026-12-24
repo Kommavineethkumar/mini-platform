@@ -3,11 +3,10 @@
 // `useNoteHistory` holds the panel's state and its reads; `HistoryPanel` is the panel under the editor's toolbar.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Dialog, EmptyPanel, ErrorNote, RewindScrubber, Spinner } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, ErrorNote, RewindScrubber, Spinner, useMakesRoom } from "@mini/kit";
 import { api, explain } from "../api";
 import { CURRENT_REVISION, revisionTimeline, type NoteView, type RevisionView } from "../core";
 import type { NotePast } from "../past/useNotePast";
-import { useMakesRoom } from "./motion";
 import type { NotesRefs, SaveState, Sel } from "./types";
 
 export function useNoteHistory(
@@ -130,7 +129,7 @@ export function HistoryPanel({ history: { shared, noteId, historyOpen, historyVi
   // The panel makes its own room above the text, and another size of it when the versions are read.
   const room = useRef<HTMLDivElement>(null);
   const holds = !historyOpen ? "" : historyError ? "error" : waitingForSave ? "unsaved" : revisions === null ? "loading" : revisions.length === 0 ? "none" : "versions";
-  useMakesRoom(room, holds, (box) => [...box.children] as HTMLElement[]);
+  useMakesRoom(room, holds);
   return (
     <div ref={room} class="history-room">{historyOpen &&
     <section class="history" id="note-history" tabIndex={-1} aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
