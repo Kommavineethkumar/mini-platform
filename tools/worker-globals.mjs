@@ -24,6 +24,10 @@ export const MISSING = [
 export const ALLOWED = {
   // Asks first (`typeof performance`) and has another way.
   "apps/moldable/src/core/clock.ts": ["performance"],
+  "ui/tables/src/file/plain.ts": ["performance"],
+  "ui/tables/src/file/work.ts": ["MessageChannel"],
+  // Reached only where there is a `DecompressionStream`, which a worker has not (plain.ts unpacks there).
+  "ui/tables/src/file/zip.ts": ["ReadableStream"],
   // Never run by the worker: Builder writes this function's text into the page of the app it makes.
   "apps/builder/src/core/visualRuntime.ts": ["FormData", "document"],
 };

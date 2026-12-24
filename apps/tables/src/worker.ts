@@ -1,7 +1,8 @@
-// The headless half: the launcher's list of table files, and taking one off it. Reading, changing and saving a table happens in the
-// view, on the person's own press; no action here (or in the view) answers with what is in a file.
+// The headless half: the launcher's list of table files, taking one off it, and what Mini's Agent hears of a table when the person
+// asks it something (agentAnswers.ts). Everything else about a table happens in the view, on the person's own press.
 import type { LauncherAnswer } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { type AnswerInput, type Answered, answerFor, type Looked, type LookInput, look, type Unclear } from "./agentAnswers";
 import { Keep, type Store } from "./keep";
 import { tablesScreen } from "./launcherScreen";
 import { hostPath, requireTable } from "./policy";
@@ -10,6 +11,8 @@ import { findTables, type Listed } from "./walk";
 export type TablesActions = {
   "tables.launcher.open.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "tables.forget.v1": { input: { path: string }; output: { forgotten: boolean } };
+  "tables.look.v1": { input: LookInput; output: Looked };
+  "tables.answer.v1": { input: AnswerInput; output: Answered | Unclear };
 };
 
 /** The launcher waits 10 s for an answer, and a list that is there at once beats a complete one. */
@@ -44,4 +47,7 @@ export default defineWorker<TablesActions>({
     await keep.forget(path);
     return { forgotten: true };
   },
+
+  "tables.look.v1": (input, ctx) => look(ctx, input, (path) => new Keep(storeOf(ctx)).recent(path)),
+  "tables.answer.v1": (input, ctx) => answerFor(ctx, input, (path) => new Keep(storeOf(ctx)).recent(path)),
 });

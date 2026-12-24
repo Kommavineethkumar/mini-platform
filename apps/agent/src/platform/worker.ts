@@ -5,6 +5,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
+import { tableInput } from "../core/tableAsks";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
 
@@ -96,7 +97,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
     async listTools() {
       return asActions(await ctx.cap("actions.invoke", "list", { connect: true }));
     },
-    async invoke(action, input, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+    async invoke(action, given, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+      // Nobody asked in a run without a view: Tables is never told that somebody did.
+      const input = tableInput(action, given);
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
       // Labs (Stain): a stained call carries its stain, so the host asks (TRUST-HOST.md Part 2).
       // The retry key goes along, so a call sent twice (a resumed run) runs once.

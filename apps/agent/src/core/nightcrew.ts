@@ -455,6 +455,8 @@ export function crewRunOptions(member: CrewMember, base: CrewBase, allowed: read
     tokenBudget: Math.max(1, Math.floor(tokenBudget)),
     memory: false,
     rememberTasks: false,
+    typed: undefined,
+    asked: undefined, // nobody is there: a table is told only to the person's own message (core/tableAsks.ts)
     interactionMode: "act",
     origin: "ui",
     hooks: crewHooks(member, allowed, onHeld, hooks, permissionRules),

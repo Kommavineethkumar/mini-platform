@@ -52,7 +52,7 @@ it("takes a file off the list, but not one with changes that are not saved", asy
   expect([...h.kv.keys()]).toEqual([FILE_PREFIX + pathKey("b.csv")]);
 });
 
-it("declares an action for each handler, and none that answers with what is in a table", () => {
+it("declares an action for each handler, and only two that answer with what is in a table (agentAnswers.test.ts)", () => {
   expect(Object.keys(worker).sort()).toEqual(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort());
-  expect(manifest.actions.map((a) => a.id).sort()).toEqual(["tables.ask.v1", "tables.choose.v1", "tables.find.v1", "tables.forget.v1", "tables.launcher.open.v1", "tables.new.v1", "tables.open.v1"]);
+  expect(manifest.actions.map((a) => a.id).sort()).toEqual(["tables.answer.v1", "tables.ask.v1", "tables.choose.v1", "tables.find.v1", "tables.forget.v1", "tables.launcher.open.v1", "tables.look.v1", "tables.new.v1", "tables.open.v1"]);
 });

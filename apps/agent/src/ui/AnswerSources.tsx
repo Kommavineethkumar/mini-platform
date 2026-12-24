@@ -6,7 +6,8 @@ import { Icon } from "@mini/kit";
 import { sourceOpenLabel, sourceView } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
-import { shownSources, siteOf, sourceName } from "../core/sources";
+import { shownSources, siteOf, sourceId, sourceName } from "../core/sources";
+import { TABLES_APP } from "../core/tableAsks";
 import type { Run, Source } from "../core/types";
 import { SourceIcon } from "./AnswerLink";
 import { toastError } from "./common";
@@ -19,20 +20,23 @@ const ALSO_ROWS = 40;
 
 const ICON = { document: "book", note: "note", chat: "chat" } as const;
 
-/** Open a PDF at its page, a note or a chat. A page is a link and never comes here. */
+/** Tables at the answer, with the rows behind it marked. It checks the question against the file as it is now. */
+const tableView = ({ path, sheet, ask }: NonNullable<Source["table"]>) => ({ app: TABLES_APP, view: "main", slot: "pane", params: { path, ...(sheet ? { sheet } : {}), ...(ask ? { ask } : {}) } });
+
+/** Open a PDF at its page, a note, a chat or a table at its answer. A page is a link and never comes here. */
 export function openSource(c: Pick<Controller, "mini"> | undefined, s: Source): void {
-  if (!s.ref || !c) return;
-  try { c.mini.ui.openView(sourceView(s.ref) as never); } catch { toastError(c, "Could not open that source."); }
+  if (!(s.ref || s.table) || !c) return;
+  try { c.mini.ui.openView((s.table ? tableView(s.table) : s.ref && sourceView(s.ref)) as never); } catch { toastError(c, "Could not open that source."); }
 }
 
 /** A source as something to press: a link for a page, a button for anything else. */
 export function SourceLink({ s, c, class: cls, children }: { s: Source; c?: Pick<Controller, "mini">; class?: string; children: ComponentChildren }) {
-  return s.ref
-    ? <button type="button" class={cls} title={`${sourceName(s)}\n${sourceOpenLabel(s.ref)}`} onClick={() => openSource(c, s)}>{children}</button>
+  return s.ref || s.table
+    ? <button type="button" class={cls} title={`${sourceName(s)}\n${s.ref ? sourceOpenLabel(s.ref) : "Open in Tables"}`} onClick={() => openSource(c, s)}>{children}</button>
     : <a class={cls} href={s.url} target="_blank" rel="noopener noreferrer" title={s.title ?? s.url}>{children}</a>;
 }
 
-const lead = (s: Source) => (s.ref ? <Icon name={ICON[s.ref.kind]} size={12} /> : <SourceIcon url={s.url ?? ""} />);
+const lead = (s: Source) => (s.table ? <Icon name="grid" size={12} /> : s.ref ? <Icon name={ICON[s.ref.kind]} size={12} /> : <SourceIcon url={s.url ?? ""} />);
 
 /** A name cut to fit a chip; a PDF keeps its page, which is what the chip goes to. */
 function chipName(s: Source): string {
@@ -64,7 +68,7 @@ function Group({ title, items, max, c }: { title: string; items: readonly Source
     <>
       <p class="sources-head muted" id={id}>{title}</p>
       <ul class="sources-list" aria-labelledby={id}>
-        {shown.map((s) => <Row key={s.url ?? sourceName(s)} s={s} c={c} />)}
+        {shown.map((s) => <Row key={s.table ? sourceId(s) : s.url ?? sourceName(s)} s={s} c={c} />)}
         {items.length > shown.length && <li class="muted">{items.length - shown.length} more</li>}
       </ul>
     </>
@@ -85,7 +89,7 @@ export function Sources({ sources, steps, c }: { sources: readonly Source[]; ste
       {/* biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset */}
       <div class="chips sources" role="group" aria-label="Sources">
         <span class="sources-label muted">{read.length ? "Sources" : "Looked at"} ({looked.length})</span>
-        {!open && chips.map((s) => <SourceLink key={s.url ?? sourceName(s)} s={s} c={c} class="chip">{lead(s)}{chipName(s)}</SourceLink>)}
+        {!open && chips.map((s) => <SourceLink key={s.table ? sourceId(s) : s.url ?? sourceName(s)} s={s} c={c} class="chip">{lead(s)}{chipName(s)}</SourceLink>)}
         {more > 0 && (
           <button type="button" class="chip sources-more" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setOpen(!open)}>
             {open ? "Show fewer" : `+${more} more`}
