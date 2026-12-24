@@ -4,7 +4,9 @@
 // A price without a period is left out: it is not a plan. So is a price "a month, billed yearly", because that is not what is paid each
 // month, and the yearly sum may be rounded. What a page calls a plan is the page's own word: show it as text.
 import { currencyOf } from "../../core/compareValues";
+import { nativeSpelling } from "../../core/letters";
 import { amounts, labelOf } from "./money";
+import { EACH_NATIVE, PER_NATIVE } from "./moneyWords";
 import { shopParts, type Row, type Seen, type ShopPage } from "./read";
 
 export type Unit = "day" | "week" | "month" | "year";
@@ -28,17 +30,18 @@ export interface PlanPrice {
 }
 export const PLANS_MAX = 40, PLAN_NAME_MAX = 80;
 
+const eachIs = (unit: Unit): string => Object.entries(EACH_NATIVE).filter(([, u]) => u === unit).map(([w]) => nativeSpelling(w)).join("|");
 const UNITS: readonly (readonly [Unit, number, string])[] = [
   ["month", 3, "quarter|quarterly|vierteljahr|vierteljährlich|trimestre"], ["month", 6, "half[- ]year|six months|halbjahr|halbjährlich|semestre"], ["week", 2, "fortnight|fortnightly"],
-  ["month", 1, "months?|mo|mos|mth|mths|monthly|monat(?:e|en)?|monatlich|mtl|mois|mes(?:es)?|mensual|mese|mesi|mensile|maand(?:en)?|mês|माह|महीने"],
-  ["year", 1, "years?|yr|yrs|yearly|annum|annual|annually|jahre?|jährlich|jährl|an|ans|annuel|año|años|anual|anno|anni|annuale|jaar|ano|anos|साल|वर्ष"],
+  ["month", 1, `months?|mo|mos|mth|mths|monthly|monat(?:e|en)?|monatlich|mtl|mois|mes(?:es)?|mensual|mese|mesi|mensile|maand(?:en)?|mês|${eachIs("month")}`],
+  ["year", 1, `years?|yr|yrs|yearly|annum|annual|annually|jahre?|jährlich|jährl|an|ans|annuel|año|años|anual|anno|anni|annuale|jaar|ano|anos|${eachIs("year")}`],
   ["week", 1, "weeks?|wk|weekly|wochen?|wöchentlich|semaines?|semanas?|settiman[ae]|we(?:ek|ken)"], ["day", 1, "days?|daily|tage?|täglich|jours?|días?|giorni?|dagen|dag"],
 ];
 const NAMES = UNITS.map((u) => u[2]).join("|");
 const unitOf = (word: string): readonly [Unit, number] | null => { const hit = UNITS.find(([, , re]) => new RegExp(`^(?:${re})$`, "iu").test(word)); return hit ? [hit[0], hit[1]] : null; };
 const PERSON = String.raw`(?:(?:active\s+)?(?:user|seat|member|person|editor|agent|employee|nutzer|benutzer|utilisateur|usuario|utente|gebruiker)s?)`;
 /** "/month", "per user / month", "every 3 months", "for 6 months", "a year", "€/mois". */
-const AFTER = new RegExp(String.raw`^[\s*)]*(?:(?:(?:\/|per|a|an|pro|je|par|por|al|alla|every|for|for the first|alle|für|pour|voor)\s*)?(?<who>${PERSON})\s*[,/]?\s*)?(?:(?:\/|per|a|an|pro|im|par|por|al|alla|every|each|billed|paid|for the first|for|alle|für|pour|pendant|voor|first)\s*)*(?<n>\d{1,2})?\s*(?<unit>${NAMES})(?![\p{L}])\.?`, "iu");
+const AFTER = new RegExp(String.raw`^[\s*)]*(?:(?:(?:\/|per|a|an|pro|je|par|por|al|alla|every|for|for the first|alle|für|pour|voor)\s*)?(?<who>${PERSON})\s*[,/]?\s*)?(?:(?:\/|${PER_NATIVE}|per|a|an|pro|im|par|por|al|alla|every|each|billed|paid|for the first|for|alle|für|pour|pendant|voor|first)\s*)*(?<n>\d{1,2})?\s*(?<unit>${NAMES})(?![\p{L}\p{M}])\.?`, "iu");
 /** "3 months for", "Monthly:", "Annual plan". */
 const BEFORE_FOR = new RegExp(String.raw`(?<n>\d{1,2})\s+(?<unit>${NAMES})\s+(?:for|für|pour|por|per|voor)\s*(?:only|just|nur)?\s*$`, "iu");
 const BEFORE = /(?<![\p{L}])(?<unit>monthly|yearly|annual|annually|weekly|quarterly|monatlich|jährlich|mensual|anual|mensuel|annuel|mensile|annuale|maandelijks|jaarlijks)(?:\s+(?:plan|price|subscription|billing|payment))?\s*(?::|(?:at|for|as)(?=\s))?\s*$/iu;
