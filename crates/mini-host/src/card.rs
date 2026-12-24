@@ -772,6 +772,12 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             }
             kind_undo = undo(UndoState::Undoable, "Closes when the task ends", Some("Revoke any time"));
         }
+        // Reading what is saved: no login goes anywhere, so the card does not say that one does.
+        ActionKind::Credential if action == "cap:vault.list" => {
+            what = known("See the names of your saved items");
+            where_ = cell("Vault · on this computer", Some("Never a password or a key"), false, 40);
+            kind_undo = undo(UndoState::Readonly, "Read only", None);
+        }
         ActionKind::Credential => {
             what = known("Fill a saved login");
             where_ = match &s.host {
@@ -1234,6 +1240,16 @@ mod tests {
         // without the paired delete, an edit's undo is only partly known
         let alone = app("Notes", vec![create.clone()]);
         assert_eq!(card_for(&alone, &create, json!({ "title": "x" }), None, None, &Own::default()).undo.state, UndoState::Partly);
+    }
+
+    #[test]
+    fn looking_at_what_is_saved_does_not_say_that_a_login_is_filled() {
+        let mut r = crate::dispatch::new_request(RequestKind::Credential, &Actor::App { app_id: "a.b".into() }, Some("a.b"), Some("cap:vault.list"), Some("vault"), "Tests wants to see the names of your saved logins and keys".into(), json!({ "appName": "Tests" }), Risk::High, None);
+        attach(&mut r, &CardInputs::default());
+        let c = of(&r).expect("a card");
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str(), c.r#where.unknown), ("See the names of your saved items", "Vault · on this computer", None), "{c:?}");
+        assert_eq!((c.r#where.sub.as_deref(), c.undo.state), (Some("Never a password or a key"), UndoState::Readonly));
+        assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once], "no wider than before");
     }
 
     #[test]
