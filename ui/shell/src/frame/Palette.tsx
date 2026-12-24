@@ -2246,8 +2246,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         const h = cur.data as CrossHit;
         return (
           <>
-            <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this recipe. Running it starts its steps now.</div>
-            {has(RECIPE_RUN) && <div><Button size="sm" icon="play" onClick={() => void runHit(RECIPE_RUN, () => ({ id: h.ref }))}>Run recipe</Button></div>}
+            <div class="muted" style={{ fontSize: textPx(12.5) }}>{h.facts?.runs ? "Opens this recipe. Running it starts its steps now." : "Opens this recipe. Run it from there: it asks you something first or hands part of the work to the agent."}</div>
+            {h.facts?.runs && has(RECIPE_RUN) && <div><Button size="sm" icon="play" onClick={() => void runHit(RECIPE_RUN, () => ({ id: h.ref }))}>Run recipe</Button></div>}
           </>
         );
       })()}
