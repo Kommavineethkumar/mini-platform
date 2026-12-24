@@ -921,8 +921,10 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .task-wrap.can-pick[data-picking] { --pick-right: 6px; }
 .task-wrap.can-pick[data-picking] > .t-run { display: none; }
 .task-wrap.can-pick .t-title { padding-right: var(--sp-12); }
-:where([data-picked]) > :is(.task, .pick) { background: var(--sel); }
+:where([data-picked]) > .task { background: var(--sel); }
+:where([data-picked]) > .pick { background: transparent; }
 .tv.can-pick .tv-c-title { position: relative; padding-left: var(--sp-8); --pick-left: 4px; --pick-right: auto; }
+.tv.can-pick .pick { top: calc(50% - 12px); background: transparent; } /* level with a title of one line and the select, on the row as it is */
 .tv.can-pick th.tv-c-title { position: sticky; }
 .tv.can-pick tr[data-picked] > td { background: var(--c-row-sel-c, var(--sel)); }
 .sel-bar { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-4) calc(var(--sp-2) + var(--safe-bottom)); border-top: 1px solid var(--hair); background: var(--ground); outline: none; }
