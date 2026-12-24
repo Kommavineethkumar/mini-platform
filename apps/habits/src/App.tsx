@@ -19,7 +19,8 @@ import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { restShows, TodayPage } from "./TodayPage";
 import { capital, type Meet, type Suggested, whenWords } from "./meet";
 import { MeetDialog, useNow } from "./MeetView";
-import { goalNow, type Group, isOver, meetsNow, names, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
+import { type Change, detailsOf } from "./changed";
+import { goalNow, type Group, isOver, type Link, meetsNow, names, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
 import { AwayDialog, EndDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
 import { type Followed, followedText } from "./follow";
 import { useFollow } from "./useFollow";
@@ -250,6 +251,15 @@ export function App() {
     if (await together?.join(group, m, on)) setSaid(on ? `You are in, ${whenWords(m.at, Date.now())}.` : "The others see that you cannot come.");
     else toast("It was not saved. Try again.");
   }
+  /** What somebody changed about it: the person's own follows, or stays as it is. */
+  async function settleChange(link: Link, group: Group, change: Change, take: boolean) {
+    if (!together) return;
+    const { own } = change, was = link.seen, t = together;
+    if (take && !(await run("habits.update.v1", { id: own.id, ...detailsOf(change, group.habit) }))) return;
+    await t.saw(link, group.habit);
+    await load();
+    toast(take ? "Yours is changed too." : "Yours stays as it is.", async () => { if (take) await run("habits.update.v1", { id: own.id, ...detailsOf(change, own) }); await t.saw(link, was); });
+  }
   async function say(group: Group, text: string) {
     if (!(await together?.say(group, text))) return false;
     setSaying(null);
@@ -301,6 +311,8 @@ export function App() {
       setForm(null);
       if (!at) focus.current = { id: habit.id, on: ".habit-open" };
       setSaid(at ? `${habit.name} saved.` : `${habit.name} added.`);
+      const one = at && together?.of.get(at.id);
+      if (one?.link.made && one.group && at?.howOften !== habit.howOften) tellTeam(one.link.id, "changed how often it is", one.group);
       if (withOthers && together) await share(together, habit, toJoin(habit.name), true).catch(() => toast(`${habit.name} is added, and only yours for now. “Keep it together” in its menu tries again.`));
       // What was done earlier today counts too.
       if (habit.ticksWith) void look().then((ticked) => { if (ticked.length) onFollowed(ticked); }, () => {});
@@ -317,7 +329,7 @@ export function App() {
         <div ref={root} class="column">
           <ErrorNote error={error} />
           {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined} away={together?.mayKeep ? !!together.away : undefined} aims={aims}>
-              {together && kept?.group && <TogetherPart together={together} group={kept.group} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
+              {together && kept?.group && <TogetherPart together={together} group={kept.group} changed={kept.changed} onChanged={(g, c, take) => void settleChange(kept.link, g, c, take)} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
             </HabitPage>
             : page.at === "stopped" && lists ? (
               <>
