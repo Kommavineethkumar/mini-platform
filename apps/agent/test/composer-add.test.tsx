@@ -873,6 +873,9 @@ describe("Office files · attachDocumentFiles and the picker", () => {
     expect(c.state.attachments.map((a) => a.label)).toEqual(["f1.docx", "f2.docx", "f3.docx", "f4.docx", "f5.docx", "f6.docx"]);
     expect(c.state.error).toBe(OFFICE_ATTACH.tooMany);
     expect(OFFICE_ATTACH.tooMany).toBe("A message can carry up to 6 files.");
+    // This stand-in host has no safe writes, so keeping the draft says so once, a moment later. Let that be said first: how
+    // fast a file is read must not decide whether it lands before or after the next attach clears the line.
+    await vi.waitFor(() => expect(c.state.error).toContain("cannot save unsent messages"));
     expect(await c.attachDocumentFiles([docx("f3.docx", ["changed"])])).toBe(1);
     expect(c.state.attachments).toHaveLength(6);
     expect(c.state.attachments.at(-1)?.text).toContain("changed");
