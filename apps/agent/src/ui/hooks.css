@@ -12,8 +12,6 @@
 .yr-when { border: 0; margin: 0; padding: 0; }
 .yr-reads { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .yr-reads > svg { flex: none; margin-top: 2px; }
-.yr-time { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); }
-.yr-time .inp { width: auto; }
 .yr-edit { padding: var(--sp-3) 0; }
 .yr-edit > .btn { align-self: flex-start; }
 .hk-about { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--sp-1); }

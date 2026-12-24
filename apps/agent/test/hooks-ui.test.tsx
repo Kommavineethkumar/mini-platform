@@ -125,8 +125,10 @@ describe("the rules a person writes", () => {
     await press("Change the rule Nunca reserves antes de las 10");
     expect(page()).toContain("Ask me first");
     await press("Friday");
+    const to = [...document.querySelectorAll<HTMLInputElement>("input")].find((x) => /AM|10:00/i.test(x.value))!;
+    await act(async () => { to.value = "11 am"; to.dispatchEvent(new Event("input", { bubbles: true })); });
     await press("Save rule");
-    expect((await loadRules({ store: d.kv, personStore: d.person }))[0]).toMatchObject({ id: "pr1", check: { kind: "book", then: "stop", when: { days: [5], from: 0, to: 600 } } });
+    expect((await loadRules({ store: d.kv, personStore: d.person }))[0]).toMatchObject({ id: "pr1", check: { kind: "book", then: "stop", when: { days: [5], from: 0, to: 660 } } });
   });
   it("says when one was used, in the list and in the log", async () => {
     const d = await draw();
@@ -154,9 +156,9 @@ describe("the rules a person writes", () => {
     expect(find("Keep as a rule for every chat")).toBeUndefined();
     await offer("From now on, never email Sam");
     await press("Keep as a rule for every chat");
-    expect(d.set).toHaveBeenCalledWith({ hooksOpen: true, ruleDraft: "From now on, never email Sam" });
+    expect(d.set).toHaveBeenCalledWith({ hooksOpen: true, ruleDraft: "Never email Sam" });
     expect(await loadRules({ store: d.kv, personStore: d.person })).toEqual([]);
-    await d.rules.save({ text: "From now on, never email Sam." });
+    await d.rules.save({ text: "Never email Sam." });
     await offer("From now on, never email Sam", true);
     await offer("From now on, never email Sam");
     expect(find("Keep as a rule for every chat")).toBeUndefined();

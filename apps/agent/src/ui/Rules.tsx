@@ -4,7 +4,7 @@
 import { Button, Checkbox, Chip, ErrorNote, Field, Icon, IconButton, Segmented, Select, SettingRow, TextArea, Toggle, ago, textPx } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AGENT_APP_ID } from "../core/types";
-import { readRule, checkWords, type AppName } from "../core/person-rule-words";
+import { readRule, checkWords, typedClock, type AppName } from "../core/person-rule-words";
 import { RULE_KINDS, RULE_LIMITS, type PersonRule, type RuleCheck, type RuleKind, type RuleOutcome, type RuleUse, type RuleWhen } from "../core/person-rules";
 import { clock } from "./bots/lookWords";
 import type { Controller, UiState } from "./controller";
@@ -28,8 +28,6 @@ export function ruleApps(actions: UiState["actions"]): AppName[] {
 /** "Used 3 times, last 2 h ago: stopped a step." */
 export const useWords = (u: RuleUse | undefined): string => (u ? `Used ${u.times === 1 ? "once" : `${u.times} times`}, last ${ago(u.at)}: ${LAST[u.outcome]}` : "Not used yet");
 
-const hhmm = (m: number | undefined) => (m === undefined ? "" : `${String(Math.floor((m % 1440) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
-const minutes = (v: string): number | undefined => { const m = /^(\d{2}):(\d{2})/.exec(v); return m ? Number(m[1]) * 60 + Number(m[2]) : undefined; };
 
 /** The parts of a check, by hand. `value` undefined: the agent only reads the rule. */
 function CheckParts({ value, onChange, apps, disabled }: { value: RuleCheck | undefined; onChange: (c: RuleCheck | undefined) => void; apps: AppName[]; disabled: boolean }) {
@@ -41,10 +39,14 @@ function CheckParts({ value, onChange, apps, disabled }: { value: RuleCheck | un
   const w = value?.when;
   const setWhen = (patch: Partial<RuleWhen>) => {
     const next = { ...w, ...patch };
-    const timed = next.from !== undefined || next.to !== undefined;
-    const days = next.days?.length ? next.days : undefined;
-    set({ when: timed || days ? { ...(days ? { days } : {}), ...(timed ? { from: next.from ?? 0, to: next.to ?? 1440 } : {}), ...(next.only ? { only: true as const } : {}) } : undefined });
+    const start = next.from ?? 0, end = next.to ?? 1440, days = next.days?.length ? next.days : undefined;
+    const timed = (start > 0 || end < 1440) && start !== end;
+    set({ when: timed || days ? { ...(days ? { days } : {}), ...(timed ? { from: start, to: end } : {}), ...(next.only ? { only: true as const } : {}) } : undefined });
   };
+  // An edge at the start or the end of the day is no edge the person set.
+  const [from, setFrom] = useState(w?.from ? clock(w.from) : "");
+  const [to, setTo] = useState(w?.to === undefined || w.to === 1440 ? "" : clock(w.to));
+  const bad = [from, to].some((v) => v.trim() && typedClock(v) === undefined) || (!!from.trim() && typedClock(from) === typedClock(to));
   const chosen = value?.apps ?? [];
   const whom = value?.kind === "send" || value?.kind === "book";
   return (
@@ -55,16 +57,16 @@ function CheckParts({ value, onChange, apps, disabled }: { value: RuleCheck | un
       {value && <>
         <Segmented kind="choice" label="What Mini does" value={value.then} onChange={(then) => set({ then })} items={[{ value: "stop", label: "Stop it" }, { value: "ask", label: "Ask me first" }]} />
         <fieldset class="yr-when" disabled={disabled}>
-          <legend class="lbl">At these times (empty is always)</legend>
+          <legend class="lbl">Days and times (none: always)</legend>
           <div class="hk-row">
             {DAY_LABEL.map((d, i) => { const on = !!w?.days?.includes(i); return <Chip key={d} size="sm" pressed={on} label={DAY_NAME[i]} onClick={() => setWhen({ days: on ? w?.days?.filter((x) => x !== i) : [...(w?.days ?? []), i].sort() })}>{d}</Chip>; })}
           </div>
           <div class="hk-row">
-            <label class="yr-time">From <input class="inp" type="time" value={hhmm(w?.from)} onChange={(e) => setWhen({ from: minutes(e.currentTarget.value) })} /></label>
-            <label class="yr-time">to <input class="inp" type="time" value={w?.to === 1440 ? "" : hhmm(w?.to)} onChange={(e) => setWhen({ to: minutes(e.currentTarget.value) || undefined })} /></label>
-            {w && <Button size="sm" kind="ghost" onClick={() => set({ when: undefined })}>Clear</Button>}
+            <Field label="From" width={120} value={from} placeholder="Start of day" invalid={bad} onInput={(v) => { setFrom(v); setWhen({ from: typedClock(v) }); }} />
+            <Field label="To" width={120} value={to} placeholder="End of day" invalid={bad} onInput={(v) => { setTo(v); setWhen({ to: typedClock(v) || undefined }); }} />
           </div>
-          {w && <Checkbox size="sm" checked={!!w.only} onChange={(only) => setWhen({ only: only ? true : undefined })} label="This is when it may, not when it may not" />}
+          {bad && <div class="muted" role="status" style={small}>Write two different times, like 9:30 am or 18:00.</div>}
+          {w && <Segmented kind="choice" label="Which times these are" value={w.only ? "only" : "not"} onChange={(v) => setWhen({ only: v === "only" ? true : undefined })} items={[{ value: "not", label: "Not at these times" }, { value: "only", label: "Only at these times" }]} />}
         </fieldset>
         {whom && <>
           <Field label={value.kind === "book" ? "With these people" : "To these people"} value={people} disabled={disabled} placeholder="Sam, priya@example.com" hint="Mini looks for these words, so add the address too."
@@ -86,7 +88,7 @@ function CheckParts({ value, onChange, apps, disabled }: { value: RuleCheck | un
 const clean = (c: RuleCheck | undefined): RuleCheck | undefined => (c ? JSON.parse(JSON.stringify(c)) as RuleCheck : undefined);
 const same = (a: RuleCheck | undefined, b: RuleCheck | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-function RuleForm({ rule, start, apps, busy, onSave, onCancel }: { rule?: PersonRule; start?: string; apps: AppName[]; busy: boolean; onSave: (r: { id?: string; text: string; check?: RuleCheck }) => Promise<boolean>; onCancel?: () => void }) {
+function RuleForm({ rule, start, starters, apps, busy, onSave, onCancel }: { rule?: PersonRule; start?: string; starters?: boolean; apps: AppName[]; busy: boolean; onSave: (r: { id?: string; text: string; check?: RuleCheck }) => Promise<boolean>; onCancel?: () => void }) {
   const [text, setText] = useState(rule?.text ?? start ?? "");
   const box = useRef<HTMLDivElement>(null);
   const reading = useMemo(() => readRule(text, apps), [text, apps]);
@@ -95,6 +97,9 @@ function RuleForm({ rule, start, apps, busy, onSave, onCancel }: { rule?: Person
   const [own, setOwn] = useState<{ check?: RuleCheck } | undefined>(() => (rule && !same(rule.check, readRule(rule.text, apps).is === "check" ? (readRule(rule.text, apps) as { check: RuleCheck }).check : undefined) ? { check: rule.check } : undefined));
   const [parts, setParts] = useState(!!own);
   const check = own ? own.check : read;
+  // The parts are drawn again when other words are read, and stay as they are once the person sets them.
+  const shape = useRef("");
+  if (!own) shape.current = JSON.stringify(read ?? null);
   const typed = !!text.trim();
   const looser = reading.is === "looser";
   useEffect(() => { if (rule || start) box.current?.querySelector("textarea")?.focus(); }, []);
@@ -107,12 +112,12 @@ function RuleForm({ rule, start, apps, busy, onSave, onCancel }: { rule?: Person
       <div ref={box} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.target as HTMLElement).tagName === "TEXTAREA") { e.preventDefault(); void save(); } }}>
         <TextArea label={rule ? "Your rule" : "Write a rule"} rows={2} value={text} onInput={setText} maxLength={RULE_LIMITS.text} disabled={busy} placeholder="Never book before 10" />
       </div>
-      {!typed && !rule && <div class="hk-row" role="group" aria-label="Examples">{STARTERS.map((t) => <Chip key={t} size="sm" onClick={() => { setText(t); box.current?.querySelector("textarea")?.focus(); }}>{t}</Chip>)}</div>}
+      {!typed && !rule && starters && <div class="hk-row" role="group" aria-label="Examples">{STARTERS.map((t) => <Chip key={t} size="sm" onClick={() => { setText(t); box.current?.querySelector("textarea")?.focus(); }}>{t}</Chip>)}</div>}
       {typed && <div role="status" class="yr-reads"><Icon name={looser ? "warn" : check ? "shield" : "agent"} size={14} /><span>{looser ? LOOSER : check ? checkWords(check, clock) : READ_ONLY_WORDS}</span></div>}
       {typed && !looser && (
         <details class="ag-fold" open={parts || undefined} onToggle={(e) => setParts(e.currentTarget.open)}>
           <summary>Set what Mini checks</summary>
-          {parts && <CheckParts value={check} apps={apps} disabled={busy} onChange={(c) => setOwn({ check: clean(c) })} />}
+          {parts && <CheckParts key={shape.current} value={check} apps={apps} disabled={busy} onChange={(c) => setOwn({ check: clean(c) })} />}
         </details>
       )}
       {(typed || rule) && (
@@ -150,7 +155,7 @@ export function RuleList({ c, s, rules, uses, onRules }: RuleListProps) {
   };
   return (
     <section aria-label="Rules you wrote" class="hk-sheet">
-      <RuleForm key="new" start={start} apps={apps} busy={busy} onSave={(r) => act(() => c.rules.save(r), "Rule added.")} />
+      <RuleForm key="new" start={start} starters={!rules.length} apps={apps} busy={busy} onSave={(r) => act(() => c.rules.save(r), "Rule added.")} />
       {error && <ErrorNote error={error} />}
       <div role="status" class={said ? "muted hk-row" : "visually-hidden"} style={small}>{said}
         {gone && <Button size="sm" onClick={() => { const g = gone; void act(() => c.rules.putBack(g.rule, g.at), "Rule is back."); }}>Undo</Button>}</div>

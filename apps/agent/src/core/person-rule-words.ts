@@ -59,6 +59,11 @@ function clockOf(h: string | undefined, m: string | undefined, half: string | un
   }
   return { minute: (hour % 24) * 60 + min, sure: hour > 12 || hour === 0 || /^0/.test(h ?? "") };
 }
+/** One time as a person types it in a box ("10", "9:30 pm", "18:00"), in minutes after midnight. */
+export function typedClock(text: string): number | undefined {
+  const m = new RegExp(`^(?:${CLOCK})$`).exec(text.trim().toLowerCase());
+  return m ? clockOf(m[1], m[2], m[3], m[4])?.minute : undefined;
+}
 const pm = (c: Clock): number => (c.sure || c.minute >= 720 ? c.minute : c.minute + 720);
 /** "before 10" is ten in the morning, "before 3" is three in the afternoon. */
 const morning = (c: Clock): number => (!c.sure && c.minute < 5 * 60 ? c.minute + 720 : c.minute);

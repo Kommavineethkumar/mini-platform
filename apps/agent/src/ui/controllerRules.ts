@@ -1,6 +1,7 @@
 // The person's own rules in the view (core/person-rules.ts): write, change, pause and remove one. This is the only place a rule
 // is written, and only on a press: no action of the agent's leads here.
 import { changeRules, loadRules, loadUses, RULES_KEY, ruleText, type PersonRule, type RuleCheck, type RuleStores, type RuleUse } from "../core/person-rules";
+import { ruleIn } from "../core/person-rule-cue";
 import type { UiState } from "./uiState";
 
 export interface RulesHost {
@@ -17,7 +18,7 @@ export class RuleActions {
   constructor(private readonly host: RulesHost) {}
 
   /** Opens the sheet, with words already in the box when they come from a message or a note. */
-  open(text?: string): void { this.host.set({ hooksOpen: true, ...(text ? { ruleDraft: ruleText(text) } : {}) }); }
+  open(text?: string): void { this.host.set({ hooksOpen: true, ...(text ? { ruleDraft: ruleText(ruleIn(text)) } : {}) }); }
 
   /** Throws when the stored rules cannot be read. How often each was used is only a note, so it is left out then. */
   async read(): Promise<RulesRead> {
@@ -27,7 +28,7 @@ export class RuleActions {
 
   /** Whether these words are a rule already, so that nobody is offered it twice. */
   async has(text: string): Promise<boolean> {
-    const same = (t: string) => ruleText(t).toLowerCase().replace(/[.!]+$/, "");
+    const same = (t: string) => ruleText(ruleIn(t)).toLowerCase().replace(/[.!]+$/, "");
     return (await loadRules(this.host.stores)).some((r) => same(r.text) === same(text));
   }
 

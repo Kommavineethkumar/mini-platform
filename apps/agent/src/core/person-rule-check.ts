@@ -323,7 +323,7 @@ export function judgeCall(rules: readonly PersonRule[], call: RuledCall, clock: 
   for (const c of callsIn(call)) for (const rule of rules) {
     if (!rule.on || !rule.check) continue;
     const hit = checkHits(rule.check, c, clock);
-    if (hit === true && rule.check.then === "stop") return { rule, then: "stop", reason: `Your rule ${quoted(rule)} stops this step.` };
+    if (hit === true && rule.check.then === "stop") return { rule, then: "stop", reason: `Your rule ${quoted(rule)} stopped this step.` };
     if (hit && !ask) ask = { rule, then: "ask", reason: hit === "unclear" && rule.check.then === "stop" ? `Your rule ${quoted(rule)} may be about this step, and Mini cannot tell. You decide.` : `Your rule ${quoted(rule)} asks you first.` };
   }
   return ask;

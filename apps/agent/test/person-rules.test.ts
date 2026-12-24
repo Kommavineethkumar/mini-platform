@@ -202,7 +202,7 @@ describe("in a run", () => {
     const r = await runTurn(p, { text: "Book a call on Friday morning", options: opts({ mode: "full", tzOffsetMinutes: 0 }) });
     expect(p.invocations.map((i) => (i.input as { time: string }).time)).toEqual(["10:30"]);
     expect(p.requests[0].system).toContain("- Never book before 10");
-    expect(r.run.segments.filter((s) => s.type === "notice" && s.rules).map((s) => (s as { text: string }).text)).toEqual(["Your rule “Never book before 10” stops this step."]);
+    expect(r.run.segments.filter((s) => s.type === "notice" && s.rules).map((s) => (s as { text: string }).text)).toEqual(["Your rule “Never book before 10” stopped this step."]);
     expect(r.run.steps.find((s) => s.status === "denied")?.cause).toMatchObject({ kind: "rule", ref: "r1" });
     const log = readHookLog(await p.store.get(HOOK_LOG_KEY));
     expect(log.map((e) => [e.outcome, e.rule, e.action])).toEqual([["followed", true, undefined], ["stopped", true, CREATE], ["stopped", true, CREATE]]);
