@@ -14,6 +14,7 @@ import { snoozeLabel } from "../core/snooze";
 import { findTab, isUntouchedBlank, sameSnooze, tabSummary } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
+import { PAGE_NOT_OPEN, usePageNotOpen } from "../pageNotOpen";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { agentSiteOf } from "../core/agentStorageRows";
 import { openAction } from "../agent";
@@ -2089,7 +2090,8 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
       setFillingLogin(false);
     }
   };
-  const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
+  const notOpen = usePageNotOpen(tab.id);
+  const status = notOpen ? `${PAGE_NOT_OPEN}, so there is no connection to check` : sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   const answered = useRef<HTMLDivElement>(null);
   useListMotion(answered, [...remembered.map(([p]) => p), "note"]);
   if (storageOpen) return <AgentStorageView tab={tab} onClose={() => setStorageOpen(false)} />;
@@ -2098,7 +2100,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", padding: "var(--sp-2) var(--sp-2) var(--sp-25)" }}>
         <SiteTile url={tab.url} title={tab.title} size={24} />
         <div style={{ minWidth: 0 }}><div class="site-host">{host}</div>
-          <div class="site-state" style={{ color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}><Icon name={sec === "secure" ? "lock" : sec === "insecure" ? "warn" : sec === "local" ? "laptop" : "info"} size={12} />{status}</div></div>
+          <div class="site-state" style={{ color: notOpen ? "var(--muted)" : sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}><Icon name={notOpen ? "info" : sec === "secure" ? "lock" : sec === "insecure" ? "warn" : sec === "local" ? "laptop" : "info"} size={12} />{status}</div></div>
       </div>
       <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-25) var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Cookies from other sites are {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>

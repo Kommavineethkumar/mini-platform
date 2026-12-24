@@ -1,0 +1,35 @@
+// Every widget of one app (or of all) at each of its sizes, drawn from its manifest preview as an interactive card, in light and
+// dark side by side. For looking at a widget while changing it; not part of the shipped bundle.
+// Query: ?app=dev.mini.notes  (part of the app id; empty: every app)   ?widget=recent   ?only=dark|light
+import { render } from "preact";
+import "@mini/kit";
+import "../../src/styles.css";
+import { WidgetCard, type WgData, type WgPreset, type WgSize } from "@mini/kit";
+import { WIDGET_PRESETS } from "@mini/types";
+import { WidgetView } from "../../src/frame/WidgetView";
+
+interface LabWidget { id: string; title: string; sizes?: WgSize[]; preview?: WgData }
+const q = new URLSearchParams(location.search);
+const manifests = import.meta.glob("../../../../apps/*/manifest.json", { eager: true, import: "default" }) as Record<string, { id: string; name: string; widgets?: LabWidget[] }>;
+const rows = Object.values(manifests).filter((m) => m.id.includes(q.get("app") ?? "")).flatMap((m) => (m.widgets ?? []).filter((w) => !q.get("widget") || w.id === q.get("widget")).map((w) => ({ m, w })));
+const W: Record<WgSize, [number, number]> = { s: [172, 158], m: [360, 158], l: [360, 332], xl: [740, 332] };
+const act = { open: () => {}, run: () => new Promise<boolean>((r) => setTimeout(() => r(true), 400)) };
+
+const Side = ({ dark }: { dark: boolean }) => (
+  <div class={dark ? "mini dark" : "mini"} style={{ background: "var(--desk)", color: "var(--ink)", padding: "16px" }}>
+    {rows.map(({ m, w }) => (
+      <section key={`${m.id}/${w.id}`} style={{ marginBottom: "18px" }}>
+        <div style={{ fontSize: "12px", color: "var(--muted)", margin: "0 0 6px" }}>{m.name} · {w.title}</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "14px", alignItems: "flex-start" }}>
+          {(w.sizes ?? ["m"]).map((s) => (
+            <div key={s} style={{ width: `${W[s][0]}px`, height: `${W[s][1]}px`, display: "grid" }}>
+              <WidgetCard size={s} title={w.title} data={w.preview} preset={WIDGET_PRESETS[0] as WgPreset} act={act} />
+            </div>
+          ))}
+          <div class="sw wg-themed" style={{ width: "228px" }}>{w.preview && <WidgetView data={w.preview as never} rows={4} interactive onOpen={act.open} onAction={act.run} />}</div>
+        </div>
+      </section>
+    ))}
+  </div>
+);
+render(<>{q.get("only") !== "dark" && <Side dark={false} />}{q.get("only") !== "light" && <Side dark />}</>, document.getElementById("root") as HTMLElement);

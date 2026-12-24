@@ -38,7 +38,7 @@ describe("worker actions", () => {
     expect(b.attempts).toEqual([b.attempts[0], b.attempts[0]]);
     expect(b.attempts[0]).not.toBe(a.attempts[0]);
   });
-  it("posts locally and exposes the latest update in the widget", async () => { const { ctx } = context(); await worker["checkin.post.v1"]({ done: "Shipped", health: "on_track" }, ctx); const widget = await worker["checkin.widget.latest.v1"]({}, ctx); expect(widget).toMatchObject({ kind: "list", items: [{ title: "You", subtitle: "On track" }] }); });
+  it("posts locally and exposes the latest update in the widget", async () => { const { ctx } = context(); await worker["checkin.post.v1"]({ done: "Shipped", health: "on_track" }, ctx); const widget = await worker["checkin.widget.latest.v1"]({}, ctx); expect(widget).toMatchObject({ kind: "list", items: [{ title: "Shipped", subtitle: "On track" }] }); });
 });
 describe("release readiness of a shared project in the widget", () => {
   const shared = { account: "acct", org: "org1", workspace: "portal/ws1", project: "p1" }, at = "collab/v1/t/j:acct/org1/portal/ws1/p1/signoffs", line = "l:m1:a";
@@ -52,7 +52,7 @@ describe("release readiness of a shared project in the widget", () => {
       return op === "list" ? { keys: [...store.keys()].filter(k => k.startsWith(a.prefix)) } : { value: store.get(a.key) };
     };
     const out = await worker["checkin.widget.latest.v1"]({}, { ...context().ctx, context: shared, cap } as unknown as WorkerCtx);
-    return out.items.at(-1)?.subtitle;
+    return out.items?.at(-1)?.subtitle;
   };
   const META = [`${at}/meta`, { head: 2 }] as const;
   it("goes by this device's copy of the shared checklist, and never calls it ready outright", async () => {
