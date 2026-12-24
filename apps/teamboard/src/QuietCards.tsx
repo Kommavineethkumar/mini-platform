@@ -59,7 +59,7 @@ export function QuietChoice({ quiet }: { quiet: QuietState }) {
   return (
     <>
       <span class="tb-ctl">
-        <Icon name="clock" size={13} />
+        <Icon name="clock" size={14} />
         <select class="inp sm" aria-label="A card is quiet after" title={QUIET_HINT} value={String(quiet.after)} onChange={(e) => quiet.choose(parseQuietAfter({ days: Number(e.currentTarget.value) }))}>
           {QUIET_CHOICES.map((d) => <option key={d} value={String(d)}>Quiet after {d} days</option>)}
         </select>
@@ -70,5 +70,5 @@ export function QuietChoice({ quiet }: { quiet: QuietState }) {
 }
 
 export function QuietLine({ days, comments }: { days: number | undefined; comments: number }) {
-  return days === undefined ? null : <span class="t-quiet" title={QUIET_HINT}><Icon name="clock" size={11} /> <span>{quietLine(days, comments)}</span></span>;
+  return days === undefined ? null : <span class="t-quiet" title={QUIET_HINT}><Icon name="clock" size={12} /> <span>{quietLine(days, comments)}</span></span>;
 }

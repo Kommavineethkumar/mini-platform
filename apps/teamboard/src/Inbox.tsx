@@ -680,7 +680,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
                     <span class="tb-in-top">
                       <span class="tb-in-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
                       {localDraft && <Badge>Draft</Badge>}
-                      {remote && <Icon name="globe" size={11} color="var(--muted)" />}
+                      {remote && <Icon name="globe" size={12} color="var(--muted)" />}
                       {archiveTime
                         ? <time class="tb-in-time num" dateTime={archiveTime.iso} title={archiveTime.exact}>{archiveTime.label}</time>
                         : <span class="tb-in-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>}
@@ -1252,8 +1252,8 @@ function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipien
           return (
             <span key={c.address} class="tb-in-chip" title={c.address}>
               {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
-              <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`}
-                disabled={disabled} onClick={event => remove(event, c.address)}><Icon name="x" size={11} /></button>
+              <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`} title={`Remove ${c.label}`}
+                disabled={disabled} onClick={event => remove(event, c.address)}><Icon name="x" size={12} /></button>
             </span>
           );
         })}

@@ -50,7 +50,7 @@ export function WorkPill({ work }: { work: TaskWork }) {
 /** The milestone a task belongs to, small and quiet. */
 export function MilestoneBadge({ title }: { title: string | null | undefined }) {
   if (!title) return null;
-  return <span class="t-ms" title={`Milestone: ${title}`}><Icon name="flag" size={11} /><span class="ell"><span class="sr-only">Milestone </span>{title}</span></span>;
+  return <span class="t-ms" title={`Milestone: ${title}`}><Icon name="flag" size={12} /><span class="ell"><span class="sr-only">Milestone </span>{title}</span></span>;
 }
 
 export function botRunLabel(status: string): string {

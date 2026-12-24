@@ -174,5 +174,5 @@ export function SinceChip({ since, tasks, pending }: { since: SinceState; tasks:
 }
 
 export function SinceLine({ words }: { words: string | undefined }) {
-  return words ? <span class="t-since"><Icon name="history" size={11} /> <span>{words}</span></span> : null;
+  return words ? <span class="t-since"><Icon name="history" size={12} /> <span>{words}</span></span> : null;
 }

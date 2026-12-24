@@ -132,7 +132,7 @@ export function AddWork(p: AddWorkProps) {
       <div class="work-add">
         {thing}
         {open.length > 0 && <span class="tb-ctl dep-find">
-          <Icon name="search" size={13} />
+          <Icon name="search" size={14} />
           <input ref={find} class="inp sm" type="search" aria-label="Find an open task" placeholder="Find an open task" value={query} maxLength={80} onInput={(e) => { setQuery(e.currentTarget.value); setNote(""); }}
             onKeyDown={(e) => {
               // Down goes into the list, and so does Enter: nothing is added by a press that names no task.

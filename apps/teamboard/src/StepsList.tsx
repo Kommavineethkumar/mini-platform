@@ -291,7 +291,7 @@ export function StepsList({ steps, notes, canEdit, disabled, hold, moveOn }: {
             steps.setAdding(false);
             if (byKey) window.setTimeout(() => (root.current?.querySelector<HTMLElement>(".step-add") ?? document.querySelector<HTMLElement>("#ts-notes"))?.focus(), 0);
           }} />
-        : <button type="button" class="step-add" disabled={disabled} onClick={() => steps.setAdding(true)}><Icon name="plus" size={13} />Add a step</button>)}
+        : <button type="button" class="step-add" disabled={disabled} onClick={() => steps.setAdding(true)}><Icon name="plus" size={14} />Add a step</button>)}
       {steps.problem ? <p class="steps-note err" role="alert">{steps.problem}</p>
         : steps.note && <p class="steps-note"><span>{steps.note.text}</span>{steps.note.undo && <Button size="sm" kind="ghost" disabled={!writable} onClick={() => { steps.undo(); focusAt(0, "check"); }}>Undo</Button>}</p>}
       {all && moveOn && <p class="steps-on"><span>Every step is done.</span><Button size="sm" disabled={disabled} onClick={moveOn.go}>Move to {moveOn.name}</Button></p>}

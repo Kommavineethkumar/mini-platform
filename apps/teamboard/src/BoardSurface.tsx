@@ -241,7 +241,7 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
       if (link?.others?.length && d.data?.can.write) {
         return (
           <fieldset class="tb-surface" aria-label="Where else this card lives" data-mini-region="sheet/surface" data-mini-region-label="Also on">
-            <Icon name="layers" size={11} />
+            <Icon name="layers" size={12} />
             <VersionsPrompt line={VERSIONS_LINE} press={VERSIONS_PRESS} title="Which version should this card keep?" sub={VERSIONS_SUB}
               versions={surfaceVersions(link)} onKeep={(pick) => {
                 // This card is left alone while its sheet is open, so another version reaches it once the sheet closes.
@@ -261,7 +261,7 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
       }
       return (
         <fieldset class="tb-surface" aria-label="Where else this card lives" data-mini-region="sheet/surface" data-mini-region-label="Also on">
-          <Icon name="link" size={11} />
+          <Icon name="link" size={12} />
           <span class="tb-surface-also">{alsoOnLine(link) || (link.pending ? `On its way to ${link.pending.appName}…` : "")}</span>
           {tooLong(d.data?.tasks.find((t) => t.id === taskId) ?? { title: "", notes: "" }) ? <span class="tb-surface-warn">{TOO_LONG_HERE}</span> : longLine(link) ? <span class="tb-surface-warn">{longLine(link)}</span> : null}
           {link.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(link.id, e.app)}>{openLabel(e)}</Button>)}

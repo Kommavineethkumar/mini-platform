@@ -45,7 +45,7 @@ export function RoomCount({ name, count, shown, room, open, onOpen }: { name: st
   return (
     <button type="button" class="col-room" data-over={over ? "" : undefined} aria-haspopup="dialog" aria-expanded={open} aria-label={label} title={label} onClick={(e) => onOpen(e.currentTarget)}>
       <span class="num">{roomCount(count, room, shown)}</span>
-      {over > 0 && <span class="col-over"><Icon name="warn" size={11} /> {over} over</span>}
+      {over > 0 && <span class="col-over"><Icon name="warn" size={12} /> {over} over</span>}
     </button>
   );
 }

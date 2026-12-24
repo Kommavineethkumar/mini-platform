@@ -171,7 +171,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   const finder = canEdit && !full && (
     <div class="dep-add">
       <span class="tb-ctl dep-find">
-        <Icon name="search" size={13} />
+        <Icon name="search" size={14} />
         <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80} disabled={!finderAvailable}
           onInput={(e) => changeQuery(e.currentTarget.value)}
           onKeyDown={(e) => {

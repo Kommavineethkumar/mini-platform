@@ -186,7 +186,7 @@ function Went({ job, step, name, busy, onNote }: { job: Job; step: Step; name: s
     <li class="hm-row">
       <span class="hm-title">{job.row.task.title}</span>
       <div class="hm-state" data-at={step.at}>
-        {step.at === "done" ? <Icon name="check" size={13} /> : step.at === "working" ? <Spinner label="" /> : step.at === "waiting" ? null : <Icon name="warn" size={13} />}
+        {step.at === "done" ? <Icon name="check" size={14} /> : step.at === "working" ? <Spinner label="" /> : step.at === "waiting" ? null : <Icon name="warn" size={14} />}
         <span class="hm-why">{step.at === "waiting" ? `Waiting to go to ${name}` : step.at === "working" ? `Handing over to ${name}…` : step.at === "done" ? `Handed over to ${name}`
           : step.at === "kept" ? <><b>Not changed.</b> {step.why}</>
           : step.gone ? <><b>Your note was not sent.</b> Somebody else has this task now.</>
