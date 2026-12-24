@@ -297,7 +297,7 @@ it("off screen the room is closed; back on it, it opens again with the list stil
   expect(room.closed).toBe(false);
   await now(() => { must(store).editing.value = true; }); await press("Remove Team links");
   expect(room.closed).toBe(true);
-  expect(heard.size).toBe(3); // the notices, the questions and the dates at the top of the page still listen
+  expect(heard.size).toBe(4); // the goals, the notices, the questions and the dates at the top of the page still listen
 });
 
 it("the last known list shows at once, for the same person in the same team only", async () => {
