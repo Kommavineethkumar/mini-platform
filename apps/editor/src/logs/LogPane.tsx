@@ -216,7 +216,7 @@ export function LogPane({ name, path, keep, onOpen, files, held }: Props) {
       <IconButton icon="more" label="More for this log" haspopup="menu" expanded={menu?.what === "more"} onClick={openMenu("more", 260)} />
     </div>
 
-    <TimeStrip store={store} size={store.size} from={f.from} to={f.to} onStretch={(from, to) => filter({ from, to })} />
+    <TimeStrip store={store} size={store.size} from={f.from} to={f.to} onStretch={(from, to) => { filter({ from, to }); if (to) { s.place.stick = false; s.place.row = 0; s.unseen = store.next; redraw(); } }} />
 
     {(filtered || reading || notice || problem || file.cut) && <div class="lg-now">
       {problem ? <span class="lg-bad" role="alert">{problem}</span> : <>
