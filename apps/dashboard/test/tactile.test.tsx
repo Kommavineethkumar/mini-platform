@@ -147,6 +147,20 @@ describe("MetricExplainer pulse strip", () => {
     s.dispose();
   });
 
+  it("over a Recent activity tile the count shows only when something failed, or while editing", async () => {
+    const { kv } = memKv([[SETUP_DISMISSED_KEY, true]]);
+    const told = { ...doc(), items: [...doc().items, { id: "a1", ref: { t: "builtin" as const, id: "activity" }, size: "l" as const }] };
+    const chip = () => root.querySelector('[aria-label="Workspace pulse"]')?.textContent?.includes("Activity") ?? false;
+    const calm = await mount(host({ requests: async () => ({ ok: true, requests: [] }), activity: async () => [ev("e1", "user")] }), kv, told);
+    expect(chip()).toBe(false);
+    await act(() => { calm.editing.value = true; });
+    expect(chip()).toBe(true);
+    calm.dispose();
+    const failed = await mount(host({ requests: async () => ({ ok: true, requests: [] }), activity: async () => [ev("e1", "user"), ev("e2", "agent", NOW - 60_000, "denied")] }), memKv([[SETUP_DISMISSED_KEY, true]]).kv, told);
+    expect(chip()).toBe(true);
+    failed.dispose();
+  });
+
   it("hides the whole strip when nothing is above zero", async () => {
     const { kv } = memKv([[SETUP_DISMISSED_KEY, true]]);
     const s = await mount(host({ requests: async () => ({ ok: true, requests: [] }), activity: async () => [] }), kv, doc());

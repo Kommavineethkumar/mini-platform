@@ -84,7 +84,7 @@ export const isLook = (m: Pick<Message, "from" | "mentions" | "body">, q: Questi
 export type Slot = { id: string; seq: number; by: string; at: number } & (
   | { kind: "pick"; message: string; conversation: string; place: number; picks: number[]; /** The agent that picked it for them, when one did. */ via?: string }
   /** Written by whoever asked: where the question is and, once they closed it, how many people had picked. That number only tells when picks are missing. */
-  | { kind: "ask"; message: string; conversation: string; place: number; closed?: { people: number } }
+  | { kind: "ask"; message: string; conversation: string; place: number; closed?: { people: number }; /** When it closes by itself, where they said so. */ until?: number }
   | { kind: "unusable" });
 
 /** A pick that was taken back stays as an empty one until the question is closed. */
@@ -92,7 +92,7 @@ export const pickId = (message: string, user: string): string => `pick:${message
 export const askId = (message: string): string => `ask:${message}`;
 type Where = Pick<Message, "id" | "conversation" | "seq">;
 export const pickValue = (m: Where, picks: readonly number[], via?: string): Record<string, unknown> => ({ v: 1, conversation: m.conversation, place: m.seq, picks, ...(via ? { via } : {}) });
-export const askValue = (m: Where, closed?: { people: number }): Record<string, unknown> => ({ v: 1, conversation: m.conversation, place: m.seq, ...(closed ? { closed: closed.people } : {}) });
+export const askValue = (m: Where, closed?: { people: number }, until?: number): Record<string, unknown> => ({ v: 1, conversation: m.conversation, place: m.seq, ...(closed ? { closed: closed.people } : {}), ...(until ? { until } : {}) });
 
 const whole = (v: unknown, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= max;
 
@@ -102,7 +102,7 @@ export function parsePickSlot(e: CoreEntry): Slot {
   const [kind, message, user, more] = e.id.split(":");
   if (!isObj(v) || v.v !== 1 || !message || !ID.test(message) || !ID.test(e.by) || typeof v.conversation !== "string" || !ID.test(v.conversation) || !whole(v.place, 1e9) || !v.place || more !== undefined) return none;
   const at = { message, conversation: v.conversation, place: v.place };
-  if (kind === "ask" && user === undefined) return { ...base, ...at, kind, ...(whole(v.closed, 1e6) ? { closed: { people: v.closed } } : {}) };
+  if (kind === "ask" && user === undefined) return { ...base, ...at, kind, ...(whole(v.closed, 1e6) ? { closed: { people: v.closed } } : {}), ...(whole(v.until, 8.64e15) && v.until ? { until: v.until } : {}) };
   if (kind !== "pick" || user !== e.by || !Array.isArray(v.picks) || v.picks.length > ANSWERS_MAX) return none;
   const picks = [...new Set(v.picks.filter((n): n is number => whole(n, ANSWERS_MAX - 1)))].sort((a, b) => a - b);
   const via = viaName(v.via);
@@ -113,6 +113,8 @@ export function parsePickSlot(e: CoreEntry): Slot {
 
 export interface Tally {
   open: boolean;
+  /** When it closes by itself, or did, where whoever asked said so. */
+  until?: number;
   /** Who picked each answer, by user id, whoever was first in front. */
   picked: string[][];
   /** By user id, the agent that picked for them, where one did. */
@@ -129,11 +131,11 @@ const fits = (q: Question, picks: readonly number[]): boolean => picks.every((n)
 export function tallyOf(m: Message, q: Question, slots: Iterable<Slot>, now: number): Tally {
   const of = [...slots].filter((s) => s.kind !== "unusable" && s.message === m.id && s.conversation === m.conversation);
   const ask = of.find((s) => s.kind === "ask" && m.from === `user:${s.by}`), closed = ask?.kind === "ask" ? ask.closed : undefined;
-  const end = m.at + OPEN_MS, open = !closed && now < end;
+  const given = ask?.kind === "ask" && ask.until && ask.until < m.at + OPEN_MS ? ask.until : undefined, end = given ?? m.at + OPEN_MS, open = !closed && now < end;
   // What came after the end does not count, whatever a changed Mini wrote.
   const picks = of.flatMap((s) => (s.kind === "pick" && s.picks.length && fits(q, s.picks) && s.at < end && !(closed && ask && s.seq > ask.seq) ? [s] : [])).sort((a, b) => a.seq - b.seq);
   return {
-    open, people: picks.length, lost: !open && (closed ? of.filter((s) => s.kind === "pick").length < closed.people : !ask),
+    open, ...(given ? { until: given } : {}), people: picks.length, lost: !open && (closed ? of.filter((s) => s.kind === "pick").length < closed.people : !ask),
     picked: q.answers.map((_, i) => picks.filter((p) => p.picks.includes(i)).map((p) => p.by)),
     via: Object.fromEntries(picks.flatMap((p) => (p.via ? [[p.by, p.via]] : []))),
   };
@@ -158,6 +160,9 @@ export function winnerOf(t: Tally): number | null {
 
 // ------------------------------------------------------------------ which are open
 
+/** Does this entry say that a question is open? For lists, which do not read the message. */
+export const isOpenAsk = (s: Slot, now: number): s is Extract<Slot, { kind: "ask" }> => s.kind === "ask" && !s.closed && now < Math.min(s.until ?? Number.POSITIVE_INFINITY, s.at + OPEN_MS);
+
 /** The open questions of a discussion this person has not answered, the newest first. Their own are not among them. */
 export function waiting(messages: Iterable<Message>, slots: Iterable<Slot>, me: string | undefined, now: number): { m: Message; q: Question }[] {
   const all = [...slots], out = new Map<string, { m: Message; q: Question }>();
@@ -169,6 +174,12 @@ export function waiting(messages: Iterable<Message>, slots: Iterable<Slot>, me: 
 }
 
 // ------------------------------------------------------------------ tidying
+
+/** What came after the end of a question and never counted: it goes before the question is opened again, or it would count then. */
+export function lateOps(m: Message, q: Question, slots: Iterable<Slot>, now: number): CoreOp[] {
+  const all = [...slots], counted = new Set(tallyOf(m, q, all, now).picked.flat());
+  return all.flatMap((s) => (s.kind === "pick" && s.message === m.id && s.conversation === m.conversation && !counted.has(s.by) ? [del(s)] : []));
+}
 
 /** A room with more entries than this loses its oldest closed questions, until it is at `ROOM_KEEP`. The Portal takes 2 000. */
 export const ROOM_MAX = 400;

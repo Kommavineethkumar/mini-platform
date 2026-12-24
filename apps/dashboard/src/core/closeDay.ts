@@ -25,6 +25,20 @@ export function plannedOf(out: unknown, now: number): Planned[] {
   });
 }
 
+/** A time of the person's own today that is on now or still to come. */
+export interface Ahead { title: string; start: number; end: number }
+/** A time set aside for a task has the task's name, as long as an event's title can be (`titleOf` in Schedule's taskBlocks.ts). Schedule does not say here which task it is for. */
+export const sameName = (event: string, task: string): boolean => { const name = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 120).trim(); return !!name(event) && name(event) === name(task); };
+/** The person's own times in what `schedule.day.v1` says of today that are not over, soonest first. One with its title kept back tells nothing. */
+export function aheadOf(out: unknown, now: number): Ahead[] {
+  const today = dayOf(now);
+  return (isObj(out) && Array.isArray(out.events) ? out.events : []).flatMap((x): Ahead[] => {
+    if (!isObj(x) || x.private !== true || x.busy === true || typeof x.title !== "string" || typeof x.start !== "string" || typeof x.end !== "string" || !STAMP.test(x.start) || !STAMP.test(x.end)) return [];
+    const start = new Date(x.start).getTime(), end = new Date(x.end).getTime();
+    return x.start.startsWith(today) && end > now && end > start ? [{ title: x.title, start, end }] : [];
+  }).sort((a, b) => a.start - b.start);
+}
+
 /**
  * Schedule's own form, filled in for the task at the same hour of `day`. `at` keeps a restored window from asking again. `project`:
  * whose board the task is on, as the Board says it, so that the new time leads back to that one.

@@ -186,6 +186,7 @@ impl Native {
             #[cfg(target_os = "linux")]
             NativeNote::MenubarDrop(answer) => self.tell_files(&answer),
             NativeNote::SystemAppsScanned(apps) => self.system_apps_scanned(apps),
+            NativeNote::SystemAppIcons { win, icons } => self.system_app_icons_read(&win, &icons),
             NativeNote::AgentNeedsBundle(call) => match self.child(&call.id) {
                 Ok(c) => call.run_with_bundle(c),
                 Err(e) => call.finish(Err(e)),

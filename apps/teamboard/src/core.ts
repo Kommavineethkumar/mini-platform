@@ -176,7 +176,7 @@ export function reviewMoveReason(board: Board | undefined, from: string, to: str
 
 /** What the reader may do on this board. `force` is "may start a card before its blockers are done" (project managers,
  *  workspace and org admins); a portal that predates it does not send it, and then any writer may. */
-export interface BoardCan { write: boolean; delete: boolean; columns: boolean; force?: boolean; levels?: Record<SettingsLevel, boolean> }
+export interface BoardCan { write: boolean; delete: boolean; columns: boolean; force?: boolean; /** This Portal keeps a deleted task for a while (DeletedTasks.tsx). */ restore?: boolean; levels?: Record<SettingsLevel, boolean> }
 /** Whether the reader may move a card past its unfinished blockers. */
 export function canForce(can: BoardCan): boolean { return can.write && can.force !== false; }
 export interface BoardData { board: Board; tasks: Task[]; people: Person[]; can: BoardCan }

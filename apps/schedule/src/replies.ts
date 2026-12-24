@@ -12,6 +12,9 @@ export const ANSWERS = ["yes", "maybe", "no"] as const;
 export type Answer = (typeof ANSWERS)[number];
 export const ANSWER_LABEL: Record<Answer, string> = { yes: "Coming", maybe: "Maybe", no: "Can’t" };
 export const NOTE_MAX = 80;
+/** How late someone can say they will be, in minutes after the start. */
+export const LATE = [5, 10, 15, 20, 30, 45, 60] as const;
+const LATE_MAX = 120;
 const NAME_MAX = 80;
 /** An answer is kept this long after its day; its own person's Schedule then removes it. */
 export const KEEP_DAYS = 30;
@@ -28,6 +31,8 @@ export interface Reply {
   note?: string;
   /** The agent that answered for them, after they said yes to it (apps/platform/src/teamMeetings.ts). */
   via?: string;
+  /** They come, but about this many minutes after `start`. An older Schedule reads the answer without it. */
+  late?: number;
 }
 
 /** An entry of the room as the app and the worker hold it. */
@@ -42,12 +47,13 @@ export const noteOf = (text: string): string => line(text, NOTE_MAX);
 
 export function replyProblem(value: unknown): string | null {
   if (!isRecord(value)) return "An answer must be an object.";
-  const { answer, start, of, name, note, via } = value;
+  const { answer, start, of, name, note, via, late } = value;
   if (!(ANSWERS as readonly unknown[]).includes(answer)) return "Choose Coming, Maybe or Can’t.";
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(of)) return "An answer needs the time it is for.";
   if (typeof name !== "string" || name.length > NAME_MAX) return "The name is not valid.";
   if (note !== undefined && (typeof note !== "string" || note.length > NOTE_MAX)) return `Keep the note under ${NOTE_MAX} characters.`;
   if (via !== undefined && (typeof via !== "string" || via.length > NAME_MAX)) return "Who answered for them is not valid.";
+  if (late !== undefined && (answer !== "yes" || !Number.isSafeInteger(late) || (late as number) < 1 || (late as number) > LATE_MAX)) return "Say how many minutes late.";
   return null;
 }
 /** The room's `validate` option. */
@@ -102,6 +108,8 @@ export interface Attending {
   note?: string;
   /** The agent that answered for them. */
   via?: string;
+  /** Said for the time the event has now: about this many minutes after its start. */
+  late?: number;
 }
 
 export interface Turnout {
@@ -141,7 +149,7 @@ export function turnoutOf(o: { event: ScheduleEvent; day: string; start: number;
 
   const attending = (person: Person, s: Said | undefined, host: boolean, isMe: boolean): Attending => ({
     person, host, me: isMe, answer: s?.answer ?? (host ? "yes" : null), assumed: host && !s,
-    changed: !!s && s.of !== event.start && s.start !== o.start, pending: s?.pending ?? false, ...(s?.note ? { note: s.note } : {}), ...(s?.via && line(s.via, NAME_MAX) ? { via: line(s.via, NAME_MAX) } : {}),
+    changed: !!s && s.of !== event.start && s.start !== o.start, pending: s?.pending ?? false, ...(s?.note ? { note: s.note } : {}), ...(s?.via && line(s.via, NAME_MAX) ? { via: line(s.via, NAME_MAX) } : {}), ...(s?.late && s.start === o.start ? { late: s.late } : {}),
   });
   const people = [
     ...invited.map((p, i) => attending(p, slots[i], i === 0, i === mySlot)),
@@ -163,6 +171,27 @@ export const askSaid = (t: Turnout): string => (t.mine?.changed ? "the time chan
 export const CANT = "You can’t come";
 /** This person said they are not coming, to the time the event has now: it does not take their time. Asked again, it may. */
 export const isOut = (t: Turnout | undefined): boolean => t?.mine?.answer === "no" && !t.mine.changed;
+
+// ------------------------------------------------------------------ running late
+
+/** "Ben will be about 10 min late.": who of the others said so and is not due yet. Empty when nobody. */
+export function lateSaid(t: Turnout, start: number, now: number): string {
+  const due = t.people.filter((p) => !p.me && p.answer === "yes" && p.late && start + p.late * MINUTE > now).sort((a, b) => (a.late as number) - (b.late as number));
+  const [one, two] = due;
+  if (!one) return "";
+  if (!two) return `${one.person.name} will be about ${one.late} min late.`;
+  return due.length > 3 ? `${due.length} people are running late, ${one.person.name} about ${one.late} min.`
+    : `Running late: ${due.map((p) => `${p.person.name} about ${p.late} min`).join(", ")}.`;
+}
+
+/** How long this person said they will be late, while that is still ahead. */
+export const myLate = (t: Turnout, start: number, now: number): number | null => (t.mine?.late && start + t.mine.late * MINUTE > now ? t.mine.late : null);
+
+/** What this person can choose from now: three times that are still ahead and before the end. None when nobody waits for them. */
+export function lateChoices(t: Turnout, o: { start: number; end: number; now: number }): number[] {
+  if (!t.mine || t.mine.answer === "no" || !t.people.some((p) => !p.me)) return [];
+  return LATE.filter((m) => o.start + m * MINUTE > o.now + MINUTE && o.start + m * MINUTE < o.end).slice(0, 3);
+}
 
 /** This person's answers that can go: their day is long past, or their event is gone. Oldest first, at most one request's worth. */
 export function staleReplies(entries: readonly ReplyEntry[], me: string, now: number, exists: (eventId: string) => boolean): string[] {
