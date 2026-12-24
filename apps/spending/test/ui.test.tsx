@@ -244,6 +244,13 @@ describe("with the keyboard", () => {
     await press("Cancel");
     expect(document.querySelector("[role=dialog]")).toBeNull();
   });
+  it("says which app wrote an entry, and what a change does", async () => {
+    await host.run(worker, "spending.add.v1", { key: "b1:2026-12-20", amount: 499, what: "Internet", category: "Bills" }, { actor: { kind: "app", appId: "dev.mini.bills" } });
+    await open();
+    expect(rows()).toContain("Internet Bills · from Bills₹499");
+    await press(/^Internet/);
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Written here by Bills. Once you change the amount, the day or the words, it is yours: Bills leaves it alone.");
+  });
   it("adds the same again and deletes from an entry's menu", async () => {
     await open();
     await press("More for bus");

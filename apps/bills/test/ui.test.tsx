@@ -11,19 +11,24 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as { id: string; enabled?: boolean }[],
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
-    typed: () => ({ call }), call,
+    typed: () => ({ call }), call, request: () => Promise.resolve(shell.apps),
+    get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
 });
 import { App } from "../src/App";
+import { spendingBeside } from "./neighbour";
+import { fakeSchedule } from "./schedule";
 
-let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement, wide = false;
+let host: ReturnType<typeof createTestHost>, spending: ReturnType<typeof spendingBeside>, schedule: ReturnType<typeof fakeSchedule>, restore: () => void, root: HTMLElement, wide = false;
 const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
 const send = (name: string, v: unknown) => { for (const fn of shell.listeners.get(name) ?? []) fn(v); };
 const run = (action: string, input: unknown) => host.run<{ bill: { id: string } }>(worker, action, input);
@@ -53,9 +58,11 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
 
 beforeEach(async () => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
+  spending = spendingBeside(); schedule = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: schedule.caps, actions: spending.actions });
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
+  shell.settings = {}; shell.cap = (c, op, args) => host.ctx.cap(c, op, args); shell.apps = [];
   shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
   wide = false;
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("860") && wide, addEventListener() {}, removeEventListener() {} }));
@@ -275,5 +282,94 @@ describe("the list", () => {
     await press("Mark Rent as paid");
     expect(text()).toContain("Try again in a moment.");
     expect(has("Mark Rent as paid")).toBe(true);
+  });
+});
+
+describe("with Spending beside it", () => {
+  beforeEach(async () => { shell.apps = [{ id: "dev.mini.spending", enabled: true }]; await add("Rent", 25_000, { next: "2026-12-20", payMyself: true }); await add("Music", 119, { next: "2026-12-24" }); });
+  const flip = async (name: string) => { await act(async () => { document.querySelector<HTMLElement>(`[role="switch"][aria-label="${name}"]`)?.click(); }); await settle(); };
+  const toast = () => document.querySelector(".mini-toast")?.textContent ?? "";
+
+  it("offers a payment just marked, and one Undo takes back both", async () => {
+    await mount();
+    await press("Mark Rent as paid");
+    await press("Add to Spending");
+    expect(toast()).toContain("Marked as paid: RentIt is in Spending now.");
+    expect(has("Add to Spending")).toBe(false);
+    expect(await spending.rows()).toEqual(["2026-12-24 Rent 25000 Bills"]);
+    await press("Undo");
+    expect(toast()).toContain("UndoneIt is taken out of Spending too.");
+    expect(await spending.rows()).toEqual([]);
+    expect(has("Mark Rent as paid")).toBe(true);
+  });
+  it.each([
+    ["is not installed", () => { shell.apps = []; }],
+    ["is turned off", () => { shell.apps = [{ id: "dev.mini.spending", enabled: false }]; }],
+    ["is an older one that takes nothing from here", () => { spending.app.on = false; }],
+    ["keeps another currency", async () => { await spending.run("spending.currency.set.v1", { currency: "EUR" }); }],
+  ])("offers nothing when it %s", async (_why, make) => {
+    await make();
+    await mount();
+    await press("Mark Rent as paid");
+    expect(toast()).toContain("Marked as paid: Rent");
+    expect(has("Add to Spending")).toBe(false);
+    if (!shell.apps.length) expect(host.invoked).toEqual([]);
+  });
+  it("puts a past payment there, or takes it out, from the payment itself", async () => {
+    await mount();
+    await press("Music"); await press("Edit"); await type("Next payment", "2026-12-20"); await press("Save changes");
+    await press("Change the payment of 20 December 2026");
+    await flip("In Spending"); await press("Save");
+    expect(toast()).toContain("Added to Spending: Music, the payment of 20 Dec.");
+    expect(dialog()?.textContent).toContain("20 December 2026In Spending₹119");
+    // Deleted there: the switch says how it is now.
+    await spending.run("spending.delete.v1", { id: (await spending.entries())[0]?.id });
+    await press("Change the payment of 20 December 2026");
+    expect(document.querySelector('[role="switch"][aria-label="In Spending"]')?.getAttribute("aria-checked")).toBe("false");
+    await flip("In Spending"); await press("Save");
+    await press("Change the payment of 20 December 2026"); await flip("In Spending"); await press("Save");
+    expect(await spending.rows()).toEqual([]);
+  });
+  it("writes each payment of a bill that pays itself once its switch is on, and says so", async () => {
+    await mount();
+    await press("Music"); await press("Edit"); await press("More details");
+    expect(document.body.textContent).toContain("From today, on the day it is paid.");
+    await flip("Write each payment into Spending");
+    await press("Save changes");
+    expect(text() + (dialog()?.textContent ?? "")).toContain("Written into Spending: Music, ₹119");
+    expect(dialog()?.textContent).toContain("Each payment since 24 Dec");
+    expect(await spending.rows()).toEqual(["2026-12-24 Music 119 Bills"]);
+    // The next one, once the day turns while Bills is open.
+    host.clock.set(new Date(2027, 0, 24, 0, 0, 5));
+    await act(async () => { for (const tick of shell.ticks) tick(); }); await settle();
+    expect(await spending.rows()).toHaveLength(2);
+  });
+  it("says why it cannot be switched on, and offers no switch for a bill paid by hand", async () => {
+    await spending.run("spending.currency.set.v1", { currency: "EUR" });
+    await mount();
+    await press("Music"); await press("Edit"); await press("More details");
+    expect(document.body.textContent).toContain("Spending is in euros and Bills is in Indian rupees, so nothing can be written there.");
+    expect(document.querySelector('[aria-label="Write each payment into Spending"]')).toBeNull();
+    await press("Cancel"); await press("Close");
+    await press("Rent"); await press("Edit"); await press("More details");
+    expect(document.body.textContent).toContain("Last day to cancel");
+    expect(document.body.textContent).not.toContain("Spending");
+  });
+});
+
+describe("the morning reminder", () => {
+  it("is turned on with a time from More, and off again", async () => {
+    await add("Music", 119);
+    await mount();
+    await press("More"); await press("Remind me in the morning");
+    await act(async () => { document.querySelector<HTMLElement>('[role="switch"][aria-label="Morning reminder"]')?.click(); });
+    await confirm();
+    expect(text()).toContain("Reminder on, at");
+    expect(shell.settings).toEqual({ remind: true, remindAt: "09:00" });
+    expect(schedule.entries.get("morning")).toMatchObject({ action: "bills.remind.v1", spec: { at: "09:00" } });
+    await press("More"); await press("Remind me in the morning");
+    await act(async () => { document.querySelector<HTMLElement>('[role="switch"][aria-label="Morning reminder"]')?.click(); });
+    await confirm();
+    expect(schedule.entries.size).toBe(0);
   });
 });

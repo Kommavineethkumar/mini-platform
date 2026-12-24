@@ -74,6 +74,7 @@ body { overflow: hidden; background: var(--ground); }
 .fields { display: grid; gap: var(--sp-35); }
 /* The disclosure's own padding goes outside, so its fields line up with the others. */
 .fields > .mini-disc, .found > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+.written-by { margin: 0; font-size: var(--fs-sm); text-wrap: pretty; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); }
 .pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); padding-top: var(--sp-2); }
 .mini-dialog .to-start { margin-inline-end: auto; }

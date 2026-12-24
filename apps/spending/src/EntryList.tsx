@@ -63,7 +63,7 @@ export function EntryList({ desk, entries, newest, plainCategory }: {
             <h3 class="day-head"><span>{dayTitle(d.date, today)}</span><span class="num" title="This day in all">{money.column(d.total, decimals)}</span></h3>
             <ul>
               {rows.map((e) => {
-                const about = [e.what && !plainCategory ? e.category : "", e.moneyBack ? "money back" : "", e.note ?? ""].filter(Boolean).join(" · ");
+                const about = [e.what && !plainCategory ? e.category : "", e.moneyBack ? "money back" : "", e.note ?? "", e.addedBy ? `from ${e.addedBy}` : ""].filter(Boolean).join(" · ");
                 return (
                   <li key={e.id} data-entry={e.id} data-new={e.id === newest || undefined}>
                     <ListRow tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => desk.edit(e)}
