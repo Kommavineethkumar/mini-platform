@@ -11,7 +11,7 @@ export { PlanCard } from "./PlanCard";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
-const card: JSX.CSSProperties = { border: "1px solid var(--agent-line)", borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 };
+const card: JSX.CSSProperties = { borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 };
 const headRow: JSX.CSSProperties = { display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 };
 const titleStyle: JSX.CSSProperties = { flex: 1, minWidth: 0, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflowWrap: "anywhere" };
 const meta: JSX.CSSProperties = { fontSize: "var(--fs-meta)", color: "var(--muted)" };

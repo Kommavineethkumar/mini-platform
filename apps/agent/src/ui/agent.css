@@ -1349,8 +1349,6 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .diff-hunk { background: var(--agent-wash); color: var(--agent-ink); }
 .diff-more { display: block; width: 100%; padding: var(--sp-15) var(--sp-25); border: 0; border-top: 1px solid var(--hair); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; }
 .plan-card, .review-card { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
-/* The card draws its own edge (PlanReviewCards.tsx), as the goal and the step graph beside it do: a shadow and a ring too made three lines. */
-.plan-card, .review-card { box-shadow: var(--c-card-sh, none); }
 .plan-steps, .review-findings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
 .plan-head { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
 .plan-head > svg { flex: none; margin-top: var(--sp-05); }
@@ -1385,10 +1383,9 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .plan-revise { display: flex; align-items: center; gap: var(--sp-15); width: 100%; flex-wrap: wrap; }
 .plan-revise > .inp { flex: 1 1 200px; min-width: 0; }
 .review-counts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--muted); }
-.review-finding { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); border-left: 2px solid var(--hair2); line-height: var(--lh); }
-.review-finding.high, .review-finding.critical, .review-finding.bug { border-left-color: var(--danger); background: var(--danger-wash); }
-.review-finding.medium, .review-finding.warning, .review-finding.risk { border-left-color: var(--warn-ink); background: var(--warn-wash); }
-.review-finding.low, .review-finding.suggestion { border-left-color: var(--agent-line); }
+.review-finding { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); line-height: var(--lh); }
+.review-finding.high, .review-finding.critical, .review-finding.bug { background: var(--danger-wash); }
+.review-finding.medium, .review-finding.warning, .review-finding.risk { background: var(--warn-wash); }
 .term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: var(--mono); font-size: var(--fs-meta); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 .term-view { background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .read-view, .mcp-view { background: var(--wash); color: var(--ink2); }
@@ -2196,7 +2193,7 @@ button.todo-strip:hover { background: var(--hover); }
 /* What could not be read, then the way to try again: one step apart. */
 .ag-changes > .muted:has(> .btn) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); overflow-wrap: anywhere; }
 /* AGT-25: the "Done in the worktree" card at the end of a worktree thread (WorktreeDoneCard.tsx). */
-.ag-wt-done { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--agent-line); border-radius: var(--r-xl); background: var(--raised); font-size: var(--fs-sm); }
+.ag-wt-done { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: var(--fs-sm); }
 .ag-wt-done-head { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
 .ag-wt-done-where { overflow-wrap: anywhere; }
 .ag-wt-done-files { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
