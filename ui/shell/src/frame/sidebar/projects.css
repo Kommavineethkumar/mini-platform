@@ -78,6 +78,7 @@
 .pj-env-more:hover { background: var(--hover); color: var(--accent-text); }
 
 /* ---- its things */
+.pj-pickup { margin: 0 var(--sp-2) var(--sp-05); }
 .pj-list { animation: pj-in var(--dur-med, 220ms) var(--ease); }
 .pj-list[data-drop="into"] { border-radius: var(--r-lg); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
 @keyframes pj-in { from { opacity: 0; transform: translateY(6px); } }

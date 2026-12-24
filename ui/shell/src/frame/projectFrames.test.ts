@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { projectWord } from "./projectFrames";
+import { pagesWord, PROJECT_PAGES_COMMAND, projectWord } from "./projectFrames";
 import { PROJECT_COMMAND } from "./projectFrames";
-import { PROJECT_COMMAND as HEARD } from "@mini/kit";
+import { parseProjectPages, PROJECT_COMMAND as HEARD, PROJECT_PAGES_COMMAND as HEARD_PAGES } from "@mini/kit";
 import type { Project } from "../state/projects";
 
 const B = "dev.mini.browser", N = "dev.mini.notes";
@@ -24,5 +24,18 @@ describe("what an app is told of the project", () => {
     expect(projectWord(p, "dev.mini.agent")).toEqual({});
     expect(projectWord({ ...p, items: p.items.map((i) => ({ ...i, appId: "com.someone.app" })) }, "com.someone.app")).toEqual({});
     expect(projectWord(null, N)).toEqual({});
+  });
+});
+
+describe("what the Browser is told of every project's pages", () => {
+  it("is the ids of its own tabs and nothing else, once each, and nothing with the switch off", () => {
+    expect(HEARD_PAGES).toBe(PROJECT_PAGES_COMMAND);
+    const other = { items: [...p.items, { appId: B, id: "t2", kind: "tab", title: "Hotel", url: "https://b.test/", addedAt: 0 }] } as unknown as Project;
+    const word = pagesWord(true, [p, other]);
+    expect(word).toEqual({ ids: ["t1", "t2"] });
+    expect(parseProjectPages(word)).toEqual(new Set(["t1", "t2"]));
+    expect(pagesWord(false, [p])).toEqual({});
+    expect(parseProjectPages({})).toBeNull();
+    expect(parseProjectPages({ ids: [] })).toEqual(new Set());
   });
 });
