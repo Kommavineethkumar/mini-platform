@@ -179,10 +179,20 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 
 `frame/InboxMuted.tsx` draws it, `state/inboxMutes.ts` keeps the list, `state/inboxMuteLogic.ts` holds the rules.
 
-- **What can be muted.** From a row: the task, conversation or item it is about, or everything in its project (or its workspace, outside a project). A direct message has no place, so its button mutes it at once. An app's notice says one thing once and cannot be muted by itself.
+- **What can be muted.** From **More** on a row: the task, conversation or item it is about, or everything in its project (or its workspace, outside a project). A direct message has no place, so only the conversation can be muted. An app's notice says one thing once and cannot be muted by itself.
 - **One rule.** A mute keeps back unread mentions and news. What is given to the person always comes through: a task, a hand-over, a review, a plan, a teammate asking to share an app.
 - **Kept back means quiet, not read.** What is held is not on the bell's count, not read out, not on Home ("With your team") and not in a focus block's dot. It stays unread on the Portal, waits under **Muted** at the end of the list, where it can be opened, and is back in the list when the mute ends. An item's own discussion count is not changed.
 - **Where it is kept.** The core setting `inbox.mutes`, at most 200, on this computer: the Portal and the person's other devices do not know of it. Every window follows it.
+
+### Snoozing a row
+
+Added 2026-12-24. For something that matters, but not now (`ui/shell/src/state/inboxSnoozes.ts`, `inboxSnoozeLogic.ts`, `frame/InboxMore.tsx`, `InboxSnoozed.tsx`).
+
+- **More** on a row (or S) offers, in the row, when to have it back and what to mute. The times are in an hour and the four the sidebar snoozes a tab to: tonight, tomorrow, the weekend, next week. The notice has Undo.
+- **Away** means the whole piece of work: it is not in the list, not in the bell's count and not on the home page. "Snoozed" at the end of the inbox says what is away and until when, opens it, and has "Bring back".
+- **Back** at its time, or at once when something new arrives about the same work. It is an unread row, also when it had been read, and says "back from snooze" until it is opened or marked read. A mute does not keep it back.
+- **Said once.** At its time one notice, "Launch plan is back", in the window in front. Someone who was away gets it with the catch-up. Not during a focus block.
+- **Where it is kept.** The core setting `inbox.snoozes`, at most 100, on this computer, with the notification but not its text: by the time it is due it may be older than the 100 the Portal answers with. One the Portal no longer has because the person cannot see it does not come back.
 
 ### Team shelf
 
