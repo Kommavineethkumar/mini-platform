@@ -184,6 +184,8 @@ import { foldFound, rankTeam, sameItem, teamOf, teamRows, type TeamRowData } fro
 import { loadTeamItems, teamItems } from "../state/teamFindLive";
 import { shelfRowOf, teamActions, teamCommand, teamOpens, withoutShelfRows, withoutThings } from "./palette/teamRows";
 import { useReminders, type ReminderDeps } from "./palette/useReminders";
+import { withoutPrivate } from "./palette/onlyYours";
+import { useOthersLook } from "./palette/othersLook";
 import { useNextUp } from "./palette/useNextUp";
 import { NextDetail } from "./palette/NextDetail";
 import { nextEventOf } from "./palette/reminders";
@@ -719,7 +721,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const typedAt = useRef(0);
   /** Before an answer comes in: a new result group can move the row selected with the arrow keys. */
   const keepSelected = () => { follow.current ??= searchSelection.current ?? (Date.now() - typedAt.current > SETTLED_MS ? onReturn.current : null); };
-  const [cross, setCross] = useState<CrossResult & { q: string; source?: ReelSource; place?: string }>({ q: "", workspace: ws, hits: [], failed: [] });
+  const [crossGot, setCross] = useState<CrossResult & { q: string; source?: ReelSource; place?: string }>({ q: "", workspace: ws, hits: [], failed: [] });
+  // Somebody else may see the screen: what only the person may see stays out of every list (palette/onlyYours.ts).
+  const othersLook = useOthersLook(standalone, session.seq);
+  const cross = useMemo(() => (othersLook ? withoutPrivate(crossGot) : crossGot), [crossGot, othersLook]);
   // Reel: on only in the "All" scope and while Mini is unlocked; a stop whose app has gone reads as Everywhere.
   const reelOn = labReel.value && scope === "all" && !locked && !scopedOn;
   // The Themes stop paints this window, so the floating palette (a window of its own) leaves it out.
@@ -751,7 +756,6 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const query = q.trim();
     if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length || source === "themes") { setCross((c) => (!c.q && c.workspace === ws && !c.hits.length && !c.failed.length ? c : { q: "", workspace: ws, hits: [], failed: [] })); return; }
     let live = true;
-    typedAt.current = Date.now();
     // An answer for a workspace the person has since left is dropped (here and in `currentHits` below).
     // On a Reel stop, only that place's apps are asked.
     const kinds = only?.kinds ? new Set(only.kinds) : source !== "everywhere" ? reelKinds(stops, source) : undefined;
@@ -772,13 +776,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { clearBotPictures(); return clearBotPictures; }, [ws]);
   usePeekMemory(`${ws} ${session.seq}`, locked);
   // "today", "what's next", "free friday": the whole of what is typed asks about the days ahead (palette/glance.ts).
-  const glance = useGlance({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: () => { follow.current ??= searchSelection.current; } });
+  const glance = useGlance({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, hide: othersLook, before: () => { follow.current ??= searchSelection.current; } });
   // "notes from last week", "done yesterday", "my tasks": things found by when, not by name (palette/byTime.ts).
   const everything = scope === "all" && !only && !locked && !scopedOn && !reelFocus;
-  const byTime = useByTime({ on: everything, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected, make: crossItems, sessions: readRows ? { rows: searchRows, read: rowsRead } : null, type: (words) => { setQ(words); setSel(0); input.current?.focus(); } });
+  const byTime = useByTime({ on: everything, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, hide: othersLook, before: keepSelected, make: crossItems, sessions: readRows ? { rows: searchRows, read: rowsRead } : null, type: (words) => { setQ(words); setSel(0); input.current?.focus(); } });
   // Reminders and running timers, by their words or by name (palette/reminders.ts), and the one thing worth saying with nothing typed.
   const reminders = useReminders({ on: everything && !showsLock(protection.value), q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected });
-  const nextUp = useNextUp({ on: everything && !q.trim(), standalone, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, selected: () => searchSelection.current ?? onReturn.current });
+  const nextUp = useNextUp({ on: everything && !q.trim(), hide: othersLook, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, selected: () => searchSelection.current ?? onReturn.current });
   // What apps find among their own things, for those the person lets see what is typed (picker/appThings.ts).
   const searches = useMemo(() => appSearches(offeredHere(apps.value, (x) => x.id, needsComputerApp, phoneMode.value), actions, custom), [apps.value, actions, custom, phoneMode.value]);
   const things = useAppThings({ on: everything && !showsLock(protection.value), q, searches, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected });
@@ -953,7 +957,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const linkHits = useMemo(() => (scope === "all" && !locked ? matchQuicklinks(links, q) : []), [links, q, scope, locked]);
 
   // The people of this workspace, and of Keep in touch, by name (palette/people.ts); "task for Sam: …" is one of the rows below.
-  const people = usePeople({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus && !pasted, standalone, q, actions, context: contexts.value?.active, session: session.seq, before: () => { follow.current ??= searchSelection.current; } });
+  const people = usePeople({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus && !pasted, standalone, q, actions, context: contexts.value?.active, session: session.seq, before: keepSelected });
   // A sentence that asks to make something ("lunch with Sam tomorrow 1pm"), read on this device; rows of their own (palette/quickAdd.ts).
   const quick = useMemo(() => (scope === "all" && !only && !locked && !scopedOn && !reelFocus && !calc && !pasted && !settingRows.typed ? (people.tasks.length ? people.tasks : quickAddItems(q, actions, Date.now())) : []), [people.tasks, q, scope, only, locked, scopedOn, reelFocus, calc, pasted, actions, settingRows.typed]);
 
@@ -1256,7 +1260,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const sheet = examples.length ? asksSheet(q) : null;
   const placeHere = (gs: PaletteGroup[]) => (recipesHere && !q.trim() && scope === "all" && !scopedOn && !only && !reelFocus ? placeRecipesHere(gs, all.find((i) => i.id === RECIPES_HERE_ID), paneApp) : gs);
   // Apps found by what they are for, and the ones to add from the Library (palette/getApps.ts).
-  const withApps = useFoundApps({ on: (scope === "all" || scope === "apps") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted && !linkItem && !alias, q, all, before: () => { follow.current ??= searchSelection.current; } });
+  const withApps = useFoundApps({ on: (scope === "all" || scope === "apps") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted && !linkItem && !alias, q, all, before: keepSelected });
   const ranks = useMemo((): PaletteGroup[] => needs.place(placeChanges(walk.place(nextUp.place(lines.place(people.place(placeSheet(placeHere(elsewhere.place(nowNew(reminders.place(byTime.place(withApps(((): PaletteGroup[] => {
     const set = { keep: alias ? 1 : 0, all: scope === "all" };
     if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, OWN_WORD_TITLE), quick, q, 1), q, set), glance.glance, glance.items, 1);
@@ -1470,7 +1474,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const paneShownLine = paneShown && appPreview ? `${appPreview.appName} shows it in its pane${paneShown.label ? `: ${paneShown.label}` : ""}.` : null;
   const undoShown = paneShownNow && undoRow && undoPaneAsk && paneAsk === undoPaneAsk && paneShownNow.itemId === anchoredTo && paneShownNow.actionId === undoPaneAsk.actionId ? paneShownNow : null;
   const undoShownLine = undoShown && undoRow ? `${undoRow.undo.appName} shows what it would put back in its pane${undoShown.label ? `: ${undoShown.label}` : ""}. Nothing changes until you press Undo.` : null;
-  useEffect(() => { setSel(walk.start(flat)); setClue(false); setFilling(null); }, [q, scope, source, placeFilter.place]);
+  useEffect(() => { typedAt.current = Date.now(); setSel(walk.start(flat)); setClue(false); setFilling(null); }, [q, scope, source, placeFilter.place]);
   // Half-remembered switched off under an open clue form or sketch (Settings in another window): it goes with its rows.
   useEffect(() => { if (!recallOn) setClue(false); }, [recallOn]);
   const roll = (dir: 1 | -1) => { setRollDir(dir); setReel(rollReel(stops, source, dir)); };
