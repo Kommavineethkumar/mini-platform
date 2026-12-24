@@ -23,8 +23,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     const m = await import("./teamPages");
     m.startTeamPages();
     await until(`${name}'s list`, () => (m.teamPagesStatus.value === "ready" ? true : undefined), 20_000);
-    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), l = await import("./teamLinks"), h = await import("./teamTakes"), state = await import("./state");
-    return { ...m, ...g, ...q, ...k, ...n, ...l, ...h, state, mini };
+    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), l = await import("./teamLinks"), h = await import("./teamTakes"), w = await import("./teamWants"), state = await import("./state");
+    return { ...m, ...g, ...q, ...k, ...n, ...l, ...h, ...w, state, mini };
   }
 
   it("carries a page, its reason and its readers from one to the other", async () => {
@@ -107,6 +107,32 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     expect(await ben.removeTake(row)).toBeNull();
     await until("only Asha's at Vic's", () => (vic.teamTakes.value[row.id]?.map((t) => t.take).join() === "Take the north quay" ? true : undefined), 20_000);
     expect(await asha.removeTeamPage(row.id)).toBeNull();
+  }, 120_000);
+
+  it("carries what somebody looks for to a teammate, and the page they give for it back", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    const stops = [asha, ben, vic].map((p) => p.startTeamWants());
+    expect(await ben.saveWant("The winter ferry\n timetable")).toBeNull();
+    const row = await until("the ask at Asha's", () => asha.teamWants.value[0], 20_000);
+    expect(row).toMatchObject({ want: "The winter ferry timetable", mine: false, by: { name: "Ben" }, finds: [] });
+    expect(asha.teamWantNews.value.wants).toHaveLength(1);
+    const offer = asha.typedOffer("ferries.example/winter?token=abc", "Winter ferries");
+    if (typeof offer === "string") throw new Error(offer);
+    expect(await asha.giveFind(row, offer)).toBeNull();
+    const got = await until("the page at Ben's", () => ben.teamWants.value[0]?.finds[0], 20_000);
+    expect(got).toMatchObject({ url: "https://ferries.example/winter", title: "Winter ferries", mine: false, by: { name: "Asha" } });
+    expect(ben.teamWantNews.value.finds.map((f) => f.id)).toEqual([got.id]);
+    // Given twice it says so; Vic may read it and neither ask nor answer; a page in Ben's name from Asha is not believed.
+    expect(await asha.giveFind(row, offer)).toContain("You gave that page already");
+    await until("both at Vic's", () => (vic.teamWants.value[0]?.finds.length === 1 ? true : undefined), 20_000);
+    expect(await vic.giveFind(row, { ...offer, url: "https://vic.example/" })).not.toBeNull();
+    await (await asha.mini.collab.room("team-pages")).update(`b:${row.id.slice(2)}:forged`, { v: 1, url: "https://evil.example/", title: "", at: 1, by: ben.teamWants.value[0]?.by } as never);
+    const mine = ben.teamWants.value[0];
+    if (!mine) throw new Error("no ask at Ben's");
+    expect(mine.finds).toHaveLength(1);
+    expect(await ben.removeWant(mine)).toBeNull();
+    await until("the ask gone at Asha's", () => (asha.teamWants.value.length ? undefined : true), 20_000);
+    for (const stop of stops) stop();
   }, 120_000);
 
   it("tells a teammate who opens a site what the team wrote about it, and nobody that they opened it", async () => {

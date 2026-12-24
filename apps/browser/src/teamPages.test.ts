@@ -17,6 +17,7 @@ vi.mock("./mini", async (orig) => ({ ...(await orig<typeof import("./mini")>()),
 import "./ui/TeamPageDialog";
 import "./ui/TeamPassageDialog";
 import "./ui/TeamTakeDialog";
+import "./ui/TeamWantDialog";
 import "./ui/TeamLinkDialog";
 import "./ui/TeamSiteDialog";
 import "./ui/TeamSiteNote";
@@ -27,6 +28,7 @@ import { owners } from "./pages";
 import { teamPagesProblem, type TeamEntry } from "./core/teamPages";
 import { teamPassageProblem, type TeamPassage } from "./core/teamPassages";
 import { teamTakeProblem, type TeamTake } from "./core/teamTakes";
+import { teamWantProblem, type TeamFind, type TeamWant } from "./core/teamWants";
 import { teamSiteProblem, type TeamSiteNote } from "./core/teamSites";
 import { teamLinkProblem, type TeamLink } from "./core/teamLinks";
 import { REFUSED, laterSide, openTeamPages, teamPages, teamPagesStatus } from "./teamPages";
@@ -44,7 +46,7 @@ let spies: { mockRestore(): void }[] = [];
 let toast: ReturnType<typeof vi.fn>;
 
 /** The team's room on the Portal: it says who wrote each entry, whatever the entry itself says. */
-type Held = TeamEntry | TeamPassage | TeamTake | TeamSiteNote | TeamLink;
+type Held = TeamEntry | TeamPassage | TeamTake | TeamWant | TeamFind | TeamSiteNote | TeamLink;
 let entries: Map<string, CollabEntry<Held>>;
 let listeners: Set<() => void>;
 let seq = 0, offline = false;
@@ -60,7 +62,7 @@ const collab = {
     const at = scope;
     const guard = (id: string, value?: Held) => {
       if (offline) throw Object.assign(new Error("offline"), { collabCode: "collab_offline" });
-      const passage = value && (id.startsWith("h:") ? teamTakeProblem(id, value) : teamPassageProblem(id, value)), known = passage === undefined ? value && (id.startsWith("l:") ? teamLinkProblem(id, value) : teamSiteProblem(id, value)) : passage, problem = known === undefined ? value && teamPagesProblem(id, value) : known;
+      const passage = value && (id.startsWith("h:") ? teamTakeProblem(id, value) : /^[ab]:/.test(id) ? teamWantProblem(id, value) : teamPassageProblem(id, value)), known = passage === undefined ? value && (id.startsWith("l:") ? teamLinkProblem(id, value) : teamSiteProblem(id, value)) : passage, problem = known === undefined ? value && teamPagesProblem(id, value) : known;
       if (problem) throw new Error(problem);
     };
     return {
@@ -824,5 +826,98 @@ describe("a takeaway", () => {
     expect(says()).toEqual(["Ben: Friday is fine, Saturday is not"]);
     await press("More for Tide tables");
     expect([...document.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent).filter((x) => x?.includes("takeaway"))).toEqual([]);
+  });
+});
+
+describe("asking the team for a page", () => {
+  const bensWant = (over: object = {}): TeamWant => ({ v: 1, want: "The winter ferry timetable", at: 10, by: people.ben, ...over });
+  const list = async () => { await open("l", { url: "mini://readlater" }); await press("Team"); };
+  const wants = () => [...root.querySelectorAll(".tn-row .ti")].map((x) => x.textContent);
+  const finds = () => [...root.querySelectorAll(".tn-finds .ti")].map((x) => x.textContent);
+
+  it("sends the words that were typed on Ask, shows the page a teammate gives, and offers to keep it once it is found", async () => {
+    await list();
+    await press("Ask for a page…");
+    const d = need(dialog());
+    expect(d.textContent).toContain("Everyone in Harbour sees it here");
+    expect(button("Ask", d).disabled).toBe(true);
+    offline = true;
+    await type(d.querySelector("textarea"), " The winter\n ferry timetable ");
+    await press("Ask", d);
+    expect(d.textContent).toContain("The team was not asked.");
+    offline = false;
+    await press("Ask", d);
+    expect(dialog()).toBeNull();
+    const [id, mine] = need([...entries].at(-1));
+    expect(id).toMatch(/^a:/);
+    expect(mine.value).toEqual({ v: 1, want: "The winter ferry timetable", at: expect.any(Number), by: people.asha });
+    expect(wants()).toEqual(["The winter ferry timetable"]);
+    expect(root.querySelector(".tn-row .ho")?.textContent).toContain("No answer yet");
+    expect(button("Edit “The winter ferry timetable”")).toBeTruthy();
+    await act(async () => { write("u_ben", `b:${id.slice(2)}:one1`, { v: 1, url: "https://ferries.example/winter", title: "Winter ferries", at: 20, by: people.ben }); await wait(); });
+    expect(finds()).toEqual(["Winter ferries"]);
+    expect(root.querySelector(".tn-finds .ho")?.textContent).toBe("From Ben · ferries.example");
+    await press("Got it: The winter ferry timetable");
+    expect([...entries.keys()].filter((k) => /^[ab]:/.test(k))).toEqual([]);
+    await press("Add to the reading list…");
+    expect(need(dialog()).textContent).toContain("https://ferries.example/winter");
+  });
+
+  it("offers a teammate their own open tabs that may be it, never a private one, and shares only the one they press Share on", async () => {
+    await open("w", { url: "https://ferries.example/winter?token=abc", title: "Winter ferries" });
+    await open("p", { url: "https://ferries.example/private", title: "Ferry timetable", private: true });
+    write("u_ben", "a:ferry", bensWant());
+    await list();
+    const before = entries.size;
+    await press("Share a page for: The winter ferry timetable");
+    const d = need(dialog());
+    expect(d.textContent).toContain("Ben is looking for it");
+    expect([...d.querySelectorAll(".tn-tabs .ti")].map((x) => x.textContent)).toEqual(["Winter ferries"]);
+    await type(d.querySelector("input"), "http://localhost:3000/");
+    await press("Share", d);
+    expect(d.textContent).toContain("Only this computer can open that page.");
+    await type(d.querySelector("input"), "ferries");
+    await press("Share", d);
+    expect(d.textContent).toContain("That is not the address of a web page.");
+    expect(entries.size).toBe(before);
+    await act(async () => { need(d.querySelector<HTMLElement>(".tn-tabs button")).click(); await wait(); });
+    expect(d.textContent).toContain("Sign-in details were taken out of this address");
+    await press("Share", d);
+    expect(dialog()).toBeNull();
+    expect(need([...entries].at(-1))[1].value).toEqual({ v: 1, url: "https://ferries.example/winter", title: "Winter ferries", at: expect.any(Number), by: people.asha });
+    expect(toast).toHaveBeenLastCalledWith("Shared with Ben and the team.");
+    expect(finds()).toEqual(["Winter ferries"]);
+    await press("Take back Winter ferries");
+    expect(finds()).toEqual([]);
+    // Somebody else's ask goes only after a question.
+    await press("Take “The winter ferry timetable” off for everyone");
+    await press("Keep it", need(dialog()));
+    expect(wants()).toHaveLength(1);
+    await press("Take “The winter ferry timetable” off for everyone");
+    await press("Take off", need(dialog()));
+    expect(wants()).toEqual([]);
+  });
+
+  it("is told of on the new tab page until the list was seen", async () => {
+    write("u_ben", "a:boats", bensWant());
+    await open("n", { url: "mini://newtab" });
+    expect(root.textContent).toContain("Ben is looking for “The winter ferry timetable”");
+    await list();
+    await open("n2", { url: "mini://newtab" });
+    expect(root.textContent).not.toContain("is looking for");
+  });
+
+  it("takes what was searched for in vain, and is only read by somebody who may only look", async () => {
+    write("u_ben", "a:ferry", bensWant());
+    for (let i = 0; i < 9; i++) write("u_ben", `p:page${i}`, bens({ url: `https://tides.example/${i}`, title: `Tides ${i}` }));
+    await list();
+    await type(root.querySelector('input[type="search"], .lff input'), "harbour map");
+    await press("Ask the team for it…");
+    expect(need(dialog()).querySelector("textarea")?.value).toBe("harbour map");
+    await press("Cancel", need(dialog()));
+    await toScope(personal); await toScope(scopeOf("viewer"));
+    await list();
+    expect(wants()).toEqual(["The winter ferry timetable"]);
+    expect([...root.querySelectorAll("button")].map((x) => x.textContent).filter((x) => /Ask|I have it/.test(x ?? ""))).toEqual([]);
   });
 });
