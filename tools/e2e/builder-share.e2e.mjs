@@ -39,11 +39,11 @@ await run(async () => {
     must((await inbox.innerText()).includes("Asha shared an app with you"), "the inbox does not say who shared it");
     await ravi.picture("2-receiver-inbox");
     await inbox.getByRole("button", { name: /See the app/ }).click();
-    await ravi.says("Add Team lunch?");
+    await ravi.says("Install Team lunch?");
     await ravi.says("Shared by Asha");
     must(!(await ravi.has(id)), "it was added before the press");
     await ravi.picture("3-receiver-add");
-    await ravi.press("Add");
+    await ravi.press("Install");
     await ravi.says("Team lunch is ready");
     await ravi.press("Open Team lunch");
     await until("the app to open", async () => (await ravi.frame(id).locator("h1").innerText()) === "Team lunch");

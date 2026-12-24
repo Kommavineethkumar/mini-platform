@@ -1,0 +1,17 @@
+/* Live cards for websites (Labs): the bar above a page while parts of it are picked for a card. Tokens only. */
+.cp-bar { flex: none; border-bottom: 1px solid var(--hair); background: var(--side); color: var(--ink); font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); }
+.cp-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-height: 26px; margin: 0; }
+.cp-row + .cp-row { margin-top: var(--sp-1); }
+.cp-row > svg { flex: none; color: var(--muted); }
+.cp-title { font-weight: 600; white-space: nowrap; }
+.cp-hint, .cp-note { color: var(--muted); }
+.cp-parts { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; list-style: none; }
+.cp-parts li { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 220px; padding-inline-start: var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--ground); }
+.cp-parts .num { color: var(--muted); }
+.cp-says { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-parts .ib, .cp-end .ib { width: 24px; height: 24px; }
+.cp-end { display: inline-flex; margin-inline-start: auto; }
+.cp-want { flex: 1 1 260px; min-width: 0; height: 28px; padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--field); color: var(--ink); font: inherit; }
+.cp-want:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }
+.cp-busy { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); white-space: nowrap; }
+.cp-note { margin: var(--sp-1) 0 0; line-height: var(--lh); }

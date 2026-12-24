@@ -7,6 +7,7 @@
 import type { ApprovalRequest } from "@mini/types";
 import { attentionOf, EMPTY_LEDGER, requestRowKeys } from "./attention";
 import type { EmptyRecent } from "./resumeModel";
+import { rowSubtitle } from "./rowTime";
 import { dayPart, domainOf, isSnoozed, keyOf, timeOf, type SbEntry } from "./sidebarModel";
 
 /** "Good morning". Night counts as evening: nobody is greeted with "Good night" on the way in. */
@@ -82,8 +83,8 @@ export function nowRows(entries: readonly SbEntry[], requests: readonly Approval
 }
 
 /** What a row says it is doing, when it says more than its state already does: a run's step ("Reading 3 pages"), "Building". */
-export function entryDoing(e: SbEntry): string {
-  const words = (e.kind === "run" ? e.title : e.subtitle ?? "").trim();
+export function entryDoing(e: SbEntry, clock: { readonly value: number } = { value: Date.now() }): string {
+  const words = (e.kind === "run" ? e.title : rowSubtitle(e, clock)).trim();
   return e.kind === "run" && !e.subtitle?.trim() ? "" : words.replace(/(…|\.\.\.)$/, "") === "Working" ? "" : words;
 }
 

@@ -521,6 +521,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
+| `time?` | `{ start: number; end: number; }` | When what the row stands for takes place (a live session, a meeting): Unix milliseconds, `end` after `start`. Mini says it in words that stay true while the app is closed ("On now, 12 min left", "In 5 min"), so the app's own words leave it out. Never kept on a redacted row. Absent: no set time. |
 | `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | `asks` (added 2026-12-16, additive): the agent in this row waits on the person's answer, as opposed to `unread` alone, which also covers a turn that ended while nobody looked. Absent: the app does not say. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
