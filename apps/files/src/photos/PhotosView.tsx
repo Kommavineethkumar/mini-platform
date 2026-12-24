@@ -15,7 +15,7 @@ import type { Photo } from "./photo";
 import { called, placeOf, plural, type Final } from "./plan";
 import { Strip } from "./Strip";
 import { useReading } from "./useReading";
-import { WHOLE, type View } from "./ZoomPhoto";
+import { WHOLE, moved, type View } from "./ZoomPhoto";
 import "./photos.css";
 
 export interface Store { get(): Promise<unknown>; set(value: unknown): Promise<void>; size(): Promise<number | undefined>; setSize(index: number): Promise<void> }
@@ -23,6 +23,8 @@ type Filter = "all" | Choice | "todo";
 const FILTERS: { value: Filter; label: string }[] = [{ value: "all", label: "All" }, { value: "keep", label: "Kept" }, { value: "unsure", label: "Not sure" }, { value: "leave", label: "Left out" }, { value: "todo", label: "Not looked at" }];
 const SAYS: Record<Choice, string> = { keep: "Kept", leave: "Left out", unsure: "Not sure" };
 const KEYS: Record<string, Choice> = { k: "keep", ArrowUp: "keep", l: "leave", ArrowDown: "leave", n: "unsure" };
+/** With Shift, the arrows move around a photo that is looked at closely. */
+const MOVES: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 type Going = { /** The units gone through, by their first photo, as they stood when this began. */ list: readonly string[]; at: number; choosing: boolean; /** Looking a second time: what was said before does not count as done. */ again?: ReadonlySet<string> };
 
 export function PhotosView({ folder, photos, there, store, busy, onFinish, onClose }: {
@@ -73,6 +75,11 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
   const pointed = useRef<{ x: number; y: number }>();
   /** The place the pointer rests on, or the middle. */
   const lookCloser = () => setView(view.close ? { ...view, close: false } : { ...view, ...pointed.current, close: true });
+  /** What dragging does, from the keyboard: a quarter of the box at a time, no further than the photo goes. */
+  const moveClose = ([x, y]: readonly [number, number]) => {
+    const img = root.current?.querySelector<HTMLElement>(".ph-zoom > .ph-whole"), box = img?.parentElement;
+    if (img && box) setView(moved(view, -x * box.clientWidth / 4, -y * box.clientHeight / 4, Number.parseFloat(img.style.width), Number.parseFloat(img.style.height), { w: box.clientWidth, h: box.clientHeight }));
+  };
   const goTo = (index: number) => { if (large && index >= 0 && index < list.length) setLarge({ ...large, at: index }); };
   const toRows = () => { if (unit) active.current = unit.id; if (unit) place.current = { id: unit.id, offset: -120 }; setLarge(undefined); setView(WHOLE); };
 
@@ -138,8 +145,9 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
       if (key === "+" || key === "=" || key === "-") { e.preventDefault(); resize(key === "-" ? -1 : 1); }
       return;
     }
-    const does = KEYS[key];
-    if (key === "ArrowRight" || key === "ArrowLeft") { e.preventDefault(); goTo(at + (key === "ArrowRight" ? 1 : -1)); }
+    const does = KEYS[key], to = e.shiftKey && view.close ? MOVES[key] : undefined;
+    if (to) { e.preventDefault(); moveClose(to); }
+    else if (key === "ArrowRight" || key === "ArrowLeft") { e.preventDefault(); goTo(at + (key === "ArrowRight" ? 1 : -1)); }
     else if (key === "Home" || key === "End") { e.preventDefault(); goTo(key === "Home" ? 0 : list.length - 1); }
     else if (key === " " && !el.closest?.("button:not(.ph-pick)")) { e.preventDefault(); if (!e.repeat) lookCloser(); }
     else if (does && choosing) { e.preventDefault(); if (!e.repeat) choose(does); }
@@ -156,10 +164,10 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
   else if (large && unit && first && lead) body = <>
     <header class="ph-top">
       <IconButton icon="left" label="Back to all photos" onClick={toRows} />
-      <p class="ph-when"><strong>{momentLabel(first, narrow ? shortDay(first.at) : dayLabel(first.at, year))}</strong>{many ? <><span>{unit.shots.length} of the same moment</span><span class="ph-tip">{view.close ? "Drag one and all of them move" : "Point at a face and press Space to see it close in all of them"}</span></> : choosing && choices.get(unit.id) && <span class="ph-was" data-mark={choices.get(unit.id)}>{SAYS[choices.get(unit.id) as Choice]}</span>}{first.guess === "file" && !narrow && <span>The photo has no date, so this is the file's</span>}</p>
+      <p class="ph-when"><strong>{momentLabel(first, narrow ? shortDay(first.at) : dayLabel(first.at, year))}</strong>{many ? <><span>{unit.shots.length} of the same moment</span><span class="ph-tip">{view.close ? "Drag one, or press Shift and an arrow, and all of them move" : "Point at a face and press Space to see it close in all of them"}</span></> : choosing && choices.get(unit.id) && <span class="ph-was" data-mark={choices.get(unit.id)}>{SAYS[choices.get(unit.id) as Choice]}</span>}{first.guess === "file" && !narrow && <span>The photo has no date, so this is the file's</span>}</p>
       <span class="toolbar-grow" />
       {many && <Button size="sm" kind="ghost" onClick={oneByOne}>{narrow ? "One by one" : "Show one by one"}</Button>}
-      {(many || lead.kind === "photo") && <Button size="sm" kind="ghost" pressed={view.close} title="Point at a place and press Space" onClick={() => setView({ ...view, close: !view.close })}>{many ? view.close ? "Whole photos" : "Look closer" : view.close ? "Whole photo" : "Real size"}</Button>}
+      {(many || lead.kind === "photo") && <Button size="sm" kind="ghost" pressed={view.close} title={view.close ? "Drag, or press Shift and an arrow, to move around" : "Point at a place and press Space"} onClick={() => setView({ ...view, close: !view.close })}>{many ? view.close ? "Whole photos" : "Look closer" : view.close ? "Whole photo" : "Real size"}</Button>}
     </header>
     <section class="ph-stage" tabIndex={-1} aria-label={many ? "Photos of the same moment" : "Photo"}>
       {many ? <Moment key={unit.id} unit={unit} pictures={pictures} facts={facts} view={view} onView={setView} onPoint={(to) => { pointed.current = to; }} picked={pickedHere} onPick={pick} />

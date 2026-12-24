@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categories, type Row } from "../src/core";
+import { type Row, USUAL_CATEGORY } from "../src/core";
 import { toMinutes } from "../src/dayTime";
 import { actionIds, backlogIdeas, dueNote, dueTasks, hoursToPlan, type Idea, inOrder, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, planDayOn, sameAs, shift, shiftChoices } from "../src/planDay";
 
@@ -53,7 +53,7 @@ describe("what the day can be made of", () => {
   });
   it("leaves out what already has an hour today, and guesses with the last category used", () => {
     expect(notYetToday([idea("Hour A"), idea("New")], [hour("a", "09:00")], today).map(i => i.title)).toEqual(["New"]);
-    expect(lastCategory([])).toBe(categories[0]);
+    expect(lastCategory([])).toBe(USUAL_CATEGORY);
     expect(lastCategory([hour("a", "09:00", { createdAt: "2026-12-02", category: "Reflection & Optimization" }), hour("b", "10:00", { createdAt: "2026-12-01" })])).toBe("Reflection & Optimization");
   });
 });

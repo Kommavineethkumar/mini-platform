@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endAsTyped, endsWithin, minutesWith, typedOf, wentOn, withEnd, type Ended } from "../src/blockEnd";
+import { endAsTyped, endsWithin, minutesWith, typedOf, wentOn, withBlock, withEnd, withoutBlock, type Ended } from "../src/blockEnd";
 
 const at = (h: number, m = 0, day = 3) => new Date(2026, 5, day, h, m).getTime();
 const block = (start: number, min: number, focused = min, title = "Rota"): Ended => ({ id: new Date(start).toISOString(), title, completedAt: new Date(start + min * 60_000).toISOString(), focusedMin: focused, plannedMin: min });
@@ -42,5 +42,15 @@ describe("when a block really ended", () => {
     expect(next[1]).toMatchObject({ linkedTaskId: "t1", startedAt: a.id, focusedMin: 48, plannedMin: 25, summary: 'Focused 48 min on "Rota"', completedAt: new Date(at(10, 48)).toISOString() });
     expect(() => withEnd(next, a, at(10, 50))).toThrow("changed since");
     expect(() => withEnd(undefined, a, at(10, 50))).toThrow();
+  });
+
+  it("takes one record out and puts it back where it stood, once", () => {
+    const [a, b, c] = [block(at(9), 25), block(at(10), 25), block(at(11), 25)], log = [a, { ...b, linkedTaskId: "t1" }, c];
+    const { log: left, gone } = withoutBlock(log, b);
+    expect(left).toEqual([a, c]);
+    expect(withBlock(left, gone)).toEqual(log);
+    expect(withBlock(log, gone)).toEqual(log);
+    expect(withBlock(undefined, gone)).toEqual([gone]);
+    expect(() => withoutBlock(left, b)).toThrow("changed since");
   });
 });

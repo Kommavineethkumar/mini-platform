@@ -6,6 +6,7 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
 import { toCsv } from "./csv";
 import { dayOf, dayTitle, isDay, monthOf, onDay } from "./days";
+import { type FileInput, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack as takeBackImport } from "./importActions";
 import { byName, COMMON, type Exercise, findExact, meantBy, NAME_MAX, nameKey, oneLine, STARTERS } from "./exercises";
 import { type Best, bests, type Entry } from "./history";
 import { LINE_MAX, readLine } from "./line";
@@ -48,9 +49,13 @@ export type Actions = {
   "workouts.discard.v1": { input: Record<string, never>; output: Done };
   "workouts.last.v1": { input: { exercises: string[]; upTo?: string; except?: string }; output: { last: LastOut[] } };
   "workouts.setup.get.v1": { input: Record<string, never>; output: SetupOut };
-  "workouts.setup.set.v1": { input: { weightUnit?: Units["weight"]; distanceUnit?: Units["distance"]; restSeconds?: number }; output: SetupOut };
+  "workouts.setup.set.v1": { input: { weightUnit?: Units["weight"]; distanceUnit?: Units["distance"]; restSeconds?: number; guess?: boolean }; output: SetupOut };
   "workouts.export.v1": { input: Record<string, never>; output: { name: string; csv: string; rows: number; workouts: number } };
   "workouts.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
+  "workouts.import.preview.v1": { input: FileInput; output: PreviewOut };
+  "workouts.import.v1": { input: FileInput & { name?: string }; output: ImportedOut };
+  "workouts.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
+  "workouts.import.last.v1": { input: Record<string, never>; output: { last?: LastImport } };
   "workouts.launcher.start.v1": { input: Record<string, never>; output: LauncherAnswer };
   "workouts.widget.week.v1": { input: Record<string, never>; output: WidgetData };
 };
@@ -129,13 +134,16 @@ function itemsGiven(d: Draft, v: unknown): Item[] {
 
 // ------------------------------------------------------------------ helpers around storage
 
-/** The units are a guess until the person says one: a kilogram or a kilometre they typed says it, for all that is shown. */
+/** The units are a guess until the person says one: a kilogram or a kilometre they typed says it, for all that is shown. Kilograms where
+ *  pounds were the guess say kilometres too, since the guess was the United States. A distance says nothing about weights (many run 5 km and
+ *  lift pounds), so with one alone it stays a guess. */
 function typedUnits(setup: Setup, w: Workout): Setup {
   if (setup.decided) return setup;
   const sets = w.items.flatMap((i) => i.sets), { units } = setup;
   const weight = sets.find((s) => s.weightUnit && s.weightUnit !== units.weight)?.weightUnit ?? units.weight;
-  const distance = sets.map((s) => s.distanceUnit).find((u): u is Units["distance"] => (u === "km" || u === "mi") && u !== units.distance) ?? units.distance;
-  return weight === units.weight && distance === units.distance ? setup : { ...setup, units: { weight, distance }, decided: true };
+  const typed = sets.map((s) => s.distanceUnit).filter((u): u is Units["distance"] => u === "km" || u === "mi");
+  const distance = typed.find((u) => u !== units.distance) ?? typed[0] ?? (weight === "kg" && units.weight === "lb" ? "km" : units.distance);
+  return weight === units.weight && distance === units.distance ? setup : { ...setup, units: { weight, distance }, decided: weight !== units.weight };
 }
 const out = (d: Pick<Draft, "exercises" | "setup">, w: Workout): WorkoutOut => workoutOut(w, d.exercises, d.setup.units);
 const plansOut = (d: Pick<Draft, "exercises" | "setup" | "plans">): PlanOut[] => d.plans.map((p) => planOut(p, d.exercises, d.setup.units));
@@ -227,9 +235,13 @@ export default defineWorker<Actions>({
       const items = [...(said?.items.map((i) => ({ ex: join(d, i.exercise).id, sets: i.sets })) ?? []), ...(input.exercises === undefined ? [] : itemsGiven(d, input.exercises))];
       const w: Workout = { id: newId("w"), date, at: Date.now(), name: input.name === undefined ? "" : textOf(input.name, "name", TITLE_MAX), note: input.note === undefined ? said?.note ?? "" : textOf(input.note, "note", NOTE_MAX, true), items };
       d.put(w);
+      const shown = d.setup.units;
       d.setup = typedUnits(d.setup, w);
+      // What is in the list already changes with it, so it is said there; the first line just shows what was typed.
+      const { weight, distance } = d.setup.units, turned = [...(weight !== shown.weight ? [`weights show in ${weight}`] : []), ...(distance !== shown.distance ? [`distances show in ${distance}`] : [])].join(" and ");
+      const other = turned && Object.keys(kept.used).length ? ` ${turned.charAt(0).toUpperCase()}${turned.slice(1)} now.` : "";
       const workout = out(d, w);
-      return { workout, message: savedWords("Added", workout, now), undo: { action: "workouts.delete.v1", input: { id: w.id }, title: `Take back ${workout.title}`.slice(0, 80) } };
+      return { workout, message: savedWords("Added", workout, now) + other, undo: { action: "workouts.delete.v1", input: { id: w.id }, title: `Take back ${workout.title}`.slice(0, 80) } };
     });
   },
 
@@ -254,8 +266,10 @@ export default defineWorker<Actions>({
     return change(ctx, [monthOf(found.date), monthOf(date)], (d) => {
       const was = d.find(id);
       if (!was) throw gone("workout");
+      // An imported workout that was edited is the person's own: taking the import back leaves it.
+      const { from: _import, ...mine } = was;
       const w: Workout = {
-        ...was, date, ...(input.name === undefined ? {} : { name: textOf(input.name, "name", TITLE_MAX) }), ...(input.note === undefined ? {} : { note: textOf(input.note, "note", NOTE_MAX, true) }),
+        ...mine, date, ...(input.name === undefined ? {} : { name: textOf(input.name, "name", TITLE_MAX) }), ...(input.note === undefined ? {} : { note: textOf(input.note, "note", NOTE_MAX, true) }),
         ...(input.exercises === undefined ? {} : { items: itemsGiven(d, input.exercises) }),
       };
       d.replace(was, w);
@@ -478,13 +492,15 @@ export default defineWorker<Actions>({
   async "workouts.setup.get.v1"(_input, ctx) { return setupOut((await read(ctx)).setup); },
 
   async "workouts.setup.set.v1"(input, ctx) {
-    const { weightUnit: w, distanceUnit: d, restSeconds: rest } = input ?? {};
+    const { weightUnit: w, distanceUnit: d, restSeconds: rest, guess } = input ?? {};
     if (w !== undefined && w !== "kg" && w !== "lb") throw refuse("weightUnit must be kg or lb.");
     if (d !== undefined && d !== "km" && d !== "mi") throw refuse("distanceUnit must be km or mi.");
     if (rest !== undefined && (typeof rest !== "number" || !Number.isInteger(rest) || rest < 0 || rest > REST_MAX)) throw refuse(`restSeconds must be a whole number from 0 (off) to ${REST_MAX}.`);
     return change(ctx, [], (x) => {
       const { setup: s } = x;
-      x.setup = { units: { weight: w ?? s.units.weight, distance: d ?? s.units.distance }, rest: rest ?? s.rest, decided: s.decided || w !== undefined || d !== undefined };
+      // A guess never takes the place of what the person chose or typed.
+      if (guess === true && s.decided) return setupOut(s);
+      x.setup = { units: { weight: w ?? s.units.weight, distance: d ?? s.units.distance }, rest: rest ?? s.rest, decided: s.decided || (guess !== true && (w !== undefined || d !== undefined)) };
       return setupOut(x.setup);
     });
   },
@@ -506,6 +522,13 @@ export default defineWorker<Actions>({
     });
     return { items: found.slice(0, most) };
   },
+  async "workouts.import.preview.v1"(input, ctx) { return preview(ctx, input, today()); },
+  async "workouts.import.v1"(input, ctx) { return run(ctx, input, today(), newId); },
+  async "workouts.import.undo.v1"(input, ctx) {
+    if (typeof input?.id !== "string" || !input.id) throw refuse("id is needed: workouts.import.last.v1 gives it.");
+    return takeBackImport(ctx, input.id);
+  },
+  async "workouts.import.last.v1"(_input, ctx) { return lastImport(ctx); },
 
   async "workouts.launcher.start.v1"(_input, ctx) {
     const [k, r] = await Promise.all([read(ctx), recent(ctx, 100)]);

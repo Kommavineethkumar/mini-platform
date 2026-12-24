@@ -7,7 +7,6 @@ Read PDFs in light, dark or sepia, or as plain text that fits a small screen. Th
 | Action | What it does | |
 | --- | --- | --- |
 | [Get reading preferences](#get-reading-preferences) |  | Reads |
-| [Name PDFs for a link](#name-pdfs-for-a-link) | For links between items of different apps: what the PDFs with these keys are called and how long they are, or which PDFs a few words find, among those Reader remembers. | Reads |
 | [Pages your PDFs came from](#pages-your-pdfs-came-from) | For the Browser's count of what links to the page in front: the PDFs you saved from the web, and the address each came from. | Reads |
 | [Citation details of PDFs for Notes](#citation-details-of-pdfs-for-notes) | The title, authors, year, publisher, DOI, arXiv id and web address of the PDFs named by path, as the Reader found them in the files or as you corrected them, for a note's reference list. | Reads |
 | [Find passages in your PDFs for Notes](#find-passages-in-your-pdfs-for-notes) | For Find support for this in Notes: the sentences in this workspace's PDFs that share words with a sentence of a note, with each PDF's title and page, and how many PDFs could be looked in. | Reads |
@@ -49,37 +48,6 @@ const out = await ctx.invoke("reader.prefs.get.v1", {});
 It takes nothing.
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
-
-## Name PDFs for a link
-
-`reader.linked.items.v1`
-
-For links between items of different apps: what the PDFs with these keys are called and how long they are, or which PDFs a few words find, among those Reader remembers. Never a folder or a word of the text. Only Mini's own linking asks this, for the person: an assistant gets an empty list, which does not mean that there are none.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("reader.linked.items.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
-| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
-| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
-| `unattended` | boolean | Set by the Agent for a run that nobody is in. Leave it out. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `items` | list of objects |  |
-| `items[].key` | string |  |
-| `items[].title` | string |  |
-| `items[].kind` | string |  |
-| `items[].detail` | string |  |
 
 ## Pages your PDFs came from
 

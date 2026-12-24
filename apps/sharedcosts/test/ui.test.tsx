@@ -186,7 +186,7 @@ describe("a cost", () => {
     await press("Add cost");
     expect(said()).toBe("");
     await enter();
-    expect(said()).toBe("Type the amount as a number, like 12.50.");
+    expect(said()).toBe("Type the amount as a number, like 600.");
     await settle(5);
     expect(document.activeElement).toBe(control("Amount (₹)"));
     expect(control("Amount (₹)").getAttribute("aria-invalid")).toBe("true");

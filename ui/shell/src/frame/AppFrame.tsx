@@ -5,6 +5,7 @@ import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
+import type { Home } from "@mini/types/homeBoot";
 import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import { useIconLayers } from "./launcher/tileIcon";
@@ -87,7 +88,7 @@ import { ErrorState } from "../pages/common/ui";
 import { reportStarted } from "../state/probation";
 import { sayRolledBack } from "../state/updates";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
-import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
+import { appCollabMode, forgetCollabStatus, recordCollabStatus, recordWaiting, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 import { noteUnsent, sendingScope, unsentClosed } from "../state/unsent";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
@@ -116,15 +117,17 @@ export function frameSrc(app: ShellApp, viewId: string, instance: string): strin
 /**
  * The scheme and the pack's colours the frame will be told in `init`/`pack`, as the `mb` query of its address, so the app's
  * boot script (sdk/js/src/vite.ts, `mini-boot.js`) can set them before the page's first paint. The SDK writes the same values
- * when the messages arrive, so nothing changes then. Read when the frame is opened (a reload takes the current ones).
+ * when the messages arrive, so nothing changes then. `h` is where the person is (state/region.ts). Read when the frame is opened (a reload takes the current ones).
  */
 export function withBoot(url: string, appId: string): string {
   const theme = resolvedTheme.peek();
   const { tokens, look } = lookMessages(appId, theme).pack;
   // `c` and `m` only beside a look that says something; lookMessages leaves the look out under Increase contrast.
-  const mb: { d: number; t: Record<string, string> | null; c?: Record<string, string>; m?: string[] } = { d: theme === "dark" ? 1 : 0, t: tokens };
+  const mb: { d: number; t: Record<string, string> | null; c?: Record<string, string>; m?: string[]; h?: Home } = { d: theme === "dark" ? 1 : 0, t: tokens };
   if (look && Object.keys(look.c).length > 0) mb.c = look.c;
   if (look && look.m.length > 0) mb.m = look.m;
+  const home = (globalThis as { miniHome?: Home }).miniHome;
+  if (home) mb.h = home;
   return `${url}&mb=${enc(JSON.stringify(mb))}`;
 }
 
@@ -978,6 +981,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers, ...(msg.waiting ? { waiting: msg.waiting } : {}) });
           sendsTo = sendingScope(scopePayload())?.key ?? "";
           if (sendsTo) noteUnsent(a.id, sendsTo, msg);
+          break;
+        case "collab.keeps": // counted under a name no room can have, so an app's own never takes a room's place
+          recordWaiting(it.id, `~${msg.room}`, msg.waiting);
+          sendsTo = sendingScope(scopePayload())?.key ?? "";
+          if (sendsTo) noteUnsent(a.id, sendsTo, { room: `~${msg.room}`, status: msg.waiting ? "offline" : "live", waiting: msg.waiting });
           break;
         case "app.error":
           // Dismissing the small "ran into a problem" note quiets later small notes only: a page left blank always says so.

@@ -62,7 +62,7 @@ it("keeps a column with tasks from being removed and says why", async () => {
   await openMore("To do");
   const remove = row("Remove column");
   expect(remove.disabled).toBe(true);
-  expect(remove.textContent).toContain("Move the 1 tasks out first");
+  expect(remove.textContent).toContain("Move its task out first");
   await act(() => row("Move down").click());
   expect([...root.querySelectorAll<HTMLInputElement>('input[aria-label^="Column "]')].map(i => i.value)).toEqual(["Done", "To do"]);
 });
@@ -75,10 +75,11 @@ it("folds the review workflow unless the board uses it", async () => {
   expect(must(reviewFold(), "review fold").open).toBe(true);
 });
 
-it("shows one save place as text and several as a choice", async () => {
+it("says one save place once and offers several as a choice", async () => {
   await mount(data(board));
   expect(root.querySelector('select[aria-label="Save changes for"]')).toBeNull();
-  expect(root.textContent).toContain("Saves for This project only (Release)");
+  expect(root.textContent).toContain("Only this project's board.");
+  expect(root.textContent).not.toContain("Saves for");
   await act(() => render(null, root));
   await mount(data(board, { project: true, org: false, workspace: true }));
   expect(root.querySelector('select[aria-label="Save changes for"]')).not.toBeNull();

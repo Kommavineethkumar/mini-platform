@@ -17,7 +17,6 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [Put texts together under headings](#put-texts-together-under-headings) | For a recipe's step: puts several texts and lists together as one Markdown text, each part under its own heading, ready to save as one note. | Reads |
 | [List routines](#list-routines) | The routines, with their ids, schedule, next run, whether Mini paused them and why, and recent history. | Reads |
 | [List the events routines wait for](#list-the-events-routines-wait-for) | For Mini's own apps: the names of the events that routines which are on wait for, like browser.download.finished. | Reads |
-| [Name recipes and routines for a link](#name-recipes-and-routines-for-a-link) | For links between items of different apps: what the recipes and routines with these keys are called, or which ones a few words find. | Reads |
 | [Pages your recipes link to](#pages-your-recipes-link-to) | For the Browser only: which of your recipes and routines name a web page, for its count of what links to the page in front. | Reads |
 | [Run a recipe](#run-a-recipe) | Runs a recipe's steps with the given inputs. | Changes |
 | [Save a recipe](#save-a-recipe) | Saves a recipe: a new one, or over one of the person's own with the same id. | Changes |
@@ -384,37 +383,6 @@ It takes nothing.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `events` | list of strings |  |
-
-## Name recipes and routines for a link
-
-`recipes.linked.items.v1`
-
-For links between items of different apps: what the recipes and routines with these keys are called, or which ones a few words find. Never a prompt, a step or a run. What a team shares is told to the person alone. Only Mini's own linking asks this. To find out more, use recipes.list.v1 or recipes.routine.list.v1.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("recipes.linked.items.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
-| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
-| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
-| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `items` | list of objects |  |
-| `items[].key` | string |  |
-| `items[].title` | string |  |
-| `items[].kind` | string |  |
-| `items[].detail` | string |  |
 
 ## Pages your recipes link to
 

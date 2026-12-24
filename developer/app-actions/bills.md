@@ -11,7 +11,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [See one bill](#see-one-bill) | Returns one bill with its past payments, the prices it has had and what it has cost this year. | Reads |
 | [See the next 12 months](#see-the-next-12-months) | Returns this month and the eleven after it, each with its total and its bills. | Reads |
 | [See payments between two days](#see-payments-between-two-days) | Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. | Reads |
-| [Name bills for a link](#name-bills-for-a-link) | For links between items of different apps: what the bills with these keys are called, or which bills a few words find: the person's own, and the subscriptions of the team in front. | Reads |
+| [Name bills for a link](#name-bills-for-a-link) | For links between items of different apps: what the bills with these keys are called, or which bills a few words find. | Reads |
 | [Export the bills](#export-the-bills) | Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. | Reads |
 | [Check a list of bills before importing](#check-a-list-of-bills-before-importing) | Says what importing a CSV file would add, which bills are already here and which rows are left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
@@ -342,7 +342,7 @@ const out = await ctx.invoke("bills.payments.v1", { from: "…", to: "…" });
 
 `bills.linked.items.v1`
 
-For links between items of different apps: what the bills with these keys are called, or which bills a few words find: the person's own, and the subscriptions of the team in front. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1, or bills.team.v1 for the team's.
+For links between items of different apps: what the bills with these keys are called, or which bills a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1.
 
 **Changes nothing. Nobody is asked.**
 

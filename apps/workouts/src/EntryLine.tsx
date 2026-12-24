@@ -5,7 +5,7 @@ import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { call, type Desk, messageOf } from "./api";
 import { dayTitle } from "./days";
-import { EXAMPLE, readLine } from "./line";
+import { exampleIn, readLine } from "./line";
 import { Words } from "./parts";
 import { KIND_WORDS, setsText } from "./sets";
 
@@ -21,7 +21,7 @@ export function EntryLine({ desk, text, setText, inputRef, onAdded }: { desk: De
 
   async function save(): Promise<void> {
     if (busy.current) return;
-    if (!reading?.ok) { setError(reading?.help ?? `Type what you did, like ${EXAMPLE}.`); inputRef.current?.focus(); return; }
+    if (!reading?.ok) { setError(reading?.help ?? `Type what you did, like ${exampleIn(desk.units)}.`); inputRef.current?.focus(); return; }
     busy.current = true;
     try {
       const r = await call("workouts.log.v1", { text });
@@ -38,7 +38,7 @@ export function EntryLine({ desk, text, setText, inputRef, onAdded }: { desk: De
     <form ref={form} class="entry" aria-label="Write down what you did" onSubmit={(e) => { e.preventDefault(); void save(); }} onFocusIn={() => setNear(true)}
       onFocusOut={(e) => { if (!form.current?.contains(e.relatedTarget as Node | null)) { setNear(false); if (!typed) setError(null); } }}>
       <div class="entry-line">
-        <input ref={inputRef} class="inp" type="text" autocomplete="off" enterkeyhint="done" aria-label="What you did" placeholder={`Already done? Try: ${EXAMPLE}`} value={text} aria-invalid={error ? true : undefined} aria-describedby={help && (near || error) ? "entry-help" : undefined}
+        <input ref={inputRef} class="inp" type="text" autocomplete="off" spellcheck={false} enterkeyhint="done" aria-label="What you did" placeholder={`Already done? Try: ${exampleIn(desk.units)}`} value={text} aria-invalid={error ? true : undefined} aria-describedby={help && (near || error) ? "entry-help" : undefined}
           onInput={(e) => { setError(null); setText(e.currentTarget.value); }} onKeyDown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); setText(""); setError(null); } }} />
         <Button type="submit">Write down</Button>
       </div>

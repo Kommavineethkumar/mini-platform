@@ -6,6 +6,8 @@ import {
   problem, readFill, readPaper, readVehicle, readWork, rowOf, type Vehicle, type VehicleRow, VEHICLES_MAX, type Work,
 } from "./core";
 import { guessCurrency } from "@mini/types/currencies";
+import { bookCsv } from "./fromFile";
+import { type FileInput, type Hands, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack } from "./importActions";
 import { localDay } from "./days";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
@@ -28,6 +30,11 @@ export type Actions = {
   "vehicles.delete.v1": { input: { id: string }; output: Changed };
   "vehicles.restore.v1": { input: { id: string }; output: { id: string } };
   "vehicles.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
+  "vehicles.export.v1": { input: { vehicle?: string }; output: { name: string; csv: string; rows: number } };
+  "vehicles.import.preview.v1": { input: FileInput; output: PreviewOut };
+  "vehicles.import.v1": { input: FileInput & { name?: string }; output: ImportedOut };
+  "vehicles.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
+  "vehicles.import.last.v1": { input: Record<string, never>; output: { last?: LastImport } };
   "vehicles.widget.next.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -101,6 +108,10 @@ async function coming(ctx: WorkerCtx, cars: readonly Vehicle[], day: string): Pr
     .map(({ until: _, ...c }) => c);
 }
 
+const hands = (ctx: WorkerCtx): Hands => ({
+  vehicles: () => vehiclesIn(ctx), kept: async (v) => ({ fills: await fillsOf(ctx, v), works: await worksOf(ctx, v), papers: await papersOf(ctx, v) }), newId, part, currency: hereCurrency,
+});
+
 export default defineWorker<Actions>({
   async "vehicles.vehicle.v1"(i, ctx) {
     const cars = await vehiclesIn(ctx), was = i.id ? cars.find((c) => c.id === i.id) : undefined;
@@ -163,6 +174,14 @@ export default defineWorker<Actions>({
     whoAsksLinked(ctx.actor, ctx.task);
     return linkedItems(input, (await vehiclesIn(ctx)).map((v) => ({ key: mineKey(v.id), title: v.name, kind: "Vehicle", detail: { car: "Car", scooter: "Scooter", bike: "Bike" }[v.kind] })));
   },
+  async "vehicles.export.v1"(i, ctx) {
+    const v = findVehicle(await vehiclesIn(ctx), i?.vehicle), name = v.name.replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+    return { name: `${name || "vehicle"}.csv`, ...bookCsv(bookOf(v, await fillsOf(ctx, v), await worksOf(ctx, v), await papersOf(ctx, v), today())) };
+  },
+  async "vehicles.import.preview.v1"(i, ctx) { return preview(hands(ctx), i, today()); },
+  async "vehicles.import.v1"(i, ctx) { return run(ctx, hands(ctx), i, today()); },
+  async "vehicles.import.undo.v1"(i, ctx) { return takeBack(ctx, hands(ctx), i?.id); },
+  async "vehicles.import.last.v1"(_i, ctx) { return lastImport(ctx); },
   async "vehicles.widget.next.v1"(_i, ctx) {
     const cars = await vehiclesIn(ctx), next = await coming(ctx, cars, today()), near = next.filter((c) => c.state !== "later").length;
     const glance = { icon: "cal", text: near ? `${near} due or soon` : "Nothing due soon" };

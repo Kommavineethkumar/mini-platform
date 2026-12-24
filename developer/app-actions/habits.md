@@ -13,7 +13,6 @@ Keep a few things you want to do regularly, tick them when they are done, and se
 | [Export the habits](#export-the-habits) | Returns every habit with all its days as a CSV file, one row for each day and one column for each habit, which habits.import.v1 reads back exactly. | Reads |
 | [Check a file of habits before importing](#check-a-file-of-habits-before-importing) | Says what importing a CSV file from Habits, Loop Habit Tracker or another tracker would add, and what is left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
-| [Name habits for a link](#name-habits-for-a-link) | For links between items of different apps: what the habits with these keys are called and how often they are, or which habits a few words find. | Reads |
 | [Add a habit](#add-a-habit) | Use this when someone wants to start keeping a habit. | Changes |
 | [Change a habit](#change-a-habit) | Use this to rename a habit, change how often it is due, pause it and start it again, or stop tracking it. | Changes |
 | [Mark a habit done](#mark-a-habit-done) | Use this when someone did a habit today or on an earlier day, or to correct a tick. | Changes |
@@ -398,37 +397,6 @@ It takes nothing.
 | `last.name` | string |  |
 | `last.what` | string |  |
 | `last.at` | integer |  |
-
-## Name habits for a link
-
-`habits.linked.items.v1`
-
-For links between items of different apps: what the habits with these keys are called and how often they are, or which habits a few words find. Those that people keep together in a team workspace or project are named to the person alone. Never how it goes, or who keeps one. Only Mini's own linking asks this. To find out more, use habits.list.v1.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("habits.linked.items.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
-| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
-| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
-| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `items` | list of objects |  |
-| `items[].key` | string |  |
-| `items[].title` | string |  |
-| `items[].kind` | string |  |
-| `items[].detail` | string |  |
 
 ## Add a habit
 

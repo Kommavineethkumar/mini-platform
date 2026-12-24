@@ -18,7 +18,7 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | [See the foods to leave out](#see-the-foods-to-leave-out) | Returns the foods the person said to leave out, like peanuts. | Reads |
 | [See what is always at home](#see-what-is-always-at-home) | Returns the basics the person always has, like salt. | Reads |
 | [Pages your dishes came from](#pages-your-dishes-came-from) | For the Browser's count of what links to the page in front: the dishes that were saved from a web page, and which page. | Reads |
-| [Name dishes for a link](#name-dishes-for-a-link) | For links between items of different apps: what the dishes with these keys are called, or which dishes a few words find: the person's own, and the ones the team in front shares. | Reads |
+| [Name dishes for a link](#name-dishes-for-a-link) | For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. | Reads |
 | [Add a dish](#add-a-dish) | Keeps a new dish. | Changes |
 | [Change a dish](#change-a-dish) | Changes the fields given and leaves the others. | Changes |
 | [Delete a dish](#delete-a-dish) | Deletes a dish. | Changes |
@@ -452,7 +452,7 @@ It takes nothing.
 
 `cookbook.linked.items.v1`
 
-For links between items of different apps: what the dishes with these keys are called, or which dishes a few words find: the person's own, and the ones the team in front shares. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1, or cookbook.team.v1 for the team's.
+For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. Never one of the team's. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1.
 
 **Changes nothing. Nobody is asked.**
 

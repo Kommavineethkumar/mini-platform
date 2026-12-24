@@ -100,6 +100,7 @@ export function fileActions(random: () => string) {
         plan.totalsOff ? "The totals at the end of the file are not what its own rows add up to. The rows are what is used." : "",
         n && file.kind === "splitwise" ? "Splitwise's file does not name who paid. A cost counts as paid by the person who gets money back for it." : "",
         n && file.categories ? "Categories do not come along." : "",
+        n && file.unclear ? `The day ${file.unclear.text} is read as ${dayInWords(file.unclear.date, today)}. If that is wrong, write the days in the file like 2026-12-24 first.` : "",
       ].filter(Boolean);
       return {
         adds: n, message: n ? `${entriesWord(entries)} to add${total ? `, ${say(total)} in all` : ""}.` : "Nothing to add.",

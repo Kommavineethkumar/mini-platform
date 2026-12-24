@@ -445,7 +445,7 @@ describe("under More", () => {
 
 describe("the morning reminder", () => {
   const sets = () => shell.schedule.filter((s) => s.op === "set").map((s) => s.args);
-  const offset = -new Date(2026, 11, 24, 10).getTimezoneOffset();
+  const offset = 0 - new Date(2026, 11, 24, 10).getTimezoneOffset();
   const menu = async () => { await press("More"); await press("Remind me in the morning"); };
   it("is off until it is turned on, then runs once each day at the time given, and can be turned off", async () => {
     await run("belongings.add.v1", { name: "Boots" });

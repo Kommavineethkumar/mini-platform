@@ -282,9 +282,39 @@ describe("setup, the table, the launcher and the widget", () => {
     const guess = await run("workouts.setup.get.v1", {}), other = guess.weightUnit === "kg" ? "lb" : "kg";
     const { workout } = await run("workouts.log.v1", { text: `bench 60 ${other} 3x8` });
     expect(JSON.stringify(workout)).toContain(`60 ${other}`);
-    expect(await run("workouts.setup.get.v1", {})).toMatchObject({ weightUnit: other, distanceUnit: guess.distanceUnit, decided: true });
-    await run("workouts.log.v1", { text: `bench 60 ${guess.weightUnit} 3x8` });
+    expect(await run("workouts.setup.get.v1", {})).toMatchObject({ weightUnit: other, distanceUnit: "km", decided: true });
+    expect((await run("workouts.log.v1", { text: `bench 60 ${guess.weightUnit} 3x8` })).message).not.toContain("now");
     expect((await run("workouts.setup.get.v1", {})).weightUnit).toBe(other);
+  });
+  it("keeps a guess as a guess, which never takes the place of a choice", async () => {
+    restore();
+    start(undefined, {});
+    const { weightUnit } = await run("workouts.setup.get.v1", {}), other = weightUnit === "kg" ? "lb" : "kg";
+    expect(await run("workouts.setup.set.v1", { weightUnit: other, distanceUnit: "mi", guess: true })).toMatchObject({ weightUnit: other, distanceUnit: "mi", decided: false });
+    expect(await run("workouts.setup.get.v1", {})).toMatchObject({ weightUnit: other, distanceUnit: "mi", decided: false });
+    await run("workouts.log.v1", { text: `bench 60 ${weightUnit} 3x8` });
+    expect(await run("workouts.setup.set.v1", { weightUnit: other, guess: true })).toMatchObject({ weightUnit, decided: true });
+  });
+  it("takes kilograms over pounds and miles for both, and a distance for distances alone", async () => {
+    const lb = { weightUnit: "lb", distanceUnit: "mi", guess: true } as const;
+    restore();
+    start(undefined, {});
+    await run("workouts.setup.set.v1", lb);
+    expect((await run("workouts.log.v1", { text: "ran 5 km in 28 min" })).workout.exercises[0]?.text).toBe("5 km in 28 min");
+    expect(await run("workouts.setup.get.v1", {})).toMatchObject({ weightUnit: "lb", distanceUnit: "km", decided: false });
+    restore();
+    start(undefined, {});
+    await run("workouts.setup.set.v1", lb);
+    await run("workouts.log.v1", { text: "plank 1 min" });
+    expect((await run("workouts.log.v1", { text: "bench 60 kg 3x8" })).message).toBe("Added Bench press, 60 kg × 8, 8, 8. Weights show in kg and distances show in km now.");
+    expect(await run("workouts.setup.get.v1", {})).toMatchObject({ weightUnit: "kg", distanceUnit: "km", decided: true });
+  });
+  it("says so when a typed unit changes how the list already there shows", async () => {
+    restore();
+    start(undefined, {});
+    const { distanceUnit } = await run("workouts.setup.get.v1", {}), other = distanceUnit === "km" ? "mi" : "km";
+    expect((await run("workouts.log.v1", { text: "plank 1 min" })).message).toBe("Added Plank, 1 min.");
+    expect((await run("workouts.log.v1", { text: `ran 5 ${other} in 45 min` })).message).toBe(`Added Run, 5 ${other} in 45 min. Distances show in ${other} now.`);
   });
   it("exports every set", async () => {
     await log("bench 60 3x8, ran 5 km in 28 min");

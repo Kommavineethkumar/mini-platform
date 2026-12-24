@@ -12,7 +12,8 @@ import { type EntryOut, type MonthOut, nameOf } from "./answers";
 import { ASIDE_TEXT, newlyAside } from "./aside";
 import { MONTH_MAX } from "./book";
 import { CategoriesDialog, CurrencyDialog, LimitsDialog } from "./BookDialogs";
-import { currencyOf, guessCurrency } from "@mini/types/currencies";
+import { currencyOf } from "@mini/types/currencies";
+import { homeCurrency } from "@mini/types/region";
 import { addMonths, dayOf, isMonth, monthName, monthOf, monthTitle } from "./days";
 import { EntryForm } from "./EntryForm";
 import { EntryLine } from "./EntryLine";
@@ -36,14 +37,6 @@ const SETTLE_MS = 120;
 
 interface Told { id: number; text: string; bad?: boolean; undo?: Undo | Undo[]; show?: { label: string; run: () => void } }
 type Panel = "so-far" | "limits" | "categories" | "currency" | "import";
-
-/** The person's languages with their likely country ("ja" is "ja-Jpan-JP"). */
-function languages(): string[] {
-  return (navigator.languages ?? [navigator.language]).map((l) => { try { return new Intl.Locale(l).maximize().toString(); } catch { return l; } });
-}
-function timeZone(): string | undefined {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; }
-}
 
 /** Today, also past midnight while the app stays open and after the computer slept. */
 function useToday(): string {
@@ -114,7 +107,7 @@ export function App() {
     const read = () => Promise.all([spending.call("spending.setup.v1", {}), spending.call("spending.month.v1", { month: wanted.current, limit: MONTH_MAX })]);
     try {
       let [s, m] = await read();
-      const guess = guessCurrency(languages(), timeZone());
+      const guess = homeCurrency();
       if (!s.currency.decided && s.currency.code !== guess) {
         await spending.call("spending.currency.set.v1", { currency: guess });
         [s, m] = await read();

@@ -163,7 +163,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
     const from = `Your copy has version ${copy?.number}`;
     if (!moved) return `${from}, and you haven't changed it. Use this version to bring it up to date.`;
     if (both) return `${from}. Both has what ${app?.by} changed after that, and your changes. Try it before you use it.`;
-    return `${from}.${together === "same" ? ` You and ${app?.by} changed the same part after that, so there is no version with both.` : ""} If you use this one, it takes the place of yours, and Undo brings yours back.`;
+    return `${from}.${together === "same" ? ` You and ${app?.by} changed the same part after that, so there is no version with both.` : ""} If you use ${app?.by}'s, it takes the place of yours, and Undo brings yours back.`;
   };
   const send = () => {
     if (!on || !canSay || !text.trim() || busy) return;

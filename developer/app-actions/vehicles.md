@@ -8,12 +8,16 @@ For the car, scooter or bike at home: fill-ups and how far a litre goes, work do
 | --- | --- | --- |
 | [List vehicles and what runs out](#list-vehicles-and-what-runs-out) | Gives the vehicles of the household and everything that runs out for them, next first. | Reads |
 | [Look up a vehicle](#look-up-a-vehicle) | Gives everything written down about one vehicle: its fill-ups, work done and papers, with the distance for each litre and the fuel cost for each km or mile where they can be known. | Reads |
-| [Name vehicles for a link](#name-vehicles-for-a-link) | For links between items of different apps: what the vehicles with these keys are called, or which vehicles a few words find. | Reads |
+| [Export a vehicle](#export-a-vehicle) | Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. | Reads |
+| [Check a file of fill-ups before importing](#check-a-file-of-fill-ups-before-importing) | Says what importing a file would add to a vehicle, which rows are already here and which are left out and why. | Reads |
+| [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
 | [Add a fill-up](#add-a-fill-up) | Writes down fuel or a charge for a vehicle: what the odometer shows, how much went in and what it cost. | Changes |
 | [Add work done](#add-work-done) | Writes down work on a vehicle: a service, tyres, a battery, a repair. | Changes |
 | [Add something that runs out](#add-something-that-runs-out) | Keeps the last day of a paper, like insurance, a pollution check, road tax or a licence, or when the next service is due by date or by odometer. | Changes |
 | [Add or change a vehicle](#add-or-change-a-vehicle) | Adds a car, scooter or bike, or changes one when an id is given. | Changes |
 | [Take back a change](#take-back-a-change) | Brings back what was deleted, or how something was before a change. | Changes |
+| [Import fill-ups and work](#import-fill-ups-and-work) | Adds the fill-ups and work of a CSV file from Fuelio, Drivvo or Fuelly, one that Car and bike saved, or a table with a date, an odometer and an amount. | Changes |
+| [Take back an import](#take-back-an-import) | Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. | Changes |
 | [Delete a vehicle or an entry](#delete-a-vehicle-or-an-entry) | Deletes a fill-up, work done, a paper, or a whole vehicle with all of them, by its id. | Deletes |
 
 ## List vehicles and what runs out
@@ -109,36 +113,96 @@ const out = await ctx.invoke("vehicles.get.v1", {});
 | `papers[].state` | "over", "soon", "later" | “over” when the day or the number has passed, “soon” within 30 days or 1,000 km or miles. |
 | `papers[].text` | string |  |
 
-## Name vehicles for a link
+## Export a vehicle
 
-`vehicles.linked.items.v1`
+`vehicles.export.v1`
 
-For links between items of different apps: what the vehicles with these keys are called, or which vehicles a few words find. Only Mini's own linking asks this. To find out more, use vehicles.get.v1.
+Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. Use it when the person wants their entries in a spreadsheet or another app.
 
 **Changes nothing. Nobody is asked.**
 
 ```js
-const out = await ctx.invoke("vehicles.linked.items.v1", {});
+const out = await ctx.invoke("vehicles.export.v1", {});
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
-| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
-| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
-| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+| `vehicle` | string | The vehicle, by its name or id. Not needed when there is only one. |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `items` | list of objects |  |
-| `items[].key` | string |  |
-| `items[].title` | string |  |
-| `items[].kind` | string |  |
-| `items[].detail` | string |  |
+| `name` | string |  |
+| `csv` | string |  |
+| `rows` | integer |  |
+
+## Check a file of fill-ups before importing
+
+`vehicles.import.preview.v1`
+
+Says what importing a file would add to a vehicle, which rows are already here and which are left out and why. Changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("vehicles.import.preview.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 2000000 characters. |
+| `vehicle` | string | The id of the vehicle it is for, from vehicles.list.v1, or new for a new one. Left out, a new one. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `adds` | integer |  |
+| `message` | string |  |
+| `sample` | list of list of stringss | The first of what would be added. |
+| `notes` | list of strings | What is already here and what does not come along. |
+| `leftOut` | integer |  |
+| `leftReasons` | list of strings |  |
+| `leftRows` | list of objects |  |
+| `leftRows[].line` | integer |  |
+| `leftRows[].text` | string |  |
+| `leftRows[].reason` | string |  |
+| `from` | string | The app it came from, like Fuelio, when that is known. |
+| `newName` | string | What a new vehicle would be called. |
+| `dayFirst` | boolean |  |
+| `dayExample` | object | A date that fits both ways, and how it was read. |
+| `dayExample.text` | string |  |
+| `dayExample.date` | string |  |
+
+## See the last import
+
+`vehicles.import.last.v1`
+
+The last file that was imported and can still be taken back, when there is one.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("vehicles.import.last.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `last` | object |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.count` | integer |  |
+| `last.at` | integer |  |
 
 ## Add a fill-up
 
@@ -296,6 +360,64 @@ const out = await ctx.invoke("vehicles.restore.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` | string |  |
+
+## Import fill-ups and work
+
+`vehicles.import.v1`
+
+Adds the fill-ups and work of a CSV file from Fuelio, Drivvo or Fuelly, one that Car and bike saved, or a table with a date, an odometer and an amount. Entries that are already here are not added again. Check it first with vehicles.import.preview.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("vehicles.import.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 2000000 characters. |
+| `vehicle` | string | The id of the vehicle it is for, from vehicles.list.v1, or new for a new one. Left out, a new one. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. |
+| `name` | string | The file's name, to show the person. At most 500 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `vehicle` | string |  |
+| `added` | integer |  |
+| `alreadyHere` | integer |  |
+| `leftOut` | integer |  |
+| `message` | string |  |
+| `undo` | object |  |
+
+## Take back an import
+
+`vehicles.import.undo.v1`
+
+Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. Entries the person changed since then stay.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("vehicles.import.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The import's id, from vehicles.import.v1 or vehicles.import.last.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer |  |
+| `message` | string |  |
 
 ## Delete a vehicle or an entry
 

@@ -15,7 +15,8 @@ Write down your sets, runs and other exercise in seconds, see what you did last 
 | [See the last time of some exercises](#see-the-last-time-of-some-exercises) | Used by the Workouts view to show last time's sets beside today's. | Reads |
 | [See the units and the rest timer](#see-the-units-and-the-rest-timer) | Use this to see whether weights are in kg or lb, distances in km or miles, and how long the rest timer is. | Reads |
 | [Export all workouts as a table](#export-all-workouts-as-a-table) | Use this when someone wants all their workouts as a CSV table: one row for each set. | Reads |
-| [Name workouts and plans for a link](#name-workouts-and-plans-for-a-link) | For links between items of different apps: what the workouts and plans with these keys are called, or which ones a few words find: their title and day, never the sets. | Reads |
+| [Check a file of workouts before importing](#check-a-file-of-workouts-before-importing) | Says what importing a file would add, which workouts are already here and which rows are left out and why. | Reads |
+| [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
 | [Write down a workout](#write-down-a-workout) | Use this when someone says what exercise they did: “ran 5 km in 28 min yesterday”, “bench press 60 kg 3x8, row 50 kg 3x10”. | Changes |
 | [Change a workout](#change-a-workout) | Use this to correct a workout that is written down: its day, name, note or sets. | Changes |
 | [Delete a workout](#delete-a-workout) | Use this when someone asks to delete one workout. | Changes |
@@ -30,6 +31,8 @@ Write down your sets, runs and other exercise in seconds, see what you did last 
 | [Finish the workout under way](#finish-the-workout-under-way) | Use this when someone says they are done with the workout under way. | Changes |
 | [Discard the workout under way](#discard-the-workout-under-way) | Use this when someone does not want to keep the workout under way. | Changes |
 | [Change the units or the rest timer](#change-the-units-or-the-rest-timer) | Use this when someone wants other units, or a rest timer between sets. | Changes |
+| [Import workouts](#import-workouts) | Adds the workouts of a CSV file from Strong, Hevy or FitNotes, one that Workouts saved, or any table with a date, an exercise and numbers. | Changes |
+| [Take back an import](#take-back-an-import) | Removes the workouts one import added, and the exercises it brought that nothing else uses. | Changes |
 
 ## List recent workouts
 
@@ -339,36 +342,74 @@ It takes nothing.
 | `rows` | integer |  |
 | `workouts` | integer |  |
 
-## Name workouts and plans for a link
+## Check a file of workouts before importing
 
-`workouts.linked.items.v1`
+`workouts.import.preview.v1`
 
-For links between items of different apps: what the workouts and plans with these keys are called, or which ones a few words find: their title and day, never the sets. Only Mini's own linking asks this. To find out more, use workouts.get.v1 or workouts.plan.list.v1.
+Says what importing a file would add, which workouts are already here and which rows are left out and why. Changes nothing.
 
 **Changes nothing. Nobody is asked.**
 
 ```js
-const out = await ctx.invoke("workouts.linked.items.v1", {});
+const out = await ctx.invoke("workouts.import.preview.v1", { text: "Call the plumber" });
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
-| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
-| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
-| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+| `text` (needed) | string | The content of the CSV file. At most 4000000 characters. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. |
+| `weightUnit` | "kg", "lb" | What weights are in when the file does not say. Left out, the person's own unit. |
+| `distanceUnit` | "km", "mi" | What distances are in when the file does not say. Left out, the person's own unit. |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `items` | list of objects |  |
-| `items[].key` | string |  |
-| `items[].title` | string |  |
-| `items[].kind` | string |  |
-| `items[].detail` | string |  |
+| `adds` | integer |  |
+| `message` | string |  |
+| `sample` | list of list of stringss | The first of what would be added. |
+| `notes` | list of strings | What is already here and what does not come along. |
+| `leftOut` | integer |  |
+| `leftReasons` | list of strings |  |
+| `leftRows` | list of objects |  |
+| `leftRows[].line` | integer |  |
+| `leftRows[].text` | string |  |
+| `leftRows[].reason` | string |  |
+| `from` | string | The app it came from, like Strong, when that is known. |
+| `dayFirst` | boolean |  |
+| `dayExample` | object | A date that fits both ways, and how it was read. |
+| `dayExample.text` | string |  |
+| `dayExample.date` | string |  |
+| `asksWeight` | boolean | True when the file has weights without a unit. |
+| `weightUnit` | string |  |
+| `asksDistance` | boolean |  |
+| `distanceUnit` | string |  |
+
+## See the last import
+
+`workouts.import.last.v1`
+
+The last file that was imported and can still be taken back, when there is one.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("workouts.import.last.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `last` | object |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.count` | integer |  |
+| `last.at` | integer |  |
 
 ## Write down a workout
 
@@ -868,6 +909,7 @@ const out = await ctx.invoke("workouts.setup.set.v1", {});
 | `weightUnit` | "kg", "lb" |  |
 | `distanceUnit` | "km", "mi" |  |
 | `restSeconds` | integer | 0 turns it off. 0 to 900. |
+| `guess` | boolean | true: the units are worked out and not the person's own words, so the first unit they type takes their place. |
 
 **What comes back**
 
@@ -877,3 +919,61 @@ const out = await ctx.invoke("workouts.setup.set.v1", {});
 | `distanceUnit` | "km", "mi" |  |
 | `restSeconds` | integer |  |
 | `decided` | boolean |  |
+
+## Import workouts
+
+`workouts.import.v1`
+
+Adds the workouts of a CSV file from Strong, Hevy or FitNotes, one that Workouts saved, or any table with a date, an exercise and numbers. Workouts that are already here are not added again. Check it first with workouts.import.preview.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("workouts.import.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 4000000 characters. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. |
+| `weightUnit` | "kg", "lb" | What weights are in when the file does not say. Left out, the person's own unit. |
+| `distanceUnit` | "km", "mi" | What distances are in when the file does not say. Left out, the person's own unit. |
+| `name` | string | The file's name, to show the person. At most 200 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `added` | integer |  |
+| `alreadyHere` | integer |  |
+| `leftOut` | integer |  |
+| `message` | string |  |
+| `undo` | object |  |
+
+## Take back an import
+
+`workouts.import.undo.v1`
+
+Removes the workouts one import added, and the exercises it brought that nothing else uses. Workouts the person changed since then stay.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("workouts.import.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The import's id, from workouts.import.v1 or workouts.import.last.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer |  |
+| `message` | string |  |

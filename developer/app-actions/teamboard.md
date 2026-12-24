@@ -12,7 +12,6 @@ Your organisation's shared task board. Tasks belong to a workspace or project an
 | [See who has room](#see-who-has-room) | How a team board's open tasks are spread, beside each person's next two weeks as they share them: days away, busy time and tasks on the other boards you can open. | Reads |
 | [Find the tasks linked to an item](#find-the-tasks-linked-to-an-item) | Lists the tasks on the board that were made from one note, canvas, Creative session or card of a session, or linked to it: open ones first, at most 20 (or as many as you name in tasks), and how many there are and are done. | Reads |
 | [Find what on a canvas is linked to tasks](#find-what-on-a-canvas-is-linked-to-tasks) | Every frame or group of shapes of one canvas board that was added to a task on the current board with Add to a task, and the task it is on, in one read: open tasks first, at most 500, and how many there are in all. | Reads |
-| [Name tasks for a link](#name-tasks-for-a-link) | For links between items of different apps: what the tasks with these keys are called, or which tasks a few words find. | Reads |
 | [List a board’s columns, fields and milestones](#list-a-boards-columns-fields-and-milestones) | Lists the columns, custom fields (id, name, type, options, required) and open milestones of the board that is open, or of the project you name. | Reads |
 | [List projects](#list-projects) | Lists the projects of the current workspace (id, name), so a task can be added to a named one. | Reads |
 | [List the people on a project](#list-the-people-on-a-project) | Lists the people who can be assigned tasks on a project, or on the current board when no project is named (id, name, email). | Reads |
@@ -264,37 +263,6 @@ const out = await ctx.invoke("teamboard.work.linked.v1", { from: "canvas" });
 | --- | --- | --- |
 | `links` | list of objects | {back, task}: back is the view params that open the item in Canvas, {go?, board?}, without go for the whole board; task is {id, title, column, done, assignee?, due?}, as Tasks an item is linked to answers them. |
 | `total` | number | How many links there are, also when fewer are listed. |
-
-## Name tasks for a link
-
-`teamboard.linked.items.v1`
-
-For links between items of different apps: what the tasks with these keys are called, or which tasks a few words find. Never their notes. Only Mini's own linking asks this. To find out more, use teamboard.tasks.list.v1.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("teamboard.linked.items.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
-| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
-| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
-| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `items` | list of objects |  |
-| `items[].key` | string |  |
-| `items[].title` | string |  |
-| `items[].kind` | string |  |
-| `items[].detail` | string |  |
 
 ## List a board’s columns, fields and milestones
 

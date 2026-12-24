@@ -1,6 +1,10 @@
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
+import { saveCsv } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, EmptyPanel, ErrorNote, IconButton, ListRow, MenuItem, Pill, Popover, Select, Skeleton, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, IconButton, LinkButton, ListRow, MenuItem, MenuSep, Pill, Popover, Select, Skeleton, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, vehicles } from "./api";
@@ -8,10 +12,11 @@ import { amountText, type Book, distanceText, economyText, type FillRow, type Ki
 import { guessCurrency } from "@mini/types/currencies";
 import { dateText } from "./days";
 import { FillForm, PaperForm, VehicleForm, WorkForm } from "./dialogs";
+import { ImportVehicle } from "./ImportVehicle";
 import { toKept } from "./money";
 import { useBook } from "./useBook";
 import { sayMoney } from "./viewMoney";
-import type { Changed } from "./worker";
+import type { Changed, Undo } from "./worker";
 
 const TITLE = "Car and bike";
 const TOAST_MS = 8000;
@@ -20,7 +25,7 @@ const MORE_WIDTH = 220;
 const FEW = 5;
 const PAPER_STARTERS = ["Insurance", "Pollution check", "Road tax", "Next service"];
 
-type Open = { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string };
+type Open = { kind: "import"; brought?: BroughtFile[] } | { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string };
 type Save = "vehicles.vehicle.v1" | "vehicles.fill.v1" | "vehicles.work.v1" | "vehicles.paper.v1";
 
 const vehicleOf = (params: unknown): string => { const v = (params as { vehicle?: unknown } | null | undefined)?.vehicle; return typeof v === "string" ? v : ""; };
@@ -76,6 +81,31 @@ export function App() {
     };
     setToasts((all) => [...all, { id, text, duration: TOAST_MS, actions: [{ label: "Undo", run: () => void back() }] }]);
   }
+  /** An import is taken back by its own action, which says what stayed. */
+  async function brought(text: string, vehicle: string | undefined, undo?: Undo): Promise<void> {
+    if (vehicle) setWanted(vehicle);
+    await reload(vehicle);
+    const id = ++toastId.current;
+    const back = async () => {
+      drop(id);
+      try { const r = await mini.call<{ message: string }>(undo?.action ?? "", undo?.input); await reload(); await brought(r.message, undefined); } catch (e) { failed(e); }
+    };
+    setToasts((all) => [...all, { id, text: text.replace(/\.$/, ""), duration: TOAST_MS, ...(undo ? { actions: [{ label: "Undo", run: () => void back() }] } : {}) }]);
+  }
+  async function takeOut(): Promise<void> {
+    setMore(null);
+    try {
+      const f = await vehicles.call("vehicles.export.v1", { ...(book ? { vehicle: book.vehicle.id } : {}) });
+      if (!saveCsv(f.name, f.csv)) throw new Error("The file could not be saved from this window.");
+      setToasts((all) => [...all, { id: ++toastId.current, text: `Saved ${f.rows} ${f.rows === 1 ? "entry" : "entries"} as ${f.name}`, duration: TOAST_MS }]);
+    } catch (e) { failed(e); }
+  }
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    if (!shown) return false;
+    if (dialog?.kind !== "import" && (dialog || windowOpen())) return "Finish what is open in Car and bike first.";
+    setDialog({ kind: "import", brought: files });
+    return undefined;
+  });
   const save = (action: Save, words: string | ((what: unknown) => string)) => async (input: Record<string, unknown>) => {
     const done = await vehicles.call(action, action === "vehicles.vehicle.v1" || input.id ? input : { ...input, vehicle: book?.vehicle.id });
     close();
@@ -95,7 +125,8 @@ export function App() {
   const say = (cost: number) => sayMoney(toKept(cost), v?.currency ?? "");
   const common = book && { book, today, onClose: close };
   const dialogs = dialog && (
-    dialog.kind === "vehicle" ? <VehicleForm {...(dialog.edit && book ? { row: book.vehicle, onDelete: remove(book.vehicle.id, `Deleted: ${book.vehicle.name}, with everything written down about it`) } : {})} {...(dialog.as ? { kind: dialog.as } : {})} currency={v?.currency ?? myCurrency()} onSave={save("vehicles.vehicle.v1", dialog.edit ? "Vehicle changed" : "Vehicle added")} onClose={close} />
+    dialog.kind === "import" ? <ImportVehicle cars={shown?.cars ?? []} shown={book?.vehicle.id} today={today} brought={dialog.brought} onDone={brought} onFail={failed} onClose={close} />
+    : dialog.kind === "vehicle" ? <VehicleForm {...(dialog.edit && book ? { row: book.vehicle, onDelete: remove(book.vehicle.id, `Deleted: ${book.vehicle.name}, with everything written down about it`) } : {})} {...(dialog.as ? { kind: dialog.as } : {})} currency={v?.currency ?? myCurrency()} onSave={save("vehicles.vehicle.v1", dialog.edit ? "Vehicle changed" : "Vehicle added")} onClose={close} />
     : !common ? null
     : dialog.kind === "fill" ? <FillForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
     : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
@@ -116,7 +147,8 @@ export function App() {
           : !book || !v ? (
             <EmptyPanel fill level={2} icon="map" title="What do you drive or ride?" body="Write down each fill-up and see how far a litre really goes. Keep the last day of the insurance and the next service here too.">
               <div class="vh-first"><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle" })}>Add your car</Button>
-              <div class="vh-inline vh-middle"><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "scooter" })}>A scooter</Button><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "bike" })}>A bike</Button></div></div>
+              <div class="vh-inline vh-middle"><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "scooter" })}>A scooter</Button><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "bike" })}>A bike</Button></div>
+              <p class="muted">Coming from another app? <LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import your fill-ups</LinkButton></p></div>
             </EmptyPanel>
           ) : <>
             {error && <ErrorNote error={error} />}
@@ -147,6 +179,9 @@ export function App() {
       {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="edit" onClick={() => { setMore(null); setDialog({ kind: "vehicle", edit: true }); }}>Change this vehicle</MenuItem>
         <MenuItem icon="plus" onClick={() => { setMore(null); setDialog({ kind: "vehicle" }); }}>Add another vehicle</MenuItem>
+        <MenuSep />
+        <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import fill-ups</MenuItem>
+        <MenuItem icon="download" onClick={() => void takeOut()}>Export as a table</MenuItem>
       </Popover>}
       {dialogs}
       <ToastStack items={toasts} onDismiss={drop} />
