@@ -285,7 +285,8 @@ describe("the notes behind it", () => {
     expect(stored("n_rent")?.day).toBe(day(9));
   });
   it("a done in another window ends the Undo here", async () => {
-    put("n_rent", TODAY); await start(); await press(named("Later: Studio rent")); await press(all('[role="menuitem"]')[0]);
+    sdk.store.set("local:ws_1|note:n_odd", { id: "n_odd", text: 5 }); put("n_odd", day(1));
+    put("n_rent", TODAY); await start(); expect(stored("n_odd")).toBeDefined(); await press(named("Later: Studio rent")); await press(all('[role="menuitem"]')[0]);
     expect(group()?.querySelector(".back-undo")).not.toBeNull();
     await act(async () => { await mini.kv.delete("back:n_rent"); }); await later(100);
     expect(group()).toBeNull();

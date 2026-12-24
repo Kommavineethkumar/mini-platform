@@ -40,8 +40,8 @@ export async function writeBack(prefix: string, id: string, was: Back | null, ne
   return swapped !== false;
 }
 
-/** The notes with these ids as they are stored now, for those older than the list holds: "trash" for one in Trash, null for one that is gone. */
+/** The notes with these ids as they are stored now, for those older than the list holds: "trash" for one in Trash (or that cannot be read as a note), null only for one that is gone. */
 export async function readOlder(ids: readonly string[], ws: Ws): Promise<Map<string, NoteView | "trash" | null>> {
   const rows = await many(ids.map((id) => KEY_PREFIX + id), ws);
-  return new Map(ids.map((id) => [id, kinStoredNote(rows.get(KEY_PREFIX + id), id)]));
+  return new Map(ids.map((id) => { const v = rows.get(KEY_PREFIX + id); return [id, v === undefined || v === null ? null : kinStoredNote(v, id) ?? "trash"]; }));
 }

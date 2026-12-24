@@ -16,7 +16,7 @@ import { matchesQuick, type QuickFilter } from "../quickFilters";
 import type { Announce, NotesRefs, Sel } from "../ui/types";
 import { BackToday, ComingBack, LaterButton, type BackEntry, type BackNote, type LaterChoice } from "./BackList";
 import { BackSheet } from "./BackSheet";
-import { BACK_PREFIX, backLine, backToday, below, comingBack, onDay, shortDay, teamPrefix, type Back, type Section } from "./model";
+import { BACK_PREFIX, addDays, backLine, backToday, below, comingBack, dayMonth, onDay, teamPrefix, type Back, type Section } from "./model";
 import { readBacks, readOlder, sameBack, writeBack } from "./store";
 import { useLocalDay } from "./useLocalDay";
 import "./bringback.css";
@@ -238,7 +238,7 @@ export function useBringBack({ workspace, draftRef }: NotesRefs, { sel, notes, r
   }, [all, notes === null, today, listed, older, acts, inTrash, viewing, query, tag, kind, quick]);
   const dueNotes = useMemo(() => entries.flatMap((e) => (e.did ? [] : [e.note])), [entries]);
   const above = useMemo(() => new Set(dueNotes.map((n) => n.id)), [dueNotes]);
-  const marks = useMemo(() => (waiting?.length ? new Map(waiting.map((w) => [w.back.id, shortDay(w.back.day, today)])) : NO_MARKS), [waiting, today]);
+  const marks = useMemo(() => (waiting?.length ? new Map(waiting.map((w) => [w.back.id, w.back.day === addDays(today, 1) ? "tomorrow" : dayMonth(w.back.day, today)])) : NO_MARKS), [waiting, today]);
   const split = useRef<{ from: readonly Section[]; above: ReadonlySet<string>; named: boolean; to: readonly Section[] }>();
   const sections = <T extends Section>(from: T[]): T[] => {
     const s = split.current, named = entries.length > 0;
@@ -291,7 +291,7 @@ export function useBringBack({ workspace, draftRef }: NotesRefs, { sel, notes, r
         <span class="back-acts">
           {act ? <Button size="sm" class="back-undo" onClick={() => void undo(act.was.id)}>Undo</Button>
             : mine && (mine.day <= today
-              ? <><Button size="sm" icon="check" onClick={() => void done(mine, title())}>Done</Button><LaterButton kind="ghost" today={today} onLater={(choice, from) => void later(mine, title(), choice, from)} /></>
+              ? <><Button size="sm" onClick={() => void done(mine, title())}>Done</Button><LaterButton kind="ghost" today={today} onLater={(choice, from) => void later(mine, title(), choice, from)} /></>
               : <><Button size="sm" kind="ghost" haspopup="dialog" onClick={(e) => { const from = e.currentTarget as HTMLElement; ask(mine.id, title(), mine, true, () => from.focus({ preventScroll: true })); }}>Change</Button><Button size="sm" kind="ghost" onClick={() => void done(mine, title())}>Done</Button></>)}
         </span>
       </section>

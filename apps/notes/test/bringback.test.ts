@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import { addMonths, awayWords, backLine, backOf, backToday, below, cleanWhy, comingBack, daysBetween, onDay, quickDays, shortDay, untilTomorrow, type Back } from "../src/bringback/model";
 import { readWhen } from "../src/bringback/when";
 import type { NoteView } from "../src/core";
+import { backKey } from "../src/bringback/model";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
 
 const THU = "2026-12-24", GB = ["en-GB"], US = ["en-US"];
 const at = (text: string, today = THU, locales = GB) => { const w = readWhen(text, today, locales); return w.day ?? w.why; };
@@ -89,6 +92,7 @@ describe("words", () => {
     expect(backLine({ day: "2026-12-21" }, THU, "en-GB")).toBe("Back since Monday 21 December");
     expect(onDay("2028-01-04", THU, "en-GB")).toMatch(/^on Tuesday,? 4 January 2028$/);
     expect(shortDay("2027-01-04", THU, "en-GB")).toMatch(/^Mon,? 4 Jan$/);
+    expect([awayWords("2027-01-07", THU), awayWords("2027-01-08", THU)]).toEqual(["in 2 weeks", "in 15 days"]);
     expect(["2026-12-25", "2027-01-01", "2027-01-21", "2027-03-24", "2029-12-24"].map((d) => awayWords(d, THU))).toEqual(["tomorrow", "in 8 days", "in 4 weeks", "in 3 months", "in 3 years"]);
   });
 });
@@ -105,4 +109,16 @@ describe("where a note stands", () => {
     expect(below(sections, new Set(["a", "c"]))).toEqual([{ label: "Notes", items: [n("b")] }]);
     expect(below(sections, new Set())).toBe(sections);
   });
+});
+
+it("a note deleted for good takes its day with it; Trash, a restore and an edit keep it", async () => {
+  const f = fakeCtx(), run = worker as unknown as Record<string, (input: unknown, ctx: unknown) => Promise<{ id: string }>>;
+  const call = (action: string, input: unknown) => (run[action] as (input: unknown, ctx: unknown) => Promise<{ id: string }>)(input, f.ctx);
+  const { id } = await call("notes.create.v1", { text: "Rent" }), kept = back(id, THU);
+  f.store.set(backKey(id), kept);
+  await call("notes.update.v1", { id, text: "Rent, again" });
+  await call("notes.delete.v1", { id }); await call("notes.restore.v1", { id }); await call("notes.delete.v1", { id });
+  expect(f.store.get(backKey(id))).toEqual(kept);
+  await call("notes.delete.v1", { id, permanent: true });
+  expect(f.store.has(backKey(id))).toBe(false);
 });

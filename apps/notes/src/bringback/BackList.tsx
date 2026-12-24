@@ -6,7 +6,7 @@ import { NoteRow } from "../NoteRow";
 import type { NoteView } from "../core";
 import type { Picking } from "../picknotes/usePickNotes";
 import { walkRows } from "../shelf/ShelfRail";
-import { addDays, daysBetween, longDay, quickDays, shortDay, type Back } from "./model";
+import { addDays, daysBetween, dayMonth, longDay, quickDate, quickDays, shortDay, type Back } from "./model";
 
 /** The rows shown before "Show more": after a long time away the notes themselves stay in reach. */
 export const BACK_FIRST = 5;
@@ -28,7 +28,7 @@ export function LaterButton({ name, today, onLater, kind }: { name?: string; tod
         onClick={(e) => { const from = e.currentTarget as HTMLElement, box = from.getBoundingClientRect(); setAt(at ? null : { x: box.left, y: box.bottom + 4, from }); }}>Later<Icon name="down" size={12} /></Button>
       {at && (
         <Popover x={at.x} y={at.y} width={230} label="Bring back later" onClose={close}>
-          {quickDays(today).slice(0, 3).map((q) => <MenuItem key={q.id} icon="clock" sub={shortDay(q.day, today)} onClick={() => choose({ day: q.day })}>{q.label}</MenuItem>)}
+          {quickDays(today).slice(0, 3).map((q) => <MenuItem key={q.id} icon="clock" sub={quickDate(q, today)} onClick={() => choose({ day: q.day })}>{q.label}</MenuItem>)}
           <MenuItem icon="cal" onClick={() => choose("pick")}>Pick a day…</MenuItem>
         </Popover>
       )}
@@ -60,16 +60,16 @@ export function BackToday({ entries, today, openId, pick, onOpen, onDone, onLate
         {shown.map((e) => (e.did ? (
           <li key={e.back.id} class="back-did" data-back={e.back.id}>
             <Icon name={e.did === "done" ? "check" : "clock"} size={13} />
-            <span class="back-did-words"><span class="back-did-what">{e.did === "done" ? "Done" : e.to === addDays(today, 1) ? "Tomorrow" : shortDay(e.to ?? today, today)}</span><bdi>{e.title}</bdi></span>
+            <span class="back-did-words"><span class="back-did-what">{e.did === "done" ? "Done" : `Back ${e.to === addDays(today, 1) ? "tomorrow" : dayMonth(e.to ?? today, today)}`}</span><bdi>{e.title}</bdi></span>
             <Button size="sm" kind="ghost" class="back-undo" onClick={() => onUndo(e.back.id)}>Undo<span class="sr-only">: {e.title}</span></Button>
           </li>
         ) : (
           <li key={e.back.id} class={`back-row${pick ? " pickable" : ""}`} data-back={e.back.id} data-picked={pick?.has(e.back.id) ? "" : undefined} data-open={openId === e.back.id ? "" : undefined} data-why={e.back.why ? "" : undefined}>
             <NoteRow note={e.note} query="" selected={openId === e.back.id} inTrash={false} peer={undefined} picked={pick?.has(e.back.id)} onPick={onOpen} />{pick?.box(e.note)}
             <div class="back-acts">
-              {e.back.day < today && <span class="back-since">Since {daysBetween(e.back.day, today) === 1 ? "yesterday" : shortDay(e.back.day, today)}</span>}
-              <Button size="sm" class="back-done" icon="check" label={`Done: ${e.note.title}`} onClick={() => onDone(e.back)}>Done</Button>
+              <Button size="sm" class="back-done" label={`Done: ${e.note.title}`} onClick={() => onDone(e.back)}>Done</Button>
               <LaterButton name={e.note.title} kind="ghost" today={today} onLater={(choice, from) => onLater(e.back, choice, from)} />
+              {e.back.day < today && <span class="back-since" title={`Back since ${longDay(e.back.day, today)}`}>Since {daysBetween(e.back.day, today) === 1 ? "yesterday" : dayMonth(e.back.day, today)}</span>}
             </div>
           </li>
         )))}

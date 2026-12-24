@@ -21,8 +21,8 @@
 .notes .back-row .item:is(:hover, [aria-current="true"]) { background: transparent; box-shadow: none; }
 .notes .back-row :is(.when, .tasks) { display: none; }
 .notes .back-row[data-why] .sub { color: var(--ink2); white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.notes .back-row .back-acts { justify-content: flex-end; padding: 0 var(--sp-15) var(--sp-15) var(--sp-25); }
-.notes .back-since { flex: 1; min-width: 0; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .back-row .back-acts { padding: var(--sp-05) var(--sp-25) var(--sp-2); }
+.notes .back-since { flex: 1; min-width: 0; text-align: end; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .back-later svg { margin-inline-start: calc(-1 * var(--sp-05)); }
 /* What was just done with a row, in its place. */
 .notes .back-did { display: flex; align-items: center; gap: var(--sp-15); min-height: 34px; margin: 0 var(--sp-15) 1px; padding: 0 var(--sp-15) 0 var(--sp-25); font-size: var(--fs-sm); color: var(--muted); animation: mini-fade var(--dur-enter) var(--ease) backwards; }

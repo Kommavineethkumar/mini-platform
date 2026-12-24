@@ -1,7 +1,7 @@
 // "Bring back…" (labs): when, in one press or in the person's own words, and why, if they like. The button says the day it will be.
 import { Button, Dialog, Field, IconButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { WHY_MOST, awayWords, cleanWhy, longDay, onDay, quickDays, shortDay, type Back, type QuickId } from "./model";
+import { WHY_MOST, awayWords, cleanWhy, longDay, onDay, quickDate, quickDays, type Back, type QuickId } from "./model";
 import { WHEN_NOT, readWhen, writeWhen } from "./when";
 
 export function BackSheet({ title, was, today, onSave, onClose }: {
@@ -54,7 +54,7 @@ export function BackSheet({ title, was, today, onSave, onClose }: {
   const stop = chosen ?? "tomorrow";
 
   return (
-    <Dialog class="back-sheet" title={was ? "Change when it comes back" : "Bring this note back"} sub={<bdi>{title}</bdi>} width={400} onClose={onClose}
+    <Dialog class="back-sheet" title={ahead ? "Change when it comes back" : "Bring this note back"} sub={<bdi>{title}</bdi>} width={400} onClose={onClose}
       first={read ? '.back-other input[type="text"]' : '[role="radio"][tabindex="0"]'}
       footer={<Button kind="primary" busy={busy} disabled={!day || busy} onClick={() => void save()}>{day ? `Bring back ${onDay(day, today)}` : "Bring back"}</Button>}>
       {/* biome-ignore lint/a11y/useSemanticElements: the choices are drawn as tiles with two lines, which a native radio cannot be */}
@@ -62,13 +62,13 @@ export function BackSheet({ title, was, today, onSave, onClose }: {
         {quick.map((q) => (
           // biome-ignore lint/a11y/useSemanticElements: as above
           <button key={q.id} type="button" role="radio" aria-checked={chosen === q.id} tabIndex={q.id === stop ? 0 : -1} data-day={q.id} class="back-tile" onClick={() => choose(q.id)}>
-            <span class="back-name">{q.label}</span><span class="back-date">{shortDay(q.day, today)}</span>
+            <span class="back-name">{q.label}</span><span class="back-date">{quickDate(q, today)}</span>
           </button>
         ))}
       </div>
       <div class="back-other">
-        <Field label="Or another day" value={typed} onInput={(v) => { setTyped(v); setNo(""); }} onEnter={() => void save()} placeholder="Friday, 12 March, in 3 weeks"
-          hint={<span role="status" class={read?.day ? "back-read" : undefined}>{read ? (read.day !== null ? `${longDay(read.day, today)}, ${awayWords(read.day, today)}` : WHEN_NOT[read.why]) : "Write it the way you would say it."}</span>}
+        <Field label="Or another day" value={typed} onInput={(v) => { setTyped(v); setNo(""); }} onEnter={() => void save()} placeholder="Friday"
+          hint={<span role="status" class={read?.day ? "back-read" : undefined}>{read ? (read.day !== null ? `${longDay(read.day, today)}, ${awayWords(read.day, today)}` : WHEN_NOT[read.why]) : "“12 March” and “in 3 weeks” work too."}</span>}
           trailing={<span class="back-cal"><input ref={calendar} type="date" tabIndex={-1} aria-hidden="true" min={quick[0]?.day} onChange={(e) => { const v = e.currentTarget.value; if (v) setTyped(writeWhen(v, today)); }} /><IconButton icon="cal" label="Choose from a calendar" onClick={openCalendar} /></span>} />
       </div>
       <Field label="Why, if you like" value={why} onInput={(v) => setWhy(Array.from(v).slice(0, WHY_MOST).join(""))} onEnter={() => void save()} placeholder="Ask about the price" error={no || undefined} />

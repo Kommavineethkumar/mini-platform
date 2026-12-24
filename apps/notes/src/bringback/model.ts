@@ -68,6 +68,11 @@ export const longDay = (day: string, today: string, locale?: string): string =>
 /** Mon 4 Jan, for a row or a tile. */
 export const shortDay = (day: string, today: string, locale?: string): string =>
   dateOf(day).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short", ...(far(day, today) ? { year: "numeric" } : {}) });
+/** 4 Jan, where there is room for no more, or its weekday is said already. */
+export const dayMonth = (day: string, today: string, locale?: string): string =>
+  dateOf(day).toLocaleDateString(locale, { day: "numeric", month: "short", ...(far(day, today) ? { year: "numeric" } : {}) });
+/** The date beside a near choice: "Monday" needs no "Mon" after it. */
+export const quickDate = (q: QuickDay, today: string, locale?: string): string => (q.id === "weekday" ? dayMonth : shortDay)(q.day, today, locale);
 /** In a sentence, after "Back": "tomorrow", "on Monday 4 January". */
 export const onDay = (day: string, today: string, locale?: string): string =>
   day === addDays(today, 1) ? "tomorrow" : `on ${longDay(day, today, locale)}`;
@@ -75,7 +80,7 @@ export const onDay = (day: string, today: string, locale?: string): string =>
 export function awayWords(day: string, today: string): string {
   const n = daysBetween(today, day);
   if (n === 1) return "tomorrow";
-  if (n < 21) return `in ${n} days`;
+  if (n < 14 || (n < 28 && n % 7)) return `in ${n} days`;
   if (n < 70) return `in ${Math.round(n / 7)} weeks`;
   return n < 700 ? `in ${Math.round(n / 30.44)} months` : `in ${Math.round(n / 365.25)} years`;
 }
