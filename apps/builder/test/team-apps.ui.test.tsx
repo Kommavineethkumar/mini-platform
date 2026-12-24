@@ -10,7 +10,7 @@ import { commit, withApp } from "../src/core/app/history";
 import type { HostModel } from "../src/core/app/model";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
-import { openTeamApps, type TeamApp, type TeamApps } from "../src/core/teamApps";
+import { openTeamApps, type TeamApp, type TeamApps, type TeamPage } from "../src/core/teamApps";
 import { teamCopy } from "../src/core/teamCopy";
 import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
@@ -194,6 +194,19 @@ describe("showing an app to the team", () => {
     await press(ben.button("Apps"));
     await until("the shelf again", () => line().includes("2 comments"));
     expect(line()).not.toContain("new");
+  });
+  it("shows the apps of the place in front when the person goes to another project", async () => {
+    const team = fakeTeam(), other = fakeTeam();
+    const put = async (t: ReturnType<typeof fakeTeam>, name: string) => { const a = await openTeamApps(t.person("ua", "Asha")); await a?.show({ projectId: "0f0f", name, about: "", number: 1, page: { header, html: page(name) } as TeamPage }); a?.close(); };
+    await put(team, "Habits"); await put(other, "Trips");
+    let now = team, tell = (): void => {};
+    const ben = await builder(team, "ub", "Ben", { teamApps: () => openTeamApps(now.person("ub", "Ben")), onTeam: (f) => { tell = f; return () => {}; } });
+    await ben.start(draftOf("focus"));
+    const shelf = () => ben.root.querySelector(".bd-team-shelf")?.textContent ?? "";
+    await until("the first team's app", () => shelf().includes("Habits"));
+    now = other; await act(async () => { tell(); });
+    await until("the other team's app", () => shelf().includes("Trips"));
+    expect(shelf()).not.toContain("Habits");
   });
   it("tells the team what is new with a version, from what the maker asked for", async () => {
     const { team, asha, draft } = await shown();
