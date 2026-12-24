@@ -303,11 +303,11 @@ describe("what is new, all of it", () => {
   });
 
   it("stands before the box to write in, but does not push that away under somebody who types", async () => {
-    const before = () => !!(player().compareDocumentPosition(must(root.querySelector('[aria-label="Debrief text"]'))) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const { kim, key } = await shares(); await show(); await press("Debrief"); expect(before()).toBe(true);
-    await write(must(root.querySelector<HTMLTextAreaElement>('[aria-label="Debrief text"]')), "We met"); expect(before()).toBe(true);
+    const isFirst = () => !!(player().compareDocumentPosition(must(root.querySelector('[aria-label="Debrief text"]'))) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const { kim, key } = await shares(); await show(); await press("Debrief"); expect(isFirst()).toBe(true);
+    await write(must(root.querySelector<HTMLTextAreaElement>('[aria-label="Debrief text"]')), "We met"); expect(isFirst()).toBe(true);
     await act(async () => { await kim.stop(key); }); await settled(); expect(root.querySelector(".li-now")).toBeNull();
-    await act(async () => { await kim.share("k2", NOTES); }); await settled(); expect(before()).toBe(false);
+    await act(async () => { await kim.share("k2", NOTES); }); await settled(); expect(isFirst()).toBe(false);
   });
 
   it("does not call a handoff heard that was skipped or stopped, and an opened one is not offered again", async () => {
