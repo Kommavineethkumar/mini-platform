@@ -4892,7 +4892,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "The teammate's name or email address, or with conversation its title as it was read. The person sees it when they are asked."
+            "description": "The teammate's name or email address, or with conversation its title as it was read, followed by \" · \" and its where when another one has the same title. The person sees it when they are asked."
           },
           "text": {
             "type": "string",
