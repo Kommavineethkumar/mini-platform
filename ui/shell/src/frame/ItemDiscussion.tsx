@@ -13,7 +13,7 @@ import { announce } from "../state/announce";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, type DiscussionSheet } from "../state/itemDiscussions";
 import { listRows, unreadIn, withWords, type DiscussedItem, type DiscussionEntry, type ListFilter } from "../state/itemDiscussionsLogic";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
-import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt } from "../state/itemThreadLogic";
+import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords } from "../state/itemThreadLogic";
 import { openUrl } from "../state/openUrl";
 import { findPeople } from "../state/sharedLayouts";
 import { sharedViews } from "../state/sharedItems";
@@ -174,12 +174,12 @@ function Log({ t, again }: { t: Thread; again: () => void }) {
 const nameOf = (t: Thread, address: string): string => (address === `user:${t.item.scope.self?.id}` ? t.item.scope.self?.name : undefined) || nameFor(t.names, address) || "Someone";
 
 function Comment({ m, run, t, now }: { m: Message; run: boolean; t: Thread; now: number }) {
-  const who = nameOf(t, m.from);
+  const who = nameOf(t, m.from), via = viaWords(m.via);
   return (
     <li class="idisc-msg" data-run={run ? "" : undefined}>
       <span class="idisc-face">{!run && <Avatar name={who} size={24} />}</span>
       <div class="idisc-said">
-        {run ? <span class="sr-only">{who}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span><time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}</div>}
+        {run ? <span class="sr-only">{who}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span>{via && <span class="idisc-via">via {via}</span>}<time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}</div>}
         <p class="idisc-text"><Words body={m.body} t={t} /></p>
       </div>
     </li>
