@@ -3,7 +3,7 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, Context, MiniEvent } from "@mini/types";
 import { api } from "../api/client";
-import { readCoreRoom, writeCoreRoom } from "./coreRooms";
+import { startersIn, writeCoreRoom } from "./coreRooms";
 import { BACK_MAX, backId, backValue, cleanLines, dueBefore, parseBack, type Back, type Cover, type DueTask } from "./cover";
 import { mayTake } from "./firstDay";
 import { peopleOf } from "./firstDayStore";
@@ -71,9 +71,9 @@ export async function lookCover(again = false): Promise<void> {
   const mine = ++turn, me = scope.self.id;
   askedFor = what;
   try {
-    const [room, ...due] = await Promise.all([readCoreRoom(scope, "starters"), ...who.map((a) => readDue(scope, a.id, a.status.day ?? "").catch(() => read.peek()?.due.get(a.id) ?? []))]);
+    const [room, ...due] = await Promise.all([startersIn(scope), ...who.map((a) => readDue(scope, a.id, a.status.day ?? "").catch(() => read.peek()?.due.get(a.id) ?? []))]);
     if (mine !== turn) return;
-    const all = (room?.entries ?? []).flatMap((e) => parseBack(e) ?? []);
+    const all = room.flatMap((e) => parseBack(e) ?? []);
     read.value = { place, scope, backs: all.filter((b) => b.to === me).sort((a, b) => b.at - a.at), mine: new Map(all.filter((b) => b.by.id === me).map((b) => [b.to, b])), due: new Map(who.map((a, i) => [a.id, due[i]])) };
     askedAt = Date.now();
   } catch { /* asked again the next time Home comes up */ }

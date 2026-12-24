@@ -5,7 +5,7 @@ import { readCard, readPage, stepsBetween, takeBack } from "../src/store";
 
 const TODAY = "2026-12-24";
 const card = (x: Partial<Card> = {}): Card => ({ id: "a", name: "Ravi", ...x });
-const person = (x: Partial<Person> = {}): Person => ({ id: "a", name: "Ravi", notes: [], gifts: [], talks: [], ...x });
+const person = (x: Partial<Person> = {}): Person => ({ id: "a", name: "Ravi", notes: [], gifts: [], promises: [], talks: [], ...x });
 const texts = (c: Card, today = TODAY, days = 30) => comingFor(c, today, days).map((x) => x.text);
 
 describe("days", () => {
@@ -173,8 +173,9 @@ describe("what is stored", () => {
   it("leaves out junk and keeps the rest", () => {
     for (const v of [null, 5, "x", [], {}, { id: "a" }, { id: "a", name: 4 }]) expect(readCard(v)).toBeNull();
     expect(readCard({ id: "a", name: "R", birthday: "02-31", circles: [1, "Work"], dates: [null, { title: "x", date: "01-01", yearly: false }, { title: "y", date: "01-01" }], every: "daily", last: "never" })).toEqual({ id: "a", name: "R", circles: ["Work"], dates: [{ title: "y", date: "01-01", yearly: true }] });
-    expect(readPage("junk")).toEqual({ notes: [], gifts: [], talks: [], changes: [] });
-    expect(readPage({ notes: [{ id: "1" }, { id: "2", text: "x" }], gifts: 4, talks: [{ id: "3", date: "2026-02-30" }], changes: [{}] })).toEqual({ notes: [{ id: "2", text: "x" }], gifts: [], talks: [], changes: [] });
+    expect(readPage("junk")).toEqual({ notes: [], gifts: [], promises: [], talks: [], changes: [] });
+    expect(readPage({ promises: [{ id: "1" }, { id: "2", text: "x", by: "soon", done: "2026-12-01" }] }).promises).toEqual([{ id: "2", text: "x", done: "2026-12-01" }]);
+    expect(readPage({ notes: [{ id: "1" }, { id: "2", text: "x" }], gifts: 4, talks: [{ id: "3", date: "2026-02-30" }], changes: [{}] })).toEqual({ notes: [{ id: "2", text: "x" }], gifts: [], promises: [], talks: [], changes: [] });
   });
   it("takes back one change and leaves later ones, unless they touched the same thing", () => {
     const a = person({ phone: "1", notes: [{ id: "n1", text: "one" }, { id: "n2", text: "two" }] });

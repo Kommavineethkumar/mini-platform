@@ -1,7 +1,7 @@
 // Who a person keeps in touch with, and what is worth saying about them today. Pure: the worker, the view, the launcher and the
 // widget all go by these rules. How a Person is kept is store.ts's business.
 import {
-  addDays, addMonths, afterRhythm, agoText, daysBetween, everyText, fullDate, inDays, isDay, isEvery, isLeapDay, isMonthDay, nextYearly, weekdayText, yearOf,
+  addDays, addMonths, afterRhythm, agoText, dateText, daysBetween, everyText, fullDate, inDays, isDay, isEvery, isLeapDay, isMonthDay, nextYearly, weekdayText, yearOf,
   type Every,
 } from "./days";
 
@@ -20,6 +20,8 @@ export const SAID_MAX = 300;
 export const IDEA_MAX = 200;
 export const NOTES_MAX = 100;
 export const GIFTS_MAX = 100;
+export const PROMISE_MAX = 200;
+export const PROMISES_MAX = 50;
 /** Over ten years of talking every few days. Past it the oldest go. */
 export const TALKS_MAX = 1000;
 /** How far ahead "Coming up" looks. */
@@ -33,6 +35,8 @@ export interface OtherDate { title: string; date: string; /** Every year, or tha
 export interface Note { id: string; text: string }
 export interface Gift { id: string; idea: string; /** The day it was given. */ given?: string }
 export interface Talk { id: string; date: string; /** What was said. */ note?: string }
+/** Something the person said they would do for someone. */
+export interface Promised { id: string; text: string; /** The day it is for, when there is one. */ by?: string; /** The day it was done. */ done?: string }
 
 export interface Person {
   id: string; name: string;
@@ -43,7 +47,7 @@ export interface Person {
   /** Not under "Say hello" before this day. */
   later?: string;
   phone?: string; email?: string; address?: string;
-  notes: Note[]; gifts: Gift[];
+  notes: Note[]; gifts: Gift[]; promises: Promised[];
   /** Oldest first. */
   talks: Talk[];
 }
@@ -76,6 +80,18 @@ export function parseNote(v: unknown): string {
 export function parseIdea(v: unknown): string {
   const s = text(v, IDEA_MAX, "A gift idea");
   if (!s) throw problem("Write the gift idea, like “A book about birds”.");
+  return s;
+}
+
+export function parsePromise(v: unknown): string {
+  const s = text(v, PROMISE_MAX, "A promise");
+  if (!s) throw problem("Write what you promised, like “Send the photos”.");
+  return s;
+}
+/** The day a promise is for: `YYYY-MM-DD`, "today" or "tomorrow". One that has passed is taken: it may still be open. */
+export function parseBy(v: unknown, today: string): string {
+  const s = v === "today" ? today : v === "tomorrow" ? addDays(today, 1) : v;
+  if (!isDay(s)) throw problem("Give the day as a date, like 2027-01-02, or “today” or “tomorrow”.");
   return s;
 }
 
@@ -165,27 +181,28 @@ export function withFields(base: Person, f: PersonFields, today: string, known: 
 
 export interface NewPerson extends PersonFields { note?: unknown; lastTalked?: unknown }
 export function newPerson(id: string, f: NewPerson, today: string, known: readonly string[] = []): Person {
-  const p = withFields({ id, name: "", notes: [], gifts: [], talks: [] }, { ...f, name: f.name ?? "" }, today, known);
+  const p = withFields({ id, name: "", notes: [], gifts: [], promises: [], talks: [] }, { ...f, name: f.name ?? "" }, today, known);
   const note = f.note === undefined || f.note === "" ? null : { id: `${id}n`, text: parseNote(f.note) };
   const talks = f.lastTalked === undefined || f.lastTalked === "" ? [] : [{ id: `${id}t`, date: parsePast(f.lastTalked, today) }];
   return { ...p, notes: note ? [note] : [], talks };
 }
 
 /** Someone from a contact file or a table, with what the app's own files hold beside it. */
-export interface Incoming extends PersonFields { name: string; notes?: string[]; gifts?: { idea: string; given?: string }[]; talks?: { date: string; note?: string }[] }
+export interface Incoming extends PersonFields { name: string; notes?: string[]; gifts?: { idea: string; given?: string }[]; promises?: { text: string; by?: string; done?: string }[]; talks?: { date: string; note?: string }[] }
 export function fromFile(id: string, f: Incoming, today: string, known: readonly string[]): Person {
-  const { notes = [], gifts = [], talks = [], ...fields } = f;
-  const p = withFields({ id, name: "", notes: [], gifts: [], talks: [] }, { ...fields, name: fields.name ?? "" }, today, known);
-  if (![notes, gifts, talks].every(Array.isArray)) throw problem("Give the notes, gift ideas and talks as lists.");
+  const { notes = [], gifts = [], promises = [], talks = [], ...fields } = f;
+  const p = withFields({ id, name: "", notes: [], gifts: [], promises: [], talks: [] }, { ...fields, name: fields.name ?? "" }, today, known);
+  if (![notes, gifts, promises, talks].every(Array.isArray)) throw problem("Give the notes, gift ideas, promises and talks as lists.");
   return {
     ...p,
     notes: notes.slice(0, NOTES_MAX).map((t, i) => ({ id: `${id}n${i}`, text: parseNote(t) })),
     gifts: gifts.slice(0, GIFTS_MAX).map((g, i) => ({ id: `${id}g${i}`, idea: parseIdea(g?.idea), ...(g?.given ? { given: parsePast(g.given, today) } : {}) })),
+    promises: promises.slice(0, PROMISES_MAX).map((x, i) => ({ id: `${id}p${i}`, text: parsePromise(x?.text), ...(x?.by ? { by: parseBy(x.by, today) } : {}), ...(x?.done ? { done: parsePast(x.done, today) } : {}) })),
     talks: inOrder(talks.map((t, i) => talkOf(`${id}t${i}`, parsePast(t?.date, today), parseSaid(t?.note)))),
   };
 }
 
-// ---------------------------------------------------------------- talks, notes and gifts
+// ---------------------------------------------------------------- talks, notes, gifts and promises
 
 const talkOf = (id: string, date: string, note: string): Talk => ({ id, date, ...(note ? { note } : {}) });
 /** Oldest first, one day's in the order they were noted. */
@@ -211,7 +228,7 @@ export function changeTalk(p: Person, id: string, date: string, note: string): P
   return { ...p, talks: inOrder(p.talks.map((t) => (t.id === id ? talkOf(id, date, note) : t))) };
 }
 
-export const gone = (what: "talk" | "note" | "gift idea" | "entry"): Error => problem(`That ${what} is not there any more.`, "not_found");
+export const gone = (what: "talk" | "note" | "gift idea" | "promise" | "entry"): Error => problem(`That ${what} is not there any more.`, "not_found");
 export function addNote(p: Person, id: string, note: string): Person {
   if (p.notes.length >= NOTES_MAX) throw problem(`A person can have at most ${NOTES_MAX} notes. Remove one you no longer need first.`, "conflict");
   return { ...p, notes: [...p.notes, { id, text: note }] };
@@ -220,11 +237,25 @@ export function addGift(p: Person, id: string, idea: string, given?: string): Pe
   if (p.gifts.length >= GIFTS_MAX) throw problem(`A person can have at most ${GIFTS_MAX} gift ideas. Remove one you no longer need first.`, "conflict");
   return { ...p, gifts: [...p.gifts, { id, idea, ...(given ? { given } : {}) }] };
 }
-/** Takes away one talk, note or gift idea, whichever has this id. */
+export function addPromise(p: Person, id: string, said: string, by?: string): Person {
+  if (p.promises.length >= PROMISES_MAX) throw problem(`A person can have at most ${PROMISES_MAX} promises. Remove one you no longer need first.`, "conflict");
+  return { ...p, promises: [...p.promises, { id, text: said, ...(by ? { by } : {}) }] };
+}
+/** An empty `by` or `done` takes that day away; one left out stays. */
+export function changePromise(p: Person, id: string, set: { text?: string; by?: string; done?: string }): Person {
+  if (!p.promises.some((x) => x.id === id)) throw gone("promise");
+  return { ...p, promises: p.promises.map((x) => {
+    if (x.id !== id) return x;
+    const by = set.by ?? x.by, done = set.done ?? x.done;
+    return { id, text: set.text ?? x.text, ...(by ? { by } : {}), ...(done ? { done } : {}) };
+  }) };
+}
+/** Takes away one talk, note, gift idea or promise, whichever has this id. */
 export function removeEntry(p: Person, id: string): Person {
   const without = <T extends { id: string }>(list: T[]) => list.filter((x) => x.id !== id);
-  const next = { ...p, notes: without(p.notes), gifts: without(p.gifts), talks: without(p.talks) };
-  if (next.notes.length + next.gifts.length + next.talks.length === p.notes.length + p.gifts.length + p.talks.length) throw gone("entry");
+  const next = { ...p, notes: without(p.notes), gifts: without(p.gifts), promises: without(p.promises), talks: without(p.talks) };
+  const count = (x: Person) => x.notes.length + x.gifts.length + x.promises.length + x.talks.length;
+  if (count(next) === count(p)) throw gone("entry");
   return next;
 }
 
@@ -252,8 +283,8 @@ export interface PersonRow {
   later?: string;
 }
 /** What of a person their row and the dates ahead are made of. */
-export type Card = Pick<Person, "id" | "name" | "circles" | "how" | "birthday" | "dates" | "every" | "since" | "later"> & { last?: string };
-export const cardOf = ({ phone: _p, email: _e, address: _a, notes: _n, gifts: _g, talks, ...card }: Person): Card => { const last = lastTalk({ talks }); return { ...card, ...(last ? { last } : {}) }; };
+export type Card = Pick<Person, "id" | "name" | "circles" | "how" | "birthday" | "dates" | "every" | "since" | "later"> & { last?: string; /** Their promises that are not done yet. */ open?: Promised[] };
+export const cardOf = ({ phone: _p, email: _e, address: _a, notes: _n, gifts: _g, promises, talks, ...card }: Person): Card => { const last = lastTalk({ talks }), open = promises.filter((x) => !x.done); return { ...card, ...(last ? { last } : {}), ...(open.length ? { open } : {}) }; };
 
 /** The day it is time to talk again, or undefined for someone with no rhythm. */
 export const helloDay = (c: Card): string | undefined => { const from = c.last ?? c.since; return c.every && from ? afterRhythm(from, c.every) : undefined; };
@@ -315,6 +346,24 @@ export function comingFor(c: Card, today: string, days: number): Coming[] {
 export const comingAll = (cards: readonly Card[], today: string, days: number): Coming[] =>
   cards.flatMap((c) => (c.birthday || c.dates ? comingFor(c, today, days) : [])).sort((a, b) => a.days - b.days || (a.text < b.text ? -1 : 1));
 
+/** A promise that is not done yet, as the lists show it. */
+export interface Owed {
+  /** The person's id. */
+  id: string; name: string;
+  /** The promise's id. */
+  promise: string; text: string;
+  by?: string;
+  /** Days from today; below 0 its day has passed. */
+  days?: number;
+  /** "for tomorrow", "was for 2 Dec". */
+  when?: string;
+}
+export const byText = (by: string, today: string): string => { const n = daysBetween(today, by); return n < 0 ? `was for ${dateText(by, today)}` : `for ${n < 2 ? inDays(by, today) : weekdayText(by, today)}`; };
+/** Open promises: the ones whose day has passed first, then by day, then those without one. `days`: how far ahead a day may be. */
+export const owedAll = (cards: readonly Card[], today: string, days = Number.POSITIVE_INFINITY): Owed[] =>
+  cards.flatMap((c) => (c.open ?? []).map((x): Owed => ({ id: c.id, name: c.name, promise: x.id, text: x.text, ...(x.by ? { by: x.by, days: daysBetween(today, x.by), when: byText(x.by, today) } : {}) })))
+    .filter((o) => (o.days ?? 0) <= days).sort((a, b) => (a.days ?? 1e9) - (b.days ?? 1e9) || byName(a, b));
+
 /** A birthday of the last few days, while there was no talk on it or since. */
 export interface Passed { id: string; name: string; /** "Ravi's birthday" */ title: string; date: string; /** "yesterday", "3 days ago" */ when: string; /** "turned 40" */ years?: string }
 export const passedAll = (cards: readonly Card[], today: string): Passed[] =>
@@ -349,11 +398,11 @@ export function summaryText(coming: readonly Coming[], people: number): string {
   return people ? `No dates in the next ${COMING_DAYS} days` : "Nobody here yet";
 }
 
-/** The morning reminder: dates today and tomorrow, and how many people to say hello to. It can be seen by others, so it holds no name. */
-export function reminderText(coming: readonly Pick<Coming, "kind" | "days">[], hello: number): string | null {
+/** The morning reminder: dates and promises for today and tomorrow, and how many people to say hello to. It can be seen by others, so it holds no name. */
+export function reminderText(coming: readonly { kind: Coming["kind"] | "promise"; days: number }[], hello: number): string | null {
   const on = (days: number, when: string): string[] => {
-    const n = (kind: Coming["kind"]) => coming.filter((c) => c.days === days && c.kind === kind).length, b = n("birthday"), d = n("date");
-    const what = [b ? (b === 1 ? "a birthday" : `${b} birthdays`) : "", d ? (d === 1 ? "a date to remember" : `${d} dates to remember`) : ""].filter(Boolean).join(" and ");
+    const n = (kind: Coming["kind"] | "promise") => coming.filter((c) => c.days === days && c.kind === kind).length, b = n("birthday"), d = n("date"), p = n("promise");
+    const what = [b ? (b === 1 ? "a birthday" : `${b} birthdays`) : "", d ? (d === 1 ? "a date to remember" : `${d} dates to remember`) : "", p ? (p === 1 ? "a promise" : `${p} promises`) : ""].filter(Boolean).join(" and ");
     return what ? [`${what} ${when}`] : [];
   };
   const said = [...on(0, "today"), ...on(1, "tomorrow"), ...(hello ? [`${hello === 1 ? "1 person" : `${hello} people`} to say hello to`] : [])].join(", ");
@@ -368,6 +417,12 @@ export const talkFacts = (r: PersonRow): string[] => [r.lastText ?? (r.every ? "
 export const wordsOf = (query: string): string[] => fold(query).split(/\s+/).filter(Boolean);
 /** Whether every word is in the name, the circles or how they are known. */
 export const matches = (r: Pick<PersonRow, "name" | "circles" | "how">, words: readonly string[]): boolean => { const all = fold(`${r.name} ${r.circles?.join(" ") ?? ""} ${r.how ?? ""}`); return words.every((w) => all.includes(w)); };
+
+/** The others whose name holds every word of `name`: someone of exactly that name was taken, and they may have been meant. */
+export function alsoCalled<T extends { id: string; name: string }>(people: readonly T[], name: string, taken: string): string[] {
+  const words = wordsOf(name);
+  return people.filter((p) => { const n = wordsOf(p.name); return p.id !== taken && words.every((w) => n.includes(w)); }).sort(byName).map((p) => p.name).slice(0, 5);
+}
 
 /** The person meant by `name`: the exact name, else the only one that holds every word of it. */
 export function findByName<T extends { id: string; name: string; circles?: string[]; how?: string }>(people: readonly T[], name: string): T {
