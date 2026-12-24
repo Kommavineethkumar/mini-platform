@@ -449,6 +449,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
   .bd-side .bd-n { flex: none; width: auto; }
   /* The tool row scrolls sideways here; an end that hides more tools fades, so the row reads as scrollable. */
   .bd-side { scrollbar-width: none; }
+  :root[data-platform="windows"] .bd-side { scrollbar-width: none; } /* the kit's thin-bar rule for every element weighs more than one class */
   .bd-side[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); }
   .bd-side[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); }
   .bd-side[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); }

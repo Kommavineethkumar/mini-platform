@@ -2077,8 +2077,8 @@ export function App() {
 
         {(tabs.length > 0 || dryTab?.ghost) && (
           <div ref={tabStrip} class="tabs" role="tablist" aria-label="Open files" onWheel={(e) => {
-            // The strip has no scrollbar, and an ordinary mouse wheel only turns up and down.
-            if (e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+            // The strip has no scrollbar, and an ordinary mouse wheel only turns up and down. On Windows the kit does this for every strip (windowsPointer.ts).
+            if (platformKind() !== "windows" && e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
           }} data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
               <div key={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}

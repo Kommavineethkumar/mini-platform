@@ -16,6 +16,8 @@ export const WEB_FONT_NAME = "Google Sans";
 const SYSTEM_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, var(--cjk), sans-serif';
 /** The token's own value, kept in step with `--sans` in tokens.css (textFont.test.ts checks the two agree). */
 export const DEFAULT_STACK = SYSTEM_STACK;
+/** Windows' own stack: Windows 11's interface font, then Windows 10's. Kept in step with `--sans` in windows.css (windows.test.ts). */
+export const WINDOWS_STACK = '"Segoe UI Variable Text", "Segoe UI", "Mini Windows Symbols", var(--cjk), system-ui, sans-serif';
 /** The bundled face ahead of the system stack. Only this stack makes the page fetch the web font. */
 export const WEB_FONT_STACK = `"Google Sans", "Product Sans", ${SYSTEM_STACK}`;
 
@@ -57,9 +59,10 @@ function stored(): TextFont | null {
 }
 
 /** The `--sans` value for a font, or null for the default (the token's own value then stands). */
-export function fontStackOf(font: TextFont): string | null {
-  if (font === "google") return WEB_FONT_STACK;
-  if (FONT_FAMILIES.includes(font)) return `"${font}", ${SYSTEM_STACK}`;
+export function fontStackOf(font: TextFont, p: PlatformKind = platformKind()): string | null {
+  const system = p === "windows" ? WINDOWS_STACK : SYSTEM_STACK;
+  if (font === "google") return p === "windows" ? `"Google Sans", "Product Sans", ${system}` : WEB_FONT_STACK;
+  if (FONT_FAMILIES.includes(font)) return `"${font}", ${system}`;
   return null;
 }
 
