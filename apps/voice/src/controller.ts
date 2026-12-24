@@ -2,7 +2,7 @@
 // Everything the browser or the host provides comes in through `Platform`, so the whole flow runs under vitest with fakes.
 // What the person sees (the island's orb and words, or Voice's own view) is somebody else's job: this class only holds the session
 // and says what changed (`subscribe`, `levelSink`); see session/provider.ts.
-import { explainKeep, explainMic, explainSend, explainTranscribe, isMicTaken, MIC_TAKEN, NO_SPEECH, SETUP, stillHeard, TOO_SHORT } from "./core/errors";
+import { CHAT_GONE, explainKeep, explainMic, explainSend, explainTranscribe, isMicTaken, MIC_TAKEN, NO_SPEECH, SETUP, stillHeard, TOO_SHORT } from "./core/errors";
 import { agentLaunch, cleanTranscript, findNewRun, matchBotTarget, SAY, type AgentLaunch, type BotTarget, type RunInfo } from "./core/handoff";
 import { MAX_RECORD_MS, MIN_SPEECH_MS, SILENCE_RMS } from "./core/level";
 import { chooseEngine, type Choice, type SpeechProvider } from "./core/providers";
@@ -147,6 +147,12 @@ export class VoiceController {
   private unread: Clip | undefined;
   /** When the words being sent were heard; sending them again does not change it. */
   heardAt = 0;
+  /** The Agent chat the words said at `at` went to. In memory only, as everything a session knows. */
+  sentTo: { at: number; chat: string } | null = null;
+  /** The new chat this session (`n`) got its last answer in: what is said next in the same session goes on there. */
+  private answeredIn: { n: number; chat: string } | null = null;
+  /** A chat that was to be gone on in and no longer exists. */
+  private lostChat = "";
   /** Say it, see it (Labs): the shell's command bar takes the words (`voice.sayit`); they are published as heard, never sent. */
   private sayIt = false;
   /** The line Mini says while the agent works, for presenters that want to show it too. */
@@ -222,6 +228,20 @@ export class VoiceController {
     if (mine !== this.session) return;
     if (this.p.tts && this.p.settings().speakReplies) this.reply(pickUpLine(to), "confirm");
     else { this.pressedAt = this.p.now(); await this.begin("toggle"); }
+  }
+
+  /** Ask more about something asked before: listens, and the words go to that request's own chat, which knows what came before. */
+  askMore(chat: string, source: string): AskResult {
+    const ph = this.s.phase;
+    if (this.s.call || this.starting || ph === "starting" || ph === "listening" || ph === "thinking") return { sent: false, reason: "busy" };
+    if (this.open) this.end();
+    this.touch();
+    this.warm();
+    this.dispatch({ type: "open", source, follow: chat });
+    this.armIdle();
+    this.pressedAt = this.p.now();
+    void this.begin("toggle");
+    return { sent: true };
   }
 
   /** Leave a voice message: what is said until Send is kept for `to`, which answers when it can. Nobody waits for the answer. */
@@ -724,6 +744,7 @@ export class VoiceController {
     let outcome: { status?: string; text?: string } | undefined;
     let failure: unknown;
     let conversationId = "";
+    const follow = this.s.follow !== this.lostChat ? this.s.follow : "";
     let to: CallWith | undefined;
     let prompt = text;
     let before = new Set<string>();
@@ -756,18 +777,20 @@ export class VoiceController {
       const match = matchBotTarget(text, bots);
       // On a call every turn goes to who was called; the main Agent still hands a turn to a bot the person names.
       const called = call && call.kind !== "agent" ? call : undefined;
-      const bot = called ? undefined : match?.bot ?? (call ? undefined : bots.find((b) => b.id === pinned));
-      conversationId = called?.id ?? bot?.id ?? (call ? this.callChat : `conv_${crypto.randomUUID()}`);
+      const bot = called ? undefined : match?.bot ?? (call ? undefined : bots.find((b) => b.id === (follow || pinned)));
+      const going = follow || (this.answeredIn?.n === this.s.n ? this.answeredIn.chat : "");
+      conversationId = called?.id ?? bot?.id ?? (call ? this.callChat : going || `conv_${crypto.randomUUID()}`);
+      this.sentTo = { at: this.heardAt, chat: conversationId };
       this.remember(text, called ? (called.kind === "bot" ? called.id : "") : bot?.id ?? "");
       if (bot && match) prompt = match.prompt;
-      to = called ?? (bot ? { id: bot.id, title: bot.title, kind: "bot" } : call ? { ...MAIN_AGENT, id: conversationId } : undefined);
+      to = called ?? (bot ? { id: bot.id, title: bot.title, kind: "bot" } : call ? { ...MAIN_AGENT, id: conversationId } : follow ? { id: follow, title: "That chat", kind: "chat" } : undefined);
       before = new Set(previous.map((r) => r.id));
       const finished = Symbol("finished");
       let wake!: () => void;
       const completed = new Promise<typeof finished>((resolve) => { wake = () => resolve(finished); });
       const whileRunning = <T>(promise: Promise<T>) => Promise.race([promise, stopped, completed]);
       asked = true;
-      void p.ask!(prompt, conversationId, !!bot || !!called).then((r) => { outcome = r; wake(); }, (e) => { failure = e; wake(); });
+      void p.ask!(prompt, conversationId, !!bot || !!called || !!follow).then((r) => { outcome = r; wake(); }, (e) => { failure = e; wake(); });
       const pollDelays = [400, 800, 1500];
       let pollStep = 0;
       while (mine === this.session) {
@@ -796,6 +819,7 @@ export class VoiceController {
       if (mine !== this.session) return;
       if (failure) throw failure;
       const status = outcome?.status;
+      if (status === "done" && !call && !bot) this.answeredIn = { n: this.s.n, chat: conversationId };
       if (status === "waiting") {
         this.dispatch({ type: "agent", status: "waiting" });
         this.reply("Needs your approval in Agent.", "confirm");
@@ -819,6 +843,8 @@ export class VoiceController {
       if (busy && to && p.leave) await this.keepMessage(to, prompt, mine, CALL_SAY.kept(to.title));
       // A call goes on: an error card on a screen nobody is looking at would only be silence.
       else if (call) this.reply(busy ? CALL_SAY.busy : CALL_SAY.failed, "confirm");
+      // Deleted in Agent meanwhile: Send again may start over, not run into the same wall.
+      else if (follow && conversationId === follow && (e as { code?: unknown } | null)?.code === "not_found") { this.lostChat = follow; this.fail(CHAT_GONE); }
       else this.fail(explainSend(e));
     } finally { cancelStill?.(); cancelDeadline(); cancelPoll?.(); if (this.cancelWait === cancel) this.cancelWait = null; }
   }

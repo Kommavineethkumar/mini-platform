@@ -41,6 +41,10 @@ export interface SessionSource {
   keep?(): void;
   /** When the words of this turn were heard. Optional: older fakes have none. */
   readonly heardAt?: number;
+  /** The Agent chat the words heard at `at` went to. */
+  readonly sentTo?: { at: number; chat: string } | null;
+  /** Listen, and go on in that chat (core/ownCalls.ts `more`). */
+  askMore?(chat: string, source: string): AskResult;
   /** Send words the person wrote like spoken ones (core/ownCalls.ts `ask`). */
   sendWritten?(text: string): AskResult;
 }
@@ -49,7 +53,7 @@ export interface ActivityApi {
   update(id: string, patch: Record<string, unknown>): Promise<unknown>;
   end(id: string, o?: { final?: Record<string, unknown>; dismissAfterMs?: number }): Promise<unknown>;
 }
-export interface HistoryRow { id: string; text: string; at: number; agent: string | null; /** What Mini said back to it (for Replay), empty until it answered. */ reply: string }
+export interface HistoryRow { id: string; text: string; at: number; agent: string | null; /** What Mini said back to it (for Replay), empty until it answered. */ reply: string; /** The Agent chat it went to. Only for Voice's own view: it is never published. */ chat?: string }
 export interface ProviderDeps {
   ctl: SessionSource;
   provide: (link: string, o: ProvideOptions) => LinkProvider;
@@ -74,7 +78,7 @@ export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "spe
     interim: s.interim.slice(-400), heard: s.heard.slice(0, 400), reply: s.reply.slice(0, 800), replyKind: s.replyKind, agent: s.agent,
     error: s.error ? { kind: s.error.kind, message: s.error.message.slice(0, 400), ...(s.error.steps?.length ? { steps: s.error.steps.slice(0, 6).map((x) => x.slice(0, 160)) } : {}) } : null, speaking: src.speaking,
     status: c.status, text: c.text.slice(0, 800), soft: c.soft, action: c.action, muteLabel: c.muteLabel, wake: settings.wake,
-    engineLabel: src.choice.label.slice(0, 80), history: history.slice(0, HISTORY_MAX).map((h) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })), shortcut,
+    engineLabel: src.choice.label.slice(0, 80), history: history.slice(0, HISTORY_MAX).map(({ chat: _chat, ...h }) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })), shortcut,
     closesAt: src.closesAt ?? null, call: s.call ? { title: s.call.title.slice(0, 60), kind: s.call.kind, since: s.call.since } : null,
   });
 }
@@ -149,7 +153,8 @@ export class SessionProvider {
     // Mini's latest answer to what was asked is kept for Replay (a "Sent to the Agent" is followed by the Agent's own words); a later
     // turn in the same session, about something else, does not change it.
     const reply = s.phase === "answering" ? s.reply : "";
-    if (row) { row.agent = s.agent; if (reply && row.text === s.heard) row.reply = reply; return; }
+    const sent = this.d.ctl.sentTo;
+    if (row) { if (sent && sent.at === row.at) row.chat = sent.chat; row.agent = s.agent; if (reply && row.text === s.heard) row.reply = reply; return; }
     this.history = [{ id: turn || id, text: s.heard, at, agent: s.agent, reply }, ...this.history].slice(0, HISTORY_MAX);
   }
 
@@ -228,6 +233,11 @@ export class SessionProvider {
     switch (name) {
       case "words": return { text: id === undefined ? this.d.ctl.s.heard : this.history.find((h) => h.id === id)?.text ?? "" };
       case "ask": return this.d.ctl.sendWritten?.(typeof text === "string" ? text : "") ?? null;
+      case "chats": return Object.fromEntries(this.history.flatMap((h) => (h.chat ? [[h.id, h.chat]] : [])));
+      case "more": {
+        const chat = this.history.find((h) => h.id === id)?.chat;
+        return chat && this.d.ctl.askMore ? this.d.ctl.askMore(chat, "view") : { sent: false };
+      }
       case "forget": return typeof at === "number" && Number.isFinite(at) ? this.forget(at) : { ok: false };
       case "putBack": return this.putBack();
     }
