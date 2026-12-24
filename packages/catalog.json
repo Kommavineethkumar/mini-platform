@@ -10155,13 +10155,6 @@
           "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs."
         },
         {
-          "key": "labsTactile",
-          "type": "boolean",
-          "title": "Labs: Cards you can pick up",
-          "description": "Cards on a session's board rest at a slight tilt, like stickers. Picking one up lifts it off the board with a soft shadow under it, and it swings a little with your hand as you carry it; letting go flies it to where it lands, presses it down and lets it settle. A card dropped on another is taken into the pile, and new cards stick on with a little bounce, a bigger one when someone else added them. Only how cards look and move changes; with reduced motion they lie flat and still. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
@@ -13320,17 +13313,17 @@
           "default": false
         },
         {
-          "key": "labsWrapUp",
-          "type": "boolean",
-          "title": "Labs: Wrap-up when a session ends",
-          "description": "When a live session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person and what they brought, what happens next ready for Builder, Canvas or a checklist, and How it filled up, the board coming together again over time to play or scrub through. Hidden votes stay hidden until they are shown. Wrap-up in the recap opens it again. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsActivity",
           "type": "boolean",
           "title": "Labs: What's happening in a session",
           "description": "While a session is on, one calm line at the top says the newest thing someone else did there (who joined, which card landed, who voted, who raised a hand) and counts a burst up in place instead of stacking it. Press it for the last few happenings; one about a card brings that card into view. Under a lane, Kenji is writing shows while someone types in its Add box, and a card someone is changing wears their colour and name. Coming back after a while, the line says what happened meanwhile. On the list, Live now shows the sessions others are in right now, who is there and what they are doing, with Hop in. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsWrapUp",
+          "type": "boolean",
+          "title": "Labs: Wrap-up when a session ends",
+          "description": "When a live session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person and what they brought, what happens next ready for Builder, Canvas or a checklist, and How it filled up, the board coming together again over time to play or scrub through. Hidden votes stay hidden until they are shown. Wrap-up in the recap opens it again. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -13436,6 +13429,9 @@
           "type": "boolean",
           "title": "Labs: Move cards by holding them",
           "description": "Move cards by holding them in a Creative session on a touch screen, where cards could not be dragged before: rest a finger on a card for a moment and it lifts into a copy that follows the finger, leaning as it moves, while the lanes it can go to light up. Let go over another lane to move it there, or in its own lane to put it back. With one lane shown at a time, hold the card over another lane's name or at the side of the screen and that lane opens; near the top or bottom the board scrolls. Over the middle of another card it joins that card's stack when Card stacks is on. A finger that moves first scrolls as before, and a screen reader hears what was picked up and where it went. Under reduced motion the card moves without flying. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsWelcome",
           "type": "boolean",
           "title": "Labs: Welcome home",
@@ -13475,6 +13471,13 @@
           "type": "boolean",
           "title": "Labs: Kudos",
           "description": "Kudos in a Creative session: thank someone for a bright idea, a brave question, making something clearer or saving the day, with a line of your own, from their card's menu or the kudos chip in the header. It lands for everyone in the room with a small warm moment and the card glows; the person thanked can keep it. Each thank-you is also kept on a kudos wall for your workspace, so it lasts after the session ends. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTactile",
+          "type": "boolean",
+          "title": "Labs: Cards you can pick up",
+          "description": "Cards on a session's board rest at a slight tilt, like stickers. Picking one up lifts it off the board with a soft shadow under it, and it swings a little with your hand as you carry it; letting go flies it to where it lands, presses it down and lets it settle. A card dropped on another is taken into the pile, and new cards stick on with a little bounce, a bigger one when someone else added them. Only how cards look and move changes; with reduced motion they lie flat and still. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
