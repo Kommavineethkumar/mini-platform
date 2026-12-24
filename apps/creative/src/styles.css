@@ -18,6 +18,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Bold words are the kit's semibold, not the browser's heavier bold. */
 :where(.creative-app, .mini-sheet, .mini-dialog, .mini-pop) :where(b, strong) { font-weight: var(--fw-semibold); }
 
+/* Words cut after a few lines end in "…": the kit's text-wrap: pretty on paragraphs and list rows would cut them with nothing to say so. */
+:is(.gather-flight-words, .hand-words, .bo-seat-topic, .bo-best, .bring-words, .map-text, .remix-deck-text, .card-text.clamped, .live-person-name, .park-text, .tpl-sticky, .tg-ask) { text-wrap: wrap; }
+
 /* ---------------------------------------------------------------- bar */
 /* The screens' own headers only: the kit's tabs (Your profile) draw their underline with a .bar too. */
 .creative-app header.bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); }
