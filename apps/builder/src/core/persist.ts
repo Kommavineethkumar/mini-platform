@@ -444,6 +444,15 @@ export class History<T> {
   }
 }
 
+/** The project list with a row for this app, for one kept outside the studio. What a row it had already says of when it was made stays. */
+export function withRow(raw: unknown, d: Draft & { projectId: string }, now: number): ProjectInfo[] {
+  const list = parseProjects(raw), known = list.find((entry) => entry.id === d.projectId);
+  const createdAt = known ? known.createdAt : now;
+  return [...list.filter((entry) => entry !== known), {
+    id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(createdAt ? { createdAt } : {}), ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(d.app ? { mark: markOf(d) } : {}),
+  }];
+}
+
 /**
  * Keep a draft made outside the studio (the `builder.draft.create.v1` action, which runs headless) the way `Store.save` keeps one:
  * its payload first, then its row in the project list, then the pointer Builder opens on, so the draft is the one on screen the
