@@ -77,6 +77,7 @@ export * from "./codeInput";
 export * from "./statePanel";
 export * from "./pending";
 export * from "./scrollEdge";
+export * from "./receiptPhoto";
 export * from "./rowWindow";
 export * from "./whenBack";
 export * from "./cutTip";

@@ -1,5 +1,5 @@
 import { mini } from "@mini/sdk";
-import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, pickReceipt, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
@@ -320,6 +320,7 @@ export function App() {
       {!wide && shownPage && <Sheet title={shownName} width={420} scrim onClose={closePage}>{shownPage}</Sheet>}
       {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="shield" onClick={() => { setMore(null); setDialog({ kind: "insurance" }); }}>For insurance</MenuItem>
+        <MenuItem icon="image" onClick={() => { setMore(null); pickReceipt((ask) => mini.intents.send(ask), (m) => failed(new Error(m))); }}>Add from a receipt</MenuItem>
         <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import</MenuItem>
         <MenuItem icon="download" onClick={() => { setMore(null); setDialog({ kind: "export" }); }}>Export</MenuItem>
         <MenuItem icon="globe" sub={currency} onClick={() => { setMore(null); setDialog({ kind: "currency" }); }}>Currency</MenuItem>

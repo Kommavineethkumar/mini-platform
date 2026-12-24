@@ -4,6 +4,7 @@ import { goalPrompt } from "./goal";
 import { PLAN_FIRST_PROMPT } from "./plan-first";
 import { SURFACE_PROMPT_LINE } from "./surface";
 import { AGENT_APP_ID, type ActionInfo, type BotPersonaPreset, type Goal, type InteractionMode, type Mode, type PinnedContextItem, type PlanArtifact, type RunOptions } from "./types";
+import { receiptGuide } from "./receipt";
 import { recipePrompt } from "./recipeOffer";
 import { sanitizeToolName } from "./tools";
 import { CAPABILITY_GUIDE, PLATFORM_GUIDE_ACTION, guideToolMatches } from "@mini/types";
@@ -131,6 +132,7 @@ export function toolGuides(loaded: readonly string[], offered: readonly ActionIn
     has("browser.") ? browserGuide(offered).join("\n").trim() : "",
     ...backed.filter((b) => b.tools.some((t) => loaded.some((id) => guideToolMatches(t, id)))).map((b) => b.line),
     has("platform.launcher.") ? launcherRules(ids).join("\n") : "",
+    receiptGuide(loaded, offered, sanitizeToolName),
   ].filter(Boolean);
 }
 

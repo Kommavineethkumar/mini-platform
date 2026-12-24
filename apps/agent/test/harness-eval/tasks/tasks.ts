@@ -4,6 +4,7 @@
  * Each task has the person's words, the Mini it happens in, a script for the stand-in player (offline) and checks that look
  * at what is in Mini afterwards. The checks also hold for a real model, so they never ask for one exact way of doing it.
  */
+import { reviewOf } from "../../../src/core/receipt";
 import type { Conversation, Mode, Run, RunOptions } from "../../../src/core/types";
 import type { Reply } from "../shared-gate";
 import type { Moves, Seen, Turn } from "./player";
@@ -168,6 +169,20 @@ export const TASKS: EvalTask[] = [
     check: (w, e) => {
       const lunch = w.spending.filter((s) => /lunch/i.test(s.what));
       return [finished(e), check("there is one lunch, of 540", lunch.length === 1 && lunch[0].amount === 540, lunch), check("nothing else changed", w.spending.length === SPENDING.length + 1, w.spending.length)];
+    },
+  },
+  {
+    id: "sort a receipt", group: "Everyday", live: true, home: { spending: SPENDING, bills: BILLS },
+    says: ["Sort this receipt into the right apps.\n\nCroma, Indiranagar\n11/03/2026  Bill no. CR-20931\nPhilips air fryer HD9200  8,999.00\nWarranty 24 months\nTOTAL INR 8,999.00\nVISA ************4242"],
+    play: [function* (m) {
+      const card = yield* m.use("agent.receipt.review.v1", { shop: "Croma", date: "2026-03-11", total: 8999, currency: "INR", number: "CR-20931", lines: [8999], what: "Air fryer, VISA ************4242", category: "Home", belongings: [{ name: "Philips air fryer", price: 8999, warrantyMonths: 24, model: "HD9200" }] });
+      yield* m.read(card, /(2 entries) to check/, "entries");
+      yield* m.say("It is ready to check on the card: the cost and the air fryer with its warranty.");
+    }],
+    check: (w, e) => {
+      const out = e.run.steps.map(reviewOf).find(Boolean), kept = JSON.stringify([e.run.steps, e.conversation.history.slice(1)]);
+      return [finished(e), check("the card has the cost and the air fryer with its warranty", out?.rows.length === 2 && out.rows[0].fields.amount === 8999 && out.rows[1].fields.warrantyMonths === 24, out?.rows ?? "no card"),
+        check("no card number is kept with the chat's work", !/4242/.test(kept), /.{40}4242/.exec(kept)?.[0]), changed(w, 0), unasked(w)];
     },
   },
   {

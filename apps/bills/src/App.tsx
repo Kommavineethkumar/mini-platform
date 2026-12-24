@@ -2,7 +2,7 @@
 // screen; every change goes through the worker's actions, and what the worker answers is what is shown.
 import { saveCsv, saveIcs } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, pickReceipt, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AmountsProvider, sayAmount } from "./amounts";
 import { asksFirst } from "./asking";
@@ -349,6 +349,7 @@ export function App() {
         <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
         <MenuItem icon="globe" sub={list.currency.code} onClick={pick(() => setDialog({ kind: "currency" }))}>Currency</MenuItem>
         <MenuSep />
+        <MenuItem icon="image" onClick={pick(() => pickReceipt((ask) => mini.intents.send(ask), (m) => failed(new Error(m))))}>Add from a receipt</MenuItem>
         <MenuItem icon="upload" onClick={pick(() => setDialog({ kind: "import" }))}>Import bills</MenuItem>
         <MenuItem icon="download" onClick={pick(() => exportAs("csv"))}>Export as CSV</MenuItem>
         {running && <MenuItem icon="cal" onClick={pick(() => exportAs("ics"))}>Export to a calendar</MenuItem>}

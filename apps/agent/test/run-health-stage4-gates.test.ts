@@ -215,7 +215,8 @@ describe("run health stage 4 gates", () => {
     const offered = manifest.actions.map((a) => ({ ...a, appId: AGENT_APP_ID, sideEffect: a.sideEffect ?? "none" }) as unknown as ActionInfo);
     expect(offered.length).toBeGreaterThan(0);
     const seen = filterActions(offered, { mode: "full" }).map((a) => a.id).sort();
-    expect(seen).toEqual(["agent.conversations.read.v1", "agent.conversations.search.v1", "agent.memory.files.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.remember.v1", "agent.skill.read.v1"]);
+    expect(seen).toEqual(["agent.conversations.read.v1", "agent.conversations.search.v1", "agent.memory.files.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.remember.v1", "agent.receipt.review.v1",
+      "agent.skill.read.v1"]);
     expect(seen).not.toContain("agent.bot.trigger.v1");
     expect(filterActions(offered, { mode: "full", memory: false }).map((a) => a.id)).toEqual(["agent.skill.read.v1"]);
 

@@ -42,7 +42,9 @@ import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
-import { noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { RECEIPT_APPS, type ReceiptReview } from "../core/receipt";
+import { receiptState, saveReceipt, undoReceipt } from "../core/receipt-save";
+import { NOTE_LINES, noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
@@ -410,6 +412,20 @@ export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
   readonly surfaceWaits = createSurfaceWaits(() => this.set({}));
+  /** The person's presses on a receipt's card (ui/ReceiptCard.tsx): their own changes, sent as Undo's are. No run and no model. */
+  readonly receipts = {
+    state: (r: ReceiptReview) => receiptState(this.byPress(), r),
+    save: async (r: ReceiptReview, rows: Parameters<typeof saveReceipt>[2], again: boolean) => {
+      const done = await saveReceipt(this.byPress(), r, rows, { now: Date.now, again });
+      if (rows.length > done.failed.length) await this.tellNext(`The person saved these from the receipt card: ${done.saved.map((s) => `“${s.title}” in ${RECEIPT_APPS[s.app].name}`).join(", ")}.`);
+      return done;
+    },
+    undo: async (r: ReceiptReview) => {
+      const done = await undoReceipt(this.byPress(), r, { now: Date.now });
+      await this.tellNext("The person took back what they had saved from the receipt card.");
+      return done;
+    },
+  };
   /** Stain (labs, round one hundred and one): how this view tells Mini's window that a value was forgotten (tests replace it). */
   stainShellPost: ShellPost = postToShell;
   readonly memory: LazyMemoryEngine;
@@ -8088,6 +8104,11 @@ export class Controller {
   }
 
   // ---------------------------------------------------------------- Replay (labs): rewind to a message, and undo it
+
+  /** Told to the agent with the person's next message in the open chat (`conv.fileNotes`). A chat at work, or gone, is not told: the agent can look. */
+  private async tellNext(line: string): Promise<void> {
+    await this.editConv((conv) => { conv.fileNotes = [...(conv.fileNotes ?? []), line].slice(-NOTE_LINES); }).catch(() => undefined);
+  }
 
   /** The platform for one press of Undo, Redo or Go back (core/going-back.ts `byThePerson`), saying once when a rule makes Mini ask. */
   private byPress(): UndoPlatform {

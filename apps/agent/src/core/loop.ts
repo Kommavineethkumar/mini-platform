@@ -84,6 +84,7 @@ import { promptSkills, skillsBlock } from "./skills";
 import { SharedWork } from "./shared-work";
 import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
+import { RECEIPT_REVIEW, receiptInputSafe } from "./receipt";
 import { takeFileNotes } from "./rewind-files";
 import { SNAPSHOT_SINKS, SnapshotRecorder, boundSnapshots, contentOf, fileTextOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { THRESHOLDS } from "./run-health";
@@ -99,7 +100,7 @@ import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
 import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
-import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
 import { closeChecked, closeUnchecked, doubtNote, doubts, checkWords, parsePlanCheck, planOpenNote } from "./plan-check";
@@ -326,6 +327,7 @@ const WAIT_PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "request_e
 const REQUEST_WITHDRAWN = new Set<string | undefined>(["cancelled", "denied", "expired"]);
 /** Approval requests one bot claim may name at once (`BotClaim.unresolvedRequests`): past this, a run does not wait on another. */
 const MAX_CLAIM_REQUESTS = 50;
+const RECEIPT_TOOL = sanitizeToolName(RECEIPT_REVIEW);
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
@@ -1459,7 +1461,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const memoryOn = sameWorkspace && opts.memory !== false && !isSub && !conv.memoryOff && (await memoryEnabled(p.store, { project: reviewScope.project }));
   const allowedActions = intersectActions(actions, scopeAllowed(conv, opts), opts.allowedActions);
   // Earlier chats are the person's own: an unattended bot or mail chat does not get to read them, and neither does a run with memory off.
-  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, allowedActions };
+  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, cards: !isSub && !conv.bot && !workRun && !opts.triggerSource, allowedActions };
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
@@ -5048,6 +5050,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const blocks: ContentBlock[] = steered ? [] : [...turn.thinkingBlocks];
       if (turn.text) blocks.push({ type: "text", text: turn.text });
       uses = signal?.aborted || steered || lastWords ? [] : turn.toolUses;
+      // A receipt can show part of a card's number: it is taken out before the call is kept anywhere (core/receipt.ts).
+      for (const u of uses) if (u.name === RECEIPT_TOOL) u.input = receiptInputSafe(u.input);
       for (const u of uses) blocks.push({ type: "tool_use", id: u.id, name: u.name, input: u.input });
       // Customs (labs): the turn's words and reasoning are kept with the Room the run is in, like its tool results.
       if (turn.text || uses.length) conv.history.push({ role: "assistant", content: tagReply(blocks, runRoom) });

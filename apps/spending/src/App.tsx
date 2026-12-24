@@ -1,7 +1,7 @@
 // The app's one screen: the entry line, a month (its numbers and its entries), and search in place of the month. App holds
 // what is on screen; every change goes through the worker's actions, and what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
-import { Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack, useKeepFocus } from "@mini/kit";
+import { Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useKeepFocus } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
@@ -191,6 +191,8 @@ export function App() {
     } catch (e) { fail(e); }
   }
   const closeSearch = (): void => { setSearching(false); setTimeout(() => searchButton.current?.querySelector("button")?.focus(), 0); };
+  /** The Agent reads the photo and shows one card to check; nothing is written here until the person saves it there. */
+  const fromReceipt = (): void => pickReceipt((ask) => mini.intents.send(ask), (m) => fail(new Error(m)));
   const pick = (run: () => void) => (): void => { setMenu(null); run(); };
 
   const oldest = setup.months[setup.months.length - 1] ?? thisMonth, latest = setup.months[0] && setup.months[0] > thisMonth ? setup.months[0] : thisMonth;
@@ -209,6 +211,7 @@ export function App() {
         <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."
           actions={starters(setup.currency.code).map((s) => <Chip key={s} onClick={() => { setText(s); line.current?.focus(); }}>{s}</Chip>)}>
           <p class="first-note muted">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" onClick={() => setPanel("currency")}>Change currency</LinkButton></p>
+          <p class="first-note muted">Have a receipt? <LinkButton size="inline" onClick={fromReceipt}>Add it from a photo</LinkButton></p>
           <p class="first-note muted">Have a file from your bank? <LinkButton size="inline" onClick={() => setPanel("import")}>Import it</LinkButton></p>
         </EmptyPanel>
       ) : (
@@ -241,6 +244,7 @@ export function App() {
           <MenuItem icon="tag" onClick={pick(() => setPanel("categories"))}>Categories</MenuItem>
           <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={pick(() => setPanel("currency"))}>Currency</MenuItem>
           <MenuSep />
+          <MenuItem icon="image" onClick={pick(fromReceipt)}>Add from a receipt</MenuItem>
           <MenuItem icon="upload" onClick={pick(() => setPanel("import"))}>Import a file</MenuItem>
           {data.count > 0 && <MenuItem icon="download" onClick={pick(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
           <MenuItem icon="download" onClick={pick(() => void download())}>Export everything</MenuItem>

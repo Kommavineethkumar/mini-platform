@@ -1,0 +1,41 @@
+# Receipts in the right apps
+
+A receipt can hold a cost, something to keep with its warranty, and a bill that comes again. The person gives the Agent a photo or the text; they get **one card to check**, and one press saves it to Spending, Belongings and Bills.
+
+## How it goes
+
+1. The person adds a photo in the Agent, or presses **Add from a receipt** under More in Spending, Belongings or Bills (`ui/kit/src/receiptPhoto.ts`; it opens the Agent with the photo and the words filled in, and sends nothing).
+2. The model reads it and calls `agent.receipt.review.v1` once for each receipt. The tool is loaded through `find_tools`, so it costs a chat without receipts nothing but its name.
+3. The action (`core/receipt.ts`, `core/receipt-apps.ts`) checks what the model read, looks in the three apps, and answers with the review. **It saves nothing.** Its step draws the card (`ui/ReceiptCard.tsx`).
+4. The person changes what is wrong and saves. Each row goes through its app's own `add` action as the person's own change (`byThePerson`), one after the other (`core/receipt-save.ts`). No model is asked again. **Undo** takes back every row through the way back its app gave.
+
+## What is marked
+
+| On the card | Why |
+| --- | --- |
+| Hard to read | The model named the value in `unsure` |
+| The lines add up to … | `lines` do not come to the total |
+| No date found / still to come / more than a year ago | The day is asked once, for the whole receipt |
+| The receipt says 40 EUR. Spending counts in INR | The amount is left empty; Mini does not convert |
+| Worked out from the receipt's date | The next payment of a bill, when the receipt does not say it |
+| Already in … | A cost of the same amount within a day whose words fit, a thing of that name bought within a day (or with that serial number), or a running bill of that name. The row is not ticked |
+
+A receipt with no warranty on it gets none: the model is told to give only what is printed.
+
+## The same receipt twice
+
+What was saved is kept in the Agent's storage under the receipt's day and total (`receiptKey`) with the shop, the receipt's number and how to take each entry back. A second reading of the same receipt opens with nothing ticked and says when it was saved. Two receipts are the same when their numbers match, or, when one has no number, when their shops fit. Spending also gets a `key`, so a press that was cut off adds nothing twice.
+
+## Card numbers
+
+They are taken out twice (`withoutCard`): in the loop, before the model's call is kept with the chat, and in the action. That covers whole numbers, with or without a check digit that fits, and what shops print of one (`VISA ****1234`, `ending in 1234`). The photo itself is kept only as any photo in a chat is, and is never put into Belongings. Text the person pastes stays in their message as they wrote it.
+
+A side effect: a serial number of 13 digits or more (a phone's IMEI) looks like a card number and is left out; the person can type it in Belongings.
+
+## Not done
+
+- Nothing reads a PDF by itself: open it in the Reader and add it from there.
+- A receipt in another currency needs its amount typed.
+- Bots, helpers and scheduled runs do not have the tool: nobody is there to check the card.
+
+Tests: `apps/agent/test/receipt*.test.ts(x)`, and "sort a receipt" in the task score (`pnpm eval:agent`). All of them use made-up receipts and a scripted model.
