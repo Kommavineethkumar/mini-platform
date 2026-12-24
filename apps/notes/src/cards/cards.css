@@ -39,7 +39,7 @@
 .notes .card-cell > .peer-outline { height: 100%; }
 .notes .item.note-card { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); cursor: pointer; font-size: var(--fs-sm); transition: box-shadow var(--dur-base) var(--ease), background-color var(--dur-fast) var(--ease); }
 .notes .item.note-card:hover { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
-.notes .item.note-card:active { background: var(--c-card-c, var(--raised2)); }
+.notes .item.note-card:active { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .notes .item.note-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .notes .card-in { flex: 1; min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: var(--sp-35) var(--sp-35) var(--sp-3); }
 .notes .card-top { flex: none; display: flex; align-items: flex-start; gap: var(--sp-15); }
@@ -92,7 +92,9 @@
 
 /* ---------------------------------------------------------------- picking (labsPickNotes): the box stands in the card's corner */
 .notes .card-cell .pick-box { right: var(--sp-15); top: var(--sp-05); }
-.notes .card-cell[data-picked] .note-card { background: var(--c-card-c, var(--raised)); box-shadow: 0 0 0 2px var(--ink-fill); /* style-ok: a picked card is told by its ring and its box */ }
+.notes .card-cell[data-picked] .note-card { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+/* A picked card is told by its ring and its box; the keyboard's own ring goes before it. */
+.notes .card-cell[data-picked] .note-card:not(:focus-visible) { outline: 2px solid var(--ink-fill); }
 .notes .scroll[data-picking] .card-cell .pick-box { height: 32px; }
 .notes .card-cell.pickable .item.note-card .when { visibility: visible; margin-right: 0; }
 .notes .card-cell.pickable .pin { transition: opacity var(--dur-fast) var(--ease); }

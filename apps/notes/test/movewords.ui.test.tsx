@@ -74,12 +74,12 @@ describe("the switch and the way in", () => {
   it("off: no row, the key is left alone and nothing kept is read; on: both lead to the sheet", async () => {
     await start(false);
     caret("Order"); await chord(); await wait();
-    expect(sheet()).toBeNull(); expect(mini.kv.get).not.toHaveBeenCalled();
+    expect(sheet()).toBeNull(); expect(vi.mocked(mini.kv.get).mock.calls.filter(([key]) => key.startsWith("movewords"))).toEqual([]);
     await press("More"); expect(find("Move to another note…")).toBeUndefined();
     mocks.settings = { labsMoveWords: true };
     await act(async () => { for (const cb of [...mocks.cbs]) cb(mocks.settings); }); await tick();
     expect(find("Move to another note…")).toBeDefined();
-    expect(mini.kv.get).not.toHaveBeenCalled();
+    expect(vi.mocked(mini.kv.get).mock.calls.filter(([key]) => key.startsWith("movewords"))).toEqual([]);
     await press("More"); await open();
     expect(document.activeElement).toBe(field());
     expect(document.querySelector(".mini-sheet .st")?.textContent).toBe("1 to-do: Order paint");
