@@ -553,7 +553,7 @@ export function App() {
   const shell = inShell();
   const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
-  const milestoneForm = (primary: boolean) => <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone}
+  const milestoneForm = (primary: boolean) => <div class="actions"><Field label="Name" placeholder="Spring release" value={newMilestone} onInput={setNewMilestone}
         onCompositionStart={() => { if (activeContext.current === ctx) composeMilestone(true); }}
         onCompositionEnd={text => {
           if (activeContext.current !== ctx || !composingMilestone.current) return;
@@ -773,9 +773,9 @@ export function App() {
       {list.length ? <Select label="Milestone" value={selected} onChange={value => {
         signView.current = { mode, selected: value };
         setSignsLoaded(false); setSelected(value);
-      }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <p class="muted">No active milestones. {personal(ctx) ? "Add one below." : "Add one to this project or workspace first."}</p> : null}
+      }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <p class="muted">No active milestones. {personal(ctx) ? "A milestone is something to finish, like a release or an event. Add one to see what still stands in its way." : "Add one to this project or workspace first."}</p> : null}
       {chosen && <><h2>Readiness</h2><Pill kind={gatesLoaded && signsKnown && ready.ready ? "ok" : "warn"}>{checkingSigns ? "Checking sign-offs" : !gatesLoaded || !signsKnown ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
-        <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked tasks</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue tasks</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li>}{sharedSigns && signs.ready && counted.length > 0 && <li><span class="num">{counted.length - ready.unsigned} / {counted.length}</span> lines signed</li>}</ul>
+        <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked {ready.blocked === 1 ? "task" : "tasks"}</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue {ready.overdue === 1 ? "task" : "tasks"}</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk {ready.unapproved === 1 ? "task" : "tasks"}</li>}{sharedSigns && signs.ready && counted.length > 0 && <li><span class="num">{counted.length - ready.unsigned} / {counted.length}</span> lines signed</li>}</ul>
         {!personal(ctx) && <p class="muted">{sharedSigns ? `This counts the checklist everyone in ${signs.place} shares.` : "This counts the sign-offs kept only on this computer."}</p>}
         {ready.unapproved > 0 && <p class="muted">High-risk tasks require human approval on the Board before release.</p>}
         {labs.whatHolds && <HoldingList key={`${milestoneScope}:${selected}`} known={gatesKnown} checking={!gatesReadError && (sharedSigns ? !signs.problem : signReadError === null) && (checkingGates || checkingSigns)}
@@ -840,7 +840,7 @@ export function App() {
           }).finally(() => { capturingRelease.current = false; });
         }}>Capture release snapshot</Button>}
       </>}
-      {personal(ctx) && <Disclosure title="Add a local milestone" sub="Local milestones use all tasks on your personal board." open={milestoneOpen || !list.length || !!newMilestone.trim()} onToggle={setMilestoneOpen}>{milestoneForm(!list.length)}</Disclosure>}
+      {personal(ctx) && <Disclosure title="Add a milestone" sub="Kept on this computer. It counts every task on your personal board." open={milestoneOpen || !list.length || !!newMilestone.trim()} onToggle={setMilestoneOpen}>{milestoneForm(!list.length)}</Disclosure>}
     </section>}
     </div>
     <RoundPage round={round} talk={talk} feed={feed} visible={onScreen} onNotice={setNotice} />

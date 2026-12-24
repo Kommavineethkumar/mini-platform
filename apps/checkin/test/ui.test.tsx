@@ -1182,12 +1182,12 @@ it("local milestone add lives in a fold once a milestone exists", async () => {
   await act(async () => { render(<App />, host); });
   await act(() => view("Release gates").click());
   await vi.waitFor(() => expect(host.querySelector<HTMLSelectElement>("select")?.value).toBe("release"));
-  const fold = [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')].find(b => b.textContent?.includes("Add a local milestone"));
+  const fold = [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')].find(b => b.textContent?.includes("Add a milestone"));
   expect(fold).toBeDefined();
   await act(() => fold!.click());
   expect(fold!.getAttribute("aria-expanded")).toBe("true");
   expect(add()?.className).not.toContain("primary");
-  const label = [...host.querySelectorAll<HTMLLabelElement>("label[for]")].find(l => l.textContent?.trim() === "Local milestone")!;
+  const label = [...host.querySelectorAll<HTMLLabelElement>("label[for]")].find(l => l.textContent?.trim() === "Name")!;
   const field = host.querySelector<HTMLInputElement>(`[id="${label.htmlFor}"]`)!;
   await act(() => { field.value = "Beta"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { add()!.click(); });
@@ -1217,7 +1217,8 @@ it("sign-off remove is an icon button with the old name, and only non-zero count
     await act(async () => { render(<App />, host); });
     const again = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
     await act(() => again.click());
-    await vi.waitFor(() => expect(host.textContent).toContain("1 blocked tasks"));
+    await vi.waitFor(() => expect(host.textContent).toContain("1 blocked task"));
+    expect(host.textContent).not.toContain("1 blocked tasks");
   } finally { mocks.call.mockImplementation(original); }
 });
 
