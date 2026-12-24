@@ -89,7 +89,7 @@ it("moves a file to Trash from its More menu and puts it back from Trash", async
   await press(moreRow(root, "Move to Trash"));
   await settle();
   expect(rows()).toEqual(["notes"]);
-  expect(toasts()).toContain("Moved README.md to Trash. Open Trash from More to put it back.");
+  expect(toasts()).toContain("Moved README.md to Trash");
   expect(root.querySelector(".preview-title h2")?.textContent).toBe("Preview");
   expect(disk.fake.files.has("README.md")).toBe(false);
 
@@ -368,4 +368,91 @@ it("moves a file into a folder made on the way there", async () => {
   await settle();
   expect(disk.fake.files.get("Plans/README.md")?.content).toBe("mine");
   expect(rows()).toEqual(["archive", "Plans"]);
+});
+
+const pressUndo = async () => {
+  await act(async () => { for (const fn of [...sdk.heard.get("command") ?? []]) fn({ name: "toast.action", args: { action: "Undo" } }); });
+  await settle();
+};
+const undoKey = async (target: EventTarget = document.body) => { await key(target, { key: "z", ctrlKey: true }); await settle(); };
+
+it("Undo on the Trash line puts the file back and opens it again", async () => {
+  await mount({ "README.md": "# Hello", "notes/a.md": "a" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  expect(rows()).toEqual(["notes"]);
+  expect(sdk.toast).toHaveBeenLastCalledWith("Moved README.md to Trash", "Undo");
+  await pressUndo();
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  expect(rows()).toEqual(["notes", "README.md"]);
+  expect(toasts()).toContain("Put back README.md");
+  await opened("README.md");
+  // Pressed once more there is nothing behind it, and it says so.
+  await pressUndo();
+  expect(toasts().at(-1)).toBe("There is nothing left to undo here.");
+});
+
+it("Ctrl+Z takes back a rename and then the move before it, one press each", async () => {
+  await mount({ "README.md": "mine", "archive/README.md": "theirs" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to…"));
+  await settle();
+  await press(buttonIn(modal("Move README.md"), "archive"));
+  await settle();
+  await press(buttonIn(modal("Move README.md"), "Move here"));
+  await settle();
+  expect(disk.fake.files.get("archive/README 2.md")?.content).toBe("mine");
+  await press(moreRow(root, "Rename file"));
+  await write(field(modal("Rename README 2.md"), "Name"), "mine.md");
+  await press(buttonIn(modal("Rename README 2.md"), "Rename"));
+  await settle();
+  expect(sdk.toast).toHaveBeenLastCalledWith("Renamed to archive/mine.md", "Undo");
+  await undoKey();
+  expect(disk.fake.files.get("archive/README 2.md")?.content).toBe("mine");
+  expect(toasts().at(-1)).toBe("Renamed back to README 2.md");
+  await undoKey();
+  expect(disk.fake.files.get("README.md")?.content).toBe("mine");
+  expect(disk.fake.files.get("archive/README.md")?.content).toBe("theirs");
+  expect(toasts().at(-1)).toBe("Moved README.md back to the workspace folder");
+  expect(root.querySelector(".preview-title h2")?.textContent).toBe("README.md");
+});
+
+it("leaves Ctrl+Z to the text while a person is typing", async () => {
+  await mount({ "README.md": "# Hello", "b.md": "b" });
+  await opened("b.md");
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  await undoKey(root.querySelector('input[aria-label="Filter and search workspace files"]') ?? undefined);
+  expect(disk.fake.files.has("b.md")).toBe(false);
+});
+
+it("takes a move back without losing an edit that is not saved", async () => {
+  await mount({ "README.md": "# Hello", "archive/k.md": "k" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to…"));
+  await settle();
+  await press(buttonIn(modal("Move README.md"), "archive"));
+  await settle();
+  await press(buttonIn(modal("Move README.md"), "Move here"));
+  await settle();
+  await press(buttonIn(root, "Edit"));
+  await write(root.querySelector<HTMLTextAreaElement>("textarea"), "# Changed");
+  await pressUndo();
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')?.value).toBe("# Changed");
+});
+
+it("says why an undo did not work and leaves everything where it is", async () => {
+  await mount({ "README.md": "# Hello", "b.md": "b" });
+  await opened("b.md");
+  await press(moreRow(root, "Rename file"));
+  await write(field(modal("Rename b.md"), "Name"), "c.md");
+  await press(buttonIn(modal("Rename b.md"), "Rename"));
+  await settle();
+  disk.fake.files.set("b.md", { content: "someone else's", kind: "file", mtime: 5 });
+  await pressUndo();
+  expect(root.querySelector('.error-note, [role="alert"]')?.textContent).toContain('Undo did not finish. "b.md" already exists in this folder.');
+  expect(disk.fake.files.get("c.md")?.content).toBe("b");
+  expect(disk.fake.files.get("b.md")?.content).toBe("someone else's");
 });

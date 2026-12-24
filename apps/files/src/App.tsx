@@ -35,6 +35,7 @@ import { PickBox, usePicking } from "./pick/usePicking";
 import { useSpace } from "./space/useSpace";
 import { useTidy } from "./tidy/useTidy";
 import { useTree } from "./tree/useTree";
+import { UNDO, useUndoLast } from "./useUndoLast";
 
 // Keep path labels and actions in one small local helper set.
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -312,6 +313,7 @@ export function App() {
   const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string; sourcePreview?: number } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
   const workspaceVisit = useRef(0);
+  const undoPressed = useRef<() => void>(() => {});
   const pointWhenListed = useRef<string>();
   const uncertainCopies = useRef(new Map<string, { text: string; bytes: number; opening: typeof editOpening.current }>());
   const [copyMatched, setCopyMatched] = useState(false);
@@ -727,6 +729,7 @@ export function App() {
     if (rootRef.current) ro.observe(rootRef.current);
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
     const offParams = mini.on("command", ({ name, args }) => {
+      if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) { undoPressed.current(); return; }
       if (name !== "view.params") return;
       const next = (args as { path?: unknown; folder?: unknown; checkpoints?: boolean } | undefined);
       const checkpoints = next?.checkpoints;
@@ -1073,7 +1076,7 @@ export function App() {
       const out = await api.trashItem(target);
       if (!current()) return;
       if (out?.item?.from !== target || typeof out.item.id !== "string") throw new Error("Files could not confirm the move to Trash. Open Trash to check before trying again.");
-      mini.ui.toast(`Moved ${basename(target)} to Trash. Open Trash from More to put it back.`);
+      undoLast.did({ kind: "trash", id: out.item.id, from: target, wasOpen: selectionRef.current === target }, `Moved ${basename(target)} to Trash`);
       followItem(target, null);
     });
     // Unsaved edits to it are never dropped silently.
@@ -1107,7 +1110,7 @@ export function App() {
       setPicker(null);
       // Related tabs: the person's move, said to Mini's window so open editors and copied links follow it (kinMoved.ts).
       tellMoved(out.from, out.path);
-      mini.ui.toast(out.trackingIncomplete
+      undoLast.did({ kind: "move", from: out.from, to: out.path }, out.trackingIncomplete
         ? `Moved to ${out.path}. Some saved bookmarks, Recent entries, or checkpoints may still use the old place.`
         : `Moved to ${out.path}`);
       followItem(out.from, out.path);
@@ -1152,6 +1155,16 @@ export function App() {
     writeAtEnd.current = false;
     if (field) { field.focus(); field.setSelectionRange(field.value.length, field.value.length); }
   }, [edit]);
+  const undoLast = useUndoLast({
+    workspace: itemWorkspace, available: itemsAvailable, run: runItem,
+    moved: (from, to) => { tellMoved(from, to); followItem(from, to, true); void loadBookmarks(true); },
+    done: (change, item) => {
+      // The folder on screen is read again, unless the undo is already taking the view to another place.
+      if (folderListing.current !== "foreground") void loadFolder(pathRef.current, true, true);
+      if (change.kind === "trash" && change.wasOpen && !narrow && !selectionRef.current && parent(item) === pathRef.current) void openFile(item, true);
+    },
+  });
+  undoPressed.current = undoLast.pressed;
   const openTrash = useCallback(() => { setTrashOpen(true); }, []);
   useLayoutEffect(() => mini.handle("files.trash.open.v1", async () => { openTrash(); return { opened: true }; }), [openTrash]);
   const restoreNow = async (choice: RestoreChoice) => {
@@ -1370,8 +1383,8 @@ export function App() {
         const renameNotice = renamed.trackingIncomplete
           ? `Renamed to ${renamed.path}. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.`
           : `Renamed to ${renamed.path}`;
-        const confirmedElsewhere = () => { if (sameWorkspace()) mini.ui.toast(renameNotice); };
-        if (folderRequest.current !== originalFolder || !samePreview()) { confirmedElsewhere(); return; }
+        if (sameWorkspace() && renamed.from !== renamed.path) undoLast.did({ kind: "rename", from: renamed.from, to: renamed.path }, renameNotice);
+        if (folderRequest.current !== originalFolder || !samePreview()) return;
         const inside = (p: string) => p === renamed.from || p.startsWith(`${renamed.from}/`);
         const moved = (p: string) => renamed.path + p.slice(renamed.from.length);
         const folder = inside(path) ? moved(path) : path;
@@ -1388,7 +1401,6 @@ export function App() {
             if (read.kind === "loading" && read.workspace === workspace) void loadRecent();
           }
           void loadBookmarks(true);
-          if (renamed.trackingIncomplete) confirmedElsewhere();
         };
         const relocateDraft = (file: string) => {
           editActionEpoch.current++; // Retire Save controls that still name the old path.
@@ -1414,7 +1426,7 @@ export function App() {
         const refresh = loadFolder(folder, true);
         const refreshRequest = folderRequest.current;
         await refresh;
-        if (folderRequest.current !== refreshRequest || !samePreview()) { confirmedElsewhere(); return; }
+        if (folderRequest.current !== refreshRequest || !samePreview()) return;
         const failed = folderFailureNow.current;
         if (folder !== path && failed?.folder === folder && failed.workspace === workspace) showRenamedFolder();
         if (selection && inside(selection)) {
