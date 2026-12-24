@@ -21,6 +21,8 @@ const write = (amount: number, code: string): string => amount.toFixed(decimalsT
 type Typed = Record<string, string>;
 /** One line of a bill as it is typed. `key` stays with it while others come and go. */
 interface TypedItem { key: number; what: string; amount: string; whose: ReadonlySet<string> }
+/** The boxes that hold something: one typed in and emptied again is as it was. */
+const filled = (t: Typed) => Object.entries(t).filter(([, v]) => v);
 
 export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave, onDelete, onClose }: {
   desk: Desk; group: GroupFull; entry?: EntryOut; /** What another app filled in for a new one. */ start?: CostStart;
@@ -109,7 +111,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
   const said = useSaid(problem ? "" : sentence);
 
   return (
-    <Dialog title={entry ? "Edit cost" : "Add a cost"} sub={groups ? undefined : g.name} width={480} first={groups && `[data-at="${start?.what ? "amount" : "what"}"] input`} onClose={onClose} footer={
+    <Dialog title={entry ? "Edit cost" : "Add a cost"} sub={groups ? undefined : g.name} width={480} first={groups && `[data-at="${start?.what ? "amount" : "what"}"] input`} typed={[what, amount, date, payer, filled(paid), split, [...among].sort(), Object.values(shares).map(filled), items.filter((i) => i.what || i.amount || i.whose.size).map((i) => [i.what, i.amount, [...i.whose].sort()]), currency, rate, flipped, note, monthly]} onClose={onClose} footer={
       <>
         <p id="cost-says" class="sentence" data-problem={problem ? "" : undefined}>{sentence}</p>
         <p class="sr-only" role="status">{said}</p>

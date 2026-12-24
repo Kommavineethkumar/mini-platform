@@ -2,12 +2,15 @@ import { Button, Checkbox, Icon, LinkButton, Pill, Popover } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { FileSnapshot, RewindConflict, RunCheckpoint } from "../core/types";
-import { runReceipt } from "../core/rewind-files";
+import type { ReapplyResult } from "../core/replay";
+import { allUndone, runReceipt } from "../core/rewind-files";
 import type { Controller, RestoreFilesResult } from "./controller";
+import { planName } from "./GoBack";
+import { shownMasked } from "./numbersShown";
 
-const REWIND_OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Restore", "agent"], delete: ["Remove", "warn"], skip: ["Skip", "neutral"] };
+const REWIND_OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Goes back", "agent"], delete: ["Is removed", "warn"], skip: ["Stays", "neutral"] };
 
-/** What rewinding a run's files would do, checked without changing anything, and the button that does it. */
+/** What undoing a run's changes would do, checked without changing anything, and the button that does it. */
 function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoint; locked: boolean; active(writing?: boolean): boolean }) {
   type FileCheck = { status: "checking" } | { status: "done"; plan: RestoreFilesResult } | { status: "failed"; message: string };
   const [check, paintCheck] = useState<FileCheck>({ status: "checking" });
@@ -68,7 +71,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   };
   return (
     <div class="ag-rewind">
-      <div><b>Rewind files</b> <span class="muted">to before “{cp.label}”</span></div>
+      <div><b>Undo these changes</b> <span class="muted">The chat stays as it is</span></div>
       {check.status === "checking" && <div class="muted" role="status">Checking the files…</div>}
       {checkError && <>
         <div role="alert" style={{ color: "var(--danger-ink)" }}>{checkError}</div>
@@ -76,33 +79,37 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
       </>}
       {plan && steps.length > 0 && (
         <>
-          <ul aria-label="What rewinding would do">
+          <ul aria-label="What undoing would do">
             {steps.map((st) => {
               const [label, kind] = REWIND_OP[st.op] ?? [st.op, "neutral"];
-              return <li key={st.path} title={st.reason}><Pill kind={kind}>{label}</Pill><span class="p">{st.path}</span>{st.reason && <span class="muted">{st.reason}</span>}</li>;
+              return <li key={st.path} title={st.reason}><Pill kind={kind}>{label}</Pill><span class="p">{shownMasked(planName(st))}</span>{st.reason && <span class="muted ag-rewind-why">{st.reason}</span>}</li>;
             })}
           </ul>
           {changed.length > 0 && (
             <div class="ag-rewind-conflict" role="alert">
               <Icon name="warn" size={14} />
-              <span>{changed.length} {thing(changed.length)} {changed.length === 1 ? "was" : "were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
+              <span>{changed.length} {thing(changed.length)} {changed.length === 1 ? "was" : "were"} changed later and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
             </div>
           )}
           {reviewed.length > 0 && <Checkbox checked={force} onChange={(on) => {
             if (currentCheck.current !== check) return;
             overwrite.current = on; setForce(on);
-          }} label={`Overwrite the ${thing(2)} changed since`} />}
+          }} label={`Replace the ${thing(2)} changed since too`} sub="Redo brings the later version back" />}
           {other > 0 && <div class="muted">{other} {thing(other)} cannot be put back here.</div>}
         </>
       )}
       {note && <div role="status">{note}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", justifyContent: "flex-end" }}>
-        <Button size="sm" kind="primary" disabled={!plan || busy || locked || doable === 0} onClick={() => void run()}>{busy ? "Restoring…" : "Restore files"}</Button>
+        <Button size="sm" kind="primary" disabled={!plan || busy || locked || doable === 0} onClick={() => void run()}>{busy ? "Undoing…" : "Undo"}</Button>
       </div>
-      {locked && <div class="muted">Wait for the run to finish first.</div>}
+      {locked && <div class="muted">Wait for the agent to finish first.</div>}
     </div>
   );
 }
+
+/** What Redo did, in one line. */
+const redoNote = (r: ReapplyResult, noun: (m: number) => string): string =>
+  [r.changed.length ? `Changed ${r.changed.length} ${noun(r.changed.length)} again.` : r.errors.length ? "" : "Nothing was changed again.", ...r.skipped.map((x) => `${x.path}: ${x.reason}`), ...r.errors].filter(Boolean).join(" ");
 
 /** Keep confirmed restores and left-alone items visible even when another restore or the chat record fails. */
 const undoNote = (r: RestoreFilesResult, noun: (m: number) => string, alreadyLeft: readonly RewindConflict[] = []): string => {
@@ -142,16 +149,15 @@ function receiptKinds(files: readonly FileSnapshot[]): (readonly [ReceiptKind, n
 
 /**
  * The words Undo's question and labels use for what a run changed, named as `receiptWhat` names them: "this note",
- * "these 2 files", "the 1 file and 1 note"; `counted(n)` is "1 note", "2 files", or for a mix "3 (1 file and 2 notes)";
+ * `counted(n)` is "1 note", "2 files", or for a mix "3 (1 file and 2 notes)";
  * `noun(m)` names a count of them alone ("notes", or "changes" for a mix); `since` is what "edited since" is said of ("Notes", "Files", or "Anything" for a mix).
  */
-export function receiptWords(files: readonly FileSnapshot[], n: number): { these: string; counted: (m: number) => string; noun: (m: number) => string; since: string } {
+export function receiptWords(files: readonly FileSnapshot[], n: number): { counted: (m: number) => string; noun: (m: number) => string; since: string } {
   const kinds = receiptKinds(files);
   const one: ReceiptKind | undefined = kinds.length === 1 ? kinds[0]?.[0] : kinds.length === 0 ? "file" : undefined;
-  if (!one) return { these: `the ${receiptWhat(files)}`, counted: () => `${n} (${receiptWhat(files)})`, noun: (m) => `change${m === 1 ? "" : "s"}`, since: "Anything" };
+  if (!one) return { counted: () => `${n} (${receiptWhat(files)})`, noun: (m) => `change${m === 1 ? "" : "s"}`, since: "Anything" };
   const noun = (m: number) => `${one}${m === 1 ? "" : "s"}`;
   return {
-    these: n === 1 ? `this ${one}` : `these ${n} ${noun(n)}`,
     counted: (m) => `${m} ${noun(m)}`,
     noun,
     since: `${one.charAt(0).toUpperCase()}${one.slice(1)}s`,
@@ -162,6 +168,7 @@ export function receiptWords(files: readonly FileSnapshot[], n: number): { these
  * Under a run that changed files or notes: a receipt of what it did ("1 note · Undo · Review", "3 files +12 −4 · Undo ·
  * Review"), set as the run footer is (muted meta text, quiet links, middle dots). Undo asks once, naming what it will put
  * back as the receipt names it ("this note"); Review shows the plan item by item first. Things edited since are left alone.
+ * Once undone, Redo changes them again (`Controller.redoCheckpointFiles`), also after a reload.
  */
 export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCheckpoint; locked: boolean; /** One more link, and a line below, both gone once the changes are undone (afterChanges.tsx). */ see?: ComponentChildren; after?: ComponentChildren }) {
   const [at, setAt] = useState<{ x: number; y: number; id: string; controller: Controller; key: number } | null>(null);
@@ -177,7 +184,9 @@ export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCh
   const armed = review?.id === cp.id && review.controller === c;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const [undone, setUndone] = useState(false);
+  // Undone here though the chat could not note it (the result says so): never offered again as if nothing had happened.
+  const [unnoted, setUnnoted] = useState<string>();
+  const undone = allUndone(cp) || unnoted === cp.id;
   // A result belongs to one open confirmation, not just to a checkpoint ID.
   type Check = { review: NonNullable<typeof review>; retried: boolean; result?: RestoreFilesResult; error?: string };
   const [check, paintCheck] = useState<Check>();
@@ -241,25 +250,41 @@ export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCh
     try {
       const r = await c.restoreCheckpointFiles(cp.id, { targets });
       setNote(undoNote(r, words.noun, checked.conflicts));
-      if (r.restored && !r.errors.length) setUndone(true);
+      if (r.recordWarning && r.restored === targets.length) setUnnoted(cp.id);
     } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
     restoring.current = false;
     setBusy(false);
     setReview(null);
   };
+  const redo = async () => {
+    if (restoring.current || active.current.locked || !cp.undone) return;
+    restoring.current = true;
+    setBusy(true);
+    setNote("");
+    const r = await c.redoCheckpointFiles(cp.id).catch((e: unknown): ReapplyResult => ({ changed: [], skipped: [], errors: [e instanceof Error ? e.message : String(e)] }));
+    restoring.current = false;
+    setBusy(false);
+    setNote(redoNote(r, words.noun));
+  };
+  const redoLink = cp.undone && !armed ? (
+    <>
+      <span class="ag-receipt-dot" aria-hidden="true">·</span>
+      <LinkButton tone="muted" class="ag-receipt-act" disabled={busy || locked} label={`Redo this reply's changes to ${what}: ${cp.label}`} onClick={() => void redo()}>Redo</LinkButton>
+    </>
+  ) : null;
   const doable = (plan?.steps ?? []).filter((x) => x.op !== "skip").length;
   const edited = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run").length;
   const leftAlone = edited ? ` ${edited} edited since ${edited === 1 ? "is" : "are"} left alone.` : "";
   const question = !doable ? `Nothing can be put back.${leftAlone}`
     : edited ? `Put back ${doable} of ${words.counted(n)}?${leftAlone}`
-      : `Put ${words.these} back to before this turn?`;
+      : "Undo what this reply changed?";
   return <>
     <div class="ag-rewind-row" ref={row}>
       <span class="ag-receipt">
         {what}
         {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
       </span>
-      {undone ? null : armed ? (
+      {undone ? <><span class="ag-receipt-dot" aria-hidden="true">·</span><span>Undone</span></> : armed ? (
         <span class="ag-receipt-confirm" ref={confirmation}>
           {checkError ? <span role="alert">{checkError}</span> : plan ? <span role={!doable ? "status" : undefined}>{question}</span> : <span role="status">Checking the files…</span>}
           {checkError && review && <Button size="sm" onClick={(event) => void checkFiles(review, event.currentTarget)}>Retry file check</Button>}
@@ -269,7 +294,7 @@ export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCh
       ) : (
         <>
           <span class="ag-receipt-dot" aria-hidden="true">·</span>
-          <LinkButton tone="muted" class="ag-receipt-act" disabled={busy || locked} label={`Undo this turn's changes to ${what}: ${cp.label}`} onClick={() => {
+          <LinkButton tone="muted" class="ag-receipt-act" disabled={busy || locked} label={`Undo this reply's changes to ${what}: ${cp.label}`} onClick={() => {
             if (active.current.locked || active.current.id !== cp.id || active.current.controller !== c || consent.current || restoring.current) return;
             const next = { id: cp.id, controller: c };
             consent.current = next; setNote(""); closeReview(); setReview(next);
@@ -285,8 +310,10 @@ export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCh
           {see}
         </>
       )}
-      {note && <span class="muted" role="status">{note}</span>}
-      {at && at.id === cp.id && at.controller === c && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" role="dialog" modal onClose={closeReview}>
+      {redoLink}
+      {/* All of it undone: the row says so already, so the count is only for a screen reader. */}
+      {note && <span class={undone && !note.includes(". ") ? "visually-hidden" : "muted"} role="status">{shownMasked(note)}</span>}
+      {at && at.id === cp.id && at.controller === c && !undone && <Popover x={at.x} y={at.y} width={360} label="Undo these changes" role="dialog" modal onClose={closeReview}>
         <RewindPanel key={at.key} c={c} cp={cp} locked={locked}
           active={(writing = false) => openAt.current === at && (!writing || !active.current.locked)} />
       </Popover>}

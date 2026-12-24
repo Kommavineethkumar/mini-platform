@@ -26,7 +26,13 @@ export interface Live {
   since: number;
   /** They were brought there by following someone. Nobody follows that, so two people who follow each other stay put. */
   via?: "follow";
+  /** Whom this window follows, by user id: they are told (state/withYou.ts). */
+  with?: string;
+  /** Whom this person asked to follow them no longer, for a minute. */
+  alone?: readonly string[];
 }
+/** Most people in `alone`: ids are short, and a heartbeat holds 4 KB in all. */
+export const ALONE_MAX = 24;
 
 /** Apps that are never named: which passwords or personal hours a person looks at is theirs alone. */
 const UNNAMED: ReadonlySet<string> = new Set([CORE, "dev.mini.vault", "dev.mini.capital"]);
@@ -64,11 +70,12 @@ export function parseLive(raw: unknown, now: number): Live | null {
   const app = idOf(raw.app);
   const item = app ? parseSharedItem(raw) : null;
   const view = idOf(raw.view);
+  const leads = str(raw.with).slice(0, 200), alone = (Array.isArray(raw.alone) ? raw.alone.slice(0, ALONE_MAX) : []).filter((x): x is string => typeof x === "string" && x.length <= 200);
   // A clock ahead of ours must not keep an old window on top for ever.
   const since = typeof raw.since === "number" && Number.isFinite(raw.since) && raw.since > 0 ? Math.min(raw.since, now) : 0;
   return {
     v: 1, since, ...(app && app !== CORE ? { app } : {}), ...(item && app !== CORE ? { key: item.key, title: item.title, ...(view ? { view } : {}) } : {}),
-    ...(raw.via === "follow" ? { via: "follow" as const } : {}),
+    ...(raw.via === "follow" ? { via: "follow" as const } : {}), ...(leads ? { with: leads } : {}), ...(alone.length ? { alone } : {}),
   };
 }
 
