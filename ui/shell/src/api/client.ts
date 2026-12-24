@@ -867,7 +867,8 @@ export const api = {
 
   // layout and views
   layout: (workspace: string) => req<Layout>("GET", `/api/v1/layout${q({ workspace })}`),
-  saveLayout: (workspace: string, l: Layout) => req("PUT", `/api/v1/layout${q({ workspace })}`, l),
+  /** `last`: sent as the page goes away. A browser lets such a request finish, up to 64 KB of it. */
+  saveLayout: (workspace: string, l: Layout, last = false) => req("PUT", `/api/v1/layout${q({ workspace })}`, l, last && JSON.stringify(l).length < 60_000 ? { keepalive: true } : undefined),
 
   // actions, grants, rules, requests, activity
   actions: () => req<ActionInfo[]>("GET", "/api/v1/actions?context=current"),

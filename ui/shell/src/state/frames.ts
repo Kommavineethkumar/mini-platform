@@ -7,7 +7,7 @@ import { api, type ShellApp } from "../api/client";
 import { allFrames, callFrame, frameById, post } from "../frame/bridge";
 import { CORE, type ViewItem } from "./layout";
 import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, checkpointDecision, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
-import { activeContext, appById, contexts, eventTaps, focusView, focusedId, hiddenFrames, hooks, layout, openView, readSetting, setLayout, titles, toast, windowMode } from "./store";
+import { activeContext, appById, contexts, eventTaps, flushSave, focusView, focusedId, hiddenFrames, hooks, layout, openView, readSetting, setLayout, titles, toast, windowMode } from "./store";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { connectOtherWorkspace, otherFrames, type OtherFrame } from "./otherWorkspace";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
@@ -203,6 +203,7 @@ function enforce() {
  * `window.__MINI_SHELL__.quitPrep` and waits a bounded time; it never waits on the answer alone.
  */
 export function quitPrep(): Promise<void> {
+  flushSave();
   for (const ctx of allFrames()) {
     if (!ctx.ready) continue;
     if (ctx.appId === "dev.mini.editor") void callFrame(ctx, "view.checkpoint.v1", {}, DISCARD_GRACE_MS).catch(() => undefined);
