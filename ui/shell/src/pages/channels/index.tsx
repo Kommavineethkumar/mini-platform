@@ -39,9 +39,10 @@ export function ChannelsPanel() {
   const data = load.data;
   const ready = data?.channels.filter((c) => !waiting(c)) ?? [];
   const rest = data?.channels.filter(waiting) ?? [];
-  if (!data) return load.error ? <ErrorState title="Channels are unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="No channel, token or account was changed." /> : <Loading />;
+  const head = <SectionHead title="Channels" sub="Talk to Mini’s agent from a chat app. A chat is a remote, never a key: anything that sends, pays or deletes still opens Mini." />;
+  if (!data) return <>{head}{load.error ? <ErrorState title="Channels are unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="No channel, token or account was changed." /> : <Loading />}</>;
   return <>
-    <SectionHead title="Channels" sub="Talk to Mini’s agent from a chat app. A chat is a remote, never a key: anything that sends, pays or deletes still opens Mini." />
+    {head}
     <ErrorNote error={load.error} />
     {data.channels.length === 0 && <SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>No channels are available on this Mini.</div></SettingGroup>}
     {/* A platform that is set up (or holds something) keeps its own card, first. The rest are one card of calm rows, each

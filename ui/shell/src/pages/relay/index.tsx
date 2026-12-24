@@ -46,7 +46,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
 
   const data = load.data;
   if (load.unavailable) return <><SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Remote access can only be changed on the computer Mini runs on, not from this device.</div></SettingGroup><RelayFollowHostApps /></>;
-  if (!data) return load.error ? <ErrorState title="Mini cannot read remote access" error={load.error} cause={load.cause} onRetry={load.reload} safe="Your paired devices and settings were not changed." /> : <Loading />;
+  if (!data) return <><SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer." />{load.error ? <ErrorState title="Mini cannot read remote access" error={load.error} cause={load.cause} onRetry={load.reload} safe="Your paired devices and settings were not changed." /> : <Loading />}</>;
   const { status, capabilities } = data;
   const config = { ...data.config, ...draft };
   const active = status.state === "running" || status.state === "starting";
