@@ -125,7 +125,7 @@ describe("Trail in Creative (Labs)", () => {
     await act(async () => { button("Start session", dialog())?.click(); });
     await flush();
     expect(root.querySelector("header.bar nav.mini-trail")).toBeNull();
-    expect(root.querySelector("header.bar")?.textContent).toContain("From Canvas: Trip planner");
+    expect(root.querySelector("header.bar")?.textContent).toMatch(/From Canvas(?!:)/);
     expect(fx.kv.has(TRAIL_BOOK_KEY)).toBe(false);
     const o = await putOnBoard();
     expect(Object.keys(o?.params.handoff ?? {})).toEqual(["v", "id", "at", "from", "title", "about", "groups", "back"]);

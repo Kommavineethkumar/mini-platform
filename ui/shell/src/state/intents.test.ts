@@ -184,6 +184,7 @@ describe("files, folders and terminals from other apps", () => {
     expect(noAppWords("find.text", { text: "price" })).toBe("No app here finds text in your files yet. Get one in the Library.");
     expect(summarize("find.text", { text: "price" })).toBe("price");
     expect(intentPress("find.text")).toBe("Find");
+    expect(noAppWords("commit.message", { text: "Fix" })).toBe("No app here takes commit messages yet. Get one in the Library.");
     expect(noAppWords("open.file", { path: "/w/a.ts" })).toBe("No app here opens text and code files yet. Get one in the Library.");
     expect(noAppWords("show.file", {})).toBe("No app here shows files in their folder yet. Get one in the Library.");
     expect(noAppWords("open.terminal", {})).toBe("No app here opens a terminal yet. Get one in the Library.");
