@@ -5,7 +5,7 @@ import type { Context } from "@mini/types";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { cleanRotation, type Rotation } from "./core";
 import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
-import { copyHeld, refusedAccess, type TakenBy } from "./accessTaken";
+import { copyHeld, heldOpenLine, refusedAccess, type TakenBy } from "./accessTaken";
 import { FolderGate } from "./folderGate";
 import { hostRead, openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
@@ -71,6 +71,7 @@ const NO_MATCHES: PageScan = { count: 0, hits: [] };
 /** What earlier calls with the same question already know, so a page is scanned once per document, query and options. */
 interface FindMemo { generation: number; query: string; matchCase: boolean; wholeWord: boolean; pages: Map<number, PageScan> }
 
+const NOT_A_PDF = "This file could not be opened as a PDF. It may be damaged or not a PDF.";
 /** The longest a new document waits for an old one to close (or an old load to end) before going ahead and saying so. */
 const CLOSE_WAIT_MS = 4000;
 const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
@@ -431,7 +432,7 @@ export class ReaderSession {
     catch (e) {
       if (stale()) return this.state;
       if (e instanceof PdfPasswordError) { this.set({ status: "password", passwordRetry: e.retry }); return this.state; }
-      return this.fail(new Error("This file could not be opened as a PDF. It may be damaged or not a PDF."));
+      return this.fail(new Error(NOT_A_PDF));
     }
     if (stale()) { this.release(doc); return this.state; }
     this.doc = doc;
@@ -517,6 +518,51 @@ export class ReaderSession {
     if (this.state.status !== "ready" || this.state.textless) return Promise.resolve(null);
     return new Promise((resolve) => this.modelWaiters.push(resolve));
   }
+  /**
+   * Compare with another version (Labs): the reading model of another PDF, read beside the open one and closed again. It has its
+   * own pdf.js document, never becomes the open one, and keeps no position. Null when it has no text. It takes its turn in the
+   * same line as opening does, because pdf.js refuses a new document while one that shares its worker is being closed; opening
+   * another PDF meanwhile ends it (an AbortError), as do `isCancelled` and, for a path, a change of workspace: the host resolves
+   * the path at each read, so the same one would then be another file.
+   */
+  async readAside(from: { path: string } | { file: File }, opts: { isCancelled?: () => boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<ReadingModel | null> {
+    const ask = this.askedOf(), context = activeContext();
+    const stale = () => { try { ask.check(); } catch { return true; } return ("path" in from && !sameWorkspace(context, activeContext())) || opts.isCancelled?.() === true; };
+    const check = () => { if (stale()) throw Object.assign(new Error("The PDF was put away."), { name: "AbortError" }); };
+    let input: Uint8Array | RangeSource;
+    if ("file" in from) input = new Uint8Array(await from.file.arrayBuffer());
+    else {
+      if (this.folder.closed) throw new Error(heldOpenLine(basename(from.path)));
+      const path = hostPath(requirePdfPath(from.path));
+      const { size } = await mini.fs.stat(path);
+      check();
+      const opened = await openWorkspaceBytes(path, size, this.folder.hold(hostRead(path), () => !stale()));
+      input = opened.kind === "whole" ? opened.bytes : opened.source;
+    }
+    check();
+    const before = this.lastLoad;
+    const run = (async () => {
+      await this.within(before, "finish loading");
+      check();
+      if (await this.within(this.closing, "close")) this.closing = Promise.resolve();
+      check();
+      let doc: PdfDocument;
+      try { doc = await openPdf(input); }
+      catch (e) { throw e instanceof PdfPasswordError ? e : new Error(NOT_A_PDF); }
+      try {
+        check();
+        const model = await extractModel(doc, { isCancelled: stale, onProgress: opts.onProgress });
+        check();
+        return model && model.textLength >= 20 ? model : null;
+      } finally {
+        this.release(doc);
+        await this.within(this.closing, "close");
+      }
+    })();
+    this.lastLoad = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
   /**
    * Find `query` in the pages read so far. `hits` are in page order, then in each page's order, at most
    * `MAX_PAGE_HITS`; `truncated` is true exactly when the recorded pages hold more matches than that. `searched` is how

@@ -47,6 +47,25 @@ vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
 * **Auto view.** Narrower than 640 px (a phone, a thin pane) shows the reading view; wider draws pages. An explicit Pages or
   Reading view choice (Appearance › More options › Show as) wins.
 
+## Labs tools beside the page (`src/labs/`)
+
+Each is off until its switch in the app's settings (or Settings › Labs) is on, opens from *More*, and runs on this device. Only
+one shows at a time, and never with Study or a review (`useReaderLabs.ts`). Going to a row lights its passage: `passage.ts`
+matches the reading model's words to the page's text items on letters and figures alone, so hyphens, ligatures and line breaks
+do not matter, and `MarksLayer` draws it where Find's marks go.
+
+* **What changed between two PDFs** (`labsCompare`, `diff.ts`). The other file is read by `session.readAside`: its own pdf.js
+  document, closed after its text is in, taking its turn with opening because the two share one worker. Passages are lined up
+  first (identical ones wherever they went, then edited ones with the passage they grew from), then the words inside a pair.
+  Layout is never a change. It yields every 12 ms and says when it left pages or changes out. Pictures are not compared.
+* **Dates, amounts and duties** (`labsKeyFacts`, `facts.ts`). Rules, no model, and strict on purpose: a wrong row costs more
+  trust than a missed one. A numeric date that could be read two ways is shown as written and not sorted as certain. Repeats
+  fold into one row with their pages. Copies as tab-separated rows, or goes to Notes through `share.text`. Duties are English only.
+* **Terms explained** (`labsTerms`, `terms.ts`, `TermLayer.tsx`). `“Term” means …`, names given in brackets, glossaries, and short
+  forms checked letter by letter against the words before them. A card with the PDF's own sentence comes when the pointer rests
+  on a term, or one is pressed; the reading view marks the first use on each page, which takes focus. More › Terms in this PDF
+  is the keyboard's way there from the page view. Going to a definition keeps a way back.
+
 ## Agent and cross-app surface
 
 | action | side effect | what it gives |
