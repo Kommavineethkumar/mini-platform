@@ -1070,16 +1070,17 @@ async fn app_websocket_receives_runtime_progress_and_settings_engine_changes() {
 }
 
 /// Drive a page's frame stream like the Browser does: ack every frame, but `lag` of them behind. Returns every frame up to
-/// the point where the stream was quiet for `quiet`.
+/// the point where the stream was quiet for `quiet` after a resting PNG.
 async fn frames_until_quiet(t: &T, tok: &str, ev: &mut mpsc::UnboundedReceiver<Value>, id: &str, lag: usize, quiet: Duration) -> Vec<Value> {
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut seen: Vec<Value> = Vec::new();
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        // Quiet is counted from the first frame: a busy computer can take a while to draw it.
-        match tokio::time::timeout(if seen.is_empty() { left } else { quiet.min(left) }, ev.recv()).await {
+        // Quiet counts once the resting PNG is there: before it, silence only says that a busy computer is still drawing or taking it.
+        let rested = seen.iter().any(|e| e["mime"] == "image/png");
+        match tokio::time::timeout(if rested { quiet.min(left) } else { left }, ev.recv()).await {
             Err(_) if Instant::now() < deadline => return seen,
-            Err(_) => panic!("the stream never went quiet: {:?}", seen.iter().map(|e| (e["seq"].as_u64(), e["mime"].as_str())).collect::<Vec<_>>()),
+            Err(_) => panic!("the stream never went quiet on a PNG: {:?}", seen.iter().map(|e| (e["seq"].as_u64(), e["mime"].as_str())).collect::<Vec<_>>()),
             Ok(None) => panic!("event stream closed"),
             Ok(Some(e)) if e["type"] == "webview.frame" && e["id"] == id => {
                 seen.push(e);
