@@ -187,8 +187,13 @@ struct Tab {
     /// `Page.loadEventFired` and `Page.frameStoppedLoading` (and a back/forward-cache restore with the latter alone),
     /// and apps count "loaded" reports to tell one document from the next, so each document is reported once.
     settled: bool,
+    /// The host asked for another address (which `url` already names) and Chrome has not brought its document yet: until it does,
+    /// or answers that it will not, a load that ends is still the one of the document being left.
+    leaving: bool,
     /// How many "navigated" reports are still waiting for their history read ([`Chromium::navigation_event`]).
     announcing: u32,
+    /// The newest of those reports: an older one leaves the word to it.
+    announced: u64,
     /// A "loaded" is held until those are out, so the app has the document's address before it hears the load ended.
     owed: bool,
     cursor: String,
@@ -462,6 +467,25 @@ pub struct Chromium {
     /// `setAppearance`: Mini's theme ("light" or "dark"), reported to every page as `prefers-color-scheme`. A headless
     /// browser has no window appearance to follow, so without it every site renders light. `None` until Mini says.
     color_scheme: Mutex<Option<&'static str>>,
+}
+
+/// How long a page may take to swap one document for another before a refusal is told ([`while_swapping`]).
+const SWAP_LIMIT: Duration = Duration::from_secs(1);
+
+/// Ask again while Chrome refuses because the page is just swapping documents. It reports a step back or forward a moment before
+/// the page it goes to is the active one (since Chrome 159 the next step can come in between), and until then does nothing of
+/// what it is asked, so asking again is safe.
+async fn while_swapping<F, T>(ask: impl Fn() -> F) -> MiniResult<T>
+where
+    F: std::future::Future<Output = MiniResult<T>>,
+{
+    let until = Instant::now() + SWAP_LIMIT;
+    loop {
+        match ask().await {
+            Err(e) if e.message.contains("Not attached to an active page") && Instant::now() < until => tokio::time::sleep(Duration::from_millis(5)).await,
+            r => return r,
+        }
+    }
 }
 
 /// Whether `Page.navigate` answered that the page stayed where it was on purpose. The engine aborts a navigation
@@ -1070,19 +1094,30 @@ impl Chromium {
     // ------------------------------------------------------------ cookies
 
     pub async fn export_cookies(self: &Arc<Self>, launch: &Launch, store: Store) -> MiniResult<Vec<Value>> {
-        let b = self.browser(launch, store).await?;
-        b.touch();
-        let r = cookies::export(&b.cdp).await;
-        b.touch();
-        r
+        loop {
+            let b = self.browser(launch, store).await?;
+            b.touch();
+            let r = cookies::export(&b.cdp).await;
+            b.touch();
+            // The idle stop can pick this very moment: the next one has the same cookies, and with one just started there is no such stop.
+            if r.is_err() && b.stopping() {
+                continue;
+            }
+            return r;
+        }
     }
 
     pub async fn import_cookies(self: &Arc<Self>, launch: &Launch, store: Store, list: &[Value]) -> MiniResult<(usize, usize)> {
-        let b = self.browser(launch, store).await?;
-        b.touch();
-        let r = cookies::import(&b.cdp, list).await;
-        b.touch();
-        r
+        loop {
+            let b = self.browser(launch, store).await?;
+            b.touch();
+            let r = cookies::import(&b.cdp, list).await;
+            b.touch();
+            if r.is_err() && b.stopping() {
+                continue; // As above; setting a cookie twice is setting it once.
+            }
+            return r;
+        }
     }
 
     // ------------------------------------------------------------ pages
@@ -1378,6 +1413,8 @@ impl Chromium {
                         rested: false,
                         settled: false,
                         announcing: 0,
+                        announced: 0,
+                        leaving: false,
                         owed: false,
                         cursor: String::new(),
                         cursor_at: None,
@@ -1511,6 +1548,7 @@ impl Chromium {
         let from = t.url.clone();
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
             t.loading = true;
+            t.leaving = true;
             t.url = url.to_string();
         }
         self.page_event(app, id, "loading", json!({ "url": url }));
@@ -1538,7 +1576,11 @@ impl Chromium {
                         self.answer_navigation_later(&t, id, app, url, from, ask, issued.detach());
                         return Ok(true);
                     }
-                    r => break r?,
+                    Err(e) => {
+                        self.update(id, |t| t.leaving = false);
+                        return Err(e);
+                    }
+                    Ok(r) => break r,
                 },
                 _ = &mut notified => {}
             }
@@ -1566,6 +1608,9 @@ impl Chromium {
     /// What Chrome's answer to `Page.navigate` means for the page.
     #[allow(clippy::too_many_arguments)]
     fn navigation_answered(&self, t: &Tab, id: &str, app: &str, url: &str, from: &str, ask: u64, r: &Value) -> MiniResult<bool> {
+        if t.auto.nav_in_charge(ask) {
+            self.update(id, |t| t.leaving = false);
+        }
         if navigation_stayed(r) {
             // Only the navigation still in charge of the page puts its address back: one that was aborted because
             // a later one replaced it leaves the page to that later one.
@@ -1791,7 +1836,7 @@ impl Chromium {
         t.check_owner(instance, generation)?;
         // The history list is the browser's (a dialog does not hold it), so it is read under the lock; the step itself is
         // issued under it and awaited after it (a `beforeunload` prompt can hold it open).
-        let h = b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session)).await?;
+        let h = while_swapping(|| b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session))).await?;
         let cur = h["currentIndex"].as_i64().unwrap_or(0);
         let entry = h["entries"].as_array().and_then(|a| a.get(usize::try_from(cur + delta).ok()?));
         // Chrome accepts the step before the new page is active and can refuse even a history read
@@ -2552,6 +2597,7 @@ impl Chromium {
                     t.history.committed.notify_waiters();
                     // A new document either way; one restored from the back/forward cache is already complete.
                     t.settled = bfcache;
+                    t.leaving = false;
                     t.owed = false;
                     if bfcache {
                         t.loading = false;
@@ -2575,7 +2621,10 @@ impl Chromium {
                     return;
                 }
                 let url = p["url"].as_str().unwrap_or("").to_string();
-                self.update(&id, |t| t.url = url.clone());
+                self.update(&id, |t| {
+                    t.url = url.clone();
+                    t.leaving = false;
+                });
                 t.history.committed.notify_waiters();
                 self.navigation_event(&id);
             }
@@ -2597,6 +2646,11 @@ impl Chromium {
                 if ev.method == "Page.frameStoppedLoading" && t.main_frame.as_deref() != p["frameId"].as_str() { return; }
                 let mut first = false;
                 self.update(&id, |t| {
+                    // The page being left has finished, not the one asked for: "loaded" now would name an address that is not there
+                    // yet, and a click or a script sent on the strength of it would go to the page that is about to vanish.
+                    if t.leaving {
+                        return;
+                    }
                     t.loading = false;
                     first = !std::mem::replace(&mut t.settled, true);
                 });

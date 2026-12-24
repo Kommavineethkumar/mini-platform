@@ -18,17 +18,17 @@ import { LIVE_POLL_MAX_MS, LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPo
 // Some tests start from a chat with no conversation yet and set only its items.
 type Conv = NonNullable<Controller["state"]["conv"]>;
 
-type Invoke = (action: string, input: any) => any;
+type Invoke = (action: string, input: unknown) => unknown;
 
 function stub(o: { invoke?: Invoke } = {}) {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
-  const views: any[] = [];
-  const invoked: { action: string; input: any }[] = [];
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const views: unknown[] = [];
+  const invoked: { action: string; input: unknown }[] = [];
   const mini = {
     // Run health off: its backfill sweep is a timer of its own, and the "zero idle work" tests here count the view's timers.
     context: { workspace: "test" }, settings: { runHealth: false },
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
       return () => listeners.get(ev)!.delete(cb);
@@ -47,7 +47,7 @@ function stub(o: { invoke?: Invoke } = {}) {
     capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => [] },
     ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
-    invoke: async (action: string, input: any) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
+    invoke: async (action: string, input: unknown) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
   };
   const emit = (ev: string, v: unknown) => listeners.get(ev)?.forEach((cb) => cb(v));
   return { mini, data, views, invoked, emit, listeners };
@@ -612,7 +612,7 @@ describe("zero idle work", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const original = s.mini.capStream;
-    s.mini.capStream = async function* (...args: any[]) { await gate; yield* (original as any)(...args); } as never;
+    s.mini.capStream = async function* (...args: unknown[]) { await gate; yield* (original as any)(...args); } as never;
     const c = new Controller(s.mini as never, init);
     controllers.push(c);
     await c.load();

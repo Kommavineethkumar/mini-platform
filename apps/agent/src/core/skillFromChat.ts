@@ -201,7 +201,7 @@ const shortLine = (text: string): string => plainDescription(text.split(/(?<=[.!
 export function cleanDraft(d: SkillDraft, lesson: Pick<ChatLesson, "leftOut">, runs: readonly Pick<Run, "steps">[]): { draft: SkillDraft; leftOut: LeftOut[] } | undefined {
   const found = new Set<LeftOut>(lesson.leftOut);
   const pages = pageWords(runs);
-  const body = withoutPrivate(d.body.split("\n").filter((l) => !copied(l, pages) || (found.add("copied"), false)).join("\n"), new Map(), found).trim();
+  const body = withoutPrivate(d.body.split("\n").filter((l) => { const own = !copied(l, pages); if (!own) found.add("copied"); return own; }).join("\n"), new Map(), found).trim();
   const said = withoutPrivate(d.description, new Map(), found);
   const description = shortLine(said) || plainDescription(said.replace(/\{\{[a-z0-9_]+\}\}/g, "").replace(/\s+/g, " "));
   return body && description ? { draft: { ...d, body, description }, leftOut: [...found] } : undefined;

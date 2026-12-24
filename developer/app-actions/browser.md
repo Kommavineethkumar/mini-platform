@@ -511,7 +511,11 @@ Lists the web pages the team in front collected in the Browser, each once: who s
 const out = await ctx.invoke("browser.team.pages.v1", {});
 ```
 
-It takes nothing.
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `screen` | boolean | For Mini's command bar only: the pages as rows to open. |
 
 **What comes back**
 

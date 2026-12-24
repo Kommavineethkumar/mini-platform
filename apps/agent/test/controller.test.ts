@@ -12,12 +12,12 @@ import { Controller } from "../src/ui/controller";
 import { LEASE_MS, UNSENT_KEY, UnsentStore, type UnsentContent } from "../src/ui/unsent";
 
 function stub(opts: { models?: boolean } = {}, kv = new Map<string, unknown>()) {
-  const listeners = new Map<string, Set<(v: any) => void>>();
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
   const requests: CompleteRequest[] = [];
   const mini = {
     context: { workspace: "local:w" },
     settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
       return () => listeners.get(ev)!.delete(cb);
@@ -1466,7 +1466,7 @@ describe("reviewed bot journal hazards", () => {
 
   describe("settling the shown unsent message across awaits", () => {
     /** Hold the next take of bot `id`'s claim until `release`: the controller is parked inside its await there. */
-    const gateLock = (mini: { cap: (...a: any[]) => Promise<any> }, id: string) => {
+    const gateLock = (mini: { cap: (...a: any[]) => Promise<unknown> }, id: string) => {
       const cap = mini.cap;
       let open!: () => void;
       let hit!: () => void;

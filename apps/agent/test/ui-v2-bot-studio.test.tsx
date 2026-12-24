@@ -15,11 +15,11 @@ import { Chat } from "../src/ui/Chat";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
 
-type Invoke = (action: string, input: any) => any;
+type Invoke = (action: string, input: unknown) => unknown;
 
 function stub(o: { invoke?: Invoke } = {}) {
   const data = new Map<string, unknown>();
-  const invoked: { action: string; input: any }[] = [];
+  const invoked: { action: string; input: unknown }[] = [];
   const views: unknown[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {}, on: () => () => {},
@@ -38,7 +38,7 @@ function stub(o: { invoke?: Invoke } = {}) {
     actions: { list: async () => [] },
     activity: { list: async () => [] },
     ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
-    invoke: async (action: string, input: any) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
+    invoke: async (action: string, input: unknown) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
   };
   return { mini, data, invoked, views };
 }

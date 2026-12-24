@@ -4,6 +4,7 @@
 // `useMoreActions`. A leaf: it imports state/ modules and the kit only, so frames may reach it (see frames/registry.ts).
 import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import { signal } from "@preact/signals";
 import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import type { TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
@@ -20,6 +21,9 @@ export function shortcutLabel(sc: string): string {
 
 /** The menu's width; it opens below its button with its right edge on the button's. */
 const MENU_WIDTH = 240;
+
+/** The app whose Customize dialog was asked for from its view's own menu (ViewActions.tsx). */
+export const customizing = signal<string | null>(null);
 
 export interface MoreActions {
   /** Opens the menu under `anchor`. */
@@ -83,7 +87,7 @@ export function useMoreActions({ all = false }: { all?: boolean } = {}): MoreAct
             <MenuItem icon="refresh" disabled={!hasChoices(appId)} onClick={() => { setMenu(null); void resetActions(appId); }}>Reset to default</MenuItem>
           </Popover>
         )}
-        {customize && <Customize appId={appId} appName={appName} onClose={() => setCustomize(false)} />}
+        {(customize || customizing.value === appId) && <Customize appId={appId} appName={appName} onClose={() => { setCustomize(false); customizing.value = null; }} />}
       </>
     ),
   };

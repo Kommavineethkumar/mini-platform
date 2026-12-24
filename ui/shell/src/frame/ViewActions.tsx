@@ -18,7 +18,7 @@ import { KeptMenuItems, keptMenuRows } from "./KeptMenuItems";
 import { LINKED_ITEMS, LinkedButton } from "./LinkedButton";
 import { linkableOf, openLinkedSheet } from "../state/linkedItems";
 import { ItemPeople } from "./ItemPeople";
-import { discussable, handable, shareable } from "./discussionCommands";
+import { discussable, handable, shareable, talkable } from "./discussionCommands";
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
 import { openWhoSees } from "../state/whoCanSeeStore";
@@ -29,6 +29,8 @@ import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
 import { PaneTouchMenuItem, paneTouchMenuRows } from "./PaneTouch";
 import { MENU_BUDGET, MORE_LABEL, folds } from "./menuFold";
 import { canOpenAsApp, openAsApp } from "../state/fledge";
+import { strip } from "../state/topbarActions";
+import { customizing } from "./MoreActions";
 
 export const MENU_W = 252;
 
@@ -80,7 +82,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const linkable = linkableOf(item.id);
   const linkRow = linkable ? [<MenuItem key="linked" icon="link" onClick={run(() => openLinkedSheet(linkable))}>{LINKED_ITEMS}</MenuItem>] : [];
   const talkRows = [...linkRow, ...(talk ? [
-    <MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>,
+    ...(talkable(item.id) ? [<MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>] : []),
     ...(handable(item.id) ? [<MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>] : []),
     ...(keepable(item.id) ? [<MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>] : []),
     ...(copy ? [copy] : []),
@@ -90,7 +92,9 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const lone = talk ? [] : [copy, sees].filter((r) => r !== null);
   const talkShown = Math.min(talkRows.length, Math.max(0, MENU_BUDGET - 1 - fixed));
   const core = fixed + talkShown;
-  const rest = talkRows.length - talkShown + lone.length + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + keptMenuRows(item) + (elsewhere ? 1 : 0);
+  // The buttons its app has in the top bar: which show, and in what order (the bar's own ⋯ is there only when it holds more).
+  const ownActions = strip.value?.appId === item.appId && !strip.value.preview && strip.value.model.all.length > 1;
+  const rest = talkRows.length - talkShown + lone.length + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + keptMenuRows(item) + (elsewhere ? 1 : 0) + (ownActions ? 1 : 0);
   const [more, setMore] = useState(false);
   const folded = !more && folds(core, rest);
   // After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone).
@@ -136,6 +140,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
           <ChromeMenuItems item={item} onClose={onClose} />
           <PaneTouchMenuItem item={item} onClose={onClose} />
           <KeptMenuItems item={item} onClose={onClose} />
+          {ownActions && <MenuItem icon="gear" onClick={run(() => { customizing.value = item.appId; })}>Customise actions…</MenuItem>}
           {elsewhere && <MenuSep />}
           {elsewhere && <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>}
         </>

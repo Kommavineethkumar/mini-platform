@@ -469,13 +469,16 @@ const out = await ctx.invoke("teamboard.forms.list.v1", {});
 | `forms[].goesTo` | string or null | the column its requests start in. |
 | `forms[].givenTo` | string or null | who gets them, by name. |
 | `forms[].seenBy` | string | who will see the answers, in words. |
-| `mine` | list of objects | your own requests, the open ones first. |
+| `mine` | list of objects | your own requests, the open ones first, then what the team turned down in the last 30 days. |
 | `mine[].task` | string | task id. |
 | `mine[].title` | string |  |
 | `mine[].form` | string |  |
 | `mine[].column` | string |  |
 | `mine[].done` | boolean |  |
 | `mine[].at` | number | when it was asked, ms time. |
+| `mine[].turnedDown` | object | there when the team did not take it on: the task is gone, and this says who said so and why. |
+| `mine[].turnedDown.by` | string |  |
+| `mine[].turnedDown.why` | string |  |
 | `canSend` | boolean | false when you may only view this board. |
 
 ## Import a file of tasks

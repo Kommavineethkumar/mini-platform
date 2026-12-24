@@ -186,7 +186,7 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
     const child = g.run.steps.find((s) => s.toolUseId === callId);
     if (child) { shown.stepId = child.id; shown.title = named(c.action, filled.input); }
     const text = textOf(result), output = g.answer(callId), not = saysNotDone(c.action.id, filled.input, output);
-    if (!child || child.status !== "ok" || child.blocked || child.customs || child.unsettled || not) {
+    if (child?.status !== "ok" || child.blocked || child.customs || child.unsettled || not) {
       // Sent, and then no word back: it may have been done all the same.
       const unsure = !!child?.unsettled || (child?.status === "stopped" && !child.error) || UNSURE.test(text);
       fail(unsure ? "unknown" : "failed", not ?? child?.error ?? (text || "It was not done."));

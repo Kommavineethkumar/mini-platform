@@ -307,7 +307,7 @@ describe("Library · grid", () => {
         expect(env.root.textContent).toContain("Selected organisation is unavailable");
         expect(control().getAttribute("aria-label")).toBe("Library scope");
         expect(control().value).toBe(`org:${orgA.id}`);
-        expect(control().selectedOptions[0]?.textContent).toBe("Organization unavailable");
+        expect(control().selectedOptions[0]?.textContent).toBe("Organisation unavailable");
         expect(env.root.textContent).not.toContain(tab === "apps" ? "Nothing matches" : "No updates match");
         expect(shown(first)).toBe(false);
         expect(shown(second)).toBe(false);

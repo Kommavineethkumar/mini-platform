@@ -13,6 +13,7 @@ import { checkPart, type Part, partId, partsIn, staleParts } from "./parts";
 import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
 import { checkTop, MAX_TOP, staleTop, type Top, topOf } from "./top";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
+import { checkWatch, staleWatches, type Watch, watchesIn, watchId } from "./watch";
 
 /** The list's room: the parts of it used here. */
 export interface ListRoom extends CopyRoom {
@@ -56,14 +57,15 @@ const must = (desk: Desk, room = desk.list) => {
   if (room.readOnly) throw new ShareProblem(LOOK_ONLY);
   if (room.status !== "live") throw new ShareProblem(OFFLINE);
 };
-/** Add one entry, now or not at all. */
+/** Add one entry, now or not at all. `only`: any teammate could add this one, and the first has it. */
 async function add(room: ListRoom, id: string, value: unknown, only?: "new"): Promise<void> {
   let stored = false;
   await room.batch([{ op: "set", id, value, ...(only ? { ifSeq: 0 } : {}) }], { onApplied: () => { stored = true; } });
   if (stored) return;
   // It only waits on this device. The person is told it did not work, so it must not go out by itself later.
-  await room.batch([{ op: "del", id }]).catch(() => {});
-  throw new ShareProblem(OFFLINE);
+  // Where a teammate may have added it meanwhile, only an entry that nobody has is taken back: anything else there is theirs.
+  await room.batch([{ op: "del", id, ...(only ? { ifSeq: 0 } : {}) }]).catch(() => {});
+  throw new ShareProblem(only ? UNSURE : OFFLINE);
 }
 const nowOf = (desk: Desk) => (desk.now ?? Date.now)();
 const loosen = (desk: Desk, room: string, drop?: true) => desk.device.change("loose", (all) => { all[room] = { at: nowOf(desk), ...(drop ? { drop } : {}) }; });
@@ -445,6 +447,27 @@ export async function dropTop(desk: Desk, room: ListRoom, chatId: string): Promi
 export async function sweepTop(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
   await hush(room, staleTop(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
+}
+
+// ------------------------------------------------------------------ who hears of an update
+
+/** Follow a teammate's chat, or stop that. Doing the same twice changes nothing. */
+export async function watchChat(desk: Desk, room: ListRoom, chatId: string, on: boolean): Promise<void> {
+  must(desk);
+  must(desk, room);
+  const id = watchId(chatId, desk.me.id), row = room.get(id), there = !!row && checkWatch(id, row.value) === null && row.by === desk.me.id;
+  if (!on) { if (there) await change(desk, { op: "del", id, ifSeq: row.seq ?? 0 }, room); return; }
+  if (listed(desk, chatId).by.id === desk.me.id) throw new ShareProblem("This is your own chat, so you know when it is updated.");
+  if (there) return;
+  const value: Watch = { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk) };
+  // One that someone else wrote in this person's place gives way.
+  if (row) return change(desk, { op: "set", id, value, ifSeq: row.seq ?? 0 }, room);
+  await add(room, id, value, "new");
+}
+export const clearWatches = (room: ListRoom, chatId: string): Promise<void> => hush(room, watchesIn(room.entries(), chatId)).catch(() => {});
+export async function sweepWatches(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  await hush(room, staleWatches(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk)), desk.me.id)).catch(() => {});
 }
 
 // ------------------------------------------------------------------ prompts a team shares

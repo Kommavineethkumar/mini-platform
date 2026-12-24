@@ -171,6 +171,10 @@ const unasked = (w: World) => check("nothing was asked", w.questions.length === 
 export const MOVE_FARES = `const { entries } = await read("spending.search.v1", { query: "bus fare", limit: 500 });
 for (const e of entries) if (e.category !== "Commute") change("spending.update.v1", { id: e.id, category: "Commute" });
 return { found: entries.length };`;
+const TO_ARCHIVE = `const { entries } = await read("files.list.v1", { path: "sales" });
+const folder = change("files.folder.create.v1", { path: "Archive", ifTaken: "number" });
+for (const e of entries) change("files.move.v1", { path: e.path, to: folder.path });
+return { into: folder.path };`;
 const CLEAR_NOTES = `const { notes } = await read("notes.list.v1", {});
 for (const n of notes) change("notes.delete.v1", { id: n.id });`;
 const BILLS_FOLDER = {
@@ -662,6 +666,18 @@ export const TASKS: EvalTask[] = [
       yield* m.say(`${yield* m.read(done, /"changes":"(\d+) of/, "changes")} bus fares are under Commute now.`);
     }],
     check: (w, e) => [finished(e), says(e, /12|all|twelve/i), changed(w, 12), check("only the bus fares moved", w.spending.every((s) => (s.category === "Commute") === (s.what === "bus fare")), w.spending)],
+  },
+  {
+    // Where the files go is known only once the folder has been made. A script hands that on to its later changes.
+    id: "files into a folder that gets another name", group: "Long", live: true, says: ["Put the files of the sales folder into a new folder called Archive. Leave the Archive I already have as it is."], home: { files: { ...WEEK_FILES, "Archive/old.txt": "From last year" } },
+    play: [function* (m) {
+      const done = yield* m.script("Put the sales files in a new folder", TO_ARCHIVE, ["files.list.v1", "files.folder.create.v1", "files.move.v1"]);
+      yield* m.say(`The 12 files are in ${yield* m.read(done, /"into":"([^"]+)"/, "into")}.`);
+    }],
+    check: (w, e) => {
+      const at = [...w.files.keys()].filter((p) => /week-\d\d\.txt$/.test(p)).map((p) => p.split("/").slice(0, -1).join("/"));
+      return [finished(e), check("all twelve are in one new folder", at.length === 12 && new Set(at).size === 1 && at[0] !== "sales" && at[0] !== "Archive", at), check("the old Archive is as it was", [...w.files.keys()].filter((p) => p.startsWith("Archive/")).join() === "Archive/old.txt", [...w.files.keys()]), changed(w, 13), says(e, new RegExp(at[0] ?? "Archive"))];
+    },
   },
   {
     id: "keep an instruction in a small memory", group: "Long", live: true, says: [MARIGOLD], home: { files: WEEK_FILES }, options: { contextWindow: 24_000 }, play: [marigold], check: marigoldMade,

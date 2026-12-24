@@ -71,10 +71,11 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
   const protection = [<Status key="status" s={s} />, <RecoverySection key="recovery" s={s} reload={reload} />];
   const usual = [
     <LockSection key="lock" s={s} reload={reload} />,
+    <BackupSection key="backup" />,
     <RetentionSection key="retention" />,
     <SettingGroup key="clear" id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>,
   ];
-  // What people come for is first: the lock, what is kept, deleting. A protection that needs something done goes before it. Keyed,
+  // What people come for is first: the lock, a backup, what is kept, deleting. A protection that needs something done goes before it. Keyed,
   // so a card that moves (the recovery key was just saved) keeps what it is showing.
   return (
     <>
@@ -97,7 +98,6 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
         <ReleaseSection />
         <ClipboardSection />
         <SealedSection />
-        <BackupSection />
         <ExportSection />
       </MoreOptions>
     </>

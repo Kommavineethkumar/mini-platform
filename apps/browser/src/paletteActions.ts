@@ -23,12 +23,17 @@ import { readPageAloud } from "./readAloud";
 import { activeTab, settings, tabs } from "./state";
 import { isAway } from "./core/place";
 import { activate, newTab, switchableTabs } from "./tabActions";
+import type { Tab } from "./core/types";
 import { isWebUrl } from "./core/url";
 import { canWatch, openWatched, watchTab } from "./watchPages";
 import { readingOfTab, takeNotesBeside } from "./readingNote";
-import { REFUSED, TEAM_CLOSED, teamPagesStatus, teamPlace } from "./teamPages";
+import { REFUSED, TEAM_CLOSED, askTeamPage, sendPage, teamPagesStatus, teamPlace } from "./teamPages";
 import { teamOffer } from "./core/teamPages";
+import { askTeamLink } from "./teamLinks";
+import { askOldPage } from "./teamOld";
 import { askTeamPassage } from "./teamPassages";
+import { askSiteNote } from "./teamSites";
+import { askTeamWatch } from "./teamWatches";
 import { translateOn, translateTab } from "./translateLab";
 import { mayNote, openVideoNotes, videoHere, videoNotesOn } from "./videoNotesGate";
 
@@ -36,6 +41,7 @@ export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
   "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.page.use.v1", "browser.page.takeNotes.v1", "browser.page.pointOut.v1",
+  "browser.page.sendTeammate.v1", "browser.page.teamAdd.v1", "browser.page.teamWatch.v1", "browser.page.teamLink.v1", "browser.page.outOfDate.v1", "browser.site.teamNote.v1",
   "browser.page.watch.v1", "browser.watched.open.v1",
   "browser.video.notes.v1",
   "browser.readLater.ask.v1",
@@ -43,6 +49,18 @@ export const PALETTE_ACTION_IDS = [
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
 const refuse = (text: string) => new MiniApiError("conflict", text);
+
+/** The tab in front, when something on it may be shared with the team in front. Otherwise says why not. */
+function forTeam(tab: Tab | null | undefined): Tab {
+  if (!tab) throw refuse("Open a web page first.");
+  if (tab.agent) throw refuse("This tab is the assistant's. Open the page in a tab of your own to share something about it.");
+  const offer = teamOffer(tab);
+  if (typeof offer === "string") throw refuse(REFUSED[offer]);
+  if (teamPagesStatus.peek() === "none") throw refuse("Switch to a workspace or project you share with others first.");
+  if (teamPlace.peek().readOnly) throw refuse("You can only look here, so you can't share anything with the team.");
+  if (teamPagesStatus.peek() !== "ready") throw refuse(TEAM_CLOSED);
+  return tab;
+}
 
 type Done = { ok: boolean } | { muted: boolean } | { readOnly: boolean };
 
@@ -160,18 +178,17 @@ async function run(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<Done> {
       if (!tab || !readingOfTab(tab)) throw refuse("Open a web page first.");
       takeNotesBeside(tab.id);
       return { ok: true };
-    case "browser.page.pointOut.v1": {
-      if (!tab) throw refuse("Open a web page first.");
-      if (tab.agent) throw refuse("This tab is the assistant's. Open the page in a tab of your own to point something out on it.");
-      const offer = teamOffer(tab);
-      if (typeof offer === "string") throw refuse(REFUSED[offer]);
-      if (teamPagesStatus.peek() === "none") throw refuse("Switch to a workspace or project you share with others first.");
-      if (teamPlace.peek().readOnly) throw refuse("You can only look here, so you can't share anything with the team.");
-      if (teamPagesStatus.peek() !== "ready") throw refuse(TEAM_CLOSED);
+    case "browser.page.pointOut.v1":
       // Says for itself when no words are selected.
-      await askTeamPassage(tab.id);
+      await askTeamPassage(forTeam(tab).id);
       return { ok: true };
-    }
+    // Each shows what would be shared, as its row in the page menu does. Nothing is shared until the person presses the button there.
+    case "browser.page.sendTeammate.v1": sendPage(forTeam(tab)); return { ok: true };
+    case "browser.page.teamAdd.v1": askTeamPage(forTeam(tab)); return { ok: true };
+    case "browser.page.teamWatch.v1": askTeamWatch(forTeam(tab)); return { ok: true };
+    case "browser.page.teamLink.v1": askTeamLink(forTeam(tab)); return { ok: true };
+    case "browser.page.outOfDate.v1": askOldPage(forTeam(tab)); return { ok: true };
+    case "browser.site.teamNote.v1": askSiteNote(forTeam(tab)); return { ok: true };
     case "browser.tabs.compare.v1":
       if (!compareOn.peek()) throw refuse("Turn on Compare pages in Settings › Advanced › Labs first.");
       if (!canCompare()) throw refuse("Open at least two web pages first. Private tabs and the agent's tabs are never compared.");

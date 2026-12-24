@@ -11,6 +11,9 @@ import eventPage from "../test-support/offers/event.html?raw";
 import recipePage from "../test-support/offers/recipe.html?raw";
 import { cutBytes, detailLines, matches, offerText, plainText, readOffers, readWhen, sendOf, whenLine, type ContactOffer, type EventOffer, type Offer, type PageOffers, type PlaceOffer, type RecipeOffer } from "./pageOffers";
 import { OFFER_LOOK, pageOffersScript } from "./pageOffersScript";
+import { readPageBill } from "../../../bills/src/fromPage";
+import { billOn } from "../shop/core/bill";
+import { shopPage, shopScript } from "../shop/core/shopScript";
 import { readTables } from "./pageTables";
 import { pageTablesScript } from "./pageTablesScript";
 
@@ -222,5 +225,41 @@ describe("a page that lies, is broken or is huge", () => {
   it("cuts text by bytes and never inside a letter", () => {
     expect(cutBytes("aé€", 3)).toBe("aé"); expect(cutBytes("🙂🙂", 5)).toBe("🙂");
     expect(plainText("a<br>b &amp;amp; &#x1F642; &#0; &nope;", 100)).toBe("a\nb &amp; 🙂 &nope;");
+  });
+});
+
+describe("a subscription or a bill", () => {
+  const bill = (body: string, url = "https://www.tunes.example/account?token=9&lang=en", title = "Tunes") => {
+    const raw = answer(`<html lang="en-IN"><head><title>${title}</title></head><body>${body}</body></html>`);
+    document.documentElement.lang = "en-IN";
+    const words = shopPage(run(shopScript()), url), found = words && billOn(words, { today: "2027-03-01" }), p = readOffers({ ...raw, url }, [], NOW, found);
+    if (!p) throw new Error("not read");
+    return p;
+  };
+  /** What Bills itself makes of what is sent. */
+  const inBills = (p: PageOffers) => { const [o] = of(p, "bill"), sent = o && sendOf(o, p.page, NOW); return sent && readPageBill({ ...sent, from: "dev.mini.browser" }, "2027-03-01"); };
+  const PLANS = "<nav>Sign in ₹1/month</nav><h1>Plans</h1><section><h2>Solo</h2><p>₹119 / month</p></section><section><h2>Family</h2><p>₹179 / month</p></section><footer>Next payment 5 January 2020</footer>";
+
+  it("with several plans goes to Bills with all of them, and says that the choice is made there", () => {
+    const p = bill(PLANS, "https://www.tunes.example/plans"), [o] = of(p, "bill");
+    expect(detailLines(o as Offer, NOW, GB)).toEqual(["2 prices on this page. You choose yours in Bills."]);
+    expect(offerText(o as Exclude<Offer, { kind: "table" }>, p.page, NOW, GB)).toBe("Tunes\nSolo: ₹119 every month\nFamily: ₹179 every month\nhttps://www.tunes.example/plans");
+    expect(inBills(p)).toMatchObject({ name: "Tunes", site: "tunes.example", watch: "https://www.tunes.example/plans", prices: [{ plan: "Solo", amount: 11900 }, { plan: "Family", amount: 17900 }] });
+  });
+  it("of the person's own is handed on with its day, and with nothing else that stands on the page", () => {
+    const p = bill("<h1>Your plan</h1><p>Solo</p><p>₹119 per month</p><dl><dt>Next payment</dt><dd>5 April 2027</dd></dl><p>Ann Example, ann@mail.example</p><p>Visa ending in 4242</p><p>Customer 123456789012</p>"), [o] = of(p, "bill");
+    expect(detailLines(o as Offer, NOW, GB)).toEqual(["₹119 every month", "Next payment Mon 5 Apr"]);
+    const sent = sendOf(o as Offer, p.page, NOW);
+    expect(Object.keys((sent as { data: object }).data).sort()).toEqual(["next", "prices", "title", "url"]);
+    expect(JSON.stringify(sent)).not.toMatch(/4242|Ann|1234567|token/);
+    expect(inBills(p)).toMatchObject({ next: "2027-04-05", url: "https://www.tunes.example/account?lang=en" });
+    expect(inBills(p)?.watch).toBeUndefined();
+  });
+  it("to pay once says what and by when, and a trial says when it ends", () => {
+    expect(detailLines(of(bill("<h1>Your bill</h1><p>Amount due: ₹1,240.50</p><p>Due date: 10 March 2027</p>"), "bill")[0] as Offer, NOW, GB)).toEqual(["₹1,240.50 to pay", "Due Wed 10 Mar"]);
+    expect(detailLines(of(bill("<p>₹119 per month</p><p>Your free trial ends on 24 March 2027</p>"), "bill")[0] as Offer, NOW, GB)).toEqual(["₹119 every month", "Free trial until Wed 24 Mar"]);
+  });
+  it("is not there on a page that sells a thing once", () => {
+    expect(of(bill("<h1>Desk lamp</h1><p>₹1,299</p><p>EMI from ₹217/month</p><button>Add to cart</button>"), "bill")).toEqual([]);
   });
 });

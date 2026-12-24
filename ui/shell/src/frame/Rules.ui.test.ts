@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { ruleId, ruleValue, runValue, type RuleWords } from "@mini/types/teamRules";
 import { apps, contexts, status, toasts } from "../state/store";
+import { looksSheet } from "../state/lookBackStore";
 import { openRules, openRulesFor, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
 import { forgetRules } from "../state/teamRulesStore";
 import { paletteCommands } from "./commands";
@@ -67,6 +68,31 @@ beforeEach(() => {
   status.value = "online" as never; toasts.value = []; contexts.value = tree(); apps.value = [];
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); });
+
+describe("a day that comes", () => {
+  it("is set with how often and which day, and says when it runs first", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("What starts the rule", "time");
+    expect(offered("What the rule does")).toEqual(["Add a task", "Start a look back", "Start a note", "Put a time on the Schedule"]);
+    expect(offered("For")).toEqual(["Nobody yet", "Ben (you)", "Priya"]);
+    await type("Name of the new task", "Plan the week"); await choose("On which day", "5");
+    expect(says()).toBe("Every Friday, add a task “Plan the week”.");
+    expect(dialog()?.querySelector(".rules-hint")?.textContent).toMatch(/^First on Friday, .+\. The first Mini/);
+    await choose("How often", "month"); await choose("On which day", "31");
+    expect(says()).toBe("On the last day of each month, add a task “Plan the week”.");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ when: { on: "time", each: "month", day: 31 } });
+    expect(toasts.value[0]?.text).toMatch(/^The rule is on, and first runs on /);
+    expect(dialog()?.querySelector(".rules-one")?.textContent).toMatch(/You added this\. Next on /);
+  });
+  it("is listed with the task it added, which opens, and no item to open", async () => {
+    put("ruleruns", "run-1", runValue({ rule: "r", words: "Every Monday, add a task “Plan”", item: { app: "core", key: "day:2026-12-28", title: "Monday, December 28" }, steps: [{ words: "Added the task “Plan: Dec 28”", ok: true, back: { kind: "task", id: "t9", at: 1 } }], state: "done", day: "time", who: ASHA, at: Date.now() }));
+    rule("r"); await open(true);
+    expect(dialog()?.querySelector("[data-run] h3 button")).toBeNull();
+    expect(dialog()?.textContent).toContain("It ran in Asha’s Mini");
+    expect(button("Open the task")).toBeDefined();
+  });
+});
 
 describe("setting a rule", () => {
   it("fills in the parts, says it in words before it is kept, and can be undone", async () => {
@@ -130,6 +156,23 @@ describe("setting a rule", () => {
     await click(button("Save rule"));
     expect(kept()[0]).toMatchObject({ v: 2, when: { on: "late", label: "Design" }, does: [{ do: "label", label: "Late" }] });
     expect(toasts.value.at(-1)?.text).toBe("The rule is on, for what becomes late from now on");
+  });
+  it("waits for a milestone or a label to be finished, and starts a look back then", async () => {
+    portal.answers["workspaces/ws/milestones"] = { milestones: [{ id: "m1", title: "Launch", status: "open" }] };
+    await open(); await click(button("Add a rule"));
+    await choose("What starts the rule", "all");
+    expect(offered("Which tasks")).toEqual(["Choose a milestone or a label", "In the milestone Launch"]);
+    await choose("Which tasks", "m m1");
+    await choose("What the rule does", "look");
+    expect(says()).toBe("When all tasks in the milestone Launch are finished, start a look back.");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ v: 1, when: { on: "all", milestone: { id: "m1", name: "Launch" } }, does: [{ do: "look" }] });
+  });
+  it("says what to do first where there is no milestone and no label", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("What starts the rule", "all");
+    expect(named("Which tasks")).toBeUndefined();
+    expect(dialog()?.textContent).toContain("Give the tasks a label or a milestone on the Board first.");
   });
   it("is for the items of one app, among those a team shares", async () => {
     apps.value = [["dev.mini.notes", "Notes"], ["dev.mini.canvas", "Canvas"], ["dev.mini.vault", "Vault"]].map(([id, name]) => ({ id, enabled: true, manifest: { name } })) as never;
@@ -247,6 +290,13 @@ describe("what they did", () => {
     expect(button("Take back what the rule did for “Launch page”")).toBeUndefined();
     await click(button("Take back what the rule did for “Beta”"));
     expect(portal.rooms.ruleruns?.["run-t2"]?.value).toMatchObject({ state: "undone" });
+  });
+  it("leads everybody to the look back a rule started", async () => {
+    rule("a"); run("t1", ASHA, "Launch page", { steps: [{ words: "Started a look back on “Launch”", ok: true, back: { kind: "look", id: "abc" } }] });
+    await open(true);
+    await click(button("Open the look back"));
+    expect([rulesSheet.value, looksSheet.value?.at]).toEqual([null, "abc"]);
+    looksSheet.value = null;
   });
 });
 

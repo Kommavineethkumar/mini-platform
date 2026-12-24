@@ -4,6 +4,7 @@ import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, pickReceipt, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast, textPx } from "@mini/kit";
+import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { copyText } from "@mini/kit/src/copyText";
@@ -32,7 +33,7 @@ import { ThingPage } from "./ThingPage";
 import type { Morning } from "./reminder";
 import { clockText, useMorning } from "./useMorning";
 import { type Back, type Equipment, useEquipment } from "./useEquipment";
-import { useCover, useThings, useWide } from "./useThings";
+import { useCover, useThings } from "./useThings";
 import { answeredFor, isWantKey, type WantRow } from "./wanted";
 import type { Undo } from "./worker";
 

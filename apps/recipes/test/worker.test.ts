@@ -18,7 +18,7 @@ describe("recipes worker", () => {
     const all = (await worker["recipes.list.v1"]({}, ctx)).recipes;
     expect(all.length).toBeGreaterThanOrEqual(4);
     expect(all.every((r) => r.builtin)).toBe(true);
-    await worker["recipes.save.v1"]({ recipe: { title: "Quick capture", prompt: "", steps: [{ action: "notes.create.v1", input: { text: "{{text}}" } }], actions: ["notes.create.v1"], inputs: [{ name: "text", label: "Text", type: "text", required: true }] } as any }, ctx);
+    await worker["recipes.save.v1"]({ recipe: { title: "Quick capture", prompt: "", steps: [{ action: "notes.create.v1", input: { text: "{{text}}" } }], actions: ["notes.create.v1"], inputs: [{ name: "text", label: "Text", type: "text", required: true }] } as never }, ctx);
     const mine = (await worker["recipes.list.v1"]({ category: "mine" }, ctx)).recipes;
     expect(mine.map((r) => r.id)).toEqual(["quick-capture"]);
     expect((await worker["recipes.list.v1"]({ category: "developer" }, ctx)).recipes.map((r) => r.id)).toContain("explain-terminal-error");
@@ -30,7 +30,7 @@ describe("recipes worker", () => {
     const [b] = (await worker["recipes.list.v1"]({}, ctx)).recipes;
     const edited = await worker["recipes.save.v1"]({ recipe: { ...b, title: "Mine now" } }, ctx);
     expect(edited.recipe).toMatchObject({ id: b.id, title: "Mine now", builtin: true });
-    const copy = await worker["recipes.save.v1"]({ recipe: { ...b, builtin: undefined } as any }, ctx);
+    const copy = await worker["recipes.save.v1"]({ recipe: { ...b, builtin: undefined } as never }, ctx);
     expect(copy.recipe.id).toBe(`${b.id}-copy`);
     expect((await worker["recipes.delete.v1"]({ id: b.id }, ctx)).deleted).toBe(true);
     const ids = (await worker["recipes.list.v1"]({}, ctx)).recipes.map((r) => r.id);
@@ -68,7 +68,7 @@ describe("recipes worker", () => {
     expect(out.text).toBe("Summary saved.");
     expect(invoked.map((i) => i.action)).toEqual(["agent.ask.v1"]);
 
-    const agent = fakeCtx({ actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" } as any, actions: NOTES, invoke: () => ({ text: "x" }) });
+    const agent = fakeCtx({ actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" } as never, actions: NOTES, invoke: () => ({ text: "x" }) });
     const out2 = await worker["recipes.run.v1"]({ id: "summarise-page", inputs: {}, headless: true }, agent.ctx);
     expect(out2.status).toBe("handoff");
     expect(out2.via).toBe("agent");
@@ -101,7 +101,7 @@ describe("recipes worker", () => {
   it("applies the mode before a step runs and stops at a failing step", async () => {
     const created: string[] = [];
     const { ctx } = fakeCtx({ actions: NOTES, invoke: notesInvoke(created) });
-    await worker["recipes.save.v1"]({ recipe: { title: "Read only", mode: "read", steps: [{ action: "notes.create.v1", input: { text: "x" } }, { action: "notes.list.v1" }], actions: ["notes.*"] } as any }, ctx);
+    await worker["recipes.save.v1"]({ recipe: { title: "Read only", mode: "read", steps: [{ action: "notes.create.v1", input: { text: "x" } }, { action: "notes.list.v1" }], actions: ["notes.*"] } as never }, ctx);
     const out = await worker["recipes.run.v1"]({ id: "read-only" }, ctx);
     expect(out.steps[0]).toMatchObject({ status: "skipped" });
     expect(out.steps[1]).toMatchObject({ status: "error" }); // notesInvoke does not implement list

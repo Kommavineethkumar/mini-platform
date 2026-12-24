@@ -495,7 +495,8 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
 `Add to a task…` puts a place on the board beside a task in Board. It is behind `More…` in the right-click menu (for the selection)
 and in `More` (for the selection, or for the whole board when nothing is selected; the word beside it says which), and in the command
 menu, where `Add this board to a task…` is always the whole board. Board opens and asks which task; nothing is written until you
-choose there, and the board itself never changes, so a view-only member can do it too.
+choose there, and the board itself never changes. Someone whose access to the team is view only is not offered it, since Board takes no
+link from them.
 
 - What goes: one line for a title and the way back (`apps/canvas/src/addWork.ts`). The title is the frame's name, or the words of the
   first selected shape that has any, cut to 120 characters and without a vote count; else the board's name. No other text goes.

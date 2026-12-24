@@ -98,6 +98,8 @@ export const readSheet = signal<TeamShare | null>(null);
 /** The team's projects a thing of `p` can be shared in: the one it is, or for a project of the person's own any of the team's. */
 export function targetsFor(p: Project): ShareTarget[] {
   if (!labProjects.value || projectsLocked.value || !onlyYou.value) return [];
+  const act = activeContext.value, org = contexts.value?.accounts.find((a) => a.id === act?.account)?.orgs.find((o) => o.id === act?.org);
+  if (org?.role === "guest") return [];
   return (p.team ? [p.team] : teamProjects.value.map((t) => t.id)).flatMap((id) => targetOf(id) ?? []);
 }
 export const canShare = (p: Project, i: ProjectItem): boolean => !!shareKind(i) && targetsFor(p).length > 0 && !(p.team && teamShares.value.state === "off");

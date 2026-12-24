@@ -12,14 +12,14 @@ import type { Address, ChatMessage, Conversation, MailItem, Message } from "@min
 import type { Session } from "./session";
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
-type Listener = (e: any) => void;
+type Listener = (e: unknown) => void;
 const world = vi.hoisted(() => ({
   convs: [] as any[],
   messages: {} as Record<string, any[]>,
-  pending: {} as Record<string, any[]>,
+  pending: {} as Record<string, unknown[]>,
   calls: [] as unknown[][],
   handles: [] as { id: string; emit: (m: unknown) => void; closed: boolean }[],
-  listeners: new Map<string, Set<(e: any) => void>>(),
+  listeners: new Map<string, Set<(e: unknown) => void>>(),
   outside: false,
   similarNames: false,
   equalNames: false,
@@ -104,7 +104,7 @@ vi.mock("./host", async (orig) => {
           return stored;
         },
         subscribe(type: string, cb: Listener) { if (type === "message") handle.subs.add(cb); return () => handle.subs.delete(cb); },
-        async markRead(o: any) { call("markRead", id, o); await world.readMark?.(); },
+        async markRead(o: unknown) { call("markRead", id, o); await world.readMark?.(); },
         async members(o: any) {
           call("members", id, o);
           const c = convOf(id);
