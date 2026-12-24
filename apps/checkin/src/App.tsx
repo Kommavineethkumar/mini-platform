@@ -5,6 +5,7 @@ import { AutoChunkSentinel, Button, Checkbox, Chip, ChipGroup, Disclosure, Empty
 import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { addedLines, addLines, sameText, taskBase, unsaid, wordsOf, type Kept, type Step, type Words } from "./draftStep";
+import { EXAMPLE, HINTS, ONLY_YOU } from "./example";
 import { EditCheckin } from "./EditCheckin";
 import { boxesOf, changeOwn } from "./ownEdit";
 import { useDeleted } from "./Deleted";
@@ -434,6 +435,9 @@ export function App() {
     meCache.current = { account: ctx.account, name };
     return name;
   };
+  // Before the first check-in: an example to read, and who will see what is posted.
+  const [example, setExample] = useState(false);
+  const firstCheckin = feed?.length === 0 && !feedError, showExample = firstCheckin && example;
   const chosen = list.find(m => m.id === selected);
   // In a shared project the checklist is everyone's (useSignoffs.ts). What this person kept here before is only offered to it.
   const sharedSigns = !personal(ctx) && canShareSignoffs();
@@ -479,6 +483,16 @@ export function App() {
   const addSharedLine = (text: string) => writeShared(() => signs.add(text), () => {
     if (signoffDrafts.current.get(selected) === text) { signoffDrafts.current.delete(selected); paintSignoffDrafts(n => n + 1); }
   });
+  const signoffOff = busy || (!sharedSigns && (loadingSigns || !signsLoaded));
+  /** Add the line typed under Sign-offs: its button, or Enter in the field. */
+  const addSignoff = () => {
+    const text = signoffDrafts.current.get(selected) ?? "";
+    if (signoffOff || composingSignoff.current || !text.trim()) return;
+    if (sharedSigns) { addSharedLine(text); return; }
+    runSigns(() => saveSigns([...checklist, { id: crypto.randomUUID(), title: text.trim(), reviewedAt: null }], () => {
+      if (signoffDrafts.current.get(selected) === text) setNewItem("");
+    }));
+  };
   const shareOwn = () => writeShared(() => signs.share(ownTitles), () => {
     ownChoice.choose("shared");
     setNotice(`Shared. Everyone in ${signs.place} sees these lines now.`);
@@ -711,6 +725,7 @@ export function App() {
         (e.currentTarget.querySelector(".post-checkin") as HTMLButtonElement | null)?.click();
       }}>
       <div class="actions"><Button disabled={busy} onClick={() => void draftFromTasks()}>Draft from my tasks</Button>
+        {firstCheckin && <Button kind="ghost" pressed={example} onClick={() => setExample(v => !v)}>{example ? "Hide the example" : "See an example"}</Button>}
       <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={e => {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         setMenu(menu ? null : { x: r.right - 240, y: r.bottom + 4 });
@@ -755,14 +770,15 @@ export function App() {
         && <span class="draft-rest"> {rest.length} more open {rest.length === 1 ? "task" : "tasks"}. <LinkButton onClick={addRest}>{rest.length === 1 ? "Add it" : "Add them"}</LinkButton></span>}</p>}
       <MovedOffer moved={movedOffer} form={form} busy={busy} onAdd={addMoved} />
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
-      {([["done", "Completed", "What you finished since your last check-in"], ["next", "Up next", "What you will work on next"], ["blockers", "Blockers", "Anything in your way, or leave it empty"]] as const).map(([field, label, hint]) => (
+      {showExample && <p class="muted kept-draft" role="status">This is an example to read. It goes as you write, and it is never posted.</p>}
+      {([["done", "Completed"], ["next", "Up next"], ["blockers", "Blockers"]] as const).map(([field, label]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
           onCompositionEnd={event => {
             if (activeContext.current !== ctx || !(event.target instanceof HTMLTextAreaElement)) return;
             patch(field, event.target.value);
             composingDraft.current.delete(field);
           }}>
-          <TextArea label={label} value={form[field]} onInput={value => patch(field, value)} rows={Math.min(8, Math.max(3, form[field].split("\n").length))} placeholder={hint} />
+          <TextArea label={label} value={form[field]} onInput={value => patch(field, value)} rows={Math.min(8, Math.max(3, form[field].split("\n").length))} placeholder={(showExample ? EXAMPLE : HINTS)[field]} />
         </div>
       ))}
       {sharedFeed && (asks.canWrite || form.answers?.some(saysSomething)) && <QuestionFields key={milestoneScope} list={asks.canWrite ? asks.list : null} answers={form.answers ?? []}
@@ -779,6 +795,7 @@ export function App() {
           <Button disabled={busy} onClick={() => checkSavedCheckin(true)}>Retry reviewed check-in</Button>
         </>}
       </div>}
+      {firstCheckin && personal(ctx) && <p class="muted kept-draft">{ONLY_YOU}</p>}
       <div class="actions composer-foot">
       {(() => { const n = [form.done, form.next, form.blockers, ...(form.answers ?? []).map(a => a.text)].join(" ").split(/\s+/).filter(Boolean).length; return n > 0 && <span class="muted">{n} {n === 1 ? "word" : "words"}</span>; })()}
       <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
@@ -926,20 +943,13 @@ export function App() {
           setSignReadAttempt(attempt => attempt + 1);
         }}>Reload sign-offs</Button></div>}
         {!sharedSigns && checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><IconButton icon="trash" label={`Remove ${s.title}`} disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))} /></div>)}
-        {(!sharedSigns || (signs.ready && signs.canWrite)) && <div class="actions"><Field label={sharedSigns ? "Something to sign off" : "Sign-off item"} value={newItem} onInput={setNewItem} placeholder="QA smoke pass"
+        {(!sharedSigns || (signs.ready && signs.canWrite)) && <div class="actions"><Field label={sharedSigns ? "Something to sign off" : "Sign-off item"} value={newItem} onInput={setNewItem} placeholder="QA smoke pass" onEnter={addSignoff}
           onCompositionStart={() => { composingSignoff.current = true; }}
           onCompositionEnd={text => {
             if (activeContext.current !== ctx || !composingSignoff.current) return;
             setNewItem(text);
             composingSignoff.current = false;
-          }} /><Button disabled={busy || (!sharedSigns && (loadingSigns || !signsLoaded)) || !newItem.trim()} onClick={() => {
-          const text = signoffDrafts.current.get(selected) ?? "";
-          if (composingSignoff.current || !text.trim()) return;
-          if (sharedSigns) { addSharedLine(text); return; }
-          runSigns(() => saveSigns([...checklist, { id: crypto.randomUUID(), title: text.trim(), reviewedAt: null }], () => {
-            if (signoffDrafts.current.get(selected) === text) setNewItem("");
-          }));
-        }}>{sharedSigns ? "Add to the checklist" : "Add sign-off"}</Button></div>}
+          }} /><Button disabled={signoffOff || !newItem.trim()} onClick={addSignoff}>{sharedSigns ? "Add to the checklist" : "Add sign-off"}</Button></div>}
         {sharedSigns && ownChoice.known && <OwnChecklist titles={ownTitles} ticked={checklist.some(s => !!s.reviewedAt)} folded={ownChoice.folded} signs={signs}
           onShare={shareOwn} onKeep={() => { ownChoice.choose("own"); setNotice("Your own checklist stays on this computer."); }} onOpen={ownChoice.open} />}
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || !gatesLoaded || !signsKnown || (sharedSigns && signs.saving)} onClick={() => {

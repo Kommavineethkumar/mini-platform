@@ -17,14 +17,8 @@ import { GATHER_KEYS } from "../gather/useGatherPanel";
 import { KindPicker } from "./KindMenu";
 import { copyFormatted } from "./copyFormatted";
 import type { NoteFiles } from "./NoteFiles";
+import { FIRST_STARTERS, MORE_STARTERS } from "./starters";
 import type { Sel } from "./types";
-
-/** Starters offered by the empty editor: each opens a new note already holding the template (saved like any typing). */
-const STARTERS = [
-  { label: "Meeting notes", icon: "users", text: "# Meeting notes\n\nAttendees: \n\n## Agenda\n- \n\n## Action items\n- [ ] " },
-  { label: "To-do list", icon: "check", text: "# To-do\n\n- [ ] \n- [ ] \n- [ ] " },
-  { label: "Daily journal", icon: "edit", text: `# Journal · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}\n\n` },
-] as const;
 
 const MORE_WIDTH = 304;
 /** The most rows a menu shows at once (docs/dev/SIMPLE_FIRST.md). */
@@ -179,15 +173,17 @@ const OWN_FIRST = 5;
  * and "Import notes…" only with `onImport`: an empty library is when a person brings their notes in, and no note
  * is open then to carry a More menu. With `templates` (labs) the person's own come first; past ten rows the rest waits
  * behind "More…". `quiet`: the "More…" at the end of the line of choices in an empty new note opens the same menu.
+ * `firstShown`: the first starters are on screen as cards already (FirstNote.tsx), so they are left out.
  */
-export function StartFromMenu({ startFrom, startKind, onImport, templates, quiet }: { startFrom: (text: string) => Promise<unknown>; startKind?: (kind: NoteKind, text: string) => Promise<void>; onImport?: () => void; templates?: TemplateMenu; quiet?: boolean }) {
+export function StartFromMenu({ startFrom, startKind, onImport, templates, quiet, firstShown }: { startFrom: (text: string, caret?: number) => Promise<unknown>; startKind?: (kind: NoteKind, text: string) => Promise<void>; onImport?: () => void; templates?: TemplateMenu; quiet?: boolean; firstShown?: boolean }) {
   const [at, setAt] = useState<At | null>(null);
   const [all, setAll] = useState(false);
   const revealed = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
   const close = () => setAt(null);
   const own = templates?.own ?? [];
-  const long = own.length + STARTERS.length + (startKind ? RUN_STARTERS.length : 0) + (onImport ? 1 : 0) + (own.length ? 1 : 0) > MENU_MOST;
+  const starters = firstShown ? MORE_STARTERS : [...FIRST_STARTERS, ...MORE_STARTERS];
+  const long = own.length + (templates?.starters ?? starters).length + (startKind ? RUN_STARTERS.length : 0) + (onImport ? 1 : 0) + (own.length ? 1 : 0) > MENU_MOST;
   const ownRow = (t: { id: string; name: string }) => <MenuItem key={t.id} icon="doc" onClick={() => { close(); templates?.start(t.id); }}>{t.name}</MenuItem>;
   const rest = <>
     {startKind && RUN_STARTERS.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { close(); void startKind(t.kind, t.text); }}>{t.label}</MenuItem>)}
@@ -207,7 +203,7 @@ export function StartFromMenu({ startFrom, startKind, onImport, templates, quiet
           {long && all && own.length > OWN_FIRST && <div ref={revealed} style={{ display: "contents" }}>{own.slice(OWN_FIRST).map(ownRow)}</div>}
           {own.length > 0 && <MenuSep />}
           {templates ? templates.starters.map((t) => <MenuItem key={t.name} icon={t.icon} onClick={() => { close(); templates.start(t.name); }}>{t.name}</MenuItem>)
-            : STARTERS.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { close(); void startFrom(t.text); }}>{t.label}</MenuItem>)}
+            : starters.map((t) => <MenuItem key={t.id} icon={t.icon} onClick={() => { close(); const n = t.make(new Date()); void startFrom(n.text, n.caret); }}>{t.label}</MenuItem>)}
           {startKind && !long && <MenuSep />}
           {!long ? rest : all ? <div ref={own.length > OWN_FIRST ? undefined : revealed} style={{ display: "contents" }}>{rest}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>}
           {own.length > 0 && <MenuSep />}
