@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.94.0",
+    "version": "1.95.0",
     "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
     "size": 3144686,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.94.0",
+      "version": "1.95.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -6218,6 +6218,13 @@
           "title": "Keep going on a long job",
           "description": "While its checklist is getting done, the agent goes on past the step limit by itself, up to four times as far. It costs more. Your spending limits still hold.",
           "default": false
+        },
+        {
+          "key": "afterRestart",
+          "type": "boolean",
+          "title": "Go on after Mini was closed",
+          "description": "A job that was cut off goes on by itself when the Agent opens again. A step that may already have happened is never repeated without asking you.",
+          "default": true
         },
         {
           "key": "maxConcurrentRuns",
@@ -19730,8 +19737,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.90.0",
-    "sha256": "144e1ce9a63e27a23e1e4f582e96ec460c412132a80e6059ac26b46894d74d2c",
-    "size": 1807636,
+    "sha256": "1cc25d58733f1e001e717f02672eb95c2a1bc89c2000db708e8cbc87396b04ec",
+    "size": 1807964,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -65844,8 +65851,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.72.0",
-    "sha256": "c68cf15dd886776e5c8ccae645109f288e35577b7878aa090a2d88bac80fe444",
-    "size": 1095104,
+    "sha256": "e3cfafc0acb403ba66c64847e4a87d9e957dab6242f93e69ae6d5b2eafc10621",
+    "size": 1095262,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -87922,8 +87929,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.82.0",
-    "sha256": "2d15d19852ddb5b7b0a5476dc5e682260bb7d6ab1563d67a14a2b2b3bdaf5045",
-    "size": 639602,
+    "sha256": "59199201b1f034305b7982879267dcba0f553e46cd3b396beb217fc9a1507e71",
+    "size": 639783,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",

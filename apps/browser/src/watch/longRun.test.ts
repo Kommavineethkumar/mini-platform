@@ -128,6 +128,18 @@ describe("over days", () => {
     for (const ref of ["a", "b"]) for (const t of [c.get(ref).lastAt, c.get(ref).createdAt, c.get(ref).nextAt]) expect(t).toBeLessThan(c.now() + DAY);
   });
 
+  it("is back at its pace after a long evening without a connection, also when only one page is watched", async () => {
+    let online = true;
+    const c = computer(at("2026-10-20T15:03:20Z"), { [u("a")]: () => (online ? steady() : null) });
+    await c.watch({ url: u("a"), every: "hour", tell: "notice", ref: "a" });
+    online = false; await c.on(7 * HOUR); online = true;
+    const back = c.now();
+    await c.on(5 * HOUR);
+    const looks = c.asked[u("a")]?.filter((t) => t > back) ?? [];
+    expect((looks[0] ?? 0) - back).toBeLessThanOrEqual(75 * MIN);
+    expect(looks.length).toBeGreaterThanOrEqual(4);
+  });
+
   it("goes on when what was found fills the room there is for it", async () => {
     const TA = "சென்னையில் இன்று நடைபெற்ற கூட்டத்தில் புதிய திட்டங்கள் குறித்து விரிவாக விவாதிக்கப்பட்டது மேலும் பல முக்கிய முடிவுகள் எடுக்கப்பட்டன ".repeat(2).slice(0, 199);
     const old = Array.from({ length: 299 }, (_, i): WatchEvent => ({ seq: i + 1, kind: "match", at: at("2026-10-19T08:00:00Z") + i, watch: { id: `w_old${i % 30}`, url: u("old"), title: TA.slice(0, 119), ask: "" }, quote: TA, added: Array(6).fill(TA), gone: Array(6).fill(TA) }));
