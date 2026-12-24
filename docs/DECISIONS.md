@@ -2,6 +2,13 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: A team workspace can have a folder on each computer (see `docs/HOST_API.md`)
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D104 | **A team workspace's folder belongs to the computer, not to the team.** The host keeps it by the workspace's address (`core:team-folders`), never sends it to the Portal, opens it only while the person is in that workspace, and forgets it when they leave the Portal; the files stay. Only the shell sets it (Settings › Workspaces, or Files › Choose folder). Projects use their workspace's folder. | People keep the same work in different places, and a path tells others about someone's computer. One rule for both kinds of workspace means Files, Editor, Terminal and the Agent need nothing new. |
+| | **Mini does not copy the files between teammates.** Each points the workspace at the same repository or shared drive. Rejected for now: syncing folders through the Portal. | Git and shared drives already handle conflicts, history and access. Syncing files through the Portal would put a team's files on its server, which is a separate decision. |
+
 ## 2026-12-24: Apps made in Builder that a team uses
 
 The owner asked for apps that are useful for a whole workspace and for work without step-by-step approval. This is the builder's call, for the owner to change. The other ways, and what each switch would take, are in `docs/design/builder-team-data.md`.
