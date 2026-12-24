@@ -69,6 +69,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await act("Asha", "flashcards.cards.update.v1", { deck: "Spanish", card: hers, front: "w0, too" });
     await has("Ben", [...many.slice(1), "w0, too", "tres"]);
     expect((await cards("Ben")).find((c) => c.front === "w0, too")?.plan.k).not.toBe("new");
+    // Each is told what the others did, and not what they did themselves.
+    await ben.says("Asha changed 1 card since you last looked."); await vic.says("added 1 card and changed 1 since you last looked."); await asha.says("Ben added 1 card since you last looked.");
+
+    // Asha sets a day: Ben and Vic see what it takes each of them, and Ben takes it.
+    await asha.press("More"); await asha.menu("Set a day to know it by"); await asha.confirm("Set the day");
+    await ben.says("260 cards left to begin: that takes 33 a day."); await vic.says("261 cards left to begin: that takes 33 a day.");
+    await ben.press("Learn 33 a day"); await ben.says("260 cards left to begin, 33 a day."); expect((await act("Ben", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.ready).toBeGreaterThanOrEqual(32);
+    expect((await act("Asha", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.team).not.toHaveProperty("by");
 
     // Asha leaves a way to remember it: Ben and Vic have it with the answer, and Vic can only read it.
     await asha.press("More for w0, too"); await asha.menu("A way to remember it");

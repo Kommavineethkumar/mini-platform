@@ -46,6 +46,9 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .list-head > div { flex: 0 1 260px; }
 .sentinel { height: 1px; }
+/* What others did to a shared deck */
+.news { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+.news > p { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 
 /* Adding */
 .form { display: flex; flex-direction: column; gap: var(--sp-4); }

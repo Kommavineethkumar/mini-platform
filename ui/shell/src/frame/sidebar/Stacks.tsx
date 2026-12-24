@@ -16,7 +16,7 @@ import { TidyOffer, tidyOfferTabs } from "./TidyOffer";
 import { TidyReview } from "./TidyReview";
 
 /** The Tidy button's words for a screen reader. */
-export const TIDY_LABEL = "Tidy: review groups for the loose tabs";
+export const TIDY_LABEL = "Tidy: review groups for the ungrouped tabs";
 
 export function PileThumbs({ p }: { p: Pile }) {
   const th = [...p.thumbs].reverse();
@@ -100,7 +100,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {top && s.loose.length > 0 && (
         <div class="sb-loose">
           <span class="sb-fstack">{s.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
-          <button type="button" class="t" onClick={() => setShowLoose(true)} title="Show the loose tabs">{s.loose.length} loose {s.loose.length === 1 ? "tab" : "tabs"}</button>
+          <button type="button" class="t" onClick={() => setShowLoose(true)} title="Show the ungrouped tabs">{s.loose.length} ungrouped {s.loose.length === 1 ? "tab" : "tabs"}</button>
           {s.loose.length > 1 && !offered && <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
         </div>
       )}

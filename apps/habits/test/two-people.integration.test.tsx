@@ -60,6 +60,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keep a habit together in a team workspa
     await asha.says("Ben cheered you on");
     expect(ben.root.textContent).toContain("Done once between you in the last 7 days");
 
+    // Asha says how it went, and Ben reads it beside her name.
+    await asha.press("Read, "); await asha.press("Say how it went");
+    const line = await until("the field for a line", () => document.querySelector<HTMLInputElement>("[role=dialog] input"));
+    line.value = "Two chapters"; line.dispatchEvent(new Event("input", { bubbles: true })); await until("the line typed", () => line.value === "Two chapters"); await asha.confirm("Save");
+    await ben.says("Two chapters"); await asha.says("You wrote about today"); await asha.press("Back");
+
     // Asha sets a goal for the week. Vic sees no button for it, and Ben's tick reaches it for both of them.
     await asha.press("Read, "); await asha.press("Set a goal for the week");
     const field = await until("the field", () => document.querySelector<HTMLInputElement>("[role=dialog] input"));
@@ -73,7 +79,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keep a habit together in a team workspa
 
     // What is in the room: who wrote each entry, and not a word of the other habit.
     const id = (who: string) => t.of(who).id;
-    expect(room.entries().map((e) => [e.id.slice(0, 1), e.by]).sort()).toEqual([["c", id("Ben")], ["g", id("Asha")], ["h", id("Asha")], ["m", id("Asha")], ["m", id("Ben")]].sort());
+    expect(room.entries().map((e) => [e.id.slice(0, 1), e.by]).sort()).toEqual([["c", id("Ben")], ["g", id("Asha")], ["h", id("Asha")], ["m", id("Asha")], ["m", id("Ben")], ["n", id("Asha")]].sort());
     expect(JSON.stringify(room.entries())).not.toContain("private");
 
     // Closed, nothing is written; opened again, it is put right.
