@@ -31,6 +31,7 @@ vi.mock("../api/client", async (orig) => {
     const no = portal.down ? 502 : portal.refuse[what];
     if (no) throw new m.HostError(no, { code: no === 502 ? "upstream_error" : no === 403 ? "forbidden" : "blocked_by_dependencies", message: "This task waits for another one." } as never);
     if (path.startsWith("orgs/")) return { tasks: Object.values(portal.tasks).filter((t) => t.assignee === "user:u_ben").map((t) => ({ ...t, done: t.column === "done", scope: { workspace: { id: "ws" }, project: null } })) };
+    if (method === "GET" && path.endsWith("/board")) return { board: { columns: [{ id: "todo" }, { id: "review" }, { id: "done" }] }, tasks: structuredClone(Object.values(portal.tasks)) };
     if (!id) { const t = { commentCount: 0, assignee: null, column: "todo", ...sent, id: `new${++portal.seq}`, updatedAt: portal.seq, createdAt: Date.now() } as Task; portal.tasks[t.id] = t; return { task: t }; }
     const t = portal.tasks[id];
     if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
@@ -302,6 +303,66 @@ describe("labels", () => {
   });
 });
 
+describe("when a whole set of tasks is finished", () => {
+  const LAUNCH = { id: "m1", name: "Launch" }, looks = () => Object.values(portal.rooms).flatMap((r) => Object.entries(r)).filter(([id]) => id.startsWith("look:"));
+  it("runs with the last one, once for the same tasks, and is about the set", async () => {
+    rule("r", { when: { on: "all", milestone: LAUNCH }, does: [{ do: "task", title: "Thank everybody for", to: "none" }] });
+    for (const id of ["t1", "t2"]) task(id, { milestoneId: "m1" });
+    task("t3");
+    await move("t1", "done");
+    expect(runs()).toEqual([]);
+    await move("t2", "done");
+    expect(did()).toEqual([["Added the task “Thank everybody for: Launch”"]]);
+    expect(runs()[0]).toMatchObject({ item: { key: "t2" } });
+    await move("t2", "todo");
+    await wait(20 * 60_000);
+    await move("t2", "done");
+    expect(runs()).toHaveLength(1);
+    // Another one in it is another set.
+    task("t4", { milestoneId: "m1" });
+    await move("t4", "done");
+    expect(runs()).toHaveLength(2);
+  });
+  it("does nothing for a task outside it", async () => {
+    rule("r", { when: { on: "all", label: "Design" }, does: [{ do: "look" }] });
+    task("t1", { labels: ["Design"], column: "done" }); task("t2", { labels: ["Web"] });
+    await move("t2", "done");
+    expect(runs()).toEqual([]);
+  });
+  it("starts a look back that says a rule did, and takes it back while nobody has written", async () => {
+    rule("r", { when: { on: "all", label: "Design" }, does: [{ do: "look" }] });
+    task("t1", { labels: ["design"] });
+    await move("t1", "done");
+    expect(did()).toEqual([["Started a look back on “Design”"]]);
+    const [[id, e] = []] = looks();
+    expect(e?.value).toMatchObject({ about: "Design", via: "Team rule", name: "Ben" });
+    expect(id).toBeTruthy();
+    const [run] = runs();
+    if (!run) throw new Error("no run");
+    await undoRun(activeTeamScope.value as never, run);
+    expect([looks(), runs()[0]?.state]).toEqual([[], "undone"]);
+  });
+  it("starts none while three are open, and says so", async () => {
+    rule("r", { when: { on: "done" }, does: [{ do: "look" }] });
+    for (const id of ["t1", "t2", "t3", "t4"]) { task(id); await move(id, "done"); }
+    expect(did().flat().filter((w) => w.startsWith("Started"))).toHaveLength(3);
+    expect(did().flat().find((w) => w.startsWith("No look back was started: "))).toBeTruthy();
+  });
+});
+
+describe("a day for a task", () => {
+  it("is given to one that has none, and taken away again while it is still that day", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "due", days: 2 }] });
+    task("t1"); task("t2", { due: "2027-03-20" }); task("t3");
+    for (const id of ["t1", "t2", "t3"]) await move(id, "review");
+    expect(did()).toHaveLength(2);
+    expect([portal.tasks.t1?.due, portal.tasks.t2?.due]).toEqual(["2027-03-03", "2027-03-20"]);
+    (portal.tasks.t3 as Task).due = "2027-03-09";
+    for (const r of runs()) await undoRun(activeTeamScope.value as never, r);
+    expect([portal.tasks.t1?.due, portal.tasks.t3?.due]).toEqual([null, "2027-03-09"]);
+  });
+});
+
 describe("a task that is late", () => {
   const LATE: RuleWords = { when: { on: "late" }, does: [{ do: "say", text: "What does it need?", to: PRIYA }] };
   const look = async () => { await lookForLate(); await wait(1200); };
@@ -310,11 +371,21 @@ describe("a task that is late", () => {
     rule("r", LATE, true, before); task("t1", { due: "2027-02-28", assignee: "user:u_ben" }); task("priyas", { due: "2027-02-28", assignee: "user:u_priya" }); task("nobodys", { due: "2027-02-28" }); task("today", { due: "2027-03-01", assignee: "user:u_ben" });
     await look(); await look();
     expect(portal.calls).toEqual(["COMMENT tasks/t1/comments"]);
-    expect(runs()[0]).toMatchObject({ late: true, who: { id: "u_ben" }, item: { title: "Task t1" } });
+    expect(runs()[0]).toMatchObject({ day: "late", who: { id: "u_ben" }, item: { title: "Task t1" } });
     // Undone or not, that day is seen to. A new day is another one.
     vi.setSystemTime(new Date("2027-03-04T09:00:00")); (portal.tasks.t1 as Task).due = "2027-03-03";
     await look();
     expect(portal.calls.filter((c) => c.includes("t1/"))).toHaveLength(2);
+  });
+  it("is seen to the day before it is due too, and once it is late by the other rule", async () => {
+    rule("s", { when: { on: "soon" }, does: [{ do: "say", text: "Is anything in the way?" }] }, true, before); rule("r", LATE, true, before);
+    task("t1", { due: "2027-03-02", assignee: "user:u_ben" }); task("far", { due: "2027-03-04", assignee: "user:u_ben" });
+    await look(); await look();
+    expect(runs().map((r) => [r.day, r.item.title])).toEqual([["soon", "Task t1"]]);
+    vi.setSystemTime(new Date("2027-03-02T09:00:00")); await look();
+    expect(runs()).toHaveLength(1);
+    vi.setSystemTime(new Date("2027-03-03T09:00:00")); await look();
+    expect(runs().map((r) => `${r.day} ${r.item.title}`).sort()).toEqual(["late Task t1", "soon Task far", "soon Task t1"]);
   });
   it("leaves what was late before the rule, for weeks, or has another label", async () => {
     rule("new", LATE, true, new Date("2027-03-01T08:00:00").getTime()); task("t1", { due: "2027-02-28", assignee: "user:u_ben" });
@@ -406,6 +477,13 @@ describe("about any item", () => {
   const NOTE = "dev.mini.notes";
   const note = (o: object = {}) => ({ scope: activeTeamScope.value, appId: NOTE, key: "n1", title: "Offsite plan", ...o }) as never;
   const act = async (moment: Parameters<typeof happened>[1], o: object = {}) => { happened(note(o), moment); await settle(); };
+  it("runs only for items of the app it names", async () => {
+    rule("r", { when: { on: "good", app: { id: "dev.mini.canvas", name: "Canvas" } }, does: [{ do: "task", title: "Print it", to: "none" }] });
+    await act({ m: "good" });
+    expect(runs()).toEqual([]);
+    await act({ m: "good" }, { appId: "dev.mini.canvas", key: "b1", title: "Poster" });
+    expect(runs().map((r) => [r.item.title, r.words])).toEqual([["Poster", "When somebody says that something in Canvas looks good, add a task “Print it”"]]);
+  });
   const here = (...ids: string[]) => { apps.value = ids.map((id) => ({ id, manifest: { id, name: id }, enabled: true })) as never; };
   it("adds a task that leads back to it, writes on it and hands it over", async () => {
     rule("r", { when: { on: "good" }, does: [{ do: "task", title: "Send it out", to: PRIYA }, { do: "say", text: "Ready to go", to: PRIYA }, { do: "hand", to: PRIYA }] });

@@ -2,7 +2,8 @@
 import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Draft, draftOf, enterSaves, fieldsOf, TitleFieldsBox, type Usual } from "./AddTitles";
-import { copyText, explain, saveFile, watchread } from "./api";
+import { copyText } from "@mini/kit/src/copyText";
+import { explain, saveFile, watchread } from "./api";
 import { listCsv } from "./listFile";
 import { listText, type Row } from "./rows";
 import type { Dates, Deleted, Details } from "./worker";

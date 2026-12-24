@@ -100,3 +100,29 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("several tasks go over in one press, are
     expect(await holder(poster)).toBe(`user:${ben.id}`);
   } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("one person with two windows hands the same tasks to two people at once: one gets each, with the only note", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cy"], apps: [BOARD], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), cy = t.of("Cy"), a = await asha.mini(BOARD), other = await asha.mini(BOARD);
+    const ask = <T,>(method: "GET" | "POST", path: string, body?: unknown) => a.portal.request<T>(asha.account, method, path, body);
+    const { board } = await ask<{ board: { columns: { id: string }[] } }>("GET", `projects/${t.project}/board`);
+    const make = async (title: string) => (await ask<{ task: { id: string } }>("POST", `projects/${t.project}/tasks`, { title, assignee: `user:${asha.id}`, column: board.columns[1]?.id })).task.id;
+    const ids = [await make("Poster"), await make("Leaflet")];
+    const pages = [await mineOf(a), await mineOf(other)];
+    for (const [i, p] of pages.entries()) {
+      await p.press("More");
+      await p.press("Hand over my work");
+      await p.all();
+      await p.choose(i ? "Cy" : "Ben");
+      await p.says(`${i ? "Cy" : "Ben"} will be told about 2 tasks.`);
+    }
+    await Promise.all(pages.map((p) => p.press("Hand over 2 tasks")));
+    await until("both windows to be done", () => pages.every((p) => p.root.querySelectorAll('.hm-state[data-at="done"], .hm-state[data-at="kept"]').length === 2)).catch((e) => { throw new Error(`${e.message}\n${pages.map((p) => p.root.textContent).join("\n")}`); });
+    for (const id of ids) {
+      const { assignee } = (await ask<{ task: MyTask }>("GET", `tasks/${id}`)).task, to = assignee === `user:${ben.id}` ? ben : cy;
+      expect(assignee).toBe(`user:${to.id}`);
+      expect((await ask<{ comments: Comment[] }>("GET", `tasks/${id}/comments`)).comments.map((c) => c.body)).toEqual([`Handed over to @{${to.id}}.`]);
+    }
+  } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
+}, 90_000);

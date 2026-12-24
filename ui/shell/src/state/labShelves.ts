@@ -86,6 +86,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Tables, logs and data", ["grid", "jsonview", "logview", "database"]],
     ["Running it", ["runandfix", "runerrors", "seevalue"]],
     ["Changes and commits", ["filechanges", "gitchanges", "commitfiles", "branchwork"]],
+    ["Your code and your other work", ["taskcode", "codetodos", "codenotes", "codemap", "linestory"]],
     ["With your team", ["linecomments", "edittogether"]],
   ],
   [TERMINAL_APP]: [

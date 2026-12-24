@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Empty, Field, IconButton, PageHead, SettingRow, Toggle, ago, useDelayed, useListMotion } from "@mini/kit";
 import { QUIET_FROM, QUIET_TO, SUMMARY_AT, isClock, isQuietClock, summaryClock, type UpdatePrefs } from "../core/updateSummary";
-import { followPageUpdates, loadPageUpdates, markSeen, pageUpdates, saveUpdatePrefs, setRightAway, updatePrefs, type PageUpdate } from "../pageUpdates";
+import { followPageUpdates, loadPageUpdates, markSeen, pageUpdates, saveOnPhone, saveUpdatePrefs, setRightAway, updatePrefs, updatesOnPhone, type PageUpdate } from "../pageUpdates";
 import { newWords } from "../watch/posts/words";
 import { openWatchHistory } from "../watchPages";
 import { SiteTile, placeOf } from "./common";
@@ -68,7 +68,7 @@ export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
               <button type="button" class="lnk" onClick={() => { onOpen(u); void run(() => markSeen([u.id]), "The page is open, but it couldn’t be marked as seen."); }}>
                 <span class="ti" dir="auto">{u.title}</span>
                 <Words u={u} />
-                <span class="ho">{[placeOf(u.url, u.title), ago(u.at, now), !u.posts && u.times > 1 && `changed ${u.times} times`, u.rightAway && u.goesOn && "tells you right away"].filter(Boolean).join(" · ")}</span>
+                <span class="ho">{[placeOf(u.url, u.title), ago(u.at, now), !u.posts && u.times > 1 && `changed ${u.times} times`].filter(Boolean).join(" · ")}</span>
               </button>
               {!u.posts && u.times > 1 && <IconButton icon="history" size={14} label={`See each change of ${u.title}`} title="See each change" onClick={() => void openWatchHistory(u.id)} />}
               {u.goesOn && <IconButton icon="bell" size={14} pressed={u.rightAway} active={u.rightAway} label={`Tell me right away when ${u.title} changes`} title={u.rightAway ? "Tells you right away. Press to wait for the summary instead" : "Tell me right away next time"}
@@ -79,7 +79,7 @@ export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
           ))}
         </ul>
       )}
-      <Times onSave={(p) => run(() => saveUpdatePrefs(p), "Couldn’t save the time. Try again.")} />
+      <Times onSave={(p) => run(() => saveUpdatePrefs(p), "Couldn’t save the time. Try again.")} onPhone={(on) => run(() => saveOnPhone(on), "Couldn’t save that. Try again.")} />
     </div></div>
   );
 }
@@ -91,7 +91,7 @@ function Clock({ label, value, onChange }: { label: string; value: string; onCha
   return <Field ariaLabel={label} type="time" value={typed} width="fit-content" onInput={(v) => { setTyped(v); if (isClock(v) && v !== value) onChange(v); }} />;
 }
 
-function Times({ onSave }: { onSave(p: UpdatePrefs): void }) {
+function Times({ onSave, onPhone }: { onSave(p: UpdatePrefs): void; onPhone(on: boolean): void }) {
   const p = updatePrefs.value, { summaryAt: at, quiet } = p, moved = !!at && isQuietClock(at, quiet);
   return (
     <Disclosure title="When Mini tells you" sub={timesWords(p)} class="pu-times">
@@ -100,6 +100,8 @@ function Times({ onSave }: { onSave(p: UpdatePrefs): void }) {
       <SettingRow title="Quiet hours" sub="No notices about pages between these times."
         control={<span class="pu-ctl">{quiet && <><Clock label="Quiet hours start" value={quiet.from} onChange={(from) => onSave({ ...p, quiet: { ...quiet, from } })} /><span class="muted">to</span><Clock label="Quiet hours end" value={quiet.to} onChange={(to) => onSave({ ...p, quiet: { ...quiet, to } })} /></>}
           <Toggle on={!!quiet} label="Quiet hours" onChange={(on) => onSave({ ...p, quiet: on ? { from: QUIET_FROM, to: QUIET_TO } : null })} /></span>} />
+      <SettingRow title="On your paired phone" sub="Shows what changed in Mini on a phone you paired, while it is open there. Nothing goes to its lock screen."
+        control={<Toggle on={updatesOnPhone.value} label="On your paired phone" onChange={onPhone} />} />
     </Disclosure>
   );
 }

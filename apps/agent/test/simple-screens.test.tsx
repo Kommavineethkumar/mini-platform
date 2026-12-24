@@ -10,7 +10,7 @@ import type { Run, Step } from "../src/core/types";
 import type { Controller } from "../src/ui/controller";
 import { RunBody } from "../src/ui/parts";
 import { runFailureWords } from "../src/ui/runFailure";
-import { skillTitle } from "../src/ui/SkillsSheet";
+import { skillWords } from "../src/ui/SkillsSheet";
 import { threadCardOf } from "../src/ui/threadCard";
 
 const step = (id: string, p: Partial<Step>): Step => ({ id, kind: "tool", title: id, status: "ok", startedAt: 0, ...p }) as Step;
@@ -87,5 +87,5 @@ it("keeps the host's line about something private on the card in the chat", () =
 });
 
 it("calls a skill by words", () => {
-  expect(["draft-reply", "recap_my-browsing", "x"].map(skillTitle)).toEqual(["Draft reply", "Recap my browsing", "X"]);
+  expect(["draft-reply", "recap_my-browsing", "x"].map(skillWords)).toEqual(["Draft reply", "Recap my browsing", "X"]);
 });

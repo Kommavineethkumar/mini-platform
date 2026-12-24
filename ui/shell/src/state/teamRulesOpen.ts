@@ -9,12 +9,18 @@ import { momentTaps, type DoneItem } from "./sharedItems";
 import { contexts, eventTaps, isRuntimeWindow } from "./store";
 import { OWED_KEY } from "./teamRulesOwed";
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** Whose rules the dialog shows, and whether it opens at what they did; null when it is closed. */
 export const rulesSheet = signal<{ scope: CollabScope; did?: boolean } | null>(null);
 export function openRules(scope = activeTeamScope.peek(), did = false): void { if (scope?.self) rulesSheet.value = { scope, ...(did ? { did } : {}) }; }
+/** An app asked for them, as the Board does: `settings {section: "team-rules", did?}`. An older shell opens Settings. False: there is no team in front. */
+export function openRulesFor(params: unknown): boolean {
+  if (!isObj(params) || params.section !== "team-rules" || !activeTeamScope.peek()?.self) return false;
+  openRules(undefined, params.did === true);
+  return true;
+}
 export const closeRules = (): void => { rulesSheet.value = null; };
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const TASK = /^task\.(created|moved|updated|assigned)$/;
 /** This person did something to a task that a rule may start with. What a rule did never starts one. */
 export const ruleMayStart = (ev: MiniEvent): boolean => {

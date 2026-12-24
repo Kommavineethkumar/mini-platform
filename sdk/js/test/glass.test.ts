@@ -131,7 +131,7 @@ describe("mini.glass.track", () => {
   });
 
   it("posts {mini:1, type:'glass.panels', panels} through the bridge", () => {
-    const out: any[] = [];
+    const out: unknown[] = [];
     const env: BridgeEnv = { parent: { postMessage: (m) => { out.push(m); } }, isTop: false, listen: () => () => {} };
     const bridge = new Bridge(env);
     document.body.innerHTML = `<div id="a" data-glass></div>`;

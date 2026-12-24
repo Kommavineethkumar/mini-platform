@@ -3,10 +3,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Ctx, Task } from "../src/core";
+import type { BoardData, Ctx, Task } from "../src/core";
 import { entriesOf, type FormEntry } from "../src/forms";
 import { placeKey } from "../src/everywhere";
-import { nearestFirst } from "../src/otherForms";
+import { fitsStill, nearestFirst } from "../src/otherForms";
 import type { Target } from "../src/copyTo";
 import { followNet } from "./followNet";
 import { device, teamNet, teamScope } from "./team";
@@ -110,6 +110,14 @@ it("asks another team, whose board gets the task, and follows it there", async (
   expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ params: { task: "new1" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" } }));
 });
 
+it("shows what another team did not take on, with the reason", async () => {
+  const put = (id: string, value: unknown, by: string) => { rooms["prj_2/board.requests"] = { ...rooms["prj_2/board.requests"], [id]: { value, by, seq: 3 } }; };
+  put("r:w9", { t: "request", v: 1, task: "w9", person: "ana", form: { id: "form.page-1", name: "New page" }, at: 5 }, "ana");
+  put("no:w9", { t: "no", v: 1, task: "w9", title: "Old prices", why: "The page exists already.", by: PRIYA, at: Date.now() }, "priya");
+  await others();
+  await vi.waitFor(() => expect(said()).toMatch(/Your requests to other teams.*Old prices.*Website · New page.*Priya: “The page exists already.”.*Not taken on/));
+});
+
 it("says so when the task is there but could not be followed", async () => {
   fail.ops = err("unavailable");
   await others(); await vi.waitFor(() => expect(button("New page")).toBeTruthy()); await press(button("New page"));
@@ -159,4 +167,12 @@ it("reads a room without what was removed, and puts this workspace first", () =>
   expect(entriesOf(null)).toEqual([]);
   const t = (name: string, ws: string): Target => ({ key: name, name, project: { id: name, name }, place: { key: placeKey("acct", "org_1", ws), kind: "org", id: ws, name: ws, account: "acct", org: { id: "org_1", name: "Acme" }, projects: [] } });
   expect(nearestFirst([t("Alpha", "ws_2"), t("Zeta", "ws_1"), t("Beta", "ws_1")], SHARED).map((x) => x.name)).toEqual(["Beta", "Zeta", "Alpha"]);
+});
+
+it("sends nothing to a column or a person that board does not have any more", () => {
+  const board = { board: { columns: [{ id: "todo", name: "New" }] }, people: [PRIYA] } as unknown as BoardData;
+  expect(fitsStill({ title: "Prices" }, board)).toBe(true);
+  expect(fitsStill({ title: "Prices", column: "todo", assignee: "user:priya" }, board)).toBe(true);
+  expect(fitsStill({ title: "Prices", column: "gone" }, board)).toBe(false);
+  expect(fitsStill({ title: "Prices", column: "todo", assignee: "user:ben" }, board)).toBe(false);
 });

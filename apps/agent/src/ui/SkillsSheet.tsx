@@ -22,7 +22,6 @@ const FIRST_ROWS = 8;
 const TITLE_CUT = 40;
 
 /** A skill's name as words: "draft-reply" reads "Draft reply". What is typed after "/" stands beside it. */
-export const skillTitle = (name: string) => { const w = name.replace(/[-_]+/g, " ").trim(); return w ? w.charAt(0).toUpperCase() + w.slice(1) : name; };
 const oneLine = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -171,6 +170,12 @@ function SkillAdd({ c, add }: { c: Controller; add: SkillAddState }) {
   );
 }
 
+/** A skill's name as words: "draft-reply" is "Draft reply". What a person types stays in the line under it. */
+export const skillWords = (name: string): string => {
+  const words = name.replace(/[-_]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+};
+
 export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
   const sheet = s.skillsSheet;
   const [all, setAll] = useState(false);
@@ -285,7 +290,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
               <li key={k.id} data-flip-key={k.id}>
                 <div class="skill-row">
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div class="skill-name">{skillTitle(k.name)} <span class="muted skill-cmd">/{k.name}</span></div>
+                    <div><span class="skill-name">{skillWords(k.name)}</span> <span class="muted skill-cmd">/{k.name}</span></div>
                     {k.description && <div class="muted skill-says">{oneLine(k.description, 200)}</div>}
                     {k.source !== OWN_SKILLS_SOURCE && <div class="muted skill-from">From {appNamed(k.source) ?? sourceLabel(k.source, k.scope)}</div>}
                   </div>

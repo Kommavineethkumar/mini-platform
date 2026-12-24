@@ -35,18 +35,20 @@ import { asRead, GOT_IT } from "../sendTo";
 import { tellRead } from "../waiting";
 import { SentCard } from "./SendTo";
 import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem } from "./MessageItems";
-import { AddFromMessage, moveBetweenAdds, type AddTools } from "./FromMessage";
+import { AddFromMessage, moveBetweenAdds, type AddTools, type PlaceOption } from "./FromMessage";
 import { Answering, Answers, ReplyButton } from "./AnswerTo";
 import { MarkChips, ReactButton } from "./MessageMarks";
 import { canAnswer } from "../answering";
 import { mayStart, mayWriteIn } from "../answerHere";
-import { meOf } from "./answerParts";
+import { mayWriteTo, meOf } from "./answerParts";
 import { canCorrect, isOwn, lastToCorrect } from "../changing";
 import { useChanges } from "../useChanges";
 import { ChangeButton, MessageEditor, askTakeBack } from "./ChangeMessage";
 import type { Mark } from "../marks";
 import { useMarks } from "../useMarks";
 import { usePins } from "../usePins";
+import { isGone, keptMessages, useKept, type KeptMessages } from "../keptMessages";
+import { lookAgain, notReached } from "../reach";
 import { NOTHING, unsentBook, unsentWords, useUnsent, type UnsentBook, type Written } from "../unsent";
 import { PinnedMessages } from "./PinnedMessages";
 import { useLinkedMessage } from "./LinkedMessage";
@@ -63,6 +65,8 @@ const explain = (e: unknown): string => {
   if (p.code === "capability_not_granted" || p.code === "capability_not_declared") return "Portal is not allowed to use your team messages. Update or reinstall Portal from the Library and allow Team messages when it asks, then try again.";
   return p.message;
 };
+/** How long the portal may take before what is kept on this computer is shown, and how long until it is asked again after that. */
+const WAIT_MS = 2_000, AGAIN_MS = 4_000;
 /** Labs: conversations as briefs (@mini/briefs), Portal's own switch, followed live. */
 export const BRIEF_SETTING = "labsMessagesBrief";
 const briefOn = (settings: Record<string, unknown> | undefined | null): boolean => settings?.[BRIEF_SETTING] === true;
@@ -196,6 +200,11 @@ export function Messages() {
   }, [stored, describe]);
 
   const listRead = useRef(0);
+  const book = useMemo(() => keptMessages(s.account, org, s.me.user.id), [s.account, org, s.me.user.id]);
+  /** The list on show is the one kept on this computer: the portal has not answered yet. */
+  const [fromKept, setFromKept] = useState(false);
+  /** Counts what was corrected or taken back in conversations that are not open. */
+  const [changes, setChanges] = useState(0);
   const [mailPreviewFailed, setMailPreviewFailed] = useState(false);
   const observedHeads = useMemo(() => new Map<string, number>(), [msgs, me]);
   const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me, s.account, org]);
@@ -222,10 +231,44 @@ export function Messages() {
       }).sort(byRecent));
       setState("ready");
       setError("");
+      setFromKept(false);
     } catch (e) {
-      if (read === listRead.current) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
+      if (read !== listRead.current) return;
+      const cut = notReached(e);
+      if (cut) { lookAgain(); if (await showKept.current() || read !== listRead.current) return; }
+      setError(explain(e)); setState((x) => (x === "ready" ? x : "error"));
     }
   }, [msgs, me, confirmedReads, observedHeads]);
+  /** Shows the list kept on this computer in place of one that has not come. True when there is a list to read now. */
+  const showKept = useRef(async () => false);
+  showKept.current = async () => {
+    // A list the portal gave stays, and says what went wrong unless the whole page does; a kept one is asked for again by itself.
+    if (state === "ready") return fromKept;
+    const owner = confirmedReads, kept = await book.list();
+    if (!kept || activeReadScope.current !== owner) return false;
+    for (const c of kept.rows) observedHeads.set(c.id, Math.max(c.head, observedHeads.get(c.id) ?? 0));
+    learn(kept.names);
+    setConvs((now) => (now.length ? now : kept.rows));
+    setPreviews((now) => ({ ...kept.last, ...now }));
+    setFromKept(true);
+    setState("ready");
+    setError("");
+    return true;
+  };
+  useEffect(() => {
+    if (state !== "loading") return;
+    const timer = setTimeout(() => void showKept.current(), s.offline ? 0 : WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [state, s.offline]);
+  // The connection is back, or the portal answers its status and not yet this: read the list again.
+  const cutOff = useRef(false);
+  useEffect(() => {
+    if (s.offline) { cutOff.current = true; return; }
+    if (cutOff.current) { cutOff.current = false; void load(); }
+    if (!fromKept) return;
+    const timer = setInterval(() => void load(), AGAIN_MS);
+    return () => clearInterval(timer);
+  }, [s.offline, fromKept, load]);
   const retryScope = useRef<typeof confirmedReads>();
   const [retryingScope, setRetryingScope] = useState<typeof confirmedReads>();
   const retryingList = retryingScope === confirmedReads;
@@ -257,6 +300,7 @@ export function Messages() {
   // Turned on while Messages is open: one line of each is not enough, so they are read again.
   useLayoutEffect(() => { if (brief) fetched.current.clear(); }, [brief]);
   useEffect(() => {
+    if (s.offline) return;
     let live = true;
     const few = brief ? RECENT : 1;
     const todo = convs.filter((c) => (brief || c.kind !== "mail") && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
@@ -293,7 +337,8 @@ export function Messages() {
       }
     })();
     return () => { live = false; };
-  }, [convs, msgs, previewReads, brief]);
+  }, [convs, msgs, previewReads, brief, s.offline]);
+  useKept({ book, msgs, rows: stored, last: previews, names, openId, changes, on: state === "ready" && !error && !fromKept && !s.offline });
 
   const pane = useRef<HTMLElement>(null);
   useShown(pane, openId ?? "none");
@@ -363,13 +408,16 @@ export function Messages() {
       offs.push(mini.on("portal.event", (e: any) => {
         const id = e?.targetId;
         if (e?.action === "conversation.renamed" && ours(e)) { soon(); return; }
-        if (e?.action !== "message.changed" || !ours(e) || typeof id !== "string" || fetched.current.get(id) === undefined || Number(e.detail?.seq) <= fetched.current.get(id)! - few.current) return;
+        if (e?.action !== "message.changed" || !ours(e) || typeof id !== "string") return;
+        // The open conversation reads the change itself, and is kept with it.
+        if (id !== openIdRef.current) { book.forget(id); setChanges((n) => n + 1); }
+        if (fetched.current.get(id) === undefined || Number(e.detail?.seq) <= fetched.current.get(id)! - few.current) return;
         fetched.current.delete(id);
         setConvs((list) => [...list]);
       }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); offs.forEach((f) => f()); };
-  }, [s.account, org, load, observedHeads, me]);
+  }, [s.account, org, load, observedHeads, me, book]);
 
   const markedRead = useCallback((id: string, seq: number) => {
     if (activeReadScope.current !== confirmedReads) return;
@@ -444,7 +492,7 @@ export function Messages() {
   const [itemsUnfolded, foldItems] = useFold("messages-items", items.some((c) => c.id === openId) || !people.length, openId ?? "");
   const itemsOpen = filtering || itemsUnfolded;
   // What was written, under the conversations the words name. A tab or a filter about reading is a question about conversations alone.
-  const finding = useFoundMessages({ account: s.account, org, q, kind: kind === "all" ? undefined : kind, on: state === "ready" && !unreadOnly && (!brief || attention === "all") });
+  const finding = useFoundMessages({ account: s.account, org, q, kind: kind === "all" ? undefined : kind, on: state === "ready" && !s.offline && !unreadOnly && (!brief || attention === "all") });
   const written = finding.found?.matches ?? [];
   useEffect(() => { if (finding.found) learn(finding.found.names); }, [finding.found]);
   const unreadCount = convs.filter((c) => unreadOf(c, me) > 0).length;
@@ -691,7 +739,7 @@ export function Messages() {
       </div>
       {state === "loading" && <p class="msg-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={retryInitialList}>Try again</Button></div>}
-      {state === "ready" && error && <div class="msg-note"><ErrorNote error={error} />
+      {state === "ready" && error && !s.offline && <div class="msg-note"><ErrorNote error={error} />
         <Button size="sm" disabled={retryingList} onClick={() => void retryReadyList()}>{retryingList ? "Checking conversations…" : "Retry conversations"}</Button>
       </div>}
       {state === "ready" && !error && mailPreviewFailed && <div class="msg-note">
@@ -732,7 +780,7 @@ export function Messages() {
   const thread = openId ? (
     <ItemLinks.Provider value={drawLink}><Thread key={openId} brief={brief} keep={keep} {...(desk ? { botLines: bots.lines(openId) } : {})} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
       aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={stored.find((c) => c.id === openId)} describe={describe} writeIn={writeIn} msgs={msgs} me={me} receiptTarget={whose} contextOwner={confirmedReads}
-      names={names} learn={learn} directory={directory} focus={focus}
+      kept={book} names={names} learn={learn} directory={directory} focus={focus}
       onFind={setFocus} onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} {...(starts ? { onDm: dm } : {})}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} /></ItemLinks.Provider>
   ) : (
@@ -765,7 +813,7 @@ function noticeOriginal(notice: ChatMessage, items: readonly ChatMessage[], conv
 
 interface ThreadAside { is?: Aside; put: (how: Aside["how"], until?: number) => void; back: () => void }
 
-function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, describe, writeIn, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFind, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
+function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, describe, writeIn, msgs, me, receiptTarget, contextOwner, kept, names, learn, directory, focus, onFind, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
   brief: boolean; keep: Keeper; botLines?: BotLines; turn: Turn | null; land?: { message: string; line?: { start: number } }; aside?: ThreadAside;
   writeIn: { current: string | null };
   /** The pane's own element: it settles when another conversation is opened. */
@@ -774,6 +822,8 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   contextOwner: object;
   /** What a channel is about, when Mini keeps it for an item. */
   describe: (c: Conversation) => About | null;
+  /** What is kept on this computer, shown while the portal gives no answer. */
+  kept: KeptMessages;
   id: string; summary?: MailItem; msgs: MiniMessages; me: Address; names: Names; learn: (n?: Names) => void; directory: Person[];
   focus: string | null; /** Goes to one message of this conversation, loading back to it. */ onFind: (id: string) => void; onFocused: () => void; onRead: (id: string, seq: number) => void; onBack?: (event: MouseEvent) => void; onDm?: (a: Address) => void;
   onLeft: () => void; onChanged: () => void;
@@ -814,13 +864,54 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   const scrollVersion = useRef(0);
   const prependFrame = useRef(0);
   const [attempt, setAttempt] = useState(0);
+  /** What is on show came from this computer and not from the portal yet; `none` when nothing of it is kept. */
+  const [fromKept, setFromKept] = useState<null | { none: boolean; more: boolean }>(null);
+  const [asked, setAsked] = useState(0);
   const [olderFailed, setOlderFailed] = useState(false);
   const pausedHistory = useRef<ConversationHandle>();
+
+  /** The conversation as the portal has it, with the newest page of it. */
+  const take = (h: ConversationHandle, owner: object, c: Conversation, page: ChatMessage[]) => {
+    placeReceipt.current = c.id === id ? { owner, key: conversationFocusKey(c) } : undefined;
+    learn(c.names);
+    setConv(c);
+    setReadSeq(readSeqOf(c, me));
+    setNewFrom(c.mine.some(m => m.address === me) ? readSeqOf(c, me) : 0);
+    const oldest = oldestSeq(page);
+    // What was kept from before this page is read again when the reader goes back to it.
+    setItems((l) => page.reduce(upsert, l.filter((m) => m.pending || m.seq >= oldest)));
+    setMore(oldest > 1 && Number.isFinite(oldest));
+    setFromKept(null);
+    setStatus("ready");
+  };
+  /** Shows what is kept of it, with what waits to be sent there. False when not even who is in it is known. */
+  const showKept = async (h: ConversationHandle): Promise<boolean> => {
+    const [k, waiting] = await Promise.all([kept.thread(id), msgs.pending().catch(() => [])]);
+    if (handle.current !== h || shown.current) return true;
+    const c = k?.conv ?? summary;
+    if (!c) return false;
+    shown.current = true;
+    if (k) learn(k.names);
+    setConv(c);
+    // Who has read how far is newer in the list than in the copy.
+    const read = Math.max(readSeqOf(c, me), summary ? readSeqOf(summary, me) : 0);
+    setReadSeq(read);
+    setNewFrom(read);
+    setItems((l) => [...(k?.items ?? []), ...waiting.filter((m) => m.conversation === id)].reduce(upsert, l));
+    setMore(false);
+    setFromKept({ none: !k, more: !!k?.more });
+    setStatus("ready");
+    return true;
+  };
+  /** Something of it is on show, from the portal or from this computer. */
+  const shown = useRef(false);
 
   useEffect(() => {
     let live = true;
     const h = msgs.open(id);
     const owner = displayedOwner.current;
+    shown.current = false;
+    setFromKept(null);
     placeReceipt.current = undefined;
     pausedHistory.current = undefined;
     setOlderFailed(false);
@@ -839,18 +930,44 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       try {
         const [c, page] = await Promise.all([msgs.get(id), h.history(undefined, PAGE)]);
         if (!live) return;
-        placeReceipt.current = c.id === id ? { owner, key: conversationFocusKey(c) } : undefined;
-        learn(c.names);
-        setConv(c);
-        setReadSeq(readSeqOf(c, me));
-        setNewFrom(c.mine.some(m => m.address === me) ? readSeqOf(c, me) : 0);
-        setItems((l) => page.reduce(upsert, l));
-        setMore(oldestSeq(page) > 1 && Number.isFinite(oldestSeq(page)));
-        setStatus("ready");
-      } catch (e) { if (live) { setError(explain(e)); setStatus("error"); } }
+        shown.current = true;
+        take(h, owner, c, page);
+      } catch (e) {
+        if (!live) return;
+        if (isGone(e)) kept.forget(id);
+        else if (notReached(e)) { lookAgain(); if (await showKept(h) || !live) return; }
+        setError(explain(e)); setStatus("error");
+      }
     })();
     return () => { live = false; handle.current = null; offs.forEach((f) => f()); h.close(); };
   }, [id, msgs, attempt]);
+  useEffect(() => {
+    if (status !== "loading") return;
+    const timer = setTimeout(() => { const h = handle.current; if (h) void showKept(h); }, s.offline ? 0 : WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [status, s.offline]);
+  // A copy is on show and the portal can be asked again: its own takes the copy's place, with the page and the message box left as they are.
+  useEffect(() => {
+    if (!fromKept || s.offline) { setAsked(0); return; }
+    let live = true;
+    const h = handle.current, owner = displayedOwner.current;
+    const timer = setTimeout(async () => {
+      if (!h) return;
+      try {
+        const [c, page] = await Promise.all([msgs.get(id), h.history(undefined, PAGE)]);
+        if (live && handle.current === h) take(h, owner, c, page);
+      } catch (e) {
+        if (!live) return;
+        if (notReached(e)) { lookAgain(); setAsked((n) => n + 1); return; }
+        if (isGone(e)) kept.forget(id);
+        setItems([]); setFromKept(null); setError(explain(e)); setStatus("error");
+      }
+    }, asked ? AGAIN_MS : 0);
+    return () => { live = false; clearTimeout(timer); };
+  }, [fromKept, s.offline, asked]);
+  /** The portal's own, not a copy: what is asked of the portal waits for that. */
+  const live = status === "ready" && !fromKept;
+  useEffect(() => { if (live && stored?.id === id && !s.offline) kept.keepThread(id, stored, items, names, more); }, [live, kept, stored, items, more, s.offline]);
 
   // What is held now, for paging back several times in a row (a link to an old message) without a render in between.
   const held = useRef<ChatMessage[]>([]);
@@ -961,8 +1078,8 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   }, [focus, status, linkAttempt]);
 
   // Brief lines (Labs) carry no marks of their own.
-  const { of: marksOn, press: pressMark, canChange } = useMarks({ account: s.account, org: bare(s.org.id), conversation: id, me: bare(me.replace(/^user:/, "")), items, ready: status === "ready" && !brief });
-  const pins = usePins({ account: s.account, org: bare(s.org.id), conversation: id, ready: status === "ready" && !brief });
+  const { of: marksOn, press: pressMark, canChange } = useMarks({ account: s.account, org: bare(s.org.id), conversation: id, me: bare(me.replace(/^user:/, "")), items, ready: live && !brief });
+  const pins = usePins({ account: s.account, org: bare(s.org.id), conversation: id, ready: live && !brief });
   const marks = useMemo(() => items.reduce((n, m) => n + (m.pending || !marksOn(m.id).length ? 0 : 1), 0), [items, marksOn]);
 
   // A brief (Labs) has its own days and its own line where new messages start.
@@ -1058,7 +1175,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   const [readMarkFailed, setReadMarkFailed] = useState(false);
   const mark = async (retry = false) => {
     const h = handle.current;
-    if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden"
+    if (!h || !member || !live || s.offline || latest <= readSeq || document.visibilityState === "hidden"
       || readFlight.current === h || (!retry && readRefused.current === h)) return;
     const seq = latest;
     readFlight.current = h;
@@ -1070,8 +1187,10 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       if (handle.current !== h) return;
       readRefused.current = null;
       setReadSeq(current => Math.max(seq, current));
-    } catch {
+    } catch (error) {
       if (handle.current === h) {
+        // Without a connection it is marked once that is back.
+        if (notReached(error)) { lookAgain(); return; }
         readRefused.current = h;
         setReadMarkFailed(true);
       }
@@ -1085,7 +1204,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     visible();
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
-  }, [latest, readSeq, member, status]);
+  }, [latest, readSeq, member, status, live, s.offline]);
 
   // Labs: a message waits a few seconds with an Undo, and goes in the conversation it was written in, also once that is left.
   const later = useHeldSend(brief);
@@ -1137,7 +1256,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     setItems((l) => now.reduce((all, m) => (l.some((x) => !x.pending && x.id === m.id) ? upsert(all, m) : all), l));
     if (now.some((m) => m.removed && m.id === replying?.id)) setReplying(null);
   };
-  useChanges({ account: s.account, org: bare(s.org.id), conversation: id, handle, items, ready: status === "ready", onRead: changed });
+  useChanges({ account: s.account, org: bare(s.org.id), conversation: id, handle, items, ready: live, onRead: changed });
   const change = async (ask: Promise<Message | null>): Promise<boolean> => {
     const h = handle.current;
     try {
@@ -1279,7 +1398,9 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
             </Button>
           </div>
         )}
-        {status === "ready" && !items.length && <p class="msg-note">No messages yet. {writes ? "Write the first one below." : ""}</p>}
+        {status === "ready" && fromKept?.more && <p class="msg-note">Earlier messages can be read when the connection is back.</p>}
+        {status === "ready" && fromKept?.none && latest < (summary?.head ?? 1) && <p class="msg-note">The messages of this conversation are not kept on this computer. They can be read when the connection is back.</p>}
+        {status === "ready" && !items.length && !fromKept?.none && <p class="msg-note">No messages yet. {writes ? "Write the first one below." : ""}</p>}
         {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={writes} onDm={onDm} onAnswer={answer} keep={keep} bots={botLines} via={viaWords}
           extra={m => <>{sentCard(asSent.get(rowKey(m)) ?? m)}<MessageCards items={carried.get(m.id) ?? []} /><ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items" onKeyDown={moveBetweenAdds}>
           {items.map((m, i) => {
@@ -1785,7 +1906,7 @@ function OutsideRoute({ hosts, compact = false }: { hosts: string[]; compact?: b
 
 // ---------------------------------------------------------------- new conversation
 
-function scopeOptions(s: Session): { value: string; label: string }[] {
+function scopeOptions(s: Session): PlaceOption[] {
   const out: { value: string; label: string }[] = [];
   for (const w of s.org.workspaces ?? []) {
     out.push({ value: `workspace:${bare(w.id)}`, label: w.name });
@@ -1805,7 +1926,9 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
   const dmTo = useRecipients(people, { ...base, remote: true, single: true }, initialTo);
   const channelMembers = useRecipients(people, { ...base, remote: false });
   const mailTo = useRecipients(people, { ...base, remote: true });
-  const scopes = useMemo(() => scopeOptions(s), [s.org]);
+  // Where someone may only look, the Portal takes no channel from them: those places are not in the list.
+  const places = useMemo(() => scopeOptions(s), [s.org]);
+  const scopes = useMemo(() => places.filter((p) => mayWriteTo(s, p.value)), [places]);
   const ctxWs = bare(mini.context?.workspace);
   const [scope, setScope] = useState(() => scopes.find((x) => x.value === `project:${initialProject}`)?.value ?? scopes.find((x) => x.value === `workspace:${ctxWs}`)?.value ?? scopes[0]?.value ?? "");
   const [title, setTitle] = useState("");
@@ -1945,7 +2068,7 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
           <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
           {scopes.length
             ? <Select label="Belongs to" value={scope} options={scopes} onChange={(value) => changeDestination(setScope, value)} hint="Members of that workspace or project can be added. Channels stay inside the organisation." />
-            : <p class="hint">You are in no workspace or project yet, so you cannot start a channel.</p>}
+            : <p class="hint">{places.length ? "You can only look in the workspaces and projects you are in, so you cannot start a channel there." : "You are in no workspace or project yet, so you cannot start a channel."}</p>}
           <RecipientPicker r={channelMembers} id="msg-new-members" onEdit={() => { destinationRevision.current++; }} label="Members" hint="You are a member too. Add more later from the channel's members." />
           {group && <EveryoneHere key={scope} group={group} has={[me, ...channelMembers.chips.map((c) => c.address)]} onBusy={setGathering}
             onAdd={(list) => { destinationRevision.current++; channelMembers.addMany(list); }} />}
