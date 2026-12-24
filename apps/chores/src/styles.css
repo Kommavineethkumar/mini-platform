@@ -17,11 +17,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .ch-filters > :first-child:not(:last-child) { flex: 1 1 120px; }
 .ch-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
+.ch-import { margin: 0; font-size: var(--fs-sm); text-align: center; }
 .ch-starters { justify-content: center; }
 
 /* ---------------------------------------------------------------- list */
 .ch-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
-.ch-group { display: flex; align-items: center; padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ch-group { display: flex; align-items: center; padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .ch-group[data-group="due"] { color: var(--ink); }
 .ch-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* The corners are cut on the rows and not on the card, so a chore that is done can leave its card and travel to the next one. */
@@ -59,6 +60,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-who { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .ch-who > .muted, .ch-line .ch-turn { font-size: var(--fs-sm); }
 .ch-turn-acts { padding-top: var(--sp-3); }
+.ch-parts { display: grid; gap: var(--sp-2); }
+.ch-parts .mini-check { overflow-wrap: anywhere; }
+/* Who did it is there to be read, so a box that is not mine to change is quieter and not faint. */
+.ch-parts .mini-check.disabled { color: var(--muted); opacity: 1; }
 .ch-hand { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
 .ch-hand > p { flex: 1 1 14em; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 /* The weeks to come. */
@@ -72,9 +77,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-beside:focus { outline: none; }
 .ch-beside:focus-visible > .ch-beside-card { outline: 2px solid var(--focus-ring); }
 .ch-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }
-.ch-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.ch-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .ch-page { display: flex; flex-direction: column; gap: var(--sp-4); }
-.ch-state { font-size: var(--fs-lead); }
+.ch-state { font-size: var(--fs-lead); line-height: var(--lh-tight); }
 .ch-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .ch-grow { flex: 1; }
 .ch-facts { display: grid; gap: var(--sp-15); margin: 0; }

@@ -41,7 +41,7 @@
 }
 .intent-start small {
   display: block;
-  color: var(--muted);
+  color: var(--muted); font-size: var(--fs-meta);
   margin-top: var(--sp-1);
 }
 .studio-panes {
@@ -94,6 +94,8 @@
 }
 /* The inspector's groups are told from the fields in them by a line and more room, not by the same small bold words. */
 .studio-inspector > h4 { margin: var(--sp-5) 0 var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-body); }
+/* A block's kind is stored in lower case (hero, card). */
+.studio-inspector > h4::first-letter { text-transform: uppercase; }
 .studio-inspector > h3 + h4 { margin-top: 0; padding-top: 0; border-top: 0; }
 .block-grid {
   display: grid;
@@ -134,6 +136,7 @@
   margin: 3px 0;
 }
 .layer-tree {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -143,6 +146,8 @@
 .studio-center {
   min-width: 0;
 }
+/* The Add pill (Labs) rests at the top of this column; the toolbar starts under it, so it covers none of its buttons. */
+.studio-center.pour-host { padding-top: var(--sp-10); }
 .canvas-toolbar {
   gap: var(--sp-15);
   padding: var(--sp-25);
@@ -254,6 +259,8 @@
   padding: 0;
 }
 .flow-canvas .canvas-block {
+  /* The wires are drawn for steps 128 px apart: the height with its padding, then the gap. */
+  box-sizing: border-box;
   height: 96px;
   margin-bottom: var(--sp-8);
   background: var(--ground);
@@ -265,6 +272,7 @@
   inset: 0;
   pointer-events: none;
 }
+.flow-wires path { stroke: color-mix(in srgb, var(--accent) 55%, transparent); stroke-width: 2; }
 .mini-chart {
   display: flex;
   height: 100px;
@@ -353,7 +361,8 @@
 .ws-head { padding: 0 var(--sp-1); display: flex; gap: var(--sp-3); align-items: baseline; flex-wrap: wrap; }
 /* Each part of the workshop is a panel of its own, with its title over what it holds. */
 .ws-block { display: flex; flex-direction: column; gap: var(--sp-25); padding: calc(var(--sp-3) + 1px) calc(var(--sp-35) + 1px); border: 0; box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-panel)); background: var(--c-card-c, var(--raised)); }
-.ws-block .cap-t { color: var(--ink); font-size: var(--fs-body); }
+.ws-head .cap-t { color: var(--ink); font-size: var(--fs-lead); letter-spacing: var(--track-title); }
+.ws-block .cap-t, .ws-review > h4 { color: var(--ink); font-size: var(--fs-title); }
 .ws-list:empty { display: none; }
 .ws-list, .ws-steps, .ws-caps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .ws-list > li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-25); background: var(--wash); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-in)); }
@@ -370,6 +379,9 @@
 .ws-review { gap: var(--sp-25); }
 
 /* ---- First look (Labs): the note editor and a preview of the card the shell draws over the app's pane (ui/shell frame/firstLook.css) ---- */
+/* In the export panel its words start where the panel's own do. */
+.panel .flk-edit { padding: var(--sp-1) var(--sp-25); }
+.flk-edit .cap-t { padding: 0; }
 .flk-lab { padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); }
 .flk-cols { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 @media (max-width: 899px) { .flk-cols { grid-template-columns: minmax(0, 1fr); } }
@@ -378,7 +390,7 @@
 .flk-area { height: auto; padding-top: var(--sp-15); padding-bottom: var(--sp-15); resize: vertical; }
 .flk-problems { display: flex; flex-direction: column; gap: var(--sp-05); }
 .flk-stage { position: relative; min-height: 180px; padding: var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--ground); overflow: hidden; }
-.flk-pane { display: flex; align-items: center; height: 26px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.flk-pane { display: flex; align-items: center; min-height: 26px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 .flk-pane-name { min-width: 0; }
 .flk-empty { padding: var(--sp-3) var(--sp-2); }
 .flk-card { position: relative; margin: var(--sp-25) 0 0 var(--sp-2); max-width: 300px; box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg);
@@ -399,7 +411,7 @@ p.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 .ws-intro-notes { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* BLD-06: the generated code under the canvas */
-.studio-code { display: grid; gap: var(--sp-15); min-width: 0; }
+.studio-code { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-25); border-top: 1px solid var(--hair2); }
 .studio-code-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-width: 0; }
 .studio-code textarea { box-sizing: border-box; width: 100%; height: 280px; resize: vertical; overflow: auto; margin: 0; white-space: pre; }
 
@@ -408,3 +420,14 @@ p.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 /* The studio's pages are longer than the window and scroll as a whole, so a sheet is held to the window: placed on the page, it left with
    it when the page scrolled, title and first field first. */
 :root .mini-sheet, :root .mini-sheet-scrim { position: fixed; }
+
+/* A finger gets a comfortable target: what Builder draws itself grows with the kit's controls beside it. */
+:root[data-pointer="coarse"] :is(
+  button.bd-work-name, .bd-notes-line, .bd-turn-plan > summary, .bd-earlier-head, .bd-earlier-row, .bd-app-ways-btn, .bd-size-name, .bd-compare-tag,
+  button.bd-say-part, .bd-start-card-name, .fo-chip, .fo-tab, .fo-head, .sa-part, .km-set, .block-grid button, .studio-layer, .layer-tree button,
+  :is(.calls, .more, .bd-last, .sa-try, .km-more) > summary
+) { min-height: var(--hit-sm); }
+:root[data-pointer="coarse"] .fo-icon { width: var(--hit-sm); height: var(--hit-sm); }
+:root[data-pointer="coarse"] .bd-look-swatch { width: var(--sp-8); height: var(--sp-8); }
+:root[data-pointer="coarse"] .bd-name-grid { grid-template-columns: repeat(auto-fill, minmax(var(--hit-sm), 1fr)); }
+:root[data-pointer="coarse"] .bd-look-swatches { justify-content: flex-start; gap: var(--sp-2); }

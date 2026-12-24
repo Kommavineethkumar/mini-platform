@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Button, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, MenuItem, MenuSep, Pill, Popover, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SaysFound, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { PageText } from "../pageText";
 import { useLive, useSession } from "../session";
 import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
@@ -197,6 +197,7 @@ function SnapshotList({ q, kind, where, mine, onLoaded, onClear, takeLaunch }: {
         empty={<EmptyState icon="link" title={mine || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} action={mine || where ? <Button onClick={onClear}>Show everything</Button> : undefined} />}>
         {() => (
           <>
+            <SaysFound text={q.trim() || kind ? (shown.length ? `${plural(shown.length, "shared item")} found` : "Nothing matches") : ""} />
             {shown.length === 0 && <EmptyState icon="filter" title="Nothing matches" sub={more ? `Looked through the latest ${items.length}. Older ones may match.` : "Try another word, or look at every kind."} action={<Button onClick={onClear}>Show everything</Button>} />}
             <Rows keys={shown.map((m) => m.id)} view={JSON.stringify([q, kind])} class="portal-list" aria-label="Shared snapshots">
               {shown.map((m) => (
@@ -274,13 +275,13 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
     <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={close}
       footer={snap ? <>
         {/* With somebody to send it to, that is the main thing here, and the rarest sits under More. */}
-        {maySendIt && canShare && <MoreMenu label={`More for ${snap.title}`} up items={[{ label: "Share with a partner", icon: "link", onClick: () => setSharing(true) }]} />}
+        {maySendIt && canShare && <MoreMenu label={`More for ${snap.title}`} up items={[{ label: "Share with a partner", icon: "share", onClick: () => setSharing(true) }]} />}
         {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>{snap.kind === "page" ? "Take down" : "Delete"}</Button>}
         <span style={{ flex: 1 }} />
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
         <UseMenu snap={snap} use={using} main={!maySendIt} />
         {maySendIt ? <Button kind="primary" icon="send" onClick={() => setSending(true)}>Send to a teammate…</Button>
-          : canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
+          : canShare && <Button icon="share" onClick={() => setSharing(true)}>Share with a partner</Button>}
         {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
         {using.said && <p role={using.said.bad ? "alert" : "status"} class="muted" style={{ flexBasis: "100%", order: -1, margin: 0, fontSize: "var(--pt-fs-sm)" }}>{using.said.text}</p>}
       </> : undefined}>
@@ -539,7 +540,7 @@ function Skills() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div class="portal-toolbar">
-        <Segmented<ScopeKind> label="Skills for" value={kind} onChange={changeKind} items={SCOPE_ITEMS} />
+        <Segmented<ScopeKind> kind="choice" label="Skills for" value={kind} onChange={changeKind} items={SCOPE_ITEMS} />
         {kind !== "org" && targets.length > 0 && <Select ariaLabel={kind === "workspace" ? "Workspace" : "Project"} width={220} value={scopeId} options={targets} onChange={setScopeId} />}
         {(list.length > 6 || q !== "") && <SearchBox value={q} onInput={setQ} placeholder="Search skills" />}
         <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>{list.length ? <span class="num">{list.length} of {SKILL_MAX_PER_ORG} skills</span> : null}</span>
@@ -723,7 +724,7 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
       sub={`${scope.kind === "org" ? "Every member's agent" : `Agents working in ${where.replace(/^(Workspace|Project) · /, "")}`} use the latest version on their next sync. Every version stays in the history.`} width={620} onClose={dismiss}
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || unchanged} onClick={publish}>{unchanged ? `v${current?.version} is current` : `Publish v${next}`}</Button></>}>
       {dismissBlocked && <p role="status">Unsaved skill changes. Keep editing or use Cancel to discard them.</p>}
-      <Field label="Name" mono value={name} disabled={!!existing} autoFocus={!existing} placeholder="release-notes" error={show ? errors.name : undefined}
+      <Field label="Name" required mono value={name} disabled={!!existing} autoFocus={!existing} placeholder="release-notes" error={show ? errors.name : undefined}
         hint={!existing && current ? `A skill with this name exists here. Publishing adds v${next}.` : "Lowercase letters, numbers, dashes and underscores."}
         onInput={(v) => editDraft("name", v.includes(" ") ? skillSlug(v) : v.toLowerCase(), setName)} />
       <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={v => editDraft("description", v, setDescription)} />
@@ -735,9 +736,9 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
           composingInstructions.current = false;
         }
       }}>
-        <TextArea label="Instructions (Markdown)" mono rows={14} value={body} onInput={v => editDraft("body", v, setBody)} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
+        <TextArea label="Instructions (Markdown)" required invalid={show && !!errors.body} describedBy="skill-body-e" mono rows={14} value={body} onInput={v => editDraft("body", v, setBody)} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
-          {show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span> : <span>Never put passwords, tokens or keys in a skill.</span>}
+          {show && errors.body ? <span id="skill-body-e" role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span> : <span>Never put passwords, tokens or keys in a skill.</span>}
           <span class="num" style={{ marginLeft: "auto", color: bytes > SKILL_MAX_BYTES ? "var(--danger-ink)" : undefined }}>{fmtBytes(bytes)} of 64 KB</span>
         </div>
       </div>

@@ -3,11 +3,11 @@
 // team has elsewhere is pasted in one go.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Dialog, Empty, ErrorNote, Field, IconButton, Skeleton, TextArea, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, Skeleton, TextArea, ago } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { connection, toast } from "../state/store";
 import { MEANS_MAX, WORD_MAX, already, countWords, explained, findWords, readPasted, sortPasted, waiting, type TeamWord } from "../state/teamWords";
-import { addWords, askWord, closeWords, keepWord, lookWords, takeOut, teamWords, undoWords, wordsFailed, wordsSheet, type Changed } from "../state/teamWordsStore";
+import { addWords, askWord, closeWords, keepWord, lookWords, marksWords, setMarksWords, takeOut, teamWords, undoWords, wordsFailed, wordsSheet, type Changed } from "../state/teamWordsStore";
 import "./teamWords.css";
 
 export function TeamWordsDialog() {
@@ -79,7 +79,7 @@ function List({ scope, all, q, onQ, onWrite, onPaste }: { scope: CollabScope; al
       <section class="team-words-part" aria-label="Words and what they mean">
         <ul>{shown.known.map((w) => (
           <li key={w.id}>
-            <Entry w={w}><p>{w.means}</p><small>{w.by.id === me ? "You" : w.by.name}, {ago(w.at)}</small></Entry>
+            <Entry w={w}><p>{w.means}</p><small>{w.by.id === me ? "You" : w.by.name}{w.via ? ` via ${w.via}` : ""}, {ago(w.at)}</small></Entry>
             {may && <IconButton icon="edit" label={`Change what ${w.word} means`} onClick={() => onWrite(w, w.word)} />}
           </li>
         ))}</ul>
@@ -93,6 +93,7 @@ function List({ scope, all, q, onQ, onWrite, onPaste }: { scope: CollabScope; al
       </div>
     )}
     <ErrorNote error={error} />
+    {!!explained(all).length && !asked && <Checkbox checked={marksWords.value} onChange={setMarksWords} label="Mark these words where they are used" sub="In discussions and in what teammates write to you on Home, on this computer. Rest on a word to read what it means." />}
   </>;
 }
 const Entry = ({ w, children }: { w: TeamWord; children: ComponentChildren }) => <div class="team-words-entry"><strong>{w.word}</strong>{children}</div>;

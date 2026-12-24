@@ -23,7 +23,7 @@ function host(over: Partial<HostApi> = {}): HostApi {
   return {
     async widgets() { return { decls: [], source: "widgets" }; }, async actions() { return []; },
     async invokeRead() { return {}; }, async invokePerson() { return {}; },
-    async activity() { return [ev("a1", "user"), ev("a2", "agent"), ev("a3", "app", NOW - 60_000, "denied"), ev("old", "user", NOW - 2 * 86_400_000)]; },
+    async activity() { return [ev("a1", "user"), ev("a2", "agent"), ev("a3", "external", NOW - 60_000, "denied"), ev("a4", "app"), ev("old", "user", NOW - 2 * 86_400_000)]; },
     async requests() { return { ok: true, requests: [req("r1"), req("r2", "question", "high")] }; },
     async summary() { return { count: 0, apps: [], sessions: null, source: "actions" }; },
     appIconUrl: () => "", openView: vi.fn(), async askAgent() { return "intent"; }, toast: vi.fn(), ...over,
@@ -77,7 +77,7 @@ describe("setup steps and pulse (pure)", () => {
     expect(done({ flags: { ...flags, asked: true } }).agent).toBe(true);
   });
 
-  it("breaks the pulse down by kind, by tile type, and by who acted today", () => {
+  it("breaks the pulse down by kind, by tile type, and by who did something today: what apps do by themselves is not counted", () => {
     const d = doc({ items: [...doc().items, { id: "c", ref: { t: "custom", id: "c1" }, size: "m" }] });
     const [needs, widgets, activity] = pulseMetrics(d, { requests: { ok: true, requests: [req("r1"), req("r2", "question", "high")] }, activity: [ev("a1", "user"), ev("a2", "agent"), ev("x", "user", NOW - 2 * 86_400_000)], at: NOW }, NOW);
     expect(needs).toMatchObject({ value: 2, status: "danger" });
@@ -85,7 +85,7 @@ describe("setup steps and pulse (pure)", () => {
     expect(widgets.value).toBe(3);
     expect(widgets.parts.map((p) => [p.label, p.value])).toEqual([["Built in", 2], ["Custom", 1]]);
     expect(activity).toMatchObject({ value: 2, status: "agent" });
-    expect(activity.parts.map((p) => [p.label, p.value, p.share])).toEqual([["You", 1, 0.5], ["Agents", 1, 0.5], ["Apps", 0, 0]]);
+    expect(activity.parts.map((p) => [p.label, p.value, p.share])).toEqual([["You", 1, 0.5], ["Agents", 1, 0.5]]);
     const none = pulseMetrics(d, null, NOW);
     expect(none.map((m) => m.value)).toEqual([null, 3, null]);
   });

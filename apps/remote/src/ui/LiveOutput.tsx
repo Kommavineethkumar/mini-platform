@@ -143,20 +143,11 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const off = busy || ctl.snapshot.hostOnline === false;
   return (
     <section class="deck-sec" aria-labelledby="send-h">
-      <header class="sec-head"><Icon name={keeps ? "edit" : "upload"} size={14} /><h2 id="send-h">{keeps ? "Write it down" : here ? "Send a prompt or command" : "Send to your computer"}</h2></header>
+      <header class="sec-head"><Icon name={keeps ? "edit" : "send"} size={14} /><h2 id="send-h">{keeps ? "Write it down" : here ? "Send a prompt or command" : "Send to your computer"}</h2></header>
       {!keeps && picker}
       {chosen?.preview && (
         <section aria-label="Recent session output">
-          <pre
-            style={{
-              maxHeight: 220,
-              overflow: "auto",
-              whiteSpace: "pre-wrap",
-              fontSize: "var(--fs-sm)",
-            }}
-          >
-            {chosen.preview}
-          </pre>
+          <pre class="lo-out">{chosen.preview}</pre>
         </section>
       )}
       {terminal && (

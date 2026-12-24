@@ -4,6 +4,7 @@ import type { MemoryEngine } from "./engine";
 import { findFile, grepFiles, listFiles } from "./files";
 import { showCommit } from "./history";
 import { publicItem } from "./inject";
+import { pageTask } from "./upkeep";
 
 export interface Caller {
   who: Who;
@@ -133,7 +134,7 @@ export async function recall(engine: MemoryEngine, input: RecallInput | undefine
     notes: hits.filter((h) => h.item.type !== "episode").map((h) => h.item.text),
     tasks: hits
       .filter((h) => h.item.type === "episode")
-      .map((h) => ({ when: new Date(h.item.createdAt).toISOString().slice(0, 10), prompt: h.item.text, outcome: h.item.detail ?? "", kept: h.item.kept === true })),
+      .map((h) => ({ when: new Date(h.item.createdAt).toISOString().slice(0, 10), prompt: h.item.text, outcome: h.item.detail ?? "", kept: h.item.kept === true, ...(pageTask(h.item) ? { unconfirmed: true as const } : {}) })),
   };
 }
 

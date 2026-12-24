@@ -7,7 +7,7 @@
 .mo-spacer { flex: 1; }
 .mo-note { color: var(--muted); font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-05); }
 .mo-row-gap { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
-.mo-sub { margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.mo-sub { margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 
 /* shell */
 .mo-nav { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); flex: none; }
@@ -29,12 +29,12 @@
 @media (max-width: 519px) { .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
 /* Play */
-.mo-menu-head { padding: var(--sp-1) var(--sp-25) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.mo-menu-head { padding: var(--sp-1) var(--sp-25) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .mo-play { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); min-height: 100%; }
 .mo-play[data-drop] { outline: 2px dashed var(--accent); outline-offset: calc(-1 * var(--sp-1)); border-radius: var(--r-lg); }
 /* Labelled buttons, not icon chips: the kit toolbar's 2px gap made Run and "Run and inspect" read as one bar. */
 .mo-toolbar { flex-wrap: wrap; gap: var(--sp-15); }
-.mo-editor { display: flex; min-height: 240px; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+.mo-editor { display: flex; min-height: 240px; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--field-ring), var(--card-shadow)); overflow: hidden; }
 .mo-editor-gutter, .mo-editor-input { font: calc(12.5px * var(--text-scale))/calc(20px * var(--text-scale)) var(--mono); padding: var(--sp-2) 0; margin: 0; }
 .mo-editor-gutter { flex: none; width: 44px; overflow: hidden; text-align: right; color: var(--muted); border-right: 1px solid var(--hair); user-select: none; }
 .mo-editor-gutter div { padding-right: var(--sp-2); height: calc(20px * var(--text-scale)); }
@@ -49,13 +49,13 @@
 .mo-coach li.done { color: var(--ok-ink); }
 .mo-coach li > span { flex: 1; }
 /* A step still to do is an open ring, as in Finish setting up: a play mark on every line looked like three more buttons. */
-.mo-coach li > .mo-todo { flex: none; box-sizing: border-box; width: 13px; height: 13px; border: 1.5px solid var(--hair3); border-radius: var(--r-round); }
+.mo-coach li > .mo-todo { flex: none; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--hair3); border-radius: var(--r-round); }
 .mo-result, .mo-debugger { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .mo-done { display: flex; align-items: center; gap: var(--sp-15); color: var(--ok-ink); }
 .mo-error { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); }
 .mo-debug-head { display: flex; align-items: center; gap: var(--sp-2); }
 .mo-debug-head .mo-error { flex: 1; min-width: 0; }
-.mo-printed, .mo-text { margin: 0; font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mo-printed, .mo-text { margin: 0; font: var(--fs-sm)/var(--lh) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mo-peek { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .mo-peek-view { min-width: 0; max-height: 320px; overflow: auto; }
 .mo-peek-foot { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
@@ -88,7 +88,7 @@
 .mo-pane:focus-within, .mo-pane:focus { background: var(--raised); border-top-color: var(--accent); }
 .mo-pane:focus-visible { outline-offset: -2px; }
 .mo-pane-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) 0 var(--sp-3); }
-.mo-pane-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-pane-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mo-pane-type { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
 .mo-pane-pinned { display: inline-flex; align-items: center; color: var(--muted); }
 /* The pane's More waits for a pointer or focus on the pane; always there on touch and in forced colours. Opacity, not
@@ -149,12 +149,10 @@
 .mo-cellbar-fill { display: block; block-size: 100%; background: var(--accent); }
 .mo-cellbar-n { font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .mo-cellbar-track { border: var(--bw) solid CanvasText; } .mo-cellbar-fill { background: CanvasText; } }
-.mo-sort { all: unset; cursor: default; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; }
+.mo-sort { all: unset; cursor: default; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; gap: var(--sp-1); }
 .mo-sort:hover, th[aria-sort] .mo-sort { color: var(--ink); }
 .mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-th[aria-sort="ascending"] .mo-sort::after { content: " \25B2"; }
-th[aria-sort="descending"] .mo-sort::after { content: " \25BC"; }
-.mo-code { margin: 0; padding: var(--sp-15) 0; font: var(--fs-sm)/1.6 var(--mono); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); overflow: auto; counter-reset: ln; }
+.mo-code { margin: 0; padding: var(--sp-15) 0; font: var(--fs-sm)/var(--lh-loose) var(--mono); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); overflow: auto; counter-reset: ln; }
 .mo-line { display: block; padding-right: var(--sp-25); white-space: pre; }
 .mo-line[aria-current] { background: var(--danger-wash); }
 .mo-gutter { display: inline-block; width: 44px; padding-right: var(--sp-2); text-align: right; color: var(--muted); counter-increment: ln; user-select: none; }
@@ -172,7 +170,7 @@ th[aria-sort="descending"] .mo-sort::after { content: " \25BC"; }
 /* charts */
 .mo-chart { display: block; width: 100%; height: auto; }
 .mo-graph { width: auto; max-width: none; }
-.mo-svg-text { fill: var(--ink); font-size: calc(11.5px * var(--text-scale)); }
+.mo-svg-text { fill: var(--ink); font-size: var(--fs-meta); }
 .mo-num, .mo-faint { fill: var(--muted); font-variant-numeric: tabular-nums; }
 .mo-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 /* Lines are told apart by their dash and the name at their end, not by colour alone. */

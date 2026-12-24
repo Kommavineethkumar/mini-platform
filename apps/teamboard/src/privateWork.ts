@@ -1,13 +1,13 @@
 // Linked work that only this person can open: a file, a PDF, a chat, one of their apps, an event, or something in an app Board
 // knows nothing about. Nobody else on a team's board could open it, and a path or the name of a chat is nobody else's business,
 // so these links stay in Board's own `storage.kv` on this device, one list for each account and board. They are never put in the
-// board's room and never sent to the portal. Pure: what is read, how it is kept, and the words; usePrivateWork.ts keeps it.
+// board's room and never sent to the portal. So is a person's own note, which their team never had (findWork.ts). Pure: what is read, how it is kept, and the words; usePrivateWork.ts keeps it.
 import { parseKeptOpen } from "@mini/sdk/kept";
 import { sha256Hex } from "@mini/sdk/sha256";
 import { bare } from "./core";
 import type { Ctx } from "./core";
-import { FULL_TASK, TASK_ID, WORK_APPS, WORK_PER_TASK, isTitle, only, openAt, openWork, rec, siteOf, workKey } from "./linkedWork";
-import type { OpenHost, Work, WorkLink } from "./linkedWork";
+import { FULL_TASK, TASK_ID, WORK_APPS, WORK_PER_TASK, isTitle, only, openAt, openWork, readBack, rec, siteOf, workKey } from "./linkedWork";
+import type { OpenHost, Work, WorkApp, WorkLink } from "./linkedWork";
 import type { KvStore } from "./personal";
 import { isDay } from "./plan";
 
@@ -24,10 +24,12 @@ export const FULL_PRIVATE = `This board holds ${PRIVATE_PER_BOARD} links that on
 
 const APP_ID = /^(?=.{1,100}$)[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 export const isAppId = (v: unknown): v is string => typeof v === "string" && APP_ID.test(v);
-const BOARD = "dev.mini.teamboard";
+export const BOARD = "dev.mini.teamboard";
 
 type Params = Record<string, unknown>;
 const matches = (v: unknown, rule: RegExp): v is string => typeof v === "string" && rule.test(v);
+/** The portal's own id of a workspace, a project or an organisation, without the account before it. */
+const PLACE_ID = /^[A-Za-z0-9._:-]{1,200}$/;
 const count = (v: unknown, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1 && v <= max;
 
 const PATH_MAX = 1024;
@@ -46,8 +48,13 @@ export function insidePath(v: unknown): string | null {
 
 interface Known { name: string; icon: string; /** The view params, exactly as that app reads them; null for anything else. */ read: (p: Params) => Params | null; /** What makes it the same thing, when that is less than all of `read`. */ thing?: (p: Params) => Params }
 const pathOnly = ({ path }: Params): Params => ({ path });
+/** An app whose things a team can open too, for one the team does not have: a personal note, or any of them for someone who can only view the board. */
+const alsoShared = (from: WorkApp): Known => ({ name: WORK_APPS[from].name, icon: WORK_APPS[from].icon, read: (p) => { const back = readBack(from, p); return back && { ...back }; } });
 /** The apps whose view params Board knows. Each rule follows that app's own reader, named beside it. */
 const KNOWN: Record<string, Known> = {
+  "dev.mini.notes": alsoShared("notes"),
+  "dev.mini.canvas": alsoShared("canvas"),
+  "dev.mini.browser": { ...alsoShared("browser"), thing: ({ url }) => ({ url }) },
   // apps/files/src/App.tsx goTo: a file is `path`, a folder is `folder`
   "dev.mini.files": { name: "Files", icon: "folder", read: (p) => {
     const key = "folder" in p ? "folder" : "path", at = insidePath(p[key]);
@@ -68,6 +75,14 @@ const KNOWN: Record<string, Known> = {
   // apps/builder/src/core/handoff.ts projectParam
   "dev.mini.builder": { name: "Builder", icon: "box", read: (p) => (only(p, ["project"]) && matches(p.project, /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/) ? { project: p.project } : null) },
   // apps/schedule/src/openAt.ts readEventAt
+  // A task on another board this person copied to or from (copyTo.ts). Only an organisation's board: nothing here can name a
+  // personal one. Board writes these itself; no app can send one (`mayLink`).
+  [BOARD]: { name: "Board", icon: "kanban", thing: ({ task }) => ({ task }), read: (p) => {
+    const { task, account, org, workspace, project } = p;
+    if (!only(p, ["task", "account", "org", "workspace", "project"]) || !matches(task, TASK_ID) || !matches(account, PLACE_ID) || !matches(org, PLACE_ID) || !matches(workspace, PLACE_ID)) return null;
+    if (project !== undefined && !matches(project, PLACE_ID)) return null;
+    return { task, account, org, workspace, ...(project !== undefined ? { project } : {}) };
+  } },
   "dev.mini.schedule": { name: "Schedule", icon: "cal", read: (p) => (only(p, ["eventId", "day"]) && matches(p.eventId, /^[^\s\p{Cc}]{1,256}$/u) && typeof p.day === "string" && isDay(p.day) ? { eventId: p.eventId, day: p.day } : null) },
 };
 const known = (app: string): Known | undefined => (Object.hasOwn(KNOWN, app) ? KNOWN[app] : undefined);
@@ -167,13 +182,23 @@ export function appNames(rows: unknown): AppNames {
 /** How a link's app looks: its id (for its own icon), a stand-in icon, its name now, and for a page its site. */
 export interface WorkFace { app: string; icon: string; name: string; site?: string }
 export function faceOf(w: AnyWork, names: AppNames): WorkFace {
-  if (isPrivate(w)) { const k = known(w.app); return { app: w.app, icon: k?.icon ?? "box", name: names.get(w.app) ?? k?.name ?? "Another app" }; }
+  if (isPrivate(w)) {
+    const k = known(w.app), at = w.app === WORK_APPS.browser.id && typeof w.back.params.url === "string" ? siteOf(w.back.params.url) : "";
+    return { app: w.app, icon: k?.icon ?? "box", name: names.get(w.app) ?? k?.name ?? "Another app", ...(at ? { site: at } : {}) };
+  }
   const app = WORK_APPS[w.from], site = "url" in w.back ? siteOf(w.back.url) : "";
   return { app: app.id, icon: app.icon, name: names.get(app.id) ?? app.name, ...(site ? { site } : {}) };
 }
 
+/** A task on another board, in a pane beside this one. An older Mini goes there instead. */
+export function openOnItsBoard({ task, account, org, workspace, project }: Params, open: OpenHost["openView"]): void {
+  open({ app: BOARD, view: "main", params: { task }, beside: true,
+    context: { account: String(account), org: String(org), workspace: `${account}/${workspace}`, ...(project !== undefined ? { project: String(project) } : {}) } });
+}
+
 export const openAny = (w: AnyWork, host: OpenHost): Promise<string | null> =>
-  (isPrivate(w) ? openAt({ app: w.app, name: known(w.app)?.name ?? "The app this is in", view: w.back.view, params: { ...w.back.params } }, host) : openWork(w, host));
+  (isPrivate(w) && w.app === BOARD ? Promise.resolve(w.back.params).then((at) => { openOnItsBoard(at, host.openView); return null; })
+    : isPrivate(w) ? openAt({ app: w.app, name: known(w.app)?.name ?? "The app this is in", view: w.back.view, params: { ...w.back.params } }, host) : openWork(w, host));
 
 export const ONLY_YOU = "Only you will see this link.";
 export const TEAM_SEES = "Everyone on this board will see its title and address.";

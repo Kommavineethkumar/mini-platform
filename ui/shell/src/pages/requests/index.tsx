@@ -11,7 +11,7 @@ import { createContext, type ComponentChildren, type JSX } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import { OVERLAY_COORD_MAX, type ApprovalRequest } from "@mini/types";
-import { useBump, Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile } from "@mini/kit";
+import { useBump, Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, useScrollEdges } from "@mini/kit";
 import { api, decideShown } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
@@ -31,6 +31,7 @@ import { setKeepClear } from "../../state/keepClear";
 import { connection } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
+import "./requests.css";
 import { cardFor, decideRefusal, detailMasked, requestStainHint, splitOffers, type DecideRefusal } from "../../state/trustModel";
 import { summaryShown } from "../../state/summaryShown";
 import { stainLabOn } from "../../state/stainLab";
@@ -154,6 +155,9 @@ export function RequestsPage(props: PageProps) {
   lastShown.current = current?.id;
   const count = useRef<HTMLSpanElement>(null);
   useBump(count, pending.length);
+  // With many askers the filters take a few rows and scroll, so the requests themselves stay in sight.
+  const filterBox = useRef<HTMLDivElement>(null);
+  useScrollEdges(filterBox, `${chips.length}:${showList}`);
   const stainOn = stainLabOn.value;
   const words = (r: ApprovalRequest) => rowWords(r, names, now, stainOn);
 
@@ -177,7 +181,7 @@ export function RequestsPage(props: PageProps) {
             <span style={{ flex: 1 }} />
             <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); letGo(); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
-          {chips.length > 0 && <div class="rq-filters" style={{ padding: "0 var(--sp-4) var(--sp-2)" }}>
+          {chips.length > 0 && <div ref={filterBox} class="rq-filters mini-scroll-fade" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-2)", marginTop: "calc(-1 * var(--sp-1))", flex: "none", maxHeight: "calc(4.5 * (var(--hit) + var(--sp-1)))", overflowY: "auto" }}>
             <ChipGroup label="Filter requests">
               <Chip pressed={!filtered} onClick={() => setFilter({})}>All</Chip>
               {chips.map((c) => <Chip key={`${c.kind}:${c.key}`} pressed={filter[c.kind] === c.key} count={c.count}
@@ -290,11 +294,11 @@ function RowLead({ lead }: { lead: RowLeadView }) {
 const Row = memo(function Row({ id, w, selected, stop, pick }: { id: string; w: RowWords; selected: boolean; /** The list's Tab stop. */ stop: boolean; pick: (id: string) => void }) {
   return (
     <button type="button" class="row" data-request={id} data-flip-key={id} tabIndex={stop ? 0 : -1} onClick={() => pick(id)} aria-current={selected ? "true" : undefined}
-      style={{ height: "auto", width: "100%", border: 0, textAlign: "left", alignItems: "flex-start", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", margin: "var(--sp-05) 0", background: selected ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)" }}>
+      style={{ height: "auto", width: "100%", border: 0, textAlign: "left", alignItems: "flex-start", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", margin: "var(--sp-05) 0", ...(selected ? { background: "var(--sel)" } : {}), borderRadius: "var(--r-lg)" }}>
       <RowLead lead={w.lead} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.title}</span>
-        <span title={w.summary} style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", fontSize: "var(--fs-sm)", lineHeight: 1.35 }}>{w.summary}</span>
+        <span title={w.summary} style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>{w.summary}</span>
         {w.stain && <StainHint text={w.stain} class="req-row-stain" />}
         <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)" }}>{w.when}</span>
       </span>
@@ -413,7 +417,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
               {i > 0 && <span style={{ color: "var(--faint)", display: "flex" }}><Icon name="right" size={13} /></span>}
               <span title={n.exact} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", padding: "5px var(--sp-25) 5px var(--sp-15)", borderRadius: "var(--r-lg)", background: "var(--fill)" }}>
                 <Tile icon={n.icon} size={24} radius={7} color="var(--muted)" />
-                <span style={{ lineHeight: 1.2, fontSize: "var(--fs-sm)" }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{n.sub}</span>}</span>
+                <span style={{ lineHeight: "var(--lh-tight)", fontSize: "var(--fs-sm)" }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{n.sub}</span>}</span>
               </span>
             </>
           ))}
@@ -575,7 +579,7 @@ function QuestionForm({ q, busy, waits, cancelWaits, error, onAnswer, onCancel }
   };
   return (
     <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} role="group" aria-label="Answer the question">
-      <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", whiteSpace: "pre-wrap" }}>{shown.prompt}</div>
+      <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{shown.prompt}</div>
       {q.waitFor && (
         <Banner role="status" icon="globe">{q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.</Banner>
       )}

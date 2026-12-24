@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Icon, IconButton, PageHead, Select } from "@mini/kit";
 import { formatRemaining } from "@mini/sdk/activities";
+import { daysSaid, readDays } from "@mini/types/reminderDays";
 import { api, explain } from "../../api/client";
 import { daySaid, timeSaid } from "../../frame/palette/quickAdd";
 import { eventTaps, toast } from "../../state/store";
@@ -12,6 +13,7 @@ import { REMINDERS_APP, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, remindersC
 import { useApps } from "../common/data";
 import { plural } from "../common/format";
 import { useLoad, useNow, useRowMotion } from "../common/hooks";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import { EVERY, EXAMPLES, counting, groupOf, grouped, previewOf, readReminders, readTyped, setInput, type Reminder } from "./logic";
@@ -27,7 +29,7 @@ const failed = (e: unknown) => toast(explain(e), { icon: "warn" });
 export function RemindersPage(props: PageProps) {
   const apps = useApps();
   const app = apps.data?.find((a) => a.id === REMINDERS_APP);
-  if (app?.enabled) return <RemindersList />;
+  if (app?.enabled) return <RemindersList at={typeof props.params?.sub === "string" ? props.params.sub : ""} asked={props.params?.at} />;
   return <Page><Body max={720}>
     <PageHead icon="bell" title="Reminders" />
     {!apps.data ? <Loading rows={3} />
@@ -36,7 +38,8 @@ export function RemindersPage(props: PageProps) {
   </Body></Page>;
 }
 
-function RemindersList() {
+/** `at`: the reminder this page was opened at, from the launcher; `asked`: when, so the same one can be asked for again. */
+function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
   const list = useLoad(() => call(REMINDER_LIST, {}).then(readReminders), [], { cacheKey: "reminders" });
   const all = list.data ?? [];
   const ticking = all.some((r) => counting(r, Date.now()));
@@ -81,7 +84,14 @@ function RemindersList() {
 
   const groups = grouped(all, now);
   const rows = useRef<HTMLDivElement>(null);
+  useRowStops(() => rows.current, ".rem-row", all.length > STOPS_FROM);
   useRowMotion(rows, groups.flatMap((g) => g.rows.map((r) => r.id)));
+  const found = !!at && all.some((r) => r.id === at);
+  useEffect(() => {
+    const row = found ? rows.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(at)}"]`) : null;
+    row?.scrollIntoView?.({ block: "nearest" });
+    row?.focus({ preventScroll: true });
+  }, [found, at, asked]);
 
   return (
     <Page>
@@ -105,7 +115,7 @@ function RemindersList() {
                   <h2 class="cap">{g.name}</h2>
                   <ul class="rem-list">
                     {g.rows.map((r) => (
-                      <li key={r.id} data-row={r.id} class="rem-row" data-editing={editing === r.id ? "" : undefined}>
+                      <li key={r.id} data-row={r.id} class="rem-row" tabIndex={r.id === at ? -1 : undefined} data-here={r.id === at ? "" : undefined} data-editing={editing === r.id ? "" : undefined}>
                         {editing === r.id
                           ? <EditRow r={r} onDone={(changed) => { setEditing(null); if (changed) void list.reload(); }} />
                           : <Row r={r} now={now} onEdit={() => setEditing(r.id)} onTake={() => void take(r)} />}
@@ -129,7 +139,8 @@ const nextSaid = (at: number, now: number): string => {
 
 function Row({ r, now, onEdit, onTake }: { r: Reminder; now: number; onEdit: () => void; onTake: () => void }) {
   const live = counting(r, now), name = timerName(r.text);
-  const when = r.repeat && r.at && /^Daily at \d/.test(r.repeat) ? `Every day at ${timeSaid(r.at)}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
+  // Daily in the host's words or the reminder's own; one on chosen days also says which comes next.
+  const when = r.repeat && r.at && (r.daily || /^Daily at \d/.test(r.repeat)) ? `Every ${daysSaid(r.days)} at ${timeSaid(r.at)}${r.days ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
     : r.at === null || r.at <= now ? "Any moment now" : groupOf(r, now) === "Later" ? `${daySaid(r.at, now)}, ${timeSaid(r.at)}` : timeSaid(r.at);
   return <>
     <span class="rem-icon" data-live={live ? "" : undefined}><Icon name={r.repeat ? "refresh" : live ? "clock" : "bell"} size={15} /></span>
@@ -142,6 +153,11 @@ function Row({ r, now, onEdit, onTake }: { r: Reminder; now: number; onEdit: () 
   </>;
 }
 
+/** Monday first, so a weekend stays together. */
+const DAY_ORDER: readonly number[] = [1, 2, 3, 4, 5, 6, 0];
+/** 2023-01-01 was a Sunday. */
+const dayName = (d: number, style: "long" | "narrow"): string => new Date(2023, 0, 1 + d).toLocaleDateString(undefined, { weekday: style });
+
 function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => void }) {
   const [text, setText] = useState(r.text);
   const [day, setDay] = useState(dateValue(r.at ?? Date.now()));
@@ -150,9 +166,10 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
   const [many, setMany] = useState(count);
   const [of, setOf] = useState(unit);
   const [daily, setDaily] = useState(r.daily ?? "");
+  const [days, setDays] = useState<readonly number[]>(r.days ?? DAY_ORDER);
   const [wrong, setWrong] = useState("");
   const first = useRef<HTMLInputElement>(null);
-  useEffect(() => { first.current?.select(); first.current?.focus(); }, []);
+  useEffect(() => { first.current?.select(); first.current?.focus(); first.current?.form?.scrollIntoView?.({ block: "nearest" }); }, []);
   const put = async (next: Reminder) => {
     try { await call(REMINDER_SET, setInput(next)!); onDone(true); } catch (e) { setWrong(explain(e)); }
   };
@@ -161,7 +178,8 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
       if (!text.trim()) { setWrong("Say what it is."); return; }
       if (r.every && !EVERY.test(`${many}${of}`)) { setWrong("Say how often as a whole number."); return; }
       if (r.daily && !daily) { setWrong("Choose a time."); return; }
-      await put({ ...r, text: text.trim(), ...(r.every ? { every: `${many}${of}` } : { daily }) });
+      if (r.daily && !days.length) { setWrong("Choose at least one day."); return; }
+      await put({ ...r, text: text.trim(), ...(r.every ? { every: `${many}${of}` } : { daily, days: readDays([...days]) }) });
       return;
     }
     // Left alone, the moment stays the very second it was, which a clock with minutes does not show.
@@ -181,7 +199,10 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
           <input class="inp rem-many" type="number" min={1} max={9999} aria-label="How many" value={many} onInput={(e) => setMany(e.currentTarget.value)} />
           <Select width={120} ariaLabel="Unit" value={of} onChange={setOf} options={[{ value: "m", label: "minutes" }, { value: "h", label: "hours" }, { value: "d", label: "days" }]} />
         </> : r.daily ? <>
-          <span class="muted">Every day at</span>
+          <div class="rem-days" role="group" aria-label="On these days">
+            {DAY_ORDER.map((d) => <button key={d} type="button" aria-pressed={days.includes(d)} aria-label={dayName(d, "long")} title={dayName(d, "long")} onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{dayName(d, "narrow")}</button>)}
+          </div>
+          <span class="muted">at</span>
           <input class="inp" type="time" aria-label="Time" value={daily} onInput={(e) => setDaily(e.currentTarget.value)} />
         </> : <>
           <input class="inp" type="date" aria-label="Day" value={day} onInput={(e) => setDay(e.currentTarget.value)} />

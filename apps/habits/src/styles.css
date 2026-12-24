@@ -69,6 +69,7 @@ html, body, #app { height: 100%; margin: 0; }
 .column:has(> .first) > :last-child { margin-bottom: auto; }
 .first-more { position: absolute; top: 0; right: 0; }
 .starters { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); text-align: center; padding-top: var(--sp-2); font-size: var(--fs-sm); }
+.first-import { margin: var(--sp-4) 0 0; font-size: var(--fs-sm); text-align: center; }
 .starters .mini-chips { justify-content: center; }
 .rest { margin-top: var(--sp-2); }
 .rest .mini-disc-head { color: var(--muted); }
@@ -85,7 +86,7 @@ html, body, #app { height: 100%; margin: 0; }
   .stats { flex: 1; grid-template-columns: 1fr; align-content: start; gap: var(--sp-6); padding-top: var(--sp-6); }
 }
 
-.cal { border-collapse: separate; border-spacing: 3px; margin-inline-start: calc(-1 * var(--sp-05)); }
+.cal { border-collapse: separate; border-spacing: 3px; font-variant-numeric: tabular-nums; margin-inline-start: calc(-1 * var(--sp-05)); }
 .cal td, .cal th { padding: 0; }
 .cal th { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); text-align: center; }
 .cal tbody th { min-width: 28px; text-align: start; }

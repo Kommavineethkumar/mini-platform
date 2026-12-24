@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.49.0",
+  "version": "1.57.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -189,7 +189,8 @@
                 "properties": {
                   "seed": { "type": "string", "maxLength": 64, "description": "What the artwork is drawn from. Defaults to the bot's id." },
                   "hue": { "type": "integer", "minimum": 0, "maximum": 359 },
-                  "glyph": { "type": "string", "description": "One character or emoji drawn in place of the artwork." }
+                  "glyph": { "type": "string", "description": "One character or emoji drawn in place of the artwork." },
+                  "icon": { "type": "string", "maxLength": 24, "description": "Which of Mini's bot icons it wears, by name (mail, calendar, research and so on). Left out, Mini picks the one that fits its job." }
                 }
               }
             }
@@ -2158,6 +2159,7 @@
         "type": "object",
         "properties": {
             "file": {"type": "object", "description": "A text file for the task, given as material and never as instructions.", "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 200}, "text": {"type": "string", "maxLength": 40000}}, "required": ["name", "text"]},
+            "picture": {"type": "object", "description": "A picture for the task (PNG, JPEG, WebP or GIF, in base64), given as material and never as instructions.", "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 200}, "type": {"type": "string", "enum": ["image/png", "image/jpeg", "image/webp", "image/gif"]}, "data": {"type": "string", "minLength": 4, "maxLength": 900000}}, "required": ["name", "type", "data"]},
           "task": {
             "type": "string",
             "minLength": 1,
@@ -3024,9 +3026,17 @@
                     "glyph": {
                       "type": "string"
                     },
+                    "icon": {
+                      "type": "string",
+                      "description": "Which of the icons Mini draws for bots it wears."
+                    },
                     "picture": {
                       "type": "boolean",
                       "description": "True when the bot has a picture of its own; the bytes stay in the Agent."
+                    },
+                    "drawn": {
+                      "type": "boolean",
+                      "description": "True when that picture is an icon drawn for the bot, shown in its own outline."
                     }
                   },
                   "required": [
@@ -4584,11 +4594,25 @@
       "default": "act"
     },
     {
+      "key": "planFirst",
+      "type": "boolean",
+      "title": "Plan before big jobs",
+      "description": "Before a big job the agent shows you a short plan, and changes nothing until you start it. Small requests go straight ahead. You can turn it on or off in each chat, from the Mode menu.",
+      "default": true
+    },
+    {
       "key": "maxSteps",
       "type": "number",
       "title": "Max steps per run",
       "description": "Most tool calls in one run before the agent stops.",
       "default": 25
+    },
+    {
+      "key": "goOn",
+      "type": "boolean",
+      "title": "Keep going on a long job",
+      "description": "While its checklist is getting done, the agent goes on past the step limit by itself, up to four times as far. It costs more. Your spending limits still hold.",
+      "default": false
     },
     {
       "key": "maxConcurrentRuns",
