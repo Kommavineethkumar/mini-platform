@@ -2,6 +2,7 @@
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { PageText } from "../pageText";
 import { Button, DateField, Dialog, Field, IconButton, KV, LinkButton, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago, useTeamWords } from "@mini/kit";
 import * as api from "../portal";
 import { looksLikeSecret } from "../approvalCard";
@@ -278,7 +279,7 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
 const inFront = (workspace: string): boolean => { try { return bare(mini.context?.workspace) === bare(workspace); } catch { return false; /* not hosted yet */ } };
 
 function UpdateBody({ u, at }: { u: ProjectUpdate; /** The project's workspace: the words marked are those of the one in front, and another may mean something else by them. */ at: string }) {
-  const mark = useTeamWords(mini.words);
+  const words = useTeamWords(mini.words), seen = new Set<string>(), mark = inFront(at) ? (text: string) => words(text, seen) : undefined;
   const h = isHealth(u.health) ? u.health : "on_track";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
@@ -286,7 +287,8 @@ function UpdateBody({ u, at }: { u: ProjectUpdate; /** The project's workspace: 
         <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
         {u.title && <b style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, overflowWrap: "anywhere" }}>{u.title}</b>}
       </div>
-      <p class="portal-prose">{inFront(at) ? mark(u.body) : u.body}</p>
+      {/* Check-ins writes its parts under "## Completed" and the like: those are drawn as headings and lists. Anything else shows as it was typed. */}
+      {/^## \S/m.test(u.body) ? <PageText text={u.body} title="" mark={mark} /> : <p class="portal-prose">{mark ? mark(u.body) : u.body}</p>}
     </div>
   );
 }
