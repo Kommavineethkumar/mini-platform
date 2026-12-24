@@ -652,7 +652,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .bot-preview, .bot-presence, .bot-presence-who { display: flex; align-items: center; gap: var(--sp-25); }
 .bot-presence-who { flex: 1; min-width: 0; text-align: start; }
 .bot-preview { padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--wash); box-shadow: var(--canvas-shadow); overflow-wrap: anywhere; }
-.bot-preview-info { min-width: 0; display: grid; gap: 1px; font-size: calc(12.5px * var(--text-scale)); }
+.bot-preview-info { min-width: 0; display: grid; gap: 1px; font-size: var(--fs-sm); }
 .bot-presence { padding: var(--sp-25) var(--sp-25) var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); }
 .bot-presence-info { flex: 1; min-width: 0; display: grid; gap: 1px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .bot-presence-name { font-size: var(--fs-title); }
@@ -681,7 +681,7 @@ button.bot-working-open:hover { background: var(--wash); }
 /* A bot's own chat: the introduction an empty chat opens with, its name before its turns, its working row. */
 .bot-welcome { display: flex; flex-direction: column; gap: var(--sp-35); padding-top: 18px; }
 .bot-welcome-id, .bot-profile-id { display: grid; justify-items: center; gap: var(--sp-1); text-align: center; overflow-wrap: anywhere; }
-.bot-welcome-name, .bot-profile-name { margin-top: var(--sp-2); font-size: var(--fs-head); font-weight: 650; }
+.bot-welcome-name, .bot-profile-name { margin-top: var(--sp-2); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); }
 .bot-welcome-tagline, .bot-profile-tagline { color: var(--ink2); font-size: var(--fs-body); }
 .bot-profile-about { margin: 0; color: var(--ink2); font-size: var(--fs-body); text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bot-profile-lines { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -691,28 +691,28 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-starter { max-width: 100%; height: auto; min-height: 28px; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .bot-turn { align-self: flex-start; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); margin-bottom: -6px; }
 .run-working { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.bs-access { font-size: calc(11.5px * var(--text-scale)); }
+.bs-access { font-size: var(--fs-meta); }
 
 /* ---------------------------------------------------------------- making a bot: the steps beside the chat it will open with */
 .bot-create { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: var(--sp-5); align-items: start; font-size: var(--fs-sm); }
 .bot-create-form, .bot-create-step { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
 .bot-create-field { display: flex; flex-direction: column; min-width: 0; }
 .bot-create-field > .inp, .bot-create-group > .inp { width: 100%; }
-.bot-create textarea.inp { height: auto; min-height: 72px; padding: var(--sp-2) var(--sp-25); resize: vertical; line-height: 1.45; }
+.bot-create textarea.inp { height: auto; min-height: 72px; padding: var(--sp-2) var(--sp-25); resize: vertical; line-height: var(--lh); }
 .bot-create-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-width: 0; }
-.bot-create-hint, .bot-create-ask { font-size: var(--fs-meta); line-height: 1.45; }
+.bot-create-hint, .bot-create-ask { font-size: var(--fs-meta); line-height: var(--lh); }
 .bot-create-field > .bot-create-hint, .bot-create-field > .bot-create-row { margin-top: var(--sp-15); }
 .bot-create-ask { margin: 0; color: var(--ink2); }
-.bot-create-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); color: var(--ink2); font-size: var(--fs-meta); line-height: 1.45; }
+.bot-create-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); color: var(--ink2); font-size: var(--fs-meta); line-height: var(--lh); }
 .bot-create-templates, .bots-template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: var(--sp-2); }
 .bot-create-template, .bots-template { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; padding: 9px var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: 0 0 0 .5px var(--hair); color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .bot-create-template:hover, .bots-template:hover { background: var(--hover); }
 .bot-create-template[aria-checked="true"] { background: var(--agent-wash); box-shadow: inset 0 0 0 1.5px var(--agent-line); }
-.bot-create-template-text, .bots-template-text { display: grid; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-meta); line-height: 1.35; color: var(--muted); }
+.bot-create-template-text, .bots-template-text { display: grid; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-meta); line-height: var(--lh); color: var(--muted); }
 .bot-create-template-text b, .bots-template-text b { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 /* What a ready-to-run template brings ("Works on a schedule"): the quietest line of the row, at the
    meta size like the tagline above it and one step fainter. */
-.bot-create-template-text .bot-create-brings, .bots-template-text .bots-template-brings { font-size: var(--fs-meta); color: var(--faint); }
+.bot-create-template-text .bot-create-brings, .bots-template-text .bots-template-brings { font-size: var(--fs-meta); color: var(--muted); }
 .bot-create-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .bot-create-group legend { padding: 0; }
 .bot-create-inline { flex: none; width: 60px; font-size: var(--fs-sm); color: var(--ink2); }
@@ -728,7 +728,7 @@ button.bot-working-open:hover { background: var(--wash); }
 /* The picker's own button is the browser's grey box unless it is dressed as the kit's small button. */
 .bot-create-goal { flex: 1; min-width: 160px; }
 .bot-create-proposal { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
-.bot-create-proposal-text { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink); }
+.bot-create-proposal-text { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); }
 .bot-advanced-summary { display: flex; align-items: center; gap: var(--sp-1); width: fit-content; list-style: none; cursor: pointer; min-height: var(--hit-sm, 24px); padding-block: var(--sp-1); box-sizing: border-box; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); }
 .bot-advanced-summary::-webkit-details-marker { display: none; }
 .bot-advanced-summary:hover { color: var(--ink); }
@@ -751,7 +751,7 @@ button.bot-working-open:hover { background: var(--wash); }
 /* ---------------------------------------------------------------- the Bots page: a card per bot, then the templates */
 .bots-home { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: 18px; }
 .bots-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-25); flex-wrap: wrap; }
-.bots-title { margin: 0; font-size: var(--fs-lead); font-weight: 650; color: var(--ink); }
+.bots-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); color: var(--ink); }
 .bots-roster { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-25); }
 /* After the rule it narrows: written before it, this lost to it and a narrow page kept two half-width cards. */
 @media (max-width: 720px) { .bots-roster { grid-template-columns: minmax(0, 1fr); } }
@@ -759,43 +759,43 @@ button.bot-working-open:hover { background: var(--wash); }
 .bots-card-open { flex: 1; display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .bots-card-open:hover { background: color-mix(in srgb, var(--ink) 3%, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
 .bots-card-text { display: grid; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; }
-.bots-card-name { font-size: var(--fs-title); font-weight: 650; color: var(--ink); }
+.bots-card-name { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); color: var(--ink); }
 .bots-card-byline { font-size: var(--fs-sm); color: var(--ink2); }
 .bots-card-status { margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .bots-card[data-state="needs-you"] .bots-card-status { color: var(--warn-ink); font-weight: var(--fw-semibold); }
 .bots-card[data-state="trouble"] .bots-card-status { color: var(--danger-ink); font-weight: var(--fw-semibold); }
 .bots-card:is([data-state="working"], [data-state="thinking"]) .bots-card-status { color: var(--agent-ink); }
-.bots-card-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); line-height: 1.4; color: var(--ink2); }
+.bots-card-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
 .bots-templates { display: flex; flex-direction: column; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- Bot Studio: blueprints, fields, settings (kit sheets) */
-.bot-studio { display: flex; flex-direction: column; gap: var(--sp-35); font-size: calc(12.5px * var(--text-scale)); }
+.bot-studio { display: flex; flex-direction: column; gap: var(--sp-35); font-size: var(--fs-sm); }
 .bot-studio .inp { width: 100%; box-sizing: border-box; }
-.bot-studio textarea.inp { height: auto; min-height: 96px; padding: var(--sp-2) var(--sp-25); resize: vertical; line-height: 1.45; }
+.bot-studio textarea.inp { height: auto; min-height: 96px; padding: var(--sp-2) var(--sp-25); resize: vertical; line-height: var(--lh); }
 /* The kit's field is one line high, text areas included. Two Studio tabs (Profile, Test) are not inside `.bot-studio`,
    so theirs showed a line and a half of three; in every tab a text area takes its height from its rows. */
-.bs-panel textarea.inp { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; line-height: 1.45; }
+.bs-panel textarea.inp { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; line-height: var(--lh); }
 .bs-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .bs-group legend { padding: 0; margin-bottom: var(--sp-05); }
 .bs-scopes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); }
 .bs-scope { display: inline-flex; align-items: center; gap: 5px; }
-.bs-scope code { font-size: var(--fs-micro); color: var(--faint); }
-.bs-note { font-size: calc(11.5px * var(--text-scale)); line-height: 1.45; }
+.bs-scope code { font-size: var(--fs-meta); color: var(--muted); }
+.bs-note { font-size: var(--fs-sm); line-height: var(--lh); }
 .bs-error { color: var(--danger-ink); background: var(--danger-wash); border-radius: var(--c-card-r, var(--r-md)); padding: var(--sp-2) var(--sp-25); }
 .bs-ok { color: var(--ok-ink); background: var(--ok-wash); border-radius: var(--c-card-r, var(--r-md)); padding: var(--sp-2) var(--sp-25); }
 @media (max-width: 560px) { .bs-scopes { grid-template-columns: 1fr; } }
 
 /* ---------------------------------------------------------------- recovery: only when something is stuck, in plain words */
-.bot-recovery { margin: var(--sp-2) var(--sp-35) 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--warn-wash); display: flex; flex-direction: column; gap: var(--sp-25); font-size: calc(12.5px * var(--text-scale)); }
+.bot-recovery { margin: var(--sp-2) var(--sp-35) 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--warn-wash); display: flex; flex-direction: column; gap: var(--sp-25); font-size: var(--fs-sm); }
 .bot-recovery-note { margin: var(--sp-2) var(--sp-35) 0; }
 .br-part { display: flex; flex-direction: column; gap: 5px; }
 .br-part + .br-part { border-top: 1px solid var(--hair); padding-top: var(--sp-25); }
-.br-title { display: flex; align-items: center; gap: var(--sp-15); font-weight: 650; color: var(--ink); }
+.br-title { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); color: var(--ink); }
 .br-title svg { color: var(--warn-ink); }
-.br-body, .br-hint { color: var(--ink2); line-height: 1.45; }
-.br-hint { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
+.br-body, .br-hint { color: var(--ink2); line-height: var(--lh); }
+.br-hint { font-size: var(--fs-sm); color: var(--muted); }
 .br-quote { margin: 0; padding: var(--sp-15) var(--sp-25); border-left: 2px solid var(--hair3); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 90px; overflow: auto; }
-.br-check { display: flex; gap: 7px; align-items: flex-start; line-height: 1.4; }
+.br-check { display: flex; gap: 7px; align-items: flex-start; line-height: var(--lh); }
 .br-check input { margin-top: var(--sp-05); }
 .br-acts { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 .br-note { color: var(--muted); }
@@ -1454,9 +1454,9 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .bs-bot { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 40px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; transition: background var(--dur-fast) var(--ease); }
 .bs-bot:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bs-bot[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
-.bs-bot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.bs-bot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh-tight); }
 .bs-bot-text b { font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bs-bot-text span { font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-bot-text span { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bs-dot { width: 8px; height: 8px; flex: none; border-radius: var(--r-round); background: var(--faint); }
 .bs-dot.ok { background: var(--ok); }
 .bs-dot.warn { background: var(--warn-ink); }
@@ -1492,12 +1492,12 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .bs-fields > div > .lbl:has(> .inp) { margin-bottom: 0; }
 /* In a row the kit's time field has no width to fill, and shrank until its hours and minutes were cut off. */
 .bs-row .mini-datetime { width: 132px; }
-.bs-count { margin-top: var(--sp-05); text-align: right; font-size: var(--fs-micro); color: var(--faint); font-variant-numeric: tabular-nums; }
+.bs-count { margin-top: var(--sp-05); text-align: right; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
 .bs-badge { display: inline-flex; align-items: center; gap: 5px; padding: var(--sp-05) 7px; border-radius: var(--c-badge-r, var(--r-pill)); background: var(--c-badge-c, var(--fill2)); color: var(--ink2); font-size: var(--fs-micro); font-weight: var(--fw-medium); white-space: nowrap; align-self: flex-start; }
 .bs-badge.warn { background: var(--warn-wash); color: var(--warn-ink); white-space: normal; border-radius: var(--r-md); }
 .bs-health-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-2); margin: 0; }
 .bs-stat { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); min-width: 0; }
-.bs-stat dt { font-size: var(--fs-micro); color: var(--muted); }
+.bs-stat dt { font-size: var(--fs-meta); color: var(--muted); }
 .bs-stat dd { margin: auto 0 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); font-variant-numeric: tabular-nums; }
 .bs-stat.warn dd { color: var(--warn-ink); }
 .bs-stat.danger dd { color: var(--danger-ink); }
@@ -1536,13 +1536,13 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .bs-dlq-legacy { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
 .bs-add { margin-top: var(--sp-05); padding-top: var(--sp-25); border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: var(--sp-2); }
 .bs-playground { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--sp-3); align-items: start; }
-.bs-payload { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); resize: vertical; }
+.bs-payload { font-family: var(--mono); font-size: var(--fs-meta); resize: vertical; }
 .bs-play-out { min-height: 180px; max-height: 60vh; overflow: auto; background: var(--wash); }
 .bs-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
 /* Separate borders: collapsed ones are painted once per neighbour in WebKit, so a hairline came out three times as dark. */
 .bs-runs { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .bs-runs th, .bs-runs td { padding: var(--sp-15) var(--sp-25); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--hair); }
-.bs-runs th { background: var(--wash); color: var(--muted); font-weight: var(--fw-medium); }
+.bs-runs th { background: var(--wash); color: var(--muted); font-weight: var(--fw-semibold); }
 .bs-runs tbody tr:hover { background: var(--hover); }
 .bs-runs tbody tr:last-child td { border-bottom: 0; }
 .bs-runs .bs-run-chip { margin-left: var(--sp-15); }
@@ -2268,7 +2268,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-bot { display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-3) + 1px) calc(var(--sp-35) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 @media (forced-colors: active) { .ag-mail-bot { border: 1px solid CanvasText; } }
 .ag-mail-bot header { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.ag-mail-bot h3 { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink); }
+.ag-mail-bot h3 { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); color: var(--ink); }
 /* The list holds the columns and each row takes them (subgrid), so who, what, when and the state line up down the card. */
 .ag-mail-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) auto fit-content(40%); column-gap: var(--sp-25); }
 .ag-mail-list li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; gap: var(--sp-25); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
@@ -2316,8 +2316,8 @@ button.todo-strip:hover { background: var(--hover); }
 .bot-past-list { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .bot-past-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .bot-past-text { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
-.bot-past-title { font-size: var(--fs-sm); font-weight: 550; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bot-past-line { font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-past-title { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-past-line { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bot-past-thread { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
 .bot-past-files, .bot-past-ended { font-size: var(--fs-meta); }
 .bot-past-files { margin-top: var(--sp-15); }
