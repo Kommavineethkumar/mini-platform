@@ -43,7 +43,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | Exit (file:line) | What is sent | To whom | How a private tab is excluded | Test |
 |---|---|---|---|---|
 | `integrations.ts:14` `sharePageAction` (Ask Agent, Notes, Editor, Voice, Recipe: `:16`, `:26`, `:28`, `:29`) | URL, title, selection, page text (to Notes: `{capture: {url, title, selection \| text, textCut?, app, prefer}, kinFrom?, kinPage?}`, up to 20,000 characters of page text, shown in Notes' "Save to Notes" sheet and saved only when the person presses Save there) | the chosen app, `ask.agent`, Notes' `capture` view (`openView`), `dev.mini.editor`, Voice, Recipes | refuses before reading the page (`:14`), toast | `integrations.private.test.ts` |
-| `core/share.ts:6` `shareData` and `ui/Main.tsx:375-378` `sharePage` (`share.url`) | URL, title, 2000-char Reader excerpt | the app the person picks in the chooser | `shareData` returns null for a private tab (`:8`); `sharePage` toasts | `core/share.test.ts` |
+| `core/share.ts:6` `shareData` and `ui/Main.tsx:375-378` `sharePage` (`share.url`) | URL, title, 2000-char Reader excerpt | the app the person picks in the chooser ("Send to…", below) | `shareData` returns null for a private tab (`:8`); `sharePage` toasts | `core/share.test.ts` |
 | `core/share.ts:41` `teammateShare` (menu item in `ui/Main.tsx`) | link and excerpt | a teammate, through the Portal | returns null for a private tab | `core/share.test.ts` |
 | `core/share.ts:19` `askParams` and `ui/Main.tsx:383-386` (Reader's ask) | Reader article (URL, title, text) | `dev.mini.agent` | returns null for a private tab; toast | `core/share.test.ts` |
 | `core/share.ts:133` `buildPacket`, `:182` `packetShare`, `ui/PacketDialog.tsx:45` | URL, title, note, excerpt | a Portal project | candidate with `private` is excluded (`:145`), named only as "private page" | `core/packet.test.ts` |
@@ -57,6 +57,27 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | `worker.ts` `browser.kept.list.v1` and `browser.kept.about.v1` (`kept.items` v1, rows built in `core/kept.ts`) | stored bookmarks: title (else the host), the host as the Bookmarks page shows it, folder name, date added, and the address in `open.params.url`; with Labs' Gathered highlights on, highlighted pages: title, the first highlight's text (list) or each highlight's text (about), how many. Never history, open tabs, a reader's note beside a highlight or where a page came from | any app or agent that calls the action (Notes' shelf and "Kept about this"); highlight rows only to the person and Notes (`dev.mini.notes`), never to an agent run, a guest agent or another app | the worker never reads private tabs (`KV.private`); a bookmark saved from a private tab is marked `private` (`ui/Main.tsx` `saveBookmark`, `core/bookmarks.ts`) and left out; a private tab never keeps a highlight (`highlights.ts`); only plain http(s) addresses without user info leave, re-checked for `open` | `worker.kept.test.ts`, `core/kept.test.ts` |
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
+
+## Send to… (words from the apps you read and work in)
+
+One row, the same everywhere: the kit's `send` icon and **Send to…**, in the last group of the thing's own menu (above Close or
+Move to Trash), there only when it applies. It sends `share.text` (a page: `share.url`) with `choose: true`, so the person always picks
+who takes it, and the data is exactly `{ text, title, back? }`. `back` is `{ view, params }` in the app that sends, ids only and at
+most 4 KB; the app it belongs to is the host-told `from`, never something in the data. `@mini/sdk/sendTo` builds the request and says
+the one thing Mini has not said itself: cancelled is silent and gives the keyboard back, a send that never reached an app is one plain
+line. Text is at most 200,000 characters; a cut is said in the text.
+
+| Exit (file) | Entry point | What is sent | `back` | Left out | Tests |
+|---|---|---|---|---|---|
+| Agent, an answer: `apps/agent/src/ui/sendTo.ts` `sendAnswer` | the answer's ⋯ menu (a finished answer only) | the answer as Copy reply copies it, an open code block closed; the part selected in the answer's own text, as the Markdown behind it, so a picked checklist keeps its boxes; the title is the answer's heading, else the question, else the chat's | `{ conversationId, seamItem, seam: true }`: the chat, at that answer | steps, what a tool returned, reasoning, attachments, sources, a selection over any of them (the whole answer goes instead) | `apps/agent/test/sendTo.ui.test.tsx` |
+| Agent, a chat: `sendChat` | the chat's menu in the chat list | the title, the day, what was asked and answered (`chatMarkdown` without steps) | `{ conversationId }` | as above, and the names of what was attached | as above |
+| Reader, a passage: `apps/reader/src/sendTo.ts` `passageRequest` | More, with words selected on the pages | the passage as a quote, then `[Title, p. 12]` as Copy citation writes it, at most 20,000 characters | `{ path, page }`; none for a PDF picked from the computer | the rest of the page, other pages, review comments | `apps/reader/test/sendTo.test.ts`, `app-keys.test.tsx` |
+| Reader, kept excerpts: `studyRequest` | Study's foot (Labs), when there are excerpts | each excerpt with its page and the person's words, under its chapter | `{ path }` | ids, boxes, colours, times, recall | `apps/reader/test/sendTo.test.ts` |
+| Terminal: `apps/terminal/src/sendTo.ts` `outputRequest` | More and the right-click menu | the selected output, else what the last finished command printed, as a block; at most its last 300 lines and 40,000 characters, and an exit code other than 0; what was left out is said | `{ sessionId, seam: true }` | values that look like a secret (`secretCover.ts`, with or without the lab, also when only the value was selected) read `[covered]`; the command, the person's and the computer's name, the folder's path | `apps/terminal/test/sendTo.ui.test.ts`, `more-menu.ui.test.tsx` |
+| Files: `apps/files/src/App.tsx` `sendFile` | the open file's More, for a file with text, not while it is edited there | the text: prose, CSV and TSV as written, anything else as a block that names its language | `{ path }` | pictures, PDFs and other files with no text have no row | `apps/files/test/file-ops.ui.test.tsx` |
+| Editor: `apps/editor/src/sendTo.ts` `fileRequest` | More, with a text file open | the selection, else the whole file as it is in the Editor now, saved or not; prose as written, code as a block | `{ path, line? }`; none for a draft that is no file yet | other files | `apps/editor/test/sendTo.ui.test.tsx` |
+| Browser, a page: `apps/browser/src/ui/Main.tsx` `sharePage` | the "…" menu, "Send to…" (it was "Share page…") | `share.url` `{ url, title, excerpt? }` | `{ url }` | a private tab is refused, as in the table above | `core/share.test.ts`, `ui/Main.sharePageReceipt.test.ts` |
+| Browser, a highlight: `ui/Highlights.tsx` `share` | the highlight's send button | `share.text` `{ title, text, url, sourceTitle, app }` | `{ url }` | the thought written beside it; a private tab keeps no highlights | `ui/Highlights.test.tsx` |
 
 ## Canvas, Creative and Builder
 

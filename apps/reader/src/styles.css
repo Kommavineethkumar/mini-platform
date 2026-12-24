@@ -588,7 +588,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .study-undo-btn { min-height: 24px; border: 0; background: none; color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); }
 .study-undo-btn:hover { background: var(--hover); }
 .study-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.study-foot { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
+.study-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
 .study-room { color: var(--muted); font-size: var(--fs-meta); }
 
 .excerpt-chip { position: absolute; z-index: 16; display: inline-flex; align-items: center; gap: var(--sp-1); height: 30px; padding: 0 var(--sp-15) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); box-shadow: 0 0 0 1px var(--hair2); cursor: pointer; /* style-ok: above the pages and the side panels, under menus */ }
