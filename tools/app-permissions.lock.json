@@ -225,7 +225,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.30.0",
+    "version": "1.31.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -308,7 +308,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.26.0",
+    "version": "0.27.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
