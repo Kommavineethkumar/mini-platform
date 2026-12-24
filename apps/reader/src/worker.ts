@@ -8,10 +8,12 @@ import { basename, requirePdfPath } from "./policy";
 import { continueWidget, type ContinueWidget } from "./continueWidget";
 import { readingScreen } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
+import { detailsAt } from "./cite/kept";
 import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
 import { excerptsOn } from "./keptExcerpts";
 import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/library";
 import { studyKey } from "./study/model";
+import type { CiteDetails } from "@mini/sdk/cite";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type ReaderActions = {
@@ -24,6 +26,7 @@ export type ReaderActions = {
   "reader.launcher.continue.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "reader.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
+  "reader.cite.details.v1": { input: { paths: string[] }; output: { documents: { path: string; details: CiteDetails }[] } };
 };
 
 const kv = {
@@ -150,6 +153,9 @@ async function studyOf(ctx: WorkerCtx, path: string): Promise<PdfExcerpts | unde
   return at ? studyFrom(at, await kv.get<unknown>(ctx, key)) ?? undefined : undefined;
 }
 
+/** PDFs one question may name. */
+const MAX_CITED = 100;
+
 export default defineWorker<ReaderActions>({
   /** The Reader's own recents: for the Reader, the person and Mini; anyone else hears an empty library (kept.ts `listsLibrary`). */
   async "reader.library.list.v1"(input, ctx) {
@@ -217,6 +223,18 @@ export default defineWorker<ReaderActions>({
     const subject = parseKeptSubject((input as { subject?: unknown } | undefined)?.subject);
     if (!readsLibrary(ctx.actor as never, ctx.task) || subject?.kind !== "document") return keptAbout(input ?? {}, null, [], docKey);
     return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await studyOf(ctx, subject.path) : undefined);
+  },
+
+  /** What each PDF says of itself for a reference, or the person wrote (cite/), for the Notes app acting for the person and nobody else. */
+  async "reader.cite.details.v1"(input, ctx) {
+    const documents: { path: string; details: CiteDetails }[] = [];
+    if (!readsLibrary(ctx.actor as never, ctx.task) || !Array.isArray(input?.paths)) return { documents };
+    for (const path of new Set(input.paths.slice(0, MAX_CITED))) {
+      try { if (requirePdfPath(path) !== path) continue; } catch { continue; }
+      const details = await detailsAt((key) => kv.get(ctx, key), ctx.context.workspace, path);
+      if (details) documents.push({ path, details });
+    }
+    return { documents };
   },
 
   async "reader.widget.continue.v1"(input, ctx) {

@@ -11,7 +11,7 @@ import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nex
 import { makeHandlers } from "./handlers";
 import { useKeepFocus } from "./keepFocus";
 import { isPdfPath, openTarget, placeTarget, requirePdfPath } from "./policy";
-import { citeWithWeb, documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
+import { documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
 import { markCurrent, Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
@@ -53,6 +53,7 @@ import { readingExcerpt } from "./study/readingExcerpt";
 import { arrivedFrom } from "./home/home";
 import { FindPdf } from "./home/FindPdf";
 import { useHome, workspacePathOf } from "./home/useHome";
+import { useCite } from "./cite/useCite";
 import { isFullPath } from "@mini/kit/src/workspacePath";
 import { useShare } from "./study/useShare";
 import { ExcerptChip, selectionEnd } from "./study/ExcerptChip";
@@ -742,6 +743,7 @@ export function App() {
   // What is known of the PDF apart from its pages: where on the web it came from, and the paths it had before (home/useHome.ts).
   const home = useHome({ session, study: useStudyLab(), tell: (t, action) => (action ? mini.ui.toast(t, action) : mini.ui.toast(t)), left: (from) => void dropLeftRow(from).catch(() => { /* the sidebar is a view */ }), pinsChanged: () => void places.reread() }, s);
   homeRef.current = home;
+  const cite = useCite(session, s, home.web?.url, home.moves);
   const study = useStudy({ session, pages: pagesHandle, selectedInText: () => readingExcerpt(session.doc, scroller.current), view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t),
     seek: (quote, page, path) => void arrivalRef.current?.seek(quote, page, path) }, s, !!teamScope, home.moves);
   studyRef.current = study;
@@ -1386,12 +1388,15 @@ export function App() {
     try { mini.ui.openView(target); } catch { setNotice("Notes could not be opened. Check that Notes is installed."); }
   };
   const citationRequest = useRef(0);
-  const copyCitation = async () => {
-    if (!model || !currentMenuPage()) return;
-    const picked = selectionOn(scroller.current, s.page);
-    const c = citation(s.title, model, picked?.from ?? s.page, picked?.text, picked?.to);
-    const text = citeWithWeb(c.text, home.web?.url), request = ++citationRequest.current;
-    const current = () => request === citationRequest.current && s.generation === session.state.generation && s.page === session.state.page;
+  // The PDF as a reference in the person's style (cite/); with words selected, the words first and the page they are on.
+  const copyCitation = async (whole = false) => {
+    if (!whole && !currentMenuPage()) return;
+    const picked = whole ? null : selectionOn(scroller.current, s.page), quote = picked?.text.replace(/\s+/g, " ").trim();
+    // The number printed on the page, where the PDF says it.
+    const printed = (n: number) => { const label = Number(pageLabels?.[n - 1]); return Number.isSafeInteger(label) && label > 0 ? label : n; };
+    const reference = cite.text(quote && picked ? { page: printed(picked.from), pageTo: printed(picked.to) } : undefined), text = quote && cite.style !== "bibtex" ? `“${quote}”\n${reference}` : reference;
+    const request = ++citationRequest.current;
+    const current = () => request === citationRequest.current && s.generation === session.state.generation && (whole || s.page === session.state.page);
     setPopover("");
     try {
       await navigator.clipboard.writeText(text);
@@ -1702,7 +1707,7 @@ export function App() {
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
           {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
-          <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          <button type="button" role="menuitem" disabled={!model && !s.textless} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           {study.lab && <button type="button" role="menuitem" onClick={() => {
             setPopover("");
             if (visibleReviewTools) closeReviewTools(visibleReviewTools);
@@ -1823,6 +1828,7 @@ export function App() {
           loaded={currentMetadata !== null && currentPageSize !== null}
           pageSizeUnavailable={currentPageSize?.value === null}
           metadataUnavailable={currentMetadata?.value === null}
+          cite={{ api: cite, onCopy: () => void copyCitation(true) }}
           web={home.web && { ...home.web, open: () => { closeProperties(); openWebPage(); }, copy: () => void copyWebAddress(), remove: home.forgetWeb }}
           onClose={cancelPropertiesOpening}
           loading={<Sheet title="Properties" sub={s.name} onClose={cancelPropertiesOpening}

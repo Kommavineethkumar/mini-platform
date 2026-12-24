@@ -258,7 +258,7 @@ it.each(["current page", "other page", "outside stage"])(
       expect(String(selection)).toBe(page.textContent);
       await press("Copy citation");
       expect(writeText).toHaveBeenCalledExactlyOnceWith(location === "current page"
-        ? "[paper, p. 1] “Section 1 of the paper”" : "[paper, p. 1]");
+        ? "“Section 1 of the paper”\npaper (p. 1). (n.d.)." : "paper. (n.d.).");
     } finally {
       selection.removeAllRanges();
       page.remove();

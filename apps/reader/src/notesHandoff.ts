@@ -18,8 +18,6 @@ export interface OpenDoc { title: string; path: string; page: number; web?: stri
 
 const where = (d: OpenDoc) => (d.path ? { path: d.path, page: d.page, ...(d.web ? { web: d.web } : {}) } : {});
 
-/** The Reader's citation, with the address the PDF came from on a line of its own. */
-export const citeWithWeb = (citation: string, web: string | undefined): string => (web ? `${citation}\n${web}` : citation);
 /** Words for the Agent, with the address the PDF came from after them. The Agent opens nothing by itself. */
 export const textWithWeb = (text: string, web: string | undefined): string => (web && text ? `${text}\n\nThis PDF came from ${web}` : text);
 

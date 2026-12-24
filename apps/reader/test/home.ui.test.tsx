@@ -7,6 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { citeKeyOf, readCite } from "../src/cite/kept";
 import { homeKey, readHome } from "../src/home/home";
 import { addExcerpt, readStudy, studyKey, writeStudy, type Study } from "../src/study/model";
 import type { PageScrollerHandle, PageScrollerProps } from "../src/view/PageScroller";
@@ -133,7 +134,7 @@ describe("where the PDF came from", () => {
     await ready();
     await settled(() => expect(keptHome().pdfs.find((p) => p.web)).toMatchObject({ path: "papers/paper.pdf", web: { url: WEB, title: "Example papers" } }));
     await more("Copy citation");
-    expect(fx.copied.at(-1)).toMatch(new RegExp(`p\\. 1\\]?.*\\n${WEB}$`));
+    expect(fx.copied.at(-1)).toBe(`paper. (n.d.). ${WEB}`);
     await more("Save page to Notes");
     expect(fx.sent.at(-1)).toMatchObject({ intent: "share.text", data: { path: "papers/paper.pdf", page: 1, web: WEB } });
     await more("Ask the Agent");
@@ -201,6 +202,21 @@ describe("a PDF that was renamed", () => {
     await flush();
     expect(fx.toasts).toHaveLength(1);
     expect(quotesAt("papers/final.pdf")).toEqual([]);
+  });
+  it("keeps the details the person wrote for its citation, and the style they chose", async () => {
+    await open({ path: "papers/paper.pdf" });
+    await settled(() => expect(keptHome().pdfs[0]?.print).toBeTruthy());
+    fx.kv.set(citeKeyOf("ws-a", "papers/paper.pdf"), { v: 1, own: { title: "A paper", authors: ["Ann Lee"], year: "2019" } });
+    fx.kv.set("mini.reader.citeStyle.v1", "mla");
+    await open({ path: "plants.pdf" });
+    rename("papers/paper.pdf", "papers/final.pdf");
+    await act(async () => { render(null, host); render(<App />, host); });
+    await flush();
+    await open({ path: "papers/final.pdf" });
+    await settled(() => expect(readCite(fx.kv.get(citeKeyOf("ws-a", "papers/final.pdf"))).own).toMatchObject({ year: "2019" }));
+    expect(readCite(fx.kv.get(citeKeyOf("ws-a", "papers/paper.pdf")))).toEqual({ to: "papers/final.pdf" });
+    await more("Copy citation");
+    expect(fx.copied.at(-1)).toBe("Lee, Ann. A paper. 2019.");
   });
   it("keeps its bookmarks, listed at once, and gives them back on Undo", async () => {
     fx.records = [];

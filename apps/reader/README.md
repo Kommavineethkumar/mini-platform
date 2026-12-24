@@ -19,12 +19,13 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews)
+manifest.json        21 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
 src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
 src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
+src/cite/            the PDF as a reference: details found in it, the person's own, the style (docs/design/sources.md, "Citations")
 src/bookmarks.ts     the person's own bookmarks (pure); useBookmarks.tsx keeps them and lists them over the Contents
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
@@ -103,7 +104,7 @@ they are now, and a line names the page. Words that are gone, or a scan with no 
 light goes with the next press on the page, or Escape. A pane that has the PDF open already does the same.
 
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
-both pages (`selectionPages.ts`). The citation reads "pages 3 to 4"; the source kept with the words names the first.
+both pages (`selectionPages.ts`). The citation says "pp. 3–4"; the source kept with the words names the first.
 
 ## Bookmarks
 
@@ -121,7 +122,7 @@ fingerprint of the file (its size and a hash of its first and last 64 KiB) and t
 * The address shows in Properties, where it can be opened, copied or removed; *Open the web page* is in More only when there is
   one. *Copy citation*, *Save to Notes* and *Ask the Agent* take it along.
 * What the Reader keeps is keyed by path. When a file opens with a known fingerprint, nothing kept at its path and nothing at the
-  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo. Two copies are never put together, and nothing
+  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo, and so do the details a person wrote for its citation (`cite/kept.ts`). Two copies are never put together, and nothing
   kept at the new path is replaced.
 * Links to the old path (Notes, Canvas, the Agent) open the file where it is now (`session.renamedTo`), and a line says so. A file
   that is at the old path again is the one that opens.
