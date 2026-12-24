@@ -184,7 +184,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .md-list { margin: 0 0 var(--sp-2); padding-left: var(--sp-5); }
 .md-list li { margin: var(--sp-05) 0; }
 .md-h strong { font-weight: inherit; }
-.md-code { font-family: var(--mono); font-size: min(var(--fs-sm), .93em); /* never larger than the words around it */ background: var(--fill2); border-radius: var(--r-xs); padding: 1px var(--sp-1); }
+.md-code { font-family: var(--mono); font-size: min(var(--fs-sm), .93em); /* style-ok: never larger than the words around it */ background: var(--fill2); border-radius: var(--r-xs); padding: 1px var(--sp-1); }
 /* A file named in an answer or a failed command's output: the words as they are, with a hairline that says they open something. */
 .ag-file-link { cursor: pointer; border-radius: var(--r-xs); text-decoration: underline 1px var(--hair3); text-underline-offset: 3px; }
 .ag-file-link:hover { color: var(--link); text-decoration-color: currentColor; }
