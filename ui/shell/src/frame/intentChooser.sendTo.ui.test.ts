@@ -32,7 +32,7 @@ beforeEach(() => {
   localStorage.clear(); delivered.length = 0; reply.mockClear(); fx.openView.mockClear(); toasts.value = [];
   Object.assign(fx, { settings: {}, sessions: [], asked: 0 });
   answer = { ok: true, status: "opened" };
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
     if (init.method === "GET") return { ok: true, json: async () => ({ handlers: installed }) };
     delivered.push(JSON.parse(String(init.body)).handler);
     return { ok: true, json: async () => answer };
@@ -43,9 +43,9 @@ beforeEach(() => {
 afterEach(() => { act(() => render(null, root)); root.remove(); intentAsk.value = null; vi.unstubAllGlobals(); });
 
 const open = (id: string, intent: string, data: Record<string, unknown>) => { const done = onIntentSend(ctx, { id, intent, choose: true, data }); return vi.waitFor(() => expect(document.activeElement?.id).toBe("ic-0")).then(() => ({ done })); };
-const key = (k: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+const key = (k: string) => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 const names = () => [...root.querySelectorAll(".ic-app")].map((e) => e.textContent);
-const press = (label: string) => act(() => { [...root.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) => b.textContent!.includes(label))!.click(); });
+const press = (label: string) => act(() => { [...root.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) => b.textContent?.includes(label))?.click(); });
 
 it("shows the title and the first words of what is sent, as text", async () => {
   installed = text;
@@ -115,11 +115,11 @@ it("after an action, Open in the notice opens what was made; the sending app is 
   const { done } = await open("r1", "create.task", { title: "Call" });
   press("Add to the team board");
   await done;
-  const t = toasts.value.at(-1)!;
-  expect([t.text, t.action]).toEqual(["Sent to Board.", "Open"]);
-  t.onAction!();
+  const t = toasts.value.at(-1);
+  expect([t?.text, t?.action]).toEqual(["Sent to Board.", "Open"]);
+  t?.onAction?.();
   expect(fx.openView).toHaveBeenCalledWith({ appId: "dev.mini.teamboard", viewId: "main", params: { task: "t1" }, placement: "beside" });
-  expect(Object.keys(reply.mock.calls[0]![0]).sort()).toEqual(["handler", "mini", "ok", "output", "re", "status", "type"]);
+  expect(Object.keys(reply.mock.calls[0]?.[0]).sort()).toEqual(["handler", "mini", "ok", "output", "re", "status", "type"]);
 });
 
 it("offers no Open when the host names none, or names another app than the one picked", async () => {
@@ -128,14 +128,14 @@ it("offers no Open when the host names none, or names another app than the one p
   const { done } = await open("r1", "create.task", { title: "Call" });
   press("Add to the team board");
   await done;
-  expect(toasts.value.at(-1)!.action).toBeUndefined();
+  expect(toasts.value.at(-1)?.action).toBeUndefined();
 });
 
 it("a remembered app's notice has both Open and Change", async () => {
   installed = task;
-  fx.settings = { "intents.defaults": { "create.task": task[0]!.id } };
+  fx.settings = { "intents.defaults": { "create.task": task[0]?.id } };
   answer = { ok: true, status: "ok", open: { appId: "dev.mini.teamboard", view: "main", params: { task: "t1" } } };
   await onIntentSend(ctx, { id: "r1", intent: "create.task", choose: false, data: { title: "Call" } });
-  const t = toasts.value.at(-1)!;
-  expect([t.text, t.action, t.second?.label]).toEqual(["Sent to Board. You chose it for new tasks.", "Open", "Change"]);
+  const t = toasts.value.at(-1);
+  expect([t?.text, t?.action, t?.second?.label]).toEqual(["Sent to Board. You chose it for new tasks.", "Open", "Change"]);
 });

@@ -8,7 +8,7 @@ describe("parseIntentBack", () => {
     const params = { noteId: "n1", at: { line: 3 } };
     const back = parseIntentBack({ view: "main", params, app: "dev.mini.other" });
     expect(back).toEqual({ view: "main", params });
-    expect(back!.params).not.toBe(params);
+    expect(back?.params).not.toBe(params);
   });
   it("is null for anything that is not a way back", () => {
     const loop: Record<string, unknown> = {}; loop.self = loop;

@@ -38,7 +38,7 @@ describe("teamboard.task.create.v1", () => {
     expect(p.tasks).toHaveLength(1);
     // What was sent to Board can be opened from the notice (manifest `intents[].result`, CONTRACT § 3.8): the id is where it says.
     for (const i of manifest.intents.filter((x) => x.action === "teamboard.task.create.v1")) expect(i.result).toEqual({ view: "main", params: { task: "$.task.id" } });
-    expect(task.id).toBe(p.tasks[0]!.id);
+    expect(task.id).toBe(p.tasks[0]?.id);
   });
 
   it("falls back to the workspace board when the context has no project", async () => {

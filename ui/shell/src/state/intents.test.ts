@@ -183,7 +183,7 @@ describe("handlers that cannot take it yet", () => {
 });
 
 describe("typing an app's name", () => {
-  const list = [["Notes", "Save to Notes"], ["Agent", "Ask the Agent"], ["Board", "Add as a task"], ["Chromium preview", "Open"], ["Browser", "Open here"]].map(([appName, title]) => ({ appName: appName!, title: title! }));
+  const list = [["Notes", "Save to Notes"], ["Agent", "Ask the Agent"], ["Board", "Add as a task"], ["Chromium preview", "Open"], ["Browser", "Open here"]].map(([appName = "", title = ""]) => ({ appName, title }));
   it("jumps to the app that starts with it, then to a word of its name or title", () => {
     expect(typeAhead(list, "b", 0)).toBe(2);
     expect(typeAhead(list, "br", 2)).toBe(4);

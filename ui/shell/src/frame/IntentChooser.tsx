@@ -211,7 +211,7 @@ function ChooserDialog({ ask }: { ask: Ask }) {
   };
   const onKey = (e: KeyboardEvent) => {
     const k = pickIndex(e);
-    if (k !== null) { e.preventDefault(); if (list[k]) finish(list[k]!); return; }
+    if (k !== null) { e.preventDefault(); const picked = list[k]; if (picked) finish(picked); return; }
     // Hover previews a choice without moving the focused row. Arrow keys continue from the row the keyboard owns.
     const focused = rows.current.indexOf(e.target as HTMLButtonElement);
     const from = focused < 0 ? sel : focused;

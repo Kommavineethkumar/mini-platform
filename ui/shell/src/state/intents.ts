@@ -229,16 +229,17 @@ export function typeAhead(handlers: readonly Pick<IntentHandler, "appName" | "ti
   const want = typed.toLowerCase().trimStart();
   if (!want) return -1;
   const same = want.length > 1 && [...want].every((c) => c === want[0]);
-  const q = same ? want[0]! : want;
+  const q = same ? want.slice(0, [...want][0]?.length ?? 1) : want;
   const start = q.length === 1 ? from + 1 : from;
   const words = (s: string) => s.toLowerCase().split(/\s+/);
   const tests = [
     (h: Pick<IntentHandler, "appName" | "title">) => h.appName.toLowerCase().startsWith(q),
-    (h: Pick<IntentHandler, "appName" | "title">) => [h.appName, h.title].some((s) => words(s).some((w, i, all) => all.slice(i).join(" ").startsWith(q))),
+    (h: Pick<IntentHandler, "appName" | "title">) => [h.appName, h.title].some((s) => words(s).some((_, i, all) => all.slice(i).join(" ").startsWith(q))),
   ];
   for (const hit of tests) for (let i = 0; i < handlers.length; i++) {
     const j = (Math.max(start, 0) + i) % handlers.length;
-    if (hit(handlers[j]!)) return j;
+    const at = handlers[j];
+    if (at && hit(at)) return j;
   }
   return -1;
 }
