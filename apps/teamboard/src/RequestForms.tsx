@@ -259,7 +259,7 @@ const NOBODY = "";
 function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: FormPlace; form: RequestForm | undefined; onBack: () => void }) {
   // The form as it was opened: what a teammate saves meanwhile is not written over.
   const [was] = useState(form), [d, setD] = useState<FormDraft>(() => (form ? draftOf(form) : blankForm()));
-  const [tried, setTried] = useState(false), [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false), [busy, setBusy] = useState(false), [more, setMore] = useState(false);
   const box = useRef<HTMLDivElement>(null), fresh = useRef<string | null>(null);
   const wrong = draftProblems(d, p.store.list, was?.id), set = (patch: Partial<FormDraft>) => setD((x) => ({ ...x, ...patch }));
   const edit = (id: string, patch: Partial<AskDraft>) => setD((x) => ({ ...x, asks: x.asks.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
@@ -277,7 +277,7 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
   const save = async () => {
     if (busy) return;
     setTried(true);
-    if (Object.keys(wrong).length) { toFirstWrong(box.current); return; }
+    if (Object.keys(wrong).length) { if (wrong.label) setMore(true); toFirstWrong(box.current); return; }
     setBusy(true);
     const done = await (was ? p.store.change(was, d, place) : p.store.add(d, place));
     setBusy(false);
@@ -304,11 +304,11 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
           </li>
         ))}</ol>
         {d.asks.length < MAX_ASKS ? <div><Button size="sm" icon="plus" onClick={add}>Add a question</Button></div> : <p class="muted rf-note">A form has up to {MAX_ASKS} questions.</p>}
-        <Disclosure title="Where requests go" sub={[`${p.addTo.find((c) => c.id === d.column)?.name ?? p.addTo[0]?.name ?? "The board"}`, d.give ? `given to ${p.people.find((x) => x.id === d.give)?.name ?? goneGive?.name ?? "someone"}` : "given to nobody yet", d.label.trim() && `labelled ${d.label.trim()}`].filter(Boolean).join(", ")}>
+        <Disclosure title="Where requests go" open={more} onToggle={setMore} sub={[`${p.addTo.find((c) => c.id === d.column)?.name ?? p.addTo[0]?.name ?? "The board"}`, d.give ? `given to ${p.people.find((x) => x.id === d.give)?.name ?? goneGive?.name ?? "someone"}` : "given to nobody yet", d.label.trim() && `labelled ${d.label.trim()}`].filter(Boolean).join(", ")}>
           <div class="rf rf-more">
             <Select label="Add them to" value={goneColumn || !d.column ? p.addTo[0]?.id ?? "" : d.column} options={columns} onChange={(v) => set({ column: v })} />
             <Select label="Give them to" value={d.give} options={people} hint={d.give ? "They get Board’s usual notice for each one." : "Nobody is told about a new request until you choose someone."} onChange={(v) => set({ give: v })} />
-            <Field label="Label (optional)" value={d.label} placeholder="Request" onInput={(v) => set({ label: v.slice(0, TAG_MAX) })} />
+            <Field label="Label (optional)" value={d.label} placeholder="Request" error={tried ? wrong.label : undefined} onInput={(v) => set({ label: v.slice(0, TAG_MAX) })} />
           </div>
         </Disclosure>
       </div>
@@ -336,5 +336,6 @@ function EditAsk({ ask, at, count, error, due, onEdit, onMove, onDrop }: {
     <Field label={`Question ${n}`} value={ask.label} placeholder={choices ? "How soon is it needed?" : ask.kind === "due" ? "When do you need it?" : "What is it for?"} error={error && (label || !choices) ? error : undefined} onInput={(v) => onEdit({ label: v.slice(0, LABEL_MAX) })} />
     <div class="rf-ask-row">{row}</div>
     {choices && <TextArea label="Choices, one on each line" value={ask.choices} rows={3} maxLength={MAX_CHOICES * (CHOICE_MAX + 1)} hint={`Up to ${MAX_CHOICES}.`} error={error && !label ? error : undefined} onInput={(v) => onEdit({ choices: v })} />}
+    {choices && <Checkbox size="sm" checked={ask.tag} label="Show the answer on the card, as a label" onChange={(tag) => onEdit({ tag })} />}
   </>;
 }
