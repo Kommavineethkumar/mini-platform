@@ -1266,6 +1266,39 @@ describe("How your notes connect (labs)", () => {
     expect(mocks.api.update).not.toHaveBeenCalled(); expect(mocks.api.list).not.toHaveBeenCalled();
   });
 
+  /** The card with the note a link of the open note leads to. */
+  const look = async (words: string) => {
+    await click([...host.querySelectorAll(".item")].find((i) => i.textContent?.includes("Plan")));
+    await click([...host.querySelectorAll(".editor button")].find((b) => b.textContent === "Preview"));
+    await until(() => host.querySelector(".preview .md-wiki"));
+    const link = [...host.querySelectorAll<HTMLElement>(".preview .md-wiki")].find((b) => b.textContent === words);
+    if (!link) throw new Error("no link");
+    link.getBoundingClientRect = () => ({ left: 100, top: 100, right: 180, bottom: 120, width: 80, height: 20, x: 100, y: 100, toJSON() {} }) as DOMRect;
+    await until(() => { link.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })); return document.querySelector(".link-peek"); });
+    return document.querySelector(".link-peek") as HTMLElement;
+  };
+
+  it("a linked note in the card: a member ticks its to-do in the shared note", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\nSee the [[Budget]].") }, { op: "set", id: "n_b", value: note("n_b", "Budget\n- [ ] Ask Maya") }]);
+    await mount(teamScope("member"));
+    const card = await look("Budget");
+    await click(card.querySelector("input[type=checkbox]"));
+    await until(() => asha.get("n_b")?.value.text === "Budget\n- [x] Ask Maya");
+    expect(mocks.api.update).not.toHaveBeenCalled();
+  });
+
+  it("a viewer reads a linked note in the card, and can neither tick nor create", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\nSee the [[Budget]] and [[Coach]].") }, { op: "set", id: "n_b", value: note("n_b", "Budget\n- [ ] Ask Maya") }]);
+    await mount(teamScope("viewer"));
+    const card = await look("Budget");
+    expect(card.textContent).toContain("Ask Maya"); expect(card.querySelector<HTMLInputElement>("input[type=checkbox]")?.disabled).toBe(true);
+    await click(card.querySelector('[aria-label="Close"]'));
+    const none = await look("Coach");
+    expect(none.textContent).toContain("No note has this title yet."); expect(none.textContent).not.toContain("Create it");
+  });
+
   it("a viewer sees how the notes connect, with no count and no fix", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\nSee the [[Budgte]].") }, { op: "set", id: "n_b", value: note("n_b", "Budget") }]);

@@ -38,6 +38,8 @@ import { useFocusTask } from "./FocusOnTask";
 import { DateOrNone } from "./DateOrNone";
 import { ABOUT, inSight, notesRows, partsOf, placeParts, stepsLead, type AboutId, type PartId } from "./taskLayout";
 import "./taskSheet.css";
+import { MeetingDue } from "./MeetingDue";
+import { NO_TIMES, type MeetingTimes } from "./meetingTimes";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { projectRowId } from "./inProject";
@@ -63,7 +65,7 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, origin = null, elsewhere = null, linkedWork = null, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
   reads?: NewComments | undefined;
@@ -79,6 +81,8 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   linkedWork?: ComponentChildren;
   /** "Link something…" (LinkFind.tsx): asks what to add to this task from other apps. */
   onLink?: (() => void) | undefined;
+  /** When the meetings among its linked work are. */
+  meetings?: MeetingTimes;
   /** One surface (labs): what the delete dialog adds for a linked card (the other places keep it), or "". */
   deleteNote?: string;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
@@ -499,8 +503,9 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   };
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
-  const planning = usePlanTime({ task: planTask(task, mini.context), due: displayedDue, today, done: task.column === boardDoneColumn(data.board) });
-  const focusing = useFocusTask({ task, done: task.column === boardDoneColumn(data.board), shared: !data.board.personal });
+  const isDone = task.column === boardDoneColumn(data.board);
+  const planning = usePlanTime({ task: planTask(task, mini.context), due: displayedDue, today, done: isDone });
+  const focusing = useFocusTask({ task, done: isDone, shared: !data.board.personal });
   // Notes that are nothing but steps would say every line twice, so their box folds away. It stays as it is once the person is in it.
   const [notesAs, setNotesAs] = useState<"box" | "fold" | null>(null);
   const folded = notesAs === "fold" || (notesAs === null && onlySteps(displayedNotes.notes));
@@ -1181,6 +1186,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
               </div>}
               {planning.said}
               {planning.panel}
+              <MeetingDue times={meetings} due={displayedDue} today={today} done={isDone} />
             </div>
           </div>
 
