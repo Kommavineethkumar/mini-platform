@@ -2785,6 +2785,10 @@
                       "type": "boolean",
                       "description": "It can still be answered."
                     },
+                    "closes": {
+                      "type": "string",
+                      "description": "When it closes by itself, or did, where whoever asked said so."
+                    },
                     "people": {
                       "type": "integer",
                       "description": "How many people picked something."
@@ -3373,6 +3377,10 @@
                 "open": {
                   "type": "boolean",
                   "description": "It can still be answered."
+                },
+                "closes": {
+                  "type": "string",
+                  "description": "When it closes by itself, or did, where whoever asked said so."
                 },
                 "people": {
                   "type": "integer",
@@ -4245,6 +4253,10 @@
                       "type": "boolean",
                       "description": "It can still be answered."
                     },
+                    "closes": {
+                      "type": "string",
+                      "description": "When it closes by itself, or did, where whoever asked said so."
+                    },
                     "people": {
                       "type": "integer",
                       "description": "How many people picked something."
@@ -4720,6 +4732,10 @@
                   "type": "boolean",
                   "description": "It can still be answered."
                 },
+                "closes": {
+                  "type": "string",
+                  "description": "When it closes by itself, or did, where whoever asked said so."
+                },
                 "people": {
                   "type": "integer",
                   "description": "How many people picked something."
@@ -4801,6 +4817,11 @@
           "several": {
             "type": "boolean",
             "description": "true when each person may pick more than one. One each when left out."
+          },
+          "closes": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "When it closes by itself, at most 30 days from now, with the person's time zone. Left out, it stays open until they close it, or for 30 days."
           },
           "view": {
             "type": "string",
@@ -4942,6 +4963,10 @@
                 "type": "boolean",
                 "description": "It can still be answered."
               },
+              "closes": {
+                "type": "string",
+                "description": "When it closes by itself, or did, where whoever asked said so."
+              },
               "people": {
                 "type": "integer",
                 "description": "How many people picked something."
@@ -5052,6 +5077,10 @@
               "open": {
                 "type": "boolean",
                 "description": "It can still be answered."
+              },
+              "closes": {
+                "type": "string",
+                "description": "When it closes by itself, or did, where whoever asked said so."
               },
               "people": {
                 "type": "integer",
@@ -5252,6 +5281,10 @@
                     "open": {
                       "type": "boolean",
                       "description": "It can still be answered."
+                    },
+                    "closes": {
+                      "type": "string",
+                      "description": "When it closes by itself, or did, where whoever asked said so."
                     },
                     "people": {
                       "type": "integer",
@@ -5804,6 +5837,10 @@
                       "type": "boolean",
                       "description": "It can still be answered."
                     },
+                    "closes": {
+                      "type": "string",
+                      "description": "When it closes by itself, or did, where whoever asked said so."
+                    },
                     "people": {
                       "type": "integer",
                       "description": "How many people picked something."
@@ -5998,6 +6035,10 @@
                     "open": {
                       "type": "boolean",
                       "description": "It can still be answered."
+                    },
+                    "closes": {
+                      "type": "string",
+                      "description": "When it closes by itself, or did, where whoever asked said so."
                     },
                     "people": {
                       "type": "integer",
@@ -6341,6 +6382,10 @@
               "open": {
                 "type": "boolean",
                 "description": "It can still be answered."
+              },
+              "closes": {
+                "type": "string",
+                "description": "When it closes by itself, or did, where whoever asked said so."
               },
               "people": {
                 "type": "integer",
