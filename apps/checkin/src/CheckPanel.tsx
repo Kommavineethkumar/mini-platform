@@ -161,10 +161,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
         }} />
         {menuFor?.id === c.id && <Popover x={menuFor.x} y={menuFor.y} width={220} label={`More for ${c.title}`} onClose={() => setMenuFor(null)}>
           {c.status === "active"
-            ? <MenuItem disabled={busy} onClick={() => { setMenuFor(null); pauseToggle(c); }}>Pause</MenuItem>
-            : <MenuItem disabled={busy} onClick={() => { setMenuFor(null); void startRun(c.id); }}>Run this week now</MenuItem>}
+            ? <MenuItem icon="pause" disabled={busy} onClick={() => { setMenuFor(null); pauseToggle(c); }}>Pause</MenuItem>
+            : <MenuItem icon="play" disabled={busy} onClick={() => { setMenuFor(null); void startRun(c.id); }}>Run this week now</MenuItem>}
           <MenuSep />
-          <MenuItem danger disabled={busy} onClick={() => {
+          <MenuItem icon="trash" danger disabled={busy} onClick={() => {
             setMenuFor(null);
             if (active.current && !inFlight.current) reviewRemoval({ checkId: c.id });
           }}>Remove</MenuItem>

@@ -116,10 +116,10 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
     {signs.ready && !lines.length && <p class="muted">{canWrite ? `Nothing to sign yet. Add what has to be checked before this release. Everyone in ${place} sees it and can sign.` : "Nothing to sign yet."}</p>}
     {lines.length > 0 && <ul class="signs-list" ref={list} aria-label="Checklist">{lines.map(lineRow)}</ul>}
     {menu && chosen && canWrite && <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for “${chosen.title}”`} onClose={() => setMenu(null)}>
-      {!(chosenMine?.counts && chosenMine.say === "not_ready") && <MenuItem onClick={() => begin(chosen, "reason")}>Say it is not ready</MenuItem>}
-      {chosenMine && !chosenMine.counts && <MenuItem onClick={() => { setMenu(null); focusOn(`${row(chosen.id)} button`, true); void act(chosen.id, () => signs.takeBack(chosen)); }}>Take back what you said before</MenuItem>}
-      <MenuItem onClick={() => begin(chosen, "words")}>Change the words</MenuItem>
-      <MenuItem onClick={() => void remove(chosen)}>Remove for everyone</MenuItem>
+      {!(chosenMine?.counts && chosenMine.say === "not_ready") && <MenuItem icon="flag" onClick={() => begin(chosen, "reason")}>Say it is not ready</MenuItem>}
+      {chosenMine && !chosenMine.counts && <MenuItem icon="undo" onClick={() => { setMenu(null); focusOn(`${row(chosen.id)} button`, true); void act(chosen.id, () => signs.takeBack(chosen)); }}>Take back what you said before</MenuItem>}
+      <MenuItem icon="edit" onClick={() => begin(chosen, "words")}>Change the words</MenuItem>
+      <MenuItem icon="trash" onClick={() => void remove(chosen)}>Remove for everyone</MenuItem>
     </Popover>}
     {undo && canWrite && removed.some(r => r.id === undo.id) && <p class="sign-undo muted" role="status">Removed “{undo.title}” for everyone. <LinkButton onClick={() => void putBack(undo.id)}>Undo</LinkButton></p>}
     <ErrorNote error={problem ?? signs.lost} />
