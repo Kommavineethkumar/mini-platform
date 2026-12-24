@@ -1,4 +1,4 @@
-// "Open with Asha and Ben: 3" in an event's dialog, under "Take notes" (openWith.ts): one folded line, only when something is
+// "Open with Asha and Ben: 3" in an event's dialog, the last line under the fields (openWith.ts): one folded line, only when something is
 // open with the people on the event. It is read when the dialog opens and when Schedule is back in view, and kept in this
 // view's memory. A row opens the note at its line, or the task; "Bring up" puts it on this meeting's list in the person's notes.
 //
@@ -29,11 +29,13 @@ export interface OpenWithProps {
   facts: () => MeetingFacts | null;
   /** Whether the schedule this was drawn for is still the one shown. */
   current: () => boolean;
+  /** Not drawn yet: what stands above it is still to come. */
+  waits?: boolean;
 }
 /** Where a row stands: on the meeting's list (`undo`: put there by this press), or what a press came to. */
 interface Put { listed?: true; undo?: string; said?: string; busy?: true }
 
-export function OpenWith({ id, people, me, team, shared, facts, current }: OpenWithProps) {
+export function OpenWith({ id, people, me, team, shared, facts, current, waits = false }: OpenWithProps) {
   const [rows, setRows] = useState<OpenRow[]>([]);
   const [canBring, setCanBring] = useState(false);
   const [open, setOpen] = useState(false);
@@ -84,7 +86,7 @@ export function OpenWith({ id, people, me, team, shared, facts, current }: OpenW
     if (!now || now === document.body) [...(list.current?.children ?? [])].find((li) => (li as HTMLElement).dataset.row === row)?.querySelector<HTMLElement>(".ow-put button")?.focus({ preventScroll: true });
   }, [put]);
 
-  if (!rows.length) return null;
+  if (!rows.length || waits) return null;
   const names = people.map((p) => p.name.trim()), several = severalPeople(rows), end = facts()?.end ?? 0;
   const bringing = canBring && end > Date.now();
   const say = (row: string, what: Put) => { if (live.current) setPut((p) => ({ ...p, [row]: what })); };

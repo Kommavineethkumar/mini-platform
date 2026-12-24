@@ -1,6 +1,7 @@
 // "Dates from your apps" (Labs, appDates.ts): the apps that have dates to show, each with a switch.
 import { Button, Dialog, Icon, Spinner, Toggle } from "@mini/kit";
 import { dateCount } from "./appDates";
+import { MorningNote } from "./MorningNote";
 import type { AppDates } from "./useAppDates";
 
 export function AppDatesDialog({ dates, now, onClose }: { dates: AppDates; now: number; onClose: () => void }) {
@@ -24,6 +25,7 @@ export function AppDatesDialog({ dates, now, onClose }: { dates: AppDates; now: 
               );
             })}
           </ul>}
+      {picked.length > 0 && !!apps?.length && <MorningNote />}
     </Dialog>
   );
 }

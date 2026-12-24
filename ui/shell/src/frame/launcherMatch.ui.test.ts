@@ -33,7 +33,7 @@ describe("what leads", () => {
     ["recipes", "Recipes"], ["reader", "Reader"], ["library", "Library"], ["ter", "Terminal"], ["ag", "Agent"], ["inbox", "Open inbox"], ["themes", "Themes"], ["widget gallery", "Widget gallery"],
     // the word people have for it
     ["web", "Browser"], ["todo", "Board"], ["code", "Editor"], ["shell", "Terminal"], ["command line", "Terminal"], ["pdf", "Reader"], ["password", "Vault"], ["timer", "Focus"], ["pomodoro", "Focus"],
-    ["meeting", "Schedule"], ["meetings", "Schedule"], ["calendar", "Schedule"], ["preferences", "Settings"], ["screenshot", "Capture an area of the screen"], ["whiteboard", "Canvas"], ["dark mode", "Settings · Appearance › Look"],
+    ["meeting", "Schedule"], ["meetings", "Schedule"], ["calendar", "Schedule"], ["preferences", "Settings"], ["screenshot", "Capture an area of the screen"], ["whiteboard", "Canvas"], ["brainstorm", "Creative"], ["retro", "Creative"], ["retrospective", "Creative"], ["workshop", "Creative"], ["vote", "Creative"], ["sticky notes", "Creative"], ["dark mode", "Settings · Appearance › Look"],
     // one slip
     ["calender", "Schedule"], ["setings", "Settings"], ["settigns", "Settings"], ["terminl", "Terminal"], ["termnial", "Terminal"], ["broswer", "Browser"], ["browserr", "Browser"], ["rbowser", "Browser"], ["preferances", "Settings"],
     ["recipies", "Recipes"], ["schedual", "Schedule"], ["libary", "Library"], ["pasword", "Vault"], ["ntoes", "Notes"],

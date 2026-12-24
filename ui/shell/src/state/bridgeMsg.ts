@@ -158,6 +158,8 @@ export type AppMessage =
   | { type: "kin.open"; tabId: string; ref: string }
   /** Projects (labs): the person pressed on an environment the Agent proposed; the shell only opens its sheet with it (frame/projectEnvFrames.ts). */
   | ({ type: "project.environment" } & EnvProposal)
+  /** Projects (labs): an app made one of its own things for a project, which goes in once it is listed (frame/projectKeepFrames.ts). */
+  | { type: "project.keep"; id: string; project?: string }
   /** Projects (labs): the Agent asks for names in the person's projects (frame/projectNamesFrames.ts). */
   | { type: "project.names"; id: string; project?: string; workspace?: string }
   /** Projects (labs): the Agent asks whether a chat in one project may ask another (frame/projectNamesFrames.ts). */
@@ -574,6 +576,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const p = envProposalOf(d);
       return p ? { type: ENV_PROPOSED, ...p } : null;
     }
+    case "project.keep": // Projects (labs): the sender's own thing, with the lab on and only the person looking; an id and nothing else (frame/projectKeepFrames.ts)
+      return typeof d.id === "string" && d.id.length > 0 && d.id.length <= 2048 && (d.project === undefined || (typeof d.project === "string" && /^pj_[a-z0-9]{8}$/.test(d.project)))
+        ? { type: "project.keep", id: d.id, ...(d.project === undefined ? {} : { project: d.project }) } : null;
     case NAMES_ASKED: // Projects (labs): read only from an Agent frame, with the lab on; answered with names only (frame/projectNamesFrames.ts)
       return typeof d.id === "string" && /^[\w-]{1,40}$/.test(d.id) && (d.project === undefined || (typeof d.project === "string" && d.project.length <= 200)) && (d.workspace === undefined || (typeof d.workspace === "string" && d.workspace.length <= 200))
         ? { type: NAMES_ASKED, id: d.id, ...(d.project === undefined ? {} : { project: d.project }), ...(d.workspace === undefined ? {} : { workspace: d.workspace }) } : null;

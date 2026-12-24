@@ -24,8 +24,8 @@ async function pageOf(mini: Mini): Promise<Page> {
   document.body.append(root);
   await acting(async () => { render(h(App, {}), root); });
   const name = (b: Element): string => b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "";
-  // Menus and dialogs are drawn at the end of the body, and one person presses at a time.
-  const button = (want: string | RegExp): HTMLElement | undefined => [...root.querySelectorAll<HTMLElement>("button"), ...document.querySelectorAll<HTMLElement>("[role=menuitem], .mini-dialog button")].find((b) => (typeof want === "string" ? name(b) === want : want.test(name(b))));
+  // Menus and dialogs are drawn at the end of the body, and one person presses at a time. An open one comes first: its button can have the words of the one that opened it.
+  const button = (want: string | RegExp): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>("[role=menuitem], .mini-dialog button"), ...root.querySelectorAll<HTMLElement>("button")].find((b) => (typeof want === "string" ? name(b) === want : want.test(name(b))));
   const page: Page = {
     root, shown, did, button,
     // Settled once the keyboard is on the group's name: that move would close a menu opened a moment before it.
@@ -88,7 +88,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     await closed();
 
     // Ben pays for something, and Asha sees it come, with his name, and what it does to her balance.
-    await pb.press("Add a cost");
+    await pb.press("Add cost");
     await type("what", "Internet");
     await type("amount", "1500");
     await act(async () => { [...document.querySelectorAll<HTMLElement>('.mini-dialog [data-at="paid"] button')].find((x) => x.textContent === "Me")?.click(); });
@@ -116,7 +116,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     await pv.says("You can look, not change.");
     await pv.says("Internet");
     await pv.says("Everyone is even");
-    expect(pv.button(/^(Add a cost|Paid|More for)/)).toBeUndefined();
+    expect(pv.button(/^(Add cost|Paid|More for)/)).toBeUndefined();
     expect(pv.text()).not.toContain("Which one are you?");
     expect(pv.shown.at(-1)).toEqual({ key: flat, title: "Flat" });
 
