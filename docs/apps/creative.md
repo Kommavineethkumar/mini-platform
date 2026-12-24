@@ -869,6 +869,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | X | On a card | Select it, or let it go; with Shift, every card from the last one pressed in its lane |
 | Shift+Up, Shift+Down | On a card | Select from this card to the next ones, one at a time; the other way lets them go again |
 | O | On a card that says where it came from | Open the page, PDF, note or task it came from |
+| W | On a card that says who wrote it | Show only the cards of that person |
 | V | On a card | Vote, or take your vote back |
 | E | On a card | Edit |
 | L | On a card | Next label: Idea, Question, Risk, Action, none |

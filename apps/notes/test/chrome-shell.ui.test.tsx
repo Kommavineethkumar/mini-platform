@@ -5,8 +5,8 @@ import { act } from "preact/test-utils";
 
 const NOTE = { id: "n_1", text: "# Plan\nnow text", title: "Plan", pinned: false, createdAt: 1, updatedAt: 3_000 };
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(),
-  revisions: vi.fn(async () => [] as any[]), restoreRevision: vi.fn(),
+  list: vi.fn(async () => [] as unknown[]), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(),
+  revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
 const sdk = vi.hoisted(() => ({ setTitle: vi.fn() }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", () => ({
 }));
 import { App, notesTitle } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 const host = document.createElement("div");
 document.body.append(host);
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
