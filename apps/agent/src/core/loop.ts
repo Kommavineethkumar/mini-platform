@@ -95,7 +95,7 @@ import { repairToolName } from "./tool-repair";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
-import { carryOnNote, lastWordsNote, openItemsNote, openWorkNote, outcomeUnknown, promiseNote, stepsLeftNote, stillRunningNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { carryOnNote, doneItems, lastWordsNote, nextLimit, openItemsNote, openWorkNote, outcomeUnknown, promiseNote, stepsLeftNote, stillRunningNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
@@ -1028,7 +1028,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   if (!input.resume) conv.history = withoutOneQuestion(conv.history);
   if (setup) conv.setup = setup;
   const opts = withSetup(asked, setup);
-  const maxSteps = effectiveMaxSteps(opts);
+  const firstMax = effectiveMaxSteps(opts);
+  /** Moves on for a long job that gets on with its checklist (`goFurther`). */
+  let maxSteps = firstMax;
   // A work run: mail, a team task, or anything run in a task's or a mail thread's chat (a personal board's task too). Its work is
   // someone else's words or the owner's board: whatever the bot's mode, every action asks the owner first, the loop's own tools
   // included. One predicate for every decision that depends on it.
@@ -3231,6 +3233,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let goesOn: { type: "text"; text: string } | undefined;
   /** Background commands the model has been told are still running. */
   const toldRunning = new Set<string>();
+  /** How much of the checklist was done when the step limit last moved. */
+  let doneAtLimit = doneItems(run.todo);
+  const roomToGoOn = () => (opts.goOn && !isSub ? nextLimit(maxSteps, firstMax, run.todo, doneAtLimit) : undefined);
+  /** At the limit: a job that got on since the last one gets as many steps again. Its spending limits hold all the while. */
+  const goFurther = (): boolean => {
+    const next = roomToGoOn();
+    if (next === undefined) return false;
+    run.segments.push({ type: "notice", kind: "info", text: `${maxSteps} steps used. ${doneItems(run.todo)} of ${run.todo!.length} are done, so the agent goes on.` });
+    textSeg = undefined;
+    thinkSeg = undefined;
+    run.maxSteps = maxSteps = next;
+    doneAtLimit = doneItems(run.todo);
+    return true;
+  };
   /** The step limit is reached: the model has one reply left, without tools. */
   let lastWords = false;
   let promiseNudged = false;
@@ -4598,7 +4614,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const lookupNote = opts.restrictedRecipient && guard.mode === "read" && previous?.kind === "tool" && !previous.virtual && previous.status === "ok"
           ? "The lookup succeeded. If the result answers the question, return it now. Repeat only if a fresh reading is needed."
           : "";
-        const tail = [todo, botStateText, broughtText, verifyBlock(), isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? "", handoffNote, lookupNote, lastWords ? lastWordsNote(maxSteps) : stepsLeftNote(maxSteps - toolSteps(), maxSteps)].filter(Boolean).join("\n\n");
+        const tail = [todo, botStateText, broughtText, verifyBlock(), isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? "", handoffNote, lookupNote, lastWords ? lastWordsNote(maxSteps) : roomToGoOn() === undefined ? stepsLeftNote(maxSteps - toolSteps(), maxSteps) : ""].filter(Boolean).join("\n\n");
         const req = {
           provider: activeProvider || undefined,
           model: activeModel || undefined,
@@ -5010,6 +5026,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           for (const { use, index } of wave.entries) results[index] = notRun(use, "Not run: the person sent a new message. Read it and decide again.");
           continue;
         }
+        if (toolSteps() + wave.entries.length > maxSteps) goFurther();
         if (wave.parallel) {
           const runnable = wave.entries.slice(0, Math.max(0, maxSteps - toolSteps()));
           // Sub-agents that start together share what is left of the budget instead of each being promised all of it.
@@ -5114,7 +5131,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         appendText(`\n\nStopped: ${progress.reason} Tell me how you want to proceed.`);
         return await finish("stopped", "no_progress");
       }
-      if (limitHit || toolSteps() >= maxSteps) {
+      if ((limitHit || toolSteps() >= maxSteps) && !goFurther()) {
         if (ownsSteers && control?.hasSteers()) {
           // What the person has just written starts a run of its own, with steps of its own: nothing is worth saying before it.
           appendText(`\n\n${stepLimitNote(maxSteps, run.todo)}`);
