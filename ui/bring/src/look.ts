@@ -131,7 +131,7 @@ const openFile = async (file: File) => openZip(await readBytes(file, LOOK_LIMITS
 const TAKES_ZIP: readonly Taker[] = ["notes", "schedule", "cookbook", "belongings", "habits"];
 
 /** Apps whose import window reads a table out of a spreadsheet (`readTableText`). */
-const TAKES_SHEETS: readonly Taker[] = ["spending", "bills", "chores", "sharedcosts", "belongings", "habits", "flashcards", "board", "people"];
+const TAKES_SHEETS: readonly Taker[] = ["spending", "bills", "chores", "sharedcosts", "belongings", "habits", "flashcards", "board", "people", "workouts", "watchread"];
 
 /** A spreadsheet is what its table is, as long as the app for that can read it. Otherwise it is kept whole. */
 async function kindOfSheet(bytes: Uint8Array): Promise<Kind> {

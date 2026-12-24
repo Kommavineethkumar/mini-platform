@@ -14,6 +14,7 @@ export const APP = {
   belongings: { id: "dev.mini.belongings", name: "Belongings" }, bills: { id: "dev.mini.bills", name: "Bills" },
   tables: { id: "dev.mini.tables", name: "Tables" }, trips: { id: "dev.mini.trips", name: "Trips" }, sharedcosts: { id: "dev.mini.sharedcosts", name: "Shared costs" },
   habits: { id: "dev.mini.habits", name: "Habits" }, chores: { id: "dev.mini.chores", name: "Chores" },
+  workouts: { id: "dev.mini.workouts", name: "Workouts" }, watchread: { id: "dev.mini.watchread", name: "Watch and read" },
 } as const;
 export type AppKey = keyof typeof APP;
 

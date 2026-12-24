@@ -1,6 +1,6 @@
 // Storage: `setup` (units, rest), `exercises` and `plans` (small lists), `current` (the workout under way), one key per month of
 // workouts (`month:2026-12`), `used` (for each month, the last day of each exercise in it: what "last time" and an exercise's
-// page read, so they open only the months they need) and `trash` (deleted lately, for undo). Every change reads what it touches
+// page read, so they open only the months they need), `trash` (deleted lately, for undo) and `imports` (the last files, for undo). Every change reads what it touches
 // and is written in one step only if nothing else changed it meanwhile; otherwise it starts again. What could not be read whole is
 // put aside as it was (`aside:<key>:<time>`) in the same step that writes over it.
 import type { WorkerCtx } from "@mini/sdk/worker";
@@ -11,8 +11,10 @@ import { guessUnits, type SetVals, type Units } from "./sets";
 import { keepPlan, keepUnderWay, keepWorkout, MONTH_MAX, newestFirst, type Plan, type PlanItem, readMonth, readPlans, readUnderWay, type UnderWay, type Workout } from "./workout";
 
 const MONTH = "month:";
-const SMALL = ["setup", "exercises", "plans", "current", "used", "trash"] as const;
-const TRASH_MAX = 40, TRASH_MS = 7 * 86_400_000, TRIES = 6, STEP = 24;
+const SMALL = ["setup", "exercises", "plans", "current", "used", "trash", "imports"] as const;
+const TRASH_MAX = 40, TRASH_MS = 7 * 86_400_000, TRIES = 6;
+/** Months that one read or one step of an import opens. */
+export const STEP = 24;
 
 export const refuse = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
 
@@ -55,6 +57,12 @@ const readTrash = (v: unknown): Trashed[] => (isObj(v) && Array.isArray(v.items)
 const partly = (v: unknown, read: number): boolean => v !== undefined && v !== null && !(isObj(v) && Array.isArray(v.items) && v.items.length === read);
 const asideKey = (key: string, now: number): string => `${ASIDE}${key}:${now}`;
 
+export const IMPORTS_MAX = 5;
+/** A file that was brought in: how many workouts, in which months, and the exercises that are here because of it. */
+export interface Imported { id: string; name: string; at: number; count: number; months: string[]; made: { id: string; name: string }[] }
+const readImports = (v: unknown): Imported[] => (isObj(v) && Array.isArray(v.files) ? v.files : []).filter((f): f is Imported => isObj(f) && typeof f.id === "string" && typeof f.name === "string" && typeof f.at === "number" && typeof f.count === "number"
+  && Array.isArray(f.months) && f.months.every(isMonth) && Array.isArray(f.made) && f.made.every((e) => isObj(e) && typeof e.id === "string" && typeof e.name === "string"));
+
 async function getMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Values> {
   return (await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys: [...keys] })).values ?? {};
 }
@@ -85,6 +93,7 @@ export class Draft {
   plans: Plan[];
   current: UnderWay | null;
   trash: Trashed[];
+  imports: Imported[];
   readonly months = new Map<string, Workout[]>();
   private readonly touched = new Set<string>();
   /** The keys that would lose something when they are written. */
@@ -96,6 +105,7 @@ export class Draft {
     this.plans = readPlans(before.plans);
     this.current = readUnderWay(before.current);
     this.trash = readTrash(before.trash);
+    this.imports = readImports(before.imports);
     for (const m of months) this.months.set(m, readMonth(before[MONTH + m], m));
     if (partly(before.exercises, this.exercises.length)) this.unread.add("exercises");
     if (partly(before.plans, this.plans.length)) this.unread.add("plans");
@@ -142,6 +152,7 @@ export class Draft {
     set("plans", { v: 1, items: this.plans.map(keepPlan) }, !this.plans.length);
     set("current", this.current && keepUnderWay(this.current), !this.current);
     set("trash", { v: 1, items: this.trash }, !this.trash.length);
+    set("imports", { v: 1, files: this.imports }, !this.imports.length);
     const used: Used = { ...this.used };
     for (const m of this.touched) {
       const workouts = (this.months.get(m) ?? []).sort(newestFirst);
@@ -155,10 +166,10 @@ export class Draft {
 }
 
 /** The small lists, to look at. */
-export interface Kept { setup: Setup; exercises: Exercise[]; plans: Plan[]; current: UnderWay | null; used: Used; trash: Trashed[] }
+export interface Kept { setup: Setup; exercises: Exercise[]; plans: Plan[]; current: UnderWay | null; used: Used; trash: Trashed[]; imports: Imported[] }
 export async function read(ctx: WorkerCtx): Promise<Kept> {
   const v = await getMany(ctx, SMALL);
-  return { setup: readSetup(v.setup), exercises: readExercises(v.exercises), plans: readPlans(v.plans), current: readUnderWay(v.current), used: await usedFrom(ctx, v.used), trash: readTrash(v.trash) };
+  return { setup: readSetup(v.setup), exercises: readExercises(v.exercises), plans: readPlans(v.plans), current: readUnderWay(v.current), used: await usedFrom(ctx, v.used), trash: readTrash(v.trash), imports: readImports(v.imports) };
 }
 
 /** Runs `work` and writes the result in one step. It may run again, so it must not keep anything outside. */

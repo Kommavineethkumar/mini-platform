@@ -5,6 +5,7 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
 import { toCsv } from "./csv";
 import { dayOf, isDay, monthOf, onDay } from "./days";
+import { type FileInput, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack as takeBackImport } from "./importActions";
 import { byName, COMMON, type Exercise, findExact, meantBy, NAME_MAX, nameKey, oneLine, STARTERS } from "./exercises";
 import { type Best, bests, type Entry } from "./history";
 import { LINE_MAX, readLine } from "./line";
@@ -49,6 +50,10 @@ export type Actions = {
   "workouts.setup.get.v1": { input: Record<string, never>; output: SetupOut };
   "workouts.setup.set.v1": { input: { weightUnit?: Units["weight"]; distanceUnit?: Units["distance"]; restSeconds?: number }; output: SetupOut };
   "workouts.export.v1": { input: Record<string, never>; output: { name: string; csv: string; rows: number; workouts: number } };
+  "workouts.import.preview.v1": { input: FileInput; output: PreviewOut };
+  "workouts.import.v1": { input: FileInput & { name?: string }; output: ImportedOut };
+  "workouts.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
+  "workouts.import.last.v1": { input: Record<string, never>; output: { last?: LastImport } };
   "workouts.launcher.start.v1": { input: Record<string, never>; output: LauncherAnswer };
   "workouts.widget.week.v1": { input: Record<string, never>; output: WidgetData };
 };
@@ -252,8 +257,10 @@ export default defineWorker<Actions>({
     return change(ctx, [monthOf(found.date), monthOf(date)], (d) => {
       const was = d.find(id);
       if (!was) throw gone("workout");
+      // An imported workout that was edited is the person's own: taking the import back leaves it.
+      const { from: _import, ...mine } = was;
       const w: Workout = {
-        ...was, date, ...(input.name === undefined ? {} : { name: textOf(input.name, "name", TITLE_MAX) }), ...(input.note === undefined ? {} : { note: textOf(input.note, "note", NOTE_MAX, true) }),
+        ...mine, date, ...(input.name === undefined ? {} : { name: textOf(input.name, "name", TITLE_MAX) }), ...(input.note === undefined ? {} : { note: textOf(input.note, "note", NOTE_MAX, true) }),
         ...(input.exercises === undefined ? {} : { items: itemsGiven(d, input.exercises) }),
       };
       d.replace(was, w);
@@ -492,6 +499,14 @@ export default defineWorker<Actions>({
     await eachMonth(ctx, await listMonths(ctx), (_m, workouts) => { all.push(...workouts.map((w) => out(k, w))); });
     return { name: "workouts.csv", ...toCsv(all), workouts: all.length };
   },
+
+  async "workouts.import.preview.v1"(input, ctx) { return preview(ctx, input, today()); },
+  async "workouts.import.v1"(input, ctx) { return run(ctx, input, today(), newId); },
+  async "workouts.import.undo.v1"(input, ctx) {
+    if (typeof input?.id !== "string" || !input.id) throw refuse("id is needed: workouts.import.last.v1 gives it.");
+    return takeBackImport(ctx, input.id);
+  },
+  async "workouts.import.last.v1"(_input, ctx) { return lastImport(ctx); },
 
   async "workouts.launcher.start.v1"(_input, ctx) {
     const [k, r] = await Promise.all([read(ctx), recent(ctx, 100)]);
