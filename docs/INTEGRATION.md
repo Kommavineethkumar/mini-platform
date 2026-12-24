@@ -368,6 +368,16 @@ typing or running anything; `result { chat }`, on the person's press on "Add the
 "Tell the Agent it still fails" would hand over, or `{ ok: false, say }` once another command ran there. Without Terminal the line stays
 as it was. `ui/shell/src/state/codingChecksMixed.test.ts` runs the real broker with the manifests both apps ship.
 
+## `ask.agent` with `reply`: an answer the sender takes back
+
+Status: 2026-12, no link: two intents (CONTRACT § 3.8). An app that asks the Agent for a commit message adds
+`reply: { intent: "commit.message", ref? }` to the data of `ask.agent`. The Agent keeps the sender the host stamped with that message,
+and only in that chat its newest finished answer has "Use as commit message"; the press sends `commit.message { text, ref }` to the
+sender with `replyTo`. The Agent knows no other intent here: a new kind of answer needs its own words on the button and its own rule
+for what of the answer is taken (`apps/agent/src/core/commitMessage.ts`). The Editor sends it from Review and commit and handles the
+answer. An older Agent ignores `reply`, and the answer is copied by hand. The full table is in
+[design/cross-app-flow.md](design/cross-app-flow.md).
+
 ## `editor.saved`: a frame link for "a file was saved"
 
 Status: v1.0, 2026-12, part of "Run again when you save" (Labs). The Editor provides it (`apps/editor/src/saved.ts`), Terminal consumes

@@ -72,6 +72,8 @@ export interface CommitHost {
   reset(): void;
   /** The message being written, kept while the view is closed and, for the workspace, on this device. */
   message(): string;
+  /** Once git was asked and the message kept on this device is read. */
+  ready(): Promise<void>;
   setMessage(text: string): void;
   diff(c: Change): Promise<FileDiff>;
   /** `ask`: a last look at exactly the files that go in, once they are saved; false when the person is asked something first. */
@@ -103,7 +105,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
   const tell = (next: Partial<CommitState>) => { state = { ...state, ...next }; for (const fn of fns) fn(); };
   let running: Promise<void> | null = null, again = false, waiting: ReturnType<typeof setTimeout> | undefined, restUntil = 0;
   let config: { mtime: number; remote: Remote } | null = null;
-  let message = "", messageTimer: ReturnType<typeof setTimeout> | undefined, wrote = false, loadedFor: string | null = null;
+  let message = "", messageTimer: ReturnType<typeof setTimeout> | undefined, wrote = false, loadedFor: string | null = null, loading: Promise<unknown> = Promise.resolve();
   /** Whether what began in `at` still counts: the same workspace and switch, and the folder still the Editor's to read. */
   const live = (at: number): boolean => at === turn && !ed().folderTaken();
 
@@ -210,7 +212,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
       if (kept.length) { tell({ kept }); prune(); }
       if (Array.isArray(all) && all.length > kept.length) keep(kept); // a text past its ten minutes does not stay
     }).catch(() => {});
-    void store()?.get(MESSAGE_KEY + ws, ws).then((v) => { if (live(at) && typeof v === "string" && v && !message && !wrote) { message = v; tell({}); } }).catch(() => {});
+    loading = Promise.resolve(store()?.get(MESSAGE_KEY + ws, ws)).then((v) => { if (live(at) && typeof v === "string" && v && !message && !wrote) { message = v; tell({}); } }).catch(() => {});
   };
   /** A put-back whose file was changed again since has nothing left to undo. */
   const prune = () => {
@@ -261,6 +263,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
       tell(START);
     },
     message: () => message,
+    ready: async () => { await look(true); await loading; },
     setMessage(text) {
       message = text; wrote = true;
       const ws = ed().workspace();
