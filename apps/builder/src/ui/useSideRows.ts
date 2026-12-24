@@ -1,7 +1,7 @@
 // Your apps in Mini's sidebar, live (core/sideRows.ts): this view keeps its own row current and answers a press on any of them.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { MiniSidebar } from "@mini/sdk";
-import { BEAT_MS, projectOfRow, rowChanges, type ThisView } from "../core/sideRows";
+import { BEAT_MS, NAME, PIN, UNPIN, projectOfRow, rowChanges, type ThisView } from "../core/sideRows";
 import type { AppMark } from "../core/appIcon";
 import type { Store } from "../core/persist";
 
@@ -26,6 +26,12 @@ export interface SideRows {
   asks: boolean;
   /** Changes when the kept apps may have: the list as Start last read it. */
   apps: unknown;
+  /** Start's pins as last read; a new list says they may have changed. What counts is what is kept (`readPins`). */
+  pins?: readonly string[];
+  readPins?: () => Promise<readonly string[]>;
+  onPin?: (project: string, on: boolean) => void;
+  /** Ask for the app's name and icon, in the view the person then sees. */
+  onName?: (project: string) => void;
   /** Show an app here. */
   open: (project: string) => void;
   /** Show Start here. */
@@ -56,7 +62,7 @@ export function useSideRows(side: SideHost | undefined, store: Store, s: SideRow
       if (gone.current) return;
       const n = latest.current;
       const view: ThisView = { me: side.me, building: n.building, asks: n.asks, news, ...(n.project ? { project: n.project, name: n.name, ...(n.mark ? { mark: n.mark } : {}) } : {}) };
-      const { upsert, remove } = rowChanges(await side.api.list(), await store.projects(), view, Date.now());
+      const { upsert, remove } = rowChanges(await side.api.list(), await store.projects(), view, Date.now(), (await n.readPins?.()) ?? []);
       if (remove.length) await side.api.remove(remove);
       if (upsert.length) await side.api.upsert(upsert);
     }).catch(() => { /* the sidebar is a view: the next change says it all again */ });
@@ -66,7 +72,7 @@ export function useSideRows(side: SideHost | undefined, store: Store, s: SideRow
     const t = setTimeout(publish, 250);
     const beat = s.building ? setInterval(publish, BEAT_MS) : undefined;
     return () => { clearTimeout(t); clearInterval(beat); };
-  }, [side, s.project, s.name, s.mark?.glyph, s.mark?.colour, s.building, s.asks, s.apps, news]);
+  }, [side, s.project, s.name, s.mark?.glyph, s.mark?.colour, s.building, s.asks, s.apps, s.pins, news]);
   useEffect(() => () => { gone.current = true; }, []);
 
   useEffect(() => {
@@ -80,6 +86,13 @@ export function useSideRows(side: SideHost | undefined, store: Store, s: SideRow
         if (n.building) return elsewhere({ project });
         n.open(project);
         return { ok: true };
+      }),
+      side.api.on("action", ({ id, action }) => {
+        const project = projectOfRow(id), n = latest.current;
+        if (!project) return undefined;
+        if (action === PIN || action === UNPIN) { n.onPin?.(project, action === PIN); return { done: true }; }
+        if (action === NAME) { n.onName?.(project); return { done: true }; }
+        return undefined;
       }),
       side.api.on("create", () => {
         if (latest.current.building) return elsewhere({ start: true });
