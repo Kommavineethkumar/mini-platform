@@ -48,7 +48,7 @@ export const fileCarry = signal<Carry | null>(null);
 
 /** The words over a pane, and in the menu. */
 export const FILE_WORDS: Record<FilesInto, string> = { note: "Add to this note", message: "Attach to your message", board: "Add to this board", card: "Add to this card", event: "Add to this event", here: "Open here" };
-export const FILE_ICON: Record<FilesInto, IconName> = { note: "note", message: "chat", board: "present", card: "kanban", event: "calendar", here: "popout" };
+export const FILE_ICON: Record<FilesInto, IconName> = { note: "note", message: "chat", board: "present", card: "kanban", event: "cal", here: "popout" };
 
 // ---------------------------------------------------------------- who takes it
 
