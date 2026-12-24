@@ -85,11 +85,18 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.48.0",
+    "version": "1.49.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
       "host.webview": {},
+      "model": {},
+      "net.fetch": {
+        "hosts": [
+          "*"
+        ],
+        "publicOnly": true
+      },
       "notify": {},
       "portal.api": {},
       "schedule": {},
