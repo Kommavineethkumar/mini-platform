@@ -4,6 +4,7 @@ import type { RefObject } from "preact";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, createTypeahead, Icon, listStep, matchTypeahead, typeaheadChar, useListMotion } from "@mini/kit";
 import type { Contact } from "../types";
+import type { RowPicks } from "./usePicks";
 import { type Group, shownName, underName } from "./words";
 
 export interface ListHandle {
@@ -23,13 +24,14 @@ export interface PeopleListProps {
   handle: RefObject<ListHandle | null>;
   /** What the rows are an answer to (a search, a tag): when it changes they are other rows, and none of them slides. */
   view: string;
+  picks: RowPicks;
 }
 
 /** Until the real rows are measured (and where nothing is laid out). */
 const GUESS = { row: 52, head: 28, view: 720 };
 const OVER = 6;
 
-export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, view }: PeopleListProps) {
+export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, view, picks }: PeopleListProps) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(GUESS);
   const [top, setTop] = useState(start);
@@ -115,12 +117,11 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
   useEffect(() => { if (openId) reveal(index.get(openId) ?? -1); }, [openId]);
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
-    const at = index.get((document.activeElement as HTMLElement | null)?.dataset.row ?? "") ?? -1;
-    if (at < 0) return;
+    const id = (document.activeElement as HTMLElement | null)?.dataset.row ?? "", at = index.get(id) ?? -1;
+    if (at < 0 || picks.key(e, id) || e.altKey || e.ctrlKey || e.metaKey) return;
     const page = Math.max(1, Math.floor(size.view / size.row) - 1);
     const next = e.key === "PageDown" ? Math.min(flat.length - 1, at + page) : e.key === "PageUp" ? Math.max(0, at - page) : listStep(e.key, at, flat.length);
-    if (next !== null) { e.preventDefault(); focusRow(next); return; }
+    if (next !== null) { e.preventDefault(); picks.moved(id, ids[next] ?? id, e.shiftKey); focusRow(next); return; }
     const ch = typeaheadChar(e);
     // "/" is the app's own key (App.tsx); any other letter here is the start of a name, "n" too.
     if (ch === null || ch === "/") return;
@@ -155,7 +156,7 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
                 const c = g.people[i] as Contact;
                 return (
                   <li key={c.id} aria-setsize={g.people.length} aria-posinset={i + 1} style={{ top: i * size.row }}>
-                    <Row c={c} open={c.id === openId} stop={c.id === stop} onOpen={onOpen} onFocus={setCursor} />
+                    <Row c={c} open={c.id === openId} stop={c.id === stop} picks={picks} onOpen={onOpen} onFocus={setCursor} />
                   </li>
                 );
               })}
@@ -167,11 +168,17 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
   );
 }
 
-function Row({ c, open, stop, onOpen, onFocus }: { c: Contact; open: boolean; stop: boolean; onOpen: (id: string) => void; onFocus: (id: string) => void }) {
-  const name = shownName(c), under = underName(c);
+function Row({ c, open, stop, picks, onOpen, onFocus }: { c: Contact; open: boolean; stop: boolean; picks: RowPicks; onOpen: (id: string) => void; onFocus: (id: string) => void }) {
+  const name = shownName(c), under = underName(c), picked = picks.on && picks.has(c.id);
+  // While people are being selected every row is a checkbox, and its box stands where the face was, so no name moves.
+  const press = (e: MouseEvent) => { if (picks.press(e, c.id)) (e.currentTarget as HTMLElement).focus({ preventScroll: true }); else onOpen(c.id); };
   return (
-    <button type="button" class="pp-row" data-row={c.id} data-flip-key={c.id} tabIndex={stop ? 0 : -1} aria-current={open ? "true" : undefined} onClick={() => onOpen(c.id)} onFocus={() => onFocus(c.id)}>
-      <Avatar name={name} size={32} />
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-checked is only there with the role that takes it; the check cannot read a role held in a condition
+    <button type="button" class="pp-row" data-row={c.id} data-flip-key={c.id} tabIndex={stop ? 0 : -1} role={picks.on ? "checkbox" : undefined} aria-checked={picks.on ? picked : undefined}
+      aria-current={open && !picks.on ? "true" : undefined} onClick={press} onFocus={() => onFocus(c.id)}>
+      {picks.on
+        ? <span class="pp-pick mini-check" data-pick-box="" aria-hidden="true"><span class="box" data-checked={picked ? "" : undefined}>{picked && <Icon name="check" size={11} />}</span></span>
+        : <Avatar name={name} size={32} />}
       <span class="pp-row-text">
         <span class="pp-row-name"><bdi>{name}</bdi>{c.nickname && c.name && <span class="pp-row-nick"><bdi>{c.nickname}</bdi></span>}</span>
         {under && <span class="pp-row-under"><bdi>{under}</bdi></span>}

@@ -100,13 +100,18 @@ export interface Coming {
 }
 
 // ---------------------------------------------------------------- the worker's actions (worker.ts)
-/** One change that can be taken back: an import, a merge, a removal, an edit. */
+/** One change that can be taken back: an import, a merge, a removal, an edit, a tag on several cards. */
 export interface Change { id: string; at: number; /** "Imported 36 people from contacts.vcf". */ label: string; count: number }
 export interface PeopleActions {
   "people.list.v1": { input: Record<string, never> | undefined; output: { people: Contact[] } };
   /** Adds (no `id`) or replaces one contact. `was` is the `updatedAt` the view last saw: an older one is refused as a conflict. */
   "people.save.v1": { input: { contact: Draft & { id?: string }; was?: number }; output: { contact: Contact; change: Change } };
   "people.remove.v1": { input: { ids: string[] }; output: { change: Change } };
+  /**
+   * Adds a tag to these contacts, takes one off, or both. Tags are the same whatever their case. `changed`: cards written;
+   * `same`: cards that were so already; `full`: cards where the new tag did not fit (LIMITS.tags). `change` is null when nothing had to be written.
+   */
+  "people.tag.v1": { input: { ids: string[]; add?: string; remove?: string }; output: { changed: number; same: number; full: number; change: Change | null } };
   /** Writes a plan the person has seen. Cards are checked again here. */
   "people.import.v1": { input: { fileName: string; add: Draft[]; fill: Contact[] }; output: { added: number; filled: number; change: Change } };
   /** `keep` takes `result`; `drop` goes. */

@@ -23,6 +23,9 @@ import type { Form } from "./PersonFields";
 import { PersonPage } from "./PersonPage";
 import { RecentChanges } from "./RecentChanges";
 import { SamePeople } from "./SamePeople";
+import { type CopyKind, copiedSaid, formWithTag, oneEach, taggedSaid } from "./several";
+import { SeveralPeople } from "./SeveralPeople";
+import { usePicks } from "./usePicks";
 import { groupPeople, knownTags, peopleSaid, sameSaid, shownName, tagsInSight, tagsOf } from "./words";
 
 /** Under this the list and the page take turns. */
@@ -127,14 +130,18 @@ export function App() {
   const near = useMemo(() => soon.filter((c) => c.inDays <= SOON), [soon]);
   const openId = place.at === "person" ? place.id : null;
   const contact = openId ? all.find((c) => c.id === openId) : undefined;
+  const order = useMemo(() => groups.flatMap((g) => g.people.map((c) => c.id)), [groups]);
+  const picks = usePicks(all, order, openId);
 
   // ---- moving about
   const cameFrom = useRef<HTMLElement | null>(null);
   const open = (to: Place) => {
+    picks.end();
     if (now.current.place.at === "none" || now.current.place.at === "person") cameFrom.current = document.activeElement as HTMLElement | null;
     setPlace(to);
   };
   const openPerson = (id: string) => {
+    picks.end();
     left.current = { ...left.current, person: id };
     keepLeftAt(left.current);
     setPlace({ at: "person", id });
@@ -154,7 +161,7 @@ export function App() {
     });
   };
   // In one column the page takes the list's place: focus goes to the way back, unless the page takes it (Add).
-  const single = narrow && place.at !== "none";
+  const single = narrow && place.at !== "none" && !picks.on;
   useEffect(() => { if (single && !root.current?.querySelector(".pp-main")?.contains(document.activeElement)) root.current?.querySelector<HTMLElement>(".pp-main .pp-back button")?.focus(); }, [single, openId]);
 
   // ---- toasts
@@ -216,6 +223,40 @@ export function App() {
       requestAnimationFrame(() => { if (beside) void list.current?.show(beside.id).then((row) => row?.focus({ preventScroll: true })); });
     } catch (e) { say(explain(e), { kind: "danger" }); }
   };
+
+  // ---- several people at once
+  /** Focus goes back to the row the person was on, unless it is somewhere that stays. */
+  const stopPicking = (at = picks.last()) => {
+    picks.end();
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      if (list.current) list.current.focus(at ?? undefined); else root.current?.querySelector<HTMLElement>(".pp-search input, button")?.focus();
+    });
+  };
+  const tagSeveral = async (tag: string, adding: boolean) => {
+    try {
+      const r = await call("people.tag.v1", { ids: picks.picked.map((c) => c.id), ...(adding ? { add: tag } : { remove: tag }) });
+      const after = await load();
+      setForms((was) => Object.fromEntries(Object.entries(was).map(([id, f]) => [id, after?.find((c) => c.id === id)?.tags.includes(tag) === adding ? formWithTag(f, tag, adding) : f])));
+      say(taggedSaid(tag, adding, r), r.change ? { change: r.change } : {});
+    } catch (e) { say(explain(e), { kind: "danger" }); await load(); }
+  };
+  const removeSeveral = async () => {
+    const some = picks.picked, gone = new Set(some.map((c) => c.id));
+    try {
+      const { change } = await call("people.remove.v1", { ids: [...gone] });
+      const first = order.findIndex((id) => gone.has(id)), beside = order.find((id, i) => i > first && !gone.has(id)) ?? [...order].reverse().find((id) => !gone.has(id));
+      setPeople((was) => (was ?? []).filter((c) => !gone.has(c.id)));
+      if (left.current.person && gone.has(left.current.person)) { left.current = { ...left.current, person: null }; keepLeftAt(left.current); setPlace({ at: "none" }); }
+      say(`Removed ${some.length === 1 && some[0] ? shownName(some[0]) : peopleSaid(some.length)}`, { change });
+      stopPicking(beside ?? null);
+    } catch (e) { say(explain(e), { kind: "danger" }); await load(); }
+  };
+  const copySeveral = async (kind: CopyKind) => {
+    const { values, none } = oneEach(picks.picked, kind);
+    if (await copyText(values.join(", "))) say(copiedSaid(kind, values.length, none));
+    else say("Mini could not copy that from here.", { kind: "danger" });
+  };
   const talked = async (c: Contact) => {
     try {
       const r = await call("people.talked.v1", { id: c.id, on: today });
@@ -250,6 +291,7 @@ export function App() {
   const saveAs = (some: Contact[], name: string) => {
     if (!saveFile(name, writeVcard(some), "text/vcard;charset=utf-8")) say("The file could not be saved from here.", { kind: "danger" });
   };
+  const fileOf = (c: Contact) => `${shownName(c).replace(/[\\/:*?"<>|]+/g, " ").trim() || "contact"}.vcf`;
   const choose = () => file.current?.click();
 
   // Files dropped anywhere on the app. Leaving is counted, since every element on the way says it too.
@@ -273,6 +315,7 @@ export function App() {
       requestAnimationFrame(() => { const box = search.current?.querySelector("input"); box?.focus(); box?.select(); });
     } else if ((plain || mod) && !e.shiftKey && k === "n") { e.preventDefault(); if (place.at !== "add") open({ at: "add" }); }
     else if (mod && !e.shiftKey && k === "z" && !typing(e.target)) { e.preventDefault(); undoLast(); }
+    else if (e.key === "Escape" && picks.on) { e.preventDefault(); stopPicking(); }
     else if (e.key === "Escape" && place.at !== "none" && (narrow || place.at !== "person")) { e.preventDefault(); close(); }
   };
   useEffect(() => { const h = (e: KeyboardEvent) => keys.current(e); window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, []);
@@ -289,7 +332,7 @@ export function App() {
   const back = narrow && place.at !== "none" ? <span class="pp-back"><IconButton icon="left" label="Back to the list" onClick={() => close(true)} /></span>
     : place.at === "add" || place.at === "import" || place.at === "same" || (place.at === "coming" && all.length) ? <span class="pp-back"><IconButton icon="x" label="Close" onClick={() => close()} /></span> : undefined;
   const empty = all.length === 0 && place.at !== "add" && place.at !== "import";
-  const showList = all.length > 0 && !(narrow && place.at !== "none");
+  const showList = all.length > 0 && !single;
   const showPage = !empty && !(narrow && place.at === "none");
   const inSight = tagsInSight(tags);
   const shownTags = allTags ? tags : tags.slice(0, inSight);
@@ -305,8 +348,11 @@ export function App() {
     form={forms[contact.id] ?? null} onForm={(f) => setForms((was) => { const { [contact.id]: _gone, ...rest } = was; return f ? { ...rest, [contact.id]: f } : rest; })}
     onSave={saveContact} onReload={async () => { await load(); }} onRemove={() => void remove(contact)} onTalked={() => talked(contact)}
     onLost={(name, text) => say(`What you wrote about ${name} was not saved`, { kind: "danger", actions: [{ label: "Copy it", run: () => copyText(text) }] })}
-    onSaveFile={() => saveAs([contact], `${shownName(contact).replace(/[\\/:*?"<>|]+/g, " ").trim() || "contact"}.vcf`)} />;
+    onSaveFile={() => saveAs([contact], fileOf(contact))} />;
   else page = <ComingUp list={soon} onOpen={openPerson} back={back} />;
+
+  const several = picks.on && <SeveralPeople picks={picks} shown={order.length} hiddenBy={wanted ? (tagNow ? "your search and the tag you chose" : "your search") : "the tag you chose"} tags={tags.map((t) => t.tag)} bar={narrow}
+    onTag={tagSeveral} onCopy={copySeveral} onRemove={removeSeveral} onClose={() => stopPicking()} onSaveFile={() => { const [one] = picks.picked; if (one) saveAs(picks.picked, picks.picked.length === 1 ? fileOf(one) : `${peopleSaid(picks.picked.length)}.vcf`); }} />;
 
   return (
     <div class="pp mini-root" ref={root} data-narrow={narrow ? "" : undefined} {...drag}>
@@ -325,10 +371,10 @@ export function App() {
               if (e.key === "ArrowDown") { e.preventDefault(); list.current?.focus(); }
               else if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); }
             }}>
-              <Field type="search" value={query} onInput={setQuery} placeholder="Search" ariaLabel="Search people" icon="search" onEnter={() => { const first = found[0]; if (wanted && first) openPerson(first.id); }}
+              <Field type="search" value={query} onInput={setQuery} placeholder="Search" ariaLabel="Search people" icon="search" onEnter={() => { const first = found[0]; if (wanted && first) { if (picks.on) picks.toggle(first.id); else openPerson(first.id); } }}
                 trailing={query ? <IconButton icon="x" size={13} label="Clear the search" onClick={() => { setQuery(""); search.current?.querySelector("input")?.focus(); }} /> : <span class="pp-search-key" aria-hidden="true"><Kbd>/</Kbd></span>} />
             </div>
-            <Button kind="primary" onClick={() => open({ at: "add" })}>{hasTyped(adding) && place.at !== "add" ? "Go on adding" : "Add someone"}</Button>
+            <Button kind={picks.on ? undefined : "primary"} onClick={() => open({ at: "add" })}>{hasTyped(adding) && place.at !== "add" ? "Go on adding" : "Add someone"}</Button>
             <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }} />
           </div>
           {failed && <div class="pp-note"><ErrorNote error={`${failed} This is how your contacts were a moment ago.`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
@@ -346,15 +392,20 @@ export function App() {
           )}
           {wanted && found.length > 0 && <p class="pp-found" role="status">{peopleSaid(found.length)}</p>}
           {found.length > 0
-            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} view={`${wanted}|${tagNow ?? ""}`} onScroll={(top) => { if (wanted || tagNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
+            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} picks={picks} view={`${wanted}|${tagNow ?? ""}`} onScroll={(top) => { if (wanted || tagNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
             : <EmptyPanel size="compact" announce title={`No one found for “${wanted}”`} body="Search looks at names, companies, tags, numbers and addresses." action={{ label: "Clear the search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
+          {narrow && several}
         </aside>
       )}
-      {showPage && <main class="pp-main">{page}</main>}
+      {/* The page waits, unseen, while people are selected: what was being written or chosen on it is still there after. */}
+      {showPage && <main class="pp-main" hidden={picks.on}>{page}</main>}
+      {!narrow && several && <main class="pp-main">{several}</main>}
+      <span class="sr-only" role="status">{picks.said}</span>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label="More" onClose={() => setMenu(null)}>
           <MenuItem icon="upload" onClick={() => { setMenu(null); choose(); }}>Import contacts…</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); saveAs(all, "contacts.vcf"); }}>Save all as a file…</MenuItem>
+          {all.length > 1 && <MenuItem icon="check" onClick={() => { setMenu(null); if (picks.on) stopPicking(); else { picks.begin(); requestAnimationFrame(() => list.current?.focus()); } }}>{picks.on ? "Stop selecting" : "Select people"}</MenuItem>}
           <MenuSep />
           <MenuItem icon="history" onClick={() => { setMenu(null); setToasts([]); setChangesOpen(true); }}>Recent changes…</MenuItem>
         </Popover>

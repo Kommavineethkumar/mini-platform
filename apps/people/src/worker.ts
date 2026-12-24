@@ -14,9 +14,10 @@
 // then asked again; and two large imports at once can together pass the limit.
 import { defineWorker, type WorkerActions, type WorkerCtx } from "@mini/sdk/worker";
 import { callerOf, failed, problem, refused } from "./access";
-import { cleanDraft, newId } from "./core/clean";
+import { cleanDraft, cleanTag, newId } from "./core/clean";
 import { nextTalk } from "./core/days";
 import { findPeople } from "./core/find";
+import { fold } from "./core/keys";
 import { pairKey } from "./core/same";
 import { findScreen } from "./launcherScreen";
 import { LIMITS, type Change, type Contact, type Draft, type PeopleActions } from "./types";
@@ -260,6 +261,10 @@ function cleaned(value: unknown, which = ""): Draft {
   try { return cleanDraft(value); } catch (e) { throw problem("invalid_input", which + String((e as Error)?.message ?? e)); }
 }
 
+function tagged(value: unknown): string {
+  try { return cleanTag(value ?? undefined); } catch (e) { throw problem("invalid_input", String((e as Error)?.message ?? e)); }
+}
+
 async function room(ctx: WorkerCtx, adding: number): Promise<Set<string>> {
   const ids = new Set((await keysOf(ctx, PERSON)).map((k) => k.slice(PERSON.length)));
   if (ids.size + adding > LIMITS.people) {
@@ -326,6 +331,33 @@ const actions: WorkerActions<Actions> = {
     if (!first) throw problem("not_found", "These contacts are not in People any more.");
     const label = `Removed ${found.length === 1 ? nameOf(first) : people(found.length)}`;
     return { change: await commit(ctx, Date.now(), label, found.map((c) => ({ id: c.id, before: c, next: null })), "Mini could not remove this, so nothing was changed.") };
+  },
+
+  async "people.tag.v1"(input, ctx) {
+    const ids = [...new Set(listOf(input?.ids, "ids"))].filter(isId);
+    const add = tagged(input.add);
+    const off = fold(tagged(input.remove));
+    if (!add && !off) throw problem("invalid_input", "Type a tag first.");
+    const found = [...(await contactsOf(ctx, ids)).values()];
+    if (!found.length) throw problem("not_found", "These contacts are not in People any more.");
+    const steps: Step[] = [];
+    let same = 0;
+    let full = 0;
+    for (const old of found) {
+      const tags = off ? old.tags.filter((t) => fold(t) !== off) : [...old.tags];
+      const more = add !== "" && !tags.some((t) => fold(t) === fold(add));
+      const fits = tags.length < LIMITS.tags;
+      if (more && fits) tags.push(add);
+      if (more && !fits) full++;
+      else if (!more && tags.length === old.tags.length) same++;
+      if (tags.length === old.tags.length && tags.every((t, i) => t === old.tags[i])) continue;
+      steps.push({ id: old.id, before: old, next: { ...old, tags, updatedAt: timeAfter(old) } });
+    }
+    const [first] = steps;
+    if (!first?.next) return { changed: 0, same, full, change: null };
+    const who = steps.length === 1 ? nameOf(first.next) : people(steps.length);
+    const label = add ? `Added the tag “${add}” to ${who}` : `Took the tag “${tagged(input.remove)}” off ${who}`;
+    return { changed: steps.length, same, full, change: await commit(ctx, Date.now(), label, steps, NOT_SAVED) };
   },
 
   async "people.import.v1"(input, ctx) {

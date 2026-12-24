@@ -101,6 +101,41 @@
       "timeoutMs": 120000
     },
     {
+      "id": "people.tag.v1",
+      "title": "Tag contacts",
+      "description": "Adds a tag to contacts, takes one off, or both, as one change with one Undo. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "add": {
+            "type": "string"
+          },
+          "remove": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Changes a tag on the contacts on this device; one Undo puts all of them back"
+      },
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
       "id": "people.import.v1",
       "title": "Import contacts",
       "description": "Writes the contacts of a file after you have looked them over. For People itself and the person: an agent or another app is refused.",

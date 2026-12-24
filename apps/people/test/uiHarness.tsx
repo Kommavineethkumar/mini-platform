@@ -32,6 +32,12 @@ const actions: Record<string, (input: never) => unknown> = {
     return { contact: c, change: mark(`Saved ${c.name}`, 1, before) };
   },
   "people.remove.v1": ({ ids }: { ids: string[] }) => { const before = copy(state.people); state.people = state.people.filter((c) => !ids.includes(c.id)); return { change: mark("Removed 1", ids.length, before) }; },
+  "people.tag.v1": ({ ids, add, remove }: { ids: string[]; add?: string; remove?: string }) => {
+    const before = copy(state.people), is = (t: string, as?: string) => t.toLowerCase() === as?.toLowerCase(), some = state.people.filter((c) => ids.includes(c.id));
+    const todo = some.filter((c) => (add ? !c.tags.some((t) => is(t, add)) : c.tags.some((t) => is(t, remove))));
+    for (const c of todo) Object.assign(c, { tags: add ? [...c.tags, add] : c.tags.filter((t) => !is(t, remove)), updatedAt: ++state.clock });
+    return { changed: todo.length, same: some.length - todo.length, full: 0, change: todo.length ? mark("Tagged", todo.length, before) : null };
+  },
   "people.import.v1": ({ fileName, add, fill }: { fileName: string; add: Draft[]; fill: Contact[] }) => {
     const before = copy(state.people);
     state.people = [...state.people.map((c) => fill.find((f) => f.id === c.id) ?? c), ...add.map((d) => ({ ...d, id: `c_in${++seq}`, createdAt: 1, updatedAt: 1 }))];
