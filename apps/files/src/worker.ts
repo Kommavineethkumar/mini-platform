@@ -256,6 +256,9 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Prom
 
 const leafOf = (path: string) => path.split("/").at(-1) ?? path;
 const inTrash = (path: string) => path === TRASH_DIR || path.startsWith(`${TRASH_DIR}/`);
+/** Two things moved to Trash in the same moment still have an order, so the last one is listed first. */
+let lastTrashed = 0;
+const trashTime = (): number => (lastTrashed = Math.max(Date.now(), lastTrashed + 1));
 const TRASH_MANAGED = "Trash is managed by Files. Open Trash to put items back or empty it.";
 const TRASH_ID = /^t_[0-9a-z-]{1,64}$/i;
 const isConflict = (error: unknown) => (error as { code?: unknown } | null)?.code === "conflict";
@@ -567,7 +570,7 @@ export default defineWorker<FilesActions>({
     if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
     const name = leafOf(from);
     const id = `t_${crypto.randomUUID()}`;
-    const item: TrashItem = { id, name, from, kind: source.kind ?? "file", size: source.kind === "dir" ? 0 : source.size ?? 0, trashedAt: Date.now() };
+    const item: TrashItem = { id, name, from, kind: source.kind ?? "file", size: source.kind === "dir" ? 0 : source.size ?? 0, trashedAt: trashTime() };
     const slot = `${TRASH_DIR}/${id}`;
     // Tell git to leave Trash alone. A convenience: Trash works without it.
     try { if (!(await stat(ctx, `${TRASH_DIR}/.gitignore`)).exists) await ctx.cap("host.fs", "create", { path: hostPath(`${TRASH_DIR}/.gitignore`), content: "*\n", createDirs: true }); } catch { /* optional */ }

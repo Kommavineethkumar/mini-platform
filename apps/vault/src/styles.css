@@ -112,6 +112,11 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-15);
 }
 
+/* A deleted item that can still be kept: one quiet line where the list begins. */
+.held-delete { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
+.held-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.held-text strong { color: var(--ink); font-weight: var(--fw-medium); }
+
 /* Buttons are the kit's Button (primary, ghost, danger); only the ghost Delete is tinted. */
 .btn.danger-text { color: var(--danger-ink); }
 .btn.danger-text:hover:not(:disabled) { background: var(--danger-wash); color: var(--danger-ink); }
@@ -571,6 +576,7 @@ h1, h2, h3, p { margin: 0; }
 .gen-option input { flex: none; margin: var(--sp-05) 0 0; accent-color: var(--ink); }
 .gen-option small { display: block; font-size: var(--fs-meta); color: var(--muted); text-wrap: pretty; }
 .studio > .gen-option { margin-top: 0; }
+.gen-worth { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; text-wrap: pretty; }
 
 .strength {
   display: inline-flex;

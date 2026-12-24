@@ -605,3 +605,17 @@ body {
 .ends-off { visibility: hidden; }
 .stage-card .face-choice { margin-top: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }
+
+/* A block cancelled a moment ago, and the way back to it (CancelledBlock.tsx). */
+.cancelled-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-2); width: 100%; max-width: 320px; }
+.cancelled-say { min-width: 0; max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+.cancelled-t { font-weight: var(--fw-medium); color: var(--ink2); }
+
+/* The saved lengths under the preset fields, each with a way to take it off (PresetList.tsx). */
+.presets { margin-top: var(--sp-3); text-align: start; font-size: var(--fs-sm); }
+.presets ul { margin: 0; padding: 0; list-style: none; }
+.presets li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
+.presets li + li { border-top: 1px solid var(--hair); }
+.preset-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.preset-m { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.preset-undo { margin: var(--sp-2) 0 0; color: var(--muted); overflow-wrap: anywhere; }
