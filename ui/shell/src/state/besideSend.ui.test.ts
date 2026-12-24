@@ -11,7 +11,7 @@ vi.mock("../api/client", async (orig) => {
 });
 const { apps, closeView, focusedId, handleEvent, layout, openView, winW } = await import("./store");
 const { sendIntent } = await import("../frame/IntentChooser");
-const { BESIDE_ASK_MS, expectBeside, takeBesideAsk } = await import("./besideOpen");
+const { BESIDE_ASK_MS, expectBeside, takeBesideSend } = await import("./besideSend");
 const { parseAppMessage } = await import("./bridgeMsg");
 
 const TERMINAL = "dev.mini.terminal", BROWSER = "dev.mini.browser", EDITOR = "dev.mini.editor";
@@ -35,7 +35,7 @@ beforeEach(() => {
   layout.value = { mode: 1, items: [] } as ShellLayout; focusedId.value = null;
   openView({ appId: TERMINAL });
 });
-afterEach(() => { for (const i of [...layout.value.items]) closeView(i.id); apps.value = []; takeBesideAsk(BROWSER, "main"); vi.unstubAllGlobals(); });
+afterEach(() => { for (const i of [...layout.value.items]) closeView(i.id); apps.value = []; takeBesideSend(BROWSER, "main"); vi.unstubAllGlobals(); });
 const send = (pressed: boolean, beside: boolean) => sendIntent(TERMINAL, "open.url", { url: "http://localhost:8000/" }, false, undefined, undefined, undefined, undefined, false, pressed, beside);
 
 it("opens beside the sender after a press, and brings one that is open forward where it is", async () => {
@@ -63,7 +63,7 @@ it("a wish that came to nothing does not move a view opened later", async () => 
   openView({ appId: BROWSER, viewId: "main" });
   expect(cols()).toEqual([BROWSER]);
   expectBeside(BROWSER, "main", 0);
-  expect(takeBesideAsk(BROWSER, "main", BESIDE_ASK_MS + 1)).toBe(false);
+  expect(takeBesideSend(BROWSER, "main", BESIDE_ASK_MS + 1)).toBe(false);
 });
 
 it("the bridge takes `beside` only as true", () => {

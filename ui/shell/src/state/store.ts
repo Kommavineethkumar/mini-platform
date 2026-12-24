@@ -15,6 +15,7 @@ import { GOALS_IN_SIGHT, goalsHere, type ApprovalRequest, type Context, type Con
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
+import { namesFromApps } from "./actionNames";
 import { noteWentOff } from "./reminderWent";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
@@ -67,7 +68,8 @@ import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
-import { roomBeside, takeBesideAsk } from "./besideOpen";
+import { roomBeside, takeBesideSend } from "./besideSend";
+import { takeBesideAsk } from "./besideOpen";
 import { noteGlowPane, takeGlowAsk } from "./glowOpen";
 import { setToolsOpen, toolsOpen } from "./toolsPanel";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
@@ -409,6 +411,7 @@ function themeFromSettings(s: Record<string, unknown> | null | undefined): Theme
 // ------------------------------------------------------------------ derived
 export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])));
 setAppLookup((id) => appById.value.get(id));
+namesFromApps(() => appById.value.values());
 const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
 export const launchable = computed(() =>
   apps.value
@@ -888,6 +891,8 @@ export interface OpenRequest {
   column?: number;
   /** Open in this workspace (CONTRACT § 5 `openView`): the shell switches to it first when it is not the active one. */
   context?: Context;
+  /** With a `context` that is not this window's: show it in a pane beside and leave the window where it is (`hooks.openBeside`). */
+  beside?: boolean;
   /** Target a mounted instance, or insert a new column at this index. */
   instance?: string;
   index?: number;
@@ -964,12 +969,14 @@ export function openView(req: OpenRequest): string | null {
   }
   // Asked for by a frame, through the host (state/glowOpen.ts): this is the open it asked for.
   if (req.appId !== CORE && takeGlowAsk(req.appId, req.viewId)) req = { ...req, arrive: "glow" };
-  // Sent from a press with `beside` (state/besideOpen.ts): next to what is on screen when a pane fits, in front otherwise.
-  if (req.appId !== CORE && takeBesideAsk(req.appId, req.viewId) && !req.placement && roomBeside(columns(layout.peek()).length, maxPanes.peek())) req = { ...req, placement: "beside" };
+  // Sent from a press with `beside` (state/besideSend.ts): next to what is on screen when a pane fits, in front otherwise.
+  if (req.appId !== CORE && takeBesideSend(req.appId, req.viewId) && !req.placement && roomBeside(columns(layout.peek()).length, maxPanes.peek())) req = { ...req, placement: "beside" };
   // An app shown from another workspace (D103) opens things in that workspace's own pane; the window stays where it is.
   if (req.context && req.instance && otherPaneOf(layout.peek(), req.instance)) return hooks.openFromOther(req.instance, req);
   if (req.context) {
     if (!sameContext(resolveContext(contexts.value, req.context), activeContext.peek())) {
+      // An app asked to show it beside what is open: the window stays (state/otherWorkspace.ts). Mini's own pages have no such pane.
+      if (req.beside && req.appId !== CORE) { void hooks.openBeside({ ...req, context: req.context }); return null; }
       // Another workspace is the main window's to open (it switches there); a runtime window asks the host.
       if (isRuntimeWindow) forwardOpen(req); else void openInContext({ ...req, context: req.context });
       return null;
@@ -2233,8 +2240,10 @@ export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: re
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
   framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string, want?: string) => string | undefined;
   /** A pane from another workspace (state/otherWorkspace.ts): an open asked by the app it shows, and what the pane is called. */
-  openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
-  openFromOther: () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
+  openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null;
+  /** Another workspace's or project's view in a pane beside, asked by an app (`beside`), or words that say why not. */
+  openBeside: (req: OpenRequest & { context: Context }) => Promise<string | null>; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
+  openFromOther: () => null, openBeside: async () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
 /** Told the views the person closed or moved to another window (never one that another app only replaced), and the app when it was stopped. */
 export const closedTaps = new Set<(items: readonly ViewItem[], appId?: string) => void>();
 function viewsClosed(items: ViewItem[], appId?: string): void {
@@ -2358,8 +2367,11 @@ export function handleEvent(ev: MiniEvent) {
         params: ev.params ?? undefined,
         ...(context ? { context } : {}),
       };
-      // A view in another workspace: openView switches there (and reloads its apps) first.
-      if (context) openView(req);
+      // A view in another workspace: openView switches there (and reloads its apps) first, or shows it beside when a frame here asked so.
+      if (context) {
+        const place = (c: Context) => resolveContext(contexts.peek(), c);
+        openView(takeBesideAsk(appId, wanted, context, (a, b) => sameContext(place(a), place(b))) ? { ...req, beside: true } : req);
+      }
       // An app installed a moment ago may not be in the list yet (its apps.changed can arrive after
       // this event): refresh once before deciding it is unavailable.
       else if (appId !== CORE && !appById.value.get(appId)) void refreshApps().then(() => openView(req));

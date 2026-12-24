@@ -12,9 +12,8 @@ answers for all of them, in one list.
 * **By day first**: Overdue, Today, Upcoming, No date, as in My tasks. A group folds after eight rows. The arrow keys, Home and End go from task to task. Each row has a coloured dot and
   the name of its workspace (and project). The organisation's name is added only where two places share a name.
 * **A chip for each place**, with a count, once three or more places have tasks. Pressing one shows only that place; again shows all.
-* **A press opens the task on its own board.** The shell's `openView` with a `context` moves the window to that workspace, for a
-  personal workspace as for an organisation's; it cannot yet open a pane beside for an app. The list says so in one line, and
-  each such row in its tooltip.
+* **A press opens the task on its own board.** One of another place opens in a pane beside, bound to that place (`openView` with
+  `beside`, CONTRACT § 5), so the window stays. The pane names the workspace or project it is from. An older Mini moves the window.
 * **Quick add** still adds to the board in front, and says which that is.
 * While Mini is **locked or presenting**, only the workspace in front shows, so another organisation's titles never appear.
 
