@@ -35,6 +35,7 @@ import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
+import { lacksAccount, spelledAs, workspaceIn } from "../core/workspaceId";
 import { worksElsewhere } from "../core/worksIn";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
@@ -52,7 +53,7 @@ import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pag
 import { answerIcons, iconSourceOf } from "./answerIcons";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
-import { PROJECT_GONE, chatFor, projectGone } from "../core/askElsewhere";
+import { PROJECT_GONE, chatFor, projectGone, wholeWorkspace } from "../core/askElsewhere";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
 import { fileText } from "../core/fileText";
@@ -1244,6 +1245,7 @@ export class Controller {
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
     this.set({ convs: convs ?? [], ready: true, chatListRead: convs ? undefined : { phase: "unavailable" } });
+    void this.completeMoved(convs);
     this.health.start();
     // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
@@ -1403,7 +1405,7 @@ export class Controller {
   private composerSkillContext(conv?: Conversation): RunContext {
     const view = this.mini.context;
     return conv?.projectId
-      ? { workspace: conv.projectWorkspace ?? view?.workspace, project: conv.projectId }
+      ? { workspace: spelledAs(conv.projectWorkspace, view?.workspace) ?? view?.workspace, project: conv.projectId }
       : { workspace: view?.workspace, project: view?.project };
   }
 
@@ -3603,14 +3605,34 @@ export class Controller {
     await this.patchConv(id, choice ? { project: choice.name.slice(0, 40), projectId: choice.project, projectWorkspace: choice.workspace } : { project: "", projectId: undefined, projectWorkspace: undefined });
   }
 
+  /** Chats looked at once by `completeMoved`. */
+  private movedSeen = new Set<string>();
+  /**
+   * Chats put in a team's project while Mini kept its workspace without the account: the host did not know that place, so they
+   * worked in the one that was open. Each gets the whole id once the list of places says which it is, and is left alone otherwise.
+   */
+  private async completeMoved(convs: readonly ConversationSummary[] | undefined) {
+    const old = (convs ?? []).filter((x) => x.projectId && lacksAccount(x.projectWorkspace) && !this.movedSeen.has(x.id));
+    if (!old.length) return;
+    for (const x of old) this.movedSeen.add(x.id);
+    const places = await placesOf(this);
+    for (const x of old) {
+      const projectWorkspace = wholeWorkspace(places, x), now = this.state.convs.find((y) => y.id === x.id);
+      // Moved again, or gone, meanwhile: that stands.
+      if (this.disposed || !projectWorkspace || now?.projectId !== x.projectId || now?.projectWorkspace !== x.projectWorkspace) continue;
+      await this.patchConv(x.id, { projectWorkspace }).catch((e: unknown) => console.warn("[agent] a moved chat's workspace could not be completed", e));
+    }
+  }
+
   /** The workspaces and projects the picker offers, from the host. Left null when this host cannot list them (the picker then shows nothing to pick). */
   async loadContexts() {
     try {
-      const r = (await this.mini.cap("storage.person", "contexts", {})) as { workspaces?: { id: string; name: string; org?: string; projects?: { id: string; name: string }[] }[] } | undefined;
+      const r = (await this.mini.cap("storage.person", "contexts", {})) as { workspaces?: { id: string; name: string; account?: string; org?: string; projects?: { id: string; name: string }[] }[] } | undefined;
       const list: ProjectChoice[] = (r?.workspaces ?? [])
         .filter((w) => Array.isArray(w.projects) && w.projects.length > 0)
-        .map((w) => ({ workspace: w.id, workspaceName: w.name, org: w.org, projects: w.projects! }));
-      const here = (r?.workspaces ?? []).find((w) => w.id === this.mini.context?.workspace);
+        // With its account, as the host must be given it back (core/workspaceId.ts).
+        .map((w) => ({ workspace: workspaceIn(w.id, w.account), workspaceName: w.name, org: w.org, projects: w.projects! }));
+      const here = (r?.workspaces ?? []).find((w) => workspaceIn(w.id, w.account) === this.mini.context?.workspace);
       this.set({ contexts: list, contextCounts: { workspaces: r?.workspaces?.length ?? 0, projects: here?.projects?.length ?? 0 } });
     } catch {
       this.set({ contexts: null, contextCounts: undefined });
@@ -10662,6 +10684,7 @@ export class Controller {
     const convs = await this.store.listConversations().catch(() => undefined);
     if (this.disposed || this.selWorkspace !== workspace || this.mini.context?.workspace !== hostWorkspace) return undefined;
     if (convs) this.set({ convs, chatListRead: undefined });
+    void this.completeMoved(convs);
     void this.loadBotStarted(); // what the bots handed to each other follows the list (nothing is read with no bot)
     this.schedulePoll();
     return convs;

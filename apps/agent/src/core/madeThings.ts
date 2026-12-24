@@ -7,6 +7,7 @@
 // Pure, tested (test/made-things.test.ts).
 import { cardLine } from "./run-card";
 import type { ActionInfo, Run, RunContext, Step } from "./types";
+import { spelledAs } from "./workspaceId";
 
 export interface MadeThing {
   /** The same for the same thing, however often the run touched it. A file is one thing whichever app wrote it. */
@@ -221,6 +222,7 @@ const bare = (id: string | undefined) => id?.split("/").at(-1);
 
 /** The place to name when a thing is opened: only when it is not where the person is now, since naming one switches to it. */
 export function placeToName(place: RunContext | undefined, here: RunContext | undefined): { workspace: string; project?: string } | undefined {
-  if (!place?.workspace || (place.workspace === here?.workspace && bare(place.project) === bare(here?.project))) return undefined;
-  return { workspace: place.workspace, ...(place.project ? { project: place.project } : {}) };
+  const workspace = spelledAs(place?.workspace, here?.workspace);
+  if (!place || !workspace || (workspace === here?.workspace && bare(place.project) === bare(here?.project))) return undefined;
+  return { workspace, ...(place.project ? { project: place.project } : {}) };
 }

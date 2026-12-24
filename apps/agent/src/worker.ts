@@ -130,6 +130,7 @@ import { MailWatcher } from "./core/mail-watch";
 import { workSteps } from "./core/work-step";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type HeldReportReview, type WorkHost } from "./core/work-run";
+import { sameWorkspace } from "./core/workspaceId";
 import { assignPort, mirrorColleagues, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
 interface AskInput {
@@ -2950,7 +2951,7 @@ export default {
         return elapsed >= 0 && elapsed < 2_000;
       };
       if (chat?.id === starting && !chat.archived && chat.lastStatus === "running" && chat.lastRunId === id &&
-          (!chat.projectWorkspace || chat.projectWorkspace === ctx.context?.workspace) &&
+          (!chat.projectWorkspace || sameWorkspace(chat.projectWorkspace, ctx.context?.workspace)) &&
           (!chat.project || chat.project === ctx.context?.project) &&
           last?.kind === "run" && last.runId === id && recent(last.at)) {
         if (await kv.get(K.run(id)) === undefined && recent(last.at))

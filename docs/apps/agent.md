@@ -59,6 +59,8 @@ The code is `apps/agent/src/core/madeThings.ts` (which action opens where) and `
 
 `Move to project…` in a chat's menu makes its tools work in that project, whatever the window shows. While the two differ, the chat's head has the project's name beside its folder, in the full view and in the side panel; its tooltip says that the chat works there and not in the project you have open.
 
+The chat keeps the project's workspace with its account (`acct_1/ws_1`), as Mini's own context has it. By the bare id that the host's list of places gives, the host does not know the place and uses the one that is open instead. Chats moved before December 2026 kept the bare id: each gets the whole one when the chats are listed, where exactly one of your places fits, and either spelling is taken for the same workspace (`src/core/workspaceId.ts`, `test/moved-chat.test.ts`).
+
 - **What an answer names opens there.** Mini goes to that workspace first, then opens the file at its line: a file named in the words, in a step's or a run's changes, in the chat's instructions, or in a passage of `Where does this come from?`, and a note of the run from the sidebar. Sources and `Made or changed` do the same. An answer from before the chat was moved keeps the place it worked in.
 - **Files belong to the workspace.** All projects of a workspace share its folder, so a file of another project in the same workspace opens where you are.
 - **What cannot be known from here.** A file in another workspace is not looked for before it opens; the Editor says when it is not there.

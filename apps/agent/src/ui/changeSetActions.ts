@@ -10,6 +10,7 @@ import {
 import { stableStringify } from "../core/stall";
 import { K, unsupportedAtomic, type AgentStore } from "../core/store";
 import type { AgentPlatform, Run, RunContext } from "../core/types";
+import { sameWorkspace } from "../core/workspaceId";
 import { sendChangeSetToEditor } from "./common";
 
 export interface ChangeSetDeps {
@@ -58,7 +59,7 @@ async function contextOf(d: ChangeSetDeps, run: Run): Promise<RunContext | undef
   const original = run.skillsContext;
   if (original) {
     if ((conv.projectId && conv.projectId !== original.project) ||
-      (conv.projectWorkspace && original.workspace && conv.projectWorkspace !== original.workspace)) {
+      (conv.projectWorkspace && original.workspace && !sameWorkspace(conv.projectWorkspace, original.workspace))) {
       throw new Error("Open this change set in its original project before checking or changing files.");
     }
     return original;
