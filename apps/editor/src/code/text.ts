@@ -58,3 +58,11 @@ export function applyChanges(text: string, changes: readonly TextChange[]): stri
   }
   return out + text.slice(at);
 }
+
+/** Places in a text that has since had one stretch replaced. An edit that touches that stretch is left out. */
+export function carry<T extends { from: number; to: number }>(edits: readonly T[], before: string, now: string): T[] {
+  const s = spliceOf(before, now);
+  if (!s) return [...edits];
+  const by = s.insert.length - (s.to - s.from);
+  return edits.flatMap((e) => (e.to < s.from || (e.to === s.from && e.from < e.to) ? [e] : e.from >= s.to && e.from > s.from ? [{ ...e, from: e.from + by, to: e.to + by }] : []));
+}

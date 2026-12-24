@@ -7,6 +7,7 @@ import { Compartment, EditorState, type Extension, Prec, type Text } from "@code
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
+import { codeSlot } from "./code/codeSlot";
 import { matchCount } from "./matchCount";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
@@ -79,7 +80,7 @@ const theme = EditorView.theme({
   ".cm-completionDetail": { color: "var(--muted)" },
 });
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--agent-ink)" },
   { tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: "var(--link)" },
   { tag: [t.string, t.special(t.string), t.regexp], color: "var(--ok-ink)" },
@@ -187,6 +188,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
+    codeSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
