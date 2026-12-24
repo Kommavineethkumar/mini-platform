@@ -1,6 +1,7 @@
 // NTF-11: Home's "Needs you" list says what each inbox row is (a mention, work handed to you, a review, something from
 // your bots), filters by that, and notices a new mention that arrives while it is open. Pure; the section only renders it.
 import type { OrgNotification } from "@mini/types";
+import { conversationPhrase } from "@mini/types/itemDiscussion";
 
 export type InboxKind = "mention" | "handoff" | "review" | "work";
 export type InboxFilter = "all" | InboxKind;
@@ -49,6 +50,12 @@ export function newMentions<T extends Pick<OrgNotification, "id" | "kind" | "rea
   return rows.filter((r) => !r.readAt && inboxKind(r) === "mention" && !seen.has(r.id));
 }
 
+/** What the row is about, as the person should read it: a channel Mini keeps for an item or a canvas is said in words. */
+export const noticeTitle = (r: { kind?: OrgNotification["kind"]; title: string | null }): string | null =>
+  (r.kind === "message" ? conversationPhrase(r.title) : null) ?? r.title;
+
 /** "Marcus Lee mentioned you in #atlas-release". */
-export const mentionToast = (r: Pick<OrgNotification, "sender" | "title">): string =>
-  r.title ? `${r.sender} mentioned you in ${r.title}` : `${r.sender} mentioned you`;
+export const mentionToast = (r: { sender: string; kind?: OrgNotification["kind"]; title: string | null }): string => {
+  const title = noticeTitle(r);
+  return title ? `${r.sender} mentioned you in ${title}` : `${r.sender} mentioned you`;
+};
