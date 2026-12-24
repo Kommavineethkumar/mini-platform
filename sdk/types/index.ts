@@ -275,6 +275,12 @@ export interface WidgetAvatar { seed: string; hue?: number; glyph?: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
   /**
+   * An IANA time zone ("Asia/Tokyo"): this row is a clock. Mini then keeps the time there in `badge`, how far it is from the reader's own
+   * in `subtitle` ("9 h ahead, tomorrow") and a sun or a moon where the row has no `icon`, without running your action again. When the
+   * first row is a clock its time is also the `value` (where you gave a text) and the glance. Still write them as of now for an older Mini.
+   */
+  clock?: string;
+  /**
    * Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked
    * `private` loses it when the widget is redacted.
    */

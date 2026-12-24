@@ -557,6 +557,7 @@ shared layout. It is in a dashboard the person exports, and the export says so.
 Most apps are searched through their own read-only actions (`ui/shell/src/state/crossSearch.ts`, `crossSources.ts`). Creative's
 sessions are found among the rows it shows in the sidebar (`liveSessions.ts`): the shell has those already, so Creative is not asked
 and offers no action for it, which the agent could then use too. Private rows are left out, and nothing is found while Mini is locked.
+A phrase about when ("sessions from yesterday", `state/byTime.ts`) finds them among the same rows.
 
 Search in the launcher (⌘K) and press ⌘K again on what it found: the Actions menu does things with it without opening its app
 (`ui/shell/src/frame/palette/hitActions.ts` is the table, `hitRun.ts` runs it as the person, on their press only). Most rows
@@ -690,6 +691,27 @@ links only, so the way back to the task is in the record and not in the text.
 
 A note that is open in Notes while the line is added follows the change as soon as the person is back (`meeting/openNote.ts`), so their
 next keystroke does not save the older words over it. Words typed and not saved yet are never replaced.
+
+## Schedule and Canvas: a board for a meeting
+
+"Open its board" on an event, beside "Take notes", opens the board of the same workspace or project at a frame for that meeting.
+Behind Canvas's `labsBoardTime` ("Time on the board", Labs, off). The first press makes the frame, as one step of Undo: what to talk
+about as sticky notes (the first 8 lines), Notes, Decisions and Next steps, with an empty note open to type into. After that anyone's press opens the same frame, and a
+mark on it says when the meeting is and opens the event. An event renamed since gives the frame its new name at such a press, as a
+step of Undo, while the frame still has the name Canvas gave it. Each time of a repeating meeting has its own frame, and leads to last time's.
+Which meeting has which frame is in the shared room `canvas-meetings` beside the board (`apps/canvas/src/meetingFrames.ts`): the
+event's id and day, series, title, start, end, frame and the name of who made it, which everyone who can open the board can read. The
+place is taken before the frame is made, so two presses at once make one; a frame that was deleted frees its meeting. An Only me event
+of a team's schedule has no such button, and Canvas drops one that is sent anyway. Copy boards and chat boards have no meetings.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/meetingBoard.ts` `boardReady` | an event opened in Schedule that is not Only me beside a team's schedule, and Schedule back in view with it open; only when the host lists the action | `canvas.meeting.ready.v1` `{}`; the answer is `{ on }`, whether the Labs switch is on | Canvas | everything about the event; about any board | `apps/schedule/test/its-board.ui.test.tsx` |
+| the same file `boardParams`, `ItsBoard.tsx` | "Open its board" | view params `{ meeting: { v: 1, key, series?, title, start, end, agenda? }, at }`: the event as it is saved, `key` as for Notes, `agenda` the open points under What to talk about or else the event's notes, at most 4,000 characters | Canvas, which drops it after two minutes and acts once for each press; the lines go on the board as sticky notes, for everyone who can open it | the people, answers, join link and other times | the same; `apps/canvas/test/meetingFrames.test.ts` |
+| `apps/canvas/src/MeetingBoard.tsx` | the mark on a frame; "Open this meeting in Schedule" in the command menu | view params `{ eventId, day }` | Schedule | what is in the frame | `apps/canvas/test/meetingBoard.ui.test.tsx` |
+| the same file `useFreshTimes` | a team's board with such marks opens or is come back to; never on a timer | `schedule.events.list.v1` `{ from, to, limit: 100 }`, 31 days once; only the times of shared events that a mark's own id names are kept, in memory | Schedule, a read | the titles of the meetings on the board; what the answer says of anything else is dropped | both Canvas tests |
+
+End to end: `tools/e2e/canvas-meeting-board.e2e.mjs`.
 
 ## Notes and Board
 
