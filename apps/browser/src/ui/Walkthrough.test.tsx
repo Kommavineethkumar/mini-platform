@@ -1155,15 +1155,15 @@ describe("presenter", () => {
   it("hands over each page that went out, and says the walkthrough is over only once it is", async () => {
     await start();
     room.get.mockReturnValue({ value: { seq: 3, url: "https://old.example/", title: "Old", at: 1 } });
-    await act(async () => { press("Share this page"); });
+    await act(async () => { press("Share this page"); }); await flush();
     expect(showedPage).not.toHaveBeenCalled();
     vi.mocked(presenter.share).mockImplementationOnce(async () => { room.get.mockReturnValue({ value: { seq: 4, url: "https://new.example/", title: "New", at: 2 } }); return null; });
-    await act(async () => { press("Share this page"); });
+    await act(async () => { press("Share this page"); }); await flush();
     expect(showedPage).toHaveBeenCalledExactlyOnceWith({ room: "walkthrough-abc", title: expect.any(String), scopeKey: "fixture-project" }, expect.objectContaining({ seq: 4 }));
     vi.mocked(presenter.end).mockRejectedValueOnce(new Error("Fixture connection failed"));
-    await act(async () => { press("End"); });
+    await act(async () => { press("End"); }); await flush();
     expect(walkOver).not.toHaveBeenCalled();
-    await act(async () => { press("End"); });
+    await act(async () => { press("End"); }); await flush();
     expect(walkOver).toHaveBeenCalledExactlyOnceWith("walkthrough-abc");
     room.get.mockReset();
   });
