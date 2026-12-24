@@ -16,7 +16,9 @@ const WATCHER = [
   { id: WATCH, appId: "dev.mini.browser", appName: "Browser", title: "Watch a page", sideEffect: "external", input: { type: "object", required: ["url"], properties: { url: { type: "string" } } } },
   { id: PLAN, appId: "dev.mini.browser", appName: "Browser", title: "Say what a page watch would look for", sideEffect: "none", input: { type: "object", properties: {} } },
 ];
-let watcher = false;
+const GET = "browser.page.answer.v1";
+const GETTER = { id: GET, appId: "dev.mini.browser", appName: "Browser", title: "Get one thing from a page", sideEffect: "external", input: { type: "object", required: ["url", "ask"], properties: { url: { type: "string" }, ask: { type: "string" } } } };
+let watcher = false, getter = false;
 let answer: Record<string, unknown> = {};
 const ACTIONS = [
   { id: SNOOZE, appId: "dev.mini.browser", appName: "Browser", title: "Snooze a link", sideEffect: "local", input: { type: "object", required: ["url", "until"], properties: { url: { type: "string" }, until: { type: "string" }, repeat: { type: "object" } } } },
@@ -25,7 +27,7 @@ const ACTIONS = [
 const calls: { action: string; input: Record<string, unknown> }[] = [];
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
-  return { ...m, api: { ...m.api, actions: async () => (watcher ? [...ACTIONS, ...WATCHER] : ACTIONS), coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
+  return { ...m, api: { ...m.api, actions: async () => [...ACTIONS, ...(watcher ? WATCHER : []), ...(getter ? [GETTER] : [])], coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     invoke: async (r: { action: string; input: Record<string, unknown> }) => {
       calls.push(r);
       if (r.action in answer) return { status: "ok", invocation: "i", output: answer[r.action] };
@@ -50,7 +52,7 @@ const show = async (typed: string, props: { standalone?: boolean } = {}) => {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-  calls.length = 0; watcher = false; answer = {}; toasts.value = []; usageInfo.value = null; layout.value = { mode: 1, items: [] };
+  calls.length = 0; watcher = getter = false; answer = {}; toasts.value = []; usageInfo.value = null; layout.value = { mode: 1, items: [] };
   apps.value = [{ id: "dev.mini.browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", category: "browser", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Browser", slots: ["pane"] }] } }] as never;
   paletteSession.value = { shown: true, locked: false, seq: 1 }; paletteOpen.value = true;
   root = document.createElement("div"); document.body.appendChild(root);
@@ -177,5 +179,58 @@ describe("watching a link", () => {
     await key("Enter"); await flush();
     expect(calls).toHaveLength(1);
     expect(toasts.value.at(-1)?.text).toContain("none is set up");
+  });
+});
+
+describe("one thing from a page", () => {
+  beforeEach(() => { getter = true; });
+  const click = async (text: string) => { await act(async () => { must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith(text))).click(); }); await flush(); };
+  const last = () => must(toasts.value.at(-1));
+  const found = { answer: { says: "found", parts: [{ text: "£9.00", line: "Day pass £9.00" }], by: "mini" } };
+
+  it("asks once, then says the page's own words with a way to open the page", async () => {
+    answer = { [GET]: found };
+    await show(`get ${LINK} price of a day pass`);
+    await key("Enter");
+    expect(calls).toEqual([]);
+    expect(root.textContent).toContain("Mini reads this page on example.com once, as a visitor who is not signed in");
+    await click("Get it");
+    expect(calls).toEqual([expect.objectContaining({ action: GET, input: { url: LINK, ask: "price of a day pass" } })]);
+    expect(toasts.value.map((t) => t.text)).toEqual(["Reading example.com/plans…", "price of a day pass: “£9.00”"]);
+    expect(last()).toMatchObject({ action: "Open the page", ttl: 60_000 });
+    expect(last().undo).toBeUndefined();
+  });
+  it("sends the page's text to the AI service only on the notice's own button", async () => {
+    answer = { [GET]: { needs: "model" } };
+    await show(`get ${LINK} cheapest plan`);
+    await key("Enter"); await click("Get it");
+    expect(last()).toMatchObject({ action: "Use my AI service", text: "Mini can’t find “cheapest plan” by itself. Your AI service can read the page’s text and look for it." });
+    expect(calls).toHaveLength(1);
+    answer = { [GET]: found };
+    await act(async () => { last().onAction?.(); }); await flush();
+    expect(calls.at(-1)).toMatchObject({ action: GET, input: { url: LINK, ask: "cheapest plan", allowModel: true } });
+    expect(last().text).toBe("cheapest plan: “£9.00”");
+  });
+  it("says so when the page does not", async () => {
+    answer = { [GET]: { answer: { says: "none", parts: [] } } };
+    await show(`get ${LINK} hours`); await key("Enter"); await click("Get it");
+    expect(last().text).toBe("The page doesn’t seem to say.");
+  });
+  it("says so when there is no AI service to read it", async () => {
+    answer = { [GET]: { needs: "model" } };
+    await show(`get ${LINK} hours`); await key("Enter"); await click("Get it");
+    await act(async () => { last().onAction?.(); }); await flush();
+    expect(last().text).toContain("Mini needs an AI service to find this.");
+  });
+  it("is one step away in the Actions of a pasted link, and the form's press is the yes", async () => {
+    answer = { [GET]: found };
+    await show(LINK);
+    await key("k", { ctrlKey: true });
+    await act(async () => { must([...root.querySelectorAll<HTMLElement>(".lp-act")].find((x) => x.textContent?.includes("Get one thing"))).click(); }); await flush();
+    const box = must(root.querySelector<HTMLInputElement>(".lp-form input"));
+    await act(async () => { box.value = "price"; box.dispatchEvent(new Event("input", { bubbles: true })); }); await flush();
+    expect(calls).toEqual([]);
+    await act(async () => { box.focus(); box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })); }); await flush();
+    expect(calls).toEqual([expect.objectContaining({ action: GET, input: { url: LINK, ask: "price" } })]);
   });
 });
