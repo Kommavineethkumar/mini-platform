@@ -1,5 +1,5 @@
 // Sites: who the person follows. Pressing one shows all of its posts and what can be changed about it.
-import { Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Toggle } from "@mini/kit";
+import { Button, Dialog, Field, Icon, MenuItem, MenuSep, Toggle } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { PAGE_CHANGED } from "../core/net";
 import { KINDS, kindOfAll } from "../core/plays";
@@ -73,7 +73,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
   return (
     <div class="site mini-settle-sm" key={site.id}>
       <div class="site-bar">
-        <IconButton icon="left" label="Back to sites" onClick={onBack} />
+        <Button kind="ghost" size="sm" icon="left" onClick={onBack}>Back to sites</Button>
         <span class="grow" />
         <MoreMenu label="Site options" text="Site options">{(close) => <>
           <MenuItem icon="refresh" onClick={() => { close(); void store.checkSite(site); }}>Look for new posts</MenuItem>

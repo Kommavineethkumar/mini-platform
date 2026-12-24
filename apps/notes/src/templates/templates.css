@@ -46,6 +46,15 @@
 .tpl-name b { font-size: var(--fs-body); font-weight: var(--fw-medium, 500); }
 .tpl-name span, .tpl-gone { font-size: var(--fs-sm); color: var(--muted); }
 .tpl-gone { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-lists { display: flex; flex-direction: column; gap: var(--sp-5); }
+.tpl-h { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.tpl-did { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); }
+.tpl-did > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tpl-rename { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: var(--sp-15); }
+.tpl-rename > :first-child { flex: 1; min-width: 0; }
+.tpl-for { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
+.tpl-for .tpl-say { margin: 0; }
+.tpl-menu-head { padding: var(--sp-1) var(--sp-2) var(--sp-05); font-size: var(--fs-meta); color: var(--muted); }
 .tpl-none-yet { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 @media (forced-colors: active) { .tpl-blank, .tpl-text mark { background: Mark; color: MarkText; } }
 

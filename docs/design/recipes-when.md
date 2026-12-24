@@ -55,7 +55,8 @@ or `{on: "download", match?}`. Its `schedule` is then `{ kind: "event" }`, as fo
   `event_context` block (`core.ts` `eventContextBlock`), marked as data. What one of Mini's apps sent stands in the prompt, and a
   line after the block says that it is data (`whenFire.ts` `eventAnswers`). A `{{event.…}}` in a prompt always points at the block.
 * An agent part started by an event never runs looser than Ask. Steps keep the recipe's mode, the routine's list of allowed
-  actions, and "asks you first" (skipped, and said so), exactly as a scheduled run.
+  actions. A step that asks first waits up to a day for the person's yes instead of being left out
+  ([recipes-app-events.md](recipes-app-events.md), "Nobody is there").
 
 ## An event on Schedule
 
@@ -111,7 +112,8 @@ folder" and keeps no recipe.
   list once there is a routine of it; one for a folder stays, for another folder.
 * All run in Ask mode with actions that stay inside Mini and need no view open. That rules some out: a task on the Board is
   shared, so a run nobody watches would skip it (the to-do goes into a note), and a PDF is read by the Reader's view, so the
-  agent is only given text files.
+  agent is only given text files. With Labs' "Let a recipe read what a document says" on, three more read PDF and Word files with
+  no view: [recipes-read-inside.md](recipes-read-inside.md).
 * Nothing starts itself: "Keep a folder sorted" moves files one folder down, which is not watched. Taking a sort back puts the
   files where they arrive, so its sheet says to pause the routine first.
 * The folder chooser can make a folder ("New folder…", `files.folder.create.v1`).
@@ -134,7 +136,7 @@ the form's place in the same sheet, and Back, Close and Escape give the form bac
   and when nothing fits, with a few of the names that are there.
 * A press on one shows what the recipe would do with it. That is the Preview (`practice.ts`) told what a routine's run is told
   (`PracticeDeps.routine`): the event, the answers from the same `eventAnswers`, the routine's own list of allowed actions, steps
-  that ask first skipped, and the agent's prompt as a run sends it.
+  that ask first named as the ones a real run waits at, and the agent's prompt as a run sends it.
 * All of it runs in the view, as this app, on the person's press, and only reads. There is no action for it, and nothing is kept.
 
 ## Run again, and why it did not start
