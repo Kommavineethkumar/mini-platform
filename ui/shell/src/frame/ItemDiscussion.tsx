@@ -16,7 +16,7 @@ import { listRows, unreadIn, withWords, type Decision, type DiscussedItem, type 
 import { parseQuestion } from "../state/itemQuestionLogic";
 import { askDraft, followPicks, keepAsk } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
-import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords } from "../state/itemThreadLogic";
+import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withMention } from "../state/itemThreadLogic";
 import { openUrl } from "../state/openUrl";
 import { findPeople } from "../state/sharedLayouts";
 import { viewsOnShow } from "../state/sharedItems";
@@ -85,7 +85,15 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
   useEffect(() => { const stop = followThread(); void openThread(item); return stop; }, [ref]);
   useEffect(() => followPicks(item.scope), [item.scope.key]);
   // Asked again for the same item, from its menu or its app: go to the hand-over, or back to writing.
-  useEffect(() => { setHand(!!s.hand); if (s.hand) { setTask(null); setAsking(false); } }, [s]);
+  // Somebody to mention goes into the comment being written, once for each time it was asked.
+  const [put, setPut] = useState(0);
+  useEffect(() => {
+    setHand(!!s.hand);
+    if (s.hand || s.mention) { setTask(null); setAsking(false); }
+    if (!s.mention) return;
+    keepDraft(ref, withMention(draftOf(ref), { address: `user:${s.mention.id}`, name: s.mention.name }));
+    setPut((n) => n + 1);
+  }, [s]);
 
   const t = thread.value?.ref === ref ? thread.value : null;
   const entry = entryOf(item), me = item.scope.self?.id;
@@ -129,7 +137,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
       <Body t={t} item={item} decided={entry?.decided} lit={lit} onLeft={() => setLit(null)} onTask={(m) => { setHand(false); setAsking(false); setTask(m); }} />
       {t?.status === "ready" && (t.canWrite
         ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand t={t} item={item} onDone={closeHand} />
-          : asking ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={() => { toComment.current = false; setAsking(false); }} /> : <Composer key={ref} t={t} item={item} still={toComment.current} onAsk={() => setAsking(true)} />
+          : asking ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={() => { toComment.current = false; setAsking(false); }} /> : <Composer key={ref} t={t} item={item} still={toComment.current} put={put} onAsk={() => setAsking(true)} />
         : <p class="idisc-foot idisc-quiet">You can read this discussion but not write in it.</p>)}
     </>
   );
@@ -279,7 +287,7 @@ function usePeople(item: DiscussedItem, q: string | null): { people: Person[]; s
 
 // ---------------------------------------------------------------- writing
 
-function Composer({ t, item, still, onAsk }: { t: Thread; item: DiscussedItem; still: boolean; onAsk: () => void }) {
+function Composer({ t, item, still, put, onAsk }: { t: Thread; item: DiscussedItem; still: boolean; /** Counts up when the draft was changed from outside. */ put: number; onAsk: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(t.ref));
   const [at, setAt] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
@@ -304,6 +312,15 @@ function Composer({ t, item, still, onAsk }: { t: Thread; item: DiscussedItem; s
     if (still) return;
     if (!on || on === document.body || (on.closest(".idisc") && !on.matches("input, textarea"))) field.current?.focus({ preventScroll: true });
   }, []);
+  const drawn = useRef(put);
+  useEffect(() => {
+    if (drawn.current === put) return;
+    drawn.current = put;
+    const d = draftOf(t.ref);
+    caret.current = d.text.length;
+    setDraft(d);
+    field.current?.focus({ preventScroll: true });
+  }, [put]);
   const change = (d: Draft) => { setDraft(d); keepDraft(t.ref, d); };
   const look = (el: HTMLTextAreaElement) => { const q = mentionQuery(el.value, el.selectionStart); setAt(q); if (q?.query !== at?.query) setActive(0); };
   useLayoutEffect(() => {

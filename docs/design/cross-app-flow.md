@@ -765,18 +765,25 @@ fields, each cut to a length, http(s) addresses only, the sending app only from 
 time: the one that was sent, else the first day and time still ahead that the words name, read with the same reader as a typed event
 (`typeEvent.ts`), with the line it was read from quoted under the hours. Words whose title is only that of the note they stand in take the
 name that line gives ("Call with Priya Tue 10am" in "Village hall" is "Call with Priya"). While a form is open, what else arrives waits and
-opens after it, in order. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
+opens after it, in order. The notes stand by the times. Of an event another app named itself (`create.event`) only the name is read for a day,
+never its notes. Words with several days in them (`sentMany.ts`: an itinerary, a course plan, a match list) open as a list, each line ticked, with its
+name, day and time to change, or offer that list in the form when they only mention days; nothing is made until Add, and one Undo takes all of it
+back. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
 Start. `focus.start` from another app may carry `back`. View params come back when a window is restored, so a hand-off that was dealt with is
 remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.
 
 **The way back** ("From Notes: Launch plan") is `{ app, title, back?, url? }`. On an event only the person sees it is kept on the event (`from`);
 for an event others see it stays on this device beside it (`schedule.origins.v1`), since a link to a private note must not reach the team. It is
-never in a calendar file, nor in what `schedule.events.list.v1` answers. Focus keeps it beside the block (`focus.from`, by the block's start)
-and tells only its own screen, never another app or an agent that asks for the timer.
+never in a calendar file, nor in what `schedule.events.list.v1` answers. Focus keeps it beside its last 60 blocks (`focus.from`, by each block's start)
+and tells only its own screen, never another app or an agent that asks for the timer or its history. "Again" on a recent block brings it back.
+An event planned as a follow-up keeps the first one the same way ("Follow-up to Design review, Thu, Dec 24").
 
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
 |---|---|---|---|---|---|
 | `apps/schedule/src/sendOut.ts` `eventText`, `eventBack`, `App.tsx` `sendEvent` | an event's More, "Send to…" (as the form shows it, on the day that was opened) | `share.text`: `title`, `text` (when it is, how it repeats, the join link, the notes), `back: { view: "main", params: { eventId, day } }` (read by `openAt.ts`, as from the launcher) | the app the person picks | who hosts it, who is on it, who can see it, where it came from | `apps/schedule/test/send-out.test.ts`, `send-to.ui.test.tsx` |
+| `apps/schedule/src/doing.ts` `focusData`, `App.tsx` `doingFor` | "Focus on this" on an event (its More, and on the line that says it is on, for time of one's own) | `focus.start`: `title`, `minutes` (ends 5 minutes before the next event), `back` (as above), `expectedWorkspace`, `linkedTaskId` for a block of a Board task | the app that handles `focus.start` | notes, people, link | `apps/schedule/test/doing.test.ts`, `doing.ui.test.tsx` |
+| Focus `LineToNote.tsx` | "Add a line to the note", once a block that came from a note is over | `notes.append.v1`: `id` (from the note's own `back`), `text` (what was typed), `expectedWorkspace` | Notes, only while it is here | the block, its length | `apps/focus/test/sentIn.ui.test.tsx` |
+| Capital `useStartFocus.ts` | "Start Focus timer" on an hour | `back: { view: "main", params: { closeHourId } }` beside what it sent before | the app that handles `focus.start` | nothing new | `apps/capital/test/ui.test.tsx` |
 | the way back: Schedule `App.tsx` `openOrigin`, Focus `FromLine.tsx` | the "From …" line | `openView` with the sender's own `back` params, else `open.url` with the page's address | the app it came from; the app that opens links | nothing but those params | as above; `apps/focus/test/sentIn.ui.test.tsx` |
 
 ## Linked work on a Board task

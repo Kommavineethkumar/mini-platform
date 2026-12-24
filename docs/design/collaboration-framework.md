@@ -87,7 +87,8 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 - Name an item only when teammates can open it with that key: it lives in the team scope (a room, the team folder). Say `null` for anything private. The title is seen by the whole workspace or project.
 - The key must open the item on another computer: a room name, a record id, a path relative to the team folder. Never an absolute path or an id kept in local storage.
 - `onOpen` gets a teammate's key. Look it up, and say so in the app when it is gone. If the view holds unsaved work, ask as you would for any other open.
-- `mini.shared.onInfo` gives `{ available, comments, unread, resolved }` for an app that wants a count beside its own button; `mini.shared.discuss()` opens the discussion. Both are optional.
+- Mini draws the faces of who else has the item open in the view's header ("On the item itself", below). An app that draws them itself says `mini.shared.show({ key, title, ownPresence: true })` for as long as its own are in sight, so nobody is drawn twice.
+- `mini.shared.onInfo` gives `{ available, comments, unread, resolved, here? }` for an app that wants a count beside its own button, or how many others have the item open now; `mini.shared.discuss()` opens the discussion. Both are optional.
 - `mini.shared.openItem({ app, key, context? })` opens an item in the app it belongs to, for an app that lists other apps' items. That app gets the key in `onOpen` and nothing else; the caller needs `shell.views`.
 - `mini.shared.did("added 3 tasks")` puts a change in the team's "What changed" list (below). One line, where the app has just saved something the person did by hand to the item on show. The words go on from their name; without any it reads "changed it".
 - An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole. An app that also has its own place to talk about the whole item shows it with `discussion: false`: one item never has two places to talk.
@@ -104,6 +105,19 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 - Privacy: `key` and `title` are only what the app said through `mini.shared.show`. Without a shared item only the app is named, and not even that for Mini's own pages, Vault, Capital, an app the person installed for themselves, or an app working in a personal copy.
 - Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said.
 - What comes in is checked field by field. An app that is not in this workspace reads "Online". Following opens items only through `openShared`, waits until the person has not typed or pressed for 3 s, and ends when they go elsewhere by hand.
+
+### On the item itself
+
+Added 2026-12-24. When a teammate has the very item open that a pane shows, their face is in that pane's header, beside the comment count: up to three faces, then "+2" (one face in a narrow header). It reads "Priya and Leo have this open". A press opens a small list: each person, what they say of themselves, "Mention" and "Follow". `ui/shell/src/state/itemPeople.ts`, `frame/ItemPeople.tsx`.
+
+- **It is "Here now", looked at from the item.** Nothing is sent, asked or timed for it. Only panes in this window are looked up, and only items of the workspace or project in front, because that is where people are heard from. Someone with several windows is at the item they used last.
+- **Privacy** is that of the heartbeat: a person with "Show teammates what I have open" off never said what they have open, so they are in no header. The person themselves, on another computer, is not drawn either.
+- **Mention** opens the item's discussion with their name in the comment being written, after what is there already. Someone who may not write there does not have it. "Go there" and "Ask to join" are left to "Here now": both people are at the item already.
+- **Calm.** Nothing shows while nobody else is there, and nothing is announced. A face comes in with the kit's fade. In a pane's header the faces stand before the other controls, and in the top band after them, so the controls stay where they are when people come and go. When the last one leaves, the keyboard stays in that header, and an open list says "Nobody else has this open now."
+- **Not in the sidebar.** A row there has one mark at rest (`primaryMark`, `state/rowFacts.ts`), for what wants the person: an approval, work under way, something unread. That a teammate is looking wants nothing.
+- **Apps with faces of their own.** The app's word (`ownPresence`) decides. Two do not say it yet and draw everyone at the item: Creative, in every open session, and Editor, in the bar over a file edited together. `OWN_FACES` names them until they do. An app whose faces are about something wider (everyone in Notes, or in the Schedule) does not say it: those do not tell who has this note open.
+- **What an app hears** is a number, `here`, only while its view is in a pane. `mini.shared` needs no capability, and names are for an app that was given the team's people (`mini.collab`).
+- **Not there** in the Browser alone in a window, whose band holds the address, or under a theme frame. The comment count is not there either.
 
 ### Status
 
