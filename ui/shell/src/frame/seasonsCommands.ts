@@ -27,7 +27,7 @@ export function seasonsPaletteCommands(): Row[] {
     icon: "cal", keywords: [...KEYS, ...words(s.name)], available: () => labSeasons.value,
   }));
   const back = backTo.value;
-  if (back !== undefined) rows.push({ name: SEASON_BACK, title: `Go back to ${back ? back.name : "no season"}`, sub: "Put back what the last change of season changed", icon: "refresh", keywords: [...KEYS, "go back", "undo", "previous season"], available: () => backTo.value !== undefined });
+  if (back !== undefined) rows.push({ name: SEASON_BACK, title: `Go back to ${back ? back.name : "no season"}`, sub: "Put back what the last change of season changed", icon: "undo", keywords: [...KEYS, "go back", "undo", "previous season"], available: () => backTo.value !== undefined });
   rows.push({ name: SEASON_EDIT, title: "Edit seasons", sub: `${seasonWhyNow.value.title}. Name seasons, their rooms, start page, quiet and schedule`, icon: "gear", keywords: [...KEYS, "edit", "schedule", "settings"], available: () => labSeasons.value });
   return rows;
 }

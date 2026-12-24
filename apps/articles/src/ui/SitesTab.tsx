@@ -71,7 +71,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
           <MenuItem icon="refresh" onClick={() => { close(); void store.checkSite(site); }}>Look for new posts</MenuItem>
           <MenuItem icon="globe" onClick={() => { close(); void openAddress(site.home); }}>Open the site</MenuItem>
           <MenuItem icon="edit" onClick={() => { close(); setRenaming(true); }}>Rename</MenuItem>
-          <MenuItem icon="search" onClick={() => { close(); store.go({ at: "words", siteId: site.id }); }}>Choose posts by words</MenuItem>
+          <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words", siteId: site.id }); }}>Choose posts by words</MenuItem>
           <MenuSep />
           <MenuItem icon="x" onClick={() => { close(); onBack(); void store.unfollow(site); }}>Unfollow</MenuItem>
         </>}</MoreMenu>

@@ -4,16 +4,20 @@
 // - `handoff`, from the apps that know Creative (`sendToSession` in the SDK, sessionCards.ts): cards, each with its own way back.
 // - "Send to…" from any app, and from Mini's search bar: the intents `share.text` and `share.url` (CONTRACT § 3.8), read by the
 //   kit's sentIn.ts as Canvas reads them. A list is a card an item, prose a card a paragraph, a page one card.
+// - A picture (`share.file`, `@mini/sdk/picture`): one card with a small copy of it, drawn here, and its name to start with.
 //
 // Nothing is added before the person presses the sheet's button. Pure.
 import { sentAppIcon, sentAppName, sentOutline, type ReadSent, type SentIn } from "@mini/kit";
 import { parseSource, readSessionCards, SESSION_CARDS_LIMITS, SESSION_SENDERS, type SourceRef } from "@mini/sdk";
+import { pictureName, pictureSource, type SentPicture } from "@mini/sdk/picture";
 import type { IntentBack } from "@mini/types";
 import { appIconOf, appNameOf, ANOTHER_APP, cardSourceKey, readCardSource, type CardSource } from "./cardSource";
+import type { PictureMedia } from "./media";
 import type { Kind } from "./model";
 import { LIMITS, oneLine } from "./model";
 
-export interface NewCard { text: string; source?: CardSource }
+/** `media`: a picture that was sent, as the small copy the card shows (media.ts). */
+export interface NewCard { text: string; source?: CardSource; media?: PictureMedia }
 export interface CardsArrival {
   /** Who sent it, "Board" or "another app"; "" for the person's own words, sent from Mini's search bar. */
   from: string; icon: string;
@@ -128,8 +132,19 @@ export function sentArrival(h: SentIn, params: unknown, apps?: unknown): CardsAr
   };
 }
 
+/** What a picture puts on the sheet: `media` is the small copy drawn from it here, which is all the session keeps. */
+export function pictureArrival(p: SentPicture, media: PictureMedia, apps?: unknown): CardsArrival {
+  const app = p.from, title = pictureName(p.title) || "A picture";
+  const source = sourceOf(app, { ref: pictureSource(p) ?? undefined, ...(p.back ? { back: p.back } : {}), title });
+  return {
+    from: app ? senderName(app, apps) ?? ANOTHER_APP : "", icon: app && appNameOf(app) !== ANOTHER_APP ? appIconOf(app) : "image", title, left: 0, shortened: 0,
+    ...(source ? { back: source } : {}), cards: [{ text: fitCard(title), media, ...(source ? { source } : {}) }],
+  };
+}
+
 /** What a send cannot be used for, in words. */
-export const sentProblem = (reason: Extract<ReadSent, { ok: false }>["reason"], name: string | null): string =>
+export const sentProblem = (reason: Extract<ReadSent, { ok: false }>["reason"] | "picture", name: string | null): string =>
+  reason === "picture" ? `The picture ${name ?? "the other app"} sent could not be opened, so it was not offered.` :
   reason === "link" ? `Creative takes web pages only, so what ${name ?? "the other app"} sent was not offered.` : `There were no words in what ${name ?? "the other app"} sent.`;
 
 /** "From Board: In review", "From another app", or for the person's own words, "Words you sent". */

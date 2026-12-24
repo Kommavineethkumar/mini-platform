@@ -23,7 +23,7 @@ function ChipEnd({ s, node, conversationId }: { s: UiState; node: AgentNode; con
   const own = node.runId ? s.runs[node.runId] : undefined;
   const plan = useMemo(() => (own && node.state === "done" ? planIn(storyOf(own).answer, node.role) : undefined), [own, node.state, node.role]);
   if (plan && !planChoice(s, conversationId, node, plan)) return <span class="ag-strip-state">{plan.steps.length} steps to look at</span>;
-  return node.state === "done" ? <Icon name="check" size={11} /> : <span class="ag-strip-state">{agentStateWord(node)}</span>;
+  return node.state === "done" ? <Icon name="check" size={12} /> : <span class="ag-strip-state">{agentStateWord(node)}</span>;
 }
 
 /**
@@ -59,7 +59,7 @@ export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; 
           {stacked && <AgentFaceStack s={s} agents={all} />}
           {counts.waiting > 0 && <span class="ag-attn-dot" data-attn="" aria-hidden="true" />}
           <span class="ag-strip-line num">{line}</span>
-          <Icon name="right" size={10} />
+          <Icon name="right" size={12} />
         </button>
         {chips.length > 0 && (
           <span class="ag-strip-chips">

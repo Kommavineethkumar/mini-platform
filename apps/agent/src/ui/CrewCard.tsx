@@ -82,7 +82,7 @@ function CrewMember({ child, stepId, index, c, lead, table, masked }: { child: F
       <button type="button" class="crew-mmeta muted num" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={`${open ? "Hide" : "Show"} details of helper ${index + 1}`}>
         <span>{`${kTokens(tokens)} tokens${cost ? ` · ${money(cost.usd)}` : ""}`}</span>
         <span style={{ flex: 1 }} />
-        <Icon name={open ? "up" : "down"} size={10} />
+        <Icon name={open ? "up" : "down"} size={12} />
       </button>
       {open && (
         <div class="crew-mdetail">
@@ -153,7 +153,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
 
       <div class="crew-lead">
         <div class="crew-lhead">
-          <Icon name="agent" size={13} color="var(--agent)" />
+          <Icon name="agent" size={14} color="var(--agent)" />
           <b>{lead?.model || "Agent"}</b>
           <span class="muted">Lead</span>
           <span style={{ flex: 1 }} />
@@ -174,7 +174,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
 
       <div class="crew-summary">
         <div class="crew-lhead">
-          <Icon name="agent" size={13} color="var(--agent)" />
+          <Icon name="agent" size={14} color="var(--agent)" />
           <b>Summary</b>
           <span style={{ flex: 1 }} />
           <span class={`crew-lstate ${state.kind}`}>
@@ -193,7 +193,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
         )}
         {(speed || summary) && (
           <div class="crew-foot">
-            {speed && <span class="crew-speed"><Icon name="zap" size={11} />{speed}</span>}
+            {speed && <span class="crew-speed"><Icon name="zap" size={12} />{speed}</span>}
             <span style={{ flex: 1 }} />
             {summary && <LinkButton onClick={() => void copy()}>Copy summary</LinkButton>}
           </div>

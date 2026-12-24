@@ -36,7 +36,7 @@ function Face({ a, now }: { a: PresentedActivity; now: number }) {
   const dot = a.kind === "recording" || a.kind === "call";
   return (
     <>
-      {dot && p.live ? <span class="d-rec" aria-hidden="true" /> : <span class="d-ic" style={{ color: tintVar(p.tint) }}><Icon name={p.ended ? (a.icon ?? "check") : icon} size={13} /></span>}
+      {dot && p.live ? <span class="d-rec" aria-hidden="true" /> : <span class="d-ic" style={{ color: tintVar(p.tint) }}><Icon name={p.ended ? (a.icon ?? "check") : icon} size={14} /></span>}
       <span class="d-title" data-stale={p.stale ? "1" : undefined}>{p.title}</span>
       {p.trailing && <span class="d-num" style={{ color: tintVar(p.tint) }}>{p.trailing}</span>}
       {p.progress !== undefined && !percentOnly(p) && <span class="d-line" aria-hidden="true"><i style={{ width: `${Math.round(p.progress * 100)}%` }} /></span>}
@@ -172,7 +172,7 @@ export function Dock(p: DockProps) {
               <Face a={top} now={now} />
               {(rest.length > 0 || more > 0) && (
                 <span class="d-more" aria-hidden="true">
-                  {rest.map((x) => <span key={x.key} class="d-dot" title={x.title}><Icon name={iconFor(x)} size={11} /></span>)}
+                  {rest.map((x) => <span key={x.key} class="d-dot" title={x.title}><Icon name={iconFor(x)} size={12} /></span>)}
                   {more > 0 && <span class="d-n">+{more}</span>}
                 </span>
               )}
@@ -182,10 +182,10 @@ export function Dock(p: DockProps) {
               // Idle, the pill is still the island: with the shell's controls on it is a button whose only press is the hold.
               ? <button type="button" ref={(el) => { face.current = el; }} class="pill idle" aria-haspopup={offers ? "dialog" : undefined} aria-expanded={offers ? open : undefined}
                   aria-label={["Mini is idle", ...(offers ? ["Start a timer"] : []), ...(holdOn ? [HOLD_HINT] : [])].join(". ")} title={[...(offers ? ["Click to start a timer"] : []), ...(holdOn ? [HOLD_HINT] : [])].join(". ")}
-                  data-hold={holdOn ? "1" : undefined} {...holdProps} onClick={offers || holdOn ? onPill : undefined}><Icon name="agent" size={13} /><span class="d-title">Mini</span></button>
-              : <span ref={(el) => { face.current = el; }} class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title">Mini</span></span>
+                  data-hold={holdOn ? "1" : undefined} {...holdProps} onClick={offers || holdOn ? onPill : undefined}><Icon name="agent" size={14} /><span class="d-title">Mini</span></button>
+              : <span ref={(el) => { face.current = el; }} class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={14} /><span class="d-title">Mini</span></span>
           )}
-          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" title={top ? "Start voice" : undefined} data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={13} />{!top && <span>Voice</span>}</button>}
+          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" title={top ? "Start voice" : undefined} data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={14} />{!top && <span>Voice</span>}</button>}
         </div>
         {open && offers && (
           <div class="card start" role="dialog" aria-label="Start a timer">
