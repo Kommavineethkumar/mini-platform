@@ -38,6 +38,11 @@ describe("tags in the words", () => {
     expect(off(code, "plan")).toBe(code.replace(" #Plan", ""));
     expect(off("nothing here", "plan")).toBe("nothing here");
   });
+  it("leaves the title in a link and an address as they are written", () => {
+    const text = "See [[Trip #plan]], [the page](https://a.b/?q=#plan) and https://a.b/?q=#plan now #plan";
+    expect(off(text, "plan")).toBe(text.replace(/ #plan$/, ""));
+    expect(off("See [[Trip #plan]]", "plan")).toBe("See [[Trip #plan]]");
+  });
   it("says why when a tag has no place", () => {
     expect(takeTagOff("#home", "home")).toEqual({ why: "That tag is all this note says, so it stays." });
     expect(putTagOn("Notes\n```\nopen", "home")).toHaveProperty("why");
@@ -67,6 +72,12 @@ describe("joining", () => {
     expect(splitTitle(long).body).toBe(long);
     expect(splitTitle("![Beach](Pictures/a.png)")).toEqual({ title: "Beach", body: "![Beach](Pictures/a.png)" });
     expect(splitTitle("  \n")).toEqual({ title: "Untitled", body: "" });
+  });
+  it("a note that begins with a table or a block of code keeps all of it", () => {
+    const table = "| Room | Cost |\n|---|---|\n| Hall | 40 |", code = "```sh\n# start\nnpm test\n```";
+    expect(splitTitle(table).body).toBe(table);
+    expect(splitTitle(code).body).toBe(code);
+    expect(joinNotes([{ text: code }, { text: "Next" }], "")).toContain(`\n\n${code}\n\n## Next`);
   });
   it("closes a block of code left open, and leaves what is in one alone", () => {
     const joined = joinNotes([{ text: "Script\n```sh\n# not a heading" }, { text: "Next" }], "");

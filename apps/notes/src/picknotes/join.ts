@@ -13,8 +13,9 @@ export function splitTitle(text: string): { title: string; body: string } {
   const title = titleOf(text), at = titleSpan(text);
   if (!at) return { title, body: text.trim() };
   const start = text.lastIndexOf("\n", at.start - 1) + 1, found = text.indexOf("\n", at.end), end = found < 0 ? text.length : found;
-  // The line goes up into the heading only when the heading says all of it: a plain first line, or one that was a heading.
-  const whole = text.slice(at.start, at.end) === title && !text.slice(at.end, end).trim() && /^\s*(?:#{1,6}\s+)?$/.test(text.slice(start, at.start));
+  // The line goes up into the heading only when the heading says all of it: a plain first line, or one that was a heading. One that
+  // begins a table or a block of code belongs to what is under it.
+  const whole = !FENCE.test(text.slice(start, end)) && !title.includes("|") && text.slice(at.start, at.end) === title && !text.slice(at.end, end).trim() && /^\s*(?:#{1,6}\s+)?$/.test(text.slice(start, at.start));
   return { title, body: (whole ? text.slice(0, start) + text.slice(end) : text).replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd() };
 }
 

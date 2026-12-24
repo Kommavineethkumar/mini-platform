@@ -163,6 +163,19 @@ describe("new notes", () => {
     await press("Remove the new note"); await wait();
     expect(titles()).toEqual(["Open studio"]);
   });
+  it("the new note is not put away while the text it came from is not saved back", async () => {
+    await start(); await open(); await press("Make its own note"); await update();
+    const save = mocks.api.update.getMockImplementation();
+    mocks.api.update.mockRejectedValue(new Error("The disk is full."));
+    await press("Undo"); await wait();
+    expect(box().value).toBe(NOTE);
+    await press("Remove the new note"); await wait();
+    expect(mocks.store.get("n_1")?.text).not.toContain("Some words.");
+    expect([...mocks.store.values()].some((n) => n.text.includes("Some words."))).toBe(true);
+    mocks.api.update.mockImplementation(save as never);
+    await press("Remove the new note"); await wait();
+    expect(mocks.store.get("n_1")?.text).toBe(NOTE); expect(titles()).toEqual(["Open studio"]);
+  });
   it("Split into notes shows them first, then makes them all; a taken title gets a number", async () => {
     await start();
     mocks.store.set("n_c", { id: "n_c", text: "# costs", updatedAt: 1 });

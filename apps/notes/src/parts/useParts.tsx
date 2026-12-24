@@ -169,8 +169,10 @@ const words = left ? `${why} ${left === 1 ? "One new note was" : `${left} new no
     if (!d || d.over || tidying.current || fixed || composition.current || d.noteId !== noteId) return;
     tidying.current = true;
     try {
-      if (same(draftRef.current, d.after)) { put(d.before, lineOver(d.before, changeOf(d.after, d.before).from)); if (!await flush()) return; }
+      if (same(draftRef.current, d.after)) put(d.before, lineOver(d.before, changeOf(d.after, d.before).from));
       else if (!same(draftRef.current, d.before)) return;
+      // The new notes hold the only saved copy of their words until the note itself is saved with them again.
+      if (!await flush()) return;
       const said = await removeMade(d), over = `The note is as it was. ${said}`.trim();
       setDone((x) => (x === d ? { ...d, over } : x));
       announce(over);
