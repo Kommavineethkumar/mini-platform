@@ -1083,6 +1083,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_page_goes_above_the_others_only_when_asked_and_only_by_its_owner() {
+        let (cap, mock, _reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        let before = mock.seen().len();
+        run(&cap, app_call("a", "show", json!({"id": id, "viewInstance": "pane_a"}))).await.unwrap();
+        run(&cap, app_call("a", "show", json!({"id": id, "viewInstance": "pane_a", "front": true}))).await.unwrap();
+        assert_eq!(&mock.seen()[before..], [format!("visible {id} true"), format!("visible {id} true"), format!("front {id}")]);
+        assert!(run(&cap, app_call("a", "show", json!({"id": id, "viewInstance": "pane_b", "front": true}))).await.is_err());
+        assert!(run(&cap, app_call("b", "show", json!({"id": id, "viewInstance": "pane_a", "front": true}))).await.is_err());
+    }
+
+    #[tokio::test]
     async fn adoption_preserves_state_and_fences_previous_instance_cleanup() {
         let (cap, mock, reg) = setup();
         let id = create(&cap, "a", "pane_a").await;

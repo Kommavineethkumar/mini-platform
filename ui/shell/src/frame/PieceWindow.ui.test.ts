@@ -27,12 +27,13 @@ vi.mock("../state/store", async () => {
   };
 });
 import { labPieces, labsKnown } from "../state/labSignals";
-import { lockedNow } from "../state/audience";
+import { lockedNow as lockedRead } from "../state/audience";
 import { setSidePieces } from "../state/pieces";
 import { markReady, registerFrame } from "./bridge";
 import { PieceWindow } from "./PieceWindow";
 import { SidebarPieces } from "./sidebar/Pieces";
 
+const lockedNow = lockedRead as unknown as { value: boolean };
 let root: HTMLElement;
 beforeEach(() => { root = document.body.appendChild(document.createElement("div")); labPieces.value = true; labsKnown.value = true; lockedNow.value = false; sent.desktop.length = sent.forwarded.length = sent.closed = 0; });
 afterEach(() => { act(() => render(null, root)); root.remove(); labPieces.value = false; setSidePieces("w1", { count: 0 }); });

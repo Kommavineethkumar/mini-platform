@@ -1,32 +1,43 @@
-# Live pieces of a page
+# Live pieces of websites
 
-Status: a design with proofs, 2026-12-24. Nothing in Mini uses it. Pick a part of a web page (a search bar, a player, a timer) and keep using the real thing in a window of its own, in the sidebar, or over another site's page.
+Status: built 2026-12-24 behind the Labs switch **Live pieces of websites** (core setting `labs.pieces`, off). Covered by unit tests; not yet seen in a running Mini.
 
-A live card (live-cards.md) is a copy that can't be typed in. A piece is the site's page opened a second time with everything but the part hidden, so it works, updates and stays signed in.
+Pick a part of a web page (a search bar, a player, a timer) and keep using the real thing in a small window, in the sidebar, or on another website. A live card ([live-cards.md](live-cards.md)) is a copy that can't be typed in. A piece is the site's page opened a second time with everything but the part hidden, so it works, updates and stays signed in.
 
-## Decided
+## Using it
 
-- Results of a search from a piece open in a new tab, for now. Opening them in the piece may come later.
-- Open: where a piece sits in another page (pick: a strip at an edge, for which the page makes room), on which pages it shows (pick: that site), whether the sidebar may hold a working page (pick: yes, for pieces only; it bends D23), and which pages stay out (pick: `onNeverList` sites; mail and health only over other pages).
+1. In the Browser: More, **Use part of this page…**, press the part. With the switch off the same row is Pop out part of page, as before.
+2. Pick a place: **In a small window**, **In the sidebar**, or one of the websites open in a tab.
+3. The piece's own menu opens its page, moves it, or removes it (with Undo).
+
+## Decided (Pavi, 2026-12-24)
+
+- All three places. Results of a search from a piece open in a new tab, for now.
+- On another website a piece is a strip along the top or bottom edge, for which the page makes room. It shows on every page of that site, or on one page when the person says so.
+- The sidebar may hold a working page, for pieces only (an exception to D23).
+- Parts of sign-in, bank and payment pages can't be taken, nor a part with a password or card field. Mail and health pages may be in a window or the sidebar, never on another website (`mayBePiece`, `mayGoOnPage` in `piece.ts`).
 
 ## How
 
 | Part | Way |
 | --- | --- |
-| The page | `host.webview` of the Browser's own view, in the picked tab's profile. Not a tab: no history, no owner record, not in the agent's reach. No new permission |
-| Only the part | `apps/browser/src/pieces/pieceScript.ts`: hides by visibility, shows what the part names in `aria-controls` and `aria-owns`, says its size |
-| Growing | `grown` in `piece.ts`: over the page below, or above near the bottom |
-| Leaving | A link or a GET form the browser would follow is handed over as an address for a tab. Anything else that leaves (a script, a POST) keeps going: the page itself becomes the tab (`adopt` where the view differs), and the piece opens afresh |
-| Over a page | A second native page above the first. Order follows creation on every desktop, so it needs a `raise` after a page is made or woken: `reorder_overlay` (GTK), `sortSubviews` as in `lift.rs` (macOS), `SetWindowPos` (Windows). An off-screen engine draws in the Browser's own HTML, so there it is CSS |
-| Which engine | The one of the page it lies on: a page drawn in HTML would be under a native one |
+| The page | `host.webview` of a Browser view, always in the built-in engine, in the picked tab's profile. A tab in another engine has its cookies copied first. Not a tab: no history, not in the agent's reach. No new permission |
+| Only the part | `pieces/pieceScript.ts`: hides by visibility, moves the part to the corner, shows what the part names in `aria-controls` and `aria-owns`, says its size when asked |
+| Running it | `pieces/runPiece.ts`: opens the page over its place, asks its state, follows its size, puts it away under menus |
+| Growing | `grown` in `piece.ts`: over what is below, or above near the end of the window. Only then does it lie over another page, so only then is `show` sent with `front: true` |
+| Leaving | A followed link or a GET form is handed over as an address and opens in a tab. When a press made the page go somewhere by itself, that address opens in a tab and the piece goes back to its own page. What was sent by POST is not sent again: the tab opens the address only. A page that moves with no press opens nothing |
+| Asking | A piece answers no to camera, location, file and sign-in questions, and says that its page can answer them |
+| Sleep | Unused, unchanged and with nothing typed for 10 minutes it becomes a picture and its page closes. A press wakes it |
+| Kept | `browser.pieces` in the Browser's storage, per workspace: at most 12, and 4 in one place. A window carries its own piece |
 
-Never an iframe in the other page, and never the part's HTML copied into it: sites refuse frames, cookies are blocked there, and the page could cover a frame or read a copy.
+- **Window** (`native/piece.rs`, `ui/shell/src/frame/PieceWindow.tsx`): a pop-out window with no title bar of the system's, always on top. The shell draws a 24 px bar that is always there, because the page lies over everything below it. The window follows the piece's height (`{type:"window", op:"fit", h}`): its top stays, unless it would pass the end of the screen.
+- **Sidebar** (`frame/sidebar/Pieces.tsx`): one Browser frame shows all of them. The shell knows only how many there are and how tall they are. Hiding the sidebar or folding the section closes their pages, so words not yet sent are lost then.
+- **Another website** (`ui/PieceStrip.tsx`): the strip is the Browser's own, beside the page, and the piece's page lies over the strip. Never an iframe in the other page, and never the part's HTML copied into it: sites refuse frames, cookies are blocked there, and the page could cover a frame or read a copy. The other page is told nothing, so all it can notice is that its window became a little lower.
 
-## Proofs
+## Not seen yet
 
-- `apps/browser/src/pieces/pieces.proof.test.ts`: a stand-in with the shape of Google's home page on that day (584 x 52, and 584 x 459 with suggestions). Also shows that today's Pop out part of page hides the suggestions of a bar picked by itself.
-- `spikes/live-pieces/stack.py`: real presses on two boxes in a GtkOverlay. A page made after the piece takes the presses meant for it, until the piece is raised.
+In a real engine: the hiding on many sites, typing with an input method, zoom in a narrow place, the raise on macOS and Windows, and the window without a title bar. `spikes/live-pieces/stack.py` showed on Linux that a page made later takes presses meant for the piece until it is raised.
 
-## Not proved
+## Later
 
-In a real engine: the hiding, typing with an input method, scrolling the part to the corner of its view, zoom in a narrow place, the raise on macOS and Windows, how far a piece trails a scrolling page, and handing a page over to a tab.
+A free spot over the page, results inside the piece, and a page that becomes the tab when a piece leaves (so that a POST keeps its answer).
