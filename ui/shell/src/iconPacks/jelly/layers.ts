@@ -93,23 +93,27 @@ import f88 from "./dev.mini.spending/1-back.svg?raw";
 import f89 from "./dev.mini.spending/2-body.svg?raw";
 import f90 from "./dev.mini.spending/3-detail.svg?raw";
 import f91 from "./dev.mini.sysmon/1-body.svg?raw";
-import f92 from "./dev.mini.teamboard/1-back.svg?raw";
-import f93 from "./dev.mini.teamboard/2-body.svg?raw";
-import f94 from "./dev.mini.teamboard/3-body2.svg?raw";
-import f95 from "./dev.mini.terminal/1-body.svg?raw";
-import f96 from "./dev.mini.terminal/2-detail.svg?raw";
-import f97 from "./dev.mini.theme-dusk/1-body.svg?raw";
-import f98 from "./dev.mini.theme-dusk/2-detail.svg?raw";
-import f99 from "./dev.mini.theme-dusk/3-accent.svg?raw";
-import f100 from "./dev.mini.trips/1-back.svg?raw";
-import f101 from "./dev.mini.trips/2-body.svg?raw";
-import f102 from "./dev.mini.trips/3-detail.svg?raw";
-import f103 from "./dev.mini.vault/1-body.svg?raw";
-import f104 from "./dev.mini.vault/2-detail.svg?raw";
-import f105 from "./dev.mini.vault/3-detail.svg?raw";
-import f106 from "./dev.mini.vault/4-accent.svg?raw";
-import f107 from "./dev.mini.voice/1-back.svg?raw";
-import f108 from "./dev.mini.voice/2-body.svg?raw";
+import f92 from "./dev.mini.tables/1-back.svg?raw";
+import f93 from "./dev.mini.tables/2-body.svg?raw";
+import f94 from "./dev.mini.tables/3-detail.svg?raw";
+import f95 from "./dev.mini.tables/4-accent.svg?raw";
+import f96 from "./dev.mini.teamboard/1-back.svg?raw";
+import f97 from "./dev.mini.teamboard/2-body.svg?raw";
+import f98 from "./dev.mini.teamboard/3-body2.svg?raw";
+import f99 from "./dev.mini.terminal/1-body.svg?raw";
+import f100 from "./dev.mini.terminal/2-detail.svg?raw";
+import f101 from "./dev.mini.theme-dusk/1-body.svg?raw";
+import f102 from "./dev.mini.theme-dusk/2-detail.svg?raw";
+import f103 from "./dev.mini.theme-dusk/3-accent.svg?raw";
+import f104 from "./dev.mini.trips/1-back.svg?raw";
+import f105 from "./dev.mini.trips/2-body.svg?raw";
+import f106 from "./dev.mini.trips/3-detail.svg?raw";
+import f107 from "./dev.mini.vault/1-body.svg?raw";
+import f108 from "./dev.mini.vault/2-detail.svg?raw";
+import f109 from "./dev.mini.vault/3-detail.svg?raw";
+import f110 from "./dev.mini.vault/4-accent.svg?raw";
+import f111 from "./dev.mini.voice/1-back.svg?raw";
+import f112 from "./dev.mini.voice/2-body.svg?raw";
 
 /** Each app's icon in this pack cut into layers, back first, as SVG text, by app id. */
 export const LAYERS: Readonly<Record<string, readonly string[]>> = {
@@ -145,10 +149,11 @@ export const LAYERS: Readonly<Record<string, readonly string[]>> = {
   "dev.mini.sharedcosts": [f85, f86, f87],
   "dev.mini.spending": [f88, f89, f90],
   "dev.mini.sysmon": [f91],
-  "dev.mini.teamboard": [f92, f93, f94],
-  "dev.mini.terminal": [f95, f96],
-  "dev.mini.theme-dusk": [f97, f98, f99],
-  "dev.mini.trips": [f100, f101, f102],
-  "dev.mini.vault": [f103, f104, f105, f106],
-  "dev.mini.voice": [f107, f108],
+  "dev.mini.tables": [f92, f93, f94, f95],
+  "dev.mini.teamboard": [f96, f97, f98],
+  "dev.mini.terminal": [f99, f100],
+  "dev.mini.theme-dusk": [f101, f102, f103],
+  "dev.mini.trips": [f104, f105, f106],
+  "dev.mini.vault": [f107, f108, f109, f110],
+  "dev.mini.voice": [f111, f112],
 };

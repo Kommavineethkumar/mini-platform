@@ -1,6 +1,7 @@
 // What the team said about an app that is being made: the same rows for the person who tries it and for the one who makes it.
-import { ago, Avatar, Button } from "@mini/kit";
-import type { TeamComment } from "../core/teamApps";
+import { ago, Avatar, Button, Icon } from "@mini/kit";
+import { answerLines, olderAnswers } from "../core/teamAnswers";
+import type { TeamAnswer, TeamComment } from "../core/teamApps";
 
 export interface TeamCommentsProps {
   comments: readonly TeamComment[];
@@ -40,6 +41,18 @@ export function TeamComments({ comments, number, onPart, onChange, onDone, onUns
           </div>
         </li>
       ))}
+    </ul>
+  );
+}
+
+/** Who says that this version looks good and who wants changes; what was said of an older one stands under it. Nothing when nobody has. */
+export function TeamAnswers({ answers, version }: { answers: readonly TeamAnswer[]; version: string }) {
+  const now = answerLines(answers, version), before = olderAnswers(answers, version);
+  if (!now.length && !before.length) return null;
+  return (
+    <ul class="bd-answers" aria-label="What the team thinks">
+      {now.map((l) => <li key={String(l.good)}><Icon name={l.good ? "check" : "edit"} size={14} /><span>{l.text}</span></li>)}
+      {before.map((t) => <li key={t} class="muted small"><Icon name="history" size={14} /><span>{t}</span></li>)}
     </ul>
   );
 }

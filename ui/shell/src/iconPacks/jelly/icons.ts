@@ -33,12 +33,13 @@ import f28 from "./dev.mini.schedule/icon.svg?raw";
 import f29 from "./dev.mini.sharedcosts/icon.svg?raw";
 import f30 from "./dev.mini.spending/icon.svg?raw";
 import f31 from "./dev.mini.sysmon/icon.svg?raw";
-import f32 from "./dev.mini.teamboard/icon.svg?raw";
-import f33 from "./dev.mini.terminal/icon.svg?raw";
-import f34 from "./dev.mini.theme-dusk/icon.svg?raw";
-import f35 from "./dev.mini.trips/icon.svg?raw";
-import f36 from "./dev.mini.vault/icon.svg?raw";
-import f37 from "./dev.mini.voice/icon.svg?raw";
+import f32 from "./dev.mini.tables/icon.svg?raw";
+import f33 from "./dev.mini.teamboard/icon.svg?raw";
+import f34 from "./dev.mini.terminal/icon.svg?raw";
+import f35 from "./dev.mini.theme-dusk/icon.svg?raw";
+import f36 from "./dev.mini.trips/icon.svg?raw";
+import f37 from "./dev.mini.vault/icon.svg?raw";
+import f38 from "./dev.mini.voice/icon.svg?raw";
 
 /** Each app's icon in this pack, as SVG text, by app id. */
 export const ICONS: Readonly<Record<string, string>> = {
@@ -74,10 +75,11 @@ export const ICONS: Readonly<Record<string, string>> = {
   "dev.mini.sharedcosts": f29,
   "dev.mini.spending": f30,
   "dev.mini.sysmon": f31,
-  "dev.mini.teamboard": f32,
-  "dev.mini.terminal": f33,
-  "dev.mini.theme-dusk": f34,
-  "dev.mini.trips": f35,
-  "dev.mini.vault": f36,
-  "dev.mini.voice": f37,
+  "dev.mini.tables": f32,
+  "dev.mini.teamboard": f33,
+  "dev.mini.terminal": f34,
+  "dev.mini.theme-dusk": f35,
+  "dev.mini.trips": f36,
+  "dev.mini.vault": f37,
+  "dev.mini.voice": f38,
 };

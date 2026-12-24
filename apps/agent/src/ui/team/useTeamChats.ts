@@ -1,0 +1,129 @@
+// What the Shared chats page and the share dialog both stand on: the list's room, what this device remembers, and the few things
+// a person can do. One room is open for both. docs/design/agent-shared-chats.md
+import { useCollabRoom } from "@mini/kit";
+import type { CollabScope } from "@mini/sdk";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { readChatWithRuns } from "../../core/recall";
+import { fetchCopy, OFFLINE, ShareProblem } from "../../core/team/copy";
+import { type Device, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
+import { type Desk, type ListRoom, type Parcel, shareChat, stopSharing, sweep, updateChat } from "../../core/team/jobs";
+import { chatRows, checkChat, CHATS_ROOM, type Choices, choicesOf, copyRoom, mayStop, parseCopy, type Person, type SharedChat, type SharedTurn } from "../../core/team/shared";
+import type { Controller } from "../controller";
+import { opener, teamName, useRoom } from "./rooms";
+
+export type TeamState = "loading" | "failed" | "removed" | "offline" | "live";
+/** The person's own chat behind a share, compared with what they shared. */
+export type OwnState = { kind: "here"; chat: string; /** Messages that came after, and were neither shared nor left out. */ fresh: number } | { kind: "gone" };
+export interface TeamHost {
+  team: string;
+  scopeKey: string;
+  me: Person | undefined;
+  rows: SharedChat[];
+  state: TeamState;
+  retry: () => void;
+  readOnly: boolean;
+  mark: (chat: SharedChat) => "New" | "Updated" | undefined;
+  mayStop: (chat: SharedChat) => boolean;
+  read: (chat: SharedChat, signal: AbortSignal) => Promise<SharedTurn[]>;
+  /** Undefined for a chat someone else shares, or one this device knows nothing about. */
+  own: (chat: SharedChat) => Promise<OwnState | undefined>;
+  stop: (chat: SharedChat) => Promise<void>;
+  /** One of the person's own chats, as the dialog shows it, with what they shared of it before. */
+  prepare: (chatId: string) => Promise<{ title: string; choices: Choices; before?: { chat: SharedChat; mine: Mine } } | undefined>;
+  send: (parcel: Parcel, replaces: SharedChat | undefined, signal: AbortSignal) => Promise<SharedChat | undefined>;
+}
+
+const BROKEN = "This copy can't be read by this version of Mini. Update Mini, then try again.";
+
+export function useTeamChats(c: Controller, scope: CollabScope | undefined, showing: boolean): TeamHost | undefined {
+  const mini = c.mini, workspace = mini.context?.workspace, scopeKey = scope?.key;
+  const { room, failed, retry } = useRoom(mini, scope ? CHATS_ROOM : null, scopeKey, checkChat);
+  const live = useCollabRoom(room);
+  const rows = useMemo(() => chatRows(live.entries), [live.entries]);
+  const me = scope?.self?.id ? { id: scope.self.id, name: (scope.self.name || "Someone").trim() || "Someone" } : undefined;
+  const readOnly = !scope?.capabilities.canWrite || !me || (!!room && live.readOnly);
+  const state: TeamState = failed ? "failed" : !room || live.status === "loading" ? "loading" : live.status === "access-removed" || live.status === "closed" ? "removed" : live.status === "offline" ? "offline" : "live";
+  const open = useMemo(() => opener(mini), [mini]);
+  const device = useMemo<Device | undefined>(() => scopeKey === undefined ? undefined : deviceFor(mini.kv as unknown as DeviceKv, workspace, scopeKey), [mini, workspace, scopeKey]);
+
+  // Work that is under way stops when the team changes or the last of the page and the dialog closes.
+  const visit = useRef(new AbortController());
+  useEffect(() => { const mine = new AbortController(); visit.current = mine; return () => mine.abort(); }, [scopeKey]);
+  const desk = (signal: AbortSignal): Desk => {
+    if (!room || !device || !me || scopeKey === undefined) throw new ShareProblem(OFFLINE);
+    return { open, list: room as unknown as ListRoom, device, scopeKey, me, signal };
+  };
+  useEffect(() => {
+    if (!room || !device || !me || state !== "live" || readOnly) return;
+    void sweep(desk(visit.current.signal)).catch(() => {});
+  }, [room, device, state === "live", readOnly]);
+
+  // A mark stays until the chat is read or the visit ends, while the device already knows these were seen.
+  const [marks, setMarks] = useState<{ of: string | undefined; seen: Record<string, number> }>();
+  useEffect(() => {
+    if (!device || !showing) return;
+    let current = true;
+    device.read("seen").then((seen) => { if (current) setMarks({ of: scopeKey, seen }); }, () => {});
+    return () => { current = false; };
+  }, [device, showing]);
+  const settled = state === "live" || state === "offline", ids = rows.map((r) => `${r.id}:${r.version}`).join(" ");
+  useEffect(() => {
+    if (!showing || !settled || !device || marks?.of !== scopeKey) return;
+    void device.change("seen", (seen) => { for (const id of Object.keys(seen)) delete seen[id]; for (const r of rows) seen[r.id] = r.version; }).catch(() => {});
+  }, [showing, settled, device, ids, marks?.of]);
+
+  const copies = useRef(new Map<string, SharedTurn[]>());
+  useEffect(() => { copies.current.clear(); }, [scopeKey, showing]);
+  const read = useCallback(async (chat: SharedChat, signal: AbortSignal) => {
+    const seen = () => setMarks((now) => now?.of === scopeKey && now?.seen[chat.id] !== chat.version ? { of: scopeKey, seen: { ...now?.seen, [chat.id]: chat.version } } : now);
+    const held = copies.current.get(chat.copy);
+    if (held) { seen(); return held; }
+    if (scopeKey === undefined || !device) throw new ShareProblem(OFFLINE);
+    try {
+      const turns = parseCopy(await fetchCopy(open, copyRoom(chat.copy), scopeKey, chat, signal));
+      if (!turns) throw new ShareProblem(BROKEN);
+      if (!signal.aborted) { copies.current.set(chat.copy, turns); seen(); }
+      return turns;
+    } finally { void device.forget(copyRoom(chat.copy)).catch(() => {}); } // Reading a chat leaves no copy of it here.
+  }, [open, scopeKey, device]);
+
+  if (!scope || scopeKey === undefined) return undefined;
+  const place = { workspaceId: scope.workspaceId, projectId: scope.projectId };
+  const choices = async (chatId: string) => {
+    const found = await readChatWithRuns(c.store, chatId);
+    return found && { title: found.conv.title, choices: choicesOf(found.conv, found.runs, found.children, place) };
+  };
+  return {
+    team: teamName(scope), scopeKey, me, rows, state, retry, readOnly, read,
+    mark: (chat) => {
+      if (marks?.of !== scopeKey || chat.by.id === me?.id) return undefined;
+      const seen = marks.seen[chat.id];
+      return seen === undefined ? "New" : seen < chat.version ? "Updated" : undefined;
+    },
+    mayStop: (chat) => mayStop(chat, me?.id, scope.role),
+    own: async (chat) => {
+      const mine = (await device?.read("mine"))?.[chat.id];
+      if (!mine) return undefined;
+      const now = await choices(mine.chat);
+      if (!now) return { kind: "gone" };
+      const known = new Set([...mine.sent, ...mine.kept]);
+      return { kind: "here", chat: mine.chat, fresh: now.choices.ok ? now.choices.turns.filter((t) => !known.has(t.id)).length : 0 };
+    },
+    stop: (chat) => stopSharing(desk(visit.current.signal), chat),
+    prepare: async (chatId) => {
+      const now = await choices(chatId);
+      if (!now) return undefined;
+      const all = (await device?.read("mine")) ?? {};
+      const chat = rows.find((r) => r.by.id === me?.id && all[r.id]?.chat === chatId), mine = chat && all[chat.id];
+      return { ...now, ...(chat && mine ? { before: { chat, mine } } : {}) };
+    },
+    // It stops when the person says so, and when the team changes.
+    send: async (parcel, replaces, signal) => {
+      const stop = new AbortController(), end = () => stop.abort(), ends = visit.current.signal;
+      signal.addEventListener("abort", end);
+      ends.addEventListener("abort", end);
+      try { return replaces ? await updateChat(desk(stop.signal), replaces.id, parcel) : await shareChat(desk(stop.signal), parcel); }
+      finally { signal.removeEventListener("abort", end); ends.removeEventListener("abort", end); }
+    },
+  };
+}

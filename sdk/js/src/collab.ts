@@ -1167,7 +1167,12 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       emit({ k: "resync" });
       return;
     }
-    if (!online) { void sync(); return; }
+    if (!online) {
+      // The first read may have been answered before this change was made, and is online by the time `sync` looks: read on after it.
+      if (!loaded) catchUpRequested = true;
+      void sync();
+      return;
+    }
     if (d.session === session) return;
     if (differentGeneration(d)) { emit({ k: "resync" }); return; }
     if (!Array.isArray(d.ops)) { observe([], d.head); void catchUp(); return; }

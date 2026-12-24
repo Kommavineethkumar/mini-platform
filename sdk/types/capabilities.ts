@@ -38,7 +38,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "host.webview": return { id, title: "Web pages", sentence: "Show web pages inside Mini", sensitive: false };
     case "vault": return { id, title: "Vault", sentence: "Use saved logins and keys when you or a rule allows it. Secrets are never shown to the app", sensitive: true };
     case "model": return { id, title: "AI models", sentence: "Ask your connected AI models, using your keys", sensitive: false };
-    case "condense": return { id, title: "Shorten text", sentence: "Shorten text it shows you with your AI model, for display only", sensitive: false };
+    case "condense": return { id, title: "Shorten or translate text", sentence: "Shorten or translate text it shows you with your AI model, for display only", sensitive: false };
     case "actions.invoke": {
       // Narrowed with `actions` (mini_contract::invoke_scope): the same words as the host's install review.
       const only = list(k.actions);
