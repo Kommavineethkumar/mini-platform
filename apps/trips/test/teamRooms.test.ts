@@ -404,6 +404,14 @@ describe("what to do before going", () => {
     await fresh();
   });
 
+  it("cannot be taken from somebody who has done it since", async () => {
+    const id = await add(asha, "Change money", { who: "me" });
+    const was = await until(async () => { await ben.trips.writer().fresh(lisbon); return (await ben.full(lisbon)).todo?.find((x) => x.id === id); });
+    await asha.here("trips.todo.update.v1", { trip: lisbon, item: id, done: true });
+    const made: Made = { read: { id: `j.${id}`, was: shownOf(`j.${id}`, was) } };
+    expect(await said((async () => worker["trips.todo.update.v1"]({ trip: lisbon, item: id, who: "me", instead: true }, ben.trips.ctx(made)))())).toContain("Asha changed this");
+    expect((await ben.full(lisbon)).todo?.find((x) => x.id === id)).toMatchObject({ who: "u1", done: true });
+  });
   it("is told in the morning to each who still has to do it, and to who does not go only what they took on", async () => {
     const day = localDay(Date.now()), vic = mini("u3", "Vic"), notice = fakeSchedule();
     await until(async () => (await vic.rows()).some((t) => t.id === lisbon && !t.shared?.unread));

@@ -617,7 +617,10 @@
         "kind": "text",
         "template": "Adds the card “{front}” to the deck {deck}"
       },
-      "handler": "worker"
+      "handler": "worker",
+      "card": {
+        "kind": "other"
+      }
     },
     {
       "id": "flashcards.cards.update.v1",
