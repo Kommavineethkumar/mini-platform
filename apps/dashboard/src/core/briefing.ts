@@ -145,7 +145,9 @@ function recipesLine(s: AppSource): BriefSection {
   const failed = all.filter((i) => i.tint === "danger").length;
   const next = all[0];
   const headline = `Next: ${next.title}${next.badge ? ` · ${next.badge}` : ""}`;
-  return line(base, failed ? "attention" : "ok", failed ? `${headline} · ${plural(failed, "routine")} failed last time` : headline, failed ? `${failed} failed` : `${all.length} scheduled`, failed, brief(all));
+  // On a day when some ran by themselves the widget's foot says how many (Recipes' away.ts); otherwise it only opens Recipes.
+  const foot = s.data?.footer?.text ?? "", ran = / today$/.test(foot) ? ` · ${foot}` : "";
+  return line(base, failed ? "attention" : "ok", failed ? `${headline} · ${plural(failed, "routine")} failed last time` : `${headline}${ran}`, failed ? `${failed} failed` : `${all.length} scheduled`, failed, brief(all));
 }
 
 const hhmm = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
