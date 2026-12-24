@@ -262,7 +262,7 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
   const failed = last && current && turn.status === "failed";
   const asked = splitPointed(turn.ask);
   return (
-    <article class="bd-turn" aria-current={current ? "step" : undefined}>
+    <article class="bd-turn" aria-label={asked.said.trim() ? `You asked: ${asked.said.trim()}` : undefined} aria-current={current ? "step" : undefined}>
       {(current || undone) && <p class="muted small">{current ? "Current draft" : "Undone"}</p>}
       <div class="bd-turn-askrow">
         {onReuse && asked.said.trim() && <span class="bd-turn-reuse"><IconButton icon="rotate-left" size={12} label="Put this ask back in the box" onClick={onReuse} /></span>}
@@ -427,7 +427,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             : null)),
         ])}
         {ask?.answering && (
-          <article class="bd-turn bd-asked" aria-busy="true">
+          // The answer is written word by word: silent here, and read once when it takes its place in the chat.
+          <article class="bd-turn bd-asked" aria-live="off" aria-label={`You asked: ${ask.answering.q}`}>
             <p class="bd-turn-ask"><span class="bd-asked-tag">Question</span>{ask.answering.q}</p>
             {ask.answering.soFar
               ? <p class="bd-asked-say">{ask.answering.soFar}</p>

@@ -55,6 +55,12 @@ describe("Thread", () => {
     expect(box().placeholder).toBe("Ask for a change");
   });
 
+  it("keeps an answer still being written out of what is read aloud, and names each turn by what was asked", () => {
+    show({ turns: [turn("a", { ask: "Add a timer" })], head: 0, ask: { asked: [], answering: { q: "What does it keep?", soFar: "It ke" }, onAsk: vi.fn(), onStop: vi.fn() } });
+    const names = [...root.querySelectorAll("article")].map((a) => [a.getAttribute("aria-label"), a.getAttribute("aria-live")]);
+    expect(names).toEqual([["You asked: Add a timer", null], ["You asked: What does it keep?", "off"]]);
+  });
+
   it("replaces the progress line in place", () => {
     const base = { onSend: vi.fn(), onStop: vi.fn(), turns: [], head: -1 };
     show({ ...base, running: { ask: "A timer", progress: "Reading your request…" } });
