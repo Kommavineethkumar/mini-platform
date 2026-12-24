@@ -25,6 +25,7 @@ import { activitySheet, wireActivity } from "../state/teamActivity";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireAlone } from "../state/teamSize";
 import { wireStatus } from "../state/teamStatus";
+import { wireZone } from "../state/teamZone";
 import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
@@ -113,9 +114,9 @@ function DiscussionMount() {
   return discussionSheet.value ? <ItemDiscussion /> : null;
 }
 
-/** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
+/** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves and what time it is for them. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAlone(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAlone(); wireZone(); }), []);
   useEffect(() => wireCover(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }

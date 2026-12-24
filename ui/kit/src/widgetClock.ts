@@ -8,7 +8,7 @@ export const EACH_MINUTE = 4_102_444_800_000;
 const MIN = 60_000, DAY_MIN = 1440;
 
 /** The wall clock in `zone` as minutes since 1970 there, or null for a zone this runtime does not know. No zone: the reader's own. */
-function wallMinutes(now: number, zone?: string): number | null {
+export function wallMinutes(now: number, zone?: string): number | null {
   try {
     const p = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }).formatToParts(now);
     const n = (t: string) => Number(p.find((x) => x.type === t)?.value);

@@ -61,10 +61,6 @@ button.idisc-dec:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .idisc-write { position: relative; }
 .idisc-foot textarea { display: block; width: 100%; height: auto; min-height: calc(2 * var(--row)); max-height: calc(6 * var(--row)); padding: var(--sp-15) var(--sp-25); box-sizing: border-box; resize: none; field-sizing: content; overflow-y: auto; font: inherit; font-size: var(--field-fs); }
 .idisc-foot input { width: 100%; box-sizing: border-box; }
-/* What the person chosen says of themselves, under the choice. Empty, it takes no room between its neighbours. */
-.idisc-says { font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
-.idisc-says:empty { position: absolute; }
-.idisc-says p { margin: 0; }
 .idisc-send { display: flex; justify-content: flex-end; gap: var(--sp-15); }
 .btn.idisc-ask { margin-inline-end: auto; }
 .idisc-failed { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-15); }
