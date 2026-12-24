@@ -589,7 +589,7 @@ body {
 .park-line { display: flex; justify-content: center; gap: var(--sp-15); min-height: calc(1.45 * var(--fs-sm)); margin: 0; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .park-said { color: var(--ok-ink); }
 .parked ul { gap: var(--sp-2); }
-.parked li { display: grid; }
+.parked li { display: grid; gap: 0; }
 .parked-t { color: var(--ink2); font-size: var(--fs-body); }
 .parked-acts { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); }
 .parked-said { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-2); margin: 0; }
@@ -723,14 +723,14 @@ body {
 .btn.sites-choose { font-weight: var(--fw-regular); }
 .sites-acts { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--sp-3); }
 .sites-acts .btn { font-weight: var(--fw-medium); }
-.sites-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); width: 100%; max-width: 340px; padding: var(--sp-4); justify-items: center; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
+.sites-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); width: 100%; max-width: 320px; padding: var(--sp-4); justify-items: center; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
 .sites-edit h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); text-align: center; }
 .sites-how { margin: calc(-1 * var(--sp-15)) 0 0; font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--muted); text-align: center; text-wrap: balance; }
-.sites-chips { justify-content: center; }
+.sites-chips { justify-content: center; min-width: 0; max-width: 100%; }
 .sites-edit .sites-chips .chip { max-width: 100%; }
 .sites-edit .intention { max-width: none; background: var(--ground); }
 .sites-error { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); text-align: center; text-wrap: balance; }
-.kept-pages { width: 100%; max-width: 340px; }
+.kept-pages { width: 100%; max-width: 320px; }
 .kept-gone { justify-items: center; }
 .kept-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
 .kept-head h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
