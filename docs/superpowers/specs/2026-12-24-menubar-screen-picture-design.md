@@ -11,7 +11,9 @@ Choosing a picture makes the menu bar window step aside. On a Mac the system's o
 Escape gives up. The window comes back where it was, on the view and the words they left, with the picture above the words, large enough
 to check. They say what to do with it and send, or take it out with the x.
 
-Where the computer cannot take pictures (Windows, Linux on Wayland), the + is the plain "Add what you copied" button.
+On Windows Mini copies every screen once and lays the copy over them, darker (`screen_picture/win.rs`). The person draws a part, or points at a window, and it shows as it was, with a line around it. The part or the window is then cut from the copy: what another window covered stays covered. Escape, a right click or another app coming to the front gives up. Nothing is written to a file and the clipboard is left alone.
+
+Where the computer cannot take pictures (Linux on Wayland), the + is the plain "Add what you copied" button.
 
 ## Permission
 

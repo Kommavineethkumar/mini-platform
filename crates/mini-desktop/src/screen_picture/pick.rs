@@ -75,7 +75,7 @@ impl Pixels {
         let mut rgb = Vec::with_capacity(part.width() as usize * part.height() as usize * 3);
         for y in (part.top - self.at.top) as usize..(part.bottom - self.at.top) as usize {
             let row = &self.bgrx[y * stride + skip..][..wide];
-            rgb.extend(row.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]));
+            rgb.extend(row.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]));
         }
         let mut out = Vec::new();
         let mut png = png::Encoder::new(&mut out, part.width() as u32, part.height() as u32);
