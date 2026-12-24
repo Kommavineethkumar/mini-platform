@@ -112,12 +112,12 @@ it("tells someone who can only look, without a button to move them", async () =>
   expect(buttons().map((b) => b.getAttribute("aria-label"))).toEqual(["Dismiss"]);
 });
 
-it("gives way to Undo and to a failed change, one line at a time", async () => {
+it("stays while Undo is offered over the foot of the board, and gives way to a failed change", async () => {
   await open();
   await act(async () => { root.querySelector('[data-card="e"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true })); });
   await flush();
-  expect(notices()).toEqual(["Card moved to Building"]);
-  await press("Dismiss");
+  expect(notices()).toEqual([LINE, "Card moved to Building"]);
+  await act(async () => { root.querySelector<HTMLButtonElement>('.creative-undo [aria-label="Dismiss"]')?.click(); });
   expect(notices()).toEqual([LINE]);
   shared.gate.fail = new Error("No answer.");
   await press("Move them to Done");

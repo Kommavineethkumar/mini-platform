@@ -11,6 +11,7 @@ import { sharedViews } from "../state/sharedItems";
 import { connection, focused } from "../state/store";
 import { closeShelf, keepForTeam, keptEntry, loadShelf, moveOnShelf, placeName, rowsOf, setShelfNote, shelfIsOld, shelfOf, shelfSheet, takeOffShelf, type ShelfRow } from "../state/teamShelf";
 import { SHELF_MAX, SHELF_NOTE_MAX } from "../state/teamShelfLogic";
+import { STOPS_FROM, useRowStops } from "../pages/common/rowStops";
 import { LookOnly } from "./LookOnly";
 import { focusFrontView } from "./focusReturn";
 import "./teamSheet.css";
@@ -76,6 +77,8 @@ function Rows({ list, rows, scope, canWrite, editing, setEditing, onOpen }: {
 }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   useListMotion(list, rows.map((r) => r.id));
+  // One stop for a long shelf: Up and Down go between the rows, Tab to the row's own menu. Not while a line is written in one.
+  useRowStops(() => list.current, "li", rows.length > STOPS_FROM && !editing);
   useKeepFocus(list); // a row taken off while it has the keyboard hands it to the next one
   // A row that changes places is taken out of the page for a moment, which drops the focus in it: give it back.
   const active = document.activeElement, held = list.current?.contains(active) ? (active as HTMLElement) : null;
