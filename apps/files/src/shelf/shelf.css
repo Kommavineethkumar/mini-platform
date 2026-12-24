@@ -50,8 +50,8 @@
 .shelf-why { color: var(--ink2); font-size: var(--fs-sm); }
 .shelf-meta { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
 .shelf-by { overflow: hidden; font-size: inherit; text-overflow: ellipsis; white-space: nowrap; }
-.shelf-mark { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
-.shelf-mark > i { flex: none; width: 6px; height: 6px; border-radius: var(--r-full, 999px); background: var(--progress); }
+.shelf-mark { display: inline-flex; flex: none; align-items: baseline; gap: var(--sp-1); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.shelf-mark > i { flex: none; align-self: center; width: 6px; height: 6px; border-radius: var(--r-full, 999px); background: var(--progress); }
 
 /* The folder's More button while something is new behind it. Its tooltip says what. */
 .more-news { position: relative; display: inline-flex; flex: none; }

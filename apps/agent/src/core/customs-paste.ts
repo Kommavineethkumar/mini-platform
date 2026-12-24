@@ -198,7 +198,7 @@ export type PasteBox = "message" | "aside";
 export function pasteLine(c: Pick<PasteCrossing, "roomName" | "notes" | "turns" | "hallway" | "selected">, box: PasteBox = "message"): string {
   const tail = box === "aside"
     ? "If you ask it, the model answering here reads it beside this chat."
-    : c.hallway ? "Sent from the hallway, every room can read it." : "If you send it, the agent here reads it.";
+    : c.hallway ? "Sent from outside your rooms, every room can read it." : "If you send it, the agent here reads it.";
   if (!c.notes && !c.turns && c.selected) return `This paste matches text you selected in a pane in ${c.roomName ?? "another room"}. ${tail}`;
   const where = c.roomName ? `kept in ${c.roomName}` : "kept in another room";
   const notes = c.notes === 1 ? "a note" : c.notes > 1 ? `${c.notes} notes` : "";

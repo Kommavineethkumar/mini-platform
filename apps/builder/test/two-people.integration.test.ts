@@ -39,6 +39,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     const second = await until("version 2 at Vic's", () => vic.list().find((a) => a.number === 2));
     expect(second.changed).toBe("A bigger title");
     expect((await vic.page(second)).html).toContain(body(2));
+    await asha.setDone(said.id, true, 2);
+    await until("which version answers it, at Vic's", () => vic.comments(first.key).find((c) => c.id === said.id)?.doneIn === 2);
     expect(vic.canWrite()).toBe(false);
     await expect(vic.say(second, "Hello")).rejects.toThrow();
     await expect(vic.answer(second, true)).rejects.toThrow();
@@ -46,6 +48,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await until("the new answer at Asha's", () => asha.answers(first.key)[0]?.good);
     expect(asha.answers(first.key)).toMatchObject([{ number: 2, version: second.version }]);
     expect(asha.comments(first.key)).toHaveLength(2);
+
+    // Asha shows two versions beside each other, Ben says which he prefers, and Vic can open both and say nothing.
+    await asha.show({ projectId: "p-1", name: "Habits", about: "", number: 2, page: { header, html: html(2) }, other: { number: 1, page: { header, html: html(1) } } });
+    const pair = await until("both versions at Vic's", () => vic.list().find((a) => a.other)), beside = pair.other?.version ?? "";
+    expect((await vic.page(pair, true)).html).toContain(body(1));
+    expect((await vic.page(pair)).html).toContain(body(2));
+    await expect(vic.pick(pair, beside)).rejects.toThrow();
+    await ben.pick(pair, beside);
+    expect(await until("Ben's pick at Asha's", () => asha.picks(pair.key)[0])).toMatchObject({ mine: false, number: 1, version: beside });
+    await show(2);
 
     // Ben suggests a version of it from his own copy. Asha can open it and use it; Vic can open it and not say that it is used.
     await ben.show({ projectId: "b-1", name: "Habits", about: "", number: 2, question: "Bigger title", page: { header, html: html(3) }, of: { app: second.key, number: second.number, version: second.version } });
@@ -57,6 +69,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     expect((await until("the word at Ben's", () => ben.list().find((a) => a.key === idea.key)?.used))).toMatchObject({ number: 3, both: true });
     await ben.takeBack(idea.key);
     await until("Ben's version to be gone", () => asha.suggested(second.key).length === 0);
+
+    // Ben asks for an app, Asha makes it, and it leads to what she shows. Vic reads it and can't add to it.
+    await ben.ask("Who has which key");
+    const wish = await until("Ben's ask at Asha's", () => asha.asks()[0]);
+    await asha.want(wish.id, true);
+    await asha.making(wish.id, "a-1");
+    expect(await until("Asha's word at Vic's", () => vic.asks().find((a) => a.wants.length && a.makers.length))).toMatchObject({ text: "Who has which key", by: "Ben", wants: ["Asha"], makers: [{ by: "Asha" }] });
+    await expect(vic.want(wish.id, true)).rejects.toThrow();
+    await ben.unask(wish.id);
+    await until("the ask to be gone at Asha's", () => asha.asks().length === 0);
 
     await asha.takeBack(first.key);
     await until("it to be gone at Ben's", () => ben.list().length === 0);

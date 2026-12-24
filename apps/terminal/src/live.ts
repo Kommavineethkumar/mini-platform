@@ -15,6 +15,7 @@ import { SecretCovers } from "./coverSecrets";
 import { isSecretPrompt } from "./history";
 import { pasteChord, shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import { LastCommand } from "./lastCommand";
+import type { Tell } from "./sameChat";
 import { PromptLine } from "./promptLine";
 import type { RerunNow } from "./rerun";
 import { SessionLog } from "./sessionLog";
@@ -89,6 +90,8 @@ export interface LiveHooks {
   /** Labs, What to do after a command fails: its Run again and Ask the Agent were pressed in this session. */
   onRunAgain?(id: string): void;
   onAskLast?(id: string): void;
+  /** The chat that waits for the command that ended last here (sameChat.ts). */
+  tellOf?(id: string): Tell | null;
   /** Open (or close) the list of the errors of the last command. */
   onListErrors?(): void;
   /** Living seams (labs): a paste from the clipboard (not a drop, a snippet or a history entry) reached this session's shell. */
@@ -458,8 +461,8 @@ export class LiveSession {
 
   /** Make or drop the command log and the pinned line, as the Labs settings say. Off, neither exists and no mark is kept. */
   private syncCommandLabs(): void {
-    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups, labsSayIt } = this.settings;
-    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups || labsSayIt)) {
+    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups, labsSayIt, labsSessionNote } = this.settings;
+    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups || labsSayIt || labsSessionNote)) {
       this.sticky?.dispose(); this.sticky = null;
       this.log?.dispose(); this.log = null;
       return;
@@ -482,6 +485,7 @@ export class LiveSession {
       went: () => h.onFocus?.(this.id),
       open: (link, cwd) => h.onFileLink?.(link, cwd, this.id),
       ask: () => h.onAskLast?.(this.id),
+      tell: () => h.tellOf?.(this.id) ?? null,
       again: () => h.onRunAgain?.(this.id),
       list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),
       moved: () => { this.refreshCopilot(); this.refreshAskPill(); },

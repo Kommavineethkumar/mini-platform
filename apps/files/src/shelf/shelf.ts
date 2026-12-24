@@ -1,6 +1,7 @@
 // Shared files (Labs, `labsShelf`): what one shared file is, what may be shared, and the words for it. Pure: no SDK, no page.
 // Everything that comes out of a shared room passes `checkFile`, `checkPiece` or `checkComment` before anything else sees it.
 import { formatBytes, TRASH_DIR } from "../core";
+import { isKeptDir } from "../keepfolder/keep";
 import { pathSafety, requireLeafName } from "../policy";
 
 /** The list. One small entry per shared file, by its id. */
@@ -67,6 +68,7 @@ export function shareProblem(path: string, info?: { kind?: string; size?: number
   const parts = path.split("/").filter(Boolean), name = parts.at(-1) ?? "";
   if (!name) return "Pick a file to share.";
   if (parts[0] === TRASH_DIR) return "This file is in Trash. Put it back first.";
+  if (isKeptDir(parts[0] ?? "")) return "This is a kept copy. Share the file in its own folder.";
   if (parts.some((p) => p.startsWith("."))) return "Hidden files can't be shared. They often hold settings and passwords.";
   if (pathSafety(path).blocked || KEY_NAMES.test(name) || KEY_KINDS.test(name)) return "This file may hold passwords or keys, so it can't be shared.";
   const named = nameProblem(name);

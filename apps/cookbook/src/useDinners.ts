@@ -1,27 +1,30 @@
 // The dinners of the team workspace or project in front (dinners.ts has the rules), and every change to them. In a personal
 // workspace nothing is opened.
-import { type CollabScope, mini } from "@mini/sdk";
+import type { CollabScope } from "@mini/sdk";
 import { useMemo } from "preact/hooks";
 import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
   cookKey, dayFull, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
-  readDinners, removeOps, roomFor, type SharedDish, shoppedKey, stateOf, toShare,
+  readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
-import { oneLine, readDish } from "./dish";
+import { oneLine } from "./dish";
 import { DAY_MAX } from "./plan";
 import { counted, neededText } from "./sentences";
 import { myName, type Person, same } from "./shared";
 import { needsOf } from "./shopping";
 import type { SharedShopping } from "./useSharedList";
 import { problem, roomError, useTeamRoom } from "./useTeamRoom";
+import { keepDish, ownDish, type TeamDishes, wholeDish } from "./useTeamDishes";
 
 export interface SharedDinners {
   /** The workspace's or project's name. */
   place: string;
   /** Null until the Portal, or what this device kept, has answered. */
   plan: Omit<WeekPlan, "open" | "cook"> | null;
+  /** All of them, also those of other weeks. */
+  all: readonly Dinner[];
   live: boolean;
   offline: boolean;
   unreachable: boolean;
@@ -38,18 +41,8 @@ const CHANGED = "It was changed again since, so it was left as it is.";
 const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 14);
 const plain = (e: unknown): Error => roomError(e, "week");
 
-/** One of the person's own dishes, as others may see it. */
-async function ownDish(id: string): Promise<SharedDish> {
-  const dish = readDish(await mini.kv.get<unknown>(`dish:${id}`));
-  if (!dish) throw problem("That dish is not here any more.", "not_found");
-  const shared = toShare(dish);
-  if (!shared) throw problem(`${dish.name} is too long to share. Write its name down instead.`);
-  return shared;
-}
-const wholeDish = (id: string, d: SharedDish) => ({ v: 1 as const, id, tags: [], at: 0, name: d.name, serves: d.serves, ingredients: d.ingredients, steps: d.steps, ...(d.minutes ? { minutes: d.minutes } : {}), ...(d.source ? { source: d.source } : {}) });
-
 /** Undefined in a personal workspace. `from`: the first of the seven days on screen. */
-export function useDinners(team: CollabScope | undefined, shopping: SharedShopping | undefined, from: string, today: string): SharedDinners | undefined {
+export function useDinners(team: CollabScope | undefined, shopping: SharedShopping | undefined, pot: TeamDishes | undefined, from: string, today: string): SharedDinners | undefined {
   const { room, rs, unopened } = useTeamRoom<DinnersValue>(DINNERS, team?.key, dinnerProblem);
   const entries = rs.entries as readonly DinnersEntry[], meId = team?.self?.id ?? "", known = !!room && rs.status !== "loading";
   const dinners = useMemo(() => (known ? readDinners(entries) : []), [known, entries]);
@@ -72,7 +65,7 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
   };
 
   return {
-    place: team.label.project ?? team.label.workspace, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
+    place: team.label.project ?? team.label.workspace, all: dinners, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     dish(id, servings) {
       const d = dinners.find((x) => x.id === id);
       return d?.dish ? { dish: dishOut(wholeDish(id, d.dish), servings ?? d.serves), date: d.date, short: !!d.dish.short } : null;
@@ -80,24 +73,26 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
     async take(meals) {
       const fresh = await Promise.all(meals.map(async (m, i): Promise<NewDinner> => {
         const dish = m.dish ? await ownDish(m.dish) : undefined;
-        return { date: m.date, at: Date.now() + i, name: m.name, ...(dish ? { serves: m.servings ?? dish.serves, dish } : {}) };
+        const of = m.dish ? pot?.of(m.dish) : undefined;
+        return { date: m.date, at: Date.now() + i, name: m.name, ...(dish ? { serves: m.servings ?? dish.serves, dish } : {}), ...(of ? { from: of } : {}) };
       }));
       return (await add(fresh)).back;
     },
     async keep(id) {
       const { dish } = now(id);
       if (!dish) throw problem(GONE, "not_found");
-      const { name, serves, minutes, ingredients, steps, source } = dish, r = await call("cookbook.dish.add.v1", { name, serves, ingredients, steps, ...(minutes ? { minutes } : {}), ...(source ? { source } : {}) });
-      return { message: `${r.dish.name} is in your dishes now.`, undo: r.undo };
+      return keepDish(dish);
     },
     plan: week && {
       week,
       mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
       async plan(date, what) {
-        const dish = "dish" in what ? await ownDish(what.dish) : undefined, name = dish?.name ?? ("text" in what ? oneLine(what.text) : ""), serves = dish && (("dish" in what ? what.servings : undefined) ?? dish.serves);
+        // One of the team's dishes, or one of the person's own. From which of the team's it is meets the wishes for it.
+        const id = "dish" in what ? what.dish : "", theirs = id ? pot?.value(id) : null, dish = theirs ?? (id ? await ownDish(id) : undefined), from = theirs ? id : pot?.of(id);
+        const name = dish?.name ?? ("text" in what ? oneLine(what.text) : ""), serves = dish && (("dish" in what ? what.servings : undefined) ?? dish.serves);
         if (!name) throw problem("Say what to plan: a dish, or text like “Leftovers”.");
-        const { back } = await add([{ date, at: Date.now(), name, ...(dish ? { serves, dish } : {}) }]);
-        return { message: `Planned ${name}${serves ? ` for ${serves}` : ""}, ${dayInWords(date, today)}.${dish?.short ? " Its steps are too long to share, so only the ingredients went along." : ""}`, undo: back };
+        const { back } = await add([{ date, at: Date.now(), name, ...(dish ? { serves, dish } : {}), ...(from ? { from } : {}) }]);
+        return { message: `Planned ${name}${serves ? ` for ${serves}` : ""}, ${dayInWords(date, today)}.${dish?.short && !theirs ? " Its steps are too long to share, so only the ingredients went along." : ""}`, undo: back };
       },
       async change(m, to) {
         now(m.id);
