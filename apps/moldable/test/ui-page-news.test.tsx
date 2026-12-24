@@ -116,6 +116,19 @@ describe("a shared page that teammates changed", () => {
     expect(line()).toContain("1 was removed.");
   });
 
+  it("keeps a snippet that was put back when a teammate has written in it since", async () => {
+    const t = await back(all);
+    await click(button("Show changes"));
+    await click(button("Put this back", must(ui().q(".sf-news-gone"))));
+    await saved();
+    kim.write(t.id, must(kim.page(t.id)).snippets[2].id, "Old idea, now better");
+    await saved();
+    await click(button("Undo"));
+    await saved();
+    expect(kimSays()[2]).toBe("Old idea, now better");
+    expect(notes()).toContain("This snippet was changed since, so it is still here.");
+  });
+
   it("says that a teammate changed it again, and overwrites nothing that was not shown", async () => {
     const t = await back((id, [a]) => kim.write(id, a, "Alpha"));
     await click(button("Show changes"));

@@ -1,31 +1,34 @@
-// The key for a new worktree thread against the shell's own key registry (ui/shell/src/state/shortcutsModel.ts): read, never
-// changed here. It was Mod+Shift+W, which closes the window: on a Mac the menu took it first and the window went away.
+// A new worktree thread has no key of its own: it was Mod+Shift+W, which closes the window, then for a day Mod+Shift+X, which
+// goes to what the run waits on (waiting-card.ui.test.tsx). It is one press in the chat list and in the command list.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SHORTCUTS } from "../src/ui/CommandPalette";
 import { shortcutFor } from "../src/ui/shortcuts";
-import { LAB_KEYS, SHELL_KEYS } from "../../../sdk/types/shellKeys";
-import { DEFAULT_KEYS, HYPER_DEFAULTS, canonical, checkChord, platformKeys, reservedChords, type Os } from "../../../ui/shell/src/state/shortcutsModel";
+import { WAITING_KEYS } from "../src/ui/waitingCard";
+import { canonical, DEFAULT_KEYS } from "../../../ui/shell/src/state/shortcutsModel";
 
 const press = (key: string) => shortcutFor({ key, metaKey: false, ctrlKey: true, shiftKey: true, altKey: false, isComposing: false });
 
-describe("the key for a new worktree thread", () => {
-  const listed = SHORTCUTS.filter((s) => s.label === "New chat with its own branch and folder");
-
-  it("is the one the shortcut list shows, and leaves the key that closes the window alone", () => {
-    expect(listed.map((s) => s.keys)).toEqual(["mod+shift+x"]);
-    expect(press("X")).toBe("worktree");
+describe("the Agent's keys", () => {
+  it("leave the key that closes the window and the one to a waiting request alone", () => {
     expect(DEFAULT_KEYS.closeWindow).toBe("Mod+Shift+W");
     expect(press("W")).toBeUndefined();
+    expect(press("X")).toBeUndefined();
   });
 
-  it("is taken by nothing else in Mini on a Mac, on Windows or on Linux", () => {
-    for (const os of ["mac", "windows", "linux"] as const satisfies readonly Os[]) {
-      const chord = canonical("Mod+Shift+X", os);
-      const taken = [...Object.values(DEFAULT_KEYS), ...Object.values(platformKeys(os)), ...Object.values(HYPER_DEFAULTS), ...SHELL_KEYS, ...LAB_KEYS];
-      expect(taken.map((k) => canonical(k, os)), os).not.toContain(chord);
-      expect(reservedChords(os).filter((r) => r.chord === chord), os).toEqual([]);
-      expect(SHORTCUTS.filter((s) => canonical(s.keys, os) === chord), os).toHaveLength(1);
-      expect(checkChord("Mod+Shift+X", "someCommand", "key", {}, { os, hyper: false }), os).toEqual({ kind: "ok", chord });
+  it("mean one thing each in the shortcuts list", () => {
+    for (const os of ["mac", "windows", "linux"] as const) {
+      // Enter and other bare keys change with the place; a chord with Shift works everywhere in the app.
+      const keys = SHORTCUTS.filter((s) => s.keys.startsWith("mod+shift+")).map((s) => canonical(s.keys, os));
+      expect(keys.filter((k, i) => keys.indexOf(k) !== i), os).toEqual([]);
     }
+    expect(SHORTCUTS.filter((s) => s.keys === WAITING_KEYS)).toHaveLength(1);
+  });
+
+  it("shows no key beside New worktree thread in the command list", () => {
+    const palette = readFileSync(new URL("../src/ui/CommandPalette.tsx", import.meta.url), "utf8");
+    const row = palette.split("\n").find((l) => l.includes('id: "chat.worktree"')) ?? "";
+    expect(row).toContain("worktreeDialog: true");
+    expect(row).not.toContain("keys:");
   });
 });
