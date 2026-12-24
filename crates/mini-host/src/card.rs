@@ -838,7 +838,11 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                         let old = was.as_deref().unwrap_or_default();
                         words_preview(&format!("Instead of “{}”:\n{t}", middle_ellipsis(old, 100)))
                     }
-                    (Some(until), _) => words_preview(&format!("{t}\nUntil {until}")),
+                    // Whoever is named to look after the person's work, and what they are told, are said yes to as well.
+                    (Some(until), _) => match (text_of(&input["cover"]), text_of(&input["note"])) {
+                        (Some(who), note) => words_up_to(&format!("{t}\nUntil {until}\n{} covers{}", middle_ellipsis(&who, 60), note.map(|n| format!(": {n}")).unwrap_or_default()), 800),
+                        _ => words_preview(&format!("{t}\nUntil {until}")),
+                    },
                     (None, "") => words_preview(t),
                     // The answers are what is said yes to: a question and five of them fit whole.
                     (None, answers) => words_up_to(&format!("{t}{answers}"), 800),
@@ -1418,6 +1422,8 @@ mod tests {
         assert_eq!((c.cost.text.as_str(), c.undo.text.as_str(), c.undo.sub.as_deref()), ("Free", "Partly undoable", Some("They have been told")));
         let c = card_for(&team, &hand, json!({ "text": "Out today", "until": "2026-12-28" }), Some("run_1"), None, &Own::default());
         assert_eq!(c.preview.as_ref().map(|p| p.text.as_str()), Some("Out today\nUntil 2026-12-28"));
+        let away = card_for(&team, &hand, json!({ "text": "Away", "until": "2026-12-28", "cover": "Ben", "note": "The demo is on Friday" }), Some("run_1"), None, &Own::default());
+        assert_eq!(away.preview.as_ref().map(|p| p.text.as_str()), Some("Away\nUntil 2026-12-28\nBen covers: The demo is on Friday"));
         let words = |input: Value| card_for(&team, &hand, input, Some("run_1"), None, &Own::default()).preview.map(|p| p.text);
         assert_eq!(words(json!({ "text": "Blue or green?", "answers": ["Blue", "Green"] })).as_deref(), Some("Blue or green?\n1. Blue\n2. Green"));
         assert_eq!(words(json!({ "text": "Which?", "answers": ["A", "B"], "several": true })).as_deref(), Some("Which?\n1. A\n2. B\nEach person can pick several."));

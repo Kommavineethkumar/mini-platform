@@ -8,7 +8,7 @@ import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { itemLink } from "@mini/types/itemLink";
 import { activityId } from "@mini/types/teamActivity";
 import { shelfValue } from "@mini/types/teamShelf";
-import { dayAfter } from "@mini/types/teamStatus";
+import { backId, backValue, dayAfter } from "@mini/types/teamStatus";
 import { explained, findWords, parseWord, wordValue } from "@mini/types/teamWords";
 import { askValue } from "@mini/types/whoToAsk";
 import { team } from "../../../tools/e2e/two-people";
@@ -439,6 +439,32 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who waits for whom, and a
     expect(await allowed(asha, "platform.team.task.ask.v1", { task: task.id, title: "Release page", to: "Ben", text: "And now?" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/not a task Asha gave/) } });
   } finally { await t.end(); }
 });
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who covers for its person, the one who covers hears what cannot wait, and what they kept is there when she is back", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), back = dayAfter(Date.now(), 7), SET = "platform.team.status.set.v1";
+    const add = async (title: string, due: string) => (await asha.call("POST", `/portal/${asha.account}/projects/${t.project}/tasks`, { title, due, assignee: `user:${asha.id}` })).task;
+    const soon = await add("Send the invites", dayAfter(Date.now(), 2));
+    await add("Plan the next one", dayAfter(Date.now(), 20));
+    const waits = async (p: Person) => (await p.asAgent("Claude", "platform.team.waiting.v1")).output;
+    expect(await waits(ben)).not.toHaveProperty("covering");
+
+    expect((await allowed(asha, SET, { text: "Away", until: back, cover: "Vic" })).done).toMatchObject({ status: "failed", why: expect.stringMatching(/not change things/) });
+    const { card, done } = await allowed(asha, SET, { text: "Away", until: back, cover: "Ben", note: "The demo is on Friday." });
+    expect(card).toMatchObject({ preview: { text: `Away\nUntil ${back}\nBen covers: The demo is on Friday.` } });
+    expect(done.output).toMatchObject({ until: back, cover: "Ben" });
+    expect(await waits(ben)).toMatchObject({ gaps: [], covering: [{ for: "Asha", says: "Away", until: back, note: "The demo is on Friday.", tasks: [{ task: soon.id, title: "Send the invites", where: "Launch" }] }] });
+
+    // Ben keeps something for her on Home, as Mini's own window writes it. Her agent finds it when she asks what she missed.
+    const ws = String((await ben.call("GET", "/contexts")).active.workspace).replace(/^.*\//, "");
+    await ben.call("POST", `/collab/workspace/${ws}/starters/ops?account=${ben.account}&org=${t.org}&app_id=core`, { session: "s-ben", ops: [{ op: "set", id: backId(asha.id, ben.id), value: backValue("The invites are out.", "Ben") }] });
+    expect((await asha.asAgent("Claude", "platform.team.recap.v1")).output).toMatchObject({ leftForYou: [{ from: "Ben", text: "The invites are out." }] });
+    expect((await ben.asAgent("Claude", "platform.team.recap.v1")).output).not.toHaveProperty("leftForYou");
+    expect((await allowed(asha, "platform.team.status.clear.v1")).done.output).toMatchObject({ cleared: true, coverEnded: "Ben" });
+    expect(await waits(ben)).not.toHaveProperty("covering");
+  } finally { await t.end(); }
+}, 120_000);
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what a teammate wrote to its person without marking it read, and answers once she says yes", async () => {
   const t = await team({ people: ["Asha", "Ben"], apps: ["dev.mini.platform"], project: "Launch" });
