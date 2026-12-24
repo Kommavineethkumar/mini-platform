@@ -334,7 +334,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.45.0",
+    "version": "1.46.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -353,6 +353,7 @@
           "teamboard.project.people.v1",
           "teamboard.fields.list.v1",
           "teamboard.task.create.v1",
+          "teamboard.task.update.v1",
           "portal.page.publish.v1",
           "portal.page.takeDown.v1",
           "files.picture.keep.v1",
@@ -582,7 +583,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.25.0",
+    "version": "1.26.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
