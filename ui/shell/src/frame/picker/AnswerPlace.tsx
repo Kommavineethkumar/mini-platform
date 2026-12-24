@@ -11,6 +11,7 @@ import { readable } from "../palette/peekText";
 import { askModel } from "../palette/answerAsk";
 import { authorLine, linksAsText, noteOf, toPutIn, usable, type Problem, type Turn } from "../palette/answerHere";
 import { shortSelection } from "../palette/barRows";
+import { namesSaid } from "../palette/mention";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { composing, keyIs } from "./keys";
 import { Crumb, Foot, type Place } from "./Place";
@@ -48,6 +49,12 @@ export function AnswerPlace({ place, top, pop }: { place: Extract<Place, { kind:
     setSaid("Thinking…");
     let text = "", timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => { timer = undefined; if (!run.signal.aborted) change({ a: text }); };
+    if (ways.given && !exchange.asked.given) {
+      const read = await ways.given().catch(() => ({ ok: false as const, message: "Mini could not read what you added. Nothing was sent." }));
+      if (run.signal.aborted) return;
+      if (!read.ok) { going.current = null; change({ state: "failed", problem: { says: read.message, ways: ["again"] } }); setSaid(""); return; }
+      exchange.asked = { ...exchange.asked, given: read.given };
+    }
     const out = await askModel(ways.agentId, exchange.asked, exchange.turns, {
       text: (all) => { text = all; timer ??= setTimeout(draw, DRAW_MS); },
       model: (model) => change({ model }),
@@ -149,6 +156,7 @@ export function AnswerPlace({ place, top, pop }: { place: Extract<Place, { kind:
             <section key={i} class="la-turn">
               <h2 dir="auto"><span class="sr-only">You asked: </span>{t.q}</h2>
               {i === 0 && exchange.asked.selection && <p class="la-sel" title={exchange.asked.selection.text}><Icon name="link" size={12} /><span>Selected in {exchange.asked.selection.from}: “{shortSelection(exchange.asked.selection.text, 90)}”</span></p>}
+              {i === 0 && !!exchange.asked.things?.length && <p class="la-sel"><Icon name="link" size={12} /><span>With {namesSaid(exchange.asked.things)}</span></p>}
               {t.a.trim() && <div class="pal-peek la-words"><Blocks blocks={readable(linksAsText(t.state === "asking" ? closeOpenMarks(t.a) : t.a))} words={[]} /></div>}
               {t.state === "asking" ? (
                 <div class="la-going"><span class="pal-reel-spin" aria-hidden="true" /><span>{t.a ? "Writing…" : t.model ? `Asking ${t.model}…` : "Thinking…"}</span><Button size="sm" icon="stop" onClick={stop}>Stop</Button></div>
