@@ -9,12 +9,9 @@ import { MESSAGE_LIMITS, parseConversation, parseMessage, userAddress, utf8Bytes
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { HostError, api, explain } from "../api/client";
 import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, orgPath } from "./itemDiscussions";
-import type { Actor, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
-import { HANDOVER_SUBJECT, handoverBody, wireBody } from "./itemThreadLogic";
-import { itemDid, sharedRef } from "./sharedItems";
 import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
 import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, type Looked } from "./itemThreadLogic";
-import { sharedRef } from "./sharedItems";
+import { itemDid, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
 
 export interface Thread {
