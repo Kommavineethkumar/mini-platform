@@ -77,7 +77,8 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
 
       {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
         account={s.account} org={org} project={pid} projectName={row.name} />}
-      {pid && <DocumentReviews projectId={pid} />}
+      {pid && <DocumentReviews projectId={pid} wanted={s.nav?.params.review}
+        team={{ account: s.account, org, workspace: bare(row.workspaceId), project: pid, me: { id: bare(s.me.user.id), name: s.me.user.name } }} />}
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={{ ...shared, data: evidence.items }} rows={2}>

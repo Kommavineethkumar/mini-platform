@@ -50,6 +50,8 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 it("reads a conversation or a project, with or without its section, and nothing that is not an id", () => {
   expect(placeOf({ section: "messages", conversation: "c_1", message: "m_1" })).toEqual({ section: "messages", params: { conversation: "c_1", message: "m_1" } });
   expect(placeOf({ project: "p1" })).toEqual({ section: "projects", params: { project: "p1" } });
+  expect(placeOf({ project: "p1", review: "drv_1" })).toEqual({ section: "projects", params: { project: "p1", review: "drv_1" } });
+  expect(placeOf({ project: "p1", review: "../x" })).toEqual({ section: "projects", params: { project: "p1" } });
   expect(placeOf({ conversation: "c1", message: "../m" })).toEqual({ section: "messages", params: { conversation: "c1" } });
   for (const bad of [undefined, null, "c1", {}, { section: "messages" }, { conversation: "a/b" }, { project: 4 }, { section: "devices", project: "p1" }, { section: "projects", conversation: "c1" }]) expect(placeOf(bad)).toBeUndefined();
 });
