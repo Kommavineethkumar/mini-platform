@@ -162,6 +162,8 @@ import { bothFailed, useGlance } from "./palette/useGlance";
 import { byTimeOf, byTimeVerb } from "./palette/byTime";
 import { useByTime } from "./palette/useByTime";
 import { SEND_TO_KEY, sendToAction } from "./palette/sendTo";
+import { addItems, addTo } from "./palette/addTo";
+import { readFor } from "./palette/hitRun";
 import { wentRows } from "./wentToOpen";
 import { cityMade, cityOfferOf, placeCityOffer, useCityOffer } from "./palette/clockOffer";
 import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickInput, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
@@ -1058,7 +1060,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With nothing typed, the rows of what the selection can become follow (the pane's own actions that take it, its
     // address, a search for it in Mini and on the web).
     const selRows = seedSel && scope === "all" && !locked
-      ? [...selectionItems(seedSel, query, actions, !!agent), ...(query ? [] : becomeItems(seedSel, actions, barApp || null))]
+      ? [...selectionItems(seedSel, query, actions, !!agent), ...(query ? [] : [...addItems(seedSel, actions), ...becomeItems(seedSel, actions, barApp || null)])]
       : [];
     // With nothing typed, the focused app's own commands (most used first) come out of the pool and lead the list, so the
     // per-kind cap below still leaves room for everyone else's.
@@ -1069,7 +1071,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       pool = pool.filter((i) => !ids.has(i.id));
     }
 
-    const extra: PaletteItem[] = [];
+    const extra: PaletteItem[] = query && scope === "all" && !locked ? addItems(seedSel, actions) : [];
     // Simple first: with nothing typed, All shows what was used last and a few of each kind of thing in Mini. What was copied, moving
     // the window, the computer's own apps and commands, and snippets come with the first letter, or from their own tab.
     const calm = scope === "all" && !query;
@@ -1784,7 +1786,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     menu: (m) => { if (!locked) setRowActions(m); },
     send: (p) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; },
     copied: (text) => { if (!standalone) toast(text, { icon: "copy" }); },
+    mention: (hs) => { if (agent?.id !== AGENT_APP || only || scopedOn || reelFocus || pasted || !mention.addAll(hs, (text) => toast(text, { icon: "warn" }))) return false; if (scope !== "all") setScope("all"); picks.clear(); return true; },
   }, picks.held);
+  /** The selected text into a note or task that is there already (palette/addTo.ts). */
+  const adding = addTo({ sel: locked ? null : seedSel, actions, workspace: ws, act: hits.act, read: (id, input) => readFor(actions, id, input), live: () => mounted.current, notice: (text) => toast(text, { icon: "warn" }), menu: (m) => { if (!locked) setRowActions(m); } });
   /** "Send to…" (palette/sendTo.ts): gives what the row holds to another app through the chooser, once the launcher has closed. */
   const sendTo = (it: PaletteItem | undefined) => sendToAction(foundOf(it), { off: locked, typed: q, selection: seedSel, actions, close, ...(standalone ? { post: (p: Record<string, unknown>) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; } } : {}) });
   const peopleDeps: PeopleDeps = {
@@ -1820,6 +1825,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (q.trim() && agent) out.push({ id: "ask", title: "Ask the agent instead", icon: "agent", key: "Mod+Enter", run: askTyped });
     if (here.items[0] && !isAnswerRow(it)) out.push({ id: "here", title: here.items[0].title, icon: "chat", key: ANSWER_KEY, run: () => answerHere(here.items[0]) });
     const send = sendTo(it); if (send) out.push(send);
+    const add = adding.row(foundOf(it)?.data as CrossHit | undefined); if (add) out.push(add);
     if (!locked && !standalone) out.push(...wentRows(foundOf(it)?.data as CrossHit | undefined, close));
     out.push(...ownWord, ...found.filter((a) => a.danger)); // What takes the thing away is last.
     return locked ? out : [...out, ...commands.rowActions(it, {
@@ -1861,7 +1867,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const tryExample = (e: Example) => { setSel(0); placeFilter.typed(e.text); setSaid(`${e.text} is in the field.`); input.current?.focus(); };
 
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean; asked?: boolean } = {}) => {
-    if (!item || elsewhere.press(item, close) || mention.add(item) || (item.id === ASK_ID && mention.ask({ close, tooLong })) || lines.run(item) || people.run(item, peopleDeps) || reminders.run(item, reminderDeps) || needs.run(item, needsDeps)) return;
+    if (!item || elsewhere.press(item, close) || mention.add(item) || (item.id === ASK_ID && mention.ask({ close, tooLong })) || lines.run(item) || people.run(item, peopleDeps) || reminders.run(item, reminderDeps) || needs.run(item, needsDeps) || adding.run(item)) return;
     if (runNowNew(item, { standalone, q, close, push, onStage, ask: (text) => run({ id: "agent:ask", kind: "agent", title: text, data: { text } }), snippet: (name) => { setScope("snippets"); setQ(""); setSnippetTitle(name); setEditingSnippet(true); }, send: (p) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; } })) return;
     // A command with its own question asks it first, in its own words (SHL-22: "Put the panes back to the default?"), with
     // its own button and Back; the confirm step's own press runs it.

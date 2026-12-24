@@ -28,6 +28,8 @@ export interface GroupMenuDeps {
   /** Let one go. */
   drop: (h: CrossHit) => void;
   fail: (e: unknown) => void;
+  /** Put them into the question in the field. False when they cannot stand there: then the question is asked in a form, with their names. */
+  mention?: (hits: readonly CrossHit[]) => boolean;
 }
 
 /** One thing's own keys: with several picked they do what fits all, or nothing. */
@@ -41,6 +43,7 @@ export function groupMenu(d: GroupMenuDeps, hits: readonly CrossHit[]) {
     const x = v.does, no = hits.map(elsewhere).find(Boolean);
     if (no) { d.notice(no); return; }
     if (x.do === "copy") { void navigator.clipboard.writeText(x.text).then(() => d.copied(x.said), () => d.notice("Mini could not copy that.")); d.close(); return; }
+    if (x.do === "ask" && d.mention?.(hits)) return;
     const a = v.action ? d.actions.find((i) => i.id === v.action) : undefined;
     const go = (asked: boolean, text?: string) => {
       const more = { ...(text !== undefined ? { text } : {}) };

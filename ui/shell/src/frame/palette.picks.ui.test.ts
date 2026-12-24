@@ -208,10 +208,12 @@ describe("done to all of them", () => {
   });
   it("the agent is asked about them with the person's own question, and never about a private chat", async () => {
     await start("secret"); await pick("Secret plan"); await search("hall"); await pick("Hall map"); await key("Enter", { ctrlKey: true });
-    expect(place()?.dataset.place).toBe("form");
-    await type("Is it far?", active()); await key("Enter");
-    await vi.waitFor(() => expect(layout.value.items[0]).toMatchObject({ appId: AGENT, params: { prompt: "Is it far?\n\nAbout this:\n- [Hall map](https://hall.dev/b)" } }));
-    expect(toastNow().text).toContain("“Secret plan” was left out: That chat was private.");
+    expect(field().value).toBe("@Secret plan @Hall map ");
+    await type("@Secret plan @Hall map is it far?", field()); await key("Enter");
+    await vi.waitFor(() => expect(root.textContent).toContain("That chat was private"));
+    expect(layout.value.items).toEqual([]);
+    await type("@Hall map is it far?", field()); await key("Enter");
+    await vi.waitFor(() => expect(layout.value.items[0]).toMatchObject({ appId: AGENT, params: { prompt: "@Hall map is it far?", attachments: [{ kind: "page", label: "Hall map", url: "https://hall.dev/b" }] } }));
   });
   it("Return opens them side by side, and says nothing more when all are on screen", async () => {
     await start("roadmap"); await pick("Roadmap thoughts"); await pick(TASKS[0]); await key("Enter");
@@ -220,7 +222,7 @@ describe("done to all of them", () => {
     expect(toasts.value).toEqual([]);
   });
   it("a key of one row does nothing to it when it does not fit all of them", async () => {
-    await start("roadmap"); await pick("Roadmap thoughts"); await pick(TASKS[0]); await chord("D"); await chord("S");
+    await start("roadmap"); await pick("Roadmap thoughts"); await pick(TASKS[0]); await chord("D"); await chord("R");
     expect(place()).toBeNull();
     expect(toastNow().text).toBe("That does not fit all 2 things picked.");
     expect(wrote()).toEqual([]);
