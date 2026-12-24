@@ -215,6 +215,11 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
 ```json file=../apps/notes/manifest.json entry=intents
 [
   {
+    "intent": "show.note",
+    "title": "Open the note",
+    "view": "main"
+  },
+  {
     "intent": "share.url",
     "title": "Save to Notes",
     "view": "capture"
