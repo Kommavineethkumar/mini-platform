@@ -1,6 +1,7 @@
 // "Get a table from this page": the live half (the page script is core/pageTablesScript.ts, the rules core/pageTables.ts, the panel
 // ui/PageTablesDialog.tsx). The page is read when the person asks, and again only when they ask again. What was read lives in the
-// open panel alone: nothing is stored, logged or handed to another app, which is why it works in a private tab as Reader does.
+// open panel alone: nothing is stored or logged, and only the person's press on "Open in Tables" hands a table to another app. A
+// private tab has no such button, which is why the panel works there as Reader does.
 import { signal } from "@preact/signals";
 import { copyText } from "./clipboard";
 import { readTables, type PageTable } from "./core/pageTables";

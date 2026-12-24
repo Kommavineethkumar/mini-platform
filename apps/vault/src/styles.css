@@ -138,7 +138,7 @@ h1, h2, h3, p { margin: 0; }
   border-radius: var(--r-pill);
   color: var(--faint);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 .search:focus-within {
   color: var(--ink2);
@@ -200,7 +200,7 @@ h1, h2, h3, p { margin: 0; }
   flex-direction: column;
   background: var(--c-card-c, var(--raised));
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   overflow: hidden;
 }
 .item-row + .item-row { border-top: 1px solid var(--hair); }
@@ -258,7 +258,7 @@ h1, h2, h3, p { margin: 0; }
   padding: var(--sp-35) var(--sp-4);
   background: var(--c-card-c, var(--raised));
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   font-size: calc(12.5px * var(--text-scale));
   line-height: 1.45;
   min-width: 0;
@@ -377,7 +377,7 @@ h1, h2, h3, p { margin: 0; }
   padding: var(--sp-35) var(--sp-4);
   background: var(--c-card-c, var(--raised));
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 .card-head {
   display: flex;
@@ -405,7 +405,7 @@ h1, h2, h3, p { margin: 0; }
   padding: 7px var(--sp-25);
   font-size: calc(12.5px * var(--text-scale));
   font-weight: var(--fw-regular); /* not the label's medium, which it would take from the label around it */
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 /* The secret box's own input drops its outline, so the box shows the ring. */
 .field > input:focus-visible, .field textarea:focus-visible, .input-action input:focus-visible, .secret-box:has(input:focus-visible) {
@@ -415,7 +415,7 @@ h1, h2, h3, p { margin: 0; }
 .field input[type="password"] { font-family: var(--mono); letter-spacing: 0.04em; }
 .field textarea { resize: vertical; line-height: 1.45; }
 .field small { display: block; margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
-.field select.inp { display: block; width: 100%; margin-top: var(--sp-1); font-size: var(--fs-sm); font-weight: inherit; }
+.field select.inp { display: block; width: 100%; margin-top: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .note-start .mini-chips { margin-top: var(--sp-15); }
 .input-action { display: flex; align-items: center; gap: var(--sp-15); }
 .input-action input { flex: 1; min-width: 0; }
@@ -453,7 +453,7 @@ h1, h2, h3, p { margin: 0; }
 .studio {
   background: var(--c-card-c, var(--raised));
   border-radius: var(--c-card-r, var(--r-xl));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   padding: var(--sp-35) var(--sp-4);
   display: flex;
   flex-direction: column;
@@ -473,7 +473,7 @@ h1, h2, h3, p { margin: 0; }
   padding: 0 5px 0 var(--sp-3);
   border-radius: min(var(--c-field-r, var(--r-md)), 16px);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 .secret-box input {
   flex: 1;
@@ -570,7 +570,7 @@ h1, h2, h3, p { margin: 0; }
 .checks input:checked + span {
   background: var(--sel);
   color: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--ink2); /* style-ok: the edge of a chip that is on */
+  box-shadow: inset 0 0 0 var(--bw-md) var(--ink2); /* style-ok: the edge of a chip that is on */
 }
 .checks input:disabled + span { cursor: not-allowed; opacity: var(--op-disabled); }
 .checks input:focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -690,6 +690,20 @@ h1, h2, h3, p { margin: 0; }
 @media (max-width: 640px) {
   .shell.changing :is(.find, .item-list) { display: none; }
 }
+/* Tidy up (Tidy.tsx) takes the page while it is open: the list it is about would only repeat it. */
+.shell.tidying :is(.find, .browse), .shell.tidying .layout > :not(.library) { display: none; }
+.tidy-group { margin-top: var(--sp-4); }
+.tidy-group h3 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.tidy-group ul, .tidy-pair { list-style: none; margin: var(--sp-15) 0 0; padding: 0; }
+.tidy-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
+.tidy-text { flex: 1 1 24ch; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.45; }
+.tidy-text strong { display: block; font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
+.tidy-text span { color: var(--muted); text-wrap: pretty; }
+.tidy-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.tidy-left { margin-top: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.tidy-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); }
+.tidy-one { min-width: 0; font-size: var(--fs-sm); line-height: 1.45; }
+.tidy-one h3 { margin-bottom: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .change-foot { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 
 /* Kept by Mini for itself: rows to read, not to press. */

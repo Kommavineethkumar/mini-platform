@@ -18,16 +18,19 @@ import type { IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { askingApp } from "../state/askWords";
-import { appById, openView, readSetting, relaySessionId, failToast, toast } from "../state/store";
+import { activeWorkspaceId, appById, openView, readSetting, relaySessionId, failToast, toast } from "../state/store";
 import { DEFAULTS_KEY, asksForSite, choiceDoing, choiceNoun, defaultKey, fileFacts, fitting, mayAnswer, needsFacts, noAppWords, noteHanded, onlyView, opensDirectly, pinnedView, pressedAction, ranked, rememberedChoice, offered, type Fact, type Offered, withDefault } from "../state/intents";
 import { lastHandler, noteHandler, usedHandlers } from "../state/intentLast";
+import { labsKnown } from "../state/labSignals";
 import { recordIntentSeam } from "../state/seamsSession";
+import { recordWent, wireWentTo } from "../state/wentTo";
 import { handedWords, inTurn, type Handed } from "../state/sendSeveral";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
 import { focusAppView } from "./focusReturn";
 import { type Choice, intentAsk, queueFull, showAsk } from "./intentAsk";
 import { IntentDialog } from "./IntentDialog";
 import { undoOf } from "./palette/barUndo";
+import { onLinkOpen, onLinksOf } from "./wentToOpen";
 import "./intents.css";
 
 export { intentAsk };
@@ -94,6 +97,8 @@ async function hand(from: string, intent: string, data: Record<string, unknown>,
     // only), so the ledger's "Go to where it came from" leads back there; a no-op with the lab off.
     if (r.ok) {
       noteHanded(h.appId, from);
+      // Which app the item went to, on this device (labs): ids only, a no-op with the lab off. The launcher sends with no pane of the app's own.
+      recordWent({ from, ws: activeWorkspaceId.peek(), intent, data, handler: h, open: r.open, own: !fromItem });
       recordIntentSeam(fromItem ? { app: from, item: fromItem } : { app: from }, h.appId, intent, data, undefined, place);
     }
     return { ...r, handler: h.id };
@@ -247,6 +252,9 @@ export function installIntents() {
   if (installed) return;
   installed = true;
   handleCentrally("intent.send", (ctx, msg) => { void onIntentSend(ctx, msg); });
+  handleCentrally("links.of", onLinksOf);
+  handleCentrally("links.open", (ctx, msg) => onLinkOpen(ctx, msg.handle, pressedIn(ctx.itemId)));
+  wireWentTo(() => labsKnown.peek());
 }
 
 /** The chooser itself. Mounted once at the shell's root. */

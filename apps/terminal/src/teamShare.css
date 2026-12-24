@@ -17,9 +17,22 @@
 .shareleft { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .sharehint { flex: 1 1 calc(var(--sp-12) * 3); min-width: 0; color: var(--muted); font-size: var(--fs-sm); text-align: end; }
 
+/* Suggested commands (Suggestions.tsx): each with its note, who and when, and what to do with it. */
+.suggests { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.suggests .sharepre { max-height: none; }
+.suggests .sharenote { margin-top: var(--sp-15); }
+.suggestfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-15); }
+.suggestwho { flex: 1 1 calc(var(--sp-12) * 2); min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.suggestworked { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.suggestform { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-2); }
+/* A line of its own under who and when. */
+.term .shareworked { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--ok-ink); }
+
 .term .sharebar { flex-wrap: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .term .sharebar svg { flex: none; }
-.term .sharenew { flex: none; margin-inline-start: var(--sp-15); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.term .sharenew { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); margin-inline-start: var(--sp-15); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.term .sharenew::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--progress); }
+@media (forced-colors: active) { .term .sharenew::before { forced-color-adjust: none; background: Highlight; } }
 
 .term .teambtn { position: relative; display: inline-flex; }
 /* Its list is open: the button stays held. */

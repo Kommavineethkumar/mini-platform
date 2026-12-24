@@ -4,6 +4,8 @@ import worker from "../src/worker";
 import manifest from "../manifest.json";
 import { awayId, type DaysValue } from "../src/checkinDays";
 import { REMIND, reminderId, setReminder } from "../src/dayReminder";
+import { answerId, askId } from "../src/askHelp";
+import { clearedId, helpId, wayKey } from "../src/openBlockers";
 function context(store = new Map<string, unknown>()) {
   const attempts: string[] = [];
   const calls: unknown[] = [];
@@ -54,6 +56,39 @@ describe("worker actions", () => {
     expect(b.attempts[0]).not.toBe(a.attempts[0]);
   });
   it("posts locally and exposes the latest update in the widget", async () => { const { ctx } = context(); await worker["checkin.post.v1"]({ done: "Shipped", health: "on_track" }, ctx); const widget = await worker["checkin.widget.latest.v1"]({}, ctx); expect(widget).toMatchObject({ kind: "list", items: [{ title: "Shipped", subtitle: "On track" }] }); });
+});
+describe("a blocker a teammate asks about, in the widget", () => {
+  const shared = { account: "acct", org: "org1", workspace: "portal/ws1", project: "p1" }, at = "collab/v1/t/j:acct/org1/portal/ws1/p1/blockers", key = wayKey("u1", "api keys");
+  const feed = [{ id: "r1", createdAt: Date.now() - 1000, health: "on_track", body: "## Completed\nNone\n\n## Up next\nNone\n\n## Blockers\n- API keys", author: { id: "u1", name: "Rico" } }];
+  const kept = (id: string, value: object, by: string, seq: number) => [`${at}/e/${id}`, { value: { who: "u1", words: "api keys", name: by, ...value }, seq, by, at: Date.now() }] as const;
+  const META = [`${at}/meta`, { head: 9 }] as const, ASK = kept(askId(key, "me1"), { kind: "ask", to: "me1", toName: "Me", on: "r1" }, "u1", 1);
+  const run = async (entries: (readonly [string, unknown])[], o: { me?: string; context?: object; updates?: unknown[] } = {}) => {
+    const store = new Map<string, unknown>(entries), asked: string[] = [];
+    const cap = async (name: string, op: string, input: unknown): Promise<unknown> => {
+      const a = input as { key: string; prefix: string; path: string };
+      if (name === "portal.api") { asked.push(a.path); return a.path === "me" ? { status: o.me ? 200 : 500, body: { user: { id: o.me } } } : { status: 200, body: a.path.endsWith("/updates") ? { updates: o.updates ?? feed } : { milestones: [], tasks: [], board: { columns: [] } } }; }
+      return op === "list" ? { keys: [...store.keys()].filter(k => k.startsWith(a.prefix)) } : { value: store.get(a.key) };
+    };
+    const out = await worker["checkin.widget.latest.v1"]({}, { ...context().ctx, context: o.context ?? shared, cap } as unknown as WorkerCtx);
+    return { needs: (out.items ?? []).filter(i => i.id.startsWith("need:")).map(i => `${i.title}: ${i.subtitle}`), glance: out.glance?.text, asked };
+  };
+  it("is first while this device's copy says it waits for this person, by the Portal's own word on who that is", async () => {
+    expect(await run([META, ASK], { me: "me1" })).toMatchObject({ needs: ["Rico needs you: API keys"], glance: "Rico needs you" });
+    expect((await run([META, ASK], { me: "me2" })).needs).toEqual([]);
+    expect((await run([META, ASK])).needs).toEqual([]);
+  });
+  it("is gone once it is answered, cleared, or not in the way any more, and is nobody's when somebody else wrote it", async () => {
+    for (const more of [kept(helpId(key, "me1"), { kind: "help" }, "me1", 2), kept(answerId(key, "me1"), { kind: "answer", say: "no" }, "me1", 2), kept(clearedId(key), { kind: "cleared" }, "u1", 2)]) expect((await run([META, ASK, more], { me: "me1" })).needs).toEqual([]);
+    expect((await run([META, ASK], { me: "me1", updates: [] })).needs).toEqual([]);
+    expect((await run([META, kept(askId(key, "me1"), { kind: "ask", to: "me1", toName: "Me", on: "r1" }, "u2", 1)], { me: "me1" })).needs).toEqual([]);
+  });
+  it("asks the Portal nothing more when there is no copy, nobody was asked, or access was taken away", async () => {
+    for (const entries of [[], [META], [META, ASK, [`${at}/access-removed`, true] as const]]) {
+      const out = await run(entries, { me: "me1" });
+      expect(out.needs).toEqual([]);
+      expect(out.asked).not.toContain("me");
+    }
+  });
 });
 describe("release readiness of a shared project in the widget", () => {
   const shared = { account: "acct", org: "org1", workspace: "portal/ws1", project: "p1" }, at = "collab/v1/t/j:acct/org1/portal/ws1/p1/signoffs", line = "l:m1:a";

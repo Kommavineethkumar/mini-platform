@@ -7,6 +7,7 @@
 import { NOTES_APP, comesAlong, type MeetingId, type NotesFound } from "./meetingNotes";
 import { MINUTE, expandEvents, type Occurrence, type Stored } from "./model";
 import { LEAD_MIN, PRIVATE_TITLE, clean, ownOccurrences, type ReminderCard } from "./reminders";
+import { isWholeDays } from "./wholeDays";
 
 /** The setting that turns off only the card after a meeting. On by default. Declared in manifest.json (a test checks they match). */
 const AFTER_KEY = "meetingNotesAfter";
@@ -114,7 +115,7 @@ export const soonStarts = (events: Stored[], now: number, me: readonly string[])
 /** The person's own events that ended in the last two hours and were not asked about yet, the latest to end first. */
 export function justEnded(events: Stored[], now: number, me: readonly string[], asked: Asked): Occurrence[] {
   return expandEvents(events, { start: now - AFTER_MS, end: now })
-    .filter((o) => o.value.end <= now && !isBlock(o) && !(o.id in asked)
+    .filter((o) => o.value.end <= now && !isBlock(o) && !isWholeDays(o.value) && !(o.id in asked)
       && (o.private || [o.value.host, ...o.value.attendees].some((p) => me.includes(p.id))))
     .sort((a, b) => b.value.end - a.value.end || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .slice(0, ASK_AT_ONCE);

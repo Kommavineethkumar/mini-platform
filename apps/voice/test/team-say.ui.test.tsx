@@ -51,7 +51,7 @@ const write = async (el: HTMLTextAreaElement | HTMLInputElement, v: string) => {
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const box = () => must(dialog()?.querySelector("textarea"));
 const messages = () => must(root.querySelector('[aria-labelledby="say-title"]'));
-const news = () => messages().querySelectorAll('[aria-label="New"]').length;
+const news = () => messages().querySelectorAll(".ho-new").length;
 const teammate = async (name = "Kim"): Promise<SayTeam> => must(await openSayTeam(net.collab(scopeOf(name))));
 const sent = () => [...net.rows.values()].filter((r) => !r.tomb).map((r) => r.value);
 /** Says the rest of what is being read. */
@@ -118,6 +118,46 @@ describe("saying something to the team", () => {
     net.refuse = "too_large"; await act(() => net.connect(true)); await settled();
     expect(said()).toContain("Your message could not be sent, so its words are kept here.");
     await press("Finish your message"); expect(box().value).toBe("Back at two");
+  });
+});
+
+describe("nothing written is lost or lands elsewhere", () => {
+  const elsewhere = () => { const s = scopeOf("Sam"); return { ...s, key: "w:acc/org/ws_2", workspaceId: "ws_2", label: { workspace: "Sales" } }; };
+  it("a box that is open when the workspace changes does not open again over the other team", async () => {
+    const c = await show(); await press("Debrief"); await press("Say something to the team"); await write(box(), "For Design only");
+    await act(() => c.setScope(elsewhere())); await settled();
+    expect(said()).toContain("Messages in Sales"); expect(dialog()).toBeNull(); expect(button("Say something to the team")).toBeDefined();
+    await act(() => c.setScope(scopeOf("Sam"))); await settled();
+    await press("Finish your message"); expect(box().value).toBe("For Design only"); expect(net.rows.size).toBe(0);
+  });
+
+  it("what is written while a message is on its way stays", async () => {
+    let go = () => {};
+    const c = net.collab(scopeOf("Sam"));
+    h.collab = { ...c, room: async (...a: Parameters<typeof c.room>) => { const r = await c.room(...a), update = r.update.bind(r); if (a[0] === "messages") Object.assign(r, { update: async (...u: Parameters<typeof update>) => { await new Promise<void>((ok) => { go = ok; }); return update(...u); } }); return r; } };
+    theHost = host(); await draw(); await settled();
+    await press("Debrief"); await press("Say something to the team"); await write(box(), "Back at two"); await press("Send to the team");
+    await press("Keep for later"); await press("Finish your message"); await write(box(), "Back at two, with lunch");
+    await act(async () => go()); await settled();
+    expect(sent()).toMatchObject([{ text: "Back at two" }]); expect(box().value).toBe("Back at two, with lunch");
+  });
+
+  it("does not read the whole room again for each letter", async () => {
+    let reads = 0;
+    const c = net.collab(scopeOf("Sam"));
+    h.collab = { ...c, room: async (...a: Parameters<typeof c.room>) => { const r = await c.room(...a), entries = r.entries; Object.assign(r, { entries: () => { reads++; return entries.call(r); } }); return r; } };
+    theHost = host(); await draw(); await settled();
+    await press("Debrief"); await press("Say something to the team"); reads = 0;
+    for (const t of ["B", "Ba", "Bac", "Back"]) await write(box(), t);
+    expect(box().value).toBe("Back"); expect(reads).toBe(0);
+  });
+
+  it("an answer half written when the message is taken back is still there to copy", async () => {
+    const kim = await teammate(); await kim.send("a", { text: "Who has the keys?", to: "" });
+    await show(); await press("Debrief"); await openRow("Who has the keys?"); await press("Answer");
+    await write(must(root.querySelector<HTMLTextAreaElement>(".ho-form textarea")), "Lee has them until Friday");
+    await act(async () => { await kim.takeBack("t~usr_kim~a"); }); await settled();
+    expect(said()).toContain("This message was taken back."); expect(said()).toContain("Lee has them until Friday");
   });
 });
 

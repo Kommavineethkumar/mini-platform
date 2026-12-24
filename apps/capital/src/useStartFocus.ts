@@ -21,6 +21,7 @@ export function useStartFocus() {
     try {
       const r = await mini.intents.send({ intent: "focus.start", data: {
         title: hour.intention, minutes: 60, linkedHourId: hour.id, category: hour.category, expectedWorkspace: workspace,
+        back: { view: "main", params: { closeHourId: hour.id } },
       } });
       if (!current()) return;
       const session = (r.output as { session?: { status?: unknown; linkedHourId?: unknown } } | undefined)?.session;

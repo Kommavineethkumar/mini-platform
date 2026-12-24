@@ -204,11 +204,13 @@ function About({ contact: c, onSave, onError, onReload, onLost }: { contact: Con
   flush.current = keep;
   // Someone else was opened, or the pane was closed, while the caret was still in the box.
   useEffect(() => () => { void flush.current(true); }, []);
+  // An empty box is as tall as its hint, which wraps when the name is long.
+  const hint = `What you want to remember about ${firstWord(shownName(c))}`;
   return (
     <section class="pp-about">
       <h2 class="pp-h2">About</h2>
-      <div class="pp-grow-text" data-text={text}>
-        <textarea dir="auto" aria-label={`About ${shownName(c)}`} value={text} maxLength={LIMITS.about} placeholder={`What you want to remember about ${firstWord(shownName(c))}`} rows={1}
+      <div class="pp-grow-text" data-text={text || hint}>
+        <textarea dir="auto" aria-label={`About ${shownName(c)}`} value={text} maxLength={LIMITS.about} placeholder={hint} rows={1}
           onInput={(e) => setText(e.currentTarget.value)} onBlur={() => void keep()} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); e.currentTarget.blur(); } }} />
       </div>
     </section>

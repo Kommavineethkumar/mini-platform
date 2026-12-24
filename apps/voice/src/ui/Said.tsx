@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Banner, Button, Dialog, Field, ListRow, SETTLE_SM, Skeleton, Waiting, ago, personActed, settle, useListMotion } from "@mini/kit";
 import { ANSWER_MOST } from "../core/teamHandoff";
 import { MESSAGE_MOST, MESSAGES_KEEP, shortOf, TO_MOST, type TeamMessage } from "../core/teamSay";
-import { Answers, count, FEW, problem, StatusLine, WAITING } from "./Handoffs";
+import { Answers, count, FEW, LATER, problem, StatusLine, TakeAway, WAITING, Written } from "./Handoffs";
 import { Group } from "./DebriefParts";
 import { useKeepFocus } from "./keepFocus";
 import { SpeakBox } from "./SpeakBox";
@@ -29,6 +29,8 @@ export function MessagesHere({ v, said, back, onOpen }: { v: SaidView; /** What 
   const { team, listen, list } = v, rows = all ? list : list.slice(0, FEW), fresh = list.filter(v.isNew);
   useListMotion(listEl, rows.map((m) => m.key));
   const heading = () => root.current?.querySelector<HTMLElement>("#say-title");
+  // The box names one team: it does not open again over another. What is in it is kept.
+  useLayoutEffect(() => { setWriting(false); setSent(""); }, [team]);
   useLayoutEffect(() => {
     if (back) ([...(listEl.current?.children ?? [])].find((el) => (el as HTMLElement).dataset.flipKey === back)?.querySelector<HTMLElement>("button") ?? heading())?.focus();
   }, []);
@@ -51,7 +53,7 @@ export function MessagesHere({ v, said, back, onOpen }: { v: SaidView; /** What 
               <ListRow size="lg" wrap lead={<Avatar name={m.mine && team ? team.me : m.by} size={28} />} onClick={() => onOpen(m.key)}
                 title={<span class="ho-title" dir="auto">{shortOf(m.text, 200)}</span>}
                 sub={<>{whose(m)} · <span class="num">{m.waiting ? WAITING : ago(m.at)}</span>{m.answers.length > 0 && <> · <span class="num">{count(m.answers.length, "answer")}</span></>}</>}
-                trail={v.isNew(m) ? <span class="ho-new" role="img" aria-label="New" /> : undefined}
+                trail={v.isNew(m) ? <span class="ho-new"><span class="sr-only">, </span>New</span> : undefined}
                 actions={!m.mine && listen.can ? <ListenButton v={v} m={m} quiet /> : undefined} />
             </li>
           ))}
@@ -84,7 +86,8 @@ function SayDialog({ v, onClose, onSent }: { v: SaidView; onClose: () => void; o
   const { team, draft } = v;
   const [busy, setBusy] = useState(false), [speaking, setSpeaking] = useState(false), [err, setErr] = useState("");
   /** One name for this message, so pressing again after a slow answer does not send it twice. */
-  const [id] = useState(newId);
+  const [id] = useState(newId), gone = useRef(false);
+  useEffect(() => () => { gone.current = true; }, []);
   if (!team) return null;
   const own = v.list.filter((m) => m.mine), oldest = own.length >= MESSAGES_KEEP ? own[own.length - 1] : undefined;
   const send = async () => {
@@ -92,8 +95,9 @@ function SayDialog({ v, onClose, onSent }: { v: SaidView; onClose: () => void; o
     setBusy(true); setErr("");
     let key = "";
     try { key = await team.send(id, draft); } catch (e) { setErr(problem(e)); setBusy(false); return; }
-    v.write({ text: "", to: "" });
-    onSent(key);
+    v.sent(draft);
+    // Closed meanwhile, and perhaps open again with other words: that one is not closed.
+    if (!gone.current) onSent(key);
   };
   const { refused: _, ...words } = draft;
   return (
@@ -113,7 +117,7 @@ function SayDialog({ v, onClose, onSent }: { v: SaidView; onClose: () => void; o
 
 // ------------------------------------------------------------------ one message
 
-export function MessagePage({ v, message: m, overDraft, onBack }: { v: SaidView; /** Undefined once it was taken back. */ message: TeamMessage | undefined; overDraft?: boolean; onBack: (said?: string) => void }) {
+export function MessagePage({ v, at, message: m, overDraft, onBack }: { v: SaidView; /** Its key. */ at: string; /** Undefined once it was taken back. */ message: TeamMessage | undefined; overDraft?: boolean; onBack: (said?: string) => void }) {
   const root = useRef<HTMLDivElement>(null), card = useRef<HTMLElement>(null);
   const [editing, setEditing] = useState(false), [taking, setTaking] = useState(false), [busy, setBusy] = useState(false), [speaking, setSpeaking] = useState(false);
   const [note, setNote] = useState(""), [said, setSaid] = useState("");
@@ -125,9 +129,9 @@ export function MessagePage({ v, message: m, overDraft, onBack }: { v: SaidView;
   useEffect(() => { if (m && !m.mine && !m.waiting) v.heard(m.key); }, [m?.key, m?.waiting]);
   const top = <div><Button class="ho-back" kind="ghost" size="sm" icon="left" onClick={() => onBack()}>{overDraft ? "Back to your draft" : "All messages"}</Button></div>;
   const { team } = v;
-  if (!m || !team) return <div ref={root} class="ho-page">{top}<Banner role="status">{v.status === "access-removed" ? "You no longer have access to this message." : v.status === "offline" ? "You are offline, and this message is not on this device yet. It shows here when you are back online." : "This message was taken back."}</Banner></div>;
+  if (!m || !team) return <div ref={root} class="ho-page">{top}<Banner role="status">{v.status === "access-removed" ? "You no longer have access to this message." : v.status === "offline" ? "You are offline, and this message is not on this device yet. It shows here when you are back online." : "This message was taken back."}</Banner><Written list={[v.answers.get(at)]} /></div>;
   const kept = v.answers.get(m.key), mine = m.answers.find((a) => a.mine), text = kept?.text ?? mine?.text ?? "", short = shortOf(m.text, 60);
-  const act = async (run: () => Promise<unknown>, done: string) => { setNote(""); setSaid(""); try { await run(); setSaid(done); return true; } catch (e) { setNote(problem(e)); return false; } };
+  const act = async (run: () => Promise<unknown>, done: string) => { setNote(""); setSaid(""); try { await run(); setSaid(team.status() === "offline" ? LATER : done); return true; } catch (e) { setNote(problem(e)); return false; } };
   const stopEditing = (drop: boolean) => { if (drop || !text.trim() || text === mine?.text) v.writeAnswer(m.key, null); setNote(""); setEditing(false); };
   const share = async () => {
     if (!text.trim() || busy || speaking) return;
@@ -164,23 +168,7 @@ export function MessagePage({ v, message: m, overDraft, onBack }: { v: SaidView;
         )}
         {m.mine && v.canWrite && <div class="ho-foot" data-flip-key="foot"><Button kind="ghost" onClick={() => setTaking(true)}>Take back</Button></div>}
       </article>
-      {taking && <TakeBack name={team.name} onClose={() => setTaking(false)} take={() => team.takeBack(m.key)} onDone={() => onBack("You took your message back.")} />}
+      {taking && <TakeAway title="Take your message back?" keep="Keep it" go="Take it back" onClose={() => setTaking(false)} run={() => team.takeBack(m.key)} onDone={() => onBack(team.status() === "offline" ? "Your message is taken back when you are back online." : "You took your message back.")}>It goes away for everyone in {team.name}, with its answers.</TakeAway>}
     </div>
-  );
-}
-
-function TakeBack({ name, take, onDone, onClose }: { name: string; take: () => Promise<void>; onDone: () => void; onClose: () => void }) {
-  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
-  const go = async () => {
-    setBusy(true); setErr("");
-    try { await take(); } catch (e) { setErr(problem(e)); setBusy(false); return; }
-    onDone();
-  };
-  return (
-    <Dialog alert width={420} title="Take your message back?" onClose={onClose}
-      footer={<><Button onClick={onClose}>Keep it</Button><Button kind="danger" disabled={busy} busy={busy} onClick={() => void go()}>Take it back</Button></>}>
-      <p style={{ margin: 0 }}>It goes away for everyone in {name}, with its answers. This cannot be undone, and people may already have read it.</p>
-      {err && <Banner tone="danger">{err}</Banner>}
-    </Dialog>
   );
 }
