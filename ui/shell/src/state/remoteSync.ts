@@ -7,7 +7,7 @@ import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext as audience, lockedNow, presenting, setPresenting } from "./audience";
 import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
 import { TIMER_OWNER } from "./reminderTimersModel";
-import { buildRemoteState, parseShellRemoteCommand, remoteStateSignature } from "./remoteSyncModel";
+import { buildRemoteState, parseShellRemoteCommand, remoteStateSignature, sharedOnShow } from "./remoteSyncModel";
 import { SAYLAND_VIEW } from "../../../../apps/remote/src/sayland";
 import { sayDigest, takeFromPhone, wireSayLand } from "./saylandStore";
 import { REMOTEHAND_VIEW } from "../../../../apps/remote/src/remotehand";
@@ -17,7 +17,11 @@ import { runCardDigest, takeRunCardFromPhone, wireRunCard } from "./runCardStore
 import { TOPHONE_VIEW } from "../../../../apps/remote/src/tophone";
 import { takeToPhone, toPhoneDigest, wireToPhone } from "./toPhoneStore";
 import { PHONEPAD_VIEW } from "../../../../apps/remote/src/phonepad";
+import { TEAM_VIEW } from "../../../../apps/remote/src/teamcard";
+import { phoneTeamDigest, takeTeamFromPhone } from "./phoneTeam";
 import { phonePadDigest, takePadFromPhone } from "./phonePadStore";
+import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
+import { viewsOnShow } from "./sharedItems";
 import { statusView, wireStatus } from "./status";
 import { CORE } from "./layout";
 import { appById, eventTaps, focused, focusedId, focusView, islands, isRuntimeWindow, layout, openView, popMode, relayFollowHostApps, relaySessionId, setRelayFollowHostApps, titles } from "./store";
@@ -39,6 +43,7 @@ export function wireRemoteSync(): void {
   wireRunCard();
   wireToPhone();
   let lastActiveAppId: string | null = null;
+  let lastShared: string | null = null;
   let lastPushed: string | undefined;
   let pending: ShellRemoteStatePayload | undefined;
   let latest: ShellRemoteStatePayload | undefined;
@@ -91,6 +96,9 @@ export function wireRemoteSync(): void {
     const names = appById.value;
     const nameOf = (id: string) => names.get(id)?.manifest.name ?? id;
     const myRelay = relaySessionId.value;
+    const front = focused.value;
+    const onShow = sharedOnShow(viewsOnShow.value, front && (isOtherItem(front) ? innerIdOf(front.id) : front.id), lastShared);
+    lastShared = onShow.last;
     const payload = buildRemoteState({
       items: layout.value.items, focused: focused.value, focusedItemId: focusedId.value,
       titles: titles.value,
@@ -99,8 +107,8 @@ export function wireRemoteSync(): void {
       activities: buildPresented(withoutShellActivities(activityState.value, [TIMER_OWNER]), Object.values(islands.value), (id) => (id === TIMER_OWNER ? "Timer" : nameOf(id)), activityNow.value, audience.value),
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
-      presenting: presenting.value,
-      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, tophone: toPhoneDigest.value }),
+      presenting: presenting.value, shared: onShow.shared,
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, team: phoneTeamDigest.value, tophone: toPhoneDigest.value }),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -148,6 +156,11 @@ export function wireRemoteSync(): void {
         // A pad an app put on the phone (`mini.phone`): the button that was pressed, on the same terms.
         if (cmd.appId === CORE && cmd.viewId === PHONEPAD_VIEW) {
           if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") takePadFromPhone(cmd.params);
+          break;
+        }
+        // An answer to what a teammate handed over or asks ("From your team" on the phone), on the same terms.
+        if (cmd.appId === CORE && cmd.viewId === TEAM_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeTeamFromPhone(cmd.params);
           break;
         }
         if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;

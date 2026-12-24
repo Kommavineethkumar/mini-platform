@@ -1,6 +1,6 @@
 // Settings › Models › Find more assistants: the official ACP Registry as a list to search ("/" jumps to it, Esc clears it), a few rows
 // at a time, with a question before one is added.
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Empty, Field, Kbd, Pill } from "@mini/kit";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
@@ -57,6 +57,15 @@ export function AcpRegistry({ list, register, added = [] }: AcpRegistryProps) {
   const rows = matchRegistry(catalog.data ?? [], query);
   const shown = all ? rows : rows.slice(0, REGISTRY_SHOWN);
   const search = (v: string) => { setQuery(v); setAll(false); };
+  // "Show all" goes with the press: the keyboard goes to the first assistant it brought, not to the end of the list.
+  const brought = useRef(false);
+  const showAll = () => { brought.current = true; setAll(true); };
+  useLayoutEffect(() => {
+    if (!brought.current) return;
+    brought.current = false;
+    const more = [...findBox.current?.parentElement?.querySelectorAll<HTMLElement>(".set-row") ?? []].slice(REGISTRY_SHOWN);
+    more.map((r) => r.querySelector<HTMLElement>("button:not(:disabled)")).find(Boolean)?.focus();
+  });
   const clear = () => { search(""); findInput()?.focus(); };
 
   async function confirm(row: AcpRegistryRow) {
@@ -89,7 +98,7 @@ export function AcpRegistry({ list, register, added = [] }: AcpRegistryProps) {
                 }}>Add</Button>
                 : <span class="muted">Not available here</span>} />
           ))}
-          {rows.length > shown.length && <div class="acp-more"><Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${rows.length}`}</Button></div>}
+          {rows.length > shown.length && <div class="acp-more"><Button size="sm" kind="ghost" onClick={showAll}>{`Show all ${rows.length}`}</Button></div>}
           {!rows.length && (query.trim()
             ? <Empty icon="search" title={`No assistant matches “${query.trim()}”`} sub="Try a shorter word." action={<Button kind="ghost" onClick={clear}>Clear search</Button>} />
             : <Empty icon="agent" title="The list is empty" />)}

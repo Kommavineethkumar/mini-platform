@@ -18,6 +18,8 @@ import { Hand } from "./Hand";
 import { handCommand, type HandWire } from "../remotehand";
 import { PhonePad } from "./PhonePad";
 import { padCommand, type PadWire } from "../phonepad";
+import { TeamCards } from "./TeamCards";
+import { teamCommand, type TeamWire } from "../teamcard";
 import { RunCards } from "./RunCards";
 import { runCardCommand, type RunCardWire } from "../runcard";
 import { REMINDER_SET, actionProvided, deviceName } from "../model";
@@ -36,12 +38,14 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   const s = ctl.snapshot;
   const activeShell = ctl.target.source === "relay" && s.relayShell ? s.relayShell : s.shell;
   const desktopApp = s.apps.find((a) => a.id === activeShell.activeAppId) ?? null;
-  const needs = s.requests.length;
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
   const [timing, setTiming] = useState(false);
   // Say it, land it (labs.sayland): only on a paired phone, and only while the Mac publishes its Rooms. With the lab
   // off there is no tab at all: captures still on their way stay in this phone's queue and go when the lab is back.
   const phone = ctl.via !== "mini";
+  // What teammates handed over or ask counts too: only on a paired phone.
+  const team = phone ? s.team ?? null : null;
+  const needs = s.requests.length + (team?.count ?? 0);
   const sendSay = useCallback((params: SayWire) => ctl.source.send(wireCommand(params), null), [ctl.source]);
   const land = useSayLand({
     sessionId: sessionOf(ctl.source), digest: phone ? (s.sayland ?? null) : null,
@@ -61,6 +65,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   });
   // The pad an app puts on the phone while it presents: only on a paired phone.
   const sendPad = useCallback((params: PadWire) => ctl.source.send(padCommand(params), null), [ctl.source]);
+  const sendTeam = useCallback((params: TeamWire) => ctl.source.send(teamCommand(params), null), [ctl.source]);
   // Presenting and the top bar are one tap away in the strip: its alerts pill, or More → "Top bar and system".
   const toggleDnd = () => {
     ctl.haptic();
@@ -111,7 +116,12 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             <AppOptions ctl={ctl} />
           </>
         )}
-        {shownTab === "needs" && <NeedsList ctl={ctl} />}
+        {shownTab === "needs" && (
+          <>
+            <NeedsList ctl={ctl} empty={!team?.count} />
+            {phone && <TeamCards digest={team} online={ctl.conn === "live" && s.hostOnline !== false} send={sendTeam} haptic={ctl.haptic} />}
+          </>
+        )}
         {shownTab === "capture" && <Capture land={land} say={ctl.say} haptic={ctl.haptic} />}
         {shownTab === "hand" && (
           <Hand send={sendHand} digest={s.remotehand ?? null} online={ctl.conn === "live" && s.hostOnline !== false} haptic={ctl.haptic}
