@@ -385,7 +385,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.65.2",
+    "version": "1.66.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -393,6 +393,7 @@
           "*.kept.about.v1",
           "*.kept.item.v1",
           "reader.cite.details.v1",
+          "agent.report.facts.v1",
           "recipes.note.run.v1",
           "recipes.note.stop.v1",
           "recipes.note.runs.v1",
