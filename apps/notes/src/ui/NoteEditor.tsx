@@ -25,7 +25,7 @@ import { FoundMarks } from "../find/FoundMarks";
 import { useFind } from "../find/useFind";
 import { CommentBubble, CommentMarks } from "../comments/CommentMarks";
 import { CommentCount, CommentsPanel } from "../comments/CommentsPanel";
-import { useTextComments } from "../comments/useTextComments";
+import { COMMENT_KEY, useTextComments } from "../comments/useTextComments";
 import { FormatBar } from "../format/FormatBar";
 import { WordsBar, type MoreButton } from "../format/WordsBar";
 import { useReword } from "../reword/useReword";
@@ -217,14 +217,20 @@ export function NoteEditor({
   const noteTables = useLabSwitch("labsNoteTables");
   const format = useLabSwitch("labsFormat");
   const reword = useReword({ taRef, text: draft, writing: writable && showWrite && !previewing, blocked: locked || readOnly || !!conflict, visit: shown.current.visit, announce });
-  // One bar at chosen words, whichever of these are on.
-  const forWords = useMemo(() => [reword.button, movePart?.button].filter((b): b is MoreButton => !!b), [reword.button, movePart?.button]), wordsAsked = reword.busy || !!movePart?.asking;
   const tableCard = useTableCard({ on: useLabSwitch("labsTableAsk") && writable, visit, text: previewDraft, draft, taRef, composition, fixed: locked || readOnly || !!conflict || !!room || (team && !personalCopy), onInput });
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
   // The note's id while some of its to-dos are ticked and it can be changed here.
   const ticked = writable && !locked && !readOnly && !conflict && !previewing && sel.kind === "note" && tickedCount(draft) > 0 ? sel.id : null;
   const comments = useTextComments({ notes: team && !personalCopy ? room : null, noteId: sel.kind === "note" ? sel.id : null, draft, text: previewDraft, mode, blocked: !!previewing || !!conflict, taRef, previewRef, announce, jump, onJumped });
+  // One bar at chosen words, whichever of these are on.
+  // Comment comes first where a team reads the note; alone, it has the place its own files give it.
+  const canComment = !!comments?.canWrite && sel.kind === "note", comment = useRef(() => {});
+  comment.current = () => comments?.start();
+  const forWords = useMemo(() => {
+    const ours = [reword.button, movePart?.button].filter((b): b is MoreButton => !!b);
+    return ours.length && canComment ? [{ label: "Comment", icon: "chat", key: COMMENT_KEY, onPress: () => comment.current() }, ...ours] : ours;
+  }, [reword.button, movePart?.button, canComment]), wordsAsked = reword.busy || !!movePart?.asking;
   // Asking to read, and who has: about the note they were opened on.
   const [readsOpen, setReadsOpen] = useState<"ask" | "who" | null>(null);
   useEffect(() => { setReadsOpen(null); }, [key]);
@@ -360,7 +366,7 @@ export function NoteEditor({
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <RichPaste taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && noteTables && <TableBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
-              {showWrite && format && <FormatBar taRef={taRef} text={draft} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} more={forWords} away={wordsAsked} onComment={comments?.canWrite && sel.kind === "note" ? () => comments.start() : undefined} />}
+              {showWrite && format && <FormatBar taRef={taRef} text={draft} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} more={forWords} away={wordsAsked} onComment={canComment && !forWords.length ? () => comment.current() : undefined} />}
               {showWrite && !format && forWords.length > 0 && <WordsBar key={shown.current.visit} taRef={taRef} text={draft} blocked={locked || readOnly || !!conflict} away={wordsAsked} more={forWords} />}
               {reword.view}
               {showWrite && <SourceBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} onOpen={openCited} />}
@@ -374,7 +380,7 @@ export function NoteEditor({
               {gather.column}
               {pictures.drop}
               {comments && <CommentMarks comments={comments} draft={draft} text={previewDraft} mode={mode} taRef={taRef} previewRef={previewRef} />}
-              {comments && sel.kind === "note" && !conflict && <CommentBubble comments={comments} taRef={taRef} noteId={sel.id} mode={mode} inBar={showWrite && format && !locked && !readOnly} />}
+              {comments && sel.kind === "note" && !conflict && <CommentBubble comments={comments} taRef={taRef} noteId={sel.id} mode={mode} inBar={showWrite && (format || forWords.length > 0) && !locked && !readOnly} />}
             </div>
             {comments?.shown && <CommentsPanel comments={comments} taRef={taRef} previewRef={previewRef} />}
             </div>

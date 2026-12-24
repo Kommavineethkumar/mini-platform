@@ -95,12 +95,12 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const slides = open && deckWorthy(draft);
   // A menu stays within ten rows ("More…" is one of them). Past that, whole groups wait behind it and open in place, the ones used
   // least first, and only as many as it takes.
-  const count = (...on: unknown[canKind, find, onArrange, onMovePart, onConnections, true, true, true, true]) => on.filter(Boolean).length;
+  const count = (...on: unknown[]) => on.filter(Boolean).length;
   const groups = [
     count(true, true, true, slides, files.pick, onStickies),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSources, onPublish && current),
-    count(onArrange, onConnections, files.print),
+    count(onArrange, onMovePart, onConnections, files.print),
   ];
   const front = count(canKind, find, onGather, comments, onAskRead, true, true, true, setAgentAccess && current, canDelete);
   let wait = 0;
@@ -142,6 +142,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     {onTemplate && <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); onTemplate(); }}>Make a template…</MenuItem>}
     {onRunRecipe && <MenuItem icon="play" disabled={!draft.trim()} onClick={() => { close(); onRunRecipe(); }}>Run a recipe on this…</MenuItem>}
   </>;
+  const moveRow = onMovePart && <MenuItem icon="move" shortcut={formatShortcut(MOVE_KEY)} disabled={!draft.trim()} onClick={() => { close(); setTimeout(onMovePart, 0); }}>Move words to a note…</MenuItem>;
   const arrangeRow = onArrange && <MenuItem icon="list" onClick={() => { close(); onArrange(); }}>Arrange the parts…</MenuItem>;
   const connectionsRow = onConnections && <MenuItem icon="link" onClick={() => { close(); setTimeout(onConnections, 0); }}>Show connections</MenuItem>;
   // The menu closes first, so it is not on the paper.
@@ -157,9 +158,9 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
           {onGather && <MenuItem icon="bookmark" shortcut={formatShortcut(GATHER_KEYS)} onClick={() => { close(); setTimeout(onGather, 0); }}>Add from your sources…</MenuItem>}
           {wait < 4 && arrangeRow}
+          {wait < 4 && moveRow}
           {comments && <MenuItem icon="chat" onClick={() => { close(); setTimeout(comments, 0); }}>Comments on the text</MenuItem>}
           {onAskRead && <MenuItem icon="eye" disabled={deleting !== null} onClick={() => { close(); setTimeout(onAskRead, 0); }}>Ask people to read this…</MenuItem>}
-          {onMovePart && <MenuItem icon="move" shortcut={formatShortcut(MOVE_KEY)} disabled={!draft.trim()} onClick={() => { close(); setTimeout(onMovePart, 0); }}>Move words to a note…</MenuItem>}
           <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>
           {wait < 3 && sourcesRow}
           {wait < 4 && connectionsRow}
@@ -175,7 +176,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {wait < 2 && boardRow}
           {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
             onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}
-          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{arrangeRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{fileRows}{wait > 2 && makeRows}{stickyRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
+          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{arrangeRow}{moveRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{fileRows}{wait > 2 && makeRows}{stickyRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>
