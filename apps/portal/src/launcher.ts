@@ -100,7 +100,8 @@ async function standings(rows: Project[], read: LauncherReads): Promise<Map<stri
 function projectItem(p: Project, at: { status: unknown; health: unknown } | undefined, now: number): LauncherItem {
   const tone = (k: string) => (k === "ok" || k === "warn" || k === "danger" ? { tone: k as "ok" | "warn" | "danger" } : {});
   const tags: LauncherTag[] = [];
-  if (isStatus(at?.status)) tags.push({ text: STATUS_LABEL[at.status], ...tone(STATUS_KIND[at.status]) });
+  // Most projects are active: only another standing is worth a tag.
+  if (isStatus(at?.status) && at.status !== "active") tags.push({ text: STATUS_LABEL[at.status], ...tone(STATUS_KIND[at.status]) });
   if (isHealth(at?.health) && at.health !== "on_track" && HEALTH_LABEL[at.health] !== tags[0]?.text) tags.push({ text: HEALTH_LABEL[at.health], ...tone(HEALTH_KIND[at.health]) });
   const params = { section: "projects", project: p.id };
   return {

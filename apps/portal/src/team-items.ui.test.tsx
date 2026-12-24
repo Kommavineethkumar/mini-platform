@@ -68,7 +68,7 @@ describe("on a project's Home", () => {
     await show();
     expect(root.querySelector("h3")?.textContent).toBe("What we are working from");
     expect(titles()).toEqual(["Brief", "Launch plan"]);
-    expect([line(0), line(1)]).toEqual(["Notes · With you, from Sara", "Canvas · Start here"]);
+    expect([line(0), line(1)]).toEqual(["Notes · From Sara", "Canvas · Start here"]);
     expect(root.querySelectorAll(".pt-team-end")[0]?.textContent).toBe("With you1 h ago");
     expect(root.querySelectorAll(".pt-team-end")[1]?.textContent).toBe("2 h ago");
     expect(root.querySelectorAll("img.pt-appicon")).toHaveLength(2);
@@ -190,7 +190,7 @@ describe("on Portal's Home", () => {
     await show();
     expect(root.querySelector("h3")?.nextElementSibling?.textContent).toBe("1 with you");
     expect(titles()).toEqual(["budget", "brief", "roadmap"]);
-    expect([line(0), line(1), line(2)]).toEqual(["Files · With you, from Sara · Design › Launch", "Notes · 3 comments, last from Priya · Design › Launch", "Canvas · Kept by Priya · Design"]);
+    expect([line(0), line(1), line(2)]).toEqual(["Files · From Sara · Design › Launch", "Notes · 3 comments, last from Priya · Design › Launch", "Canvas · Kept by Priya · Design"]);
     await press(/^roadmap\./);
     expect(fx.openItem).toHaveBeenCalledWith({ app: CANVAS, key: "roadmap", context: { account: "acct", org: "org_1", workspace: "acct/ws1" } });
   });

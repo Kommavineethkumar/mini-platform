@@ -84,8 +84,11 @@ const rowOf = (item: TeamItem, read: Read): Row => ({ key: `${placeId(item.place
 
 function ItemRow({ row, s, now }: { row: Row; s: Session; now: number }) {
   const { item, app, off, where } = row, me = bare(s.me.user.id), at = itemAt(item, now);
-  const facts = [...(off ? [off] : [app, itemWords(item, me)]), where].filter(Boolean), when = at ? ago(at, now) : "", mine = isWith(item, me);
-  const line = facts.join(" · ");
+  const when = at ? ago(at, now) : "", mine = isWith(item, me), words = itemWords(item, me);
+  const factsWith = (w: string) => [...(off ? [off] : [app, w]), where].filter(Boolean);
+  const facts = factsWith(words);
+  // The pill says "With you" already, so the line on screen only adds from whom.
+  const line = factsWith(mine ? words.slice("With you".length).replace(/^, f/, "F").trim() : words).join(" · ");
   const body = <>
     <PackageIcon id={item.app} name={app} size={26} />
     <span class="pt-team-main"><span class="ell">{item.title}</span><span class="muted ell" title={line}>{line}</span></span>

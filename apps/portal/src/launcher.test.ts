@@ -98,7 +98,7 @@ describe("what it finds", () => {
   it("with nothing typed: the person's own projects in every workspace of this organisation, and nobody's names are read", async () => {
     const r = await find();
     expect(r.titles).toEqual([["Your projects", ["Apollo", "Fair booth"]]]);
-    expect(r.items[0]).toMatchObject({ subtitle: "Engineering", tags: [{ text: "Active" }, { text: "Off track", tone: "danger" }] });
+    expect(r.items[0]).toMatchObject({ subtitle: "Engineering", tags: [{ text: "Off track", tone: "danger" }] });
     expect(r.calls.map((c) => c.path).sort()).toEqual(["me", "workspaces/ws_1/projects", "workspaces/ws_2/projects"]);
   });
   it("projects, then people, then shared pages, the nearest name first and finished projects last", async () => {
