@@ -368,4 +368,4 @@ article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, trans
   article.dry-mark { outline-color: Highlight; }
 }
 
-.timeline-count { margin-left: 0.5em; padding: 0.05em 0.55em; border-radius: 999px; font-size: 0.7em; font-weight: 500; vertical-align: middle; color: var(--muted); border: 1px solid currentColor; }
+.timeline-count { margin-left: var(--sp-15); padding: .5px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 500; vertical-align: middle; color: var(--muted); border: 1px solid currentColor; }

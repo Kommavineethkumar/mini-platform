@@ -67,7 +67,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-root[data-narrow] .msg-compose-actions { justify-content: flex-end; }
 .msg-compose-feedback { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink2); }
 .msg-compose-feedback:not(:empty) { margin-inline-end: var(--sp-2); }
-.msg-sent-icon { display: inline-flex; animation: msg-send-settle 180ms ease-out both; }
+.msg-sent-icon { display: inline-flex; animation: msg-send-settle var(--dur-enter) ease-out both; }
 @keyframes msg-send-settle {
   from { opacity: 0; transform: translateY(3px) scale(.85); }
   to { opacity: 1; transform: none; }

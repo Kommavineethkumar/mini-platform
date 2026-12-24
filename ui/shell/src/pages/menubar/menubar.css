@@ -134,7 +134,7 @@ button.mb-stat:hover {
 }
 
 .mb-stat .v {
-  font-size: calc(20px * var(--text-scale));
+  font-size: var(--fs-head);
   line-height: var(--lh-tight);
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;

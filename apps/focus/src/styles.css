@@ -454,10 +454,10 @@ body {
 .recent-count {
   margin-inline-start: var(--sp-2);
   padding: 0 var(--sp-15);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--hover);
   color: var(--muted);
-  font-size: .8em;
+  font-size: 80%;
   font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
   vertical-align: middle;
