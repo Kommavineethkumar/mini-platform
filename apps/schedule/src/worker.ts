@@ -4,11 +4,12 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { tellRoutines } from "@mini/sdk/routineEvents";
-import { READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, whichRoom, type ScheduleWidget } from "./widgets";
+import { ONLY_ME_ROOM, READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, whichRoom, type ScheduleWidget } from "./widgets";
 import { daysUntilWidget } from "./daysUntil";
 import { riverLab } from "./river";
-import { chatReadsPrivate, listEvents } from "./agentEvents";
+import { byRecipes, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
+import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
 import { listBlocks, mayReadBlocks, type BlockList } from "./blocksList";
 import type { Person, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
@@ -27,7 +28,8 @@ export type ScheduleActions = {
   "schedule.widget.days.v1": { input: Record<string, never> | undefined; output: WidgetData };
   "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
-  "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string } | undefined; output: ReturnType<typeof withText> };
+  "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string; unattended?: boolean } | undefined; output: ReturnType<typeof withText> & Pick<ReturnType<typeof listEvents>, "onlyMe"> };
+  "schedule.event.get.v1": { input: EventAsk; output: OneEvent };
   "schedule.blocks.list.v1": { input: { from?: string; to?: string } | undefined; output: BlockList };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
@@ -119,7 +121,7 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
 const ALL_CAP = 2000;
 
 /** The events in the rooms this person reads (or only their own), and whether a room held more entries than were read (`capped`). */
-async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[] }> {
+async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[]; /** The ones kept as Only me, apart from a personal workspace's own schedule. */ onlyMe: ReadonlySet<Stored> }> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
   const rooms = scheduleRooms(keys, ctx.context).slice(0, 3).filter((r) => !own || r.private);
@@ -130,7 +132,7 @@ async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}):
     const read = await Promise.all(all.slice(0, cap).map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
     return storedEvents(read, room.private);
   }));
-  return { events: perRoom.flat(), capped, keys };
+  return { events: perRoom.flat(), capped, keys, onlyMe: new Set(perRoom.filter((_, i) => rooms[i]?.prefix === ONLY_ME_ROOM).flat()) };
 }
 
 /** What people answered to these events, from this device's copies; nothing when there is no copy, or more than one refresh reads. */
@@ -194,12 +196,13 @@ export default defineWorker<ScheduleActions>({
   },
 
   // Chat reads the schedule (agentEvents.ts). Events only the person can see are busy blocks unless they chose otherwise.
-  // Only the person themselves (Mini's launcher) sees their Only me events in full, marked `private`; anyone else as the setting says.
+  // Only the person themselves (Mini's launcher) sees their Only me events in full, marked `private`; Chat and other apps, and recipes and routines, each as their own setting says.
   async "schedule.events.list.v1"(input, ctx) {
-    const person = ctx.actor?.kind === "user" && !ctx.task;
+    const includePrivate = mayReadPrivate(ctx, input);
+    const onlyMe = byRecipes(ctx) ? { onlyMe: includePrivate ? "shown" as const : "hidden" as const } : {};
     try {
       const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
-      const [now, opts] = [Date.now(), { includePrivate: person || chatReadsPrivate(ctx.settings), incomplete: capped, me }];
+      const [now, opts] = [Date.now(), { includePrivate, incomplete: capped, me }];
       const list = listEvents(events, input, now, opts);
       // Only the answers to what is listed are read. An unreadable room beside the schedule never takes the events with it.
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));
@@ -208,12 +211,18 @@ export default defineWorker<ScheduleActions>({
         readAnswers(ctx, keys, events, ids).catch(() => undefined),
         readOthersBusy(ctx, keys, events, now).catch(() => []),
       ]);
-      return withText(replies || busy.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy }) : list);
+      return { ...withText(replies || busy.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy }) : list), ...onlyMe };
     } catch (e) {
       // A locked Mini refuses the read (`sealed_locked`): say so, so the person unlocks instead of retrying. Nothing is shown from before the lock.
       const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";
       return withText({ ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: locked ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again." });
     }
+  },
+
+  // One event in full, for a recipe run on it (oneEvent.ts). Whose word opens an Only me event is the same as in the list.
+  async "schedule.event.get.v1"(input, ctx) {
+    const [{ events, onlyMe }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readMe(ctx).catch(() => [])]);
+    return oneEvent(events, input, Date.now(), { includePrivate: mayReadPrivate(ctx, input), me, onlyMe });
   },
 
   // The next open times of a length (openTime.ts), for Board's "Plan time". Times only: no title, no person, no reason.
@@ -240,9 +249,8 @@ export default defineWorker<ScheduleActions>({
   },
 
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.
-  async "schedule.launcher.next.v1"(_input, ctx) {
-    const person = ctx.actor.kind === "user" && !ctx.task;
-    return nextScreen((await readEvents(ctx)).events, person || chatReadsPrivate(ctx.settings));
+  async "schedule.launcher.next.v1"(input, ctx) {
+    return nextScreen((await readEvents(ctx)).events, mayReadPrivate(ctx, input));
   },
 
   // The app calls this, with nothing to fill in, when the setting or the person changes (it has already saved who the person is, see ME_KEY): on arms the one-minute check, off takes it away.
@@ -280,8 +288,9 @@ export default defineWorker<ScheduleActions>({
         const sent = { ...told.sent };
         for (const d of due) sent[d.key] = d.start;
         await writeKv(ctx, SENT_KEY, { sent: pruneSent(sent, now), shown: first.start, via });
-        // a routine can wait for this (docs/design/cross-app-flow.md); a private event says no more than its card does
-        for (const d of due) await tellRoutines(ctx, "dev.mini.schedule", "schedule.event.starting", { ...(d.o.private ? { title: PRIVATE_TITLE } : { eventId: d.o.eventId, title: clean(d.o.value.title, 120) || "An event" }), startsAt: d.start });
+        // a routine can wait for this (docs/design/cross-app-flow.md); a private event is named only if the person lets recipes and routines read those
+        const named = recipesReadPrivate(ctx.settings);
+        for (const d of due) await tellRoutines(ctx, "dev.mini.schedule", "schedule.event.starting", { ...(d.o.private ? {} : { eventId: d.o.eventId }), title: d.o.private && !named ? PRIVATE_TITLE : clean(d.o.value.title, 120) || "An event", startsAt: d.start });
         return { told: due.length };
       }
       if (told.shown !== undefined && told.shown <= now) await follow(ctx, told, events, now, me);
