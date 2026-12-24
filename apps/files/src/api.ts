@@ -15,7 +15,8 @@ export const api = {
   create: (path: string, content = "") => files.call("files.create.v1", { path, content }),
   createFolder: (path: string) => files.call("files.folder.create.v1", { path }),
   rename: (path: string, name: string) => files.call("files.rename.v1", { path, name }),
-  trashItem: (path: string) => files.call("files.trash.v1", { path }),
+  /** With `expectedState` only while nothing in it changed since (layouts/make.ts). */
+  trashItem: (path: string, expectedState?: string) => files.call("files.trash.v1", { path, ...(expectedState === undefined ? {} : { expectedState }) }),
   trash: () => files.call("files.trash.list.v1", undefined),
   restoreTrash: (id: string) => files.call("files.trash.restore.v1", { id }),
   emptyTrash: () => files.call("files.trash.empty.v1", undefined),
