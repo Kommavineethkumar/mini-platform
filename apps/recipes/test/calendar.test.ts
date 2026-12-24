@@ -4,11 +4,13 @@ import { calendarNote, dayInMonth, readDay, readMonthOn, writeMonthOn } from "..
 import { type Routine, type ScheduleForm, KEY, describeSchedule, formatWhen, hostSchedule, localParts, nextRoutinesWidget, nextRuns, prevRun, scheduleFromArgs, validateSchedule, zonedParts } from "../src/core";
 import { routinesScreen } from "../src/launcherScreen";
 import { onAfterSave, onceLine, onceOver, overProblem } from "../src/once";
+import { readRoutineStart, whenArgs } from "../src/offer";
 import { nextRunOf } from "../src/skip";
 import { planWeek } from "../src/week";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
+const once: ScheduleForm = { kind: "once", date: "2027-01-05", at: "09:00" };
 const NY = "America/New_York";
 const monthly = (on: string, o: Partial<ScheduleForm> = {}): ScheduleForm => ({ kind: "monthly", on, at: "09:00", ...o });
 /** The dates (in UTC) of the next runs of a form without a zone. */
@@ -108,6 +110,17 @@ describe("words and checks", () => {
   });
 });
 
+describe("a recipe offered with a schedule", () => {
+  const kinds: ScheduleForm[] = [monthly("last working day"), { kind: "weeks", every: 2, date: "2027-01-05", at: "08:00" }, once];
+  it("carries the calendar choices there and back, and drops one that is not whole", () => {
+    for (const f of kinds) {
+      expect(scheduleFromArgs(whenArgs(f) as Record<string, unknown>)).toEqual(f);
+      expect(readRoutineStart({ schedule: { ...f, extra: "x" } })).toEqual({ schedule: f });
+    }
+    expect(readRoutineStart({ schedule: { kind: "monthly", on: "someday", at: "09:00" } })).toEqual({});
+  });
+});
+
 describe("the host's side", () => {
   it("is given the exact dates, with or without a zone", () => {
     const from = Date.UTC(2026, 11, 24);
@@ -122,7 +135,6 @@ describe("the host's side", () => {
 });
 
 const NOW = Date.UTC(2027, 0, 5, 9, 0, 1);
-const once: ScheduleForm = { kind: "once", date: "2027-01-05", at: "09:00" };
 async function onceRoutine(over: { fail?: boolean; respectFocus?: boolean; focus?: () => unknown } = {}) {
   vi.useFakeTimers();
   vi.setSystemTime(NOW - 86_400_000);
