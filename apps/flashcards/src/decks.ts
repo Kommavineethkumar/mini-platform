@@ -378,7 +378,16 @@ export function deckRow(deck: Deck, now: At, limit: number): DeckRow {
   const team = deck.team && { place: deck.team.place, id: deck.team.id, where: deck.team.where, edits: deck.team.edits, ...(news ? { news } : {}), fresh: deck.fresh, begun: begunOn(deck, now.day), ...(deck.team.by === undefined ? {} : { by: deck.team.by }) };
   return { id: deck.id, name: deck.name, cards: deck.total, ready: readyIn(deck, now, limit), paused: deck.paused, newWaiting: deck.fresh - newLeft(deck, now, limit), next: nextText(nextUp([deck], now, limit)), ...(team ? { team } : {}) };
 }
-export const byName = (a: { name: string }, b: { name: string }): number => { const x = plain(a.name), y = plain(b.name); return x < y ? -1 : x > y ? 1 : 0; };
+/** Digits next to each other are read as one number, so Week 2 stands before Week 10. The worker has no `Intl`, so it is written here. */
+export const byName = (a: { name: string }, b: { name: string }): number => {
+  const x = plain(a.name).split(/(\d+)/), y = plain(b.name).split(/(\d+)/);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const p = x[i] as string, q = y[i] as string, by = i % 2 ? Number(p) - Number(q) || p.length - q.length : 0;
+    if (by) return by;
+    if (p !== q) return p < q ? -1 : 1;
+  }
+  return x.length - y.length;
+};
 
 const DECK_ID = /^d_[a-z0-9]{8,}$/;
 export const deckId = (ms: number): string => `d_${ms.toString(36)}${Math.floor(Math.random() * 36 ** 5).toString(36).padStart(5, "0")}`;

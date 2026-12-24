@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 2, 11, 10) }); // a Wednesday
   h.settings = { labsComesRound: true }; h.kv.clear(); fields = []; write = true; offline = false; answers = []; sent.length = 0;
   h.get.mockImplementation(async (k: string) => structuredClone(h.kv.get(k)));
-  h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); });
+  h.set.mockImplementation(async (k: string, v: unknown) => { if (k.startsWith("teamboard.offline.")) throw new Error("no room"); h.kv.set(k, structuredClone(v)); });
   tasks = [task("a", { notes: "- [x] Numbers", labels: ["Money"], assignee: "user:zoe" as Task["assignee"], assigneeLabel: "Zoe", column: "done" }), task("b", { due: "2026-03-13" })];
   h.request.mockImplementation(async (_a: string, method: string, path: string, body: Record<string, unknown>) => {
     if (method === "POST" && path.endsWith("/tasks")) {

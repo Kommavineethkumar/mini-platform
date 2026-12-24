@@ -507,6 +507,18 @@ Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, 
 - **Older versions** leave notes, records and plans out, and start over without keeping a record.
 - **What changed** says "shared a runbook", "changed the runbook", "ticked off the last step", "added a note to a step", "planned a time for it", "changed when it is planned" and "started it over", never which step, what the note says or the time.
 
+### A team board without a connection
+
+A shared board (`apps/teamboard`) is not a room: its tasks are the Portal's, asked for through the host. `src/offlineBoard.ts` wraps the board's `BoardApi`, so everything that adds or changes a task goes through it.
+
+- **What is kept.** Two values in the app's storage on this device, per account and per project or workspace: the board as it was last read (written at most every 15 s; past 900 KB the oldest finished tasks go first, and the board says how many) and the list of changes that wait. The board goes when the Portal answers that the person is out of it.
+- **When a change is kept.** Once the Portal is not reached, its answer is lost, or a save has hung for 8 s. Changes of one task fold into one, with what the task was before the first. A change that is put back waits for nothing. Where the device cannot store it, the save fails as it always did.
+- **What is not.** Moving to the done column of a board with a review, approving, deleting, comments, files and the board's own settings need the Portal's answer at that moment, so they still say they did not go through.
+- **What it shows.** The board as of its last read under one line with the time, how many changes wait and "Try now"; "Not sent" on each task that waits. A read that takes over 3 s shows the kept board meanwhile. It asks again every 5 s while it is in view.
+- **Sending.** With the next read of the board, one view at a time, in the order things were done. Each change goes with `base`, what each part was before it, so the Portal takes the parts nobody else touched and answers `field_conflict` for one that somebody did. That part is not sent: the board shows both values with "Use yours", "Copy yours" and "Keep what is there". A task whose words are being written waits until they are saved.
+- **Never twice.** A task whose answer was lost is first looked for among the person's own newer tasks with the same title; a save that hangs is waited for before anything of that task goes again.
+- **Counted by Mini.** The app says how many wait with `collab.keeps`, so the scope pill counts them and closing the app names them. They go out when the board is open again, not from the background.
+
 ### Suggesting a command
 
 Added 2026-12-24 with Terminal 1.23 (`apps/terminal/src/suggest.ts`, `Suggestions.tsx`): under a command that somebody shared, teammates say what to run instead, and the sharer marks the one that worked. The rules hold for any suggestion made for a teammate's item.
@@ -620,7 +632,7 @@ A question in an item's discussion belongs to that item. A poll is for everybody
 * **Where it lives.** The core room `asked`: `poll:<id>:<who asks>` holds the question, `pick:<id>:<who picked>` one person's answers, `made:<id>:<who made it>:<task>` a task made of it. Each counts only when the Portal's stamp of who wrote it is the person the id names (`sdk/types/teamPolls.ts`).
 * **An answer is for the words it was given to.** A pick names a short form of the question and its answers, so words changed afterwards never turn somebody's answer into another.
 * **It ends.** A new poll closes at the furthest time offered, a week at most, unless whoever asks picks another or "When I close it"; then it is 30 days, as for any question. Whoever asked can close it, open it again and take it out, each with Undo.
-* **Five at one time.** The last 30 that closed can be read for 30 days, and the rest are cleared when somebody asks the next one. One that was asked more than 30 days ago can not be opened again.
+* **Five at one time.** The last 30 that closed can be read for 30 days, and the rest are cleared when somebody asks the next one. What belongs to a poll that was taken out waits until it is 30 days old, so that Undo brings all of it back. One that was asked more than 30 days ago can not be opened again.
 * **Asked once.** A poll, and a look back, gets its id before it is sent, so pressing the button again after an answer that was lost makes no second one.
 * **When the place changes.** Undo still works after a switch to another workspace, both dialogs close, and what was typed is kept. After a break in the connection the room is read again (`askedRoom.ts`).
 * **View only.** A viewer or guest reads what others picked, and the poll says that only people who can make changes here can answer.
@@ -637,7 +649,7 @@ Added 2026-12-24. When a piece of work is done, a look back asks everybody in th
 * **On Home** a row says who asks and how many wrote, and what came of a closed one until "Got it" (`frame/HomeLookBacks.tsx`). While Mini is open elsewhere a teammate's new one is one quiet line with "Write". Nothing of it shows while Mini is locked or the person is presenting.
 * **Names show, and the screen says so,** for the same reason as in a poll: "Everyone in Design sees who wrote what."
 * **Where it lives.** The core room `asked`: `look:<id>:<who asks>`, `note:<look>:<who wrote>:<id>`, `too:<look>:<who agrees>` and `next:<look>:<who made it>:<id>` (`sdk/types/lookBacks.ts`). Each counts only when the Portal's stamp of who wrote it is the person the id names.
-* **Limits.** Three open at one time, 15 notes for one person, 300 characters for a note, 30 days open at most, and the last eight are kept. A line that is too long is said before it can be shared, and nothing is cut. When one closes while a person is still writing, their words stay with them to copy.
+* **Limits.** Three open at one time, 15 notes for one person, 300 characters for a note, 30 days open at most, and the last eight are kept. What people wrote in one that was taken out waits until it is 30 days old, so that Undo brings all of it back. A line that is too long is said before it can be shared, and nothing is cut. When one closes while a person is still writing, their words stay with them to copy.
 * **View only.** A viewer or guest reads all of it, and it says that only people who can make changes here can write.
 
 The room is kept live by `state/askedRoom.ts` for as long as the window shows the place, with one small read when it comes up.

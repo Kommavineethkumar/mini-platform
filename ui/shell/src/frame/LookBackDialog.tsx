@@ -61,7 +61,10 @@ function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
     setBusy(true); setError(undefined);
     try { await what(); } catch (e) { if (live.current) setError((e as Error).message); else toast((e as Error).message, { icon: "warn" }); } finally { if (live.current) setBusy(false); }
   };
-  const l = "id" in view ? [...(all?.open ?? []), ...(all?.over ?? [])].find((x) => x.look.id === view.id) : undefined;
+  const there = "id" in view ? [...(all?.open ?? []), ...(all?.over ?? [])].find((x) => x.look.id === view.id) : undefined, had = useRef(there);
+  if (there) had.current = there;
+  // What somebody is writing stays up when a teammate closes the look back or takes it out: sending it says what happened.
+  const writing = view.at === "words" || view.at === "task" || (view.at === "write" && hasDraft(scope, view.id)), l = there ?? (writing && all && had.current?.look.id === view.id ? had.current : undefined);
 
   // The tasks as the board has them: read when there are any, and again when one moves.
   const tasks = (all ? [...all.open, ...all.over] : []).flatMap((x) => x.next.map((n) => n.task)).join(" ");
@@ -73,7 +76,7 @@ function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
 
   const shut = busy ? undefined : closeLooks, parts = { scope, busy, act, show, error, box, shut };
   if (view.at === "start" && may) return <Start {...parts} words={how.start ?? ""} place={place} />;
-  if (view.at === "write" && l && may && (l.open || hasDraft(scope, l.look.id))) return <Write {...parts} l={l} step={view.step} place={place} />;
+  if (view.at === "write" && l && may && (l.open || hasDraft(scope, l.look.id))) return <Write {...parts} l={there ?? { ...l, open: false }} step={view.step} place={place} />;
   if (view.at === "words" && l && may) return <Words {...parts} l={l} note={view.note} />;
   if (view.at === "task" && l && may) return <NextForm {...parts} l={l} note={view.note} place={place} />;
 

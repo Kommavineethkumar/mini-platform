@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { KEEP_MS, POLLS_KEPT, countPoll, lateWith, madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Poll } from "@mini/types/teamPolls";
-import { parsePickSlot, winnerOf } from "@mini/types/itemQuestion";
+import { OPEN_MS, parsePickSlot, winnerOf } from "@mini/types/itemQuestion";
 
 const T = 1_800_000_000_000, HOUR = 3_600_000;
 let seq = 0;
@@ -61,7 +61,7 @@ describe("when it ends", () => {
 describe("tasks made of it", () => {
   const made = (poll: string, by: string, id: string, title: string, at = T) => entry(madeKey(poll, by, id), by, madeValue({ task: `t-${id}`, title }), at);
   it("stand with their poll, the first one first, and count only in the name of whoever wrote them", () => {
-    const all = [asked("a"), asked("b", "u_leo"), made("a", "u_leo", "2", "Second", T + 2), made("a", "u_ana", "1", "First", T + 1), { ...made("a", "u_ana", "3", "Forged"), by: "u_leo" }, made("gone", "u_ana", "4", "Left"), made("a", "u_ana", "5", " ")];
+    const all = [asked("a"), asked("b", "u_leo"), made("a", "u_leo", "2", "Second", T + 2), made("a", "u_ana", "1", "First", T + 1), { ...made("a", "u_ana", "3", "Forged"), by: "u_leo" }, made("gone", "u_ana", "4", "Left", T + HOUR - OPEN_MS), made("a", "u_ana", "5", " ")];
     const { open } = pollsOf(all, T + HOUR);
     expect(Object.fromEntries(open.map((c) => [c.poll.id, c.made?.map((m) => [m.task, m.title])]))).toEqual({ a: [["t-1", "First"], ["t-2", "Second"]], b: undefined });
     expect(tidyPolls(all, T + HOUR).map((o) => o.id)).toEqual(["made:gone:u_ana:4"]);
@@ -78,5 +78,10 @@ describe("what goes", () => {
     const old = asked("old", "u_priya", { closed: { people: 1 } }), oldPick = pick(of(old), "u_leo", [0]), now = T + KEEP_MS + HOUR;
     const fresh = asked("new", "u_leo", {}, now), freshPick = pick(of(fresh), "u_ana", [0], now), other = entry("look:x:u_priya", "u_priya", { v: 1 }), left = entry("pick:none:u_leo", "u_leo", {}), junk = entry("poll:junk:u_leo", "u_leo", 3);
     expect(tidyPolls([old, oldPick, fresh, freshPick, other, left, junk], now).map((o) => o.id)).toEqual([old.id, oldPick.id, left.id, junk.id]);
+  });
+  it("leaves the answers of a poll that was just taken out, so that it can be put back", () => {
+    const out = pick(of(asked("out")), "u_leo", [0]), other = asked("new", "u_leo");
+    expect(tidyPolls([out, other], T + HOUR)).toEqual([]);
+    expect(tidyPolls([out, other], T + OPEN_MS + 1).map((o) => o.id)).toEqual([out.id]);
   });
 });
