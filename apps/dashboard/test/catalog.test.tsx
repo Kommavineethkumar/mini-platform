@@ -138,6 +138,21 @@ describe("the Catalog panel", () => {
     expect([...root.querySelectorAll<HTMLElement>(".cat-card")].map((c) => c.dataset.entry)).toEqual(["a:dev.mini.notes:pinned"]);
   });
 
+  it("goes from the search box to the first widget found with Enter, and adds it with the next one", async () => {
+    const s = await mount();
+    const input = root.querySelector<HTMLInputElement>('.cat input')!;
+    const enter = (el: Element) => act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    input.focus();
+    await enter(input); // nothing looked for yet
+    expect(document.activeElement).toBe(input);
+    await act(async () => { input.value = "runs widget"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await enter(input);
+    expect((document.activeElement as HTMLElement).dataset.entry).toBe("a:dev.mini.agent:runs");
+    expect(s.doc.value!.items).toHaveLength(0);
+    await enter(document.activeElement!);
+    expect(s.doc.value!.items.map((i) => i.ref)).toEqual([{ t: "app", app: "dev.mini.agent", widget: "runs" }]);
+  });
+
   it("limits the size switcher to the declared sizes and redraws the preview at the chosen size", async () => {
     await mount();
     const card = root.querySelector<HTMLElement>('[data-entry="a:dev.mini.agent:runs"]')!;

@@ -25,10 +25,10 @@
 .bd-about-screens .bd-map-foot { align-items: flex-start; }
 .bd-about-kept > div:has(.bd-about-fields) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-15) var(--sp-3); padding: var(--sp-25) var(--sp-3); }
 .bd-about-kept > div:has(.bd-about-fields) > dd { display: contents; }
+.bd-about-offers > .btn { border-radius: var(--r-pill); }
 .bd-about-kept > div:has(.bd-about-fields) .btn { grid-area: 1 / 2; margin: 0 calc(-1 * var(--sp-15)) 0 0; }
 .bd .bd-about-fields { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-about-fields > li::first-letter { text-transform: uppercase; }
 .bd-about-fields > li { padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--sel); color: var(--ink2); }
-.bd-about-offers > .btn { border-radius: var(--r-pill); }
 .bd-about-acts { width: 100%; box-sizing: border-box; padding: 0 var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-panel); }
 .bd-about-acts > .bd-about-act { padding: var(--sp-25) 0; }

@@ -33,6 +33,8 @@ const put = async (items: LaterItem[], ready: LaterReady | null) => {
 };
 const button = (label: string) => must([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label), label);
 const press = async (label: string) => { await act(async () => { const b = button(label); b.focus(); b.click(); await vi.advanceTimersByTimeAsync(80); }); };
+/** A row's menu, and one of its lines. */
+const choose = async (name: string, line: string) => { await press(`More for ${name}`); await act(async () => { must([...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((x) => x.textContent?.startsWith(line)), line).click(); await vi.advanceTimersByTimeAsync(80); }); };
 const show = async () => { act(() => render(<ReadLaterPage viewerId="v" reader={{ prefs: { theme: "auto", size: 18, width: "normal", font: "serif" }, onPrefs() {} } as never} onOpen={onOpen} onOpenTeam={() => {}} />, root)); await settle(); };
 const rows = () => [...root.querySelectorAll(".lr-row")].map((r) => r.querySelector(".lr-ti")?.textContent);
 const below = () => [...root.querySelectorAll(".rl-row .ti")].map((r) => r.textContent);
@@ -63,7 +65,7 @@ describe("the way in", () => {
     laterReadyAsk.value = true;
     act(() => render(<LaterReadyDialog />, root)); await settle();
     const dialog = must(document.querySelector("[role=dialog]"), "dialog");
-    expect(dialog.textContent).toContain("Every day at 8:00");
+    expect(dialog.textContent).toMatch(/Every dayFirst: Tomorrow at 8:00/);
     expect(dialog.textContent).not.toContain("AI service"); // there is none here
     await press("5 pages");
     await press("Set time");
@@ -108,7 +110,7 @@ describe("the list", () => {
     expect(said[0]).toContain("The tide tables of 1910 were wrong.");
     expect(said[0]).toContain("3 min left · a.example · You started this one");
     expect(said[1]).toContain("6 min read · b.example · You saved it yesterday");
-    expect(root.querySelector(".mini-pagehead")?.textContent).toBe("Read laterClose the tab when I save a page");
+    expect(root.querySelector(".mini-pagehead")?.textContent).toBe("Read later");
     // In front of the person, so no notice is needed any more.
     expect((await state())?.pack?.seen).toBe(true);
   });
@@ -129,7 +131,7 @@ describe("the list", () => {
   it("leaves one for another day, with Undo, and gives the keyboard to the next", async () => {
     await put(LIST, plan({ pack: PACK }));
     await show();
-    await press("Leave Story a for another day");
+    await choose("Story a", "Not today");
     expect(rows()).toEqual(["Story b"]);
     expect(below()).toContain("Story a");
     expect(document.activeElement?.closest(".lr-row")?.textContent).toContain("Story b");
@@ -158,8 +160,8 @@ describe("the list", () => {
   it("ends calmly when all are read, and offers more only on a press", async () => {
     await put(LIST, plan({ pack: PACK }));
     await show();
-    await press("Mark as read: Story a");
-    await press("Mark as read: Story b");
+    await choose("Story a", "Mark as read");
+    await choose("Story b", "Mark as read");
     expect(rows()).toEqual([]);
     expect(root.querySelector(".lr-none")?.textContent).toContain("That’s all for now.");
     await press("Choose some now");

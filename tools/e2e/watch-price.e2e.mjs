@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 
 const [ip, port = "80"] = (process.env.MINI_WATCH_SITE ?? "93.184.216.34:80").split(":");
 for (const k of ["NO_PROXY", "no_proxy"]) process.env[k] = `${process.env[k] ?? ""},${ip},127.0.0.1,localhost`;
-const { check, done, setup, shots } = await import("./lib.mjs");
+const { browserMenuRow, check, done, setup, shots } = await import("./lib.mjs");
 const site = `http://${ip}${port === "80" ? "" : `:${port}`}`, url = `${site}/in/kettle`;
 
 // The shop. `shop` is what changes between checks. The page has what a real one has around its price: a crossed-out one, delivery, others.
@@ -50,10 +50,7 @@ try {
   };
   const more = async (name) => {
     await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(400);
-    const item = page.getByRole("menuitem", { name });
-    if (!(await item.count())) { await page.getByRole("menuitem", { name: "More…", exact: true }).click(); await page.waitForTimeout(400); }
-    if (!(await item.count())) { await page.getByRole("menuitem", { name: "More for this page" }).click(); await page.waitForTimeout(300); }
-    await item.first().click();
+    await (await browserMenuRow(page, name)).click();
   };
   const form = frame.locator(".wd-form"), kettles = async () => (await invoke("list")).watches.filter((w) => w.url === url);
   let id = "";

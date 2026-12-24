@@ -52,9 +52,9 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 
 /* TextArea: no browser grip (resizing is opt-in and uses the themed grip below) and a themed scrollbar. */
 textarea.inp { resize: none; line-height: var(--lh-body, 1.45); }
+textarea.inp { vertical-align: top; }
 :root:not([data-platform="mac"]) textarea.inp { scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
 /* A text area sits on the text baseline by default, which left a line's descent under it: the hint stood 6 px further off than a field's. */
-textarea.inp { vertical-align: top; }
 textarea.inp[data-resizable] { resize: vertical; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar { width: 10px; height: 10px; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-thumb { background: var(--faint); border-radius: var(--r-round); border: 3px solid var(--field); }
@@ -144,6 +144,15 @@ textarea.inp::-webkit-resizer {
 .inp[type="datetime-local"] ::-webkit-datetime-edit-month-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-day-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-year-field:focus,
 .inp[type="datetime-local"] ::-webkit-datetime-edit-hour-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-minute-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-ampm-field:focus {
   background: var(--accent-fill); color: var(--on-accent); border-radius: var(--r-xs); outline: none;
+}
+/* WebKit (the Mac, iPhone and Linux apps) fills an empty field with today's date and the time now, in grey, so it read as already
+   answered. It says "Day" or "Time" until the keyboard is in it, or a part is typed (then it is :invalid). Chromium shows mm/dd/yyyy.
+   The parts keep their box: a part with no box cannot take the keyboard. */
+@supports (-webkit-nbsp-mode: space) {
+  .mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::-webkit-datetime-edit { position: absolute; opacity: 0; }
+  .mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::before { content: "Day"; color: var(--muted); }
+  .mini-datetime[type="time"][data-empty]:is(:valid, [required]):not(:focus)::before { content: "Time"; }
+  .mini-datetime[type="datetime-local"][data-empty]:is(:valid, [required]):not(:focus)::before { content: "Day and time"; }
 }
 /* Right to left turned the parts themselves round: 09:30 was shown as 30:09. */
 [dir="rtl"] .inp::-webkit-datetime-edit { direction: ltr; }

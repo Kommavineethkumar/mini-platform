@@ -27,6 +27,10 @@ describe("one line", () => {
     ["idea: a blog, about naming things", ["note | A blog, about naming things"]],
   ])("%s", (line, parts) => { expect(read(line)).toEqual(parts); });
 
+  it("makes no event today of a day that is none, and no spending of 2 out of 2 crore", () => {
+    expect(read("call Ana 31 feb 3pm")).toEqual(["todo | Call Ana 31 feb 3pm"]);
+    for (const s of ["spent 2 cr on the house", "spent 3 lacs on the car"]) expect(read(s), s).toEqual([`? | ${s}`]);
+  });
   it("keeps one thing whole when its words belong together", () => {
     expect(read("lunch with Sam and Ana tomorrow 1pm")).toEqual(["event | Lunch with Sam and Ana | 12/25 13:00"]);
     expect(read("Dinner with Sam, Friday 7pm")).toEqual(["event | Dinner with Sam | 12/25 19:00"]);

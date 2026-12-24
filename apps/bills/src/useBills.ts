@@ -54,15 +54,3 @@ export function useBills(): State & { reload: () => Promise<void> } {
   }, [reload]);
   return { ...state, reload };
 }
-
-/** Whether the pane has room for a bill beside the list. */
-export function useWide(): boolean {
-  const query = "(min-width: 860px)";
-  const [wide, setWide] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
-    const m = matchMedia(query), on = () => setWide(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return wide;
-}

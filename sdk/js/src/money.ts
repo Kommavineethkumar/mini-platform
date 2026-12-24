@@ -109,10 +109,12 @@ const ALSO: Record<string, string> = { INR: "rs. rs /-", PKR: "rs. /-", LKR: "rs
 /** `text` without the currency of the app at its start or end: "₹1,200", "1200 rs", "INR 1200". */
 function withoutMark(text: string, cash: Cash): string {
   const { symbol } = currencyOf(cash.code), low = text.toLowerCase();
+  // "₹1,200/-" is written with both.
+  const withoutDash = (t: string): string => (ALSO[cash.code]?.includes("/-") ? t.trim().replace(/\s?\/-$/, "") : t.trim());
   const marks = [cash.code, symbol, ...(symbol.endsWith("$") ? ["$"] : []), ...(ALSO[cash.code]?.split(" ") ?? [])].map((m) => m.toLowerCase());
   for (const m of marks) {
-    if (low.startsWith(m)) return text.slice(m.length).trim();
-    if (low.endsWith(m)) return text.slice(0, -m.length).trim();
+    if (low.startsWith(m)) return withoutDash(text.slice(m.length));
+    if (low.endsWith(m)) return withoutDash(text.slice(0, -m.length));
   }
   return text;
 }

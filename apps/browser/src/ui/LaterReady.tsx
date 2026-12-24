@@ -11,7 +11,8 @@ import { snoozeLabel } from "../core/snooze";
 import { laterReady, laterReadyAsk, laterReadyLoaded, passLater, pickLaterNow, readyRows, seeLaterReady } from "../laterReady";
 import { readLater, shownName } from "../readLater";
 import { visible } from "../pages";
-import { SiteTile, placeOf } from "./common";
+import { ROW_MENU_WIDTH } from "./Pages";
+import { SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import "./LaterReady.css";
 
@@ -24,11 +25,12 @@ export function LaterReadyOffer() {
   return <Button size="sm" kind="ghost" icon="clock" onClick={() => { laterReadyAsk.value = true; }}>Have a few ready each morning…</Button>;
 }
 
-export function LaterReadyList({ onOpen, onMark, onSaid, onProblem, menu }: {
+export function LaterReadyList({ onOpen, onMark, onSaid, onProblem, menu, menuOf }: {
   onOpen(x: LaterItem): void; onMark(x: LaterItem): void;
   /** Say what was done, with the way back. */ onSaid(text: string, undo: () => Promise<unknown>): void;
   onProblem(text: string): void;
-  /** The row's own menu, as on the list below. */ menu(x: LaterItem, e: MouseEvent): void;
+  /** The page whose menu is open. */ menuOf: string | undefined;
+  /** The row's own menu, as on the list below, with what only a page that is ready has. */ menu(x: LaterItem, at: { x: number; y: number }, opener: HTMLElement, has: { notToday(): void; read(): void }): void;
 }) {
   const s = laterReady.value, rows = readyRows.value, now = Date.now();
   const [busy, setBusy] = useState<string | null>(null);
@@ -79,19 +81,19 @@ export function LaterReadyList({ onOpen, onMark, onSaid, onProblem, menu }: {
       {rows.length > 0 ? (
         <ul ref={list} class="lr-rows" aria-label="Ready to read">
           {rows.map(({ pick, item: x }, at) => {
+            const own = (point: { x: number; y: number }, el: EventTarget | null) => menu(x, point, el as HTMLElement, { notToday: () => void pass(x, at, false), read: () => { gone.current = at; onMark(x); } });
             const name = shownName(x), left = minutesLeftOf(x), long = left ? `${left} min left` : minutesWords(x.minutes);
             return (
-              <li class="lr-row" key={x.id} data-flip-key={x.id}>
+              <li class="lr-row" key={x.id} data-flip-key={x.id} onContextMenu={(e) => { e.preventDefault(); own({ x: e.clientX, y: e.clientY }, e.currentTarget.querySelector(".lnk")); }}>
                 <SiteTile url={x.url} title={name} />
-                <button type="button" class="lnk" onClick={() => onOpen(x)} onContextMenu={(e) => { e.preventDefault(); menu(x, e); }}>
+                <button type="button" class="lnk" onClick={() => onOpen(x)}>
                   <span class="lr-ti" dir="auto">{name}</span>
                   {pick.about && <span class="lr-about" dir="auto">{pick.about}</span>}
                   <span class="lr-meta"><Facts of={[long && <strong>{long}</strong>, placeOf(x.url, name), whyWords(pick.why, x, now)]} /></span>
                 </button>
                 <span class="lr-acts">
-                  <Button size="sm" kind="ghost" icon="sync" label={`Show another page instead of ${name}`} title="Another one instead" disabled={!!busy} onClick={() => void pass(x, at, true)}><span class="lr-word">Swap</span></Button>
-                  <Button size="sm" kind="ghost" icon="x" label={`Leave ${name} for another day`} title="Not today" disabled={!!busy} onClick={() => void pass(x, at, false)}><span class="lr-word">Not today</span></Button>
-                  <IconButton icon="check" size={14} label={`Mark as read: ${name}`} title="Mark as read" disabled={!!busy} onClick={() => { gone.current = at; onMark(x); }} />
+                  <Button size="sm" kind="ghost" label={`Show another page instead of ${name}`} title="Another one instead" disabled={!!busy} onClick={() => void pass(x, at, true)}>Swap</Button>
+                  <IconButton icon="more" size={13} label={`More for ${name}`} haspopup="menu" expanded={menuOf === x.id} disabled={!!busy} onClick={(e) => own(anchorBelow(e.currentTarget as HTMLElement, ROW_MENU_WIDTH), e.currentTarget)} />
                 </span>
               </li>
             );

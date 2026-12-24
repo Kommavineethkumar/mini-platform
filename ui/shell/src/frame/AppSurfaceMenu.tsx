@@ -6,7 +6,6 @@
 // More… (menuFold.ts).
 import { useEffect } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
-import { sidebarCreateLabel } from "@mini/types";
 import type { ShellApp } from "../api/client";
 import { arrangeApp, arrangeOptionsFor, openApp, paneShowing } from "../state/launcher";
 import { columns } from "../state/layout";
@@ -14,6 +13,7 @@ import { layout, openCore, failToast } from "../state/store";
 import { labPair } from "../state/labSignals";
 import { closeOpenApp, openRows } from "../state/openApps";
 import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from "../state/pair";
+import { newLabel } from "../state/teamWrites";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
 import { canChangeApp, changeAppInBuilder, nameAppInBuilder } from "../state/builderHook";
 import { folds } from "./menuFold";
@@ -34,7 +34,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   const beside = pairOn ? pairChoices(a.id) : [];
   const member = pairOn ? pairMenuFor(a.id) : null;
   const isOpen = openRows.value.some((r) => r.appId === a.id);
-  const create = isOpen ? sidebarCreateLabel(a.manifest) : undefined;
+  const create = isOpen ? newLabel(a) : undefined;
   const ofOpen = (isOpen ? 1 : 0) + (create ? 1 : 0);
   // Open, Open beside, Fill or Restore, the apps to pair with, and Settings stay; the surfaces' rows are the rest.
   const mine = canChangeApp(a);

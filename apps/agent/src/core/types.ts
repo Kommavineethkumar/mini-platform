@@ -212,6 +212,9 @@ export interface Step {
   virtualKind?: "fanout" | "escalate" | "report" | "upkeep";
   /** The step of the script (`run_script`) this call was made for: it is shown under it, and the script as a whole took the one step. */
   batch?: string;
+  /** For a change of a script: the key it was sent with, and what it gave back that later changes on the list build on. A script that is run again after a restart finds them here. */
+  sentAs?: string;
+  gave?: Record<string, string | number | boolean>;
   /** For a script's own step: every change on its list, a line each, before any of them was made. */
   listed?: string[];
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
@@ -293,10 +296,10 @@ export type Segment =
   | { type: "thinking"; text: string }
   | { type: "step"; stepId: string }
   /** The person steered the run with a new message while it was going (H2). */
-  | { type: "steer"; text: string; /** The id it was sent with from outside the chat (`agent.run.steer.v1`). */ id?: string }
+  | { type: "steer"; text: string; /** The id it was sent with from outside the chat (`agent.run.steer.v1`). */ id?: string; /** The model reply it came after, by step; absent when it came before the first. */ after?: string }
   /** A line Mini adds to the run, e.g. that a page tried to instruct the agent and the run went to Ask mode (H7). */
   /** `rules`: about one of the person's rules, so the line offers the way to them. */
-  | { type: "notice"; kind: "guard" | "info"; text: string; rules?: true };
+  | { type: "notice"; kind: "guard" | "info"; text: string; rules?: true; /** An automatic check or the goal sent the agent on after a reply (`after`, by step), with these words. */ sentBack?: { after: string; by: "check" | "goal"; said: string } };
 
 export type TodoStatus = "pending" | "in_progress" | "done" | "blocked";
 export interface TodoItem {
@@ -2087,6 +2090,8 @@ export interface ChatSchedule {
 
 export interface Step { cause?: import("./observability").StepCause }
 export interface Run { cost?: import("./pricing").Cost; costBudgetUsd?: number }
+/** The settings it started with that change how it goes on (core/ran-with.ts). Absent on runs from before it was kept. */
+export interface Run { ranWith?: import("./ran-with").RanWith }
 /** Easy steps of this run that a cheaper model did (core/easy-steps.ts). Absent: none did. */
 export interface Run { easy?: import("./easy-steps").EasyUse }
 export interface RunOptions {

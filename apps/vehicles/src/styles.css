@@ -34,6 +34,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- forms */
 .vh-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* The choice of kind is as wide as its words. */
+.vh-form > .mini-seg { align-self: flex-start; }
 .vh-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .vh-what { display: flex; flex-direction: column; gap: var(--sp-2); }
 .vh-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); align-items: start; gap: var(--sp-4) var(--sp-3); }

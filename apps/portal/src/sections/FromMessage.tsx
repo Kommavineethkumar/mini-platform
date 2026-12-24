@@ -12,6 +12,7 @@ import { copyText, toast } from "../kitx";
 import { isoDay } from "../projects";
 import { Panel } from "../moves";
 import type { Session } from "../session";
+import { mayWriteTo } from "./answerParts";
 import { openBoard } from "./Projects";
 import { StatusSays } from "./StatusSays";
 
@@ -59,7 +60,9 @@ const VERB: Record<AddAs, string> = { task: "Add task", event: "Add event", note
 const ASKS: Record<AddAs, string> = { task: "What needs doing", event: "What it is", note: "What to keep" };
 
 function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; draft: Draft; onDone: () => void }) {
-  const { s, conv, names, me, boards, say, pinned } = tools;
+  const { s, conv, names, me, say, pinned } = tools;
+  // A task goes only on a board this person may write on; the way back to the message may be through any place they see.
+  const boards = tools.boards.filter((b) => mayWriteTo(s, b.value));
   const [as, setAs] = useState<AddAs | "pin">(boards.length ? "task" : "event");
   const up = pinned?.has(m.id) === true;
   const [d, setD] = useState(draft);
@@ -74,7 +77,7 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
   const place = boards.find((b) => b.value === board)?.label ?? "", people = forWhom(conv.members, me);
   const here = boardAt(board, s.org.workspaces);
   // The conversation's own place, whichever board is picked above: that is where the message is.
-  const home = boardAt(usualBoard(conv, mini.context?.workspace ?? "", boards), s.org.workspaces), way = home && messageLink(conv.id, m.id, home);
+  const home = boardAt(usualBoard(conv, mini.context?.workspace ?? "", tools.boards), s.org.workspaces), way = home && messageLink(conv.id, m.id, home);
   const copy = async (link: string) => {
     if (!await copyText(link)) { setError("The link was not copied. Try again."); return; }
     toast("Link copied. It opens only for people in this conversation.", "ok");
@@ -94,10 +97,9 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
     return { note: up ? "Unpinned for everyone here" : "Pinned for everyone here" };
   };
   const addOwn = async (as: "event" | "note"): Promise<Sent> => {
-    const link = here && messageLink(conv.id, m.id, here);
     const r = as === "event"
-      ? await mini.invoke("schedule.event.create.v1", { title: d.title.trim(), date: d.day, time: d.time, ...(link ? { notes: backLine(link) } : {}) })
-      : await mini.invoke("notes.create.v1", { text: noteText(d.title, m, whoText(m.from, names, me), names, link), kind: "note", app: "dev.mini.portal" });
+      ? await mini.invoke("schedule.event.create.v1", { title: d.title.trim(), date: d.day, time: d.time, ...(way ? { notes: backLine(way) } : {}) })
+      : await mini.invoke("notes.create.v1", { text: noteText(d.title, m, whoText(m.from, names, me), names, way), kind: "note", app: "dev.mini.portal" });
     if (r.status === "pending") return { note: WAITS };
     if (r.status !== "ok") return { error: (r as { error?: { message?: string } }).error?.message ?? `The ${as} was not added. Try again.` };
     if (as === "note") return { note: "Added to your Notes." };
