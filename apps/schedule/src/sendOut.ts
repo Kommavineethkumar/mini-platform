@@ -16,6 +16,11 @@ export function whenWords(v: Span, hour12: boolean): string {
 /** The view params that open this event again in Schedule, on that day (openAt.ts). */
 export const eventBack = (eventId: string, day: string): Back => ({ view: "main", params: { eventId, day } });
 
+export const DASHBOARD_APP = "dev.mini.dashboard";
+/** "Count down to this": the Dashboard's own pin of an event (`share.text` with the way back), which it shows as a countdown and keeps to the event's time. */
+export const countDownView = (v: ScheduleEvent, eventId: string, day: string, hour12: boolean) =>
+  ({ app: DASHBOARD_APP, view: "main", params: { intent: "share.text", data: { title: v.title, text: eventText(v, hour12), back: eventBack(eventId, day) } } });
+
 /** "Add to a task…": the event's title and the way back to it on that day. Board keeps such a link for this person alone, so an Only me event is fine. */
 export const eventToTask = (title: string, eventId: string, day: string): TaskLink => taskLink(title, eventBack(eventId, day));
 

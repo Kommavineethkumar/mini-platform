@@ -1,5 +1,6 @@
 // An event leads to doing: a focus block for it that ends before the next event, and what follows once it is over. Pure:
 // EventDialog.tsx draws one quiet line of it by the times, and "Focus on this" in the event's More menu.
+import { SELF } from "./about";
 import { takesTimeOf } from "./freeTime";
 import { shortLength, timeLeft } from "./lengths";
 import { MINUTE, clock, dayFromKey, expandEvents, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
@@ -7,7 +8,8 @@ import { ORIGIN_LIMITS, cutTo, type Origin } from "./origin";
 import { eventBack } from "./sendOut";
 import { isWholeDays } from "./wholeDays";
 
-export const SELF = "dev.mini.schedule", FOCUS_APP = "dev.mini.focus";
+export { SELF } from "./about";
+export const FOCUS_APP = "dev.mini.focus";
 
 /** The shortest and the longest block Focus takes, and one for getting ready for something held with others. */
 export const BLOCK = { min: 10, max: 180, usual: 25 } as const;

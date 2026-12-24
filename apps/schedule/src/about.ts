@@ -97,11 +97,22 @@ export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string =
 const READER_APP = "dev.mini.reader";
 const FROM_READER: Record<string, string> = { pass: "For words in Reader:", sit: "For reading in Reader:" };
 
+// ---- time to get ready for an event of this schedule ("Focus before it", focusBefore.ts): the app is this one, the task the event and its day
+export const SELF = "dev.mini.schedule";
+export const eventRef = (eventId: string, day: string): string => `${eventId}@${day}`;
+/** The event a block is to get ready for, or null for any other event. */
+export function readiesFor(about: EventAbout | undefined): { eventId: string; day: string } | null {
+  if (about?.app !== SELF) return null;
+  const at = about.task.lastIndexOf("@"), day = about.task.slice(at + 1);
+  return at > 0 && dayFromKey(day) !== null ? { eventId: about.task.slice(0, at), day } : null;
+}
+
 export const aboutSaid = (about: EventAbout | undefined): string | null => {
   if (about?.app === READER_APP) {
     const what = about.task.slice(0, Math.max(0, about.task.indexOf(":")));
     return Object.hasOwn(FROM_READER, what) ? FROM_READER[what] ?? null : null;
   }
+  if (readiesFor(about)) return "To get ready for:";
   const app = about && APPS.get(about.app);
   return app ? `For a ${app.thing} on ${app.name}:` : null;
 };

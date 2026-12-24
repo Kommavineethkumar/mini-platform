@@ -91,7 +91,8 @@ import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
-import { eventBack, eventText, eventToTask, onDay } from "./sendOut";
+import { canPrepare, openBefore, readyBlock, setAside } from "./focusBefore";
+import { DASHBOARD_APP, countDownView, eventBack, eventText, eventToTask, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
 import { PastePlan } from "./PastePlan";
 import { pasteIsOurs, readPasted, type Pasted } from "./pasted";
@@ -137,7 +138,7 @@ import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { undoIs, undoOffered } from "./whoseUndo";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, aboutThing, boardTaskOf, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
+import { aboutSaid, aboutThing, boardTaskOf, dayAsked, planAsked, planDraft, todosOf, type PlanAsk, readiesFor } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -1980,7 +1981,9 @@ export function App() {
   /** What an event the person sees alone was set aside for, for its dialog: a press opens it in its own app. */
   const forTask = (about: EventAbout | undefined, more?: ComponentChildren): EventDialogProps["about"] => {
     const said = aboutSaid(about);
+    const event = readiesFor(about);
     return about && said ? { said, title: about.title, more, open: () => {
+      if (event) { openOrigin({ app: SELF, title: about.title, back: eventBack(event.eventId, event.day) }); return; }
       try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task } }); }
       catch (e) { setNotice(`Could not open that ${aboutThing(about)}: ${explain(e)}`); }
     } } : undefined;
@@ -2132,6 +2135,22 @@ export function App() {
     return { days: all, said: holdShown || landedSays || fitSays ? null : weekSaid(all, occurrences, mine, now) };
   };
 
+  /** "Focus before it": the open stretch up to an event, set aside as an Only me block to get ready for it (focusBefore.ts). */
+  const focusBefore = (s: Stored, value: ScheduleEvent, at: Span, day: string): NonNullable<Doing["before"]> => {
+    const mine = scope.kind === "personal" ? null : me, there = setAside(stored, s.id, day, Date.now())?.value;
+    const span = there ?? openBefore(stored, s.id, at, mine, Date.now()), hours = span ? rangeLabel(span.start, span.end, hour12) : "";
+    return {
+      hint: there ? `Set aside, ${dayKey(there.start) === dayKey(at.start) ? "" : `${dayWord(there.start, now)} `}${hours}` : span ? hours : "No open time before it that day", off: !!there || !span,
+      start: async () => {
+        const free = openBefore(stored, s.id, at, mine, Date.now()), block = free && readyBlock({ title: value.title, eventId: s.id, day, span: free, me });
+        if (!block) return "There is no open time before it any more.";
+        const words = `Set aside ${rangeLabel(block.start, block.end, hour12)} to get ready`;
+        const answer = await addAll([{ id: crypto.randomUUID(), own: planWhere === "private", value: block }], "the event", () => words);
+        return answer.added.length > 0 ? `${words}. Only you see it.` : answer.queued.length > 0 ? "It is queued, and saved once this schedule is back." : `It was not set aside. ${answer.why}`;
+      },
+    };
+  };
+
   /** What the event that is open leads to: a focus block for it, and once it is over the one that follows it (doing.ts). */
   const doingFor = (s: Stored, at: Span, day: string): Doing => {
     const t = Date.now(), mine = scope.kind === "personal" ? null : me, value = onDay(s.value, day), single = (s.value.repeat ?? "none") === "none", over = at.end <= t;
@@ -2156,6 +2175,10 @@ export function App() {
       // A block for a task or to-dos has its own button there ("Fit my tasks", Labs).
       focus: over || !apps?.some((a) => a.id === FOCUS_APP && a.enabled) ? undefined
         : { hint: blockHint(block, t), off: block.minutes === null, offered: ownTime && at.start <= t && !(labs.fitTasks && (task || todosOf(value).length > 0)), start },
+      before: planWhere === null || !canPrepare(value, at, t) ? undefined : focusBefore(s, value, at, day),
+      count: at.start <= t || !apps?.some((a) => a.id === DASHBOARD_APP && a.enabled) ? undefined : () => {
+        try { mini.ui.openView(countDownView(value, s.id, day, hour12)); } catch (e) { toast(`Could not open the Dashboard: ${explain(e)}`, true); }
+      },
     };
   };
   /** The notes of one occurrence, from the event as it is stored. */

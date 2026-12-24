@@ -14,6 +14,7 @@ import { CameFrom } from "../src/ui/CameFrom";
 import { OnTasks } from "../src/ui/OnTasks";
 import { sentKey, wayKey } from "../src/board/send";
 import { finishedLines } from "../src/board/model";
+import { MEETING_KEY } from "../src/meeting/record";
 import { keepWay, readWays } from "../src/wayBack";
 
 const TEXT = "# Offsite\n\n- [ ] Book the train\n- [ ] Collect diets\n- [x] Send the agenda\n";
@@ -74,4 +75,13 @@ it("leads back to what a note was made of, and lists several behind one line", a
   m.kv.set(wayKey("n_2"), { v: 1, list: [{ app: "x y", name: "Bad", view: "main", params: {} }, null, { app: "dev.a.b", name: "A" }] });
   render(null, host); await act(async () => { render(<CameFrom noteId="n_2" />, host); }); await settle();
   expect(host.innerHTML).toBe("");
+});
+
+it("leads back to the event its notes were taken for, on that day", async () => {
+  m.kv.set(MEETING_KEY, { meetings: [{ key: "me:ev-1@2026-12-29", series: "me:ev-1", start: Date.UTC(2026, 11, 29, 12), noteId: "n_7", at: 1 }, { key: "ev-2", start: new Date(2026, 11, 30, 9).getTime(), noteId: "n_8", at: 2 }] });
+  await act(async () => { render(<CameFrom noteId="n_7" />, host); }); await settle();
+  await press("From Schedule");
+  expect(m.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main", params: { eventId: "ev-1", day: "2026-12-29" } });
+  expect(await readWays("n_8")).toMatchObject([{ app: "dev.mini.schedule", params: { eventId: "ev-2", day: "2026-12-30" } }]);
+  expect(await readWays("n_9")).toEqual([]);
 });

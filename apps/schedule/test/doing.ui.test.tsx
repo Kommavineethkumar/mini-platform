@@ -114,3 +114,42 @@ it("never guesses a day from the notes of an event another app named", async () 
   expect(dialog().textContent).not.toContain("read from");
   expect(field("Notes").value).toContain("28 Dec");
 });
+
+it("sets the open stretch before a meeting aside to get ready, as an Only me block that leads back to it", async () => {
+  lab.apps = [FOCUS, { id: "dev.mini.dashboard", name: "Dashboard", enabled: true }];
+  lab.toast = vi.fn();
+  lab.shared.rows = [row("r", event("Review", on(24, 16), on(24, 17), { attendees: [asha] })), row("s", event("Standup", on(24, 15), on(24, 15, 30), { attendees: [asha] }))];
+  await start();
+  await pressEvent("Review");
+  const item = await inMenu("Focus before it");
+  expect(item.textContent).toMatch(/3:30.–.4\sPM/);
+  await click(item, "Focus before it");
+  await vi.waitFor(() => expect(lab.mine.rows).toHaveLength(1));
+  expect(lab.mine.rows[0]?.value).toMatchObject({ title: "Get ready for Review", kind: "build", start: on(24, 15, 30), end: on(24, 16), about: { app: "dev.mini.schedule", task: "r@2026-12-24", title: "Review" } });
+  expect(lab.shared.rows).toHaveLength(2);
+  expect(line()).toMatch(/^Set aside 3:30.–.4\sPM to get ready\. Only you see it\./);
+  expect(lab.toast).toHaveBeenCalledWith(expect.stringMatching(/^Set aside 3:30.–.4\sPM to get ready/), "Undo");
+  // Said in the menu from then on, and the block opens the meeting again.
+  const again = await inMenu("Focus before it");
+  expect(again.textContent).toContain("Set aside, 3:30");
+  expect(again.matches(":disabled")).toBe(true);
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  await press("Cancel", dialog());
+  await pressEvent("Get ready for Review");
+  expect(dialog().textContent).toContain("To get ready for:");
+  await click(dialog().querySelector<HTMLElement>(".about-open"), "the meeting");
+  await vi.waitFor(() => expect(field("Title").value).toBe("Review"));
+});
+
+it("counts down to an event on the Dashboard, while the Dashboard is here and the event is to come", async () => {
+  lab.apps = [{ id: "dev.mini.dashboard", name: "Dashboard", enabled: true }];
+  lab.shared.rows = [row("r", event("Review", on(24, 16), on(24, 17), { attendees: [asha] })), row("w", event("Write", on(24, 13), on(24, 15)))];
+  await start();
+  await pressEvent("Review");
+  await click(await inMenu("Count down to this"), "Count down to this");
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.dashboard", view: "main", params: { intent: "share.text", data: { title: "Review", text: expect.stringContaining("December 24, 2026"), back: { view: "main", params: { eventId: "r", day: "2026-12-24" } } } } });
+  await press("Cancel", dialog());
+  await pressEvent("Write");
+  await press("More", dialog());
+  expect(buttons().some((b) => b.textContent?.startsWith("Count down"))).toBe(false);
+});

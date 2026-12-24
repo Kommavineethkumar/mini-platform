@@ -128,6 +128,10 @@ export interface Doing {
   next?: { said?: string; press: string; run: () => void } | undefined;
   /** A focus block for it. `offered`: on the line too, and not only in the menu. */
   focus?: { hint: string; off: boolean; offered: boolean; start: () => Promise<string> } | undefined;
+  /** "Focus before it": time set aside to get ready (focusBefore.ts). `hint`: when, or why not. */
+  before?: { hint: string; off: boolean; start: () => Promise<string> } | undefined;
+  /** "Count down to this": on the Dashboard. */
+  count?: (() => void) | undefined;
 }
 /** The dialog's More menu, in pixels. */
 const MORE_WIDTH = 220;
@@ -449,14 +453,15 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
   // A focus block for the event: from the line by the times, or from the menu, and what came of it said on that line.
   const [focusSaid, setFocusSaid] = useState("");
   const starting = useRef(false);
-  const startFocus = async () => {
-    if (!doing?.focus || starting.current) return;
+  const startFocus = async (how: "focus" | "before" = "focus") => {
+    const of = doing?.[how];
+    if (!of || starting.current) return;
     starting.current = true;
-    const words = await doing.focus.start();
+    const words = await of.start();
     starting.current = false;
     if (active.current) setFocusSaid(words);
   };
-  const more = (onDuplicate || doing?.focus || (onSend || onToTask) && sendable) && <span class="more-wrap" ref={moreWrap}>
+  const more = (onDuplicate || doing?.focus || doing?.before || doing?.count || (onSend || onToTask) && sendable) && <span class="more-wrap" ref={moreWrap}>
     <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreAt} disabled={busy !== null} onClick={(e) => {
       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
       setMoreAt(moreAt ? null : { x: r.left, y: r.top - 4 });
@@ -464,6 +469,8 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     {moreAt && <Popover x={moreAt.x} y={moreAt.y} up width={MORE_WIDTH} label="More" onClose={closeMore}>
       {onDuplicate && <MenuItem icon="copy" onClick={() => { closeMore(); duplicate(); }}>Duplicate</MenuItem>}
       {doing?.focus && <MenuItem icon="clock" sub={doing.focus.hint} disabled={doing.focus.off} onClick={() => { closeMore(); void startFocus(); }}>Focus on this</MenuItem>}
+      {doing?.before && <MenuItem icon="history" sub={doing.before.hint} disabled={doing.before.off} onClick={() => { closeMore(); void startFocus("before"); }}>Focus before it</MenuItem>}
+      {doing?.count && <MenuItem icon="flag" onClick={() => { closeMore(); doing.count?.(); }}>Count down to this</MenuItem>}
       {onSend && sendable && <MenuItem icon="send" onClick={() => { closeMore(); onSend(sendable); }}>Send to…</MenuItem>}
       {onToTask && sendable && <MenuItem icon={TASK_LINK_ICON} onClick={() => { closeMore(); onToTask(sendable); }}>{TASK_LINK_LABEL}</MenuItem>}
     </Popover>}
