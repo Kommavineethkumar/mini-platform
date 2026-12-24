@@ -16,7 +16,7 @@ const MOST_ASKED = 40;
 
 /** A row that can be shown and opened: it has an id, a title and a board. */
 const whole = (t: MyTask): boolean => typeof t?.id === "string" && typeof t.title === "string" && !!t.scope?.workspace?.id && typeof t.workspaceId === "string";
-/** Null when nothing can be said at all: a guest may not list the organisation's tasks, and an older portal has no list. */
+/** Null when nothing can be said at all, as with an older portal that has no list. The portal gives only tasks of boards the reader may open. */
 export async function readElsewhere(api: Pick<BoardApi, "orgTasks">, people: readonly Pick<Person, "id">[], live: () => boolean): Promise<{ rows: MyTask[]; missed: Set<string> } | null> {
   let all: MyTask[];
   try { all = await api.orgTasks({ limit: PAGE }); } catch { return null; }
