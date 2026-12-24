@@ -116,7 +116,7 @@ describe("a Moldable from before this", () => {
   afterEach(() => { for (const f of close) f(); close = []; });
   it("does not see how a page ran as a pin, and leaves it there when it pins and removes", async () => {
     const net = portal(), kim = await openTeamPins(device(teamScope("member", "Kim"), net));
-    // Its room, as version 0.16 opens it, by the same person on another computer.
+    // Its room, as version 0.17 opens it, by the same person on another computer.
     const old: CollabRoom<unknown, never> = await device(teamScope("member", "Kim"), net).room<unknown, never>(PINS_ROOM, { scope: "team", presenceMs: 0, validate: pinProblem });
     close = [() => kim.close(), () => old.close()];
     await kim.shareRun("w_1", runEntry(run()));

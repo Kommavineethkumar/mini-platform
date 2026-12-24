@@ -85,7 +85,7 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   that ran (`src/core/pageRuns.ts`, `src/ui/PageRuns.tsx`). Results and printed lines stay. A path in an error is cut to the name at its
   end, and an error that looks like it holds a secret stops it. Everyone reads it as one line at the top of the page, which counts the
   runs of the page as it is now, or says that they are for an older version; a changed text does not make one older, a changed or moved
-  script does. One entry for each person and page, `ran/<person>/<page>`, in the pins' room: a Moldable from before 0.17 leaves out what is
+  script does. One entry for each person and page, `ran/<person>/<page>`, in the pins' room: a Moldable from before 0.18 leaves out what is
   no pin when it reads that room and never writes over it (`test/page-runs.test.ts`). Nothing is told of a page of one's own.
 - **A shared view is text until you add it and turn it on.** In a team workspace Tools has a second group, the views the team shares
   (`src/teamViews.ts`, `src/core/teamViews.ts`, a room of their own). Sharing one sends its name, a line about it, its script and the
