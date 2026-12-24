@@ -67,3 +67,27 @@ it("Enter runs it, and a second Enter on the same words does not run it again", 
   await enter();
   expect(run).toHaveBeenCalledTimes(2);
 });
+
+it("shows what it wrote, without the title again", async () => {
+  vi.spyOn(api, "run").mockResolvedValue(made("new", Date.now()) as never);
+  await show(); await type("rent"); await press("Run");
+  const paper = document.querySelector(".wrote");
+  expect(paper?.getAttribute("aria-label")).toBe("What it wrote in Thursday");
+  expect([...paper?.querySelectorAll("[data-line]") ?? []].map((l) => l.textContent)).toEqual(["Due", "Call the plumber"]);
+  expect(button("Keep only the new one")).toBeUndefined(); // it is the only one
+});
+
+it("lets go of the older note of the same name, and says when it stays", async () => {
+  const now = Date.now(), old = made("old", now - 1);
+  recent = [old];
+  vi.spyOn(api, "run").mockResolvedValue(made("new", now) as never);
+  const undo = vi.spyOn(api, "undoRun").mockResolvedValue({ undone: [0], left: [], text: "" });
+  await show(); await type("rent"); await press("Run");
+  await press("Keep only the new one");
+  expect(undo).toHaveBeenCalledWith(old, [0], [0]);
+  expect(document.querySelector(".keep1")?.textContent).toBe("The older note is in Trash in Notes.");
+  undo.mockRejectedValue(new Error("Notes is not open."));
+  await type("water"); await press("Run");
+  await press("Keep only the new one");
+  expect(document.querySelector(".keep1")?.textContent).toBe("The older note stays. Notes is not open.");
+});

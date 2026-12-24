@@ -227,7 +227,7 @@ function stepLine(s: StepResult) {
 }
 
 /** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
-export function RunResult({ run, actions = [], onUndone, share }: { run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
+export function RunResult({ run, actions = [], onUndone, share, after }: { /** RunDid.tsx */ after?: (run: RunRecord) => ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
   const did = actions.length > 0;
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" || run.status === "waiting" || (run.stopped && !runFailed(run)) ? "" : "bad";
   return (<>
@@ -248,7 +248,7 @@ export function RunResult({ run, actions = [], onUndone, share }: { run: RunReco
         </div>
       )}
     </div>
-    {did && <RunDid run={run} actions={actions} onUndone={onUndone} />}
+    {did && <RunDid run={run} actions={actions} onUndone={onUndone} after={after} />}
   </>);
 }
 

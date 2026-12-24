@@ -42,7 +42,7 @@ export function EarlierRuns({ recipeId, routines, ran, actions = [], onUndone, s
                 <span class="er-when">{formatWhen(r.run.at, tz, now)}{r.routine ? <span class="rc-sub"> {r.routine}</span> : null}</span>
                 <StatusPill status={r.run.status} />
               </button>
-              {shown === r.run.id && <><RunBody r={r} share={share?.(r.run)} />{changedOf(r.run, actions) && <div class="er-body"><RunDid run={r.run} actions={actions} onUndone={async () => { if (r.run.routineId) return onUndone?.(); setRecent(await mini.kv.get<unknown>(KEY.recent)); }} /></div>}</>}
+              {shown === r.run.id && <><RunBody r={r} share={share?.(r.run)} />{changedOf(r.run, actions) && <div class="er-body"><RunDid reads={false} run={r.run} actions={actions} onUndone={async () => { if (r.run.routineId) return onUndone?.(); setRecent(await mini.kv.get<unknown>(KEY.recent)); }} /></div>}</>}
             </li>
           ))}
         </ul>

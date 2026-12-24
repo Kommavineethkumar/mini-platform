@@ -636,6 +636,20 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-fold { min-width: 0; }
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
 .rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
+/* What a run wrote in a note (ui/WroteText.tsx), and the offer to keep only the newest of two (ui/KeepOne.tsx). */
+.rdid-list > .rdid-wrote { display: block; padding: 0 0 var(--sp-1) calc(12px + var(--sp-15)); /* style-ok: under the words of its line, past the check */ }
+.wrote { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); min-width: 0; line-height: var(--lh-loose); overflow-wrap: anywhere; }
+.wrote > div { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.wrote > [data-line="head"] { font-weight: var(--fw-semibold); }
+.wrote > :not([data-line="head"], :first-child) + [data-line="head"] { margin-top: var(--sp-15); }
+.wrote > [data-line="item"]::before { content: "•"; color: var(--muted); }
+.wrote > [data-line="done"] { color: var(--muted); }
+.wrote > [data-deep="1"] { padding-left: var(--sp-4); }
+.wrote > [data-deep="2"] { padding-left: var(--sp-6); }
+.wrote > [data-deep="3"] { padding-left: calc(var(--sp-6) + var(--sp-2)); }
+.wrote-box { flex: none; align-self: center; width: 1em; height: 1em; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-xs); box-shadow: inset 0 0 0 var(--bw) var(--muted); }
+.keep1 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); padding-top: var(--sp-15); outline: none; }
+.keep1 > .rc-sub { flex: 1 1 220px; /* style-ok: the words keep a readable line, else the button goes below */ min-width: 0; }
 
 /* More choices in a routine's schedule (ui/CalendarFields.tsx) */
 .rc-cal-more { margin-top: var(--sp-2); }

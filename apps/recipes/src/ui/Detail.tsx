@@ -12,6 +12,7 @@ import { type WrongAnswer, wrongAnswer } from "../missingAnswer";
 import { BeforeRun, Leaves } from "./Before";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { isQuestion } from "../question";
+import { KeepOne } from "./KeepOne";
 import { RunQuestion, useWaitingRun, waitingCaption } from "./RunQuestion";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
@@ -128,6 +129,8 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   const contextVersion = useRef(0);
   /** The same count, drawn: another workspace's earlier runs and last answers are read afresh. */
   const [place, setPlace] = useState(0);
+  /** Counted when older notes went (KeepOne.tsx): the earlier runs are read again. */
+  const [tidied, setTidied] = useState(0);
   const currentRecipe = useRef(recipe);
   currentRecipe.current = recipe;
   const [boardUpdate, paintBoardUpdate] = useState<BoardUpdate | null>(null);
@@ -399,12 +402,13 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       {!list.on && (error || result) && (
         <section ref={outcome} class="rc-outcome" tabIndex={-1} aria-label={result ? "What the run gave" : "What went wrong"}>
           {error && <div class="rc-err" role="alert">{error}</div>}
-          {result && (result.status === "waiting" ? <RunQuestion key={`${result.id} ${result.waiting?.step}`} run={result} onTyped={setAnswering} onRun={setResult} /> : <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} />)}
+          {result && (result.status === "waiting" ? <RunQuestion key={`${result.id} ${result.waiting?.step}`} run={result} onTyped={setAnswering} onRun={setResult} /> : <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)}
+            after={(r) => <KeepOne key={r.id} run={r} routines={routines} actions={actions} onKept={() => { setTidied((n) => n + 1); return onRunsChanged?.(); }} />} />)}
         </section>
       )}
       {!list.on && boardUpdate && currentUpdate(boardUpdate) &&
         <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
-      <EarlierRuns key={place} recipeId={recipe.id} routines={routines} ran={result?.id} actions={actions} onUndone={onRunsChanged} share={share} />
+      <EarlierRuns key={`${place} ${tidied}`} recipeId={recipe.id} routines={routines} ran={result?.id} actions={actions} onUndone={onRunsChanged} share={share} />
     </Sheet>
     {file.dialog}
     {sharing.dialog}

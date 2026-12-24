@@ -9,17 +9,23 @@ import type { RunRecord } from "../core";
 import { type DidStep, type Listing, type RunDid as Did, canUndo, didLine, didOf, readLine, undoBack, undoDeleting, undoPlan, undoStays, undoneText, withUndone } from "../runDid";
 import { api, explain } from "./api";
 import { focusFell } from "./focus";
+import { WroteText } from "./WroteText";
+import { type Wrote, wroteOf } from "../wrote";
 
 export interface RunDidProps {
   run: RunRecord;
   actions: readonly Listing[];
   /** Read the runs again: what is kept says now what was undone. */
   onUndone?: () => unknown;
+  /** Show the text of a note it wrote (WroteText.tsx). Not where the answers are listed already. */
+  reads?: boolean;
+  /** Under the undo: what else there is to do about this run, as it is now. */
+  after?: (run: RunRecord) => ComponentChildren;
 }
 
-function Row({ c }: { c: DidStep }) {
+function Row({ c, wrote }: { c: DidStep; wrote?: Wrote | null }) {
   const open = c.open;
-  return (
+  return (<>
     <li>
       <span class={`rdid-icon${c.undone ? " undone" : ""}`}><Icon name={c.undone ? "undo" : "check"} size={12} /></span>
       <span class="rdid-what">
@@ -30,11 +36,12 @@ function Row({ c }: { c: DidStep }) {
       </span>
       {open && <Button size="sm" kind="ghost" label={`Open ${c.name ?? c.label}`} onClick={() => mini.ui.openView({ app: open.app, view: "main", params: open.params })}>Open</Button>}
     </li>
-  );
+    {wrote && <li class="rdid-wrote"><WroteText wrote={wrote} name={c.name ?? c.label} /></li>}
+  </>);
 }
 
 /** Nothing while the host's list of actions is not known, or when the run did nothing. */
-export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
+export function RunDid({ run: given, actions, onUndone, reads = true, after }: RunDidProps) {
   // What this press undid shows at once; the record read again says the same.
   const [mine, setMine] = useState<RunRecord | null>(null);
   const run = mine?.id === given.id && (mine.undone?.at ?? 0) > (given.undone?.at ?? 0) ? mine : given;
@@ -77,7 +84,7 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
     <section ref={box} tabIndex={-1} class="rdid" aria-label="What this run did">
       {did.changed.length > 0 && <>
         <div class="pr-cap">What this run did</div>
-        <ul class="rdid-list">{did.changed.map((c) => <Row key={c.step} c={c} />)}</ul>
+        <ul class="rdid-list">{did.changed.map((c) => <Row key={c.step} c={c} wrote={reads ? wroteOf(run, c.step) : null} />)}</ul>
       </>}
       {did.read.length > 0 && (
         <details class="rc-more"><summary>{readLine(did)}</summary><ul class="rdid-read rc-sub">{did.read.map((name, i) => <li key={i}>{name}</li>)}</ul></details>
@@ -100,6 +107,7 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
           </div>
         </fieldset>
       )}
+      {!asking && !busy && after?.(run)}
       {/* The rows say it too, for the eye. */}
       <div class="sr-only" role="status">{said}</div>
       {error && <div class="rc-err" role="alert">{error}</div>}

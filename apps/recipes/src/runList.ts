@@ -156,6 +156,8 @@ export function gave(run: RunRecord | undefined, max = 500): string {
     if (s.status !== "ok" || s.output === undefined) continue;
     const o = s.output as Record<string, unknown> | null;
     const own = typeof o === "object" && o !== null && !Array.isArray(o) ? (["title", "text", "markdown", "summary"].map((k) => o[k]).find((v) => typeof v === "string" && v.trim())) : undefined;
+    // What it made or changed has a name: "Daily log" says more than "Created: No".
+    if (own === undefined && s.made?.name) return s.made.name;
     const n = readable(own ?? s.output);
     const line = n.kind === "text" ? n.text
       : n.kind === "list" ? count(n.items.length + n.more, "item")

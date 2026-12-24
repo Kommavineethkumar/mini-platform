@@ -262,11 +262,9 @@ export function RunListFooter({ list, disabled }: { list: RunListApi; disabled: 
   const failed = rowsIn(rows, "failed"), left = rowsIn(rows, "left");
   return (
     <div class="rc-foot">
+      <Button key="fresh" kind="ghost" icon="left" onClick={list.fresh}>Back to the list</Button>
       <div>
-        <Button key="fresh" kind="ghost" icon="left" onClick={list.fresh}>Back to the list</Button>
         <Button key="copy" icon="copy" title="Copy the results as a table, to paste into a spreadsheet" onClick={() => copyText(resultsTable(input?.label ?? "Value", rows), "Results copied")}>Copy results</Button>
-      </div>
-      <div>
         {failed > 0 && <Button key="failed" kind={left ? undefined : "primary"} icon="refresh" disabled={disabled} onClick={() => list.again("failed")}>{failed === 1 ? "Try the one that failed again" : `Try the ${failed} that failed again`}</Button>}
         {left > 0 && <Button key="left" kind="primary" icon="play" disabled={disabled} onClick={() => list.again("left")}>{left === 1 ? "Run the one left" : `Run the ${left} left`}</Button>}
       </div>
