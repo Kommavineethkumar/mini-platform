@@ -39,7 +39,7 @@ function names(s){return DAY.test(s)||(EVERY.test(s)&&CLOCK.test(s));}
 // ---- the lines a person sees
 var lines=[],buf='',boxes=[],row=0,heads=[];
 function flush(el){
-  var t=tidy(buf).replace(/(?:, )+/g,', ').replace(/^, |,$/g,'');buf='';
+  var t=tidy(buf).replace(/\\s+,/g,',').replace(/(?:, )+/g,', ').replace(/^, |,$/g,'');buf='';
   if(t)lines.push({t:t.slice(0,${L.line}*2),el:el});
 }
 /** A <time> says its day exactly in its attribute; what it shows may be only "in 3 days", or a day without its year. */
@@ -90,7 +90,7 @@ function above(line,at){
       var bold=Array.prototype.filter.call(a.querySelectorAll('a,strong,b'),function(x){var t=tidy(x.textContent);return !box.contains(x)&&t.length>2&&t.length<=${L.name}&&/\\p{L}{2}/u.test(t)&&!names(t);});
       if(bold.length===1)return tidy(bold[0].textContent);
       var p=lines[at-1];
-      if(p&&p.el&&a.contains(p.el)&&p.t.length<=${L.name}&&!names(p.t)&&!CLOCK.test(p.t))return p.t;
+      if(p&&p.el&&a.contains(p.el)&&p.t.length<=${L.name}&&line.t.indexOf(p.t)!==0&&!names(p.t)&&!CLOCK.test(p.t))return p.t;
     }
   }
   return '';
