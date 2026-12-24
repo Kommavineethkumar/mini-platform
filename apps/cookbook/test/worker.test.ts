@@ -61,6 +61,9 @@ describe("dishes", () => {
     const r = await run("cookbook.dish.add.v1", { text: "Toast\nServes 1\nIngredients\n2 slices bread\nMethod\nToast it.", name: "Plain toast" });
     expect(r.dish).toMatchObject({ name: "Plain toast", serves: 1, steps: ["Toast it."] });
   });
+  it("counts what is needed, not the headings between", async () => {
+    expect((await run("cookbook.dish.add.v1", { name: "Dal", ingredients: ["For the pan:", "1 onion"] })).message).toBe("Added Dal with 1 ingredient.");
+  });
   it("changes only the fields given, and undoes it unless it was changed again", async () => {
     const id = await add("Dal", ["1 cup dal"], { minutes: 30, notes: "x" });
     const a = await run("cookbook.dish.update.v1", { id, name: "Dal fry", minutes: null });

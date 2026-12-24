@@ -26,6 +26,9 @@ export function CookView({ id, name, servings, today, onBack }: { id: string; na
 
   const steps = dish?.steps ?? [], step = Math.min(place.step, Math.max(0, steps.length - 1));
   useSettled(text, place.all ? "all" : step);
+  // In a narrow pane the ingredients stand above the steps: the step the person went to comes into sight.
+  const went = useRef(step);
+  useEffect(() => { if (went.current !== step) text.current?.scrollIntoView?.({ block: "nearest" }); went.current = step; }, [step]);
   const move = (by: number): void => { const next = step + by; if (next >= 0 && next < steps.length) set({ step: next }); };
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {

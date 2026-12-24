@@ -75,7 +75,7 @@ export function WeekPage({ week, dishes, away, onWeek, desk, showList }: { week:
                       <button type="button" class="meal-main" data-stop data-dish={m.dish ?? undefined} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete" title={m.dish ? `Open ${m.name}` : m.name} onClick={() => (m.dish ? desk.openDish(m.dish, m.servings ?? undefined) : undefined)}>
                         <Words class="meal-name">{m.name}</Words>
                         {m.servings !== null && <span class="muted num">{`for ${m.servings}`}</span>}
-                        {m.shoppedFor !== null && <span class="meal-shopped muted" title="On the shopping list"><Icon name="check" size={13} />On the list</span>}
+                        {m.shoppedFor !== null && <span class="meal-shopped muted" title="Its ingredients were put on the shopping list"><Icon name="check" size={13} />Added to shopping</span>}
                       </button>
                       <More label={`More for ${m.name}`} items={menu(m)} />
                     </li>
@@ -109,7 +109,7 @@ function ServingsDialog({ meal, onSave, onClose }: { meal: MealOut; onSave: (n: 
 
 const about = (m: NeededMeal): string => {
   const people = `${capital(m.when)}, for ${m.servings ?? ""}`;
-  return m.state === "there" ? `${people}. Already on your list` : m.state === "changed" ? `${people}. Already on your list for ${m.shoppedFor}` : m.state === "nothing" ? `${people}. No ingredients written down` : people;
+  return m.state === "there" ? `${people}. Added already` : m.state === "changed" ? `${people}. Added already, for ${m.shoppedFor}` : m.state === "nothing" ? `${people}. No ingredients written down` : people;
 };
 
 /** What goes on the list: what is new is ticked, what is there already says so and stays off unless the person wants it. */
@@ -137,7 +137,7 @@ function ShopDialog({ from, title, desk, showList, onClose }: { from: string; ti
     }>
       <div class="fields">
         {!needs && !error && <Skeleton height={60} radius={8} />}
-        {all && <p>Everything planned here is on your list already.</p>}
+        {all && <p>Everything planned here was added already.</p>}
         {needs && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           <ul class="ticks" role="list">
