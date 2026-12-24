@@ -435,7 +435,9 @@ export function wireWidgets(): void {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
       if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY) || keys.includes(TOPBAR_WIDGETS_KEY) || keys.includes(SIDEBAR_STACK_KEY) || keys.includes(MY_SETS_KEY)) void loadSidebarWidgets();
     } else if (ev.type === "apps.changed") {
-      for (const w of watchedWidgets().values()) void readWidget(w);
+      // An app that came back or was updated is read anew: the host's last answer may be that the app was not there.
+      const back = ["installed", "updated", "enabled"].includes(String(ev.change)) ? ev.appId : undefined;
+      for (const w of watchedWidgets().values()) void readWidget(w, w.app === back);
     }
     // A newer yes or a line put back from the Trust ledger sends no word that an area is back; the grants say so.
     if (ev.type === "trust.changed" || ev.type === "request.decided" || ev.type === "apps.changed") void recheckWidgetsTaken();

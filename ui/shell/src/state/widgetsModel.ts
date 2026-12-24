@@ -311,10 +311,25 @@ export interface StatusLine {
   actionLabel?: string;
   /** The open card's own words say it already: there only the button is drawn. */
   said?: boolean;
+  /** The same beside what the widget last said, where there is one line for both (a folded card): "14 min ago". */
+  brief?: string;
 }
 
+/** An app's error in words a person can read ("The parcel service did not answer."), or nothing: a program's own message says nothing to them. */
+export function plainError(error: string | undefined): string | undefined {
+  const t = error?.trim() ?? "";
+  // The host's "Could not reach the portal: error sending request …": what a person can use stands before the colon.
+  const head = /^(Could not [a-z' ]{4,60}): (?=.*[a-z])/.exec(t)?.[1];
+  return /^[A-Z][^{}<>`\n]*\s[^{}<>`\n]*[.!?]$/.test(t) && !/\b(undefined|null|NaN|is not a function|[A-Z]\w*(Error|Exception))\b/.test(t) ? t : head && `${head}.`;
+}
+
+/** "Updated 14 min ago" for data that is old enough to say so. */
+const ageOf = (at: number | null | undefined, now: number): string => (at && now - at >= 60_000 ? updatedAgo(at, now) : "");
+const briefly = (age: string, else_: string): string => age.replace(/^Updated /, "") || else_;
+
 /**
- * The state line of a widget: `Updated 14 min ago` when stale, the reason and a Resume button when paused, the error with Retry,
+ * The state line of a widget: `Updated 14 min ago` when stale, the reason and a Resume button when paused, what went wrong, how old
+ * what it shows is and Retry when it could not be read,
  * and why an app that is off shows nothing new. A widget keeps its last data underneath a line (the app being off or closed never
  * blanks it, D29), except `off`, which has none to show.
  */
@@ -322,14 +337,26 @@ export function statusLine(s: Pick<WidgetState, "status" | "updatedAt" | "reason
   if (!s) return null;
   switch (s.status) {
     case "stale": return { tone: "warn", text: updatedAgo(s.updatedAt, now) || "Out of date" };
-    case "paused": return { tone: "warn", text: s.reason || WIDGET_BUDGET.pausedReason, action: "resume", actionLabel: "Resume" };
-    case "error": return { tone: "danger", text: s.error ? `Could not refresh: ${s.error}` : "Could not refresh", action: "retry", actionLabel: "Retry" };
+    case "paused": {
+      const why = s.reason || WIDGET_BUDGET.pausedReason, age = ageOf(s.updatedAt, now);
+      return { tone: "warn", text: age ? `${why.replace(/\.$/, "")}. ${age}.` : why, brief: "paused", action: "resume", actionLabel: "Resume" };
+    }
+    case "error": {
+      const why = plainError(s.error), age = ageOf(s.updatedAt, now);
+      const text = why ? `${why.startsWith("Could not ") ? "" : "Could not refresh: "}${why}${age ? ` ${age}.` : ""}` : age ? `Could not refresh. ${age}.` : "Could not refresh";
+      return { tone: "warn", text, brief: briefly(age, "not refreshed"), action: "retry", actionLabel: "Retry" };
+    }
     case "off":
       return s.reason === "not_installed" ? { tone: "info", text: `${appName} is not installed.`, action: "install", actionLabel: "Install" }
         : s.reason === "disabled" ? { tone: "info", text: `${appName} is off.`, action: "enable", actionLabel: "Turn on" }
         : { tone: "info", text: "This widget is no longer available." };
     default: return s.throttled ? { tone: "info", text: "Refreshing less often to save power" } : null;
   }
+}
+
+/** What a place with one short line adds to a widget's words when they are not of now: "3 h ago". Nothing while it is fresh. */
+export function oldWords(s: Pick<WidgetState, "status" | "updatedAt"> | undefined, now: number): string {
+  return s && ["stale", "paused", "error"].includes(s.status) ? briefly(ageOf(s.updatedAt, now), "") : "";
 }
 
 /** LIB-13: a widget whose app was turned off is paused, not gone: its tile keeps its place and says Paused until the app is back on. */

@@ -36,3 +36,6 @@
 .tb-peek-said:empty { flex: none; }
 .tb-peek-f > .btn:last-child { margin-inline-start: auto; }
 .tb-peek-said .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What went wrong and how old the card is are said in full. */
+.tb-peek .wv-state { border-radius: var(--r-xl); }
+.tb-peek .wv-state .t { white-space: normal; overflow-wrap: anywhere; }

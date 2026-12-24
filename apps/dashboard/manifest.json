@@ -122,7 +122,7 @@
       "refreshSec": 30,
       "placements": ["sidebar"],
       "privacy": "private",
-      "preview": { "kind": "list", "title": "Recent activity", "value": 3, "unit": "latest", "items": [{ "title": "Notes created a note", "icon": "history" }, { "title": "Agent finished a task", "icon": "history" }, { "title": "Terminal started a session", "icon": "history" }] }
+      "preview": { "kind": "list", "title": "Recent activity", "value": "", "subtitle": "1 failed today", "items": [{ "title": "Notes created a note", "icon": "history" }, { "title": "Agent finished a task", "icon": "history" }, { "title": "Tidy downloads failed", "icon": "warn", "tint": "warn" }] }
     }
   ],
   "settings": [

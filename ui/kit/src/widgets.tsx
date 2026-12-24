@@ -39,7 +39,7 @@ export interface WgData {
   items?: WgItem[]; series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";
   columns?: string[]; rows?: (string | number)[][]; markdown?: string;
   progress?: { value: number; max: number; label?: string };
-  footer?: { text: string; open?: WgOpen }; empty?: { text: string; action?: WgAction };
+  footer?: { text: string; open?: WgOpen }; empty?: { text: string; icon?: string; action?: WgAction }; glance?: { icon?: string };
   actions?: WgAction[]; add?: WgAdd;
 }
 /** `WidgetStyle` of `@mini/types`, structurally. */
@@ -356,7 +356,7 @@ function ListView({ d, act, max: room, now, form, under, wraps, count = true, un
   // A timeline with no room for all starts late enough to show what is on now or next.
   const from = d.kind === "timeline" ? Math.max(0, Math.min(nowIndex(all, now) - max + 1, all.length - max)) : 0;
   const items = all.slice(from, from + max);
-  if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />;
+  if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />;
   const held = unfold ? all.length - Math.min(room, all.length) : 0;
   // Rows the app did not send cannot be shown, so they stay a count beside the button.
   const more = count ? wholeCount(d) - (held ? all.length : items.length) : 0;
@@ -467,10 +467,13 @@ function ProgressView({ d, big }: { d: WgData; big?: boolean }) {
   );
 }
 
-function EmptyView({ text, action, act }: { text: string; action?: WgAction; act?: WgActions }) {
+/** The picture beside the words: the app's own, else the one of its glance. A tick says "done", so it is there only when the app says so. */
+const emptyIcon = (d: WgData): string | undefined => knownIcon(d.empty?.icon) ?? knownIcon(d.glance?.icon);
+
+function EmptyView({ text, icon, action, act }: { text: string; icon?: string; action?: WgAction; act?: WgActions }) {
   return (
     <div class="wv-empty">
-      <span class="wv-empty-ic" aria-hidden="true"><Icon name="check" size={14} /></span>
+      {icon && <span class="wv-empty-ic" aria-hidden="true"><Icon name={icon} size={14} /></span>}
       <span class="wv-empty-t">{text}</span>
       {action && <ActionBtn a={action} act={act} />}
     </div>
@@ -534,7 +537,7 @@ export function WidgetBody(p: WidgetBodyProps) {
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} slots={p.slots} max={max} />; break;
     // What the ring counts is listed under it, as the solid pane of a split card does, so its tick boxes are there too.
     case "progress": body = <><ProgressView d={d} big={p.size === "l" || p.size === "xl"} />{!!d.items?.length && <ListView d={d} act={p.act} max={max} now={now} under={under} unfold={p.unfold} />}</>; break;
-    default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={p.act} />;
+    default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} icon={emptyIcon(d)} action={d.empty?.action} act={p.act} />;
   }
   return (
     <Wv kind={d.kind} at={box}>
@@ -552,7 +555,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     case "metric": body = <MetricView d={d} />; break;
     case "list": case "timeline": {
       const items = d.items ?? [];
-      if (!items.length) { body = <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />; break; }
+      if (!items.length) { body = <EmptyView text={d.empty?.text ?? "Nothing here."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />; break; }
       const hot = d.kind === "timeline" ? Math.max(0, nowIndex(items, now)) : 0;
       const it = items[hot];
       const n = listFigure(d);
@@ -591,7 +594,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
       break;
     }
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={3} />; break;
-    default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={act} />;
+    default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />;
   }
   return <Wv kind={d.kind} look="wv-s"><div class="wv-main">{body}</div><Acts d={d} act={act} small /></Wv>;
 }
