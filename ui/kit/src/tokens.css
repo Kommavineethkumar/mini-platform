@@ -718,6 +718,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
   border-radius: calc(var(--c-pop-r, var(--r-md)) - var(--sp-1)); white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
 .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A finger has no tooltip to read a cut label with, so there it takes a second line. */
+:root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .mi .mi-ic { display: flex; width: 14px; flex: none; color: var(--muted); justify-content: center; }
 .mi .mi-sub { color: var(--muted); font-size: var(--fs-sm); margin-left: 6px; }
 /* A sub that is a sentence ("Hide private details while you share your screen") sits on its own line under the title, whole:

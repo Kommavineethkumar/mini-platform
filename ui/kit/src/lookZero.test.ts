@@ -308,6 +308,7 @@ const ADDED_RULES: readonly string[] = [
   ".pour-chip, .pour-more, .pour-keep{min-height: var(--hit-sm);box-sizing: border-box;}",
   ".mk-rewind-count{color: var(--muted);}",
   ':root[data-pointer="coarse"]{--field-mono-fs: var(--field-fs);}',
+  // A banner's buttons go under its words in a narrow pane; a cut menu label takes a second line under a finger.
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
