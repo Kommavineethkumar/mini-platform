@@ -198,15 +198,16 @@ Notes is a complete example: `launcher` in `apps/notes/manifest.json`, `apps/not
 
 ## What the person changed, and the agent
 
-A person can give any row an alias, pin it or hide it, and make commands of their own: ask the agent something, run an action, open a view or open an address. All of it is one setting, for all of their windows.
+A person can give any row an alias, pin it or hide it, and have commands of their own: ask the agent something, run an action, open a view, open an address, or several of these in order. All of it is one setting, for all of their windows.
 
-Mini's agent can do it for them ("add a command to my launcher that…", "pin…", "hide…"), and so can an outside agent, with three actions of the Platform tools app:
+Mini's agent can do it for them ("add a command to my launcher that…", "pin…", "hide…"), and so can an outside agent, with four actions of the Platform tools app:
 
 | Action | What it does |
 | --- | --- |
 | `platform.launcher.get.v1` | Reads the setting and lists the commands apps add, with their row ids |
 | `platform.launcher.update.v1` | Makes up to 50 changes, all or none |
 | `platform.launcher.open.v1` | Shows the launcher at a row, or with text typed in it. It never runs anything |
+| `platform.launcher.show.v1` | Shows [a list to pick from](#show-a-list-to-pick-from). Nothing runs until the person presses a row |
 
 An app does the same with the capability [`shell.launcher`](capabilities.md#shelllauncher):
 
@@ -225,7 +226,7 @@ await ctx.cap("shell.launcher", "update", {
 | `alias` | `row`, `alias`: one word of up to 20 characters, or `null` to remove it |
 | `hide`, `show`, `unpin` | `row` |
 | `pin` | `row`, `at?` (0 is first). Up to nine pins |
-| `command` | `command`: adds it, or replaces the one with its `id`. It needs an `id`, a `title` and one of `do: "ask"` with `prompt`, `do: "run"` with `action` and `input?`, `do: "open"` with `app`, `view?` and `params?`, or `do: "link"` with `url`. `{input}` in a prompt or an address is what the person types |
+| `command` | `command`: adds it, or replaces the one with its `id`. It needs an `id`, a `title` and one of `do: "ask"` with `prompt`, `do: "run"` with `action` and `input?`, `do: "open"` with `app`, `view?` and `params?`, `do: "link"` with `url`, or `do: "steps"` with `steps`. `{input}` in a prompt or an address is what the person types |
 | `remove` | `id` of a command |
 
 An app or an agent cannot `show` the row `launch:<app>/*`, which stands for an app's own things among the results: only the person lets an app see what they type.
@@ -235,6 +236,50 @@ A row id is `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `vie
 **A command that an app or an agent makes is not the person's yet.** Mini keeps who made it. The first time the person uses it, Mini shows exactly what it will do and asks, and asks again after a change. The action it runs keeps its own confirmation and approval as well.
 
 Because a person's alias, pin and choice to hide are kept under a command's `id`, keep the `id` when you rename a command.
+
+### A command with several steps
+
+```ts
+{ id: "start", title: "Start my day", do: "steps", steps: [
+  { do: "open", app: "dev.mini.calendar" },
+  { do: "run", action: "lists.item.add.v1", input: { text: "Water the plants" } },
+  { do: "ask", prompt: "Plan my day around {input}" },
+] }
+```
+
+- 2 to 8 steps, each one of the four things a command can do. Steps hold no steps, and `ask` can only be the last.
+- Every `{input}` is the one text the person types.
+- An action that sends or deletes asks, and one that lacks something shows its form, before the first step is done. A no leaves nothing half done.
+- Then the launcher closes and the steps run in order. It stops at the first that fails, is refused or waits for approval, and says in one line what was done and what was not.
+- The person can rename the command and take steps out of it with "Edit this command".
+
+## Show a list to pick from
+
+The op `show` steps into a list you send, for "give me three options" and the like:
+
+```ts
+await ctx.cap("shell.launcher", "show", {
+  title: "Three ways to start",
+  note: "All of them take under an hour.",
+  items: [
+    { title: "Read the brief", subtitle: "12 pages", detail: "What it covers…", command: { do: "open", app: "dev.example.books", view: "main", params: { book: "brief" } } },
+    { title: "Ask for a summary", section: "With the agent", command: { do: "ask", prompt: "Sum up the brief" } },
+    { title: "Copy the address", command: { do: "copy", text: "12 Main Street" } },
+  ],
+});
+```
+
+| Field | Notes |
+| --- | --- |
+| `title`, `note?` | One line each, up to 60 and 300 characters |
+| `items` | 1 to 50, at most 128 KB in all: `title` (120), `subtitle?` (200), `icon?`, `section?` (60), `detail?` (text beside the list, 4,000) and `command` |
+| `command` | What a press does: what a command of the person's own can do, `steps` too, or `do: "copy"` with `text` |
+
+- **Nothing runs until the person presses a row**, and you are not told what they picked.
+- `copy`, and `open` without `params`, act at once. Everything else first shows in full what it does, every time; `open` with `params` too, because a view may act on them.
+- The head says who sent it. Mini writes that, not you.
+- The list is not saved. "Keep in my launcher" in a row's Actions menu makes a command of the person's own from it.
+- It comes up in front of the person, so send one only when they asked for it. Nothing shows while Mini is locked.
 
 ## Other ways into the launcher
 
