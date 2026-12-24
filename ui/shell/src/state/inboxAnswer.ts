@@ -15,7 +15,7 @@ import { inboxGiven, refreshGiven } from "./inboxGiven";
 import { ASK, ASK_LOOK, lookedAt } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
 import { noteSaid, teamOfRow, withNow } from "./itemDiscussions";
-import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, type Question } from "./itemQuestionLogic";
+import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, withoutPeople, type Question } from "./itemQuestionLogic";
 import { selfWindowId } from "./runtimeBus";
 import { contexts } from "./store";
 
@@ -235,7 +235,7 @@ export function picksIn(it: InboxItem): { q: Question; scope: CollabScope } | nu
   return q && scope?.self && scope.capabilities.canWrite ? { q, scope } : null;
 }
 /** What a question asks, without its answers: those are the row's buttons. */
-export const askedIn = (it: InboxItem): string | undefined => { const p = picksIn(it); return p ? plainWords(p.q.text, p.scope.self?.id).replace(/^@you\b[,:]?\s*/, "") : undefined; };
+export const askedIn = (it: InboxItem): string | undefined => { const p = picksIn(it); return p ? plainWords(withoutPeople(p.q.text), p.scope.self?.id).replace(/^@you\b[,:]?\s*/, "") : undefined; };
 /** The team that sees who picked what. */
 export const teamOf = (label: { project?: string | null | undefined; workspace: string }): string => label.project ?? label.workspace;
 const list = new Intl.ListFormat("en");
