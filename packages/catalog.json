@@ -26731,14 +26731,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.29.2",
+    "version": "0.29.3",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.29.2",
+      "version": "0.29.3",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -37148,14 +37148,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.35.0",
+    "version": "0.35.1",
     "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
     "size": 840752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.35.0",
+      "version": "0.35.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61437,14 +61437,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.65.1",
+    "version": "1.65.2",
     "sha256": "6fa1891150bea720ffe3f1630c641949b3914963b4e0e7757ade5e9493caf567",
     "size": 1125877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.65.1",
+      "version": "1.65.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
