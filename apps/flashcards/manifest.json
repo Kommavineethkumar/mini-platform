@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.4.1",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -32,6 +32,13 @@
     {
       "id": "storage.kv",
       "reason": "Keep your decks, your cards and when each one comes back"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Add a live round to your Schedule when you ask for it",
+      "actions": [
+        "schedule.event.create.v1"
+      ]
     }
   ],
   "provides": [

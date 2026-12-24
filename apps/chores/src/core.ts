@@ -219,10 +219,12 @@ export function summaryText(rows: readonly ChoreRow[], today: string): string {
   const next = nextRow(rows);
   return next?.due ? `Nothing due. Next: ${next.name}, ${onOr(aheadText(next.due, today))}` : "Nothing due.";
 }
-/** The morning reminder, for whatever is due or late. It can be seen by others, so it names nothing. */
-export function reminderText(rows: readonly ChoreRow[]): string | null {
-  const due = rows.filter((r) => r.status === "due").length;
-  return due ? `${due === 1 ? "1 chore is" : `${due} chores are`} due today` : null;
+/** The morning reminder, for whatever is due or late. It can be seen by others, so it names nothing. `turns`: the shared ones that are
+ *  due and wait for this person. */
+export function reminderText(rows: readonly ChoreRow[], turns = 0): string | null {
+  const due = rows.filter((r) => r.status === "due").length, own = due ? `${due === 1 ? "1 chore is" : `${due} chores are`} due today` : "";
+  const shared = turns === 1 ? "1 shared chore" : `${turns} shared chores`;
+  return !turns ? own || null : own ? `${own}, and it is your turn on ${shared}` : `It is your turn on ${shared} due today`;
 }
 /** "in 9 days" and "tomorrow" stand by themselves; a date takes "on". */
 const onOr = (when: string): string => (/^\d/.test(when) ? `on ${when}` : when);

@@ -86,6 +86,10 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .side[data-size="s"] { font-size: var(--fs-lg); line-height: var(--lh); font-weight: var(--fw-regular); letter-spacing: normal; text-wrap: wrap; }
 .side[data-size="s"] > .lines { text-align: start; max-width: 60ch; margin: 0 auto; }
 .answer { padding-top: var(--sp-5); border-top: var(--bw) solid var(--hair2); }
+/* What teammates left to remember it by: quieter than the answer, which is what is being learned. */
+.ways-in { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+.ways { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.ways .by { font-size: var(--fs-sm); margin-inline-start: var(--sp-1); }
 .answers-bar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0 calc(var(--sp-4) + var(--bottom-inset)); background: var(--ground); }
 .reveal { display: flex; }
 .reveal .btn { flex: 1; min-height: 52px; font-size: var(--fs-title); }
@@ -105,6 +109,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .answers .muted { font-size: var(--fs-sm); }
 /* A live round: the choices are the page's own, the line under them says how it stands. */
 .live-rounds { display: contents; }
+.when { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.when > * { flex: 1 1 140px; }
 .review-top .presence-stack { flex: none; margin-inline-start: var(--sp-2); }
 .lobby { min-height: 0; flex: 1; }
 .lobby h1 { font-size: var(--fs-head); line-height: var(--lh-tight); }
