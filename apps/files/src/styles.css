@@ -216,6 +216,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 
 .error-note { margin: 0 var(--sp-2) var(--sp-15); }
+/* A line of its own that says what went wrong looks as the kit's ErrorNote does; it stood in plain ink, its icon against the first word. */
+p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.error-note > :is(svg, .btn) { flex: none; }
+.error-note > svg { margin-top: round((1lh - 13px) / 2, 1px); /* style-ok: the middle of the first line, for the 13px icon */ }
+.error-note > p { margin: 0 0 var(--sp-15); color: var(--danger-ink); }
+/* A dialog and a sheet space their own parts; the browser's margins on a paragraph came on top of that. */
+.files :is(.mini-dialog, .mini-sheet) .db > :is(p, .error-note) { margin: 0; }
+/* What the list says about itself starts where its rows do, or where the summary under it does. */
+.file-list > p, .picker-list > p { margin: var(--sp-2) 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.file-column > p.muted { margin: 0; padding: var(--sp-1) var(--sp-3) var(--sp-2); font-size: var(--fs-sm); }
 /* The quiet "{n} more" under the one banner shown; it opens the rest in place. */
 .banner-more { align-self: flex-start; margin: 0 var(--sp-2) var(--sp-15); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .banner-more:hover { color: var(--ink); }
