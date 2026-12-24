@@ -89,12 +89,13 @@ function computer(who: typeof asha, room: Portal, page: ReturnType<typeof site>,
 /** A web page whose words change, and how often it was asked for. */
 const site = (text = OPEN) => {
   const s = {
-    text, looks: 0, status: 200, during: undefined as (() => Promise<void> | void) | undefined,
+    text, looks: 0, status: 200, /** Where the address leads now. */ to: "", /** What the host says instead of asking the site. */ refuse: undefined as { code: string } | undefined, during: undefined as (() => Promise<void> | void) | undefined,
     async answer(url: string) {
+      if (s.refuse) throw Object.assign(new Error("no"), s.refuse);
       s.looks++;
       await s.during?.();
       const body = `<html><head><title>Tide tables</title></head><body><h1>Harbour office</h1><p>${s.text}</p><p>The office answers letters on working days and by telephone in the morning, and boats that are longer than the quay have to call before they come in.</p></body></html>`;
-      return { status: s.status, headers: { "content-type": "text/html" }, url, body: s.status === 200 ? body : "", size: body.length };
+      return { status: s.status, headers: { "content-type": "text/html" }, url: s.to || url, body: s.status === 200 ? body : "", size: body.length };
     },
   };
   return s;
@@ -352,6 +353,37 @@ describe("the pages a team watches", () => {
     expect(await a.round("tide1")).toMatchObject({ page: "not_public" });
     expect(s.looks).toBe(0);
     expect(state(p)).toBeUndefined();
+  });
+
+  it("says that a page moved, tells nobody of it as news, and keeps where it leads to itself", async () => {
+    const s = site(), a = computer(asha, p, s);
+    p.put("w:tide1", watch({ url: "https://tides.example/harbour/tables" }), asha.id);
+    await a.round();
+    expect(p.open("a/b/c/d/e/f/team-watch.tide1").get<TeamSeen>("seen")?.home).toBe("https://tides.example/harbour/tables");
+    const { answer } = s;
+    s.answer = async (url) => ({ ...await answer(url), url: "https://other.example/offers?for=asha-key", body: `<title>Offers</title><p>${"Boats and ropes and paint for everyone who sails in the summer. ".repeat(20)}</p>` });
+    later(HOUR); await a.round();
+    expect(state(p)).toMatchObject({ n: 0, run: { problem: { code: "moved" } } });
+    expect(JSON.stringify([...p.rows.values()])).not.toContain("asha-key");
+    expect(a.notices).toEqual([]);
+  });
+
+  it("does not look where the organisation or a permission forbids it, writes no trouble of its own, and leaves it to a teammate", async () => {
+    const s = site(), closed = site(), a = computer(asha, p, closed), b = computer(ben, p, s);
+    a.ctx.policy = { browser: { httpsOnly: true } };
+    p.put("w:tide1", watch({ url: "http://tides.example/" }), asha.id);
+    expect(await a.round("tide1")).toMatchObject({ looked: 0, page: "blocked" });
+    expect(await firstLook(a.ctx, "http://tides.example/", "")).toMatchObject({ ok: false, problem: "blocked" });
+    expect(closed.looks).toBe(0);
+    expect(state(p)).toBeUndefined();
+    a.ctx.policy = undefined;
+    closed.refuse = { code: "capability_not_granted" };
+    await a.round();
+    expect(state(p)?.run?.problem).toBeUndefined();
+    // Hers for a quarter of an hour, then anybody's.
+    for (let i = 0; i < 4; i++) { later(5 * MIN); await a.round(); await b.round(); }
+    expect(s.looks).toBe(1);
+    expect(state(p)?.seenBy?.name).toBe("Ben");
   });
 
   it("looks once before a page is shared, and says when it needs a sign-in or is so already", async () => {

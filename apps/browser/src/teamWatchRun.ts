@@ -23,12 +23,14 @@ export interface RunCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
   invoke?(action: string, input?: unknown): Promise<unknown>;
   context?: { account?: string; org?: string; workspace: string; project?: string };
+  /** The organisation's published policy, by area. */
+  policy?: Record<string, Record<string, unknown>>;
 }
 /** The page watcher, as the round uses it (teamWatchLook.ts). */
 export interface Looker {
-  /** Whether this computer may ask for the page at all. */
-  may(r: TeamWatchRow): Promise<boolean>;
-  /** Null when what a background page may cost is used up for now. `seen` is what an earlier look kept, on this computer or another. */
+  /** Why this computer may not ask for the page at all: null when it may. */
+  cannot(r: TeamWatchRow): Promise<ProblemCode | null>;
+  /** Null when this computer can not look now: what background pages may cost is used up, or the trouble is its own and not the page's. `seen` is what an earlier look kept, on this computer or another. */
   look(r: TeamWatchRow, seen: TeamSeen | undefined): Promise<Settled | null>;
 }
 
@@ -99,7 +101,8 @@ export async function runTeamWatches(ctx: RunCtx, looker: Looker, only?: string,
 
   const due = only === undefined ? room.rows().filter((r) => dueHere(r, me.id, now())).sort((a, b) => (a.state?.next ?? 0) - (b.state?.next ?? 0)).slice(0, LOOKS) : room.rows().filter((r) => r.id === only);
   for (const r of due) {
-    if (!await looker.may(r)) { if (only) out.page = "not_public"; continue; }
+    const never = await looker.cannot(r);
+    if (never) { if (only) out.page = never; continue; }
     if (!await room.write(`c:${r.id}`, taken(r, me, now()), r.stateSeq)) { if (only) out.page = "busy"; continue; }
     const seen = await room.seen(r), found = await looker.look(r, seen.value).catch(() => null), mine = room.entries.get(`c:${r.id}`);
     if (!mine) continue;
@@ -137,7 +140,7 @@ async function tell(ctx: RunCtx, room: Room, scope: string): Promise<number> {
   const [first] = news;
   if (!first) return 0;
   const text = news.length === 1 ? newsWords(first.r, first.c) : `${news.length} pages your team watches changed.`;
-  await ctx.cap("notify", "toast", { text, action: "Open", view: { viewId: "main", params: news.length === 1 ? { url: first.r.url } : { teamWatches: true } }, deliver: true }).catch(() => {});
+  await ctx.cap("notify", "toast", { text, action: "Open", view: { viewId: "main", params: news.length === 1 ? { url: first.r.url } : { team: "pages" } }, deliver: true }).catch(() => {});
   return news.length;
 }
 

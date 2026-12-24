@@ -1,14 +1,15 @@
 # A page a team watches together
 
 Status: written 2026-12-24. The page watcher ([page-watch.md](page-watch.md)) loads the page and judges what changed; everything here is
-about sharing that. Tried between three test accounts on a real Portal (`teamWatches.twoPeople.test.ts`), not yet by two people at work.
+about sharing that. Tried between two people's own Mini hosts with the real scheduler,
+Portal and Board (`teamWatches.inMini.test.ts`) and in the window on Linux, not yet by two people at work.
 
 Several people often wait for the same page: a results page, a price, a visa slot, a status page. One watch serves them all. The page is
 asked for once, whoever asked to be told is told, and, if somebody wants that, a change becomes one task on the Board.
 
 ## What a person sees
 
-- **"Watch with the team…"** in the Browser's More menu, beside "Add to team reading list…". The dialog has the name, the address as the
+- **"Watch with the team…"** in the Browser's More menu, in the group with "Add to team reading list…". The dialog has the name, the address as the
   team gets it, what anyone sees on the page now, "Tell when (optional)", how often, and "Add a task to the Board when that happens".
   One press adds it. "Tell when" takes the sentences the page watcher reads by itself, like "when it says “In stock”". One that needs an
   AI service is refused: it would use the service of whoever's computer is on.
@@ -38,9 +39,11 @@ someone who is told". The first one to come back looks at once. A watch that nob
 | Somebody removes it while a page is loading | The late answer is refused and nothing comes back. |
 | Somebody leaves the team | Their Mini gets "not found" from the Portal at its next round and takes its schedule away. Their computer no longer looks, so another one takes over, also of a watch they set up. Their name stays among those who are told until the watch is removed. |
 | A viewer or guest | Sees the list and what changed. The Portal lets them write nothing, so they are not told and their computer does not look. |
-| The page asks for a sign-in | It is said in the dialog and can't be added. When it begins to later, the row says "This page needs a sign-in, so Mini cannot check it in the background", and that is never a change. |
+| The page asks for a sign-in | It is said in the dialog and can't be added. When it begins to later, the row says "This page needs a sign-in, and Mini checks pages without yours", and that is never a change. |
 | The page shows each person something different | It is always looked at signed in nowhere, so nobody's own version is shared. A page can still differ by place or language. When another computer took over and a watch for any change differs, it says "May have changed", keeps the new version to compare with, and makes no task. A watch for words is sure on any computer. |
 | A page keeps failing | The page watcher's own pacing: less and less often, and the row says what is wrong. |
+| The address leads to another page | It is said on the row and is no news. Where it leads is not written down: such an address can carry something about whoever asked. |
+| The organisation does not allow the site, or this Mini may not read pages by itself | This computer does not look and writes nothing about it. After a quarter of the pace another one may. |
 | Most of a page is suddenly gone, or words that were there are not | The page watcher looks a second time before it calls that a change. |
 | A page changes at every look | Its changes stay on the row, with at most one notice and one task a day. |
 | Somebody told Mini never to keep a site | Their computer does not look at pages there for the team. Another one does. |
@@ -83,7 +86,8 @@ teammate are, in that teammate's name on the row.
 No agent can add, change or run a team's watch: the two actions answer only the Browser itself.
 
 `teamWatchLook.ts` is the one file that meets the page watcher. Tests: `core/teamWatches.test.ts` (the rules), `teamWatchRun.test.ts` (the
-round, several computers), `teamWatches.test.ts` (menu, dialog and list), `teamWatches.twoPeople.test.ts` (a real Portal).
+round, several computers), `teamWatches.test.ts` (menu, dialog and list), `teamWatches.twoPeople.test.ts` (a real Portal, a viewer and two edits at once),
+`teamWatches.inMini.test.ts` (nothing replaced but the site).
 
 ## Not done
 

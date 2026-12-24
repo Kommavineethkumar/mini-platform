@@ -77,7 +77,7 @@ describe("the words", () => {
     expect(standingWords(row({ state: read }), asha.id, NOW)).toBe("Checked 5 min ago, on Ben’s computer");
     expect(standingWords(row({ state: read }), ben.id, NOW)).toBe("Checked 5 min ago, on your computer");
     expect(standingWords(row({ state: read }), ben.id, NOW + 5 * HOUR)).toBe("Last checked 5 h ago. It is checked while Mini is open on the computer of someone who is told");
-    expect(standingWords(row({ state: afterLook(row({ state: read }), ben, failed(asWatch(row({ state: read }), NOW), "sign_in", { now: NOW, ms: 1 }), NOW) }), ben.id, NOW)).toBe("This page needs a sign-in, so Mini cannot check it in the background.");
+    expect(standingWords(row({ state: afterLook(row({ state: read }), ben, failed(asWatch(row({ state: read }), NOW), "sign_in", { now: NOW, ms: 1 }), NOW) }), ben.id, NOW)).toBe("This page needs a sign-in, and Mini checks pages without yours.");
     expect(agoWords(NOW - 30 * HOUR, NOW)).toBe("yesterday");
     expect(everyLabel(1440)).toBe("Every day");
     expect(everyLabel(360)).toBe("Every 6 hours");

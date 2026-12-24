@@ -111,6 +111,7 @@ export function TableView(p: {
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                     <NewMark taskId={t.id} alone />
                     <FollowMark taskId={t.id} />
+                    {showMs && milestone && <span class="t-ms tv-ms-in" title={`Milestone: ${milestone}`}><Icon name="flag" size={12} /><span class="ell">{milestone}</span></span>}
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={12} /> {also}</span>}
                   <SinceLine words={p.since?.get(t.id)} />

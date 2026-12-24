@@ -24,9 +24,23 @@ describe("how a run ended", () => {
   it("says a failure, a stop and a cut-off run plainly, with a way to send it again", () => {
     expect(endLine(run([], { status: "error", error: "  Provider said\n 429  " }))).toEqual({ kind: "failed", runId: "r1", text: "The run failed: Provider said 429", retry: true });
     expect(endLine(run([], { status: "error" }))).toMatchObject({ text: "The run failed" });
-    expect(endLine(run([], { status: "stopped" }))).toMatchObject({ kind: "failed", text: "You stopped the run" });
     expect(endLine(run([], { status: "interrupted", prompt: " " }))).toMatchObject({ kind: "failed", retry: false });
     expect(endLine(run([], { status: "error", error: "x".repeat(400) }))?.text.length).toBeLessThan(200);
+  });
+
+  it("calls your own stop yours, and nothing else that ended a run", () => {
+    const stopped = (o: Partial<Run>) => endLine(run([], { status: "stopped", origin: "ui", ...o }));
+    expect(stopped({ reason: "stopped" })).toEqual({ kind: "stopped", runId: "r1", text: "You stopped the run", retry: true });
+    expect(stopped({ reason: "stop_point" })).toMatchObject({ kind: "stopped", text: "You ended the run at your stop point" });
+    // Limits, a stall and a refusal are not yours: they keep the warning and say why.
+    expect(stopped({ reason: "max_steps", maxSteps: 25 })).toMatchObject({ kind: "failed", text: "Reached the step limit (25 steps)" });
+    expect(stopped({ reason: "spend_limit" })).toMatchObject({ kind: "failed", text: "Stopped at the spending limit you set on its board" });
+    for (const reason of ["budget", "cost_budget", "max_cost", "max_tokens", "max_minutes", "max_continuations", "stalled", "no_progress", "output_limit", "refusal", "cleared", "discarded", undefined])
+      expect(stopped({ reason }), String(reason)).toMatchObject({ kind: "failed" });
+    // A run with no view says the same when its time runs out, unless you pressed Stop on it here.
+    const away = run([], { status: "stopped", origin: "worker", reason: "stopped" });
+    expect(endLine(away)).toMatchObject({ kind: "failed", text: "The run was stopped before it finished" });
+    expect(endLine(away, "r1")).toMatchObject({ kind: "stopped", text: "You stopped the run" });
   });
 
   it("names the limit a run stopped at, and says nothing while it goes or for a sub-agent's run", () => {
@@ -93,6 +107,19 @@ describe("Shades round two in the composer", () => {
     expect(calls).toEqual(["retry:r1"]);
     await act(() => { (root.querySelector('.ag-shade-now.ended [aria-label="Dismiss"]') as HTMLButtonElement).click(); });
     expect(root.querySelector(".ag-shade-now")).toBeNull();
+  });
+
+  it("draws the warning sign for a run that ended by itself, and not for your own stop", async () => {
+    const { c, state } = setup({ labsShades: true });
+    const line = () => root.querySelector(".ag-shade-now.ended") as HTMLElement;
+    await show(c, state(ended(run([], { status: "stopped", origin: "ui", reason: "stopped" }))));
+    expect(line().textContent).toContain("You stopped the run");
+    expect(line().innerHTML).not.toContain("--warn-ink");
+    expect([...line().querySelectorAll("button")].map((b) => b.textContent)).toContain("Send again");
+    render(null, root);
+    await show(c, state(ended(run([], { status: "stopped", origin: "ui", reason: "stalled" }))));
+    expect(line().textContent).toContain("Stopped because it was not making progress");
+    expect(line().innerHTML).toContain("--warn-ink");
   });
 
   it("says how a run you watched went for a moment, and nothing for a chat opened after it finished", async () => {

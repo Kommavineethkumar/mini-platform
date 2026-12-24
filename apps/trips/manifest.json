@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.17.0",
+  "version": "0.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1598,14 +1598,14 @@
           },
           "movePlan": {
             "type": "boolean",
-            "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
+            "description": "True to move everything on the plan, and the days of what is still to do before the trip, by as many days as the first day moves. Bookings keep their dates"
           },
           "moveOnly": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "With movePlan, the ids of the only things on the plan to move. Left out: everything"
+            "description": "With movePlan, the ids of the only things on the plan or to do before to move. Left out: everything"
           }
         },
         "required": [

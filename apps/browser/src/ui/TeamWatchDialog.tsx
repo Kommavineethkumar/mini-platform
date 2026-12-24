@@ -3,13 +3,12 @@
 // anybody who may write here can, and what somebody else saved meanwhile is shown before it is written over.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Select } from "@mini/kit";
-import { EVERY, askWords, askable, everyLabel, toldWords } from "../core/teamWatches";
+import { EVERY, askWords, askable, everyLabel, toldWords, troubleWords } from "../core/teamWatches";
 import { teamPageName } from "../core/teamPages";
 import { useOcclusion } from "../tabActions";
 import { teamPlace } from "../teamPages";
 import { Meanwhile, boardTakesTasks, followTeamWatch, meanwhileWords, removeTeamWatch, saveTeamWatch, teamWatchAsk, tryTeamWatch } from "../teamWatches";
 import type { FirstLook } from "../teamWatchLook";
-import { problemWords } from "../watch/core/health";
 import { ASK_MAX, type ProblemCode } from "../watch/core/types";
 import { OfferNotes } from "./TeamPageDialog";
 import "./TeamPages.css";
@@ -20,7 +19,7 @@ export function TeamWatchDialog() {
 }
 
 /** The site may just be down: these pages can be added, and Mini tries again. Any other problem would stand for every look. */
-const PASSES: ReadonlySet<ProblemCode> = new Set(["offline", "site_error", "slow_down", "looks_wrong"]);
+const PASSES: ReadonlySet<ProblemCode> = new Set(["offline", "no_connection", "slow", "mini_error", "site_error", "slow_down", "looks_wrong"]);
 
 function Ask({ offer, row }: NonNullable<typeof teamWatchAsk.value>) {
   useOcclusion(true, "team-watch");
@@ -82,7 +81,7 @@ function Ask({ offer, row }: NonNullable<typeof teamWatchAsk.value>) {
         <OfferNotes offer={offer} />
         {!row && <div role="status" class="tp-small tw-seen">
           {!seen ? <span class="muted">Looking at the page signed out, as the team’s watch will…</span>
-            : seen.problem ? <span class="tw-no"><Icon name="warn" size={14} />{`${problemWords(seen.problem)}${passes ? " You can still add it, and Mini tries again." : ""}`}</span>
+            : seen.problem ? <span class="tw-no"><Icon name="warn" size={14} />{`${troubleWords(seen.problem)}${passes ? " You can still add it, and Mini tries again." : ""}`}</span>
             : seen.says ? <><span class="muted">Seen signed out: </span><span dir="auto">{seen.says}</span></> : null}
         </div>}
         <Field label="Tell when (optional)" value={ask} onInput={(v) => setAsk(v.slice(0, ASK_MAX))} onEnter={save} disabled={busy} placeholder="it says “In stock”" invalid={!clear}

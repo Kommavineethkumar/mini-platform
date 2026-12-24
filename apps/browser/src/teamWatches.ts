@@ -8,10 +8,8 @@ import { effect, signal } from "@preact/signals";
 import type { CollabRoom } from "@mini/sdk";
 import { teamOffer, type Offer, type Person, type Refusal } from "./core/teamPages";
 import { everyWords } from "./watch/core/cadence";
-import { problemWords } from "./watch/core/health";
-import type { ProblemCode } from "./watch/core/types";
 import type { FirstLook } from "./teamWatchLook";
-import { TEAM_WATCHES_MAX, TEAM_WATCH_ROOM, askWords, askable, cleanAsk, findTeamWatch, followed, teamWatchProblem, teamWatchRows, type TeamFollows, type TeamWatch, type TeamWatchEntry, type TeamWatchRow } from "./core/teamWatches";
+import { TEAM_WATCHES_MAX, TEAM_WATCH_ROOM, askWords, askable, cleanAsk, findTeamWatch, followed, teamWatchProblem, teamWatchRows, troubleWords, type TeamFollows, type TeamWatch, type TeamWatchEntry, type TeamWatchRow } from "./core/teamWatches";
 import { mini } from "./mini";
 import { uid } from "./state";
 import { askOfTeam, teamPagesStatus, teamWhy } from "./teamPages";
@@ -161,7 +159,7 @@ export async function checkTeamWatch(row: TeamWatchRow): Promise<string> {
   try { r = await mini.call<RunAnswer>(TEAM_WATCH_ACTION, { id: row.id }); } catch { return "The page couldn’t be checked just now. Try again in a moment."; }
   if (r.page === "busy") return "A teammate’s computer is checking this page right now.";
   if (r.page === "held") return "Mini has loaded enough pages in the background for now. Try again a little later.";
-  if (r.page !== "read") return problemWords((r.page ?? "offline") as ProblemCode);
+  if (r.page !== "read") return troubleWords(r.page ?? "offline");
   return (r.n ?? before) > before ? "The page changed." : "No change since the last check.";
 }
 

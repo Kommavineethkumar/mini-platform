@@ -16,10 +16,10 @@
 // looked at signed in nowhere, so what is kept is what anyone would see, and never a page of an account.
 import type { CollabEntry } from "@mini/types";
 import { everyWords } from "../watch/core/cadence";
-import { problemWords } from "../watch/core/health";
+import { problemWords } from "../watch/core/trouble";
 import { ruleOf, ruleWords } from "../watch/core/rule";
 import type { Settled } from "../watch/core/step";
-import { ASK_MAX, DAYS_MAX, type Memory, type ProblemCode, type Watch } from "../watch/core/types";
+import { ASK_MAX, DAYS_MAX, type Memory, type Problem, type ProblemCode, type Watch } from "../watch/core/types";
 import { laterKey, laterTitle } from "./readLater";
 import { TITLE_MAX, isObj, isPerson, isText, isTime, peopleWords, teamPageName, teamUrl, type Person } from "./teamPages";
 
@@ -71,7 +71,7 @@ export interface TeamWatchState {
   by: Person;
 }
 /** The page's lines, for the next look. `all`: none were left out for room. */
-export interface TeamSeen { v: 1; aim: string; via: "fetch" | "page"; /** Of the whole page (`markOf`). */ mark: string; text: string; all: boolean; at: number; by: Person }
+export interface TeamSeen { v: 1; aim: string; via: "fetch" | "page"; /** Of the whole page (`markOf`). */ mark: string; text: string; all: boolean; /** Where the page was at home, without what an address may carry. */ home?: string; at: number; by: Person }
 export interface TeamFollows { v: 1; on: string[]; by: Person }
 export interface TeamWatchTask { v: 1; n: number; state: "making" | "made" | "open" | "unsure"; task?: string; at: number; by: Person }
 export type TeamWatchEntry = TeamWatch | TeamWatchState | TeamFollows | TeamWatchTask;
@@ -99,7 +99,7 @@ const isChange = (v: unknown): v is Change => isObj(v) && count(v.n) && v.n > 0 
 const isRun = (v: unknown): v is Run => isObj(v) && (v.met === undefined || typeof v.met === "boolean") && (v.via === undefined || v.via === "fetch" || v.via === "page")
   && (v.fails === undefined || count(v.fails)) && (v.streak === undefined || count(v.streak)) && (v.quietUntil === undefined || isTime(v.quietUntil))
   && (v.confirm === undefined || (isObj(v.confirm) && (v.confirm.why === "less" || v.confirm.why === "gone") && isTime(v.confirm.at)))
-  && (v.problem === undefined || (isObj(v.problem) && typeof v.problem.code === "string" && PROBLEM.test(v.problem.code) && isTime(v.problem.since) && isTime(v.problem.at) && yes(v.problem.told)));
+  && (v.problem === undefined || (isObj(v.problem) && typeof v.problem.code === "string" && PROBLEM.test(v.problem.code) && count(v.problem.n) && isTime(v.problem.first) && isTime(v.problem.since) && isTime(v.problem.at) && yes(v.problem.told)));
 const isState = (v: unknown): v is TeamWatchState => isObj(v) && v.v === 1 && isText(v.aim, 40) && (v.at === undefined || isTime(v.at)) && isTime(v.next) && count(v.n)
   && (v.changes === undefined || (Array.isArray(v.changes) && v.changes.length <= CHANGES_KEPT && v.changes.every(isChange)))
   && (v.mark === undefined || isText(v.mark, 40)) && (v.seenBy === undefined || isPerson(v.seenBy)) && (v.run === undefined || isRun(v.run)) && (v.busy === undefined || isTime(v.busy)) && isPerson(v.by);
@@ -193,9 +193,11 @@ export const asWatch = (r: TeamWatchRow, now: number): Watch => ({
 /** How the watch stands after what the watcher made of a look. */
 export function afterLook(r: TeamWatchRow, me: Person, s: Settled, now: number): TeamWatchState {
   const { busy: _busy, ...was } = fresh(r, me, now), w = s.watch;
+  // Not where an address leads now: what it carries can be about whoever asked.
+  const { to: _to, ...problem } = w.problem ?? { code: undefined };
   const run: Run = {
     ...(w.met === undefined ? {} : { met: w.met }), ...(w.via ? { via: w.via } : {}), ...(w.confirm ? { confirm: w.confirm } : {}), ...(w.streak ? { streak: w.streak } : {}),
-    ...(w.quietUntil ? { quietUntil: w.quietUntil } : {}), ...(w.problem ? { problem: w.problem } : {}), ...(w.fails ? { fails: w.fails } : {}),
+    ...(w.quietUntil ? { quietUntil: w.quietUntil } : {}), ...(problem.code ? { problem: problem as Problem } : {}), ...(w.fails ? { fails: w.fails } : {}),
   };
   const next: TeamWatchState = { ...was, by: me, next: w.nextAt ?? now + r.every * MIN, run, ...(s.check.result === "failed" ? {} : { at: now }), ...(s.memory ? { mark: markOf(s.memory.lines), seenBy: me } : {}) };
   const match = s.events.find((e) => e.kind === "match");
@@ -223,13 +225,14 @@ export const markOf = (lines: readonly string[]): string => hash(lines.join("\n"
 export function keptLines(m: Memory, aim: string, by: Person): TeamSeen {
   // A quote or a backslash takes two bytes in JSON, and so does the end of a line.
   let left = SEEN_BYTES, i = 0;
+  const home = m.url && teamUrl(m.url);
   for (; i < m.lines.length; i++) { const l = m.lines[i] ?? "", n = bytesOf(l) + (l.match(/["\\]/g)?.length ?? 0) + 2; if (n > left) break; left -= n; }
-  return { v: 1, aim, via: m.via, mark: markOf(m.lines), text: m.lines.slice(0, i).join("\n"), all: i === m.lines.length, at: m.at, by };
+  return { v: 1, aim, via: m.via, mark: markOf(m.lines), text: m.lines.slice(0, i).join("\n"), all: i === m.lines.length, ...(home ? { home } : {}), at: m.at, by };
 }
-export const isSeen = (v: unknown): v is TeamSeen => isObj(v) && v.v === 1 && isText(v.aim, 40) && (v.via === "fetch" || v.via === "page") && isText(v.mark, 40) && isText(v.text, SEEN_BYTES) && typeof v.all === "boolean" && isTime(v.at) && isPerson(v.by);
+export const isSeen = (v: unknown): v is TeamSeen => isObj(v) && v.v === 1 && isText(v.aim, 40) && (v.via === "fetch" || v.via === "page") && isText(v.mark, 40) && isText(v.text, SEEN_BYTES) && typeof v.all === "boolean" && (v.home === undefined || (typeof v.home === "string" && teamUrl(v.home) === v.home)) && isTime(v.at) && isPerson(v.by);
 /** The two pages to compare. Where a long page was cut, the new one is cut at the same line, so its end does not read as new. */
 export function sideBySide(seen: TeamSeen, now: readonly string[]): { memory: Memory; lines: string[] } {
-  const lines = seen.text ? seen.text.split("\n") : [], memory: Memory = { lines, at: seen.at, via: seen.via };
+  const lines = seen.text ? seen.text.split("\n") : [], memory: Memory = { lines, at: seen.at, via: seen.via, ...(seen.home ? { url: seen.home } : {}) };
   if (seen.all) return { memory, lines: [...now] };
   const last = lines.at(-1), at = last === undefined ? -1 : now.lastIndexOf(last);
   return { memory, lines: now.slice(0, at >= 0 ? at + 1 : lines.length) };
@@ -277,11 +280,14 @@ export function agoWords(at: number, now: number): string {
 /** Nobody's computer has looked for long enough to say so. */
 export const overdue = (r: TeamWatchRow, now: number): boolean => !!r.state && now > r.state.next + 2 * graceOf(r.every) + r.every * MIN;
 
+/** What is wrong, in a sentence. A teammate with a newer Mini may know a reason that this one has no words for. */
+export function troubleWords(code: string): string { try { return problemWords(code as ProblemCode); } catch { return "The page couldn’t be checked."; } }
+
 /** How it stands, in a line: what is wrong first, else when it was looked at last and on whose computer. */
 export function standingWords(r: TeamWatchRow, me: string | undefined, now: number): string {
   const s = r.state;
   if (!r.told && !r.others.length) return "Not being checked: nobody asked to be told";
-  if (s?.run?.problem) return problemWords(s.run.problem.code as ProblemCode) ?? "The page couldn’t be checked.";
+  if (s?.run?.problem) return troubleWords(s.run.problem.code);
   if (!s?.at) return "Not checked yet";
   const when = agoWords(s.at, now);
   if (overdue(r, now)) return `Last checked ${when}. It is checked while Mini is open on the computer of someone who is told`;

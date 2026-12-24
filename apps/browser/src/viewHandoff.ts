@@ -2,7 +2,6 @@ import { cardWish, openTabOfSite } from "./core/cardWish";
 import { cardEditAsked, siteCardsOn } from "./siteCards";
 import { owners, pages, takePageCommitted } from "./pages";
 import { activate, isClosing, openTab, openToolTab, reopenClosedTab, switchableTabs } from "./tabActions";
-import { laterSide } from "./teamPages";
 import { recentTabs } from "./core/recentTabs";
 import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
@@ -11,6 +10,7 @@ import { ownerOf } from "./core/ownership";
 import { outsideTabOf } from "./core/outsideTab";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
+import { pieceMoving, pieces } from "./pieces/piecesLab";
 import { elementView, validSelector } from "./elementView";
 import { rowOrder, tabIndexOf, tabPinnedOf } from "./core/tabPlace";
 import { openedByOfParams, type OpenedBy } from "./core/kinOpened";
@@ -58,6 +58,7 @@ let queue: Promise<void> = Promise.resolve();
 // ---------------------------------------------------------------- applied hand-offs (idempotency)
 
 /** How many applied hand-off ids a view remembers (the shell keeps at most 64 unsettled). */
+const READ_LATER = "mini://readlater";
 const LEDGER_MAX = 128;
 const ledgerKey = () => `browser.handoffs.${typeof viewInstance === "function" ? viewInstance() : "main"}`;
 
@@ -189,17 +190,19 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
     return applyElementPop(params.url, params.popElement, opts);
   }
+  // Live pieces (Labs): Move… on a piece in the sidebar. Its question needs the room of this view (ui/PieceDialog.tsx).
+  if (typeof params.movePiece === "string") { if (!opts.resume) pieceMoving.value = pieces.peek().find((p) => p.id === params.movePiece) ?? null; return; }
   // The Open tabs widget's last line: open the Browser on the tab that was closed last, as Shift+Cmd+T does.
   if (params.reopen === "last" && params.tabId === undefined && params.url === undefined) {
     if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");
     return;
   }
-  // From a notice that several pages the team watches changed: the list they are on.
-  if (params.teamWatches === true && params.tabId === undefined && params.url === undefined) {
+  // The Team pages widget: the team's side of Read later.
+  if (params.team === "pages" && params.tabId === undefined && params.url === undefined) {
     if (opts.resume) return;
-    const url = "mini://readlater", there = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);
-    laterSide.value = "team";
-    if (there) await activate(there.id); else await openToolTab(url);
+    (await import("./teamPages")).laterSide.value = "team";
+    const has = tabs.value.tabs.find((t) => t.url === READ_LATER && !t.private && !t.snoozedUntil);
+    if (has) await activate(has.id); else await openToolTab(READ_LATER);
     return;
   }
   // Open beside requests an independent start page even when another pane owns the active tab.

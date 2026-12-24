@@ -313,6 +313,20 @@ describe("the prices on a page, for another app", () => {
     const h = host({ site: { body: html("<div id=app></div>", "Prices") }, page: { ready: "complete", url: URL_, title: "Prices", text: `${"Something about the plans and what is in them for you. ".repeat(8)}\n${lines.join("\n")}`, extra: [], data: [], password: false }, shop: { v: 1, lines } });
     expect((await read(h) as { prices: unknown[] }).prices).toMatchObject([{ plan: "Basic", amount: 499, currency: "EUR" }, { plan: "Family", amount: 799 }]);
   });
+  it("keeps to the sites the organisation allows, also when a page sends it on", async () => {
+    const policy = { browser: { blockedDomains: ["blocked.example"] } }, blocked = { code: "unavailable", detail: { reason: "blocked" } };
+    const h = host({ site: { body: plans }, page: null }), ask = (url: string) => watchActions["browser.prices.read.v1"]({ url }, { ...h.ctx(bills), policy });
+    await expect(ask("https://www.blocked.example/prices")).rejects.toMatchObject(blocked);
+    expect(h.did("net.fetch", "request")).toEqual([]); // never asked
+    // Sent on there, with prices and without: neither read nor opened.
+    for (const body of [plans, html("<p>Call us.</p>")]) {
+      h.state.site = { body, url: "https://blocked.example/prices" };
+      await expect(ask(URL_)).rejects.toMatchObject(blocked);
+    }
+    expect(h.did("host.webview", "create")).toEqual([]);
+    h.state.site = { body: plans };
+    expect(await ask(URL_)).toMatchObject({ prices: [{ plan: "Basic" }, { plan: "Family" }] });
+  });
   it("answers an empty list for a page with none, and says why a page can't be read", async () => {
     const h = host({ site: { body: html("<p>Call us.</p>") } });
     expect(await read(h)).toMatchObject({ prices: [] });
