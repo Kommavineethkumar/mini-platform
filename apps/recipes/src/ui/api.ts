@@ -88,6 +88,11 @@ export const api = {
     if (!res.deleted) throw new Error("That recipe was already gone.");
     return live.length;
   },
+  /** For whom the routines that Recipes still keeps after a delete covered, and when each was deleted. */
+  keptCovers: async (): Promise<{ cover?: Routine["cover"]; keptAt: number }[]> => (await keptUnder(KEY.kept)).flatMap((v) => {
+    const k = v as Partial<KeptRoutine<Routine>> | null;
+    return k?.routine?.cover && typeof k.keptAt === "number" ? [{ cover: k.routine.cover, keptAt: k.keptAt }] : [];
+  }),
   /** "Recently deleted": what can still be put back, latest first (../recentlyDeleted.ts). `now`: what is there, when the caller has just read it. */
   deleted: async (now: { recipes?: readonly Recipe[]; routines?: readonly RoutineRow[] } = {}): Promise<DeletedItem[]> => {
     const [keptRecipes, keptRoutines, list, rows] = await Promise.all([keptUnder(KEPT_RECIPE), keptUnder(KEY.kept), now.recipes ?? api.list(), now.routines ?? api.routines()]);

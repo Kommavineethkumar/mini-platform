@@ -1,5 +1,6 @@
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import { isNotesActor, type KeptList, type KeptListInput } from "@mini/sdk/kept";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
@@ -53,6 +54,7 @@ export type Actions = {
   "belongings.currency.set.v1": { input: { currency: string }; output: { currency: string; undo: Undo } };
   "belongings.kept.list.v1": { input: KeptListInput; output: KeptList };
   "belongings.dates.list.v1": { input: DatesInput; output: DatesList };
+  "belongings.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "belongings.remind.v1": { input: Record<string, never>; output: { sent: boolean; text?: string } };
   "belongings.shared.v1": { input: { query?: string }; output: SharedList };
   "belongings.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
@@ -366,6 +368,12 @@ export default defineWorker<Actions>({
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
     const range = parseDatesInput(input), day = today();
     return { icon: "box", dates: datesInRange(thingDates((await readAll(ctx)).map((t) => rowOf(t, day)), day), range) };
+  },
+
+  // By name and place, never a price or a serial number: the list it is shown in may be on a shared screen.
+  async "belongings.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    return linkedItems(input, (await readAll(ctx)).sort(compareNames).map((t) => ({ key: mineKey(t.id), title: t.name, kind: "Belonging", ...(t.place ? { detail: t.place } : {}) })));
   },
 
   async "belongings.remind.v1"(_input, ctx) {

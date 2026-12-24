@@ -9789,6 +9789,8 @@ mod tests {
             ("touch_token", (false, false), w(|t| t.touch_token("t2", 5, 9_999_999_999_999).unwrap())),
             ("touch_device", (false, false), w(|t| t.touch_device("d", 5).unwrap())),
             ("conversation_mark_read", (false, false), w(|t| t.conversation_mark_read("c", &Address::user("u").unwrap(), 1).unwrap())),
+            // The caches keep who reads a conversation, not what it is called.
+            ("conversation_rename", (false, false), w(|t| t.conversation_rename("c", "Launch").unwrap())),
             ("message_insert", (false, false), w(|t| {
                 let mut x = t.message_by_id("m").unwrap().unwrap();
                 (x.id, x.seq) = ("m2".into(), 2);

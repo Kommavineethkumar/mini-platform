@@ -55,7 +55,7 @@ export const STARTS: readonly Start[] = [
       prompt: "",
       // People and a link are not on every event, and a line with nothing after it reads as if something went wrong.
       steps: [
-        { label: "Make the note", action: "notes.create.v1", input: { text: "# {{title}}, {{today}}\n\n## About\n\n## Notes\n\n\n## Decisions\n\n\n## To-dos\n\n" } },
+        { label: "Make the note", action: "notes.create.v1", input: { text: "# {{title}}, {{date}}\n\n## About\n\n## Notes\n\n\n## Decisions\n\n\n## To-dos\n\n" } },
         { label: "Add the time", action: "notes.append.v1", input: { id: "{{steps.0.output.id}}", heading: "About", text: "- {{time}}" }, when: { value: "{{time}}", is: "some" } },
         { label: "Add who is coming", action: "notes.append.v1", input: { id: "{{steps.0.output.id}}", heading: "About", text: "- With {{people}}" }, when: { value: "{{people}}", is: "some" } },
         { label: "Add the link", action: "notes.append.v1", input: { id: "{{steps.0.output.id}}", heading: "About", text: "- Join: {{link}}" }, when: { value: "{{link}}", is: "some" } },
@@ -178,7 +178,7 @@ export const STARTS: readonly Start[] = [
         { name: "note", label: "Note to add it to", type: "text", required: true, default: "Downloads" },
       ],
       prompt: "",
-      steps: [{ label: "Add a line", action: "notes.append.v1", input: { title: "{{note}}", at: "top", text: "- {{today}}: {{name}}, from {{site}}" } }],
+      steps: [{ label: "Add a line", action: "notes.append.v1", input: { title: "{{note}}", at: "top", text: "- {{date}}: {{name}}, from {{site}}" } }],
       apps: [NOTES],
       actions: ["notes.append.v1"],
       mode: "ask",

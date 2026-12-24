@@ -88,8 +88,9 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       count: listed.length, run: topPhase(live), selected: live.some((e) => e.selected), calls: live.some((e) => e.state?.unread || e.state?.asks), noun,
       body: () => (
         <>
-          <ArcTabs m={mine} closed={gone} onMenu={onMenu} />
+          {/* An app with tabs lists its other rows first (the Browser's watched pages that changed): below, a long list of tabs hides them. */}
           {mine.sections.map((s) => <ArcSection key={s.id} s={s} onMenu={onMenu} bare={mine.sections.length === 1} />)}
+          <ArcTabs m={mine} closed={gone} onMenu={onMenu} />
         </>
       ),
     };

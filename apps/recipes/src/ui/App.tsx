@@ -53,6 +53,7 @@ import { focusFell } from "./focus";
 import { waitingIn } from "../question";
 import { ended, nextRunOf, skipping } from "../skip";
 import { type Cover, dayWords } from "../teamCover";
+import { useCoverWords } from "./Cover";
 import { AnswerSheet } from "./RunQuestion";
 import { isOnce, onceLine, onceOver } from "../once";
 import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
@@ -148,6 +149,10 @@ export function App() {
   const held = useRef((): boolean => false);
   held.current = () => panelHeld.current || !!sharingNow;
   const shareResult = (recipe: Recipe, run: RunRecord) => { if (team) setSharing({ team: team.id, recipe, run }); };
+  // Between a yes to cover and the routine it turns on, there is nothing to tell of it yet.
+  const saying = useRef<string | null>(null);
+  if (d.routines?.some((r) => r.enabled && r.cover?.ask === saying.current)) saying.current = null;
+  useCoverWords(team, d.routineError ? null : d.routines, saying);
   const pauseAll = usePauseAll(d.routines, d.refresh);
   const ready = useReady(team, d.recipes, d.routineError ? null : d.routines);
   const [asking, setAsking] = useState(false);
@@ -563,7 +568,7 @@ export function App() {
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { undo.current = () => putBack("routine", id); }} />
       )}
       {panel.kind === "cover" && team && covered && (
-        <RoutineSheet key={`cover ${team.id} ${panel.cover.id}`} recipe={covered} cover={panel.cover} onKeep={async () => { await team.coverFor(panel.cover); return () => team.stopCovering(panel.cover); }} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined}
+        <RoutineSheet key={`cover ${team.id} ${panel.cover.id}`} recipe={covered} cover={panel.cover} onKeep={async () => { saying.current = panel.cover.id; try { await team.coverFor(panel.cover); } catch (e) { saying.current = null; throw e; } return async () => { await team.stopCovering(panel.cover); saying.current = null; }; }} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "start" && (

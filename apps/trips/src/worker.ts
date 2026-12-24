@@ -1,5 +1,6 @@
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type Also, besideChanged, besideGone, besideNew, follow, type Invoke, putOn, takeOff } from "./alongside";
@@ -11,11 +12,13 @@ import {
 import { dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { comingOf, type Coming } from "./coming";
+import { foundIn, watcherOf } from "./browserWatch";
 import { datesOut, type DatesOut } from "./dates";
 import { tripDates } from "./forSchedule";
 import { keptTrips } from "./kept";
 import { nextTrip, type NextOut } from "./nextTrip";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
+import { fromBrowser, linkPage, newsSeen, onlyItself, onlyPerson, type PageOut, pagesFor, tellOfPages } from "./pageStore";
 import { peopleOf, type Someone } from "./people";
 import { byStart, isOver, layOut, nextEntries, reminderText, whenText, type Entry, type Layout } from "./plan";
 import { remind } from "./remind";
@@ -88,7 +91,12 @@ export type Actions = FileActions & {
   "trips.putback.v1": { input: { trip: string; key: string }; output: { trip: string } };
   "trips.kept.list.v1": { input: KeptListInput; output: KeptList };
   "trips.dates.list.v1": { input: DatesInput; output: DatesList };
+  "trips.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
+  "trips.pages.list.v1": { input: { trip: string }; output: { /** Whether this Mini can watch a page. */ can: boolean; pages: PageOut[] } };
+  "trips.page.set.v1": { input: { trip: string; item: string; url: string; /** For a flight, train or bus: a notice may come at any hour in the last 4 hours before it leaves. */ anyHour?: boolean }; output: { page?: PageOut; undo: Undo } };
+  "trips.page.seen.v1": { input: { trip: string; item: string }; output: { seen: boolean } };
+  "trips.pages.keep.v1": { input: { event?: unknown }; output: { pages: number } };
   "trips.widget.next.v1": { input: { trip?: string }; output: WidgetData };
   "trips.widget.trips.v1": { input: { trip?: string }; output: { choices: WidgetChoice[]; none?: string } };
   "trips.launcher.open.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -115,7 +123,7 @@ function named(ctx: WorkerCtx, ref: unknown): Promise<TripRow> {
 
 /** An assistant at work for the person: a run of the Agent, or one connected from outside. */
 const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
-/** The way to other apps. Left out where the action runs for a team's trip in the view: a shared trip is not followed (alongside.ts). */
+/** The way to other apps. Left out where the action runs for a team's trip in the view, which follows it by itself (schedule.ts `andFollow`). */
 const otherApps = (ctx: WorkerCtx): Invoke | undefined => (typeof ctx.invoke === "function" ? (action, input) => ctx.invoke(action, input) : undefined);
 const said = (schedule: string | undefined): Beside => (schedule ? { schedule } : {});
 const also = (all: Also[]): Beside => (all.length ? { also: all } : {});
@@ -178,8 +186,8 @@ function held(b: Booking, { team }: Trip, onlyMe: boolean | undefined, was?: Boo
   // A code typed beside a phone number that everyone sees, or the other way round, is a new one of the person's own.
   const added = was && !was.mine ? (["code", "phone"] as const).filter((k) => b[k] && !was[k]) : [], beside = added.length === 1 && b.code && b.phone ? added[0] : undefined;
   const own = onlyMe ?? (was && (was.code || was.phone) && !added.length ? !!was.mine : true);
-  // Who else has the code still does, whatever becomes of the phone number.
-  const theirs = !b.code && keeper && keeper.id !== team.self.id ? { keeper } : {};
+  // Who else has the code still does, whatever becomes of the phone number. So does the person, on another computer of theirs, when this one never had it.
+  const theirs = !b.code && keeper && (keeper.id !== team.self.id || (was && !was.code && !was.phone)) ? { keeper } : {};
   if (!own || (!b.code && !b.phone)) return { ...next, ...theirs };
   if (beside) return { ...next, keeper: team.self, ...theirs, mine: beside };
   // Of the two, one that the team knows already and that stays as it is stays with the team.
@@ -283,7 +291,7 @@ export default defineWorker<Actions>({
     const day = today(), all = await readTrips(ctx), first = all.map((t) => rowOf(t, day)).sort(compareTrips)[0], row = isAhead(first) ? first : undefined;
     const team = row && teamsOf(all).get(row.id), self = team?.self.id, whole = row ? await readOne(ctx, row.id) : emptyContents(), c = forSelf(whole, self), l = layOut(row ?? {}, c, day);
     const packs = [...c.packing, ...bringsOf(c.bring, self)];
-    return nextTrip(row, { days: l.days.map((d) => ({ ...d, entries: d.entries.map(bare) })), outside: l.outside.map(bare), ideas: l.ideas.map(bare) }, groupsOf(packs), progressOf(packs), day, leftToBook(whole.bookings, self).length, row ? toDoIn(row, whole, team).length : 0);
+    return nextTrip(row, { days: l.days.map((d) => ({ ...d, entries: d.entries.map(bare) })), outside: l.outside.map(bare), ideas: l.ideas.map(bare) }, groupsOf(packs), progressOf(packs), day, leftToBook(whole.bookings, self).length, row ? toDoIn(row, whole, team) : []);
   },
 
   async "trips.add.v1"(input, ctx) {
@@ -508,6 +516,13 @@ export default defineWorker<Actions>({
     return { icon: "map", dates: datesInRange(tripDates(trips.map((trip) => ({ trip, contents: forSelf(inside.get(trip.id) ?? emptyContents(), trip.team?.self.id) }))), range) };
   },
 
+  // By name and dates alone: the list it is shown in may be on a shared screen. A trip that a team shares is not the person's own to link.
+  async "trips.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const day = today(), own = (await readTrips(ctx)).filter((t) => !t.team).map((t) => rowOf(t, day)).sort(compareTrips);
+    return linkedItems(input, own.map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Trip", detail: r.dates ?? r.when })));
+  },
+
   async "trips.remind.v1"(_input, ctx) {
     return remind(ctx, async (day) => {
       const all = await readTrips(ctx), teams = teamsOf(all), rows = all.map((t) => rowOf(t, day)).filter((r) => r.status !== "past"), near = rows.filter((r) => isAhead(r) && r.status !== "open"), inside = await readIn(ctx, rows.map((r) => r.id));
@@ -515,6 +530,28 @@ export default defineWorker<Actions>({
       const due = rows.filter(isBefore).flatMap((r) => dueNear(inside.get(r.id)?.todo ?? [], teams.get(r.id), day));
       return reminderText(near.map((row) => { const team = teams.get(row.id), self = team?.self.id, whole = inside.get(row.id) ?? emptyContents(), c = forSelf(whole, self); return { row, toBook: leftToBook(whole.bookings, self).length, toDo: toDoIn(row, whole, team).length, contents: { ...c, packing: [...c.packing, ...bringsOf(c.bring, self)] } }; }), day, due);
     });
+  },
+
+  // The pages of bookings are the person's own, on this computer: pageStore.ts.
+  async "trips.pages.list.v1"(input, ctx) {
+    onlyPerson(ctx);
+    const { id } = await named(ctx, input?.trip), watcher = await watcherOf(ctx);
+    return { can: !!watcher, pages: await pagesFor(ctx, watcher, (await readOne(ctx, id)).bookings) };
+  },
+  async "trips.page.set.v1"(input, ctx) {
+    onlyPerson(ctx);
+    const { id } = await named(ctx, input?.trip), b = pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title), { page, was, hadAnyHour } = await linkPage(ctx, await watcherOf(ctx), b, input.url, typeof input.anyHour === "boolean" ? input.anyHour : undefined);
+    return { ...(page ? { page } : {}), undo: { action: "trips.page.set.v1", input: { trip: id, item: b.id, url: was, ...(was ? { anyHour: hadAnyHour } : {}) }, title: was ? "Watch the page again" : "Stop watching the page" } };
+  },
+  async "trips.page.seen.v1"(input, ctx) {
+    onlyPerson(ctx);
+    const { id } = await named(ctx, input?.trip);
+    await newsSeen(ctx, pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title).id);
+    return { seen: true };
+  },
+  async "trips.pages.keep.v1"(input, ctx) {
+    onlyItself(ctx);
+    return { pages: await tellOfPages(ctx, await watcherOf(ctx), fromBrowser(ctx) ? foundIn(input?.event) : undefined) };
   },
 
   async "trips.widget.next.v1"(input, ctx) {

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.43.0",
+  "version": "1.43.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -242,9 +242,10 @@
             "type": "object",
             "properties": {"done": {"type": "number"}, "overdue": {"type": "number"}, "soon": {"type": "number"}, "stuck": {"type": "number"}, "open": {"type": "number"}}
           },
+          "count": {"type": "number", "description": "how many tasks there is something to say about: 0 when nothing is done, late, due soon or stuck"},
           "text": {"type": "string", "description": "the update in words, up to 20 tasks a section"}
         },
-        "required": ["done", "overdue", "soon", "stuck", "counts", "text"]
+        "required": ["done", "overdue", "soon", "stuck", "counts", "count", "text"]
       },
       "sideEffect": "none",
       "handler": "worker"

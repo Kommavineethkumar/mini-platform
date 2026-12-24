@@ -192,6 +192,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, idea, ready
         {!routine && <RunBeside team={team} recipe={recipe} />}
       </>}
       {cover && <div class="rc-sub">Your copy of the recipe runs, on this Mini, with your answers and permissions. The answers of <bdi>{cover.by}</bdi> are not shared: fill in yours, or ask for them.</div>}
+      {cover && <div class="rc-sub">Until the cover ends, the team sees that it is on, that its last run did not go as it should, that it is paused, or that it stopped and when. Recipes tells them when it is open here. What you answer and what a run makes stay here.</div>}
       <WhenGiven f={f} title={cover ? "Your answers" : "Inputs"} actions={actions} timed={!!covering} />
       {lost && cover && <div class="rc-err" role="status">Turn your routines back on before you say yes, or nobody runs this for <bdi>{cover.by}</bdi>.</div>}
       {cover && <CoverDoes recipe={recipe} />}

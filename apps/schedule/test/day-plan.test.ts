@@ -168,6 +168,19 @@ describe("planning again", () => {
     expect(plan({ events, board: open, input: { leaveOut: ["Bank"] } }).remove).toMatchObject([{ id: "B", why: "You left it out." }]);
   });
 
+  it("takes off a block that no longer fits that day, and says so, but leaves one the person moved there", () => {
+    const wall = event("09:30", "18:00", { title: "Workshop", attendees: [asha] }), block = (start: string, end: string, was: string) => event(start, end, { title: "Report", plan: at(was), about: { app: "dev.mini.teamboard", task: "a", title: "Report" } }, true);
+    const only = board(task("a", "Report"));
+    const own = block("10:00", "11:00", "10:00"), p = plan({ at: "09:00", events: [wall, own], board: only });
+    expect(p.blocks).toEqual([]);
+    expect(p.remove).toEqual([{ id: own.id, title: "Report", start: "10:00", why: "It does not fit that day any more." }]);
+    expect(p.didNotFit).toMatchObject([{ id: own.id, next: [{ date: "2024-02-06" }] }]);
+    expect(p.summary).not.toContain("nothing has to change");
+    const moved = plan({ at: "09:00", events: [wall, block("10:00", "11:00", "08:00")], board: only });
+    expect(moved.remove).toBeUndefined();
+    expect(moved.didNotFit?.[0]?.why).toMatch(/^You moved this one yourself/);
+  });
+
   it("says what Focus should start for the block that is on now", () => {
     expect(plan({ at: "09:20", events, board: open }).focus).toEqual({ title: "Report", minutes: 40, linkedTaskId: "a" });
     expect(plan({ at: "08:55", events, board: open }).focus).toMatchObject({ minutes: 60 });
