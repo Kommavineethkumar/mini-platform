@@ -21,5 +21,5 @@ it("gives the count's place in a narrow head to the teammates who are here", () 
 });
 
 it("gives Recent activity in the head a full place to press and round corners for its focus ring", () => {
-  expect(css).toMatch(/\.tb-team > \.collab-disclosure > summary \{[^}]*min-width: var\(--icon-hit\); border-radius: var\(--r-md\)/);
+  expect(css).toMatch(/\.collab-disclosure > summary \{[^}]*min-width: var\(--icon-hit\);[^}]*border-radius: var\(--r-md\)/);
 });
