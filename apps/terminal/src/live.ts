@@ -3,6 +3,7 @@
 import { focusOrFirstKey } from "@mini/kit/src/firstKey";
 import type { AfterFail } from "./afterFailBar";
 import type { AfterPull } from "./afterPullBar";
+import type { ServerNow } from "./serverLine";
 import { outputText } from "./cmdStatus";
 import { FitAddon } from "@xterm/addon-fit";
 import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
@@ -398,6 +399,9 @@ export class LiveSession {
   private afterFail: AfterFail | null = null;
   /** Labs, What came in after a pull: the same place, when nothing failed. */
   private afterPull: AfterPull | null = null;
+  /** The errors of the command that keeps running (serverErrors.ts), as servers.tsx tells them. */
+  errorsNow: ServerNow | null = null;
+  serverSaid(now: ServerNow | null): void { this.errorsNow = now; this.afterFail?.server(now); }
   /** Labs, Cover secrets on screen: the blocks (coverSecrets.ts), and whether the person switched them off in this session. */
   private covers: SecretCovers | null = null;
   private uncovered = false;
@@ -523,6 +527,7 @@ export class LiveSession {
       other: () => this.afterPull?.says ?? false,
       shown: () => { h.onLogChange?.(); h.onAfterLine?.(); },
     });
+    if (this.errorsNow) this.afterFail.server(this.errorsNow);
     this.afterFail.schedule();
   }
   private syncAfterPull(): void {
