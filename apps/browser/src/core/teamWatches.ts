@@ -17,7 +17,7 @@
 import type { CollabEntry } from "@mini/types";
 import { everyWords } from "../watch/core/cadence";
 import { problemWords } from "../watch/core/trouble";
-import { ruleOf, ruleWords } from "../watch/core/rule";
+import { goesOn, ruleOf, ruleWords } from "../watch/core/rule";
 import type { Settled } from "../watch/core/step";
 import { ASK_MAX, DAYS_MAX, type Memory, type Problem, type ProblemCode, type Watch } from "../watch/core/types";
 import { laterKey, laterTitle } from "./readLater";
@@ -200,7 +200,7 @@ export function afterLook(r: TeamWatchRow, me: Person, s: Settled, now: number):
   const { busy: _busy, ...was } = fresh(r, me, now), w = s.watch;
   // Not where an address leads now: what it carries can be about whoever asked.
   const { to: _to, ...problem } = w.problem ?? { code: undefined };
-  const any = w.rule.kind === "change", match = s.events.find((e) => e.kind === "match"), result = s.check.result, held = was.run;
+  const any = goesOn(w.rule), match = s.events.find((e) => e.kind === "match"), result = s.check.result, held = was.run;
   const streak = result === "failed" || result === "again" ? held?.streak : any && match ? (held?.streak ?? 0) + 1 : undefined;
   const loud = !!match && ((streak ?? 0) < RESTLESS || now >= (held?.quietUntil ?? 0)), quietUntil = loud && (streak ?? 0) >= RESTLESS ? now + DAY : held?.quietUntil;
   const run: Run = {

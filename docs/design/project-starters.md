@@ -148,6 +148,9 @@ The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what i
 A week after a teammate got somebody started, Home says so to that teammate, and to nobody else (`frame/WeekInCard.tsx`): "You got Ben
 started in Atlas a week ago". It stays for a week, until "Got it", or until they leave Ben something new.
 
+It comes sooner when Ben has done all of the first steps: "Ben has done the first steps in Atlas". That is the moment to choose what comes
+next, so there is no second line after the week. Somebody who had done them before the hello is not named.
+
 * **It says what everybody in the place can read already:** whether the first task is finished or open, how many of the first steps are
   ticked, and how many other open tasks are theirs. When no step is ticked it says nothing about steps, because ticking them is up to
   the person. Ben is not told that somebody looks, and nothing is counted or kept.
@@ -203,7 +206,8 @@ last row of "Here now" › More, name nine everyday jobs in three groups, each o
 * **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it. The
   welcome mentions it once, only when it has nothing better to offer.
 * **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.
-* **Nine is the most.** A new feature takes the place of a line, or waits in the command bar.
+* **Nine is the most.** A new feature takes the place of a line, is named in the line under the job it belongs to, or waits in the command
+  bar. Decisions and open questions are in the list of discussions, and the recap of the week opens from the goals.
 
 ## First steps
 
