@@ -5,10 +5,10 @@
 import type { Column, FileSheet, RowRun, SheetChanges } from "../types";
 import { EMPTY_TALLY, type Habits, type How, keyOf, sameHow, settle, Tally } from "./column";
 import { rowsIn, without } from "./runs";
-import type { Work } from "./work";
+import { Work } from "./work";
 
 /** A typed cell as the file will hold it, so it reads now as it will read when the file is opened again. */
-export interface Made { text: string; tally(t: Tally, way: 1 | -1): void; key(how: How): number | null }
+export interface Made { text: string; tally(t: Tally, way: 1 | -1): void; key(how: How): number | null; /** Kept as text by a workbook (FileSheet.asWords). */ words?: boolean }
 
 /** Cells as a file keeps them. Rows count from 0 under the heading. */
 export interface Source {
@@ -22,6 +22,7 @@ export interface Source {
   formula(row: number, col: number): string | null;
   hasFormula(col: number): boolean;
   made(row: number, col: number, text: string, t: Tally): Made;
+  asWords?(row: number, col: number): boolean;
   /** A table that is only being made: its columns stay when there is nothing in them, and say so when they have no name. */
   readonly fresh?: boolean;
 }
@@ -33,7 +34,7 @@ const STEP = 1024;
 /** Keys are read when first asked for, a stretch of rows at a time, and kept. */
 class Keys {
   private readonly stretches: (Float64Array | undefined)[] = [];
-  constructor(private readonly source: Source, private readonly col: number, readonly how: How) {}
+  constructor(private readonly source: Pick<Source, "rows" | "key">, private readonly col: number, readonly how: How) {}
   at(row: number): number | null {
     if (this.how.kind === "text") return null;
     const i = Math.floor(row / STEP);
@@ -49,7 +50,7 @@ class Keys {
   }
 }
 
-interface Part { col: number; column: Column; tally: Tally; keys: Keys; runs: boolean }
+interface Part { col: number; column: Column; tally: Tally; keys: Keys; runs: boolean; /** The cells of a column that came with them. */ filled?: (row: number) => Made }
 const oneLine = (name: string): string => name.replace(/\s+/g, " ").trim();
 const nameOf = (source: Source, col: number, shown: number): string => oneLine(source.heading(col)) || `Column ${shown + 1}`;
 
@@ -57,10 +58,12 @@ export class OpenSheet implements FileSheet {
   readonly columns: readonly Column[];
   readonly rows: number;
   readonly formulas: boolean;
+  readonly asWords?: (row: number, col: number) => boolean;
   constructor(readonly source: Source, readonly name: string, readonly parts: readonly Part[], readonly habits: Habits, readonly notes: readonly string[], readonly whole: boolean) {
     this.columns = parts.map((p) => p.column);
     this.rows = source.rows;
     this.formulas = parts.some((p) => source.hasFormula(p.col));
+    if (source.asWords) this.asWords = (row, col) => { const p = parts[col]; return !!p && row >= 0 && row < this.rows && !!source.asWords?.(row, p.col); };
   }
   text(row: number, col: number): string { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? this.source.text(row, p.col) : ""; }
   key(row: number, col: number): number | null { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? p.keys.at(row) : null; }
@@ -111,21 +114,43 @@ export async function openSheet(source: Source, name: string, work: Work, dayFir
 }
 
 /** What the person changed: cells by "row:col", and the rows and columns there are now (types.ts, SheetChanges). */
-export interface Changed { cells: ReadonlyMap<string, string>; rows?: SheetChanges["rows"]; columns?: SheetChanges["columns"] }
+export interface Changed { cells: ReadonlyMap<string, string>; rows?: SheetChanges["rows"]; columns?: SheetChanges["columns"]; /** By the number of a new column. */ filled?: ReadonlyMap<number, Filled> }
+/** The cells of a new column that came with them, one for each row of the file as it was opened. Never changed: what is typed over them is in `cells`. */
+export type Filled = readonly string[];
 
 /** The counts of the columns without the rows that were taken out, kept as long as those rows are the same. */
 const counted = new WeakMap<readonly RowRun[], Map<number, Tally>>();
-function tallyOf(base: OpenSheet, part: Part, rows: readonly RowRun[] | undefined): Tally {
+function tallyOf(base: OpenSheet, part: Part, rows: readonly RowRun[] | undefined, take = (r: number, t: Tally): void => base.source.tally(r, part.col, t, -1)): Tally {
   if (!rows) return part.tally;
   let known = counted.get(rows);
   if (!known) { known = new Map(); counted.set(rows, known); }
   let t = known.get(part.col);
   if (!t) {
     t = part.tally.copy();
-    for (const [first, count] of without(rows, base.rows)) for (let r = first; r < first + count; r++) base.source.tally(r, part.col, t, -1);
+    for (const [first, count] of without(rows, base.rows)) for (let r = first; r < first + count; r++) take(r, t);
     known.set(part.col, t);
   }
   return t;
+}
+
+// A column that came filled is read cell by cell as if each had been typed, and counted once: a table of 200,000 rows takes 200,000 cells in one step.
+const filledParts = new WeakMap<Filled, Part>();
+function filledPart(base: OpenSheet, col: number, cells: Filled, tally?: Tally): Part {
+  const had = filledParts.get(cells);
+  if (had) return had;
+  const filled = (row: number): Made => base.source.made(row, col, cells[row] ?? "", EMPTY_TALLY), counted = tally ?? new Tally();
+  if (!tally) for (let r = 0; r < base.rows; r++) if (cells[r]) filled(r).tally(counted, 1);
+  const keys = filledKeys(base, filled, settle("", counted, base.habits, false).how), part: Part = { col, column: { name: "", kind: "text", adds: false, look: { prefix: "", suffix: "", decimals: 0, percent: false } }, tally: counted, keys, runs: false, filled };
+  filledParts.set(cells, part);
+  return part;
+}
+const filledKeys = (base: OpenSheet, filled: (row: number) => Made, how: How): Keys => new Keys({ rows: base.rows, key: (row, _col, h) => filled(row).key(h) }, 0, how);
+/** Counts what such a column holds in small steps, ahead of `withChanges`, which would do it in one go. `col` is the number it will have. */
+export async function countFilled(sheet: FileSheet, col: number, cells: Filled, opts: { signal?: AbortSignal } = {}): Promise<void> {
+  if (!(sheet instanceof OpenSheet) || col < sheet.parts.length) return;
+  const work = new Work(opts.signal), tally = new Tally(), at = sheet.source.width + col - sheet.parts.length;
+  for (let r = 0; r < sheet.rows; r++) { if ((r & 255) === 255 && work.due()) await work.rest(r / sheet.rows); if (cells[r]) sheet.source.made(r, at, cells[r], EMPTY_TALLY).tally(tally, 1); }
+  filledPart(sheet, at, cells, tally);
 }
 
 /** What the person changed, over the sheet as it was opened. Inside, rows and columns go by the numbers they keep. */
@@ -135,13 +160,15 @@ class TypedSheet implements FileSheet {
   private readonly parts: readonly (Part & { typed?: Map<number, Made> })[];
   /** The row of the file, or the new one, behind each row shown. Null: they are the same. */
   private readonly order: Int32Array | null;
+  readonly asWords?: (row: number, col: number) => boolean;
   constructor(readonly base: OpenSheet, readonly changed: Changed) {
     const typed = new Map<number, Map<number, string>>(), { source } = base;
     this.order = changed.rows ? rowsIn(changed.rows) : null;
     const there = this.order ? new Set<number>() : null;
     if (there && this.order) for (const r of this.order) if (r >= base.rows) there.add(r);
-    const gone = changed.rows ? without(changed.rows, base.rows) : [];
-    const stands = (row: number): boolean => !there || (row >= base.rows ? there.has(row) : !gone.some(([first, count]) => row >= first && row < first + count));
+    const gone = there ? new Uint8Array(base.rows) : null;
+    if (gone && changed.rows) for (const [first, count] of without(changed.rows, base.rows)) gone.fill(1, first, first + count);
+    const stands = (row: number): boolean => !there || (row >= base.rows ? there.has(row) : !gone?.[row]);
     let rows = base.rows;
     for (const [at, text] of changed.cells) {
       const cut = at.indexOf(":"), row = Number(at.slice(0, cut)), col = Number(at.slice(cut + 1));
@@ -155,24 +182,25 @@ class TypedSheet implements FileSheet {
     this.rows = this.order ? this.order.length : rows;
     const names: readonly { col: number; name?: string }[] = changed.columns ?? base.parts.map((_, col) => ({ col }));
     this.parts = names.map(({ col: c, name: called }, shown) => {
-      const had = base.parts[c], given = called === undefined ? undefined : oneLine(called);
+      const had = base.parts[c], cells = had ? undefined : changed.filled?.get(c), given = called === undefined ? undefined : oneLine(called);
       // A new column stands right of everything the file has.
-      const part: Part = had ?? { col: source.width + c - base.parts.length, column: { name: "", kind: "text", adds: false, look: { prefix: "", suffix: "", decimals: 0, percent: false } }, tally: EMPTY_TALLY, keys: new Keys(source, source.width, settle("", EMPTY_TALLY, base.habits, false).how), runs: false };
+      const part: Part = had ?? (cells && filledPart(base, source.width + c - base.parts.length, cells)) ?? { col: source.width + c - base.parts.length, column: { name: "", kind: "text", adds: false, look: { prefix: "", suffix: "", decimals: 0, percent: false } }, tally: EMPTY_TALLY, keys: new Keys(source, source.width, settle("", EMPTY_TALLY, base.habits, false).how), runs: false };
       const texts = typed.get(c), name = given === undefined ? part.column.name : given || `Column ${shown + 1}`, unnamed = given === undefined ? !!part.column.unnamed : !given && !!source.fresh;
       if (had && !texts && !changed.rows && name === had.column.name && unnamed === !!had.column.unnamed) return had;
-      const tally = tallyOf(base, part, had ? changed.rows : undefined).copy(), made = new Map<number, Made>();
+      const { filled } = part, tally = tallyOf(base, part, had || filled ? changed.rows : undefined, filled && ((r, t) => filled(r).tally(t, -1))).copy(), made = new Map<number, Made>();
       for (const [row, text] of texts ?? []) {
         // What a formula worked out stays, and so does a cell typed as it already reads (its hidden decimals are not lost).
         if (had && row < base.rows && (base.formula(row, c) !== null || base.text(row, c) === text)) continue;
         const m = source.made(row, part.col, text, part.tally);
-        if (had && row < base.rows) source.tally(row, part.col, tally, -1);
+        if (row < base.rows) { if (had) source.tally(row, part.col, tally, -1); else filled?.(row).tally(tally, -1); }
         m.tally(tally, 1);
         made.set(row, m);
       }
       const { column, how } = settle(name, tally, base.habits, part.runs);
-      return { ...part, column: unnamed ? { ...column, unnamed: true } : column, tally, typed: made, keys: sameHow(how, part.keys.how) ? part.keys : new Keys(source, part.col, how) };
+      return { ...part, column: unnamed ? { ...column, unnamed: true } : column, tally, typed: made, keys: sameHow(how, part.keys.how) ? part.keys : filled ? filledKeys(base, filled, how) : new Keys(source, part.col, how) };
     });
     this.columns = this.parts.map((p) => p.column);
+    if (source.asWords) this.asWords = (row, col) => { const p = this.parts[col], r = this.at(row), m = p?.typed?.get(r); return m ? !!m.words : !!p && r >= 0 && r < base.rows && !!source.asWords?.(r, p.col); };
   }
   get name(): string { return this.base.name; }
   get formulas(): boolean { return this.base.formulas; }
@@ -181,7 +209,7 @@ class TypedSheet implements FileSheet {
   private at(row: number): number { return this.order ? this.order[row] ?? -1 : row; }
   text(row: number, col: number): string {
     const p = this.parts[col], r = this.at(row);
-    return p ? p.typed?.get(r)?.text ?? (r >= 0 && r < this.base.rows ? this.base.source.text(r, p.col) : "") : "";
+    return p ? p.typed?.get(r)?.text ?? (r >= 0 && r < this.base.rows ? p.filled ? p.filled(r).text : this.base.source.text(r, p.col) : "") : "";
   }
   key(row: number, col: number): number | null {
     const p = this.parts[col], r = this.at(row), m = p?.typed?.get(r);
