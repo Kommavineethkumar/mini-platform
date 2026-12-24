@@ -310,6 +310,16 @@ it("keeps an explicit discard target and compares immutable or legacy bases", as
   expect(calls.filter(([op]) => op === "discard").at(-1)?.[1].repo).toBe("/checkout-a");
 });
 
+it("a chat's row gives its time short, with the whole of it for a screen reader and on hover", async () => {
+  const { c } = await setup();
+  const s = { ...c.state, convs: [{ id: "a", title: "A long title that needs the room", updatedAt: Date.now() - 5 * 60_000 }] };
+  await act(() => render(<ConvList c={c} s={s} />, root));
+  const time = root.querySelector(".conv-open .status > span");
+  expect(time?.firstChild?.textContent).toBe("5 min");
+  expect(time?.textContent).toBe("5 min ago");
+  expect(time?.getAttribute("title")).toBe("5 min ago");
+});
+
 it("groups equal project names by workspace identity and keeps pinned first", async () => {
   const { c } = await setup();
   const s = { ...c.state, convs: [
