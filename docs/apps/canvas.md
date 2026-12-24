@@ -1363,11 +1363,11 @@ When it is on, each slide (a top-level frame, as presenting uses them) can carry
 - `Copy speaker notes` copies the whole talk in slide order: each slide's number and name, then its notes. Slides without notes are listed by name.
 - On a board you can only view, the notes are shown but not changed. Notes stay on the board when the switch is turned off, and copies of a frame keep them.
 
-## Boards as notes
+## Boards as notes and tables
 
 Boards as notes, tables and files is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Boards as notes, tables and files`; the Canvas also lists it under its own settings as `Labs: Boards as notes, tables and files`.
 
-When it is on, a frame or a whole board can become a note in Notes and stay in step with it both ways.
+When it is on, a frame or a whole board can become a note in Notes, a table in your files, or both, and stay in step with them both ways.
 
 - Select a frame, open `Export` and choose `Keep as a note`; with nothing selected, or with `Whole board` picked, the note is of the whole board. The command menu has it too. The note is made at once: the frame's name is its title, stickies and shapes are a list, text boxes are paragraphs, passages are quotes with their source. When there is a note already, the row reads `Open its note`. A selection of other shapes keeps `Save to Notes`.
 - `In Notes` stands under the frame's bottom-left corner. When the two differ it counts: `In Notes · 3 changes`. The whole board has no corner, so its changes are told in one quiet line at the bottom of the board, with `See them`.
@@ -1375,6 +1375,15 @@ When it is on, a frame or a whole board can become a note in Notes and stay in s
 - `See the changes` opens `Bring both up to date`: what comes to the board and what goes to the note, line by line, each with a tick. Something that is gone from one side is not ticked and says what ticking it does. A line changed on both sides asks whose words to keep, and stays as it is on both until you choose. `Bring up to date` does what is ticked, and `Undo` in the notice takes it back on both sides.
 - Write in the note as you like. Only the words of the lines you chose are changed there; ticks, bold words, tables, code and everything else you wrote stay as they are. A paragraph you add is offered as a sticky note in its frame; a long one is offered without a tick.
 - On a board you can only view, the note can be brought up to date and the board cannot. On a board other people can open, the sheet says that everyone will see the words before they go there. Which note a frame became is kept on this device only, and nobody else on the board sees the mark.
+
+`Keep as a table`, beside `Keep as a note`, makes a CSV file in your workspace folder and works the same way: the mark reads `In Tables`, and `In Notes and Tables` for a frame that is both.
+
+- Each sticky note, shape or text box is a row: `Group` is the frame it stands in, `Note` its words. When most of the notes have further lines such as `Owner: Ann` or `Due: Friday`, those become columns of their own.
+- `Open the table` shows the file in Tables; it opens in any spreadsheet too. Change cells, add rows, sort it, rename a heading or add columns of your own. What you change in the columns that came from the board is offered to the board; your own columns stay in the file.
+- Only the cells and rows you choose are changed in the file. Ticking a row that is gone from the board removes the whole row, your own columns in it too, so it is never ticked for you.
+- The table is known by its place in the folder. If it was moved, renamed or deleted, the mark reads `Table not found` and its panel offers a new one. If the column with the words was taken away, or the file has grown past 2,000 rows or 900 KB, the panel says so and changes nothing.
+- Words that a spreadsheet would work out, such as `=1+1`, have an apostrophe in front in the file, so they stay words.
+- Canvas needs Files to make and change the table, and the Editor to read it. Which file a frame became is kept on this device only.
 
 ## Keyboard
 
@@ -1715,7 +1724,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
 | Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |
 | Save to Notes, Ask the Agent about this | `apps/canvas/src/boardWords.ts` |
-| Boards as notes, kept in step | `apps/canvas/src/useCopies.tsx`, `CopyMark.tsx`, `CopySheet.tsx`, `inStep.ts`, `copyNote.ts`, `copyBoard.ts`, `copies.ts`, `notesLink.ts` |
+| Boards as notes and tables, kept in step | `apps/canvas/src/useCopies.tsx`, `CopyMark.tsx`, `CopySheet.tsx`, `inStep.ts`, `copyNote.ts`, `copyBoard.ts`, `copyTable.ts`, `copies.ts`, `copyWay.ts`, `notesLink.ts`, `tableLink.ts` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |

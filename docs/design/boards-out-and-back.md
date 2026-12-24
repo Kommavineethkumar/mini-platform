@@ -3,7 +3,7 @@
 A frame, or a whole board, can become something else: a note in Notes, a table, a picture, slides. Until now that was a copy, and from the
 next edit on the two went their own ways. With the Labs switch "Boards as notes, tables and files" (Canvas, `labsOutAndBack`, off by
 default) Canvas remembers what a frame became, and a person can bring either side up to date later without losing what they changed on
-the other. This page is about the note, the first of them, and about the parts the others use.
+the other. This page is about the note and the table, and about the parts the others use.
 
 With the switch off nothing on the screen changes, and nothing is read or written.
 
@@ -11,11 +11,15 @@ With the switch off nothing on the screen changes, and nothing is read or writte
 
 1. Select a frame, or nothing for the whole board. **Export, "Keep as a note"** (also in the command menu) makes the note at once and says
    "“Launch plan” is a note now", with Open. When it has a note already the row reads "Open its note". A selection of other shapes keeps
-   "Save to Notes", which opens Notes' own sheet as before.
+   "Save to Notes", which opens Notes' own sheet as before. **"Keep as a table"** stands beside it and makes a CSV file in the workspace
+   folder at the first free name ("Launch plan.csv", then "Launch plan 2.csv"), which opens in Tables, or in Files where Tables is not there.
 2. A small mark under the frame says **"In Notes"**, and "In Notes · 3 changes" when the two differ. The whole board has no corner to stand
-   at: it has the board's quiet notice line, "The board’s note has 3 changes · See them", only while there are any.
+   at: it has the board's quiet notice line, "The board’s note has 3 changes · See them", only while there are any. A frame that is both has
+   one mark, "In Notes and Tables", with the changes of both counted together; the whole board's line tells of the note first, then the table.
 3. Pressing the mark says when both were last the same, with one main button: "See the changes" when there are any, else "Open the note".
-   A note that was deleted or is in Trash says so there, and offers a new one. "Stop keeping in step" forgets the pair; the note stays.
+   A note that was deleted or is in Trash says so there, and offers a new one, and so does a table that was moved, renamed or deleted.
+   "Stop keeping in step" forgets the pair; the note or the file stays. With both, the panel has a short section for each and still one
+   main button, on the first that has something waiting.
 4. **"Bring both up to date"** lists what would come to the board and what would go to the note, each line with a tick. New, changed and
    moved lines are ticked. A line that is gone from one side is not, and says what ticking it does. A line changed on both sides asks whose
    words to keep. One button does it, and one Undo takes it back on both sides.
@@ -24,10 +28,10 @@ With the switch off nothing on the screen changes, and nothing is read or writte
 
 One record for each pair (`apps/canvas/src/copies.ts`, `mini.canvas.copies.v1`): the board and the frame, the workspace, the note's id,
 its title, when both were last the same, and the words both had then, line by line, each with its shape and its frame. A frame is a line of
-its own, whose frame is itself. The newest 60 are kept.
+its own, whose frame is itself. For a table `ref` is the file's path, and `table` says which columns are the board's. The newest 60 are kept.
 
-It is kept **on this device only**. A note is a person's own and its id is about this computer, so neither goes onto a shape or into the
-board's room: other people on the board see no mark. A copy of a frame, or of a board, does not carry the record. A frame that is deleted
+It is kept **on this device only**. A note is a person's own, and its id and a file's path are about this computer, so none of it goes onto a
+shape or into the board's room: other people on the board see no mark. A copy of a frame, or of a board, does not carry the record. A frame that is deleted
 keeps its record for a while, so the board's Undo brings the mark back too; meanwhile its note is not read.
 
 ## What counts as a change
@@ -59,18 +63,62 @@ of notes, so a table can use it too.
 * A paragraph a person wrote in the note is offered as a sticky in that frame. A long one (over 400 characters), a table, a picture and code
   are offered without a tick and are not counted, so a note that grew into an article does not nag.
 
+## The table
+
+`apps/canvas/src/copyTable.ts` writes the file once and from then on only edits it: it knows where each cell stands in the text.
+
+```
+Group,Note,Owner,Due
+Shortlist,Book the venue,Ann,Friday
+```
+
+* One row for each line of the board, in reading order. **Group** is the frame, and is left out while nothing stands in a frame below the one
+  that is kept; the first frame that comes later gives the file the column, after every other. An empty frame has no row and is not a change.
+  Two frames of one name are "Later" and "Later (2)" there. Where a passage came from is not in the table.
+* When at least three stickies, and at least half of them, have further lines like "Owner: Ann" with names that come back, those names are
+  columns of their own, at most 12, in the order they are first seen. This is decided once, when the table is made. What does not fit
+  stays in the words' cell with its line breaks. Read back, a row is the sticky's words again, so a round trip changes nothing; a sticky that
+  names Due before Owner keeps doing so.
+* **An edit replaces only the cells it is about.** The separator, quotes, line ends, the mark at the start, columns and rows a person added,
+  blank lines and a missing break at the end stay as they were, byte for byte. A new row goes after its neighbour, with their columns empty.
+  A row that is removed takes their cells in it too, which the sheet says; it is never ticked by itself.
+* **Rows are found again by their words**, so sorting the file is no change, and the board's order is not told to it. A row with no words is
+  no line. A Group no frame has is a new frame. A column of theirs is not put on the board.
+* **A heading that was renamed** is known by what stands under it, and keeps its new name. A column of the board's that was taken away (Group,
+  Owner) is a change to how the table looks: nothing on the board changes, and it is not made again. Without the column of the words, or
+  the headings, the two cannot be compared; the panel says so and offers the table, or a new one.
+* **Words a spreadsheet would work out** ("=", "+", "-" or "@" first, a plain number aside) get an apostrophe in front, as Tables does for the
+  answers it saves, and lose it again when they are read.
+* Over 900 KB, over 2,000 rows, or no longer UTF-8 text: the panel says which, and nothing is guessed.
+* A sticky that is reworded from the table is written as it stands there, without the note's reading of Markdown.
+
+The CSV is read by Canvas itself and not with `ui/tables`. That package would add 62 KB (25 KB zipped) with its Excel reader, and it saves
+typed cells and rows at the end, but takes no row out and puts none between. A test opens what Canvas writes with it, and the other way round.
+
+A frame that is a note and a table is compared with each by itself. Bringing the note up to date changes the board, which is then a change
+for the table: that is told, and not done by itself.
+
+What a kind of copy has to bring (how it is written, read, compared, changed and opened, and its words) is `apps/canvas/src/copyWay.ts`;
+`notesLink.ts` and `tableLink.ts` are each one, and the hook, the mark and the sheet know no more of them than that.
+
 ## When it looks, and how it writes
 
-The note is read when a board with one opens, when the person comes back to the view, and after a change made here. Never on a timer. The
+The note or the file is read when a board with one opens, when the person comes back to the view, and after a change made here. Never on a timer. The
 board's side follows the board.
 
-"Bring up to date" reads the note once more. If either side now says something other than what is on the sheet, the sheet shows that and
-nothing is written. Then the note is written, and only if nobody changed it since it was read (`expectedUpdatedAt`); then the board, as one
-step of its Undo; then the record. If the note cannot be written the board is left alone; if the board does not take it, the note is put
-back. Someone who may only look at the board can bring the note up to date and not the board. On a board other people can open, the sheet
+"Bring up to date" reads it once more. If either side now says something other than what is on the sheet, the sheet shows that and
+nothing is written. Then the note or the file is written, and only if nobody changed it since it was read (`expectedUpdatedAt`; for a file
+`expectedRevision`); then the board, as one
+step of its Undo; then the record. If it cannot be written the board is left alone; if the board does not take it, the note or the file is put
+back. Someone who may only look at the board can bring the note or the table up to date and not the board. On a board other people can open, the sheet
 says that everyone will see the words before they go there.
+
+The file is made, read and written through Files' own actions. Files answers a CSV as its first 250 rows and not as its text, so the text is
+read with the Editor's `editor.read.v1`, after Files said which revision it has: a file saved in between is newer than that revision, and
+Files refuses the change. Without the Editor the panel says that it is needed. `docs/CHANGE_REQUESTS.md` (`files-csv-text`) asks Files for the
+text; Canvas takes it from there as soon as it is answered. Files keeps its own copy of the file before each write.
 
 ## What never leaves
 
-Who wrote what, comments, votes and speaker notes are not in the note. The note's id, title and words from the note that nobody ticked never go
-to the board. No agent action reads the records.
+Who wrote what, comments, votes and speaker notes are in neither. The note's id, the file's path, their titles and what is written there that
+nobody ticked never go to the board. No agent action reads the records.

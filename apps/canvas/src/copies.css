@@ -32,7 +32,7 @@
 .copy-sheet .copy-paper > :is(b, span:not(.copy-notes, .copy-cells)) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .copy-sheet .copy-notes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); }
 .copy-sheet .copy-notes > i { height: 32px; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); background: var(--progress-wash); color: var(--progress-ink); font-style: normal; overflow: hidden; }
-/* A small table: one hairline between rows and between columns, none around them. */
+/* A small table: hairlines for its rows and columns. */
 .copy-sheet .copy-cells { display: grid; border-top: 1px solid var(--hair-0); }
 .copy-sheet .copy-cells > i { min-height: 1lh; padding: var(--sp-05) var(--sp-1); border-bottom: 1px solid var(--hair-0); border-right: 1px solid var(--hair-0); font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .copy-sheet .copy-cells > i[data-head] { color: var(--ink); font-weight: var(--fw-semibold); }
