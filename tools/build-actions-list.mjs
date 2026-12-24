@@ -137,7 +137,7 @@ function actionPart(a) {
     `**${asked}**${a.handler === "ui" ? " Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open." : ""}`,
     "```js", callLine(a), "```",
     input.length ? `**What it takes**\n\n${table(input)}` : "It takes nothing.",
-    output.length ? `**What comes back**\n\n${table(output)}` : "**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call " + a.id + "`.",
+    output.length ? `**What comes back**\n\n${table(output)}` : "**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.",
   ].join("\n\n").replace(/```js\n\n/, "```js\n").replace(/\n\n```\n/, "\n```\n");
 }
 

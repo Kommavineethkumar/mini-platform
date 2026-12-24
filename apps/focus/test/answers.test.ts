@@ -8,7 +8,7 @@ it("answers what the manifest says", async () => {
   const host = createTestHost({ manifest, caps: { notify: () => ({}), schedule: () => ({}), "shell.sidebar": () => ({}) } });
   const ask = async (id: string, input: unknown = {}) => {
     const answer = await host.run<Record<string, unknown>>(worker, id, input);
-    expect(answerProblems(manifest.actions.find((a) => a.id === id)!.output, answer), id).toEqual([]);
+    expect(answerProblems(manifest.actions.find((a) => a.id === id)?.output, answer), id).toEqual([]);
     return answer;
   };
   expect(await ask("focus.session.status.v1")).toMatchObject({ status: "idle", remainingSeconds: 0 });

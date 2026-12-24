@@ -42,7 +42,7 @@ const out = await ctx.invoke("reader.prefs.get.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.prefs.get.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Citation details of PDFs for Notes
 
@@ -156,7 +156,7 @@ const out = await ctx.invoke("reader.outline.v1", {});
 | --- | --- | --- |
 | `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.outline.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Read PDF text
 
@@ -179,7 +179,7 @@ const out = await ctx.invoke("reader.text.v1", {});
 | `toPage` | integer |  |
 | `maxChars` | integer | Default 20000, at most 200000. The result says where to continue when it is cut. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.text.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Search the PDF
 
@@ -201,7 +201,7 @@ const out = await ctx.invoke("reader.search.v1", { query: "invoice" });
 | `query` (needed) | string |  |
 | `limit` | integer |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.search.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## What the person is looking at
 
@@ -221,7 +221,7 @@ const out = await ctx.invoke("reader.selection.v1", {});
 | --- | --- | --- |
 | `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.selection.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Cite a page
 
@@ -243,7 +243,7 @@ const out = await ctx.invoke("reader.cite.v1", { page: 1 });
 | `page` (needed) | integer |  |
 | `quote` | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.cite.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Go to a page or passage
 
@@ -265,7 +265,7 @@ const out = await ctx.invoke("reader.goto.v1", {});
 | `page` | integer |  |
 | `blockId` | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.goto.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## List the comments of the open review
 
@@ -286,7 +286,7 @@ const out = await ctx.invoke("reader.review.comments.v1", {});
 | `from` | integer | Where to go on: `next` of the answer before. At least 0. |
 | `limit` | integer | The most comments to list, 50 when left out. 1 to 50. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.review.comments.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Open a PDF file…
 
@@ -302,7 +302,7 @@ const out = await ctx.invoke("reader.open.picker.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.open.picker.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Find in PDF
 
@@ -318,7 +318,7 @@ const out = await ctx.invoke("reader.find.open.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.find.open.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Toggle the reading view
 
@@ -334,7 +334,7 @@ const out = await ctx.invoke("reader.reflow.toggle.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.reflow.toggle.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Remember reading position
 
@@ -361,7 +361,7 @@ const out = await ctx.invoke("reader.progress.save.v1", { path: "todo.md", page:
 | `back.index` | integer |  |
 | `back.updatedAt` | integer |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.progress.save.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Forget a recent PDF
 
@@ -381,7 +381,7 @@ const out = await ctx.invoke("reader.forget.v1", { path: "todo.md" });
 | --- | --- | --- |
 | `path` (needed) | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.forget.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Save reading preferences
 
@@ -410,4 +410,4 @@ const out = await ctx.invoke("reader.prefs.save.v1", {});
 | `spread` | "none", "two", "cover" |  |
 | `tool` | "select", "hand" |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.prefs.save.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.

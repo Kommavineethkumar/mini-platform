@@ -336,7 +336,7 @@ const out = await ctx.invoke("files.checkpoint.diff.v1", { id: "<its id>" });
 | --- | --- | --- |
 | `id` (needed) | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.checkpoint.diff.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## List kept folders
 
@@ -443,7 +443,7 @@ const out = await ctx.invoke("files.find.open.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.find.open.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Open checkpoints
 
@@ -459,7 +459,7 @@ const out = await ctx.invoke("files.checkpoint.open.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.checkpoint.open.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Open Trash
 
@@ -475,7 +475,7 @@ const out = await ctx.invoke("files.trash.open.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.trash.open.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Write a workspace file
 
@@ -1087,7 +1087,7 @@ const out = await ctx.invoke("files.bookmark.add.v1", { path: "todo.md" });
 | --- | --- | --- |
 | `path` (needed) | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.bookmark.add.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Remove a workspace folder bookmark
 
@@ -1107,7 +1107,7 @@ const out = await ctx.invoke("files.bookmark.remove.v1", { path: "todo.md" });
 | --- | --- | --- |
 | `path` (needed) | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.bookmark.remove.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Create a checkpoint
 
@@ -1123,7 +1123,7 @@ const out = await ctx.invoke("files.checkpoint.create.open.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.checkpoint.create.open.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Empty Trash
 
@@ -1139,7 +1139,7 @@ const out = await ctx.invoke("files.trash.empty.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call files.trash.empty.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Delete a kept version of a folder
 

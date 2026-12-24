@@ -31,7 +31,7 @@ const out = await ctx.invoke("checkin.draft.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call checkin.draft.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Preview a recurring project check
 
@@ -55,7 +55,7 @@ const out = await ctx.invoke("checkin.check.preview.v1", { weekday: 1, time: "â€
 | `title` | string |  |
 | `filters` | object |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call checkin.check.preview.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## List recurring project checks
 
@@ -71,7 +71,7 @@ const out = await ctx.invoke("checkin.check.list.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call checkin.check.list.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Schedule a recurring project check
 
@@ -97,7 +97,7 @@ const out = await ctx.invoke("checkin.check.save.v1", { weekday: 1, time: "â€¦",
 | `id` | string |  |
 | `previewHash` (needed) | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call checkin.check.save.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Pause or resume a recurring project check
 
@@ -118,7 +118,7 @@ const out = await ctx.invoke("checkin.check.pause.v1", { checkId: "<its id>", pa
 | `checkId` (needed) | string |  |
 | `paused` (needed) | boolean |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call checkin.check.pause.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Remind on a check-in day
 
@@ -164,7 +164,7 @@ const out = await ctx.invoke("checkin.check.remove.v1", { checkId: "<its id>" })
 | --- | --- | --- |
 | `checkId` (needed) | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call checkin.check.remove.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Post a check-in
 
@@ -187,7 +187,7 @@ const out = await ctx.invoke("checkin.post.v1", { health: "on_track" });
 | `blockers` | string |  |
 | `health` (needed) | "on_track", "at_risk", "off_track" |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call checkin.post.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Run a recurring project check
 
@@ -210,7 +210,7 @@ const out = await ctx.invoke("checkin.check.run.v1", { checkId: "<its id>" });
 | `retryPeriod` | string |  |
 | `trigger` | "manual", "retry" |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call checkin.check.run.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Approve a recurring check's digest
 
@@ -232,4 +232,4 @@ const out = await ctx.invoke("checkin.check.approve.v1", { checkId: "<its id>", 
 | `period` (needed) | string |  |
 | `reviewedScopeHash` | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call checkin.check.approve.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.

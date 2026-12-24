@@ -969,7 +969,7 @@ const out = await ctx.invoke("agent.bot.work.v1", {});
 | `budgetMs` | integer | personal: how long the run may take before it is stopped and the task fails (the caller's own time limit, less a margin; 15 minutes when not given). At least 1. |
 | `sentAt` | integer | personal: when the driver sent the run (unix ms): a personal_stop it sent since then stops the run, also one that arrived first. At least 0. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call agent.bot.work.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Bot dead letters
 

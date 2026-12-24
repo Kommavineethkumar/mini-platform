@@ -33,7 +33,7 @@ const out = await ctx.invoke("tables.open.v1", {});
 | --- | --- | --- |
 | `path` | string | Workspace-relative path of a .csv, .tsv or .xlsx file. Leave it out to show the person the files they can choose from. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call tables.open.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Choose a table to open
 
@@ -49,7 +49,7 @@ const out = await ctx.invoke("tables.choose.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call tables.choose.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## New table
 
@@ -65,7 +65,7 @@ const out = await ctx.invoke("tables.new.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call tables.new.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Find in the table
 
@@ -81,7 +81,7 @@ const out = await ctx.invoke("tables.find.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call tables.find.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Ask about the table
 
@@ -97,7 +97,7 @@ const out = await ctx.invoke("tables.ask.v1", {});
 
 It takes nothing.
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call tables.ask.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Remove a table from the recent list
 
@@ -117,4 +117,4 @@ const out = await ctx.invoke("tables.forget.v1", { path: "todo.md" });
 | --- | --- | --- |
 | `path` (needed) | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call tables.forget.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.

@@ -27,7 +27,7 @@ describe("agent actions on a real PDF", async () => {
   it("answers what the manifest says, which other apps and Mini's agent read", async () => {
     for (const f of [fake(model), fake(null)]) {
       for (const [id, input] of [["reader.open.v1", { path: "papers/x.pdf" }], ["reader.info.v1", {}]] as const) {
-        expect(answerProblems(manifest.actions.find((a) => a.id === id)!.output, await f.h[id](input)), id).toEqual([]);
+        expect(answerProblems(manifest.actions.find((a) => a.id === id)?.output, await f.h[id](input)), id).toEqual([]);
       }
     }
   });

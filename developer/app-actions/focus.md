@@ -523,4 +523,4 @@ const out = await ctx.invoke("focus.presets.save.v1", { presets: [] });
 | `expectedPresets` | list of objects | The saved preset list reviewed before replacing it. |
 | `expectedWorkspace` | string |  |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call focus.presets.save.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.

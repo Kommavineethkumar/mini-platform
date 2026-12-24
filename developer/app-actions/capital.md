@@ -47,7 +47,7 @@ const out = await ctx.invoke("capital.hour.list.v1", {});
 | `limit` | integer | The limit for this action. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.list.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## List opportunities
 
@@ -67,7 +67,7 @@ const out = await ctx.invoke("capital.backlog.list.v1", {});
 | --- | --- | --- |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.list.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## List agent tasks
 
@@ -87,7 +87,7 @@ const out = await ctx.invoke("capital.task.list.v1", {});
 | --- | --- | --- |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.task.list.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Review weekly patterns
 
@@ -108,7 +108,7 @@ const out = await ctx.invoke("capital.analytics.weekly.v1", {});
 | `date` | string | The local calendar date in YYYY-MM-DD format. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.analytics.weekly.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Export a backup
 
@@ -128,7 +128,7 @@ const out = await ctx.invoke("capital.backup.export.v1", {});
 | --- | --- | --- |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backup.export.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Plan an hour
 
@@ -154,7 +154,7 @@ const out = await ctx.invoke("capital.hour.plan.v1", { intention: "…", categor
 | `startTime` (needed) | string | The local start time in HH:MM format. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.plan.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Close an hour
 
@@ -183,7 +183,7 @@ const out = await ctx.invoke("capital.hour.close.v1", { id: "<its id>", actualAc
 | `followUp` | string | The followUp for this action. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.close.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Tick an hour off
 
@@ -204,7 +204,7 @@ const out = await ctx.invoke("capital.hour.done.v1", { id: "<its id>" });
 | `id` (needed) | string | The ID of the record. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.done.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Take back a ticked-off hour
 
@@ -225,7 +225,7 @@ const out = await ctx.invoke("capital.hour.reopen.v1", { id: "<its id>" });
 | `id` (needed) | string | The ID of the record. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.reopen.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Add an opportunity
 
@@ -250,7 +250,7 @@ const out = await ctx.invoke("capital.backlog.add.v1", { title: "Call the plumbe
 | `expectedOutput` | string | The expectedOutput for this action. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.add.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Complete an opportunity
 
@@ -271,7 +271,7 @@ const out = await ctx.invoke("capital.backlog.complete.v1", { id: "<its id>" });
 | `id` (needed) | string | The ID of the record. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.complete.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Create an agent task
 
@@ -293,7 +293,7 @@ const out = await ctx.invoke("capital.task.queue.v1", { title: "Call the plumber
 | `instructions` | string | The instructions for this action. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.task.queue.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Update an agent task
 
@@ -316,7 +316,7 @@ const out = await ctx.invoke("capital.task.update.v1", { id: "<its id>", status:
 | `statusMessage` | string | A summary or additional status details. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.task.update.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Import a backup
 
@@ -337,7 +337,7 @@ const out = await ctx.invoke("capital.backup.import.v1", { backup: {} });
 | `backup` (needed) | object | The backup for this action. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backup.import.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Delete an hour
 
@@ -359,7 +359,7 @@ const out = await ctx.invoke("capital.hour.delete.v1", { id: "<its id>" });
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 | `expectedUpdatedAt` | string | The updatedAt the record had when this was read; the change is refused if it changed since. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.delete.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Put an hour back
 
@@ -381,7 +381,7 @@ const out = await ctx.invoke("capital.hour.restore.v1", { hour: {} });
 | `expectedUpdatedAt` | string | When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.restore.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Delete an opportunity
 
@@ -403,7 +403,7 @@ const out = await ctx.invoke("capital.backlog.delete.v1", { id: "<its id>" });
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 | `expectedUpdatedAt` | string | The updatedAt the record had when this was read; the change is refused if it changed since. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.delete.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Put an opportunity back
 
@@ -425,7 +425,7 @@ const out = await ctx.invoke("capital.backlog.restore.v1", { item: {} });
 | `expectedUpdatedAt` | string | When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.restore.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Update an opportunity
 
@@ -452,7 +452,7 @@ const out = await ctx.invoke("capital.backlog.update.v1", { id: "<its id>" });
 | `expectedOutput` | string | The updated expectedOutput. |
 | `status` | string | The updated status. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.update.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Share to Board
 
@@ -475,4 +475,4 @@ const out = await ctx.invoke("capital.promote.teamboard.v1", { title: "Call the 
 | `assignee` | string | The optional assignee. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
-**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.promote.teamboard.v1`.
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
