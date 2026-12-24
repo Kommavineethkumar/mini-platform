@@ -7,6 +7,7 @@ import { readingMinutes } from "../core/cadence";
 import type { Post } from "../core/types";
 import { episodeText, lengthText } from "../core/plays";
 import { articleId } from "../core/highlights";
+import { sharedAddress } from "../core/teamReading";
 import { readArticle, type Article, type Short } from "./article";
 import { ArticleHighlights, type Jump } from "./ArticleHighlights";
 import { Blocks } from "./Blocks";
@@ -23,6 +24,8 @@ import type { Reading } from "./params";
 import { PlaysPart } from "./PlaysPart";
 import { ArticleSkeleton } from "./Skeletons";
 import type { State, Store } from "./store";
+import { ShareDialog, TeamLine, TeamRead } from "./TeamReading";
+import type { TeamReading } from "./useTeamReading";
 import { getWholePost } from "./whole";
 import { fullDate, iso, markWords, plural } from "./words";
 
@@ -63,9 +66,12 @@ export interface ArticlePaneProps {
   jump: Jump | null;
   /** To the list of highlights. */
   onHighlights: () => void;
+  /** The team's reading list, in a team workspace or project. */
+  team: TeamReading | undefined;
+  onTeam: () => void;
 }
 
-export function ArticlePane({ store, state, reading, beside, tight, from, next, last, textStep, onTextStep, onBack, onNext, acts, jump, onHighlights }: ArticlePaneProps) {
+export function ArticlePane({ store, state, reading, beside, tight, from, next, last, textStep, onTextStep, onBack, onNext, acts, jump, onHighlights, team, onTeam }: ArticlePaneProps) {
   const known = reading.kind === "post" ? state.news.find((p) => p.id === reading.id) ?? state.left.find((p) => p.id === reading.id) ?? state.bySite[reading.siteId]?.find((p) => p.id === reading.id) : undefined;
   const [got, setGot] = useState<Article | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,9 +84,12 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   finds.current = finding.open > 0;
 
   const post = known ?? got?.post;
-  const page = reading.kind === "page" ? state.saved.find((p) => p.id === reading.id) ?? got?.page : post?.savedId ? state.saved.find((p) => p.id === post.savedId) ?? got?.page : undefined;
+  const page = reading.kind !== "post" ? state.saved.find((p) => p.id === reading.id) ?? got?.page : post?.savedId ? state.saved.find((p) => p.id === post.savedId) ?? got?.page : undefined;
   const site = post && state.sites.find((s) => s.id === post.siteId);
-  const name = post?.title ?? page?.title ?? "", url = post?.url ?? page?.url ?? "";
+  const given = reading.kind === "shared" ? reading : undefined;
+  const name = post?.title ?? page?.title ?? given?.title ?? "", url = post?.url ?? page?.url ?? given?.url ?? "", source = site?.title ?? page?.site ?? given?.site;
+  const shared = team?.find(articleId(url)), [sharing, setSharing] = useState(false);
+  const mayShare = !!team?.articles && team.mayWrite && !!sharedAddress(url);
   useOrigin({ url, title: name }, scroller);
   const marked = state.marked.find((a) => a.id === articleId(url))?.items.length ?? 0;
   const aloud = useRef<Range | null>(null), jumped = useRef(0);
@@ -92,7 +101,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const load = useCallback(() => {
     setError(null);
     let live = true;
-    readArticle(reading).then((a) => { if (live) setGot(a); }, (e) => { if (live) setError(noConnection(e) ? "There is no connection, and this post is not kept on this device." : explain(e)); });
+    readArticle(reading).then((a) => { if (live) setGot(a); }, (e) => { if (live) setError(noConnection(e) ? "There is no connection, and this article is not kept on this device." : explain(e)); });
     return () => { live = false; };
   }, []);
   useEffect(load, [load]);
@@ -214,7 +223,9 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} disabled={!got} onClick={() => { close(); finding.start(); }}>Find in this article</MenuItem>
           {marked > 0 && <MenuItem icon="edit" sub={String(marked)} onClick={() => { close(); onHighlights(); }}>Highlights</MenuItem>}
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
-          <MoreRows long={[tight && !samePage, post, canListen() && !plays, post && site, true, marked > 0, true, savedHere, true, makesApp, true, true].filter(Boolean).length > MENU_MOST}>
+          {shared && team ? <MenuItem icon="users" onClick={() => { close(); onTeam(); }}>{`See what ${team.place} shares`}</MenuItem>
+            : mayShare && <MenuItem icon="users" onClick={() => { close(); setSharing(true); }}>{`Share with ${team.place}…`}</MenuItem>}
+          <MoreRows long={[tight && !samePage, post, canListen() && !plays, post && site, true, marked > 0, true, shared || mayShare, savedHere, true, makesApp, true, true].filter(Boolean).length > MENU_MOST}>
             {savedHere && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
             <MenuItem icon="layers" disabled={!cards} onClick={() => { close(); if (cards) void askForCards(store, cards); }}>{MAKE_CARDS_LABEL}</MenuItem>
             {makesApp && <MenuItem icon="puzzle" disabled={!seed} onClick={() => { close(); makeApp(); }}>{MAKE_APP_LABEL}</MenuItem>}
@@ -231,11 +242,12 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
         <article class="art">
           <header>
             <p class="art-from">
-              <span>{site?.title ?? page?.site}</span>
+              <span>{source}</span>
               {post ? <time dateTime={iso(post.at)}>{fullDate(post.at)}</time> : page && <span>{`Saved ${fullDate(page.savedAt)}`}</span>}
             </p>
             <h1 ref={title} tabIndex={-1} dir="auto">{name}</h1>
-            <p class="art-by">{by && !(plays && by === (site?.title ?? page?.site)) && <span dir="auto">{by}</span>}{plays && episodeText(plays) && <span>{episodeText(plays)}</span>}{plays?.seconds !== undefined && <span>{lengthText(plays.seconds)}</span>}{words > 0 && !got?.short && !plays && <span>{plural(readingMinutes(words), "minute")}</span>}</p>
+            <p class="art-by">{by && !(plays && by === source) && <span dir="auto">{by}</span>}{plays && episodeText(plays) && <span>{episodeText(plays)}</span>}{plays?.seconds !== undefined && <span>{lengthText(plays.seconds)}</span>}{words > 0 && !got?.short && !plays && <span>{plural(readingMinutes(words), "minute")}</span>}</p>
+            {team && shared && <TeamLine team={team} a={shared} />}
           </header>
           {error && <div class="art-error"><ErrorNote error={error} /><Button onClick={() => void load()}>Try again</Button></div>}
           {!got && !error && slow && <ArticleSkeleton />}
@@ -252,6 +264,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
               <BusyButton icon="download" busy={fetching} busyLabel="Getting the page…" onClick={() => void getWhole()}>Get the whole post</BusyButton>
             </aside>
           )}
+          {got && team && shared && <TeamRead store={store} team={team} a={shared} />}
           {got && next && (
             <footer class="next">
               <button type="button" class="next-go" onClick={onNext}>
@@ -266,9 +279,10 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
         </article>
         {listening && <ListenLight listener={listener} now={listening} scroller={scroller} />}
         <ArticleHighlights store={store} state={state} scroller={scroller} text={got} short={got?.short} jump={jump} aloud={aloud} onWhole={() => void getWhole()} onJump={() => { jumped.current = performance.now() + 700; }}
-          of={{ url, title: name, ...(site?.title ?? page?.site ? { site: site?.title ?? page?.site } : {}), ...(post ? { post: { siteId: post.siteId, id: post.id } } : {}) }} />
+          of={{ url, title: name, ...(source ? { site: source } : {}), ...(post ? { post: { siteId: post.siteId, id: post.id } } : {}) }} />
       </section>
       {listening && <ListenBar listener={listener} now={listening} scroller={scroller} />}
+      {sharing && team && <ShareDialog store={store} team={team} article={{ url, title: name, site: source ?? "" }} onClose={() => setSharing(false)} onList={onTeam} />}
     </section>
   );
 }

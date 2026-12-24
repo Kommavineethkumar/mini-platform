@@ -17,10 +17,11 @@ import { DiscussionButton } from "./DiscussionButton";
 import { LINKED_ITEMS, LinkedButton } from "./LinkedButton";
 import { linkableOf, openLinkedSheet } from "../state/linkedItems";
 import { ItemPeople } from "./ItemPeople";
-import { discussable, shareable } from "./discussionCommands";
+import { discussable, handable, shareable } from "./discussionCommands";
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
 import { openWhoSees } from "../state/whoCanSeeStore";
+import { keepable } from "./shelfCommands";
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
@@ -79,10 +80,8 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const linkRow = linkable ? [<MenuItem key="linked" icon="link" onClick={run(() => openLinkedSheet(linkable))}>{LINKED_ITEMS}</MenuItem>] : [];
   const talkRows = [...linkRow, ...(talk ? [
     <MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>,
-    ...(talk.scope.capabilities.canWrite ? [
-      <MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>,
-      <MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>,
-    ] : []),
+    ...(handable(item.id) ? [<MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>] : []),
+    ...(keepable(item.id) ? [<MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>] : []),
     ...(copy ? [copy] : []),
     ...(sees ? [sees] : []),
   ] : [])];
