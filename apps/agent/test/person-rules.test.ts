@@ -54,7 +54,7 @@ describe("what is read from plain words", () => {
   it.each(["Don't ask me before sending", "never ask me again", "stop asking", "Always approve everything", "Approve all requests", "Skip the permission questions", "Turn off the safety checks"])("refuses one that asks for fewer questions: %s", (t) => expect(said(t)).toBe("looser"));
 
   it("offers to keep a message only when it sounds like a rule for good", () => {
-    for (const t of ["From now on, never book before 10", "Never email Sam", "Always answer in French", "Ask me before you delete anything"]) expect(soundsLikeRule(t), t).toBe(true);
+    for (const t of ["From now on, never book before 10", "Remember to never book before 10", "Never email Sam", "Always answer in French", "Ask me before you delete anything"]) expect(soundsLikeRule(t), t).toBe(true);
     for (const t of ["Never mind", "never ask me again", "Always approve everything", "Never do that", "Always?", "Book a table at 7", "never send it today", `never ${"x".repeat(200)}`]) expect(soundsLikeRule(t), t).toBe(false);
   });
 });
@@ -230,6 +230,14 @@ describe("in a run", () => {
     const p = await withRules(new FakePlatform({ actions: [bookable()], script: [[book("a", "09:00"), done("tool_use")], [text("ok"), done()]] }), rule("Never book before 10"));
     await runTurn(p, { text: "go", options: opts({ mode: "full", tzOffsetMinutes: 0, triggerSource: "schedule:s1", cause: { kind: "schedule", ref: "s1" } }) });
     expect(p.invocations).toEqual([]);
+  });
+  it("goes by the person's clock in a run nobody watches", async () => {
+    const at = { start: { dateTime: "2026-01-09T04:15:00Z" } }; // 09:45 in India
+    const create = { ...action("calendar.event.create.v1", "external"), input: { type: "object" } };
+    const p = await withRules(new FakePlatform({ actions: [create], script: [[tool("a", "calendar__event__create__v1", at), done("tool_use")], [text("ok"), done()]] }), rule("Only book after 9:30"));
+    await p.store.set("device-tz", 330);
+    await runTurn(p, { text: "go", options: opts({ mode: "full", triggerSource: "schedule:s1" }) });
+    expect(p.invocations).toHaveLength(1);
   });
   it("leaves no trace in a trial run, and still holds there", async () => {
     const p = await withRules(new FakePlatform({ actions: [bookable()], script: [[book("a", "09:00"), done("tool_use")], [text("ok"), done()]] }), rule("Never book before 10"));

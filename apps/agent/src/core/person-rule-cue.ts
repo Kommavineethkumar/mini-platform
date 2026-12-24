@@ -8,5 +8,5 @@ export function soundsLikeRule(message: string): boolean {
   // Fewer questions is not something a rule can give.
   if (/^(?:please\s+)?never\s?mind\b/i.test(t) || /\b(?:don'?t|do not|never|stop) (?:ever )?ask(?:ing)? me\b|^always (?:allow|approve|accept)\b/i.test(t)) return false;
   if (/\b(?:this|that|these|today|tonight|tomorrow|now|yet|the above|here|it)\b/i.test(t.replace(/\bfrom now on\b/gi, ""))) return false;
-  return /^(?:please,?\s+|mini,?\s+)?(?:from now on\b|in future\b|going forward\b|never\b|always\b|(?:don'?t|do not) ever\b|no (?:meetings|calls|e-?mails|messages)\b|(?:always )?ask me (?:first )?before\b)/i.test(t);
+  return /^(?:please,?\s+|mini,?\s+|remember(?: to| that you should|:)?\s+)?(?:from now on\b|in future\b|going forward\b|never\b|always\b|(?:don'?t|do not) ever\b|no (?:meetings|calls|e-?mails|messages)\b|(?:always )?ask me (?:first )?before\b)/i.test(t);
 }

@@ -2,6 +2,7 @@
 // (gate.ts), and noted when one was used. Helpers get their parent's (`AgentHooks.rules`), so one list holds for the whole job.
 import { HOOK_LOG_KEY, withEntry, type HookLogEntry, type HookOutcome } from "./hook-log";
 import { boundedHook } from "./hooks";
+import { deviceOffsetMinutes } from "./background-spend";
 import { judgeCall, outcomeOf, type RuledCall } from "./person-rule-check";
 import { countUse, loadRules, rulesNamed, type PersonRule, type RuleOutcome } from "./person-rules";
 import { updateKv } from "./store";
@@ -30,6 +31,8 @@ export async function openRules(p: Pick<AgentPlatform, "store" | "personStore" |
   }
   if (!rules.length) return undefined;
   const known = rules.map((r) => r.id);
+  // A run nobody watches does not say the person's clock: what their own window last said counts, not the clock of where it runs.
+  const tzOffsetMinutes = o.tzOffsetMinutes ?? (rules.some((r) => r.check?.when) ? await deviceOffsetMinutes(p.store).catch(() => undefined) : undefined);
   // One note at a time: two helpers stopped at once must both be counted.
   let writing: Promise<unknown> = Promise.resolve();
   const note = (rule: PersonRule, did: RuleOutcome, run: Run, action?: string) => {
@@ -49,7 +52,7 @@ export async function openRules(p: Pick<AgentPlatform, "store" | "personStore" |
   return {
     rules,
     async judge(call, run) {
-      const hit = judgeCall(rules, call, { now: now(), ...(o.tzOffsetMinutes === undefined ? {} : { tzOffsetMinutes: o.tzOffsetMinutes }) });
+      const hit = judgeCall(rules, call, { now: now(), ...(tzOffsetMinutes === undefined ? {} : { tzOffsetMinutes }) });
       if (!hit) return undefined;
       await note(hit.rule, outcomeOf(hit), run, call.action);
       return { rule: hit.rule.id, then: hit.then, reason: hit.reason };

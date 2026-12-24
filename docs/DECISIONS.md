@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Rules a person writes for the agent (see `docs/PARITY.md`, Configurable hooks)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D174 | Your rules | (Builder's call; the owner asked for plain rules that hold in every app and chat.) (1) A rule is written only by the person's own press; a message that sounds like one offers to keep it. No action, bot, setup, file, page or shared item can add, change or pause one. (2) Where every word of a rule can be read, Mini holds each step to it in code; otherwise the agent reads it, and the screen says which. (3) A rule only stops a step or asks first. It never allows one, and words that ask for fewer questions are refused. (4) What code cannot read in a step, a time in words or an id for a person, is asked about. (5) Automatic checks joined them as ready-made rules, in one place. | Rules go with the person across workspaces. Memory stays what the agent knows about someone, and a setup stays a set of choices for one chat. Rules that cannot be read make a run read-only instead of running without them. |
+
 ## 2026-12-24: Whose skills the Agent follows (see [apps/agent.md](apps/agent.md))
 
 | # | Topic | Decision | Consequence |

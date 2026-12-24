@@ -132,6 +132,18 @@ The card never waits for this: a portal that is slow (5 seconds), refuses or is 
 
 A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigger's dry run only simulate what Mini's own tools would do. An outside agent (Claude Code, Codex) works with its own tools, which Mini cannot hold back, so no test starts one, neither as the bot's model nor as its fallback or the model its check-in hands over to. The Test Bench says so before you press anything; give the bot another model to test it. If Mini cannot read the list of models, the test does not start. Real runs are unchanged. The code is `apps/agent/src/core/rehearsal.ts`; the tests are `apps/agent/test/rehearsal.test.ts`.
 
+## Your rules
+
+More, then Your rules (or ⌘K), is where a person tells the agent what to keep to everywhere: "Never book before 10", "Ask me before you delete anything", "Never email Sam". It holds in every app, chat, helper, bot and scheduled job, in every workspace.
+
+- **Writing one.** Type it in plain words. Before it is saved, the sheet says what Mini will do ("Mini stops the agent from booking anything that starts before 10 AM"), or that only the agent's reading holds it. **Set what Mini checks** sets the parts by hand, which also works for a rule in another language. A message in a chat that sounds like a rule for good offers **Keep as a rule for every chat**, and so does a note typed in Memory.
+- **What Mini holds by itself.** A time, a day, a person, an app, a website or an amount. The step is stopped, or Mini asks first, whatever the chat's mode is. When the step does not say its time or its person in a way Mini can read, it asks.
+- **What it cannot see.** What a click on a website, a script or a recipe goes on to do, and what an outside assistant such as Claude Code does. There the agent's reading is all that holds a rule. Names are matched as written, so add an address beside a name.
+- **When one was used.** The chat says it once, the rule shows how often and when, and the list below links to the chat.
+- **What a rule cannot do.** Allow a step, answer for the person or skip a question. Only the person's own press in this sheet writes, changes, pauses or removes one.
+
+Memory is what the agent knows about the person. A setup is a set of choices for one kind of work, kept with a chat. A project's instruction files hold in that project. The ready-made rules in the same sheet are switches, and hooks for developers sit under its More. The code is `core/person-rules.ts`, `person-rule-words.ts`, `person-rule-check.ts` and `person-rule-run.ts`; the choices are in D174.
+
 ## Memory
 
 The Memory sheet (⌘⇧M, or Memory in the chat's menu) shows what the agent remembers. Its tabs are **Notes**, **To check** (only when something needs the person), **Past tasks** and **Not in use** (replaced, turned off, or not used for a long time); Files and History are under More memory views.

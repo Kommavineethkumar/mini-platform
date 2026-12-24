@@ -162,7 +162,7 @@ const NEVER = /\b(?:never|do not|don'?t|no longer|avoid|stay out of|keep out of|
 /** What Mini can hold of a rule by itself. `apps` are the ones whose names it may use. */
 export function readRule(typed: string, apps: readonly AppName[] = []): Reading {
   let text = squash(typed.normalize("NFC").replace(/[’‘]/g, "'").replace(/[“”"]/g, "")).replace(/[.!\s]+$/, "")
-    .replace(/^(?:(?:please|mini|rule|remember|from now on|in future|going forward|you should|you must|make sure (?:you|to))\s*[,:]?\s+)+/i, "");
+    .replace(/^(?:(?:please|mini|rule|remember(?: to| that)?|from now on|in future|going forward|you should|you must|make sure (?:you|to))\s*[,:]?\s+)+/i, "");
   if (!text) return { is: "words" };
   const without = WITHOUT_ME.test(text) && NEVER.test(text);
   if (!without && !ASKS_SOMEBODY.test(text) && LOOSER.test(text)) return { is: "looser" };
