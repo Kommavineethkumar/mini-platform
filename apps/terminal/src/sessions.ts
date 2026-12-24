@@ -219,11 +219,7 @@ export function inTabOrder(sessions: readonly SessionView[], shown: readonly str
 }
 
 /** A tab's name in words: what its dot, its marks and its count draw, and not the close button inside it. */
-<<<<<<< HEAD
-export function tabSaid(t: { name: string; sessions: number; state: ReturnType<typeof dotState>; agent: string; broadcast: boolean; bell: boolean; project?: string }): string {
-=======
-export function tabSaid(t: { name: string; sessions: number; state: ReturnType<typeof dotState>; agent: string; broadcast: boolean; bell: boolean; repeats?: boolean }): string {
->>>>>>> origin/main
+export function tabSaid(t: { name: string; sessions: number; state: ReturnType<typeof dotState>; agent: string; broadcast: boolean; bell: boolean; repeats?: boolean; project?: string }): string {
   return [
     t.name,
     t.sessions > 1 ? `${t.sessions} sessions` : "",

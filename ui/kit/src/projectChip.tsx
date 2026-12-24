@@ -31,7 +31,7 @@ export function ProjectChip({ desk, openIn, onGo = goToProject }: { desk: Projec
     <button type="button" class="mini-project-chip" data-here={here ? "" : undefined} aria-haspopup="menu" aria-expanded={!!menu} aria-label={`Project: ${name}`} title={here ? `The tabs of ${name}` : "Go to a project"}
       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: Math.max(8, r.left), y: r.bottom + 4, all: false }); }}>
       <ProjectSwatch color={here?.color} />
-      {here && <span class="mini-project-chip-n">{name}</span>}
+      <span class="mini-project-chip-n">{name}</span>
       <Icon name="down" size={10} />
     </button>
     {menu && (

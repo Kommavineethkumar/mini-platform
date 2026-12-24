@@ -51,7 +51,7 @@ export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
     /** Counts the switches, so a desk still coming back can tell that it is no longer the one wanted; and the workspaces. */
     let turn = 0, visit = 0, begun = false, switched = false, brought = false;
     let run: Promise<void> = Promise.resolve();
-    let asked: Asked | null = null, changed = Number.NEGATIVE_INFINITY;
+    let asked: Asked | null = null, heard = !!projectDeskNow();
     /** What was open where the person came from, for a project never opened here; undefined when that was not back yet itself. */
     let before: OpenSession | null | undefined;
     /** How many files the desks not seen in this view have, once it was asked. */
@@ -82,6 +82,7 @@ export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
 
     const hear = (say: ProjectDesk | null) => {
       const to = deskOf(say, p().workspace.current);
+      if (say) heard = true;
       if (to === undefined) return; // about another workspace: the one shown stays until this one's word
       if (to === id) {
         const { kept, drop } = release(say);
@@ -100,7 +101,7 @@ export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
       const { kept, drop } = release(say);
       let next = step.to;
       if (to === null && kept.length) next = { ...next, tabs: joined(next.tabs, kept), front: next.front ?? (next.owed ? null : kept[0]?.path ?? null) };
-      id = to; turn++; switched = true; changed = Date.now();
+      id = to; turn++; switched = true;
       p().restoring.current = next.owed;
       p().put(next.tabs.map(fresh));
       if (to !== null) keepOutside(kept);
@@ -139,13 +140,16 @@ export function useDesks<T extends OpenTab>(parts: DesksParts<T>) {
       clear: () => {
         aside.clear(); counts.clear();
         id = deskOf(projectDeskNow(), p().workspace.current) ?? null;
-        turn++; visit++; begun = switched = brought = false; asked = null; changed = Number.NEGATIVE_INFINITY; before = undefined;
+        turn++; visit++; begun = switched = brought = false; asked = null; before = undefined;
         setShown({ id, coming: false });
       },
 
-      /** A file was asked for from outside the Editor, and is about to open or come to the front. Just after a switch it is where it belongs. */
+      /**
+       * A file was asked for from outside the Editor, and is about to open or come to the front. Only a view that is starting takes notice: the
+       * press that opened it can come before the shell's first word of the project it was made in. Later a file stays where it was opened.
+       */
       asked: (path: string) => {
-        if (Date.now() - changed <= ASKED_MS) return;
+        if (heard) return;
         if (asked?.path === path && Date.now() - asked.at <= ASKED_MS) return;
         asked = { path, at: Date.now(), was: has(path), front: p().front.current };
       },

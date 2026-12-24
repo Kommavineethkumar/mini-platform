@@ -1,6 +1,7 @@
 // Terminals started from a project (labs.projects): its setup, and a plain one in its folder with its variables set. On the person's
 // press only, as one line typed into a new Terminal session they see, through Terminal's own actions, asked as the person. Mini does not
 // follow how it goes: Terminal shows it. The session goes in the project, as a note made from inside it does.
+import { hostFolder } from "@mini/kit/src/workspacePath";
 import type { ProjectEnv } from "@mini/types/projectEnv";
 import { api } from "../../api/client";
 import { setupLine } from "../../state/projectEnv";
@@ -20,7 +21,7 @@ async function openSession(p: Pick<Project, "id">, env: ProjectEnv, name: string
   const failed = (why?: string) => { toast(why ? `${what} did not start: ${why}` : `${what} did not start. Open Terminal and try again.`, { icon: "warn" }); return false; };
   try {
     openView({ appId: TERMINAL });
-    const s = await api.invoke({ action: "terminal.start.v1", input: { name: name.slice(0, 80), ...(env.folder ? { cwd: env.folder } : {}) } });
+    const s = await api.invoke({ action: "terminal.start.v1", input: { name: name.slice(0, 80), ...(env.folder ? { cwd: hostFolder(env.folder) } : {}) } });
     if (s.status === "pending") return failed("Mini is asking you first. Allow it, then try again.");
     if (s.status === "denied") return failed(s.error.message);
     const id = (s.output as { sessionId?: unknown } | null)?.sessionId;

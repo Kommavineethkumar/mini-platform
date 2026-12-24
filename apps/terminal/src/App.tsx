@@ -1769,7 +1769,6 @@ export function App() {
     closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
   });
   sayIt.current = say;
-<<<<<<< HEAD
   const projectTabs = useDesk({
     desk, tabs, sessions: sessions ?? NO_SESSIONS, label: (t) => [tabLabel(t), numbers.get(t.key) || ""].join(" ").trim(), loaded: () => restored.current || tabsRef.current.length > 0, pick: select, strip: tabStripRef, side: sideListRef,
     turn: () => {
@@ -1782,11 +1781,9 @@ export function App() {
       setTabs(next, key === activeTabRef.current && !desk.shown(next).some((t) => t.key === key) ? desk.after(was, next, key) : undefined);
     },
   });
-=======
   const showLast = () => { const l = activeLive(); if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal"); l?.focus(); };
   const noteLab = useSessionNote({ settings: () => settingsRef.current, session: activeLive });
   sessionNote.current = noteLab;
->>>>>>> origin/main
   const actions = (
     <>
       {repeats.pill(pill, showLast) ?? (pill && (
@@ -1845,11 +1842,7 @@ export function App() {
         const lead = t.name ? "" : shellPrefix(sessions?.find((s) => s.id === t.focus));
         const ta = tabAgent(ids.map((id, k) => ({ agent: views[k]?.agent, unseen: unseen.has(id) })));
         return (
-<<<<<<< HEAD
-          <div key={t.key} role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell, project: mark?.said })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
-=======
-          <div key={t.key} role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids) })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
->>>>>>> origin/main
+          <div key={t.key} role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids), project: mark?.said })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
             draggable onDragStart={() => { dragTab.current = i; }} onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveShown(tabsRef.current, desk.shown(tabsRef.current), dragTab.current, i)); dragTab.current = null; }}
             onClick={() => setTabs(tabsRef.current, t.key)}

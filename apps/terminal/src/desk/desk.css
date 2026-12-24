@@ -20,3 +20,4 @@
   .desk-dot, .desk-dot[data-state] { forced-color-adjust: none; background: Highlight; }
   .desk-dot[data-state="ended"] { background: Canvas; border-color: CanvasText; }
 }
+.term .desk-in { font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink); overflow-wrap: anywhere; }

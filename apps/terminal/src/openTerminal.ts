@@ -4,8 +4,8 @@
 // it waits at an empty prompt in that folder the command goes there, and no tab is opened. `reply.chat` is the sender's own id of the
 // chat the command is for: it is only kept, to be given back to that sender (sameChat.ts).
 import { mini } from "@mini/sdk";
-import { isWindowsPath, pathName } from "@mini/kit/src/nativePath";
-import { WORKSPACE } from "@mini/kit/src/workspacePath";
+import { pathName } from "@mini/kit/src/nativePath";
+import { hostFolder, WORKSPACE } from "@mini/kit/src/workspacePath";
 import { checkId } from "@mini/sdk/coding-checks";
 import type { LiveSession } from "./live";
 import type { Reply } from "./sameChat";
@@ -34,9 +34,6 @@ export interface TerminalAsk {
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
-/** A folder as host.pty takes it: one that says no beginning of its own is in the workspace folder. */
-export const hostFolder = (cwd: string): string =>
-  cwd.startsWith("/") || cwd.startsWith("${") || /^~(?:[\\/]|$)/.test(cwd) || isWindowsPath(cwd) ? cwd : `${WORKSPACE}/${cwd}`;
 export const folderWords = (cwd: string): string => (cwd.replace(/\/+$/, "") === WORKSPACE ? "Your workspace folder" : pathName(cwd));
 const noFolderWords = (what: string): string => `${what} is gone or can't be opened, so no terminal was opened.`;
 

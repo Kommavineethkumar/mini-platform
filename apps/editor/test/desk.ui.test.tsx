@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // A project keeps its files (Labs, src/desk) through the whole Editor, over a fake host: in and out of a project, unsaved work that is
-// put aside, the word landing while tabs are still coming back, a file asked for as the project changes, renames, and the switch off.
+// put aside, the word landing while tabs are still coming back, a file opened as the project changes, renames, and the switch off.
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -68,8 +68,6 @@ const off = async () => { await act(async () => { setProjectDesk(null); }); awai
 const checkpoint = async () => { let r: unknown; await act(async () => { r = await h.handlers.get("view.checkpoint.v1")?.(); }); return r; };
 const kept = (desk: string | null = null) => h.kv.get(sessionKey("w", desk));
 const remember = (desk: string | null, active: string | null, ...paths: string[]) => h.kv.set(sessionKey("w", desk), { paths, active });
-/** Longer than a file asked for from outside goes along with a switch (ASKED_MS). */
-const later = () => new Promise((r) => setTimeout(r, 1_050));
 const hide = async () => { await act(async () => { window.dispatchEvent(new Event("pagehide")); }); await flush(); };
 const gate = (key: string) => { let free = () => {}; h.gates.set(key, new Promise<void>((r) => { free = r; })); return async () => { h.gates.delete(key); await act(async () => { free(); }); await flush(); }; };
 
@@ -211,23 +209,17 @@ it("a file the view was opened for is in the project shown, whenever the word la
   expect(names()).toEqual(["a.txt"]);
 });
 
-it("one press that opens a file and enters its project works in either order", async () => {
+it("a file opened just before the project changes stays where it was opened, and one opened just after is in the project", async () => {
   remember("shop", "c.txt", "c.txt");
-  await mount(); await go(null); await open("a.txt"); await open("b.txt"); await pick("a.txt");
+  await mount(); await go(null); await open("a.txt");
   await act(async () => { await h.side.get("activate")?.({ id: "d.txt" }); word("shop"); }); await flush();
-  expect([names(), front()]).toEqual([["c.txt", "d.txt"], "d.txt"]);
+  expect([names(), front()]).toEqual([["c.txt"], "c.txt"]);
   await go(null);
-  expect([names(), front()]).toEqual([["a.txt", "b.txt"], "a.txt"]);
+  expect([names(), front()]).toEqual([["a.txt", "d.txt"], "d.txt"]);
   await act(async () => { word("trip"); void h.side.get("activate")?.({ id: "b.txt" }); }); await flush();
   expect(front()).toBe("b.txt");
   await go(null);
-  // Still loading when the word lands.
-  await later();
-  const free = gate("e.txt");
-  await act(async () => { void h.side.get("activate")?.({ id: "e.txt" }); }); await go("shop"); await free();
-  expect([names(), front()]).toEqual([["c.txt", "d.txt", "e.txt"], "e.txt"]);
-  await go(null);
-  expect([names(), front()]).toEqual([["a.txt", "b.txt"], "a.txt"]);
+  expect([names(), front()]).toEqual([["a.txt", "d.txt"], "d.txt"]);
 });
 
 it("a rename follows into the projects that are aside, and the ones not opened yet", async () => {

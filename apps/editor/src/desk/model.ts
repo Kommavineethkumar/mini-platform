@@ -16,7 +16,7 @@ export interface Desk<T> {
   owed: boolean;
 }
 
-/** A file asked for from outside this long before a switch goes along with it: one press can open a file and enter its project. */
+/** A file a starting view was asked for this long before the shell's first word goes along to the project it names. */
 export const ASKED_MS = 1_000;
 
 /** The desk to show after the shell's word, or undefined when the word is about another workspace and the one shown stays. */

@@ -1,11 +1,12 @@
 // The Terminal's part of "A project keeps its files and terminals" (Labs; model.ts holds the rules). App.tsx keeps one `Desk`, asks it which
 // tabs show and which is in front, and places what `useDesk` returns. With the switch off every tab shows and nothing here is drawn.
 import { MenuItem, MenuSep, Popover, ProjectChip, ProjectSwatch, arrive, deskName, goToProject, markActed, motionLevel, onProjectDesk, projectDeskNow, type DeskProject } from "@mini/kit";
+import { hostFolder } from "@mini/kit/src/workspacePath";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren, JSX, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Tab } from "../layout";
-import { folderWords, hostFolder } from "../openTerminal";
+import { folderWords } from "../openTerminal";
 import type { SessionView } from "../sessions";
 import "./desk.css";
 import { Desk, byHand, byUrgency, doing, inProject, newsOf, openWords } from "./model";
@@ -124,7 +125,7 @@ export function useDesk(d: DeskDeps): DeskView {
     menu: moving && moved
       ? <MoveMenu at={moving} projects={targets(moved)} own={own(moved)} onClose={() => setMoving(null)} move={(id) => { setMoving(null); d.move(moved.key, id); }} />
       : null,
-    none: here ? { title: `No terminal in ${here.name || "this project"} yet.`, ...(here.folder ? { body: <>A new one starts in <span class="endcwd">{here.folder}</span></> } : {}) } : null,
+    none: here ? { title: `No terminal in ${here.name || "this project"} yet.`, ...(here.folder ? { body: <>A new one starts in <span class="desk-in">{here.folder}</span></> } : {}) } : null,
   };
 }
 
