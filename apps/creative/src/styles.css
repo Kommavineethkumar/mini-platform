@@ -326,6 +326,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) calc(288px + var(--sp-3)); }
   .creative-app .work > .people { box-sizing: border-box; width: 288px; justify-self: start; margin-inline-start: var(--sp-3); }
 }
+/* In a middling window the people column gives the lanes some of its width, so a card's words are not cut to a word a line. */
+@media (min-width: 761px) and (max-width: 1000px) {
+  .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) calc(224px + var(--sp-3)); }
+  .creative-app .work > .people { width: 224px; }
+}
 @media (prefers-reduced-motion: reduce) { .creative-app .work { transition: none; } }
 :root[data-motion="reduced"] .creative-app .work { transition: none; }
 .creative-app .lanes { position: relative; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
@@ -530,8 +535,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Opening eases the height in from nothing and fades the words up, in 200 ms. */
 /* Clipped, so nothing in the opening recap (its padding, a heading) shows below the card before its rows are there. */
 .creative-app .recap-body { display: grid; grid-template-rows: 1fr; overflow: hidden; animation: creative-recap var(--dur-enter) var(--ease, ease-out) both; }
+<<<<<<< HEAD
 .creative-app .recap-inner { min-height: 0; max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-25); }
 /* What was agreed, the open questions, then the lanes, side by side (one under another in a narrow window). */
+=======
+/* In a short window it takes a smaller share, so a lane above it still shows a whole card. */
+.creative-app .recap-inner { min-height: 0; max-height: clamp(200px, 100vh - 500px, 40vh); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-25); }
+/* The top cards first, then the lanes side by side under them (one under another in a narrow window). */
+>>>>>>> 6349ff55a8 (Creative: a session's narrow and short windows keep their shape)
 .creative-app .recap-cols { display: flex; flex-direction: column; gap: var(--sp-3); }
 .creative-app .recap h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-app .recap-text { overflow-wrap: anywhere; }
@@ -570,8 +581,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
+<<<<<<< HEAD
   /* The field a title is changed in takes the width there is, with Save and Cancel under it. */
   .creative-app.session > .bar .title-input { flex: 1 1 100%; min-width: 0; max-width: none; }
+=======
+  /* A long title gives way to the buttons beside it instead of taking a row of its own and sending More to a third one. */
+  .creative-app.session > .bar > .heading { flex: 1 1 160px; }
+  .creative-app.session > .bar { column-gap: var(--sp-15); }
+  /* The page scrolls as one here, so the open recap is as long as it is rather than a second scroll inside it. */
+  .creative-app .recap-inner { max-height: none; }
+  .creative-app.session > .bar > .grow { display: none; }
+>>>>>>> 6349ff55a8 (Creative: a session's narrow and short windows keep their shape)
   /* The Add pill (Labs) rests at the top of the board, where the lane tabs are here: the board opens a band for it above them. */
   .creative-app .work:has(> .pour-dock) { padding-top: calc(var(--sp-3) + var(--hit) + var(--sp-1)); }
   /* The live bar keeps its own line for what is running, and Raise hand and React stay where the finger left them: a
@@ -586,6 +606,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work { transition: padding-top var(--dur-enter) var(--ease) var(--dur-base); }
   .creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2); transition-delay: 0s; }
 }
+/* On a phone the title gives way further, so the back button, the faces and the two buttons stay on its one row. */
+@media (max-width: 480px) { .creative-app.session > .bar > .heading { flex-basis: 96px; } .creative-app.session > .bar { column-gap: var(--sp-1); } }
 @media (prefers-reduced-motion: reduce) { .creative-app .work, .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; } }
 :root[data-motion="reduced"] .creative-app .work, :root[data-motion="reduced"] .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; }
 /* A short window (a phone turned on its side): the lanes keep their columns, but the page scrolls as one, so the header,
@@ -635,6 +657,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .vote, .creative-app .starter, .creative-app .recap-toggle { min-height: 44px; }
   .creative-app .card-text-toggle, .creative-app .filter-chip { min-height: 44px; }
   .creative-app .vote { min-width: 44px; }
+  /* Wider than it is tall, so it stays a pill with a count rather than a circle as large as a face. */
+  .creative-app .vote { padding-inline: var(--sp-35); }
   .creative-app .lane-switch > button { min-height: max(44px, var(--seg-h)); }
   .creative-app .card .ib, .creative-app .lane-add .ib, .creative-app .card-edit .btn { min-width: 44px; min-height: 44px; }
   /* The live bar's own controls (Raise hand, React, Timer, End) and the reactions menu (a portal, outside .creative-app). */
@@ -789,6 +813,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote.spent:hover { border-color: var(--hair); color: var(--muted); }
 /* Hidden votes: the button says "Voted" on this person's own, and nothing else. */
 .creative-app .vote-veil { font-variant-numeric: normal; }
+/* With nothing to say it still holds one line's height, so an ungiven vote stands as tall as "Voted" on the card beside it. */
+.creative-app .vote-veil:has(> .sr-only)::before { content: "\200b"; }
 /* Shown again: each card's count comes in a little after the one above it. */
 .creative-app .card[style*="--ri"] .vote-n > span { animation-delay: calc(var(--ri, 0) * var(--t-stagger) * 4); animation-fill-mode: backwards; }
 
@@ -856,6 +882,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-offer .offer-cards { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-offer .offer-count { margin: 0; font-size: var(--fs-sm); }
 .creative-offer .offer-list { list-style: none; margin: 0; padding: var(--sp-1) 0; display: flex; flex-direction: column; gap: var(--sp-1); max-height: 40vh; overflow: hidden auto; }
+/* A card that is one long word or address wraps inside the sheet instead of running under its edge. */
+.creative-offer .offer-list > li { min-width: 0; overflow-wrap: anywhere; }
 .creative-offer .offer-why { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); }
 /* Where a session started from another app came from, beside its kind; the way back is a quiet button. */
 .creative-app .heading .origin { color: var(--muted); }
