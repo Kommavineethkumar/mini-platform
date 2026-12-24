@@ -362,7 +362,7 @@
     }
   },
   "dev.mini.people": {
-    "version": "0.4.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -373,7 +373,8 @@
           "keepintouch.people.search.v1",
           "keepintouch.person.get.v1",
           "keepintouch.person.add.v1",
-          "keepintouch.talked.v1"
+          "keepintouch.talked.v1",
+          "keepintouch.undo.v1"
         ]
       },
       "shell.views": {},
