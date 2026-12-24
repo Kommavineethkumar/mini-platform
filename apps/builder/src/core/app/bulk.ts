@@ -37,7 +37,10 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const spec = specOf(table);
     if (!spec || !id) return "";
     let known = names.get(spec.name);
-    if (!known) names.set(spec.name, (known = new Map(rowsOf(spec.name).map((r) => [r.id, tools.title(spec, r)]))));
+    if (!known) {
+      known = new Map(rowsOf(spec.name).map((r) => [r.id, tools.title(spec, r)]));
+      names.set(spec.name, known);
+    }
     return known.get(String(id)) ?? "";
   };
   const numbers = new Intl.NumberFormat(undefined, { maximumFractionDigits: 10 });
@@ -79,7 +82,8 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
         // "1200" and "2026-03" find what is shown as "1,200" and "Mar 1, 2026".
         if (typeof v === "number" || f.type === "date" || f.type === "datetime") parts.push(String(v ?? ""));
       }
-      texts.set(r, (out = fold(parts.join("\n"))));
+      out = fold(parts.join("\n"));
+      texts.set(r, out);
     }
     return out;
   };
@@ -123,7 +127,10 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const maps = new Map<string, ReturnType<Tools["over"]>>();
     return (table: string) => {
       let rows = maps.get(table);
-      if (!rows) maps.set(table, (rows = tools.over(byId(table))));
+      if (!rows) {
+        rows = tools.over(byId(table));
+        maps.set(table, rows);
+      }
       return rows;
     };
   };

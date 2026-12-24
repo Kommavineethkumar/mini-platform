@@ -76,7 +76,6 @@ export interface PanelUi {
 }
 
 export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk: ReturnType<typeof recordBulk>) {
-  const doc = win.document;
   const { el, button, choose, num, count, label } = ui;
   const { tools } = io;
   const are = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -86,10 +85,12 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
   /** The screen that is up: called when records changed, by whom ever. */
   let onChange: (() => void) | null = null;
   let busy = false;
-  let due: ReturnType<typeof setTimeout> | null = null;
+  let due = false;
   io.onChange(() => {
-    due ??= setTimeout(() => {
-      due = null;
+    if (due) return;
+    due = true;
+    setTimeout(() => {
+      due = false;
       if (!busy) onChange?.();
     }, 40);
   });

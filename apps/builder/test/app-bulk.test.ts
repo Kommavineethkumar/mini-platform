@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { recordBulk } from "../src/core/app/bulk";
 import { withApp } from "../src/core/app/history";
-import { type AppRecord, RECORD_LIMITS, recordTools, type TableSpec, tablesOf } from "../src/core/app/records";
+import { type AppRecord, RECORD_LIMITS, recordTools, type TableField, type TableSpec, tablesOf } from "../src/core/app/records";
 import { draftOf } from "../src/core/blueprints";
 import type { AppDraft, Draft } from "../src/core/types";
 import { office } from "./office";
@@ -32,7 +32,7 @@ const kept = (start: Record<string, AppRecord[]>, tables = specs) => {
   const put = (moves: { table: string; from: AppRecord | null; to: AppRecord | null }[]) => { for (const m of moves) if (m.to) data.get(m.table)?.set(m.to.id, m.to); else data.get(m.table)?.delete(m.from?.id ?? ""); };
   return { bulk, put, get: (table: string, id: string) => data.get(table)?.get(id), rows: (table: string) => [...(data.get(table)?.values() ?? [])] };
 };
-const field = (table: string, name: string) => spec(table).fields.find((f) => f.name === name)!;
+const field = (table: string, name: string) => spec(table).fields.find((f) => f.name === name) as TableField;
 
 describe("finding and sorting", () => {
   it("looks through everything as it is shown and as it is kept, whatever the accents and the order of the words", () => {
@@ -42,7 +42,7 @@ describe("finding and sorting", () => {
     for (const words of ["zoe", "WON harbor", "1200", "2026-03", "quill won"]) expect(find(words)).toEqual(["a"]);
     expect(find("harbor pine")).toEqual([]);
     // A linked record gets another name: what was prepared is prepared again.
-    put([{ table: "people", from: null, to: { ...get("people", "p")!, name: "Omar" } }]);
+    put([{ table: "people", from: null, to: { ...(get("people", "p") as AppRecord), name: "Omar" } }]);
     expect(bulk.changed()).toBe(true);
     expect(find("omar")).toEqual(["a"]);
     expect(find("zoe")).toEqual([]);
@@ -79,7 +79,7 @@ describe("one field of many", () => {
   it("only shows a kind of field it does not know", () => {
     const sums: TableSpec = { ...spec("deals"), fields: [...spec("deals").fields, { name: "total", type: "sum" as never, required: false }] };
     const { bulk, rows } = kept({ deals: [{ ...rec("deals", "a", { name: "A" }), total: 1200 }, { ...rec("deals", "b", { name: "a" }), total: 7 }] }, [sums, spec("people")]);
-    const total = sums.fields.at(-1)!;
+    const total = sums.fields.at(-1) as TableField;
     expect(bulk.canSet(total)).toBe(false);
     expect(bulk.show(total, 7)).toBe("7");
     expect(bulk.search(sums, rows("deals"), "1200")).toHaveLength(1);
@@ -357,7 +357,7 @@ describe("while a workspace shares the records", () => {
     h.choose("Stage", "Won");
     // Kim changes another field of one of them while the form is open here: both stay.
     const theirs = hand(kim).api().deals;
-    theirs.update(theirs.all()[0]!.id, { value: 7 });
+    theirs.update(theirs.all()[0]?.id ?? "", { value: 7 });
     await wait(() => expect(h.rows()[0]?.textContent).toContain("7"));
     await h.press("Change 2 deals");
     await wait(() => expect(kim.list()).toBe("One:Won,Two:Won"));
