@@ -68,7 +68,7 @@ export interface AgentEvent {
   /** An event only the person can see, given out to themselves, or because they let Chat read those: never for a shared place. */
   private?: true;
   /** What people answered for this time of the event, by name. Left out when it is not known here, or nobody else is on it. */
-  answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[] };
+  answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[]; /** "Ben, about 10 min". */ late?: string[] };
   /** Whose turn it is to lead this time of a repeating event, by name. Left out when nobody takes turns there, or it is not known here. */
   leads?: string;
 }
@@ -168,7 +168,8 @@ function answersOf(o: Occurrence, stored: Stored[], replies: ListOptions["replie
   const t = turnoutOf({ event, day: o.day, start: o.value.start, said: replies?.get(o.eventId) ?? [], me: null });
   // An answer given before the time changed is not one for the new time.
   const said = (answer: Answer | null) => t.people.filter((p) => (p.changed ? null : p.answer) === answer).map((p) => clean(p.person.name, NAME_MAX)).filter(Boolean);
-  return hasOthers(t) ? { answers: { coming: said("yes"), maybe: said("maybe"), cannot: said("no"), noAnswer: said(null) } } : {};
+  const late = t.people.flatMap((p) => (p.late && clean(p.person.name, NAME_MAX) ? [`${clean(p.person.name, NAME_MAX)}, about ${p.late} min`] : []));
+  return hasOthers(t) ? { answers: { coming: said("yes"), maybe: said("maybe"), cannot: said("no"), noAnswer: said(null), ...(late.length ? { late } : {}) } } : {};
 }
 
 /** Only somebody who is on that date's own event leads it. */

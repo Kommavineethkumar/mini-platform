@@ -62,12 +62,14 @@ export interface Offer {
   /** Only people on the same network can open it. */
   nearby: boolean;
 }
+/** Empty for an address that is still being typed, such as "https://". */
+function hostOf(url: string): string { try { return new URL(url).hostname; } catch { return ""; } }
 /** What would be shared of a page, before anything is, or why it cannot be. */
 export function teamOffer(p: { url: string; title: string; private?: boolean }): Offer | Refusal {
   if (p.private) return "private";
   if (!isWebUrl(p.url)) return "notWeb";
   const url = teamUrl(p.url);
-  if (!url) return LOOPBACK.test(new URL(p.url).hostname) ? "here" : "notWeb";
+  if (!url) return LOOPBACK.test(hostOf(p.url)) ? "here" : "notWeb";
   const u = new URL(url);
   let path = u.pathname + u.search + u.hash;
   try { path = decodeURIComponent(path); } catch { /* as written */ }

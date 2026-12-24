@@ -197,6 +197,8 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 .pal-detail-sub { font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 
 /* A symbol's own glyph in the place of a row's picture. */
+/* Another program's own picture: whatever its shape, whole. */
+.pal-sysapp { flex: none; object-fit: contain; }
 .pal-symbol { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; font-size: calc(18px * var(--text-scale)); line-height: 1; } /* style-ok: the row picture's 24px box, the glyph sized to it */
 .pal-symbol.big { width: 34px; height: 34px; font-size: calc(28px * var(--text-scale)); } /* style-ok: the detail picture's 34px box */
 
