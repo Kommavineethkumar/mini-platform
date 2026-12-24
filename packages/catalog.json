@@ -29608,14 +29608,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.21.0",
+    "version": "0.22.0",
     "sha256": "b22b1b55ec6c962cc01525f177b487674df41a6a26a1a297127c9cd08eb58035",
     "size": 325101,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29839,8 +29839,13 @@
                       "enum": [
                         "due",
                         "soon",
-                        "later"
+                        "later",
+                        "paused"
                       ]
+                    },
+                    "pausedBy": {
+                      "type": "string",
+                      "description": "Who paused it, “You” for the person. It is due for nobody until someone turns it on again"
                     },
                     "when": {
                       "type": "string",
@@ -46875,14 +46880,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.14.0",
+    "version": "0.15.0",
     "sha256": "31de8d66050c39acfcaf8899bcf5dc3057f759f712d1da7fb565c459b0f525e9",
     "size": 310224,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
