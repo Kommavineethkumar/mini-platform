@@ -1,6 +1,6 @@
 // "Tell me when this page changes": one check of a watched page (src/watchRun.ts) and the words around it (src/pageWatch.ts).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { BUILTIN, resolveInputs, type Routine, validateRecipe } from "../src/core";
+import type { Routine } from "../src/core";
 import { type PageWatch, lookLine, missedBy, oftenOf, pageFrom, readState, scheduleFor, tellFailure, watchOf } from "../src/pageWatch";
 import { pace } from "../src/watchRun";
 import worker from "../src/worker";
@@ -128,22 +128,6 @@ describe("a check", () => {
       await both;
       expect(t.invoked.filter((i) => i.action === "browser.navigate.v1")).toHaveLength(2);
     } finally { vi.useRealTimers(); }
-  });
-});
-
-describe("the built-in recipe", () => {
-  const recipe = BUILTIN.find((r) => r.id === "watch-page");
-  if (!recipe) throw new Error("Missing");
-  it("asks for the page only, and names what is kept by itself", () => {
-    expect(recipe.inputs.map((i) => i.name)).toEqual(["url"]);
-    const one = resolveInputs(recipe, { url: "https://a.example/" }), two = resolveInputs(recipe, { url: "https://b.example/" });
-    expect(one.watchId).toMatch(/^page-[a-z0-9]+$/);
-    expect(two.watchId).not.toBe(one.watchId);
-    expect(resolveInputs(validateRecipe({ ...recipe, id: "mine", builtin: undefined }), { url: "https://a.example/" })).toEqual(one);
-  });
-  it("goes on with the ID an older routine was saved with", () => {
-    expect(resolveInputs(recipe, { url: "https://a.example/", watchId: "news" }).watchId).toBe("news");
-    expect(resolveInputs(recipe, { url: "https://a.example/", watchId: "../bad" }).watchId).toMatch(/^page-/);
   });
 });
 

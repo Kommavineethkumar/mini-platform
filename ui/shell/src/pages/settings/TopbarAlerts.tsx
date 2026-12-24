@@ -2,15 +2,18 @@
 // person's controls over them: Do Not Disturb, mute an app, allow its urgent alerts, switch single triggers off. The host enforces all of
 // it (crates/mini-host/src/proactive.rs); this page reads `GET /api/v1/proactive` and writes the core settings.
 import { useEffect } from "preact/hooks";
-import { Banner, Button, EmptyPanel, Locked, Select, Toggle, textPx } from "@mini/kit";
+import { api } from "../../api/client";
+import { Banner, Button, EmptyPanel, ErrorNote, Locked, Select, Toggle, textPx } from "@mini/kit";
 import { LongList } from "./LongList";
 import type { ListFilter } from "./longListModel";
 import { MoreOptions, Setting, SettingGroup } from "./SettingsUi";
-import { dnd, dndEnds, dndNow, overview, refreshOverview, setAppAlerts, setDnd, setDndUntil, setTrigger, wireProactive } from "../../state/proactive";
-import { describeTrigger, dndChoices, dndEndText, droppedLine, type DndChoiceId } from "../../state/proactiveModel";
+import { applyProactiveSettings, dnd, dndEnds, dndNow, overview, refreshOverview, setAppAlerts, setDnd, setDndUntil, setTrigger, wireProactive } from "../../state/proactive";
+import { ALERTS_KEY, alertsOf, describeTrigger, dndChoices, dndEndText, droppedLine, type DndChoiceId } from "../../state/proactiveModel";
+import { useAction } from "../common/hooks";
+import type { PageProps } from "../common/shell";
 import { AppIcon } from "../common/ui";
 import { apps } from "../../state/store";
-import { activityLabel, triggerLine } from "./topbarAlertsModel";
+import { activityLabel, alertsLine, alertsToChange, muteBack, triggerLine, withMuted } from "./topbarAlertsModel";
 
 type AlertApp = NonNullable<typeof overview.value>["apps"][number];
 /** Something about this app's alerts is not as it came, or Mini held some back: its row stays in sight. */
@@ -51,17 +54,37 @@ function DndSetting() {
       <Setting id="dnd" title="Do Not Disturb"
         sub={on ? `On ${endText}: only urgent alerts come through.` : "Off: alerts show as they happen."}
         help="For an hour, until this evening (6:00 pm), until tomorrow (8:00 am) or until you turn it off. The Controls menu in the top bar offers the same, and a chip there turns it off."
-        control={<Select<DndPick> ariaLabel="Do Not Disturb" value={on ? "now" : "off"} options={options} onChange={pick} width={200} />} />
+        control={<Select<DndPick> ariaLabel="Do Not Disturb" value={on ? "now" : "off"} options={options} onChange={pick} width={220} />} />
     </>
   );
 }
 
-export function TopbarAlerts() {
+export function TopbarAlerts({ toast }: Partial<Pick<PageProps, "toast">>) {
+  const act = useAction();
   useEffect(() => { wireProactive(); void refreshOverview(); }, []);
   const o = overview.value;
   // Simple first: the per-app switches wait under "More options", which opens by itself once one of them was changed (an app
   // muted, a single alert switched off, urgent alerts allowed) or Mini held alerts back.
   const changed = !!o?.apps.some(isChanged);
+  // With every app off, being off sets none of them apart: the list keeps its few rows instead of growing to all of them.
+  const allOff = !!o?.apps.every((a) => a.muted || !a.consent);
+  const stays = (a: AlertApp) => isChanged(allOff ? { ...a, muted: false } : a);
+  // Several apps at once, over the choices as the host has them now, so one changed elsewhere since is not written over.
+  const write = async (next: (now: ReturnType<typeof alertsOf>) => ReturnType<typeof alertsOf>) => {
+    const settings = await api.coreSettings();
+    const was = alertsOf(settings);
+    const patch = { [ALERTS_KEY]: next(was) };
+    await api.saveCoreSettings(patch);
+    applyProactiveSettings({ ...settings, ...patch });
+    await refreshOverview();
+    return was;
+  };
+  const turnAll = async (kept: readonly AlertApp[], on: boolean) => {
+    const ids = alertsToChange(kept, on);
+    if (!ids.length || act.busy) return;
+    const was = await act.run(() => write((now) => withMuted(now, ids, () => !on)));
+    if (was) toast?.(alertsLine(ids.length, on), { label: "Undo", run: () => void act.run(() => write((now) => muteBack(now, was, ids))) });
+  };
   return (
     <SettingGroup id="topbar-alerts" data-testid="topbar-alerts" title="Alerts in the top bar" sub="Short alerts from apps that asked when you added them. Each goes away by itself.">
       <DndSetting />
@@ -70,7 +93,11 @@ export function TopbarAlerts() {
       )}
       {o && o.apps.length === 0 && <EmptyPanel size="compact" icon={null} title="No app asks to show alerts yet." />}
       {o && o.apps.length > 0 && <MoreOptions name="topbar-alert-apps" summary={`More options · top-bar alerts from each app (${o.apps.length})`} open={changed}>
-      <LongList rows={o.apps} idOf={(a) => a.appId} words={(a) => `${a.name} ${a.activities.map(activityLabel).join(" ")}`} noun={["app", "apps"]} stays={isChanged} filters={APP_FILTERS}>{(a) => {
+      <LongList rows={o.apps} idOf={(a) => a.appId} words={(a) => `${a.name} ${a.activities.map(activityLabel).join(" ")}`} noun={["app", "apps"]} stays={stays} filters={APP_FILTERS} bulkAll
+        bulk={o.policyAllowed ? (kept) => [false, true].filter((on) => alertsToChange(kept, on).length > 0).map((on, place) => (
+          // Keyed by its place, so the keyboard stays on the button when its word turns round.
+          <Button key={place} size="sm" kind="ghost" onClick={(e) => { if (e.detail < 2) void turnAll(kept, on); }}>{on ? "Turn all on" : "Turn all off"}</Button>
+        )) : undefined}>{(a) => {
         const held = droppedLine(a.dropped);
         return (
           <div data-app={a.appId} class="ntf-alert-app">
@@ -99,6 +126,7 @@ export function TopbarAlerts() {
         );
       }}</LongList>
       </MoreOptions>}
+      <ErrorNote error={act.error} />
     </SettingGroup>
   );
 }

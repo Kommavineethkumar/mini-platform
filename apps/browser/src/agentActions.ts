@@ -4,6 +4,7 @@
 import { clickScript, readScript, typeScript } from "./core/scripts";
 import { scanAll, untrustedEnvelope } from "./core/injection";
 import { hostOf, normalizeWebUrl } from "./core/url";
+import { pageName, watchIdOf } from "./core/watchPage";
 import type { Tab } from "./core/types";
 import { MiniApiError } from "@mini/sdk";
 import { mini } from "./mini";
@@ -95,27 +96,29 @@ async function readAction(input: { tabId?: string; runId?: string }) {
 
 type PageActionResult = { ok: boolean; reason?: string; detail?: string };
 
-async function comparePageAction(input: { watchId?: string; tabId?: string; runId?: string; reset?: boolean; watch?: unknown }) {
+async function comparePageAction(input: { watchId?: string; url?: string; tabId?: string; runId?: string; reset?: boolean; watch?: unknown }) {
   const watchId = typeof input?.watchId === "string" ? input.watchId : "";
-  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(watchId)) throw new MiniApiError("invalid_input", "watchId must be 1 to 80 letters, digits, underscores or hyphens.");
+  if ((watchId || input?.watch !== undefined) && !/^[a-zA-Z0-9_-]{1,80}$/.test(watchId)) throw new MiniApiError("invalid_input", "watchId must be 1 to 80 letters, digits, underscores or hyphens.");
   if (input.watch !== undefined) return watchPage(watchId, input);
   const tab = await pickTab(input);
   if (tab.private) throw new MiniApiError("forbidden", "Private tabs cannot be saved for page comparisons.");
-  const key = `page-watch:${watchId}`;
+  const key = `page-watch:${watchId || watchIdOf(typeof input.url === "string" && input.url.trim() ? input.url : tab.url)}`;
   const previous = await mini.kv.get<{ url: string; title: string; text: string; revision?: string }>(key);
   const page = await readAction({ ...input, tabId: tab.id });
   const current = tabs.value.tabs.find((t) => t.id === tab.id);
   if (!current || current.private) throw new MiniApiError("forbidden", "The tab is no longer available for page comparisons.");
-  if (previous && previous.url !== page.url && !input.reset) throw new MiniApiError("conflict", "This watch belongs to a different page. Reset it explicitly to compare this page.");
+  // Found by its address, a page that now leads somewhere else has changed. A name of the caller's own belongs to one page.
+  const moved = !!previous && previous.url !== page.url;
+  if (moved && watchId && !input.reset) throw new MiniApiError("conflict", "This watch belongs to a different page. Reset it explicitly to compare this page.");
   const baseline = !previous || input.reset === true;
-  const changed = !baseline && (previous.title !== page.title || previous.text !== page.text);
+  const changed = !baseline && (moved || previous.title !== page.title || previous.text !== page.text);
   const result = await mini.cap<{ swapped: boolean }>("storage.kv", "compareExchange", {
     key,
     expected: previous == null ? { present: false } : { present: true, value: previous },
     replacement: { present: true, value: { url: page.url, title: page.title, text: page.text, revision: uid("watch") } },
   });
   if (!result.swapped) throw new MiniApiError("conflict", "Another check updated this watch; try again.");
-  return { ...page, baseline, changed };
+  return { ...page, baseline, changed, said: `${pageName(page.url)} ${changed ? "changed since the last check" : baseline ? "was saved, to compare with next time" : "has not changed"}.` };
 }
 
 function pageResult(r: PageActionResult & Record<string, unknown>, what: string) {
