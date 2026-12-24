@@ -141,10 +141,64 @@ fn only_people_who_are_here_can_be_named() {
     assert!(kinds(&p, &t, &t.ravi.0).is_empty());
 }
 
+fn member_share(p: &TestPortal, t: &Team, on: bool) {
+    let pol = format!("/orgs/{}/policies/publishing", t.w.org);
+    p.ok(p.put(&pol, &t.w.op, json!({"memberShare": on})));
+    p.ok(p.post(&format!("{pol}/publish"), &t.w.op, json!({})));
+}
+fn alone(p: &TestPortal, t: &Team, who: &str) -> bool {
+    p.ok(p.get(&format!("/workspaces/{}/members", t.w.eng), who))["mayShareAlone"].as_bool().unwrap()
+}
+
+#[test]
+fn a_member_shares_their_own_app_in_their_own_workspace_without_an_admin() {
+    let p = start();
+    let t = team(&p);
+    assert!(alone(&p, &t, &t.ravi.0));
+    assert_eq!(p.ok(share(&p, &t, &t.ravi.0, "1.0.1", Some(&t.priya.1)))["listing"]["status"], "approved");
+    assert_eq!(gets(&p, &t, &t.priya.0).as_deref(), Some("1.0.1"));
+    assert_eq!(kinds(&p, &t, &t.priya.0), ["app_shared"]);
+    assert!(kinds(&p, &t, &t.asha.0).is_empty(), "there is nothing for the admin to answer");
+    // An admin still sees it, and can still take it out.
+    let all = p.ok(p.get(&format!("/orgs/{}/listings", t.w.org), &t.w.op));
+    let id = all["listings"][0]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/listings/{id}/decide"), &t.asha.0, json!({"decision": "block", "note": "Not here"})));
+    assert_eq!(gets(&p, &t, &t.priya.0), None);
+    // A block is not gone round by sharing again, nor by a new version: the admin is asked from now on.
+    assert!(share(&p, &t, &t.ravi.0, "1.0.1", None).0 >= 400);
+    let next = p.ok(share(&p, &t, &t.ravi.0, "1.0.2", None))["listing"].clone();
+    assert_eq!(next["status"], "pending");
+    assert_eq!(gets(&p, &t, &t.priya.0), None);
+    p.ok(p.post(&format!("/listings/{}/decide", next["id"].as_str().unwrap()), &t.asha.0, json!({"decision": "approve"})));
+    assert_eq!(p.ok(share(&p, &t, &t.ravi.0, "1.0.3", None))["listing"]["status"], "approved", "a yes counts for what comes after it");
+}
+
+#[test]
+fn a_member_shares_alone_only_where_they_work_and_never_as_required() {
+    let p = start();
+    let t = team(&p);
+    let put = |who: &str, id: &str, f: &[(&str, &str)]| p.upload(who, &app(id, "1.0.0"), f);
+    // A new version of an app someone else made would reach everyone who has it.
+    p.ok(share(&p, &t, &t.asha.0, "1.0.1", None));
+    assert_eq!(p.ok(share(&p, &t, &t.ravi.0, "1.0.2", None))["listing"]["status"], "pending");
+    assert_eq!(gets(&p, &t, &t.priya.0).as_deref(), Some("1.0.1"));
+    // Someone else's workspace, or the whole organization, or an app nobody can turn down.
+    assert!(put(&t.ravi.0, "com.ravi.a", &[("scopeKind", "workspace"), ("scopeId", &t.w.support)]).0 >= 400);
+    assert_eq!(p.ok(put(&t.ravi.0, "com.ravi.b", &[("scopeKind", "org"), ("scopeId", &t.w.org)]))["listing"]["status"], "pending");
+    assert!(put(&t.ravi.0, "com.ravi.c", &[("scopeKind", "workspace"), ("scopeId", &t.w.eng), ("availability", "required")]).0 >= 400);
+    let guest = p.join(&t.w.op, &t.w.org, "gus@partner.test", "guest", &[&t.w.eng]);
+    assert!(!alone(&p, &t, &guest.0));
+    assert!(share(&p, &t, &guest.0, "1.0.1", None).0 >= 400);
+}
+
 #[test]
 fn a_member_asks_an_admin_and_hears_the_answer() {
     let p = start();
     let t = team(&p);
+    let bad = p.put(&format!("/orgs/{}/policies/publishing", t.w.org), &t.w.op, json!({"memberShare": "no"}));
+    assert_eq!(bad.0, 400);
+    member_share(&p, &t, false);
+    assert!(!alone(&p, &t, &t.ravi.0) && alone(&p, &t, &t.asha.0));
     let ask = |v: &str| p.ok(share(&p, &t, &t.ravi.0, v, Some(&t.priya.1)))["listing"].clone();
     let l = ask("1.0.1");
     assert_eq!(l["status"], "pending", "naming people does not go round the admin");

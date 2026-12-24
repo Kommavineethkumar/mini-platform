@@ -15,16 +15,17 @@ const alone = { local: [{ id: "personal", name: "Personal" }], accounts: [], act
 const PEOPLE = [{ userId: "me", name: "Asha" }, { userId: "u_r", name: "Ravi", email: "r@x" }, { userId: "u_p", name: "Priya", email: "p@x" }];
 const listing = (id: string, status: string, over: object = {}) => ({ id, version: "1.0.2", status, scopeKind: "workspace", scopeId: "ws_1", requestedBy: { id: "me" }, requestedAt: 1, ...over });
 
+let mayShare: boolean | undefined;
 let root: HTMLElement, versions: object[], members: object[], calls: [string, string, unknown][], status: string, features: string[];
 const onClose = vi.fn(), toast = vi.fn(), publish = vi.fn();
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  versions = []; members = PEOPLE; calls = []; status = "approved"; features = ["listing.people"];
+  mayShare = undefined; versions = []; members = PEOPLE; calls = []; status = "approved"; features = ["listing.people"];
   apps.value = []; layout.value = { mode: 1, items: [] };
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string, path: string, body: unknown) => {
     calls.push([method, path, body]);
-    if (path.endsWith("/members")) return { members };
+    if (path.endsWith("/members")) return { members, ...(mayShare === undefined ? {} : { mayShareAlone: mayShare }) };
     if (path === "health") return { features };
     if (method === "GET") return { versions };
     if (path.endsWith("/unshare")) return { withdrawn: 1, stillSharedBy: [] };
@@ -72,7 +73,14 @@ it("shares with chosen people only, and not before someone is chosen", async () 
   expect(publish.mock.calls[0]?.[0]).toMatchObject({ people: ["u_r"] });
 });
 
-it("a person who is not an admin asks, and hears that it waits", async () => {
+it("a member shares without asking where the Portal lets them", async () => {
+  mayShare = true;
+  await open(tree("member"));
+  expect(text()).not.toContain("says yes before anyone gets it");
+  await press("Share"); await says("Shared with everyone in Sales");
+});
+
+it("a person who is not an admin asks where the Portal wants that, and hears that it waits", async () => {
   status = "pending";
   await open(tree("member"));
   expect(text()).toContain("An admin of Sales says yes before anyone gets it.");

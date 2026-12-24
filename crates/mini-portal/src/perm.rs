@@ -78,13 +78,22 @@ pub enum Target {
 }
 
 /// Org policy switches that affect permissions (published `publishing` policy).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OrgPolicy {
     pub approver_can_approve_org: bool,
     pub publish_requires_developer: bool,
     /// `reviewOwnPublish`: a publish into a project waits for someone else's review even when the
     /// publisher could approve it (P46-WS1).
     pub review_own_publish: bool,
+    /// `memberShare`: a member may let their own app into a workspace they work in without an admin (D26, D31). On unless the
+    /// org turns it off.
+    pub member_share: bool,
+}
+
+impl Default for OrgPolicy {
+    fn default() -> Self {
+        Self { approver_can_approve_org: false, publish_requires_developer: false, review_own_publish: false, member_share: true }
+    }
 }
 
 /// Everything [`allowed`] needs about one user and one target.
@@ -377,7 +386,22 @@ pub fn org_policy(tx: &mut Tx<'_>, org_id: &str) -> MiniResult<OrgPolicy> {
         publish_requires_developer: p.json.get("publishRequires").and_then(|v| v.as_str())
             == Some("developer"),
         review_own_publish: p.json.get("reviewOwnPublish").and_then(|v| v.as_bool()).unwrap_or(false),
+        member_share: p.json.get("memberShare").and_then(|v| v.as_bool()).unwrap_or(true),
     })
+}
+
+/// Whether this person may share an app they made in this scope without anyone's yes: whoever may approve there, and, in a
+/// workspace, whoever may publish there while the org's `memberShare` is on. Guests and viewers may not publish at all.
+pub fn may_share_alone(tx: &mut Tx<'_>, user: &User, kind: ScopeKind, scope: &str) -> MiniResult<bool> {
+    let target = Target::Scope(kind, Some(scope.to_string()));
+    if can(tx, user, Perm::Approve, &target)? {
+        return Ok(true);
+    }
+    if kind != ScopeKind::Workspace || !can(tx, user, Perm::Publish, &target)? {
+        return Ok(false);
+    }
+    let Some(ws) = tx.workspace_by_id(scope)? else { return Ok(false) };
+    Ok(org_policy(tx, &ws.org_id)?.member_share)
 }
 
 #[cfg(test)]

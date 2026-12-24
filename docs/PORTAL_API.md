@@ -197,7 +197,7 @@ docs/design/company-and-federation.md § 1. A workspace is the team; reporting l
 * **Assigning a report.** See § Team board, assignee.
 
 Packages and catalog
-* `POST /packages` — multipart: `file` (.minipkg), `scopeKind`, `scopeId?`, `availability?`, `people?` (user ids, comma separated) → creates package (if new; publisher = caller), version, scan, and a listing with status `approved` for `user` scope, else `pending` (auto-approved if the caller can approve that scope).
+* `POST /packages` — multipart: `file` (.minipkg), `scopeKind`, `scopeId?`, `availability?`, `people?` (user ids, comma separated) → creates package (if new; publisher = caller), version, scan, and a listing with status `approved` for `user` scope, else `pending` (auto-approved if the caller can approve that scope, or shares their own app in their own workspace, see `memberShare`).
 * `GET /packages/{id}`, `GET /packages/{id}/versions`, `GET /packages/{id}/versions/{v}/download` → bytes (auth: caller can see a listing of it or is publisher)
 * Block semantics: `decide {decision: "block"}` marks **that listing** `blocked` and nothing else. The same version stays listed and downloadable through listings in other scopes (other orgs, public); the blocked scope cannot list it again. Only the portal operator can block a version everywhere (see Operator).
 * Package ids are claimed by their first publisher. Nobody else can publish a new version of that id (`409 conflict`) or list its versions elsewhere. A package whose first listing was in an org, workspace or project scope is **org-owned** (`packages.publisher_org_id`): its publisher and any other *active* member of that org with publish rights can publish new versions into scopes of that org (the usual approval routing still applies). A member who left the org (including the original publisher) loses that right; user and public scope releases of an org-owned package stay with the publisher.
@@ -211,6 +211,7 @@ Packages and catalog
   * Approve or reject by the person who requested the listing is `403`.
   * `GET /listings/pending?scope=project&project={id}` (`scope` may be left out; `org`, if given, must be the project's) → every pending listing of that project, for anyone who can see the project (`404` otherwise). Read only: deciding still needs approval rights. Such a person may also download a pending project listing's version, to try it.
   * Policy area `publishing` takes `reviewOwnPublish: bool` (`400` if not a boolean). When published as `true`, a publish into a project by someone who could approve it is `pending` instead of auto-approved, so another approver decides it.
+* **A member's own app in their own workspace** (D26, D31, D153): a workspace listing by someone who may publish there is approved at once, unless the org's published `publishing` policy says `memberShare: false` (`400` if not a boolean; absent means on). Never for `availability: required`, another workspace, the org or the public, nor for a new version of an app someone else made. Approvers still see it and can `block` it; after a `reject` or `block` there, the app waits for an approver again until one says yes. `GET /workspaces/{ws}/members` and `GET /projects/{p}/members` answer `mayShareAlone` for the caller; the audit row says `memberShare: true`.
 * `GET /orgs/{org}/listings?status=`
 
 Templates, policies, audit, devices, agent requests
@@ -1116,7 +1117,7 @@ The recipient's portal reports what happened to the recipient:
 
 ## Extensions implemented beyond v1 spec
 
-* Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer", reviewOwnPublish: bool}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).
+* Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer", reviewOwnPublish: bool, memberShare: bool}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).
 * `POST /packages/{id}/versions/{v}/listings {scopeKind, scopeId?, availability?, people?}` — list an existing version in another scope (publisher only).
 * `GET /agent-requests/{id}` — requester or deciders (hosts poll it). `GET /health` — open.
 * Env `MINI_PORTAL_CLOSED=1` disables self-service registration and org creation (invites only).
