@@ -431,7 +431,16 @@ impl Capability for ProcessCap {
                 }
                 #[cfg(unix)]
                 cmd.process_group(0);
-            }
+                cmd
+            };
+            cmd.stdin(if stdin_data.is_some() {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                })
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true);
             // `mini call` run by a command of an agent says so (mini/src/main.rs), and the host then refuses what it asks the person
             // about every time (CONTRACT § 4.2): a command that was allowed once is not a yes to that.
             if call.actor.is_agentic() || call.app_id.as_deref() == Some("dev.mini.agent") {
