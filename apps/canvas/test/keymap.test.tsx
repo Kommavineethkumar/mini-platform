@@ -50,7 +50,7 @@ const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && 
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), resize: vi.fn(), place: vi.fn(() => false), mindKey: vi.fn(() => false), focusKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), resize: vi.fn(), place: vi.fn(() => false), mindKey: vi.fn(() => false), focusKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -225,6 +225,19 @@ describe("the board's keys", () => {
     room.readOnly = true;
     press({ key: "Enter" });
     expect(did()).toHaveLength(2);
+  });
+
+  it("Mod+G puts a frame round the selection, on a board that can be changed", () => {
+    expect(press({ key: "g", mod: true })).toBe(true);
+    expect(did()).toEqual([]);
+    host.selRef.current = [A, B];
+    press({ key: "g", mod: true });
+    expect(did()).toEqual(["frame()"]);
+    // With Shift it is Mini's own.
+    expect(press({ key: "G", mod: true, shift: true })).toBe(false);
+    room.readOnly = true;
+    press({ key: "g", mod: true });
+    expect(did()).toEqual(["frame()"]);
   });
 
   it("Enter on the one selected frame types its name", () => {

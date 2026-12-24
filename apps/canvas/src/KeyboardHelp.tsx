@@ -52,6 +52,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Move further", keys: [`Shift+${ARROWS}`] },
       { label: "Make wider, narrower, taller or shorter", keys: [`Mod+Shift+${ARROWS}`] },
       { label: "Add a connected shape", keys: [`Alt+${ARROWS}`] },
+      { label: "Put in a new frame", keys: ["Mod+G"] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),

@@ -108,6 +108,7 @@ import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefu
 import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEAM_TAKE_MAX, SEAM_UPDATE, type WordsBoardNow, type WordsFollow } from "./seamWords";
 import { useMermaid } from "./mermaid";
 import { useDiagram } from "./diagram";
+import { frameAroundOps, unframeOps } from "./framing";
 import { useBoardClipboard } from "./useBoardClipboard";
 import { diagramOn } from "./diagramAsk";
 import { useMindMap } from "./mindmap";
@@ -961,6 +962,35 @@ export function App() {
           })) setSelection(ids);
     }, settle);
   };
+  /** Put a frame round the selection (framing.ts), as one undo step, and open its name for typing. */
+  const frameSelection = () => {
+    if (readOnly || mode.current.kind !== "idle") return;
+    const id = nextId(), ops = frameAroundOps(store.current, selRef.current, id);
+    if (!ops) { setToast("Select a shape to put a frame round it."); return; }
+    if (!fits(1) || !commit(ops)) return;
+    arrive(id);
+    setSelection([id]);
+    dispatch({ type: "edit", id });
+  };
+  /** Take the one selected frame off and leave what it held where it was, selected. */
+  const unframeSelection = () => {
+    const [id, more] = selRef.current;
+    if (readOnly || mode.current.kind !== "idle" || !id || more) return;
+    const { ops, kept } = unframeOps(store.current, id), names = namesNow([id]);
+    if (!ops.length || !commit(ops)) return;
+    setSelection(kept);
+    sayEdit(`${names[0]} removed. ${kept.length ? "What it held is still on the board." : "It held nothing."} Undo brings it back.`);
+  };
+  const framed = useRef({ on: frameSelection, off: unframeSelection });
+  framed.current = { on: frameSelection, off: unframeSelection };
+  useEffect(() => {
+    const can = (ctx: CommandContext) => !ctx.presenting && needsEditable(ctx);
+    const undo = [
+      commands.register({ id: "frame.around", label: "Put in a new frame", shortcut: "Mod+G", keywords: ["group", "frame", "section", "wrap", "surround"], enabled: (ctx) => can(ctx) && ctx.selection.some((id) => isBox(ctx.doc.get(id))), run: () => framed.current.on() }),
+      commands.register({ id: "frame.off", label: "Remove frame, keep shapes", keywords: ["ungroup", "unframe", "take apart", "dissolve"], enabled: (ctx) => can(ctx) && ctx.selection.length === 1 && ctx.doc.get(ctx.selection[0] as ShapeId)?.kind === "frame", run: () => framed.current.off() }),
+    ];
+    return () => { for (const u of undo) u(); };
+  }, []);
   const removeSelection = () => {
     const { doc, tree } = store.current, ids = topLevel(tree, selRef.current);
     const names = namesNow(ids);
@@ -1453,8 +1483,8 @@ export function App() {
     else setToast("Select two shapes to join them.");
     return true;
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -2550,7 +2580,7 @@ export function App() {
         : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)}
-      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt }}
+      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,

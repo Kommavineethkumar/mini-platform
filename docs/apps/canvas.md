@@ -83,7 +83,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection`, `Zoom to selection` and `Delete`. On a view-only board only `Copy`, `Copy link` and `Zoom to selection` are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and behind `More…` the ones needed now and then: `Put in a new frame`, `Remove frame, keep shapes` (for a frame) and `Zoom to selection`. On a view-only board only `Copy`, `Copy link` and `Zoom to selection` are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -120,7 +120,9 @@ New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the
 
 A frame carries its contents. Moving a frame moves everything inside it, and so does nudging it. Duplicating copies them, and deleting removes them. Shapes keep their position relative to the frame's top-left corner, so dragging a frame's left or top edge to resize it carries the contents with that corner, while dragging the right or bottom edge leaves them where they are.
 
-A shape joins a frame when you let go of it with its centre inside the frame, and it leaves the frame when you let go of it with its centre outside every frame. Only letting go of a drag does this. The arrow keys move a shape and never change its frame: a shape nudged over a frame stays on the board, and a shape nudged past its frame's edge still belongs to that frame, moves with it and exports with it. Drag it to move it in or out. A shape dropped on overlapping frames goes into the frontmost one. A new frame does not capture shapes already under it: drag those shapes in. Frames may be nested. Dragging a shape inside a frame does not change which frame it belongs to until you let go.
+A shape joins a frame when you let go of it with its centre inside the frame, and it leaves the frame when you let go of it with its centre outside every frame. Only letting go of a drag does this. The arrow keys move a shape and never change its frame: a shape nudged over a frame stays on the board, and a shape nudged past its frame's edge still belongs to that frame, moves with it and exports with it. Drag it to move it in or out. A shape dropped on overlapping frames goes into the frontmost one. A frame drawn by hand does not capture shapes already under it: drag those shapes in, or put the frame round them instead (below). Frames may be nested. Dragging a shape inside a frame does not change which frame it belongs to until you let go.
+
+To put a frame round shapes that are already there, select them and press `Mod+G`, or run `Put in a new frame` from the right-click menu's `More…` or the command menu. The frame leaves 24 canvas units of room on every side, the shapes stay where they are, lines between them move in with them, and the name opens for typing. The frame sits at the depth of the lowest of the shapes, so what was in front stays in front. `Remove frame, keep shapes`, in the same two menus with one frame selected, takes the frame off and leaves what it held in place. Each is one undo step.
 
 To name a frame, double-click its name above the top-left corner (an unnamed frame shows `Frame` there), press `Enter` with the frame selected, or run `Name this frame` from the command menu. The name is one line of up to 120 characters: `Enter`, `Escape` or a press elsewhere keeps it, and an empty name puts `Frame` back. The name is what Layers, Comments, slides, exports and `Go to frame` call the frame. It is also a handle: press it to select the frame, or drag it to move the frame with everything in it.
 
@@ -342,6 +344,8 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Present frames as slides` | The board has at least one top-level frame. |
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
 | `Show all frame contents` | You can edit and the selection has a frame that clips. |
+| `Put in a new frame` (`Mod+G`) | You can edit and a shape is selected. |
+| `Remove frame, keep shapes` | You can edit and exactly one frame is selected. |
 | `Name this frame` | You can edit and exactly one frame is selected. |
 | `Copy link to this frame` | Exactly one frame is selected. |
 | `Copy link to selection` | Something is selected. |
@@ -1318,6 +1322,7 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Mod+X` | Cut the selected shapes. Does nothing on a view-only canvas. |
 | `Mod+V` | Paste shapes or words under the pointer, or in the middle of the view. Does nothing on a view-only canvas. |
 | `Mod+D` | Duplicate the selection. Does nothing on a view-only canvas. |
+| `Mod+G` | Put a new frame round the selection and type its name. |
 | `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
 | `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
 | `Shift+Arrow` | Move the selection by 10 canvas units. |
@@ -1607,6 +1612,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
+| A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |
 | Frame names | `apps/canvas/src/frameLabel.ts`, `usePointerInput.ts` (`shapeAt`), `BoardView.tsx` |
 | Clipping frames | `apps/canvas/src/clip.ts`, `spatial.ts` (`Layout.clipOf`, `visible`), `render.ts`, `exportSvg.ts`, `exportScope.ts` |
 | Export | `apps/canvas/src/ExportMenu.tsx`, `exportScope.ts`, `render.ts` |

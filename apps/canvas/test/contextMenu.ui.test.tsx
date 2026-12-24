@@ -22,10 +22,11 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
-import { boardRows, selectionRows, type ContextActs } from "../src/BoardContextMenu";
+import { boardRows, selectionRows, type ContextActs, type ContextMenu } from "../src/BoardContextMenu";
 import { validShape, type BoxShape as Shape, type Doc, type ShapeId } from "../src/model";
 import { closeMenus, menuRows, openMenu, rowLabel } from "./fixtures/boardMenus";
 import { connector } from "./fixtures/boards";
+import { leave } from "./leave";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -105,13 +106,18 @@ const choose = async (menu: string, label: string) => {
 const label = () => stage().getAttribute("aria-label");
 
 describe("the rows", () => {
-  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "copyLink", "remove", "zoomToSelection", "add", "selectAll", "fit", "layouts", "commandMenu"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
+  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "add", "selectAll", "fit", "layouts", "commandMenu"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
   const A = "a:1" as ShapeId, F = "a:2" as ShapeId, L = "a:3" as ShapeId;
   const doc: Doc = new Map([[A, rect()], [F, rect({ kind: "frame" })], [L, connector()]] as [ShapeId, Shape][]);
-  const names = (groups: { label: string }[][]) => groups.flat().map((r) => r.label);
+  const names = (m: ContextMenu) => m.groups.flat().map((r) => r.label);
+  const behind = (m: ContextMenu) => m.more.map((r) => r.label);
 
   it("stay within ten, and name what they act on", () => {
-    expect(names(selectionRows({ doc, selection: [A], readOnly: false }, acts))).toEqual(["Edit text", "Cut", "Copy", "Paste here", "Duplicate", "Bring to front", "Send to back", "Copy link to selection", "Zoom to selection", "Delete"]);
+    expect(names(selectionRows({ doc, selection: [A], readOnly: false }, acts))).toEqual(["Edit text", "Cut", "Copy", "Paste here", "Duplicate", "Bring to front", "Send to back", "Copy link to selection", "Delete"]);
+    // "More…" is the tenth.
+    expect(behind(selectionRows({ doc, selection: [A], readOnly: false }, acts))).toEqual(["Put in a new frame", "Zoom to selection"]);
+    expect(behind(selectionRows({ doc, selection: [F], readOnly: false }, acts))).toEqual(["Put in a new frame", "Remove frame, keep shapes", "Zoom to selection"]);
+    expect(behind(selectionRows({ doc, selection: [L], readOnly: false }, acts))).toEqual(["Zoom to selection"]);
     expect(names(selectionRows({ doc, selection: [F], readOnly: false }, acts))).toEqual(expect.arrayContaining(["Name this frame", "Copy link to this frame"]));
     expect(names(selectionRows({ doc, selection: [L], readOnly: false }, acts))[0]).toBe("Edit label");
     expect(names(selectionRows({ doc, selection: [A, F], readOnly: false }, acts))[0]).toBe("Cut");
@@ -165,6 +171,27 @@ describe("a right-click on the board", () => {
     expect(label()).not.toContain("selected");
     await choose("Board", "Add a sticky note");
     expect([...(await shapes()).values()].find((s) => s.kind === "sticky")).toMatchObject({ x: 420, y: 320 });
+  });
+
+  it("puts a frame round the selection from More…, open for its name, and takes it off again", async () => {
+    await mount();
+    stage().focus();
+    await key("a", { metaKey: true });
+    await rightClick(50, 50);
+    await act(async () => { menuRows("Selected shapes").find((b) => rowLabel(b) === "More…")?.click(); });
+    await choose("Selected shapes", "Put in a new frame");
+    const named = el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Frame name"]');
+    expect(document.activeElement).toBe(named);
+    const frame = [...(await shapes()).entries()].find(([, s]) => s.kind === "frame");
+    expect(frame?.[1]).toMatchObject({ x: -24, y: -24, w: 348, h: 148 });
+    expect([...(await shapes()).values()].filter((s) => s.parent.id === frame?.[0])).toHaveLength(2);
+    if (named) await act(async () => { named.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); leave(named); });
+    await tick();
+    await rightClick(150, 50);
+    await act(async () => { menuRows("Selected shapes").find((b) => rowLabel(b) === "More…")?.click(); });
+    await choose("Selected shapes", "Remove frame, keep shapes");
+    const left = await shapes();
+    expect([...left.values()].map((s) => [s.kind, s.x, s.parent.id]).sort()).toEqual([["rect", 0, "root"], ["rect", 200, "root"]]);
   });
 
   it("opens from Shift+F10 too, and not under a finger held on the board", async () => {
