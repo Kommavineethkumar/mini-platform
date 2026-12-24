@@ -15,6 +15,7 @@ import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
+import { NewMark, useProjectNews } from "./SinceLooked";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
 import { Panel, Rows } from "../moves";
 
@@ -92,6 +93,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   // What the closed fold is set to, so an order picked last week is not a surprise.
   const filterWords = [manyWorkspaces ? s.org.workspaces.find((w) => bare(w.id) === bare(ws))?.name ?? "Every workspace" : "", view === "cards" ? SORTS.find((o) => o.value === sort)?.label ?? "" : ""].filter(Boolean).join(" · ");
   const sum = totals(all);
+  const news = useProjectNews(all, tasks.data);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
   const missingTaskList = tasks.data === undefined;
   const loadingCounts = missingTaskList && !tasks.error && summaries.data === undefined;
@@ -103,7 +105,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const inCards = view === "cards" && rows.length > 0;
   const live = rows.filter((r) => r.status !== "archived");
   const archived = rows.filter((r) => r.status === "archived");
-  const card = (r: ProjectRow) => <li key={r.key}><ProjectCard row={r} today={today}
+  const card = (r: ProjectRow) => <li key={r.key}><ProjectCard row={r} today={today} news={news.get(r.key)}
     countsStatus={missingTaskList && r.countsFrom !== "server" ? (tasks.error ? "unavailable" : "loading") : "known"}
     onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>;
 
@@ -204,7 +206,7 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
   );
 }
 
-function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
+function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; news: number | undefined; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
   const showsHealth = !isClosed(row) && (row.healthFrom !== "tasks" || (countsStatus === "known" && row.total > 0));
   // "At risk" is a health and a status: once on a card is enough.
   const saidByHealth = showsHealth && !!row.status && STATUS_LABEL[row.status] === HEALTH_LABEL[row.health];
@@ -240,8 +242,9 @@ function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: Proje
           !closed && !row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill key="due" kind="neutral">{dueText(row.nextDue, today)}</Pill>,
         ].filter(Boolean).slice(0, 3)}
       </div>
-      <div style={{ display: "flex", gap: "var(--sp-15)", marginTop: "auto", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginTop: "auto", flexWrap: "wrap" }}>
         <Button size="sm" icon="kanban" onClick={onBoard}>Open board</Button>
+        <NewMark n={news} />
       </div>
     </article>
   );

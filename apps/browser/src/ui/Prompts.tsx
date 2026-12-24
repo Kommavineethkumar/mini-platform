@@ -2,7 +2,7 @@
 // The engine pauses the page until each is answered (core/prompts.ts has the deadlines); every answer goes back through an op of
 // CONTRACT § 3.1.1. Nothing typed here is kept: the sign-in password lives in this component until it is sent.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill, useListMotion } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
@@ -25,7 +25,6 @@ import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
 import { signedInThrough } from "../signIns";
 import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
-import { useRowMotion } from "./rowMotion";
 
 /** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
@@ -346,7 +345,7 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
   const rows = on ? taskAnswersOf(tab.id) : [];
   const once = on ? onceAnswersOf(tab.id) : [];
   const box = useRef<HTMLDivElement>(null);
-  useRowMotion(box, [...rows.map((r) => `${r.origin}|${r.permission}`), ...once.map((r) => `once|${r.origin}|${r.permission}`)]);
+  useListMotion(box, [...rows.map((r) => `${r.origin}|${r.permission}`), ...once.map((r) => `once|${r.origin}|${r.permission}`)]);
   if (!on) return null;
   const noes = agentNoesOf(tab.id);
   // Round fifty-two (core/askPopup.ts): where this tab came from, when a page opened it as a pop-up. Shown only.

@@ -115,7 +115,7 @@ pub fn taskbar_mark_text(count: &str) -> String {
 
 // ------------------------------------------------------------------------------------------ window size
 
-/// A window's smallest size on a small screen: never more than the room the taskbar leaves. 960 x 600 does not fit a
+/// A window's smallest size on a small screen: never more than the room the taskbar leaves. 600 high does not fit a
 /// 1366 x 768 laptop at 125 % (1092 x 566 of room), where the bottom of the window would sit under the taskbar.
 pub fn fitted_min(min: (f64, f64), room: Option<MonitorRect>) -> (f64, f64) {
     match room {
