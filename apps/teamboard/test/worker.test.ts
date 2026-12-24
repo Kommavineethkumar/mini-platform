@@ -72,6 +72,13 @@ describe("teamboard.task.create.v1", () => {
     expect(p.tasks).toHaveLength(0);
   });
 
+  it("tells an app or agent that a team's tasks are finished on the board, and says nothing of it to a person", async () => {
+    const p = fakePortal(), list = async (actor?: Parameters<typeof p.ctxFor>[0]) => (await worker["teamboard.tasks.list.v1"]({}, p.ctxFor(actor))).board.finishOnBoard;
+    expect(await list({ kind: "app", appId: "dev.mini.focus" })).toBe(true);
+    expect(await list({ kind: "agent", runId: "run_1", appId: "dev.mini.agent" })).toBe(true);
+    expect(await list()).toBeUndefined();
+  });
+
   it("says who acted: external agents and the built-in agent are recorded, people are not", async () => {
     const p = fakePortal();
     await create({ title: "From Claude" }, p.ctxFor({ kind: "external", agentId: "ag_1", name: "Claude Code" }));
