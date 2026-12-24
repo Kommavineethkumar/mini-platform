@@ -1241,6 +1241,25 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (d.restored === true || (e as Record<string, unknown>).restored === true) restorePending = true;
     if (online) void resynced(); else void sync();
   });
+  // The network or the portal is back: look now, also in a hidden view (its unsent changes go out), not when the back-off ends.
+  const backAgain = () => {
+    if (online || closed || accessRemoved) return;
+    retries = 0;
+    if (timer) { clearTimeout(timer); timer = null; }
+    void sync();
+  };
+  // The host's live feed of this org stopped or came back. Stopped may be only the feed, so the portal is asked: a room that
+  // looks live while nothing can reach it is the worst of the two.
+  sub("portal.feed", (e) => {
+    const d = isRecord(e.data) ? e.data : (e as Record<string, unknown>);
+    if (d.account !== scope.account || typeof d.orgId !== "string" || !sameId(d.orgId, scope.orgId)) return;
+    if (d.open === true) backAgain(); else if (visible) void catchUp(true);
+  });
+  const network = globalThis as Partial<Pick<Window, "addEventListener" | "removeEventListener">>;
+  if (network.addEventListener) {
+    network.addEventListener("online", backAgain);
+    offs.push(() => network.removeEventListener?.("online", backAgain));
+  }
   const offLocal = host.onLocal?.((m) => {
     if (closed || accessRemoved || m.room !== room || m.scopeKey !== scope.key) return;
     const receipt = m.payload;
@@ -1452,7 +1471,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     setVisible(v) {
       visible = v;
       if (!v && timer) { clearTimeout(timer); timer = null; }
-      if (v && !online) void sync();
+      if (v) backAgain();
     },
     close() {
       if (closed) return;
