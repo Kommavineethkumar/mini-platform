@@ -3,11 +3,11 @@
 // 1.0.0…" while it runs, a visible "Update failed · Retry" with "You are still on 0.9.2." after a failed try, and an
 // "Updated" mark for a while after it worked. Retry is the same one-click update as the icon.
 import { Badge } from "@mini/kit";
-import { recentUpdates, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
+import { offerFor, recentUpdates, startUpdate, updateFailureFor, updatingApps } from "../../state/updates";
 import { updateStatus, type UpdateOffer } from "../../state/updatesModel";
 
 export function UpdateStatus({ appId, name, offer, now = Date.now(), mayStart }: { appId: string; name: string; offer?: UpdateOffer; now?: number; mayStart?: () => boolean }) {
-  const o = offer ?? updateOffers.value[appId];
+  const o = offerFor(appId, offer);
   const busy = updatingApps.value.has(appId);
   const v = updateStatus({ name, offer: o, busy, failure: updateFailureFor(appId, o), recent: recentUpdates.value[appId], now });
   if (!v) return null;

@@ -11,7 +11,7 @@ import { LABS, labNeeds, labOn, labPlaceOf, labWaitsOn, setLab, type Lab, type L
 import { labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
 import { apps, boot, readSetting } from "../../state/store";
-import { recentUpdates, refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
+import { offerFor, recentUpdates, refreshUpdates, startUpdate, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import { AppIcon } from "../common/ui";
@@ -222,7 +222,7 @@ export function Labs(props: PageProps) {
   }, [updated]);
 
   const update = async (lab: Lab, appId: string) => {
-    const offer = updateOffers.value[appId];
+    const offer = offerFor(appId);
     if (!offer) return;
     afterUpdate.current.set(appId, { lab, at: Date.now() });
     const r = await startUpdate(appId, offer);
@@ -249,7 +249,7 @@ export function Labs(props: PageProps) {
       : on ? (lab.defaultOn ? "On by default." : "") : lab.defaultOn ? "Off. Mini comes with this on." : "";
     const quiet = on ? quietDays(lab.id, true) : null;
     const owner = lab.switch.kind === "app" && stale[lab.id] ? lab.switch.app : null;
-    const offer = owner ? updateOffers.value[owner] : undefined;
+    const offer = owner ? offerFor(owner) : undefined;
     const ownerName = offer?.name ?? apps.value.find((a) => a.id === owner)?.manifest.name ?? "its app";
     const updating = !!owner && updatingApps.value.has(owner);
     // "Turn on Tape too" was pressed on this row, so this row says why Tape did not move: Tape's own row may be out of sight.
