@@ -1574,7 +1574,7 @@ export function App() {
       )}
 
       </main>
-      {lists.noticemovePart.notice || connections.notice}
+      {lists.notice || movePart.notice || connections.notice}
       {movePart.panel}
 
       <NoteDialogs deleteShown={!!confirmDelete && isDeleteReviewCurrent(confirmDelete) && !readOnly} current={current} setConfirmDelete={setConfirmDelete} remove={remove}
