@@ -33375,14 +33375,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.18.0",
+    "version": "1.18.1",
     "sha256": "2ab273fbf52ade598a45ade5a460861e9096f1d9366c002edc6aab417763afd2",
     "size": 1191242,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.18.0",
+      "version": "1.18.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -34331,6 +34331,18 @@
           "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over or put back, so Undo can bring it back, and a commit message you have not used yet"
         },
         {
+          "id": "host.service",
+          "commands": [
+            "typescript-language-server",
+            "vtsls",
+            "rust-analyzer",
+            "pyright-langserver",
+            "basedpyright-langserver",
+            "gopls"
+          ],
+          "reason": "Run the language program you already have installed to find mistakes in your code, only after you turn on code help for a folder"
+        },
+        {
           "id": "shell.sidebar",
           "reason": "Show the files you have open and the ones you pin in Mini's sidebar",
           "privacy": "private"
@@ -34415,6 +34427,13 @@
           "default": false
         },
         {
+          "key": "labsCode",
+          "type": "boolean",
+          "title": "Labs: Code help",
+          "description": "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name, or press F1, to see what it is, and get suggestions that bring their import along. F12 goes to where a name is defined, Shift+F12 lists its uses, and F2 renames it in every file, after showing each place and what would break. The Editor asks before it starts a language program in a folder, and uses only one that is already on this computer. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsReplaceFiles",
           "type": "boolean",
           "title": "Labs: Replace in every file",
@@ -34488,14 +34507,14 @@
           "key": "labsRun",
           "type": "boolean",
           "title": "Labs: Run and fix",
-          "description": "Run… in the status bar lists what this project can run, such as its tests, and shows the whole command before you press it. It runs in Terminal, in a tab named after it. When it fails, the errors are listed under your text and marked on their lines, F8 goes from one to the next, and you can ask the agent about any of them. F9 runs it again, or tick Run again each time I save. Nothing runs until you press it. Needs Terminal. Off by default; also in Settings › Labs.",
+          "description": "Run… in the status bar lists what this project can run, such as its tests, and shows the whole command before you press it. A small mark beside the number of a test, a group of tests or a script runs only that: rest on it to see its command, press to run it, and it says whether it passed or failed until you edit that part. ⌘F9 or Ctrl+F9 runs the test the cursor is in. Everything runs in Terminal, in a tab named after it. When something fails, the errors are listed under your text and marked on their lines, F8 goes from one to the next, and you can ask the agent about any of them. F9 runs it again, or tick Run again each time I save. Nothing runs until you press it. Needs Terminal. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsNames",
           "type": "boolean",
           "title": "Labs: Go to where a name is defined",
-          "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and @ in Quick open finds any function, type or heading of the folder. Off by default; also in Settings › Labs.",
+          "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and in other files where you tick it, and @ in Quick open finds any function, type or heading of the folder. While Code help is on this works too, also with this switch off, and its answers are exact. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
