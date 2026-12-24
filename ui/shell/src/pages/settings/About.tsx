@@ -6,13 +6,13 @@ import { api, hostUrl, normalizeEngines, type EngineInfo } from "../../api/clien
 import { status as statusSignal } from "../../state";
 import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
-import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { useSlashFind } from "./slashFind";
 import { useCoreSettings } from "./core";
 import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, downloadAction, downloadAppUpdate, installAction, installAppUpdate, installing, refreshAppUpdate } from "../../state/appUpdate";
 import { DataLocation, realDeps as dataDeps } from "./AboutData";
 import { MiniMark } from "./MiniMark";
-import { NO_RELEASE_PAGE, UPDATES_MANUAL, buildLine, engineLine, hostLine, releasePage, versionLine, versionText } from "./aboutModel";
+import { NO_RELEASE_PAGE, UPDATES_ASK, UPDATES_MANUAL, buildLine, engineLine, hostLine, releasePage, versionLine, versionText } from "./aboutModel";
 import "./settingsPages.css";
 import type { ShellOs } from "./dataLocationModel";
 
@@ -167,7 +167,7 @@ export const realBuildDeps: BuildDeps = {
   shellOs: dataDeps.shellOs,
 };
 
-/** SET-31: Version (with Copy version), Build, Host and Engine, from what the shell already knows. Copy goes to the clipboard only. */
+/** SET-31: Version (with Copy version), and Build, Host and Engine under Technical details, from what the shell already knows. Copy goes to the clipboard only. */
 export function BuildRows({ deps = realBuildDeps }: { deps?: BuildDeps }) {
   const st = statusSignal.value;
   const [engines, setEngines] = useState<EngineInfo[] | undefined>();
@@ -184,13 +184,15 @@ export function BuildRows({ deps = realBuildDeps }: { deps?: BuildDeps }) {
     try { await deps.copy(versionText(facts, os, engine)); setSaid("Copied the version and build."); } catch { setSaid("Mini could not copy to the clipboard."); }
   };
   return (
-    <SettingGroup id="build-group" title="This build">
+    <SettingGroup id="build-group">
       <Setting id="about-version" title="Version" sub={versionLine(facts)}
         control={<Button icon="copy" onClick={() => void copy()}>Copy version</Button>} />
-      <Setting id="about-build" title="Build" sub={buildLine(facts, os)} />
-      <Setting id="about-host" title="Host" sub={hostLine(facts)} />
-      {engine && <Setting id="about-engine" title="Engine" sub={engine} />}
       {said ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{said}</div> : null}
+      <MoreOptions name="about-build" summary="Technical details">
+        <Setting id="about-build" title="Build" sub={buildLine(facts, os)} />
+        <Setting id="about-host" title="Host" sub={hostLine(facts)} />
+        {engine && <Setting id="about-engine" title="Engine" sub={engine} />}
+      </MoreOptions>
     </SettingGroup>
   );
 }
@@ -207,9 +209,8 @@ export function Updates() {
   const check = async () => { setChecking(true); try { await checkAppUpdate(); } finally { setChecking(false); } };
   return (
     <SettingGroup id="updates-group" title="Updates">
-      <ManualUpdates available={s?.available} />
       <Setting id="app-update" title="Mini updates" sub={appUpdateLine(s) || "Looks at the release page for a newer Mini."}
-        help="Mini tells you about a new version and links to its release page. It downloads one only when you ask, and keeps it only if it matches the checksum the project signed. It installs one only when you choose Install and restart: it checks the download against the project's release key again, and keeps the Mini you have until the new one has started."
+        help="Mini downloads an update only when you ask, and checks it against the project's signed checksum and release key. It keeps the Mini you have until the new one has started."
         control={
           <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             {s?.available && <a class="btn" href={s.available.url} target="_blank" rel="noopener noreferrer">See Mini {s.available.version}</a>}
@@ -222,6 +223,7 @@ export function Updates() {
           control={<Toggle label="Check for Mini updates automatically" on={cs.get<boolean>(APP_UPDATE_SETTING, true) !== false} disabled={act.busy}
             onChange={(on) => void act.run(async () => { await cs.save(APP_UPDATE_SETTING, on); await refreshAppUpdate(); })} />} />
       )}
+      <ManualUpdates available={s?.available} />
       <ErrorNote error={act.error} />
     </SettingGroup>
   );
@@ -231,7 +233,7 @@ export function Updates() {
 export function ManualUpdates({ available, repo = releaseRepo }: { available?: { url: string } | null; repo?: string }) {
   const page = releasePage(repo, available);
   return (
-    <Setting id="app-update-manual" title="How updates install" sub={page ? UPDATES_MANUAL : NO_RELEASE_PAGE}
+    <Setting id="app-update-manual" title="How updates install" sub={page ? UPDATES_ASK : NO_RELEASE_PAGE} help={page ? UPDATES_MANUAL : undefined}
       control={page ? <a class="btn" href={page} target="_blank" rel="noopener noreferrer">Open release page</a> : undefined} />
   );
 }
@@ -248,6 +250,10 @@ export function About() {
     <>
       <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} right={<span class="about-mark"><MiniMark /></span>} />
       <BuildRows />
+      <Updates />
+      <DataLocation />
+      {/* Simple first: the licence texts and the packages are for few people. A search or a link opens this on its own. */}
+      <MoreOptions name="about-licences" groups summary="Licences and credits">
       <SettingGroup id="licence-group" title="Licence">
         <Setting id="licence" title="Mini licence" sub="Mini is open software under the Apache License 2.0."
           control={<Button onClick={() => setShow(show === "license" ? undefined : "license")}>{show === "license" ? "Hide licence" : "Show licence"}</Button>} />
@@ -255,11 +261,10 @@ export function About() {
           control={<Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>} />
         {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
       </SettingGroup>
-      <Updates />
-      <DataLocation />
       {notices.loading && !d ? <Loading rows={4} /> : null}
       <ErrorNote error={notices.error} />
       {d && <Licences data={d.third} />}
+      </MoreOptions>
     </>
   );
 }

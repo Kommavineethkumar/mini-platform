@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { BuildRows, ManualUpdates, type BuildDeps } from "./About";
 import { status } from "../../state/store";
+import { focusSetting } from "./SettingsUi";
 
 const SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 let root: HTMLElement;
@@ -33,6 +34,12 @@ it("shows Version, Build, Host and Engine from what the shell already knows", as
   act(() => render(h(BuildRows, { deps }), root));
   await settle();
   expect(row("about-version")?.textContent).toContain("Mini 1.4.2");
+  expect(row("about-version")?.closest("details")).toBeNull();
+  // The rest is for a bug report: under Technical details, which a search or a link opens.
+  const more = must(root.querySelector<HTMLDetailsElement>('details[data-more="about-build"]'));
+  expect(more.open).toBe(false);
+  act(() => { expect(focusSetting("about-host", root)).toBe(true); });
+  expect(more.open).toBe(true);
   expect(row("about-build")?.textContent).toContain(`Shell ${SHA.slice(0, 12)} · macOS`);
   expect(row("about-host")?.textContent).toContain("mini-host 1.4.2 · API v1 · the desktop app");
   expect(row("about-engine")?.textContent).toContain("System web view");
@@ -65,7 +72,9 @@ it("says when the clipboard refused, and hides the Engine row when the host list
 it("the Updates row says how updates install and links the release page it already has", () => {
   act(() => render(h(ManualUpdates, { repo: "mini/mini", available: null }), root));
   const a = must(row("app-update-manual")?.querySelector("a"));
-  expect(row("app-update-manual")?.textContent).toContain("Mini never downloads or installs an update by itself");
+  expect(row("app-update-manual")?.textContent).toContain("Mini installs an update only when you choose to. Your data stays.");
+  act(() => { must(row("app-update-manual")?.querySelector<HTMLElement>(".set-help-btn")).click(); });
+  expect(row("app-update-manual")?.textContent).toContain("get the new version from the release page and install it over this one");
   expect(a.textContent).toBe("Open release page");
   expect(a.getAttribute("href")).toBe("https://github.com/mini/mini/releases");
   expect(a.getAttribute("rel")).toContain("noopener");

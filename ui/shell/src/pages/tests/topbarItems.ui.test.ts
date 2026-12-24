@@ -26,6 +26,8 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", json: async () => ({}), text: async () => "{}" }));
   vi.spyOn(api, "coreSettings").mockResolvedValue({});
+  // Remote access is in use, so its row is there (it is left out until then: settings/moreOptions.ui.test.ts).
+  vi.spyOn(api, "relay").mockResolvedValue({ status: { state: "running", sessions: 1 }, config: {} } as never);
   topbarSearchEntry.value = false; topbarRelayChip.value = true; topbarVoiceButton.value = true; paletteOpen.value = false;
 });
 afterEach(() => {
@@ -39,17 +41,17 @@ describe("Settings › Appearance › Top bar", () => {
     await settle();
     for (const id of ["topbar-search", "topbar-relay", "topbar-voice", "island"]) expect(root.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
     // As shipped: the Search entry is new to the band and starts off; the other two start on.
-    expect(sw("Search entry")?.getAttribute("aria-checked")).toBe("false");
-    expect(sw("Relay chip")?.getAttribute("aria-checked")).toBe("true");
-    expect(sw("Voice button")?.getAttribute("aria-checked")).toBe("true");
-    await act(() => { sw("Search entry")?.click(); });
-    await act(() => { sw("Relay chip")?.click(); });
-    await act(() => { sw("Voice button")?.click(); });
+    expect(sw("Search in the top bar")?.getAttribute("aria-checked")).toBe("false");
+    expect(sw("Remote sessions in the top bar")?.getAttribute("aria-checked")).toBe("true");
+    expect(sw("Voice button in the top bar")?.getAttribute("aria-checked")).toBe("true");
+    await act(() => { sw("Search in the top bar")?.click(); });
+    await act(() => { sw("Remote sessions in the top bar")?.click(); });
+    await act(() => { sw("Voice button in the top bar")?.click(); });
     expect([topbarSearchEntry.value, topbarRelayChip.value, topbarVoiceButton.value]).toEqual([true, false, false]);
     expect(JSON.parse(localStorage.getItem("mini.topbar.search") ?? "null")).toBe(true);
     expect(JSON.parse(localStorage.getItem("mini.topbar.relay") ?? "null")).toBe(false);
     expect(JSON.parse(localStorage.getItem("mini.topbar.voice") ?? "null")).toBe(false);
-    expect(sw("Search entry")?.getAttribute("aria-checked")).toBe("true");
+    expect(sw("Search in the top bar")?.getAttribute("aria-checked")).toBe("true");
   });
 
   it("is found by Settings search", () => {

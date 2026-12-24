@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { DataLocation, type DataLocationDeps } from "./AboutData";
 import { DataLocationLink } from "./Privacy";
 import { SettingsPage } from "./index";
+import { focusSetting } from "./SettingsUi";
 import { status } from "../../state/store";
 
 let root: HTMLElement;
@@ -16,7 +17,7 @@ const q = (sel: string) => root.querySelector<HTMLElement>(sel);
 const text = (sel: string) => q(sel)?.textContent ?? "";
 const click = (sel: string) => q(sel)?.click();
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
-const buttonsIn = (row: string) => [...root.querySelectorAll<HTMLElement>(`[data-setting="${row}"] button`)].map((b) => b.textContent?.trim());
+const buttonsIn = (row: string) => [...root.querySelectorAll<HTMLElement>(`[data-setting="${row}"] button:not(.set-help-btn)`)].map((b) => b.textContent?.trim());
 const setStatus = (profile: string | undefined, relaySession?: string) => {
   status.value = { version: "1.4.2", role: "desktop", profile, uptimeMs: 1, portals: [], relaySession } as never;
 };
@@ -42,6 +43,7 @@ it("shows the profile folder the host reports, where it came from, and the log f
   await settle();
   expect(text('[data-path="profile"]')).toBe("/home/ana/.local/share/mini");
   expect(text('[data-setting="data-location"]')).toContain("one folder on this computer");
+  act(() => { root.querySelector<HTMLElement>('[data-setting="data-profile"] .set-help-btn')?.click(); });
   expect(text('[data-setting="data-profile"]')).toContain("This is the usual place");
   expect(text('[data-path="logs"]')).toBe("/home/ana/.local/state/mini/logs");
 });
@@ -50,6 +52,7 @@ it("says a folder outside the usual place was chosen at start", async () => {
   setStatus("/srv/mini-home");
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
+  act(() => { root.querySelector<HTMLElement>('[data-setting="data-profile"] .set-help-btn')?.click(); });
   expect(text('[data-setting="data-profile"]')).toContain("MINI_HOME or --profile");
 });
 
@@ -57,10 +60,10 @@ it("copies exactly the reported path and says so", async () => {
   setStatus("/Users/ana/Library/Application Support/Mini");
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
-  await act(async () => { click('[data-setting="data-profile"] button'); });
+  await act(async () => { click('[data-setting="data-profile"] .btn'); });
   await settle();
   expect(deps.copied).toEqual(["/Users/ana/Library/Application Support/Mini"]);
-  expect(text('[role="status"]')).toBe("Copied the profile folder path.");
+  expect(text('[role="status"]')).toBe("Copied the data folder path.");
   // A Mac path gets Mac words, whatever the shell said.
   expect(text('[data-setting="data-location"]')).toContain("this Mac");
   expect(text("[data-steps]")).toContain("Go to Folder");
@@ -71,9 +74,9 @@ it("says when copying fails", async () => {
   deps.copy = vi.fn(async () => { throw new Error("blocked"); });
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
-  await act(async () => { click('[data-setting="data-profile"] button'); });
+  await act(async () => { click('[data-setting="data-profile"] .btn'); });
   await settle();
-  expect(text('[role="status"]')).toBe("Mini could not copy the profile folder path.");
+  expect(text('[role="status"]')).toBe("Mini could not copy the data folder path.");
 });
 
 it("offers Show in folder only for the log folder, through the host's existing reveal route", async () => {
@@ -113,6 +116,10 @@ it("explains uninstall and removal by hand, with no Delete data button", async (
   setStatus("/home/ana/.local/share/mini");
   act(() => render(h(DataLocation, { deps }), root));
   await settle();
+  const fold = root.querySelector<HTMLDetailsElement>('details[data-more="about-remove"]');
+  expect(fold?.open).toBe(false);
+  act(() => { expect(focusSetting("data-delete", root)).toBe(true); });
+  expect(fold?.open).toBe(true);
   expect(text('[data-setting="data-uninstall"]')).toContain("Uninstalling Mini keeps this folder");
   const del = text('[data-setting="data-delete"]');
   expect(del).toContain("Mini has no Delete data button");

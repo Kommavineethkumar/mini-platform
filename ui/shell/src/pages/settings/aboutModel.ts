@@ -69,8 +69,9 @@ export function versionText(f: BuildFacts, os: ShellOs, engine: string): string 
   return lines.join("\n");
 }
 
-/** The Updates row: manual installs, said plainly (UPD-03). */
-export const UPDATES_MANUAL = "Mini never downloads or installs an update by itself. Where it can replace itself, Install and restart does it once you have downloaded the update. Elsewhere, get the new build from the release page and install it over this one. Your data stays, since it lives outside the app.";
+/** The Updates row in one line, and the longer words behind its "?" (UPD-03). */
+export const UPDATES_ASK = "Mini installs an update only when you choose to. Your data stays.";
+export const UPDATES_MANUAL = "Where Mini can replace itself, Install and restart does it once you have downloaded the update. Elsewhere, get the new version from the release page and install it over this one. Your data lives outside the app, so it stays.";
 export const NO_RELEASE_PAGE = "Updates are manual today. This build names no release page.";
 
 /** The release page to open: the newer version's own page when the host found one, else the project's list of releases. */

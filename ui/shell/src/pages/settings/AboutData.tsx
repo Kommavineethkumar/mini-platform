@@ -7,7 +7,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Button, platformKind } from "@mini/kit";
 import { hostUrl, shellToken } from "../../api/client";
 import { status as statusSignal } from "../../state";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, Setting, SettingGroup } from "./SettingsUi";
 import {
   DELETE_LOSES, NO_DELETE_BUTTON, NO_PATH, UNINSTALL_KEEPS, deviceName, folderOs, profileSource, removeSteps, type ShellOs,
 } from "./dataLocationModel";
@@ -79,9 +79,10 @@ export function DataLocation({ deps = realDeps }: { deps?: DataLocationDeps }) {
   return (
     <>
       <SettingGroup id="data-location" title="Where your data lives" sub={`Mini keeps everything in one folder on ${deviceName(os, remote)}.`}>
-        <Setting id="data-profile" title="Profile folder"
-          sub={<><span class="mono" style={pathStyle} data-path="profile">{profile}</span><br />{profileSource(profile, os)}</>}
-          control={<Button icon="copy" onClick={() => void copy(profile, "profile folder")}>Copy path</Button>} />
+        <Setting id="data-profile" title="Data folder"
+          sub={<span class="mono" style={pathStyle} data-path="profile">{profile}</span>} help={profileSource(profile, os)}
+          control={<Button icon="copy" onClick={() => void copy(profile, "data folder")}>Copy path</Button>} />
+        {said ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{said}</div> : null}
         {logs && (
           <Setting id="data-logs" title="Log files"
             sub={<><span class="mono" style={pathStyle} data-path="logs">{logs}</span><br />Mini's log files, kept in a folder of their own.</>}
@@ -90,8 +91,8 @@ export function DataLocation({ deps = realDeps }: { deps?: DataLocationDeps }) {
               {!remote && <Button icon="folder" onClick={() => void reveal()}>Show in folder</Button>}
             </span>} />
         )}
-        {said ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{said}</div> : null}
       </SettingGroup>
+      <MoreOptions name="about-remove" groups summary="Uninstall Mini or delete your data">
       <SettingGroup id="data-uninstall" title="Uninstalling Mini">
         <div style={{ padding: "var(--sp-2) 0 var(--sp-35)", fontSize: "var(--fs-body)" }}>{UNINSTALL_KEEPS}</div>
       </SettingGroup>
@@ -103,6 +104,7 @@ export function DataLocation({ deps = realDeps }: { deps?: DataLocationDeps }) {
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{DELETE_LOSES}</div>
         </div>
       </SettingGroup>
+      </MoreOptions>
     </>
   );
 }

@@ -18,7 +18,7 @@ import { AppMissing } from "./AppMissing";
 import { AcpRegistry } from "./AcpRegistry";
 import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, ownDetails, protocolOf, technicalError, type RuntimePreset } from "./harnessLogic";
-import { Choice, ChoiceGroup, MoreOptions, RowMenu, SETTING_WANTED, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
 import { ProviderKeyDialog } from "./ProviderKeyDialog";
 import { ProviderModelsDialog } from "./ProviderModelsDialog";
@@ -93,12 +93,7 @@ export function Models(props: PageProps) {
 
   // Simple first: which model does what is a choice only once there are two to choose from, a choice was made, or one broke.
   // A search or a link that asks for it still shows it.
-  const [routingAsked, setRoutingAsked] = useState(false);
-  useEffect(() => {
-    const on = (e: Event) => { const id = (e as CustomEvent<unknown>).detail; if (typeof id === "string" && id.startsWith("routing")) setRoutingAsked(true); };
-    document.addEventListener(SETTING_WANTED, on);
-    return () => document.removeEventListener(SETTING_WANTED, on);
-  }, []);
+  const routingAsked = useWanted("routing", "routing-");
   const showRouting = routingAsked || opts.length > 1 || !!routeErr || !!keyErr || !!routing.error || Object.values(routing.data ?? {}).some(Boolean);
 
   const setRoute = async (key: string, model: string) => {
