@@ -107,11 +107,14 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-field { display: flex; flex-direction: column; gap: var(--sp-1); position: relative; }
 .msg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--field-h); height: auto; padding: 3px var(--sp-15); }
 .mini-dialog:has(.msg-field) .mini-seg { align-self: flex-start; } /* the kinds are a small choice, not a bar across the dialog */
-.msg-chips[data-error] { border-color: var(--danger); }
+.msg-chips[data-error] { outline: var(--bw-strong) solid var(--danger); outline-offset: -1px; } /* the field has no border to colour: .inp draws its edge as a shadow */
 .msg-chips input { flex: 1; min-width: 120px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); padding: var(--sp-05); }
 .msg-chips:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.msg-chip { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 1px var(--sp-05) 1px var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--sel); font-size: var(--fs-sm); max-width: 100%; }
-.msg-chip-x { border: 0; background: transparent; color: var(--muted); border-radius: var(--r-pill); width: var(--hit-sm); height: var(--hit-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.msg-chip { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 1px var(--sp-05) 1px var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--sel); font-size: var(--fs-sm); max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+/* A repeated name is told apart by the end of its address, so the address wraps instead of being cut. */
+.msg-chip > .ell { white-space: normal; }
+.msg-chip-x { flex: none; border: 0; background: transparent; color: var(--muted); border-radius: var(--r-pill); width: var(--hit-sm); height: var(--hit-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.msg-chip-x:hover { background: var(--hover); color: var(--ink); }
 .msg-chip-x:focus-visible { outline: 2px solid var(--focus-ring); }
 .msg-error { color: var(--danger-ink); }
 
