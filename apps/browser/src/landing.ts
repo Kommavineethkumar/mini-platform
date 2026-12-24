@@ -1,8 +1,7 @@
 // Downloads land (Labs, browse.html#downloads-land): the live half. When a download that this Browser view started finishes,
 // a card lands at the bottom of this pane (ui/Landing.tsx); it settles onto the shelf after a while, and the shelf keeps recent
 // ones. The rules are in core/landing.ts. With the Labs switch (`labsDownloads`) off nothing lands and no strip is drawn; the
-// Downloads list works as before either way. Nothing here opens or runs a file: Open is the existing `open.file` intent, for
-// PDFs only (live.ts openDownloadInReader), and only on a press.
+// Downloads list works as before either way. Nothing here opens or runs a file: that is a press on a card (keepDownload.ts).
 import { computed, effect, signal } from "@preact/signals";
 import { MAX_HIDDEN, addLanded, hideOnShelf, justLanded, liveLanded, readHidden, shelfOf } from "./core/landing";
 import { KV } from "./core/types";

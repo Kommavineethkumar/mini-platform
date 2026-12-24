@@ -41,6 +41,12 @@ export function freeOf({ doc, tree }: { doc: Doc; tree: Tree }, ids: readonly Sh
 export const stayedWords = (n: number, all = false): string =>
   `${n} locked ${n === 1 ? "shape" : "shapes"} stayed.${all ? ` Unlock ${n === 1 ? "it" : "them"} in Layers first.` : ""}`;
 
+/** Whether these are one line, not locked, whose label was put away from its middle. */
+export function labelOff(doc: Doc, ids: readonly ShapeId[]): boolean {
+  const s = ids.length === 1 && ids[0] ? doc.get(ids[0]) : undefined;
+  return isConnector(s) && !!s.text && s.labelAt !== undefined && s.cable === undefined && !isLocked(s);
+}
+
 /** The updates that turn `flag` on or off for these shapes: only those it changes. Off is stored as nothing at all. */
 export function flagOps(doc: Doc, ids: Iterable<ShapeId>, flag: LayerFlag, on: boolean): DocOp[] {
   const is = flag === "locked" ? isLocked : isHidden, ops: DocOp[] = [];

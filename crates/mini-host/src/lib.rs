@@ -114,6 +114,7 @@ pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speed
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod ask_every; // `asks: "every-time"`: an action the person allows run by run (CONTRACT § 4.2)
 pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
 pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
@@ -403,6 +404,7 @@ impl HostBuilder {
             binary_frame_sockets: Default::default(),
             wire: Default::default(),
             frame_source: Default::default(),
+            kept_downloads: Default::default(),
             services: services.clone(),
             decided,
             caps,
