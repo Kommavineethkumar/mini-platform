@@ -733,6 +733,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .ed-branch > svg { flex: none; margin-right: var(--sp-1); }
 .ed .ed-branch-n { max-width: 24ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .ed-branch-c { flex: none; }
+.ed .status .sb.ed-branch-one { flex: 0 1 auto; min-width: 0; }
+.ed .ed-branch-n + svg { margin: 0 0 0 var(--sp-1); }
+.ed .ed-branch-run { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-family: var(--mono); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; border-radius: var(--r-xs); }
+.ed .ed-branch-run:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ed .ed-branch:hover { color: var(--ink); }
 .ed .ed-branch:hover > span { text-decoration: underline; }
 .ed .ed-branch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }

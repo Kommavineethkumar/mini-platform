@@ -23,6 +23,8 @@ const viaShell: Send = (request) => mini.intents.send(request);
 export const showInFiles = (path: string, how: Send = viaShell) => send("show.file", { path: sentPath(path) }, "Could not show the file in Files. Try again.", how);
 /** A terminal in `dir`. It opens at its prompt, with `command` typed there when one comes along, and runs nothing. */
 export const openTerminalIn = (dir: string, how: Send = viaShell, command?: string) => send("open.terminal", { cwd: sentPath(dir), ...(command ? { command } : {}) }, "Could not open a terminal here. Try again.", how);
+/** `command` at a prompt in Terminal, never run. `folder`: absolute, where it ran before; else the workspace folder. */
+export const putAtPrompt = (command: string, folder?: string, how: Send = viaShell) => send("open.terminal", { cwd: folder || sentPath(""), command }, "Could not put the command in Terminal. Try again.", how);
 
 /**
  * "src/a.ts:12", or "src/a.ts:12-18" for a selection: what Quick open, compilers and other editors read. A selection that ends
