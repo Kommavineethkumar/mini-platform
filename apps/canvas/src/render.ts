@@ -4,6 +4,7 @@ import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { ARROW, arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
+import { isSourceLine } from "./fromLine";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
@@ -529,7 +530,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     if (s.stroke !== "none" && maxPx >= 6) { g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = stroke; g.strokeRect(m[4], m[5], s.w, s.h); }
     return;
   }
-  const showText = !editing && zoom >= 0.22 && pxH >= 14;
+  // A text box one line high is all words: it shows them for as long as the words around it show.
+  const showText = !editing && zoom >= 0.22 && pxH >= (s.kind === "text" ? 6 : 14);
   if (!plain) {
     g.save();
     g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -561,7 +563,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && showText) {
-    g.fillStyle = pal.ink;
+    g.fillStyle = isSourceLine(s) ? pal.muted : pal.ink;
     g.font = `${TEXT_SIZE}px ${pal.font}`;
     g.textBaseline = "top";
     g.save();

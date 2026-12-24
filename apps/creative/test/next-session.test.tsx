@@ -63,22 +63,30 @@ async function openEnded(rows: { id: string; value: SessionInfo }[]) {
   return list;
 }
 
+/** A row of What next, beside Start again; the menu is open after it. */
+const nextRow = async (name: string) => {
+  if (!document.querySelector('[role="menuitem"]')) await act(async () => { button("What next")?.click(); });
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.trim() === name);
+};
+
 describe("the next one", () => {
   it("starts from the end of a session, with its name, kind and voting rules, and offers what is still to do", async () => {
     const list = await openEnded([{ id: "old", value: info() }]);
-    await act(async () => { button(START_NEXT)?.click(); });
+    const start = await nextRow(START_NEXT);
+    await act(async () => { start?.click(); });
     await until(() => expect(root.querySelector(".last-time .catch-text")?.textContent).toContain("1 action"));
     const made = list.rows()[1];
     expect(made?.value).toEqual({ title: "Weekly sync", kind: "meeting", by: ANA, at: expect.any(Number) });
     expect((fx.rooms.get(`s.${made?.id}`) as Shared).value(RULES_ID)).toMatchObject({ votes: 3, hidden: false });
     // A session that has not run says nothing of a next one.
-    expect(button(START_NEXT)).toBeUndefined();
+    expect(await nextRow(START_NEXT)).toBeUndefined();
   });
 
   it("opens the one a teammate started or planned, instead of making another", async () => {
     const list = await openEnded([{ id: "old", value: info() }, { id: "new", value: info({ by: BEN, at: NOW - 10 }) }]);
-    expect(button(START_NEXT)).toBeUndefined();
-    await act(async () => { button(OPEN_NEXT)?.click(); });
+    expect(await nextRow(START_NEXT)).toBeUndefined();
+    const go = await nextRow(OPEN_NEXT);
+    await act(async () => { go?.click(); });
     await until(() => expect(root.querySelector(".last-time")).toBeTruthy());
     expect(list.rows()).toHaveLength(2);
   });
@@ -86,9 +94,10 @@ describe("the next one", () => {
   it("stays where it is and says why when it cannot be started", async () => {
     const list = await openEnded([{ id: "old", value: info() }]);
     list.gate.fail = new Error("No network");
-    await act(async () => { button(START_NEXT)?.click(); });
+    const start = await nextRow(START_NEXT);
+    await act(async () => { start?.click(); });
     await until(() => expect(root.querySelector(".creative-notice")?.textContent).toContain(NEXT_FAILED));
-    expect(button(START_NEXT)?.disabled).toBe(false);
+    expect(await nextRow(START_NEXT)).toBeTruthy();
   });
 });
 
