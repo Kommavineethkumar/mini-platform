@@ -29,7 +29,9 @@ async function startModel() {
     const body = JSON.parse(raw || "{}");
     const names = (body.tools ?? []).map((t) => t.function?.name).filter(Boolean);
     // Titles and other small requests bring no tools.
-    const plan = names.length ? model.turn(body.messages ?? [], names) : { text: "Notes" };
+    let plan = names.length ? model.turn(body.messages ?? [], names) : { text: "Notes" };
+    // An app's tools are looked up first, as a real model has to.
+    if (plan.tool && !names.some((n) => n.startsWith(plan.tool[0]))) plan = { tool: ["find_tools", { query: plan.tool[0].replaceAll("_", " ") }] };
     if (names.length) { model.seen.push(body.messages); model.names = names; }
     if (plan.hang) { req.socket.once("close", () => res.destroy()); return; }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
@@ -56,8 +58,9 @@ const call = async (method, path, body) => {
 const invoke = async (action, input) => (await call("POST", "/api/v1/actions/invoke", { action, input })).output;
 const notes = async (word) => ((await invoke("notes.list.v1", {})).notes ?? []).filter((n) => JSON.stringify(n).includes(word));
 const settings = (s) => call("PUT", `/api/v1/apps/${AGENT}/settings`, { defaultMode: "full", memory: false, planFirst: false, ...s });
-/** How many tool results the model has been given since the person's last message. */
-const results = (messages) => messages.slice(messages.findLastIndex((m) => m.role === "user" && !JSON.stringify(m.content).includes("[Mini went on")) + 1).filter((m) => m.role === "tool").length;
+const lookups = (messages) => new Set(messages.flatMap((m) => m.tool_calls ?? []).filter((c) => c.function.name === "find_tools").map((c) => c.id));
+/** How many tool results the model has been given since the person's last message, the look-ups of tools apart. */
+const results = (messages) => messages.slice(messages.findLastIndex((m) => m.role === "user" && !JSON.stringify(m.content).includes("[Mini went on")) + 1).filter((m) => m.role === "tool" && !lookups(messages).has(m.tool_call_id)).length;
 const all = (messages) => JSON.stringify(messages);
 const create = (title) => ({ tool: ["notes__create", { text: `# ${title}` }] });
 
