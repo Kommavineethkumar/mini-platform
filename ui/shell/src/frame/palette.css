@@ -222,7 +222,7 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 .pal-list { container: pal-list / inline-size; }
 @container pal-list (max-width: 24em) { .pal-kind { display: none; } }
 /* Nothing to list: the words stand in the middle of the room the rows would have. */
-.pal-results > .pal-empty:not(.pal-nomatch) { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); overflow-y: auto; }
+.pal-results > .pal-empty:not(.pal-nomatch) { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--sp-1); overflow-y: auto; }
 .pal-results > .pal-empty:not(.pal-nomatch) ~ .pal-list { flex: none; padding: 0; }
 .pal-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .pal-empty-acts:empty { display: none; }

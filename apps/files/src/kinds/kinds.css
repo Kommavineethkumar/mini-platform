@@ -58,7 +58,7 @@
 .kd-said h4 { margin: 0 0 var(--sp-05); font-family: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: inherit; color: var(--muted); }
 
 /* Sound and video. */
-.kd-sound { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-4); flex: 1; min-height: 0; overflow: auto; padding: var(--sp-6) var(--sp-4); }
+.kd-sound { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--sp-4); flex: 1; min-height: 0; overflow: auto; padding: var(--sp-6) var(--sp-4); }
 .kd-disc { display: grid; place-items: center; flex: none; width: 72px; height: 72px; border-radius: var(--r-2xl); background: var(--fill2); color: var(--muted); transition: color var(--dur-layout) var(--ease); }
 .kd-disc[data-on] { color: var(--ink); }
 .kd-now { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; }
