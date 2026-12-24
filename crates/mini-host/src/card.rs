@@ -323,6 +323,26 @@ fn duration_words(ms: u64) -> String {
 
 // ---------------------------------------------------------------- what the host can see in a request
 
+/// "Mon, Dec 28, 2026 at 14:00, for 30 minutes", when the input is a `start` on this computer's clock and `minutes`; with an `answer`
+/// instead, the time of the meeting that is answered and what is said to it. One that moves says when it `was`, and one that is called off
+/// has only its time.
+fn meeting_time(input: &Value) -> Option<String> {
+    let on = |v: &Value| Some(v.as_str()?.trim().parse::<jiff::civil::DateTime>().ok()?.strftime("%a, %b %-d, %Y at %H:%M").to_string());
+    let day = on(&input["start"])?;
+    if let Some(said) = text_of(&input["answer"]) {
+        return Some(format!("{day}\nYour answer: {said}"));
+    }
+    if input["minutes"].is_null() && input["event"].is_string() && input["to"].is_array() {
+        return Some(if input["onlyThisTime"] == true { format!("{day}\nOnly this time, the others stay") } else { day });
+    }
+    let minutes = input["minutes"].as_u64()?;
+    let (h, m) = (minutes / 60, minutes % 60);
+    let many = |n: u64, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+    let long = match (h, m) { (0, _) => many(m, "minute"), (_, 0) => many(h, "hour"), _ => format!("{} {}", many(h, "hour"), many(m, "minute")) };
+    let was = on(&input["was"]).map(|w| format!("Instead of {w}:\n")).unwrap_or_default();
+    Some(format!("{was}{day}, for {long}"))
+}
+
 fn text_of(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
 }
@@ -1126,6 +1146,11 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                         let old = was.as_deref().unwrap_or_default();
                         words_preview(&format!("Instead of “{}”:\n{t}", middle_ellipsis(old, 100)))
                     }
+                    // An answer to one message says which: “yes” to what is what the person agrees to.
+                    _ if s.text.is_some() && input["answering"].is_string() => {
+                        let one = input["answering"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+                        words_preview(&format!("Answers “{}”:\n{t}", middle_ellipsis(&one, 100)))
+                    }
                     // Whoever is named to look after the person's work, and what they are told, are said yes to as well.
                     (Some(until), _) => match (text_of(&input["cover"]), text_of(&input["note"])) {
                         (Some(who), note) => words_up_to(&format!("{t}\nUntil {until}\n{} covers{}", middle_ellipsis(&who, 60), note.map(|n| format!(": {n}")).unwrap_or_default()), 800),
@@ -1135,6 +1160,15 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     // The answers are what is said yes to: a question and five of them fit whole.
                     (None, answers) => words_up_to(&format!("{t}{answers}"), 800),
                 });
+                // A time others are asked to keep is said yes to first of all: when, how long, and that somebody is busy then.
+                if let Some(when) = meeting_time(input) {
+                    let busy = if input["anyway"] == true { "\nAlso if somebody is busy then" } else { "" };
+                    preview = Some(words_up_to(&format!("{when}{busy}{}", s.text.as_deref().map(|t| format!("\n{t}")).unwrap_or_default()), 800));
+                    if let Some(all) = input["to"].as_array().filter(|l| l.len() > 1) {
+                        let names: Vec<String> = all.iter().filter_map(text_of).map(|n| middle_ellipsis(&n, 40)).collect();
+                        where_ = cell(&format!("{app} · {}", names.join(", ")), None, false, 400);
+                    }
+                }
                 preview = preview.or_else(|| written(def, input, &["title", "name", "to"], inp.known));
             } else {
                 what = about(&titled(title_word.as_deref().unwrap_or(&r.summary)));
@@ -1860,6 +1894,25 @@ mod tests {
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": [] })).as_deref(), Some("Blue or green?\nTakes your answer back"));
         assert_eq!(words(json!({ "text": "See you Thursday", "was": "See you Tursday" })).as_deref(), Some("Instead of “See you Tursday”:\nSee you Thursday"));
         assert_eq!(words(json!({ "was": "See you Thursday" })).as_deref(), Some("See you Thursday"));
+        assert_eq!(words(json!({ "text": "Yes", "replyTo": 3, "answering": "Can you\ncome at one?" })).as_deref(), Some("Answers “Can you come at one?”:\nYes"));
+        // A meeting others are asked to: when and how long stand above the note, and everybody it goes to is named.
+        let meet = json!({ "to": ["Ben", "Vic"], "title": "Launch check", "start": "2026-12-28T14:00", "minutes": 90, "note": "Bring the list" });
+        assert_eq!(words(meet.clone()).as_deref(), Some("Mon, Dec 28, 2026 at 14:00, for 1 hour 30 minutes\nBring the list"));
+        assert_eq!(card_for(&team, &hand, meet, Some("run_1"), None, &Own::default()).r#where.text, "Platform tools · Ben, Vic");
+        assert_eq!(words(json!({ "to": ["Ben"], "title": "T", "start": "2026-12-28T09:05", "minutes": 60, "anyway": true })).as_deref(), Some("Mon, Dec 28, 2026 at 09:05, for 1 hour\nAlso if somebody is busy then"));
+        // An invitation that is answered: which time of it, and what is said.
+        let yes = json!({ "event": "e1", "title": "Launch check", "start": "2026-12-28T14:00", "answer": "Maybe", "note": "10 minutes late" });
+        assert_eq!(words(yes).as_deref(), Some("Mon, Dec 28, 2026 at 14:00\nYour answer: Maybe\n10 minutes late"));
+        // One that moves shows both times; one that is called off its time, and whether the others stay. Everybody on it is named.
+        let mut on = json!({ "event": "e1", "title": "Launch check", "to": ["Ben", "Vic"], "was": "2026-12-28T14:00", "start": "2026-12-29T09:30", "minutes": 30 });
+        assert_eq!(words(on.clone()).as_deref(), Some("Instead of Mon, Dec 28, 2026 at 14:00:\nTue, Dec 29, 2026 at 09:30, for 30 minutes"));
+        for gone in ["was", "minutes"] {
+            on.as_object_mut().unwrap().remove(gone);
+        }
+        assert_eq!(words(on.clone()).as_deref(), Some("Tue, Dec 29, 2026 at 09:30"));
+        on["onlyThisTime"] = json!(true);
+        assert_eq!(words(on.clone()).as_deref(), Some("Tue, Dec 29, 2026 at 09:30\nOnly this time, the others stay"));
+        assert_eq!(card_for(&team, &hand, on, Some("run_1"), None, &Own::default()).r#where.text, "Platform tools · Ben, Vic");
         // However long the old words are, the new ones are in sight.
         assert!(words(json!({ "text": "Short", "was": "x".repeat(900) })).unwrap().ends_with("x”:\nShort"));
         assert_eq!(ids(&c), OD);

@@ -1,5 +1,5 @@
 // Sites: who the person follows. Pressing one shows all of its posts and what can be changed about it.
-import { Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Toggle } from "@mini/kit";
+import { Button, Dialog, Field, Icon, MenuItem, MenuSep, Toggle } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { PAGE_CHANGED } from "../core/net";
 import { KINDS, kindOfAll } from "../core/plays";
@@ -39,7 +39,7 @@ export function SitesTab({ store, state, onSite }: { store: Store; state: State;
   return (
     <>
       {state.sites.length > LONG && <Filter value={query} onChange={setQuery} label="Search sites" />}
-      <Rows>
+      <Rows keys={sites.map((s) => `site:${s.id}`)}>
         {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
         <ul role="list" class="group sites">
           {sites.map((s) => (
@@ -73,7 +73,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
   return (
     <div class="site mini-settle-sm" key={site.id}>
       <div class="site-bar">
-        <IconButton icon="left" label="Back to sites" onClick={onBack} />
+        <Button kind="ghost" size="sm" icon="left" onClick={onBack}>Back to sites</Button>
         <span class="grow" />
         <MoreMenu label="Site options" text="Site options">{(close) => <>
           <MenuItem icon="refresh" onClick={() => { close(); void store.checkSite(site); }}>Look for new posts</MenuItem>
@@ -101,7 +101,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
       {posts === undefined ? <RowSkeletons n={4} /> : posts.length === 0
         ? <div class="end blank"><p class="end-title">No posts yet</p><p class="end-sub">New ones show here when the site publishes them.</p></div>
         : (
-          <Rows>
+          <Rows keys={posts.map((p) => keyOf({ kind: "post", siteId: p.siteId, id: p.id }))}>
             {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
             <ul role="list" class="group">{posts.map((p) => <PostRow key={p.id} post={p} store={store} current={now === keyOf({ kind: "post", siteId: p.siteId, id: p.id })} onOpen={onOpen} />)}</ul>
           </Rows>

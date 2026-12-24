@@ -1,14 +1,9 @@
 // How Shared costs moves (docs/design/design-system/motion.md): amounts that a press changed roll, what a press put on screen settles,
 // and what a choice in the cost form opens makes room for itself. Rows follow the kit's useListMotion. Nothing moves by itself or
 // while someone types.
-import { afterUnfold, beforeUnfold, personActed, RollingTally, SETTLE_SM, settle, type Unfold } from "@mini/kit";
+import { afterUnfold, beforeUnfold, personActed, SETTLE_SM, settle, type Unfold } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-
-/** The words of a sentence that hold a digit: an amount stays whole, with its sign and the spaces some languages write in it. */
-const FIGURE = /([^ ]*\d[^ ]*)/;
-/** A sentence whose amounts roll when a press changed them. At rest it is the plain sentence, and a number being typed never rolls. */
-export const Figures = ({ text }: { text: string }) => <>{text.split(FIGURE).map((part, i) => (i % 2 ? <RollingTally key={i} class="figure" value={part} /> : part))}</>;
 
 /** True in the render where `value` is not what the last one drew. */
 export function useChanged(value: unknown): boolean {

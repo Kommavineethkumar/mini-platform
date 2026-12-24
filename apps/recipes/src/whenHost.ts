@@ -142,16 +142,17 @@ export function whenHost<Entry extends { enabled: boolean }>(d: WhenDeps<Entry>)
    * One more start of this routine by something that happened, or false when it is one too many in ten minutes: it is paused
    * then, saying so, because it may be starting itself. (The host counts the files.)
    */
-  async function mayStart(ctx: WorkerCtx, r: Routine): Promise<boolean> {
+  async function mayStart(ctx: WorkerCtx, r: Routine, by?: { key: string; max: number; within: number; reason: string }): Promise<boolean> {
+    const key = KEY.starts + (by ? by.key : r.id);
     for (let i = 0; i < 5; i++) {
-      const last = await d.get<number[]>(ctx, KEY.starts + r.id);
-      const starts = countStart(last, Date.now());
+      const last = await d.get<number[]>(ctx, key);
+      const starts = countStart(last, Date.now(), by?.max, by?.within);
       if (!starts) {
-        await d.del(ctx, KEY.starts + r.id);
-        await d.pause(ctx, r, FLOOD_REASON);
+        await d.del(ctx, key);
+        await d.pause(ctx, r, by?.reason ?? FLOOD_REASON);
         return false;
       }
-      if (await d.swap(ctx, KEY.starts + r.id, last, starts)) return true;
+      if (await d.swap(ctx, key, last, starts)) return true;
     }
     return false;
   }

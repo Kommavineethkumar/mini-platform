@@ -4,7 +4,7 @@ import { useBrought } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { asksFirstStep, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus } from "@mini/kit";
+import { asksFirstStep, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus, RollingFigures } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
@@ -18,7 +18,7 @@ import { EntryList } from "./EntryList";
 import { ImportDialog } from "./ImportDialog";
 import { entriesWord } from "./importPlan";
 import { MonthSide } from "./MonthSide";
-import { Figures, useSettled } from "./motion";
+import { useSettled } from "./motion";
 import { SearchView } from "./SearchView";
 import { SoFarDialog } from "./SoFarDialog";
 import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
@@ -208,6 +208,8 @@ export function App() {
     } catch (e) { fail(e); }
   }
   const closeSearch = (): void => { setSearching(false); setTimeout(() => searchButton.current?.querySelector("button")?.focus(), 0); };
+  /** The Agent reads the photo and shows one card to check; nothing is written here until the person saves it there. */
+  const fromReceipt = (): void => pickReceipt((ask) => mini.intents.send(ask), (m) => fail(new Error(m)));
   const pick = (run: () => void) => (): void => { setMenu(null); run(); };
 
   const oldest = setup.months[setup.months.length - 1] ?? thisMonth, latest = setup.months[0] && setup.months[0] > thisMonth ? setup.months[0] : thisMonth;
@@ -229,6 +231,7 @@ export function App() {
           <div class="first-ways">
             <p class="muted">{`Or see where ${monthName(thisMonth, today)} went, all at once.`}</p>
             <div><Button haspopup="dialog" onClick={() => setPanel("so-far")}>Add the month so far</Button><Button icon="upload" haspopup="dialog" onClick={() => setPanel("import")}>Import a file</Button></div>
+            <p class="first-note muted">Have a receipt? <LinkButton size="inline" onClick={fromReceipt}>Add it from a photo</LinkButton></p>
             <p class="first-note muted">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" onClick={() => setPanel("currency")}>Change currency</LinkButton></p>
           </div>
         </EmptyPanel>
@@ -246,7 +249,7 @@ export function App() {
           <div ref={monthBox} class="month">
             {(data.count > 0 || (data.limit !== null && month === thisMonth)) && <MonthSide desk={desk} data={data} filter={only} setFilter={setFilter} />}
             <div ref={entriesBox} class="list">
-              {only && <p class="filter-line"><Chip pressed onRemove={() => setFilter(null)} removeLabel="Show all categories">{only}</Chip> <span class="muted num"><Figures key={`${data.month} ${only}`} text={`${entriesWord(entries.length)}, ${onlySum}`} /></span></p>}
+              {only && <p class="filter-line"><Chip pressed onRemove={() => setFilter(null)} removeLabel="Show all categories">{only}</Chip> <span class="muted num"><RollingFigures key={`${data.month} ${only}`} text={`${entriesWord(entries.length)}, ${onlySum}`} /></span></p>}
               {data.count > 0
                 ? <EntryList key={`${data.month} ${only ?? ""}`} desk={desk} entries={entries} newest={newest} plainCategory={only !== null} />
                 : <EmptyPanel size="compact" icon="note" title={`Nothing written down in ${monthName(month, today)}`} body={month === thisMonth ? "Type an amount and what it was for in the line at the top." : undefined} />}
@@ -262,6 +265,7 @@ export function App() {
           <MenuItem icon="tag" onClick={pick(() => setPanel("categories"))}>Categories</MenuItem>
           <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={pick(() => setPanel("currency"))}>Currency</MenuItem>
           <MenuSep />
+          <MenuItem icon="image" onClick={pick(fromReceipt)}>Add from a receipt</MenuItem>
           <MenuItem icon="upload" onClick={pick(() => setPanel("import"))}>Import a file</MenuItem>
           {data.count > 0 && <MenuItem icon="download" onClick={pick(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
           <MenuItem icon="download" onClick={pick(() => void download())}>Export everything</MenuItem>

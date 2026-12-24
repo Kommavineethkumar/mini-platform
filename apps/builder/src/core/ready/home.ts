@@ -11,7 +11,7 @@ const shopping: ReadySpec = {
   main: "items",
   views: {
     items: { kind: "list", label: "To buy", about: "what to buy by aisle, with what is in the basket below", table: "items", search: js("(r) => [r.item, r.amount, r.aisle]"),
-      sort: js("(a, b) => a.got - b.got || AISLES.indexOf(a.aisle) - AISLES.indexOf(b.aisle) || a.createdAt - b.createdAt"), group: js('(r) => (r.got ? "In the basket" : r.aisle)'),
+      sort: js("(a, b) => a.got - b.got || aisleAt(a) - aisleAt(b) || a.createdAt - b.createdAt"), group: js('(r) => (r.got ? "In the basket" : r.aisle)'),
       quick: { label: "Add something to buy", hint: "Add something, like 2 lemons", makes: js("fromWords") }, sweep: "Clear the basket", empty: ["Nothing to buy", "Type what you need above. It goes under its aisle by itself."] },
   },
   show: { items: { side: js("(r) => r.amount"), done: js("(r) => r.got"), tick: js("(r) => ({ got: !r.got })"), tickWord: "In the basket" } },
@@ -31,7 +31,8 @@ const AISLE_WORDS = {
   "Drinks": "water juice coffee tea cola beer wine",
   "Household": "soap paper shampoo toothpaste detergent sponge foil battery bulb bag",
 };
-const AISLES = [...Object.keys(AISLE_WORDS), "Other"];
+const AISLES = keeps("items").words("aisle");
+const aisleAt = (r) => AISLES.indexOf(r.aisle);
 function aisleFor(item) {
   const words = item.toLowerCase();
   // Where the same thing was put the last time comes first.
@@ -115,24 +116,14 @@ const spentIn = (m) => rows("spending").filter((r) => r.date.startsWith(m));
 const spentOn = (category) => sum(spentIn(shownMonth).filter((r) => r.category === category.id));
 const monthWords = (m) => asDate(\`\${m}-01\`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 
-// The money of the place this computer is set to, until the person picks another. It only changes how an amount is written.
-const CURRENCIES = { US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", GB: "GBP", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", BR: "BRL", MX: "MXN", ZA: "ZAR", NG: "NGN", KE: "KES", CH: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", TR: "TRY", ID: "IDR", PH: "PHP", SG: "SGD", AE: "AED", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", PT: "EUR", AT: "EUR", BE: "EUR", FI: "EUR", GR: "EUR" };
-const currency = () => load("currency", CURRENCIES[(navigator.language || "").split("-").pop()] || "USD");
-const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency() }).format(n);
-
-/** Above the overview: a month back or on, and the currency. */
+/** Above the overview: a month back or on. */
 function monthBar() {
   const step = (words, by) => {
     const el = button(words, "", () => { const d = asDate(\`\${shownMonth}-01\`); d.setMonth(d.getMonth() + by); shownMonth = dayOf(d).slice(0, 7); draw(); });
     el.dataset.key = words;
     return el;
   };
-  const pick = make("select", "field", ...[...new Set(Object.values(CURRENCIES))].sort().map((c) => new Option(c, c)));
-  pick.value = currency();
-  pick.dataset.key = "currency";
-  pick.setAttribute("aria-label", "Currency");
-  pick.addEventListener("change", () => { save("currency", pick.value); draw(); });
-  return make("div", "toolbar bar", make("h2", "grow", monthWords(shownMonth)), step("Previous month", -1), step("Next month", 1), pick);
+  return make("div", "toolbar bar", make("h2", "grow", monthWords(shownMonth)), step("Previous month", -1), step("Next month", 1));
 }`),
   fresh: { spending: js("() => ({ date: today() })") },
   check: { spending: js('(v) => (v.amount > 0 ? "" : "Give an amount above zero.")') },

@@ -3,10 +3,11 @@ import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { DryGhost, type DryMark } from "./BarDryRun";
-import type { Row } from "./core";
+import { categoryName, type Row } from "./core";
 import type { Busy } from "./day/around";
 import { EventRow, MoreEvents } from "./day/EventRow";
 import { clockAt, DAY, freeWords, type Gap, minutesOf, rangeWords, timeline, type TimelineRow, toMinutes, type Work } from "./dayTime";
+import { ItemRow } from "./ItemRow";
 import { clockWord } from "./planTimes";
 
 /** An hour's status in plain words; an unknown one shows as it is. */
@@ -42,11 +43,11 @@ export function Timeline({ hours, today, now, work, dryMark, events, onEvent, pl
     </button>;
     if (r.kind === "event") return <EventRow key={`event-${r.event.start}-${r.event.end}-${r.event.title}`} event={r.event} over={r.over} onOpen={onEvent}/>;
     if (r.kind === "more") return <MoreEvents key="more" count={r.count} open={all} onToggle={() => setAll(!all)}/>;
-    const h = r.hour, on = placed(h);
-    return <article key={h.id} data-row={String(h.id)} class={`cap-row${h.status === "completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}>{edit(h) || <>
+    const h = r.hour, on = placed(h), form = edit(h);
+    return <ItemRow key={h.id} editing={!!form} data-row={String(h.id)} data-flip-key={String(h.id)} class={`cap-row${h.status === "completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}>{form || <>
       <div class="row-main"><strong><span class="time">{clockWord(h.startTime)}</span> · {String(h.intention)}</strong>{r.now && <span class="badge-new">Now</span>}
-        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {String(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
+        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {categoryName(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
       {h.status !== "completed" && <div class="row-acts">{actions(h)}</div>}
-    </>}</article>;
+    </>}</ItemRow>;
   })}</>;
 }

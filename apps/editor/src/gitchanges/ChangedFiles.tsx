@@ -4,9 +4,10 @@
 // Find in files. Files another app asked for (`show.changes`) come first, the rest behind one row. Review looks at them one after
 // another (ReviewPane.tsx). A press opens a file at its first change; a deleted one shows what was in it, here. It writes nothing to git.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, EmptyPanel, formatShortcut, Icon, IconButton, Kbd, Spinner, useFocusScope } from "@mini/kit";
+import { Button, EmptyPanel, formatShortcut, Icon, IconButton, Kbd, useExit, useFocusScope, Spinner, Waiting } from "@mini/kit";
 import { fileIcon } from "../fileIcon";
 import { useGiveBack } from "../keyboard";
+import { useSwapped } from "../motion";
 import { basename, dirname } from "../paths";
 import { RepoChoice } from "../repos/RepoChoice";
 import { useRepoDir } from "../repos/useRepoHere";
@@ -40,6 +41,8 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
   const root = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), id = useId();
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
+  useExit(root);
+  useSwapped(root, gone?.path ?? "", ":scope > :not(.qo-in, .qo-foot)");
 
   const filter = files.length > FILTER_FROM || !!q, words = q.trim().toLowerCase();
   const found = words ? files.filter((f) => f.path.toLowerCase().includes(words) || f.from?.toLowerCase().includes(words)) : split && !others ? first : files, rows = found.slice(0, MAX_ROWS);
@@ -84,7 +87,7 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
             {files.length > 0 && <>{filesLabel(files.length)}{sum && <> <span class="num"><span class="add">+{sum.added.toLocaleString("en-US")}</span> <span class="del">−{sum.removed.toLocaleString("en-US")}</span></span></>}{checked && <span class="gitc-done">{look.left ? `${done} of ${look.queue.length} looked at` : "All looked at"}</span>}{unsaved && ". Edits you have not saved are not in here."}</>}
             {same > 0 && files.length > 0 && <div>{sameWords(same, first.length > 0)}</div>}
           </div>
-          {loading && <div class="gitc-wait"><Spinner size={14} color="var(--muted)" label="Reading what changed" /></div>}
+          {loading && <Waiting class="gitc-wait"><Spinner size={14} color="var(--muted)" label="Reading what changed" /></Waiting>}
           {why && <EmptyPanel size="compact" icon={why.kind === "access" ? "lock" : why.kind === "failed" ? "warn" : "info"} title={why.words}
             action={why.kind === "access" ? { label: "Open in Library", onClick: onLibrary } : why.kind === "failed" ? { label: "Try again", onClick: () => void git.refresh() } : undefined} />}
           {git.listed && !why && !files.length && <EmptyPanel size="compact" icon="check" title="Nothing has changed since your last commit" />}

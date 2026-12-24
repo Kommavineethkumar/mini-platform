@@ -141,10 +141,20 @@ const CATALOG_OUTRO = [
 /** Only a planner writes a brief. */
 const CATALOG_BRIEF = "In the brief's MINI line write each call (mini.watch or mini.use) with its id, the input sent and the fields read from the answer.";
 
+/** A long note on a field ("local time, YYYY-MM-DDTHH:mm") is written out once in a line; the next fields say "same". */
+function sayOnce(returns: string): string {
+  let last = "";
+  return returns.replace(/ \(([^()]{16,})\)/g, (all, note: string) => {
+    if (note === last) return " (same)";
+    last = note;
+    return all;
+  });
+}
+
 function catalogLine(a: CatalogAction): string {
   const about = a.about && a.about.toLowerCase() !== a.title.toLowerCase() ? ` ${a.about}.` : "";
   const input = a.fields.length ? ` Input: ${a.fields.join(", ")}.` : "";
-  const returns = a.returns ? ` Returns: ${a.returns}.` : "";
+  const returns = a.returns ? ` Returns: ${sayOnce(a.returns)}.` : "";
   return `- ${a.id} (${a.app}): ${a.title}.${about}${input}${returns}`;
 }
 

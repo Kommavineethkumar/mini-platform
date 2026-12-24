@@ -133,4 +133,12 @@ describe("a shared item somebody deleted", () => {
     expect(t.live().map((v) => v.of)).toEqual(["i2"]);
     expect(words(asha)).toEqual([]);
   });
+
+  it("empty removes everything kept, for everyone", async () => {
+    const asha = t.person("Asha"), ben = t.person("Ben");
+    await asha.keep("i1", item("one")); await asha.keep("i2", item("two", "i2"));
+    await ben.open(); await ben.empty(); await rest(5);
+    expect(t.live()).toEqual([]);
+    expect(asha.deleted(none)).toEqual([]);
+  });
 });

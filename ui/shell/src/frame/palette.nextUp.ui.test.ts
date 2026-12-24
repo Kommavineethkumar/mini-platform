@@ -18,7 +18,7 @@ import { must } from "../testSupport";
 const A = (id: string, appId: string, appName: string, title: string, sideEffect = "none") => ({ id, appId, appName, title, sideEffect, input: { type: "object", properties: {} } });
 const ACTIONS = [
   A("schedule.events.list.v1", "dev.mini.schedule", "Schedule", "Read my schedule"),
-  A("schedule.event.join.v1", "dev.mini.schedule", "Schedule", "Join meeting", "local"),
+  A("schedule.event.join.v1", "dev.mini.schedule", "Schedule", "Join a meeting", "local"),
   A("schedule.event.create.v1", "dev.mini.schedule", "Schedule", "Add an event", "local"),
   A("teamboard.tasks.list.v1", "dev.mini.teamboard", "Board", "List tasks"),
   A("teamboard.task.update.v1", "dev.mini.teamboard", "Board", "Update a task", "local"),

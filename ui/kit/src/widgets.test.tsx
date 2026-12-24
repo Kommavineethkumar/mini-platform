@@ -544,6 +544,9 @@ describe("rows held back", () => {
   });
 
   it("are counted in words where the app never sent them, and no button shows for nothing", () => {
+    // One count at a time: what the app never sent is counted once the rows it did send are shown.
+    draw({ value: 20 }, false);
+    expect([...root.querySelectorAll(".wv-more")].map((x) => x.textContent)).toEqual(["Show 2 more"]);
     draw({ value: 20 }, true);
     expect([shown(), root.querySelector("div.wv-more")?.textContent]).toEqual([6, "+14 more"]);
     draw({ items: rows.slice(0, 3) }, false);

@@ -26,14 +26,14 @@ describe("noFolderReason", () => {
 });
 
 describe("noFolderView", () => {
-  it("a local workspace that never had a folder offers Choose folder", () => {
+  it("a local workspace that never had a folder offers to set one up", () => {
     const v = noFolderView({ workspace: "local:ws_1", reason: {}, hadFolder: false });
-    expect(v).toMatchObject({ kind: "never", title: "No folder in this workspace", canChoose: true });
+    expect(v).toMatchObject({ kind: "never", title: "No folder in this workspace", canChoose: true, verb: "Set up a folder" });
     expect(v.body).toBe("This workspace doesn't have a folder yet, so Files has nothing to show.");
   });
   it("a local workspace whose folder Files saw before reads as moved or removed", () => {
     const v = noFolderView({ workspace: "local:ws_1", reason: {}, hadFolder: true });
-    expect(v).toMatchObject({ kind: "gone", title: "This workspace's folder is missing", canChoose: true });
+    expect(v).toMatchObject({ kind: "gone", title: "This workspace's folder is missing", canChoose: true, verb: "Choose folder" });
     expect(v.body).toMatch(/moved, renamed or removed/);
   });
   it("a team workspace offers Choose folder, for this computer", () => {

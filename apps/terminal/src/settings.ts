@@ -52,8 +52,14 @@ export interface TermSettings {
   labsSetups: boolean;
   /** Labs: Run a project's scripts (scriptsLab.tsx). */
   labsScripts: boolean;
+  /** Labs: Work through a note's commands (steps/). */
+  labsNoteSteps: boolean;
   /** Labs: Say what you want done, and what went wrong (sayit/). A command from plain words, and plain words for a failure; put at the prompt, never run. */
   labsSayIt: boolean;
+  /** Labs: Time left, and a time to run it later (runtime/). */
+  labsRunTime: boolean;
+  /** Labs: A card for the last command (runcard/). The status pill opens what the run left behind and what to do with it. */
+  labsRunCard: boolean;
   /** Labs: Run again when you save (repeatLab.tsx). */
   labsRepeat: boolean;
   /** Labs: Save a session as a note (sessionNote.ts, sessionNoteLab.tsx). The commands and output the person keeps go to Notes, which saves on a press there. */
@@ -104,7 +110,10 @@ export const DEFAULTS: TermSettings = {
   labsCoverSecrets: false,
   labsSetups: false,
   labsScripts: false,
+  labsNoteSteps: false,
   labsSayIt: false,
+  labsRunTime: false,
+  labsRunCard: false,
   labsRepeat: false,
   labsSessionNote: false,
   shellIntegration: true,
@@ -210,7 +219,10 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     labsAfterFail: typeof r.labsAfterFail === "boolean" ? r.labsAfterFail : DEFAULTS.labsAfterFail,
     labsSetups: typeof r.labsSetups === "boolean" ? r.labsSetups : DEFAULTS.labsSetups,
     labsScripts: typeof r.labsScripts === "boolean" ? r.labsScripts : DEFAULTS.labsScripts,
+    labsNoteSteps: typeof r.labsNoteSteps === "boolean" ? r.labsNoteSteps : DEFAULTS.labsNoteSteps,
     labsSayIt: typeof r.labsSayIt === "boolean" ? r.labsSayIt : DEFAULTS.labsSayIt,
+    labsRunTime: typeof r.labsRunTime === "boolean" ? r.labsRunTime : DEFAULTS.labsRunTime,
+    labsRunCard: typeof r.labsRunCard === "boolean" ? r.labsRunCard : DEFAULTS.labsRunCard,
     labsRepeat: typeof r.labsRepeat === "boolean" ? r.labsRepeat : DEFAULTS.labsRepeat,
     labsSessionNote: typeof r.labsSessionNote === "boolean" ? r.labsSessionNote : DEFAULTS.labsSessionNote,
     shellIntegration: typeof r.shellIntegration === "boolean" ? r.shellIntegration : DEFAULTS.shellIntegration,

@@ -204,4 +204,23 @@ describe("a running toast action", () => {
     show([{ id: 1, text: "Saved", actions: [{ label: "Undo", run: () => {}, disabled: true }] }]);
     expect(present(root.querySelector<HTMLButtonElement>(".mini-toast .ta button")).disabled).toBe(true);
   });
+
+  it("one whose action took it away leaves a fading picture, out of the way of the next", () => {
+    vi.useFakeTimers();
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+    proto.animate = () => ({ onfinish: null, oncancel: null });
+    const css = document.head.appendChild(document.createElement("style"));
+    css.textContent = ".mini-toast { position: absolute; --exit: on; }";
+    show([{ id: 1, text: "Note moved to Trash", actions: [{ label: "Undo", run: () => {} }] }]);
+    show([]);
+    const picture = present(root.querySelector<HTMLElement>("[data-exit]"));
+    expect([picture.textContent?.includes("Note moved to Trash"), picture.getAttribute("aria-hidden"), picture.hasAttribute("inert")]).toEqual([true, "true", true]);
+    show([{ id: 2, text: "Note restored" }]);
+    expect(root.querySelectorAll(".mini-toast:not([data-exit])")).toHaveLength(1);
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(root.querySelector("[data-exit]")).toBeNull();
+    css.remove();
+    delete proto.animate;
+    vi.useRealTimers();
+  });
 });

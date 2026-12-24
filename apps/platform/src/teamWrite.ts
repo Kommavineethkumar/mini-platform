@@ -7,7 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { HANDOVER_SUBJECT, NO_WORDS, encodeMentions, handoverBody, noteLine, viaWords, type Person } from "@mini/sdk/conversations";
 import { parseConversation, parseMessage, type Address, type MailItem, type Message } from "@mini/types";
 import type { CoreOp } from "@mini/types/coreRoom";
-import { DECISIONS_MAX, ID, applyChange, decisionsFull, entryValue, parseEntry, viaName, type Actor, type DiscussionChange, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { DECISIONS_MAX, ID, applyChange, decisionsFull, entryValue, parseEntry, viaName, type Actor, type Decision, type DiscussionChange, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { SHARED_TITLE_MAX, parseSharedItem } from "@mini/types/sharedItem";
 import { SHELF_MAX, SHELF_NOTE_MAX, cleanNote, firstPos, parseShelfEntry, shelfOrder, shelfValue, type ShelfEntry } from "@mini/types/teamShelf";
@@ -81,11 +81,23 @@ export function saidBy(v: unknown, what: string, max: number, need: boolean): st
 
 // ---------------------------------------------------------------- the discussion
 
-export async function send(ctx: WorkerCtx, at: Place, item: Item, body: string, subject?: string): Promise<{ channel: MailItem; message: Message }> {
+/** One message of a conversation by its number, as it stands now. */
+export async function messageAt(ctx: WorkerCtx, at: Place, c: MailItem, seq: number): Promise<Message> {
+  const r = await portal<{ messages?: unknown[] }>(ctx, "GET", orgPath(at, `conversations/${enc(c.id)}/messages?since=${seq - 1}&limit=1`));
+  const m = (Array.isArray(r?.messages) ? r.messages : []).map(parseMessage).find((x) => x?.conversation === c.id && x.seq === seq);
+  if (!m) throw coded("not_found", `There is no message ${seq} in this conversation.`);
+  return m;
+}
+/** The words the card shows of a message have to be what it says now. */
+export function saysStill(m: Message, c: MailItem, said: unknown, field: string): void {
+  if (flat(String(said ?? "")) !== flat(words(m.body, c.names ?? {}))) throw coded("invalid_input", `That is not what the message says now. Read it again, and give ${field} exactly as it stands there.`);
+}
+
+export async function send(ctx: WorkerCtx, at: Place, item: Item, body: string, more: { subject?: string; replyTo?: string } = {}): Promise<{ channel: MailItem; message: Message }> {
   try {
     // Joining makes the channel when this is the first word about the item, as writing in Mini does.
     const channel = await joinChannel(ctx, at, item);
-    const r = await portal<{ message?: unknown }>(ctx, "POST", orgPath(at, `conversations/${enc(channel.id)}/messages`), { body, clientId: `platform-${newId()}`, ...(subject ? { subject } : {}) });
+    const r = await portal<{ message?: unknown }>(ctx, "POST", orgPath(at, `conversations/${enc(channel.id)}/messages`), { body, clientId: `platform-${newId()}`, ...more });
     const message = parseMessage(r?.message);
     if (!message) throw coded("not_found", "The Portal did not answer properly, so it is not known whether that was sent. Read the discussion before you try again.");
     return { channel, message };
@@ -108,11 +120,22 @@ export async function mentioned(ctx: WorkerCtx, at: Place, text: string, mention
   return picked;
 }
 
-export async function reply(ctx: WorkerCtx, input: ItemInput & { text?: unknown; mention?: unknown }): Promise<{ sent: true; seq: number; notReached?: string[]; note?: string }> {
-  const text = saidBy(input.text, "The comment", COMMENT_MAX, true);
-  const at = await placeOf(ctx), item = itemOf(input, await seenBy(ctx, at, discussionEntryId(askedItem(input).app, askedItem(input).key)));
-  const picked = await mentioned(ctx, at, text, input.mention, "comment");
-  const { channel, message } = await send(ctx, at, item, encodeMentions(text, picked));
+/** The comment that is answered, as the person was shown it. */
+async function commentAt(ctx: WorkerCtx, at: Place, item: Item, known: boolean, seq: number, said: unknown): Promise<Message> {
+  const c = await channelOf(ctx, at, item);
+  if (!c) throw known ? notOpened(at) : coded("not_found", "Nobody has written about this item yet, so there is no comment to answer.");
+  const m = await messageAt(ctx, at, c, seq);
+  if (m.removed) throw coded("not_found", "That comment was taken back, so there is nothing to answer.");
+  saysStill(m, c, said, "answering");
+  return m;
+}
+
+export async function reply(ctx: WorkerCtx, input: ItemInput & { text?: unknown; mention?: unknown; replyTo?: unknown; answering?: unknown }): Promise<{ sent: true; seq: number; notReached?: string[]; note?: string }> {
+  const text = saidBy(input.text, "The comment", COMMENT_MAX, true), one = input.replyTo === undefined ? null : seqOf(input.replyTo);
+  if ((one === null) !== (input.answering === undefined)) throw coded("invalid_input", "To answer one comment, give replyTo (its number) and answering (its words) together.");
+  const at = await placeOf(ctx), seen = await seenBy(ctx, at, discussionEntryId(askedItem(input).app, askedItem(input).key)), item = itemOf(input, seen);
+  const [picked, answered] = await Promise.all([mentioned(ctx, at, text, input.mention, "comment"), one === null ? null : commentAt(ctx, at, item, !!seen.entry, one, input.answering)]);
+  const { channel, message } = await send(ctx, at, item, encodeMentions(text, picked), answered ? { replyTo: answered.id } : {});
   const missed = picked.length ? await notReached(ctx, at, channel.id, picked) : [];
   const done = { sent: true as const, seq: message.seq, ...(missed.length ? { notReached: missed } : {}) };
   try { await changeEntry(ctx, at, item, channel.id, { kind: "said", seq: message.seq, at: message.at, by: at.me }); return done; } catch (e) {
@@ -133,7 +156,7 @@ export async function handOver(ctx: WorkerCtx, input: ItemInput & { to?: unknown
   const asked = askedItem(input), at = await placeOf(ctx), item = itemOf(input, await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)));
   const to = await personNamed(ctx, at, input.to), via = agentName(ctx.actor);
   if (to.id === at.me.id) throw coded("invalid_input", `That is ${at.me.name}, who you work for. Hand it to a teammate.`);
-  const { channel, message } = await send(ctx, at, item, handoverBody(to.id, note), HANDOVER_SUBJECT);
+  const { channel, message } = await send(ctx, at, item, handoverBody(to.id, note), { subject: HANDOVER_SUBJECT });
   const told = !(await notReached(ctx, at, channel.id, [{ address: `user:${to.id}` as Address, name: to.name }])).length;
   const words = told ? [] : [`${to.name} cannot open this ${at.kind}, so they were not told.`];
   try { await changeEntry(ctx, at, item, channel.id, { kind: "hand", seq: message.seq, at: message.at, by: at.me, to, ...(via ? { via } : {}) }); } catch (e) {
@@ -156,24 +179,32 @@ export const seqOf = (v: unknown): number => {
   if (!Number.isSafeInteger(v) || (v as number) < 1) throw coded("invalid_input", "seq must be the comment's number, as platform.team.discussion.read.v1 gives it.");
   return v as number;
 };
-const room = (e: DiscussionEntry | null, id: string): void => {
-  if (decisionsFull(e, id)) throw coded("conflict", `This item holds ${DECISIONS_MAX} decisions already. Take one off first.`);
+const room = (e: DiscussionEntry | null, id: string, instead?: string): void => {
+  if (decisionsFull(e, id, instead)) throw coded("conflict", `This item holds ${DECISIONS_MAX} decisions already. Take one off first, or name the one it takes the place of in was.`);
 };
+/** The decision a new one takes the place of, by the words the person sees on the card. None when none was named. */
+function replaced(e: DiscussionEntry | null, was: unknown): Decision | undefined {
+  if (was === undefined) return undefined;
+  const line = saidBy(was, "The earlier decision", COMMENT_MAX, true), all = e?.decided ?? [], old = all.find((d) => flat(d.text) === flat(line));
+  if (!old) throw coded("not_found", all.length ? `No decision about this item says that. What stands: ${all.map((d) => `“${d.text}”`).join(", ")}.` : "Nothing is decided about this item, so there is nothing to replace.");
+  return old;
+}
 
 /**
  * Mark a comment as decided, which everyone in the place sees at the top of the item's discussion. Without `seq` the words are a new
  * comment, sent and marked in one go: what was agreed somewhere else. The words are on the card, so a comment that says something
- * else is refused.
+ * else is refused. With `was`, it takes the place of the decision that says so, which stays in view as what it was before.
  */
-export async function decide(ctx: WorkerCtx, input: ItemInput & { text?: unknown; seq?: unknown }): Promise<{ changed: boolean; seq?: number; note?: string }> {
+export async function decide(ctx: WorkerCtx, input: ItemInput & { text?: unknown; seq?: unknown; was?: unknown }): Promise<{ changed: boolean; seq?: number; note?: string }> {
   const text = saidBy(input.text, "The decision", COMMENT_MAX, true), seq = input.seq === undefined ? null : seqOf(input.seq);
   const asked = askedItem(input), at = await placeOf(ctx), seen = await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)), item = itemOf(input, seen), via = agentName(ctx.actor);
-  const marked = (m: Message, line: string): DiscussionChange => ({ kind: "decide", decision: { id: m.id, seq: m.seq, text: line || NO_WORDS, by: at.me, at: Date.now(), ...(via ? { via } : {}) } });
+  const old = replaced(seen.entry, input.was), instead = old ? { instead: old.id } : {};
+  const marked = (m: Message, line: string): DiscussionChange => ({ kind: "decide", decision: { id: m.id, seq: m.seq, text: line || NO_WORDS, by: at.me, at: Date.now(), ...(via ? { via } : {}) }, ...instead });
   if (seq === null) {
-    room(seen.entry, "");
+    room(seen.entry, "", old?.id);
     const { channel, message } = await send(ctx, at, item, text);
     try {
-      await changeEntry(ctx, at, item, channel.id, [{ kind: "said", seq: message.seq, at: message.at, by: at.me }, marked(message, noteLine(message.body, {}))], (e) => room(e, message.id));
+      await changeEntry(ctx, at, item, channel.id, [{ kind: "said", seq: message.seq, at: message.at, by: at.me }, marked(message, noteLine(message.body, {}))], (e) => room(e, message.id, old?.id));
       return { changed: true, seq: message.seq };
     } catch (e) { return { changed: false, seq: message.seq, note: `The comment was sent, but it is not marked as decided: ${why(mayNot(at, e))}` }; }
   }
@@ -188,11 +219,11 @@ export async function decide(ctx: WorkerCtx, input: ItemInput & { text?: unknown
   if (!sameWords(text, words(message.body, names))) throw coded("invalid_input", "That is not what the comment says. Read the discussion again, and give text as the comment has it.");
   const was = seen.entry?.decided?.find((d) => d.id === message.id);
   if (was) return { changed: false, seq, note: `It is marked as decided already, by ${was.by.id === at.me.id ? at.me.name : was.by.name}.` };
-  room(seen.entry, message.id);
+  room(seen.entry, message.id, old?.id);
   // The list does not have the item when whoever wrote last lost their connection right after: it is told of the newest message too.
   const last = seen.entry ? undefined : (await page("limit=1")).at(-1), by = last && actorOf(last.from, names);
   try {
-    await changeEntry(ctx, at, item, channel.id, [...(last && by ? [{ kind: "heal" as const, seq: last.seq, at: last.at, by }] : []), marked(message, noteLine(message.body, names))], (e) => room(e, message.id));
+    await changeEntry(ctx, at, item, channel.id, [...(last && by ? [{ kind: "heal" as const, seq: last.seq, at: last.at, by }] : []), marked(message, noteLine(message.body, names))], (e) => room(e, message.id, old?.id));
   } catch (e) { throw mayNot(at, e); }
   return { changed: true, seq };
 }

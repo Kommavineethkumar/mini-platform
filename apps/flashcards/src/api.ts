@@ -12,6 +12,12 @@ export async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
+/** Opens a page in the Browser, or whichever app the person picked for links. */
+export async function openPage(url: string): Promise<void> {
+  const r = await mini.intents.send({ intent: "open.url", data: { url } });
+  if (!r.ok && r.error) throw new Error(r.error.message);
+}
+
 /** The most lines one call takes: twice as many cards with "both ways", which still fit one write. */
 const BATCH = 200;
 

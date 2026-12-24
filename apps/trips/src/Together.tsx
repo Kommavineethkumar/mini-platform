@@ -2,10 +2,11 @@
 import { Avatar, BusyButton, Button, Checkbox, Dialog, ErrorNote, Icon } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { SharedRow, TripRow } from "./core";
+import type { Seat } from "./leaving";
 import { useSaving } from "./parts";
 import { names } from "./people";
 import { attempt, type Desk, leaveToOthers, type Sharing } from "./shared";
-import type { BookingOut, Undo } from "./worker";
+import type { BookingOut } from "./worker";
 
 const FACES = 5;
 
@@ -49,13 +50,14 @@ export function ShareTrip({ trip, bookings, toDo, sharing, onDone, onClose }: { 
 }
 
 /** `theirs`: what they said that they do for the trip, from `stillTheirs`. */
-export function NotGoing({ trip, theirs, sharing, onDone, onClose }: { trip: TripRow; theirs: readonly { id: string; does: string; what: string }[]; sharing: Sharing; onDone: (left: number, undo?: Undo, failed?: unknown) => void; onClose: () => void }) {
+export function NotGoing({ trip, theirs, sharing, onDone, onClose }: { trip: TripRow; theirs: readonly { id: string; does: string; what: string }[]; sharing: Sharing; onDone: (left: { left: number; key: string } | null, seats: readonly Seat[], failed?: unknown) => void; onClose: () => void }) {
   const [leave, setLeave] = useState(true);
   const { busy, error, save } = useSaving(async () => {
     const r = leave ? await leaveToOthers(trip.id, theirs.map((t) => t.id)) : null;
     // What was handed over can be taken back also when the rest does not go through.
-    try { await sharing.going(false); } catch (e) { if (!r) throw e; onDone(r.left, r.undo, e); return; }
-    onDone(r?.left ?? 0, r?.undo);
+    let seats: readonly Seat[];
+    try { seats = await sharing.going(false); } catch (e) { if (!r) throw e; onDone(r, [], e); return; }
+    onDone(r, seats);
   }), one = theirs.length === 1;
   return (
     <Dialog title={`Not going to “${trip.name}”?`} width={440} typed={[leave]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>I’m not going</BusyButton></>}>

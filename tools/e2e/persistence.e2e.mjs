@@ -288,7 +288,7 @@ const CASES = {
     row: "AP-49", persisted: "a custom preset and the running session (storage.kv through the Focus worker)", kind: "storage.kv",
     async create({ frame, host }) {
       const name = token("Persisted preset");
-      await frame.getByText("Custom preset", { exact: true }).click();
+      await frame.getByText("Add or remove a length", { exact: true }).click();
       await frame.getByLabel("Name", { exact: true }).fill(name);
       await frame.getByLabel("Minutes", { exact: true }).fill("35");
       await frame.getByRole("button", { name: "Save", exact: true }).click();

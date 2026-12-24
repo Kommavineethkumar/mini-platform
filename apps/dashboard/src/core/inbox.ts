@@ -121,50 +121,50 @@ export function queueLayout(input: unknown): { entry?: Record<string, unknown>; 
 /** What a queue came to. `before`: the Dashboard with what was added but not yet what was taken off, put back or changed, which one Undo takes back. */
 export interface Applied { doc: Doc; added: string[]; consumed: number[]; before?: Doc; said?: string }
 
-/** Take off, put back, resize and move, in the order asked. `said`: what the person is told, for what they did not do by "Take back" themselves. */
-function arrange(doc: Doc, inbox: readonly unknown[], available: readonly WidgetDecl[], consumed: number[]): { doc: Doc; said?: string } {
-  let d = doc;
-  const n = { off: 0, back: 0, changed: 0 };
-  for (const [index, raw] of inbox.entries()) {
-    const e = raw as { untile?: unknown; any?: unknown; back?: unknown; move?: unknown } | null;
-    if (!e || typeof e !== "object") continue;
-    const { untile, back, move } = e;
-    if (Array.isArray(untile)) {
-      consumed.push(index);
-      const items = d.items.filter((i) => !((e.any === true || QUEUED_TILE.test(i.id)) && untile.includes(i.id)));
-      if (items.length === d.items.length) continue;
-      if (e.any === true) n.off += d.items.length - items.length;
-      d = dropUnusedCustoms({ ...d, items, edited: true });
-    } else if (Array.isArray(back)) {
-      consumed.push(index);
-      for (const t of back as Partial<OffTile>[]) {
-        // Read as a stored dashboard is: kept data is never trusted.
-        const one = sanitizeDoc({ items: [t?.item], customs: t?.custom ? { [t.custom.id]: t.custom } : {} }), item = one?.items[0];
-        if (!one || !item || d.items.length >= MAX_ITEMS || d.items.some((i) => i.id === item.id)) continue;
-        const custom = item.ref.t === "custom" ? one.customs[item.ref.id] : undefined;
-        const at = typeof t.index === "number" && Number.isInteger(t.index) ? Math.max(0, Math.min(t.index, d.items.length)) : d.items.length;
-        d = addInstance(custom ? upsertCustom(d, custom) : d, item, at);
-        n.back += 1;
-      }
-    } else if (typeof move === "object" && move !== null) {
-      consumed.push(index);
-      const { id, size, position } = move as Partial<TileChange>, item = d.items.find((i) => i.id === id), was = d;
-      if (!item) continue;
-      const to = size && sizesFor(item.ref, available).includes(size) ? size : undefined;
-      if (to && to !== item.size) d = setSize(d, item.id, to);
-      const ids = d.items.map((i) => i.id).filter((x) => x !== item.id);
-      if (position === "first") { const top = toTop(d.items, item.id); if (top) d = setOrder(d, top); }
-      else if (position !== undefined) {
-        ids.splice(position === "last" ? ids.length : Math.max(0, Math.min(Math.floor(position) - 1, ids.length)), 0, item.id);
-        if (ids.some((x, i) => x !== d.items[i]?.id)) d = setOrder(d, ids);
-      }
-      if (d !== was) n.changed += 1;
+type Counts = { off: number; back: number; changed: number };
+/** Whether an entry takes off, puts back, resizes or moves, and does not add. */
+const arranges = (raw: unknown): boolean => {
+  const e = raw as { untile?: unknown; back?: unknown; move?: unknown } | null;
+  return !!e && typeof e === "object" && (Array.isArray(e.untile) || Array.isArray(e.back) || (typeof e.move === "object" && e.move !== null));
+};
+/** One of those, done. `n` counts what the person is told, for what they did not do by "Take back" themselves. */
+function arrange(d: Doc, raw: unknown, available: readonly WidgetDecl[], n: Counts): Doc {
+  const e = raw as { untile?: unknown; any?: unknown; back?: unknown; move?: unknown };
+  const { untile, back, move } = e;
+  if (Array.isArray(untile)) {
+    const items = d.items.filter((i) => !((e.any === true || QUEUED_TILE.test(i.id)) && untile.includes(i.id)));
+    if (items.length === d.items.length) return d;
+    if (e.any === true) n.off += d.items.length - items.length;
+    d = dropUnusedCustoms({ ...d, items, edited: true });
+  } else if (Array.isArray(back)) {
+    for (const t of back as Partial<OffTile>[]) {
+      // Read as a stored dashboard is: kept data is never trusted.
+      const one = sanitizeDoc({ items: [t?.item], customs: t?.custom ? { [t.custom.id]: t.custom } : {} }), item = one?.items[0];
+      if (!one || !item || d.items.length >= MAX_ITEMS || d.items.some((i) => i.id === item.id)) continue;
+      const custom = item.ref.t === "custom" ? one.customs[item.ref.id] : undefined;
+      const at = typeof t.index === "number" && Number.isInteger(t.index) ? Math.max(0, Math.min(t.index, d.items.length)) : d.items.length;
+      d = addInstance(custom ? upsertCustom(d, custom) : d, item, at);
+      n.back += 1;
     }
+  } else if (typeof move === "object" && move !== null) {
+    const { id, size, position } = move as Partial<TileChange>, item = d.items.find((i) => i.id === id), was = d;
+    if (!item) return d;
+    const to = size && sizesFor(item.ref, available).includes(size) ? size : undefined;
+    if (to && to !== item.size) d = setSize(d, item.id, to);
+    const ids = d.items.map((i) => i.id).filter((x) => x !== item.id);
+    if (position === "first") { const top = toTop(d.items, item.id); if (top) d = setOrder(d, top); }
+    else if (position !== undefined) {
+      ids.splice(position === "last" ? ids.length : Math.max(0, Math.min(Math.floor(position) - 1, ids.length)), 0, item.id);
+      if (ids.some((x, i) => x !== d.items[i]?.id)) d = setOrder(d, ids);
+    }
+    if (d !== was) n.changed += 1;
   }
+  return d;
+}
+function saidOf(n: Counts): string | undefined {
   const kinds = [n.off, n.back, n.changed].filter(Boolean).length, one = (x: number, single: string, more: string) => (x === 1 ? `One widget ${single}` : `${x} widgets ${more}`);
-  const said = kinds > 1 ? "The widgets on your Dashboard were changed" : n.off ? one(n.off, "was taken off your Dashboard", "were taken off your Dashboard")
+  return kinds > 1 ? "The widgets on your Dashboard were changed" : n.off ? one(n.off, "was taken off your Dashboard", "were taken off your Dashboard")
     : n.back ? one(n.back, "is back on your Dashboard", "are back on your Dashboard") : n.changed ? one(n.changed, "was changed on your Dashboard", "were changed on your Dashboard") : undefined;
-  return { doc: d, ...(said ? { said } : {}) };
 }
 
 /** An app and a widget as the Dashboard keeps them: one of its own built-in widgets, or an app's. */
@@ -180,7 +180,10 @@ function sizeFor(ref: WidgetRef, asked: unknown, available: readonly WidgetDecl[
   return usual && may.includes(usual) ? usual : ref.t === "action" ? "s" : may.includes("m") ? "m" : may[0] ?? "m";
 }
 
-/** Turn queued specs into custom widgets and instances (view side). Returns the same doc when the inbox is empty or unusable. */
+/**
+ * Turn queued specs into custom widgets and instances (view side). Returns the same doc when the inbox is empty or unusable.
+ * `added`: the titles, for the message; "" for a widget no app here has said the title of yet.
+ */
 export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = []): Applied {
   if (!Array.isArray(inbox) || !inbox.length) return { doc, added: [], consumed: [] };
   // A layout the person chose to apply replaces the widgets first; tiles queued with it are added on top.
@@ -200,44 +203,46 @@ export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = [
     const rest = applyInbox(base, inbox.map((x, i) => (layoutUsed.includes(i) ? null : x)), available);
     return { ...rest, doc: layoutAdded.length ? { ...rest.doc, edited: true } : rest.doc, added: [...layoutAdded, ...rest.added], consumed: [...layoutUsed, ...rest.consumed].sort((a, b) => a - b) };
   }
-  const customs = { ...doc.customs };
-  const items: Instance[] = doc.items.slice();
-  const added: string[] = [], addedIds: (string | undefined)[] = [];
+  let d: Doc = doc;
+  const n: Counts = { off: 0, back: 0, changed: 0 };
+  const added: { id: string; title: string }[] = [];
   const consumed: number[] = [];
+  // Everything in the order it was asked for. What was taken back before the Dashboard was open is never put there, so the same tile
+  // added once more after that is not taken for a double.
+  const undone = new Set<unknown>(inbox.flatMap((x) => { const ids = (x as { untile?: unknown } | null)?.untile; return Array.isArray(ids) ? ids : []; }));
   for (const [index, raw] of inbox.entries()) {
+    if (arranges(raw)) { consumed.push(index); d = arrange(d, raw, available, n); continue; }
     const e = raw as { id?: string; custom?: Record<string, unknown>; size?: string; tile?: Record<string, unknown> };
     if (e && typeof e === "object" && e.tile && typeof e.id === "string") {
+      if (QUEUED_TILE.test(e.id) && undone.has(e.id)) { consumed.push(index); continue; }
       const t = e.tile;
       const ref: WidgetRef | null = t.kind === "widget" && typeof t.app === "string" && typeof t.widget === "string" ? refOf(t.app, t.widget)
         : t.kind === "action" && typeof t.app === "string" && typeof t.action === "string" ? { t: "action", app: t.app, action: t.action, label: typeof t.label === "string" ? t.label : t.action, ...(t.input && typeof t.input === "object" ? { input: t.input as Record<string, unknown> } : {}) } : null;
       if (!ref) continue;
       const key = refKey(ref);
-      if (items.some((i) => refKey(i.ref) === key && JSON.stringify(i.ref) === JSON.stringify(ref))) { consumed.push(index); continue; }
-      if (items.length >= MAX_ITEMS) continue;
+      if (d.items.some((i) => refKey(i.ref) === key && JSON.stringify(i.ref) === JSON.stringify(ref))) { consumed.push(index); continue; }
+      if (d.items.length >= MAX_ITEMS) continue;
       consumed.push(index);
-      items.push({ id: QUEUED_TILE.test(e.id) && !items.some((i) => i.id === e.id) ? e.id : uid(), ref, size: sizeFor(ref, t.size, available) });
-      addedIds.push(items[items.length - 1]?.id);
-      added.push(ref.t === "action" ? ref.label : ref.t === "builtin" ? builtinSpec(ref.id)?.title ?? ref.id : `${(ref as { widget: string }).widget}`);
+      const id = QUEUED_TILE.test(e.id) && !d.items.some((i) => i.id === e.id) ? e.id : uid();
+      d = { ...d, items: [...d.items, { id, ref, size: sizeFor(ref, t.size, available) }], edited: true };
+      added.push({ id, title: ref.t === "action" ? ref.label : ref.t === "builtin" ? builtinSpec(ref.id)?.title ?? "" : available.find((w) => w.appId === t.app && w.id === t.widget)?.title ?? "" });
       continue;
     }
     if (!e || typeof e !== "object" || !e.custom || typeof e.id !== "string" || !/^[\w-]{1,100}$/.test(e.id)) continue;
     const probe = sanitizeDoc({ items: [{ id: "x", ref: { t: "custom", id: e.id }, size: "m" }], customs: { [e.id]: { ...e.custom, id: e.id } } });
     const c: CustomWidget | undefined = probe?.customs[e.id];
     if (!c) continue;
-    if (customs[c.id]) { consumed.push(index); continue; }
-    if (items.length >= MAX_ITEMS || Object.keys(customs).length >= MAX_CUSTOMS) continue;
+    if (d.customs[c.id]) { consumed.push(index); continue; }
+    if (d.items.length >= MAX_ITEMS || Object.keys(d.customs).length >= MAX_CUSTOMS) continue;
     consumed.push(index);
-    customs[c.id] = c;
     const size = (["s", "m", "l", "xl"] as const).find((z) => z === e.size) ?? KIND_DEFAULT_SIZE[c.template] ?? "m";
-    items.push({ id: uid(), ref: { t: "custom", id: c.id }, size });
-    addedIds.push(items[items.length - 1]?.id);
-    added.push(c.title);
+    const id = uid();
+    d = { ...d, customs: { ...d.customs, [c.id]: c }, items: [...d.items, { id, ref: { t: "custom", id: c.id }, size }], edited: true };
+    added.push({ id, title: c.title });
   }
-  // Last, so a tile that was added and taken back while the Dashboard was closed never shows.
-  const before: Doc = added.length ? { ...doc, customs, items, edited: true } : doc;
-  const after = arrange(before, inbox, available, consumed);
-  const moved = after.doc !== before;
-  if (!added.length && !moved) return { doc, added, consumed: consumed.sort((a, b) => a - b) };
-  const kept = moved ? added.filter((_, i) => after.doc.items.some((x) => x.id === addedIds[i])) : added;
-  return { doc: after.doc, added: kept, consumed: consumed.sort((a, b) => a - b), ...(moved ? { before } : {}), ...(after.said ? { said: after.said } : {}) };
+  consumed.sort((a, b) => a - b);
+  const kept = added.filter((a) => d.items.some((i) => i.id === a.id)).map((a) => a.title);
+  const said = saidOf(n);
+  // What was only added stays when one Undo takes the rest back.
+  return { doc: d, added: kept, consumed, ...(said ? { said, before: applyInbox(doc, inbox.filter((x) => !arranges(x) && !undone.has((x as { id?: unknown } | null)?.id)), available).doc } : {}) };
 }

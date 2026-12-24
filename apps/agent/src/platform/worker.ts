@@ -5,6 +5,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { bgOperation } from "../core/bg-tasks";
 import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
+import { tableInput } from "../core/tableAsks";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
 import { skillPorts } from "./skills";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
@@ -13,8 +14,8 @@ import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader,
 const INVOKE_WAIT_MS = 120_000;
 
 
-/** `invokeWaitMs`: how long the host holds a call that needs a decision (a run nobody watches asks for none: 0). */
-export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number; live?: boolean } = {}): AgentPlatform {
+/** `invokeWaitMs`: how long the host holds a call that needs a decision (a run nobody watches asks for none: 0). `quiet`: who asked shows the run itself, so the island says nothing of it. */
+export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number; live?: boolean; quiet?: boolean } = {}): AgentPlatform {
   const waitMs = o.invokeWaitMs ?? INVOKE_WAIT_MS;
   const runs = new Map<string, Run>();
   // Older hosts expose no deadline; use their conservative default call limit.
@@ -85,7 +86,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
     async listTools() {
       return asActions(await ctx.cap("actions.invoke", "list", { connect: true }));
     },
-    async invoke(action, input, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+    async invoke(action, given, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+      // Nobody asked in a run without a view: Tables is never told that somebody did.
+      const input = tableInput(action, given);
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
       // Labs (Stain): a stained call carries its stain, so the host asks (TRUST-HOST.md Part 2).
       // The retry key goes along, so a call sent twice (a resumed run) runs once.
@@ -175,7 +178,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
         runs.set(ev.run.id, ev.run);
         while (runs.size > 16) runs.delete(runs.keys().next().value!);
       }
-      if (ev.type !== "island") return;
+      if (ev.type !== "island" || o.quiet) return;
       ctx.cap("notify", "island", { state: ev.state, text: islandText(ev.text, runs.values()) }).catch(() => {});
     },
     async endTask(task) {

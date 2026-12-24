@@ -542,6 +542,21 @@ describe("asking for it back", () => {
     expect(text()).toContain("Asha asks for it back by 31 Dec. You said that it will be.");
     expect(has("Stop asking")).toBe(false);
   });
+  it("leaves a teammate's ask as it is, and comes back with the thing", async () => {
+    const theirs = recall({ ...cleo, by: "2026-12-26" });
+    for (const [i, name] of ["Drill", "Lamp"].entries()) team.put("me", `i:${i}`, out(name));
+    await mount();
+    await press("Studio"); await press("Drill"); await press("Ask for it back"); await press("Pick all 2");
+    await does(() => { team.put("u3", "b:1", theirs); });
+    await press("Ask for 2 things");
+    expect(team.values()).toMatchObject({ "b:0": recall(), "b:1": theirs });
+    await press("Undo");
+    expect(team.values()).not.toHaveProperty("b:0"); expect(team.values()["b:1"]).toEqual(theirs);
+    await press("LLamp"); await press("More for Lamp"); await press("Stop sharing");
+    expect(team.values()).not.toHaveProperty("b:1");
+    await press("Undo");
+    expect(team.values()["b:1"]).toEqual(theirs);
+  });
   it("is in the menu for a manager, who can still wait for the thing, and offered to nobody else", async () => {
     team.put("u1", "i:1", out("Drill", cleo, asha));
     await mount();
@@ -811,5 +826,76 @@ describe("things that go together", () => {
     await does(() => { team.put("u1", "g:x", { ...group("1", "2", "3"), ...asha }); });
     await does(() => input("Camera").click()); await press("Save");
     expect(groups()).toEqual([{ ...group("1", "2", "3"), ...asha }]);
+  });
+});
+
+describe("asking who has a thing", () => {
+  const want = (o: object = {}) => ({ kind: "want", ...asha, what: "Label printer", on: "2026-12-24", by: "2026-12-31", ...o });
+  const wants = () => Object.entries(team.values()).filter(([id]) => id.startsWith("w:")).map(([, v]) => v);
+  const listed = () => [...([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === "Who has one?")?.querySelectorAll("li") ?? [])].map((li) => (li.textContent ?? "").replace(/\u00a0/g, " "));
+  it("works before anything is shared, and is taken back", async () => {
+    await mount();
+    await press("Studio");
+    await press("Ask who has a thing");
+    await press("Ask everyone");
+    expect(text()).toContain("Say what you look for");
+    await type("What do you need", " Label printer ");
+    await press("Ask everyone");
+    expect(wants()).toEqual([want(me)]);
+    expect(shell.did).toEqual(["asked who has this: Label printer"]);
+    expect(listed()).toEqual([expect.stringContaining("You asked the team. Needed by 31 Dec")]);
+    expect(text()).toContain("Nothing shared yet");
+    expect(has("I have one: Label printer")).toBe(false);
+    await press("I no longer need it: Label printer");
+    expect(wants()).toEqual([]);
+    // The newest message is the first of them.
+    await does(() => buttons().find((b) => nameOf(b) === "Undo")?.click());
+    expect(wants()).toEqual([want(me)]);
+  });
+  it("is offered where a search finds nothing", async () => {
+    for (let i = 0; i < 8; i++) team.put("u1", `i:${i}`, { ...drill, name: `Drill ${i}` });
+    await mount();
+    await press("Studio");
+    await type("Search what Studio shares", "ladder");
+    await settle();
+    await press("Ask who has one");
+    expect(input("What do you need").value).toBe("ladder");
+  });
+  it("is answered by sharing one, which can be taken back", async () => {
+    team.put("u1", "w:1", want());
+    await mount();
+    await press("Studio");
+    expect(listed()).toEqual([expect.stringContaining("Asha needs it by 31 Dec")]);
+    await press("I have one: Label printer");
+    expect(text()).toContain("Asha is told that you have one.");
+    await type("What is it", "Brother P900");
+    await press("Add it");
+    const key = Object.keys(team.values()).find((id) => id.startsWith("i:")) ?? "";
+    expect(team.values()[key]).toMatchObject({ kind: "item", name: "Brother P900", owner: me });
+    expect(wants()).toEqual([want({ have: { ...me, thing: key.slice(2) } })]);
+    expect([listed(), rows("Everything shared").length]).toEqual([[], 1]);
+    await press("Undo");
+    expect(listed()).toEqual([expect.stringContaining("Asha needs it by 31 Dec")]);
+  });
+  it("shows who has one to the person who asked, and is over once they have it", async () => {
+    team.put("me", "w:1", want(me));
+    await mount();
+    await press("Studio");
+    await does(() => shell.front?.(false));
+    await does(() => { team.put("u1", "i:9", { ...drill, name: "Brother P900" }); });
+    await does(() => { team.put("u1", "w:1", want({ ...me, have: { ...asha, thing: "9" } })); });
+    expect(shell.toasts.map((t) => t.text)).toEqual(["Asha has one: Brother P900"]);
+    expect(listed()).toEqual([expect.stringContaining("Asha has one: Brother P900")]);
+    await press("Show Brother P900");
+    await press("Take it");
+    expect([wants(), listed(), rows("You have").length]).toEqual([[], [], 1]);
+  });
+  it("opens the team's list from the notice, and offers nothing to those who only look", async () => {
+    team.put("u1", "w:1", want());
+    await mount(team.scope("viewer"));
+    await does(() => { for (const fn of shell.listeners.get("params") ?? []) fn({ shared: "w:1" }); });
+    expect(text()).not.toContain("no longer shared");
+    expect(listed()).toEqual([]);
+    expect(has("Ask who has a thing")).toBe(false);
   });
 });

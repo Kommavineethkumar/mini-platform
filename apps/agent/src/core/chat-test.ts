@@ -92,7 +92,7 @@ export async function runChatSandboxTest(p: AgentPlatform, i: ChatTestInput, bas
   const options: RunOptions = {
     ...rest,
     provider, model, thinking: i.setting.thinking, contextWindow: i.contextWindow,
-    dryRun: true, ephemeral: true, memory: false, rememberTasks: false, suggestSkills: false, typed: false,
+    dryRun: true, ephemeral: true, memory: false, rememberTasks: false, suggestSkills: false, typed: false, asked: false,
   };
   return runSide(p, async (stop) => {
     const { run } = await (await loadEngine()).runTurn(sandboxPlatform(p, kv), { text: i.text, attachments: i.attachments, conversationId: chat.id, mustExist: true, options, signal: stop });

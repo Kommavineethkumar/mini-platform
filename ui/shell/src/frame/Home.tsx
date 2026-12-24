@@ -40,11 +40,13 @@ import { activeContext, agentApp, appById, launchable, layout, openCore, openVie
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeAcross } from "./HomeAcross";
+import { HomeGoals } from "./HomeGoals";
 import { HomeAhead } from "./HomeAhead";
 import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
 import { ElsewhereLine, YourProjects } from "./HomeProjects";
 import { HomeSection, menuProps, type OnMenu } from "./HomeSection";
+import { InviteCard } from "./InviteCard";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
@@ -56,6 +58,8 @@ import { FinishedCard, ReadyCard } from "./FinishedCard";
 import { KickOffCard, KickReadyCard } from "./KickOffCard";
 import { HandedWorkCard } from "./HandedWorkCard";
 import { WorkLeftCard } from "./WorkLeftCard";
+import { TeamAppsCard } from "./TeamAppsCard";
+import { WeekCard } from "./WeekCard";
 import { WeekInCard } from "./WeekInCard";
 import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
@@ -357,7 +361,9 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <WorkLeftCard quiet={quiet === true} />
             <ReadyCard quiet={quiet === true} />
             <ComingCard quiet={quiet === true} />
+            <WeekCard quiet={quiet === true} />
             <WeekInCard quiet={quiet === true} />
+            <TeamAppsCard quiet={quiet === true} />
             <KickReadyCard quiet={quiet === true} />
           </>
         )}
@@ -368,6 +374,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <HomeAhead key={`ahead:${p.id}`} p={p} page={page} open={(appId, params) => openHere(column, appId, undefined, params)} />
             <InProject key={`in:${p.id}`} p={p} onMenu={setMenu} />
             <WithTeam news={news} />
+            <HomeGoals quiet={!team} />
             <HomeShelf {...shelf} />
           </>
         ) : (
@@ -376,6 +383,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <MiseCard />
             <NextThingCard />
             <StarterCard />
+            <InviteCard quiet={quiet === true} />
             <HomeAcross open={(appId, params) => openHere(column, appId, undefined, params)} />
             <KeepHere />
             {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
@@ -384,6 +392,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
                 <HomeKept />
                 {live && <RightNow rows={live.rows} onMenu={setMenu} />}
                 <WithTeam news={news} />
+                <HomeGoals quiet={!team} />
                 <YourProjects news={moved} />
                 <HomeShelf {...shelf} />
                 {desk && <DeskToday column={column} />}

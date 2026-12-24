@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { answerProblems } from "@mini/sdk/testing";
+import manifest from "../manifest.json";
 import { makeHandlers, type SessionLike, type Ui } from "../src/handlers";
 import type { DocState } from "../src/session";
 import { buildOutline } from "../src/reading/queries";
@@ -21,6 +23,14 @@ function fake(model: ReadingModel | null, over: Partial<DocState> = {}) {
 describe("agent actions on a real PDF", async () => {
   const { model } = await fixtureModel("two-column-fixture.pdf");
   const structured = (await fixtureModel("structured-fixture.pdf")).model!;
+
+  it("answers what the manifest says, which other apps and Mini's agent read", async () => {
+    for (const f of [fake(model), fake(null)]) {
+      for (const [id, input] of [["reader.open.v1", { path: "papers/x.pdf" }], ["reader.info.v1", {}]] as const) {
+        expect(answerProblems(manifest.actions.find((a) => a.id === id)?.output, await f.h[id](input)), id).toEqual([]);
+      }
+    }
+  });
 
   it("reader.text.v1 returns the page text in reading order with metadata", async () => {
     const { h } = fake(model);
@@ -193,6 +203,15 @@ describe("agent actions on a real PDF", async () => {
     expect(calls.filter((c) => (c as unknown[])[0] === "goto")).toEqual([]);
     const three = { ...structured, pages: [...structured.pages, ...structured.pages, ...structured.pages] };
     await expect(fake(three).h["reader.text.v1"]({ fromPage: 3, toPage: 2 })).rejects.toThrow(/`toPage` \(2\) comes before `fromPage` \(3\)/);
+  });
+
+  it("opens the note beside the PDF, and says what is missing when there is none to take notes on", async () => {
+    const { h, ui } = fake(structured);
+    await expect(h["reader.notes.beside.v1"]()).rejects.toThrow("Open a PDF from your workspace first.");
+    ui.takeNotes = vi.fn(() => true);
+    expect(await h["reader.notes.beside.v1"]()).toEqual({ opened: true });
+    await expect(h["reader.notes.beside.v1"]({}, { actor: { kind: "agent", appId: "dev.mini.agent" } } as never)).rejects.toThrow("Only you can run this");
+    expect(ui.takeNotes).toHaveBeenCalledOnce();
   });
 
   it("the topbar actions drive the view", async () => {

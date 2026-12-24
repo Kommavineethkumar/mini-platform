@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { readChatWithRuns } from "../../core/recall";
 import { fetchCopy, OFFLINE, ShareProblem } from "../../core/team/copy";
 import { type Device, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
-import { clearParts, clearTips, type Desk, dropTip, dropTop, finishPart, follow, givePart, hush, keepTop, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepDoing, sweepNext, sweepParts, sweepTips, sweepTop, takePart, tell, unfollow, updateChat } from "../../core/team/jobs";
+import { markOf } from "../../core/team/fresh";
+import { clearParts, clearTips, type Desk, dropTip, dropTop, endShares, finishPart, follow, givePart, hush, keepTop, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepDoing, sweepNext, sweepParts, sweepTips, sweepTop, takePart, tell, unfollow, updateChat } from "../../core/team/jobs";
 import { checkNext, NEXT_ROOM, startedFrom, trailOf } from "../../core/team/next";
 import { checkDoing, type DoingState, doingOf, NOW_ROOM } from "../../core/team/now";
 import { checkPart, type Part, partId, PARTS_ROOM, partsOf } from "../../core/team/parts";
@@ -82,7 +83,16 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   const live = useCollabRoom(room);
   const tipRoom = useRoom(mini, scope && tipping ? TIPS_ROOM : null, scopeKey, checkTip).room;
   const tipLive = useCollabRoom(tipRoom);
-  const rows = useMemo(() => chatRows(live.entries), [live.entries]);
+  // Counts the chats whose time came to an end while this is open.
+  const [ends, setEnds] = useState(0);
+  const rows = useMemo(() => chatRows(live.entries), [live.entries, ends]);
+  const nextEnd = Math.min(...rows.map((r) => r.until ?? Infinity));
+  useEffect(() => {
+    if (nextEnd === Infinity) return;
+    // A timer takes no more than some 24 days. A later end is looked at again by then.
+    const timer = setTimeout(() => setEnds((n) => n + 1), Math.min(Math.max(nextEnd - Date.now(), 0) + 50, 2_000_000_000));
+    return () => clearTimeout(timer);
+  }, [nextEnd, ends]);
   const tips = useMemo(() => tipsOf(tipLive.entries, rows), [tipLive.entries, rows]);
   const nowRoom = useRoom(mini, scope && showing ? NOW_ROOM : null, scopeKey, checkDoing).room;
   const nowLive = useCollabRoom(nowRoom);
@@ -118,8 +128,9 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   };
   useEffect(() => {
     if (!room || !device || !me || state !== "live" || readOnly) return;
-    void sweep(desk(visit.current.signal)).catch(() => {});
-  }, [room, device, state === "live", readOnly]);
+    const mine = desk(visit.current.signal);
+    void endShares(mine).then(() => sweep(mine)).catch(() => {});
+  }, [room, device, state === "live", readOnly, ends]);
 
   useEffect(() => { void device?.forgetOld().catch(() => {}); }, [device]);
 
@@ -207,11 +218,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   };
   return {
     team: teamName(scope), scopeKey, me, rows, state, retry, readOnly, read, peek, since: (chat) => news.current.get(chat.copy),
-    mark: (chat) => {
-      if (marks?.of !== scopeKey || chat.by.id === me?.id) return undefined;
-      const seen = marks.seen[chat.id];
-      return seen === undefined ? "New" : seen < chat.version ? "Updated" : undefined;
-    },
+    mark: (chat) => marks?.of === scopeKey ? markOf(chat, marks.seen, me?.id) : undefined,
     mayStop: (chat) => mayStop(chat, me?.id, scope.role),
     own: async (chat) => {
       const mine = (await device?.read("mine"))?.[chat.id];

@@ -11,15 +11,18 @@ import { SELECTION_GROUP_KEY } from "./barRows";
 import { UNDO_GROUP_KEY } from "./barUndo";
 import { WORDS_GROUP_KEY, wordsReasons } from "./barWords";
 import { PASTED_GROUP_KEY } from "./pasteCall";
+import { BYTEAM_GROUP_KEY } from "./byTeam";
 import { BYTIME_GROUP_KEY } from "./byTime";
 import { GET_GROUP_KEY } from "./getApps";
 import { GLANCE_GROUP_KEY } from "./glance";
 import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
+import { ELSEWHERE_GROUP_KEY, IN_PROJECT_GROUP_KEY } from "./inProjects";
 import { MAKE_GROUP_KEY } from "./make";
 import { OPEN_NOW_GROUP_KEY } from "./openNow";
 import { QUICK_GROUP_KEY } from "./quickAdd";
 import { NEXT_GROUP_KEY, REMINDERS_GROUP_KEY } from "./reminders";
+import { ADDRESS_GROUP_KEY } from "./linkChoices";
 import { SETTING_GROUP_KEY } from "./settingWords";
 import { TEXT_GROUP_KEY, textRowOf } from "./textToolRows";
 import { ALIAS_GROUP_KEY } from "../picker/rows";
@@ -113,10 +116,11 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
   const out: string[] = [];
   const add = (...s: (string | null | undefined | false)[]) => { for (const x of s) if (x && out.length < WHY_MAX) out.push(x); };
 
+  if (ctx.groupKey?.startsWith(IN_PROJECT_GROUP_KEY)) { add("What you typed names the project it is in.", "It is looked up on this device, and no app is asked."); return out; }
   switch (ctx.groupKey) {
     // These say it in their heading and in the row's own detail.
-    case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY: case BYTIME_GROUP_KEY: case NEXT_GROUP_KEY: case REMINDERS_GROUP_KEY:
-    case MAKE_GROUP_KEY: case QUICK_GROUP_KEY: case SETTING_GROUP_KEY: case SUGGESTED_GROUP_KEY:
+    case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY: case BYTIME_GROUP_KEY: case BYTEAM_GROUP_KEY: case NEXT_GROUP_KEY: case REMINDERS_GROUP_KEY:
+    case MAKE_GROUP_KEY: case QUICK_GROUP_KEY: case SETTING_GROUP_KEY: case SUGGESTED_GROUP_KEY: case ADDRESS_GROUP_KEY:
       return [];
     case WORDS_GROUP_KEY:
       add(...wordsReasons(item, query, app));
@@ -156,6 +160,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     }
     case OPEN_NOW_GROUP_KEY:
       add("It is open already, so going to it comes before opening it again.");
+      return out;
+    case ELSEWHERE_GROUP_KEY:
+      add("Nothing in this workspace matched, and a project in another one of yours does.");
       return out;
     default:
       break;
