@@ -14,6 +14,13 @@ export interface BoardLabs extends Switches {
   show: (view: LabView | null) => void;
 }
 
+/** One of Board's Labs switches, followed live, for a view that is not the board. */
+export function useBoardLab(key: string): boolean {
+  const [on, setOn] = useState(() => { try { return boardLab(mini.settings, key); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setOn(boardLab(s, key))), [key]);
+  return on;
+}
+
 export function useBoardLabs(): BoardLabs {
   const [on, setOn] = useState<Switches>(() => { try { return switches(mini.settings); } catch { return switches(undefined); /* not hosted yet */ } });
   const [view, show] = useState<LabView | null>(null);

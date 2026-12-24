@@ -391,6 +391,7 @@ export type LabId =
   | "nexttotasks"
   | "fittasks"
   | "plantoday"
+  | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
   | "pdfreviewmarks"
@@ -2289,6 +2290,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Pick the few tasks you mean to do today, in order, and see whether they fit in the time you have left. Tasks that slipped are added or given a new date in one press. What you pick stays on this device.",
     where: "Board, More menu: Plan today, or press T",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsPlanToday" },
+  },
+  {
+    id: "taskseverywhere",
+    name: "My tasks everywhere",
+    sentence: "My tasks shows your open tasks from every workspace you have in one list, by day: each organisation's on every account, and your personal boards'. Press one to open it on its own board.",
+    where: "Board: My tasks in the sidebar, Everywhere",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsEverywhere" },
   },
   {
     id: "inboxbrief",
