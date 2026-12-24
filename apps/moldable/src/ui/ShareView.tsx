@@ -1,7 +1,8 @@
 import { useState } from "preact/hooks";
-import { Banner, Button, Dialog, ErrorNote, Field } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, ErrorNote, Field } from "@mini/kit";
 import type { Tool } from "../core/session";
-import { ABOUT_MOST, entryOf, secretIn, type TeamView, type ViewEntry } from "../core/teamViews";
+import { ABOUT_MOST, entryOf, secretIn, type Shareable, type TeamView } from "../core/teamViews";
+import { canTogether } from "../core/together";
 import type { TeamViews } from "../teamViews";
 import { CodeView } from "./BasicViews";
 import { useKeptText } from "./hooks";
@@ -15,7 +16,7 @@ interface Props {
   was?: TeamView;
   /** There are edits in the editor that are not saved. */
   unsaved: boolean;
-  onShare(view: Pick<ViewEntry, "title" | "about" | "source">): Promise<void>;
+  onShare(view: Shareable): Promise<void>;
   onClose(): void;
 }
 
@@ -23,10 +24,13 @@ interface Props {
 export function ShareView({ tool, book, team, was, unsaved, onShare, onClose }: Props) {
   const [kept, setAbout] = useKeptText(book, `about:${tool.id}`);
   const [typed, setTyped] = useState(!!kept);
+  const [asked, setTogether] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const about = typed ? kept : was?.about ?? "";
-  const goes = entryOf({ title: tool.title, about, source: tool.source }, "");
+  const able = canTogether(tool.source);
+  // It stays one to use together until it is no longer shared: that is when what people put in it is cleared.
+  const goes = entryOf({ title: tool.title, about, source: tool.source, together: was?.together || (able && asked) || undefined }, "");
   const secret = secretIn(goes);
   const share = async () => {
     setBusy(true);
@@ -39,10 +43,14 @@ export function ShareView({ tool, book, team, was, unsaved, onShare, onClose }: 
       <div class="sf-share">
         <p class="sf-p">Everyone in {team} can read this view and add a copy of it to their own. {was ? "Copies they have stay as they are until they take the new version." : "Your own view stays yours, and later changes to it go only when you share them."}</p>
         <Field label="What it shows (optional)" value={about} onInput={(v) => { setTyped(true); setAbout(Array.from(v).slice(0, ABOUT_MOST).join("")); }} disabled={busy} />
+        {able && !was?.together && (
+          <Checkbox checked={asked} onChange={setTogether} disabled={busy} label="Use it together"
+            sub={`Whoever turns their copy on can open it with the others. What people do in it is seen by everyone in ${team}, with their name.`} />
+        )}
         <dl class="sf-goes">
           <dt>Shared</dt><dd>The name “{goes.title}” and the script below, as it is</dd>
           <dd>Your name, as the person who shared it</dd>
-          <dt>Not shared</dt><dd>What you look at with it</dd>
+          <dt>Not shared</dt><dd>{able ? "What you put in it while you tried it" : "What you look at with it"}</dd>
           {!!tool.changes?.length && <dd>The changes you made to it by talking</dd>}
           {unsaved && <dd>Edits you have not saved yet</dd>}
         </dl>

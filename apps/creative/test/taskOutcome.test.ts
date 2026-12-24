@@ -5,7 +5,7 @@ import type { Standing } from "../src/cardTasks";
 import { boardOf, laneText, recapText, veil, type Item } from "../src/model";
 import { pickedTaskCards, recapShare } from "../src/nextJobs";
 import { recapNote } from "../src/recapNote";
-import { marksOf, outcomeLine, outcomesOf } from "../src/taskOutcome";
+import { couldBeTasks, couldWords, marksOf, outcomeLine, outcomesOf } from "../src/taskOutcome";
 import { endWords, makeLabel, progressWords, runTasks, type RowState } from "../src/taskRun";
 
 const by = { id: "u1", name: "Asha" };
@@ -85,4 +85,11 @@ describe("several cards in one press", () => {
     expect(endWords({ ...none, refused: [why] }, true)).toBe("“Card b” has no task yet. No task was made. Priority is required.");
     expect(endWords({ ...none, refused: [why, { text: "Card c", why: "Other." }] }, true)).toBe("2 cards have no task yet. Open Make tasks again to see why.");
   });
+});
+
+it("says how many more cards could be tasks: the ones Make tasks ticks by itself that have none", () => {
+  const cards = [{ id: "a", text: "A", on: true }, { id: "b", text: "B", on: true }, { id: "c", text: "C", on: false }];
+  const link = { t: "task", card: "a", title: "A", by: { id: "u", name: "U" }, at: 1, state: "making" } as const;
+  expect([couldBeTasks(cards, () => undefined), couldBeTasks(cards, (c) => (c === "a" ? link : undefined))]).toEqual([2, 1]);
+  expect([couldWords(3, true), couldWords(1, true), couldWords(3, false), couldWords(1, false)]).toEqual(["3 more could be tasks", "1 more could be a task", "3 cards could be tasks on the Board", "1 card could be a task on the Board"]);
 });
