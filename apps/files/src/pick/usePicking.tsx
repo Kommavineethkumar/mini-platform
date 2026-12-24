@@ -7,6 +7,7 @@ import { sendTo } from "@mini/sdk/sendTo";
 import { Icon } from "@mini/kit";
 import { FolderPicker } from "../FolderPicker";
 import { useLabSwitch } from "../labSwitch";
+import type { MoreRow } from "../MoreMenu";
 import { countItems, failedWords, resultWords, runJob, undoJob, type JobItem, type JobKind } from "./job";
 import { topMost, type NamePlan, type PickedItem } from "./names";
 import { JobLine, JobProgress, PickBar } from "./PickFoot";
@@ -36,6 +37,8 @@ export interface PickHost extends JobHost {
   ready?: { some: (rows: readonly PickRow[]) => boolean; open: (rows: readonly PickRow[], started: () => void) => void };
   /** Make a PDF of the photos among the picked items, while that lab is on and there is one. */
   papers?: (items: readonly PickRow[]) => (() => void) | undefined;
+  /** "Add to project…" for the picked items, while that lab is on. */
+  project?: (items: readonly PickRow[]) => MoreRow[];
   /** Put the pages of the picked PDFs together, while Labs' Arrange PDF pages is on and there is one. */
   pages?: (items: readonly PickRow[]) => { label: string; open: () => void } | undefined;
   /** Share the picked files with the team, while Labs' Shared files is on in a team workspace. `done` runs once all of them went. */
@@ -127,7 +130,7 @@ export function usePicking(host: PickHost): Picking {
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
         onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onSend={sendNames} onClear={clear} onCompare={pair} onReady={host.ready?.some(picks.picked) ? () => { if (host.available()) host.ready?.open(picks.picked, picks.clear); } : undefined}
-        onZip={zipping ? () => { if (host.available()) { startZip(jobs, topMost(picks.picked), host.folder); picks.clear(); } } : undefined} share={sharing} pages={picks.picked.length ? host.pages?.(picks.picked) : undefined} onPapers={picks.picked.length ? host.papers?.(picks.picked) : undefined} />
+        onZip={zipping ? () => { if (host.available()) { startZip(jobs, topMost(picks.picked), host.folder); picks.clear(); } } : undefined} share={sharing} project={host.project?.(picks.picked)} pages={picks.picked.length ? host.pages?.(picks.picked) : undefined} onPapers={picks.picked.length ? host.papers?.(picks.picked) : undefined} />
       : summary;
     // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";
