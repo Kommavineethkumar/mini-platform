@@ -26,7 +26,7 @@ If you don't have Mini yet, [install it](../README.md#install) first.
 2. **Pick one thing to do.** Under **What do you want to do first?**, choose something like **Write something down**. Or press **Just look around**.
 3. **Look at the left side.** This is the sidebar. Your apps are the icons near the top. The last one, a small grid, is **All apps**.
 4. **Find anything.** Press **Search, open or ask** at the top of the sidebar, or press ⌘K on a Mac and Ctrl+K on Windows or Linux. Type what you want, such as `notes` or `18% of 240`.
-5. **Add an app.** Open **All apps**, press **Library** at the bottom, then press **Install** beside an app you like.
+5. **Add an app.** Open **All apps**, press **Library** at the bottom, then press **Install** beside an app you like. Mini shows what the app can use. Press **Install** again to add it.
 6. **Make it yours.** Press the gear, **Settings**, at the bottom of the sidebar. **Appearance** has light, dark and text size.
 
 To see a short tour, open **Settings › General** and press **Replay tour**. It changes nothing.
