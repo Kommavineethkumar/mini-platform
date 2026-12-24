@@ -100,7 +100,7 @@ export interface Watch {
   lastOkAt?: number;
   /** When something worth showing last changed. */
   lastChangeAt?: number;
-  /** The last stretch in which checks were missed: Mini was closed, the computer asleep, or the page could not be read. */
+  /** The last stretch in which checks were missed: Mini was closed or locked, the computer asleep, or the page could not be read. */
   gap?: { from: number; to: number };
   /** Failed checks in a row. */
   fails: number;

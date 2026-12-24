@@ -147,7 +147,7 @@ notice names every page that is due one, and there is at most one an hour over a
 and then only in the list; a page that comes and goes is said once a day at most; a lost connection never is. `tell: "quiet"` gets no notice.
 The `trouble` and `recovered` events are for features: `trouble` is kept once, after three failures, or two for what will not pass.
 
-**Missed checks.** Mini closed, background work paused or the computer asleep: `note` says so while a check is overdue, and for a day
+**Missed checks.** Mini closed, background work paused, the computer asleep, or Mini locked (what is kept of a watch cannot be read then, so nothing is checked): `note` says so while a check is overdue, and for a day
 afterwards it says between which times nothing was checked (`gap`).
 
 To see each one: `apps/browser/test-pages/watch`, a shop page that breaks in every way.

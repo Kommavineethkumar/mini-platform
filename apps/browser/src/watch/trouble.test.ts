@@ -72,7 +72,7 @@ describe("when the page was last really seen", () => {
   it("says why nothing was checked while the computer was asleep, and afterwards when that was", () => {
     const morning = T0 + 22 * HOUR;
     expect(seenWords(watch(), T0 + 2 * HOUR).note).toBeUndefined();
-    expect(seenWords(watch(), morning)).toEqual({ checkedSays: "Last checked 22 h ago", note: "Mini was closed, background work was paused, or the computer was asleep." });
+    expect(seenWords(watch(), morning)).toEqual({ checkedSays: "Last checked 22 h ago", note: "Mini was closed or locked, background work was paused, or the computer was asleep." });
     expect(seenWords(watch(), morning, "data").note).toBe("Checks go on tomorrow. Today’s data for them is used up.");
     const back = settle(watch(), { verdict: { met: false } }, page(prose), { met: false }, { now: morning, ms: 1 }).watch;
     expect(back.gap).toEqual({ from: T0, to: morning });

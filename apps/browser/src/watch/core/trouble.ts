@@ -97,7 +97,7 @@ export function seenWords(w: Watch, now: number, waits?: Waits): Seen {
   const late = w.status === "on" && !w.problem && overdue(w, now);
   const current = w.status === "on" && !w.problem && !late;
   const checkedSays = w.lastOkAt === undefined ? "Not checked yet" : `${current ? "Checked" : "Last checked"} ${ago(w.lastOkAt, now)}`;
-  if (late) return { checkedSays, note: waits ? WAITS[waits] : "Mini was closed, background work was paused, or the computer was asleep." };
+  if (late) return { checkedSays, note: waits ? WAITS[waits] : "Mini was closed or locked, background work was paused, or the computer was asleep." };
   if (current && w.gap && now - w.gap.to < DAY) return { checkedSays, note: `Not checked between ${clock(w.gap.from, now)} and ${clock(w.gap.to, now)}.` };
   return { checkedSays };
 }
