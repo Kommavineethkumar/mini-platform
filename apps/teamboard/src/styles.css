@@ -164,9 +164,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 /* An empty date says so. Some systems draw today in it, in grey, which reads as a date that is set. The day, month and year to type
-   in are there once the field has the keyboard or its calendar is open. */
-.inp[type="date"][data-empty]:not(:focus)::before { content: "No date"; position: absolute; inset-block: 0; left: var(--sp-25); display: flex; align-items: center; color: var(--muted); pointer-events: none; }
-.inp[type="date"][data-empty]:not(:focus)::-webkit-datetime-edit { opacity: 0; }
+   in are there once the field has the keyboard or its calendar is open. A date that writes "No date" itself (DateOrNone.tsx) is left out,
+   or the words would be there twice, one over the other. */
+.inp[type="date"][data-empty]:not(:focus, .date-none *)::before { content: "No date"; position: absolute; inset-block: 0; left: var(--sp-25); display: flex; align-items: center; color: var(--muted); pointer-events: none; }
+.inp[type="date"][data-empty]:not(:focus, .date-none *)::-webkit-datetime-edit { opacity: 0; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: var(--lh); font-size: var(--fs-body); }
 .comments { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
 .cm-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -1165,6 +1166,8 @@ button.due-day:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 /* ---------------------------------------------------------------- who has a task open (presence.tsx)
    Small faces across the card's lower edge: over the card, so nothing in it moves, and clear of the due date above them. */
 .t-here { position: absolute; right: var(--sp-25); bottom: -7px; display: inline-flex; align-items: center; animation: mini-fade var(--dur-enter) var(--ease); }
+/* The next card comes later on the page, and would cover the lower half of the faces. */
+.task-wrap:has(.t-here) { z-index: 1; }
 .t-here[data-gone] { opacity: 0; transition: opacity var(--dur-exit) var(--ease); }
 /* The same faces beside an open task's column: no taller than that line, so nothing under it moves. */
 .t-with { display: inline-flex; align-items: center; margin-block: calc(-1 * var(--sp-1)); animation: mini-fade var(--dur-enter) var(--ease); }

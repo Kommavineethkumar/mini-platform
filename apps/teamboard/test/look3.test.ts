@@ -7,7 +7,11 @@ it("writes every heading in an open task as its words are, like Steps and Linked
   expect(css).toMatch(/\.sheet-body \.cap \{[^}]*text-transform: none/);
 });
 
-it("says No date in an empty date field, until someone is in it", () => {
-  expect(css).toMatch(/\.inp\[type="date"\]\[data-empty\]:not\(:focus\)::before \{ content: "No date"/);
-  expect(css).toMatch(/\.inp\[type="date"\]\[data-empty\]:not\(:focus\)::-webkit-datetime-edit \{ opacity: 0/);
+it("says No date in an empty date field, until someone is in it, and once where the field writes it itself", () => {
+  expect(css).toMatch(/\.inp\[type="date"\]\[data-empty\]:not\(:focus, \.date-none \*\)::before \{ content: "No date"/);
+  expect(css).toMatch(/\.inp\[type="date"\]\[data-empty\]:not\(:focus, \.date-none \*\)::-webkit-datetime-edit \{ opacity: 0/);
+});
+
+it("keeps the faces of who has a card open above the card under it", () => {
+  expect(css).toMatch(/\.task-wrap:has\(\.t-here\) \{ z-index: 1/);
 });
