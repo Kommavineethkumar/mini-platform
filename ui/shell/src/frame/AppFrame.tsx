@@ -46,6 +46,7 @@ import { onPlaced, type PlacedInfo } from "./layer/placed";
 import { markUnsaved, mountedFrames, rememberTitle, unsavedViews } from "../state/frames";
 import { viewForgot, viewSaid } from "../state/viewRows";
 import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
+import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
 import { askShared, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
@@ -573,6 +574,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           micBridge.release(micFrameOf(reg.ctx), "drop");
           glass.report([]); // ...and its glass panels went with it
           sharedSent = ""; sharedForgot(item.id); // ...and the item it showed
+          phonePadForgot(item.id); // ...and its pad on the phone
           dropHold(); // ...and its menu: a reload mid-overlay must not leave the pages held
           setKeepClear(item.id, null); // ...and its message box
           clearLassoSelection(a.id); // ...and so did its selection
@@ -683,6 +685,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "shared.show":
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
+          break;
+        case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
+          phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
           break;
         case "shared.ask": // a hidden view opens nothing
           if (!hid) askShared(it.id, msg.act);
@@ -1070,7 +1075,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
-      stop(); stopScope(); stopShared(); sharedForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopShared(); sharedForgot(item.id); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id); markUnsaved(item.id, false);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);

@@ -19,6 +19,7 @@ import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage,
 import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
+import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { SHARED_ASKS, parseSharedItem, parseSharedKey, type SharedAsk, type SharedItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
@@ -60,6 +61,8 @@ export type AppMessage =
   | { type: "shared.ask"; act: SharedAsk }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
   | { type: "shared.open"; app: string; key: string; context?: Context }
+  /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
+  | { type: "phone.show"; pad: PhonePad | null }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow" }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
@@ -352,6 +355,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.show": {
       const item = d.item === null ? null : parseSharedItem(d.item);
       return item || d.item === null ? { type: "shared.show", item } : null;
+    }
+    case "phone.show": {
+      const pad = d.pad === null ? null : parsePhonePad(d.pad);
+      return pad || d.pad === null ? { type: "phone.show", pad } : null;
     }
     case "shared.ask": {
       const act = SHARED_ASKS.find((a) => a === d.act);

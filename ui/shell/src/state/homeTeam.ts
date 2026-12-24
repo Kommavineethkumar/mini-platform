@@ -152,7 +152,7 @@ export function teamRows(i: TeamInput): TeamRow[] {
     at.delete(ref);
     // Handing over writes one message, at that moment. Anything said since is the newer news.
     const w = entry.with, handed = !!w && w.to.id === i.me && w.by.id !== i.me && w.at === entry.lastAt;
-    const what = handed ? `${w.by.name} handed this to you` : n === 1 ? `New message from ${entry.last.name}` : `${n} new messages, the last from ${entry.last.name}`;
+    const what = handed ? `${w.by.name} handed this to you` : n === 1 ? `New comment from ${entry.last.name}` : `${n} new comments, the last from ${entry.last.name}`;
     talks.push({ ...row, kind: "talk", entry, title: entry.title, there, handed, sub: `${what} · ${there.length ? `${namesOf(there)} ${there.length === 1 ? "is" : "are"} there now` : i.ago(when)}` });
   }
   talks.sort((a, b) => Number(b.handed) - Number(a.handed) || newest(a, b));

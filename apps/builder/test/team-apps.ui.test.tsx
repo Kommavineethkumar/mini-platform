@@ -15,7 +15,7 @@ import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
 import { moreRows } from "../src/ui/Header";
 import { shelfLine } from "../src/ui/TeamShelf";
-import { newComments, teamNews } from "../src/ui/useTeamApps";
+import { newComments, sinceSeen, teamNews } from "../src/ui/useTeamApps";
 import { fakeTeam } from "./fakeTeam";
 
 const header: AppHeader = { name: "Habits", description: "Tick what you did.", icon: "check", permissions: [] };
@@ -86,6 +86,11 @@ describe("showing an app to the team", () => {
     expect(shelfLine({ ...card, by: "You", mine: true }, { all: 3, fresh: 1, good: 0, versions: 0 })).toBe("You · Just now · 1 new comment");
     expect(shelfLine(card, { all: 1, fresh: 0, good: 2, versions: 0 })).toBe("Asha · Just now · 1 comment · 2 say it looks good");
     expect(shelfLine(card, { all: 0, fresh: 0, good: 0, versions: 1 })).toBe("Asha · Just now · 1 suggested version");
+    const mine = { ...c, id: "say~a~ub", mine: true }, back = { ...c, id: "say~b~ua", to: mine.id, at: 9 };
+    expect(sinceSeen({ at: 5, mine: false }, [mine, back], 6)).toEqual({ replies: 1, version: false });
+    expect(sinceSeen({ at: 9, mine: false }, [{ ...mine, mine: false }, back], 6)).toEqual({ replies: 0, version: true });
+    expect(sinceSeen({ at: 9, mine: false }, [mine, back], undefined)).toEqual({ replies: 0, version: false });
+    expect(shelfLine(card, { all: 2, fresh: 0, good: 0, versions: 0, since: { replies: 1, version: true } })).toBe("Asha · new version just now · 1 new reply");
     const idea: TeamApp = { key: "k2", name: "Habits", about: "", by: "Ben", mine: false, at: 9, number: 2, version: "w", question: "" };
     expect(teamNews([c], [good], 5, [idea])).toBe("Ben suggests a version of this app.");
     expect(teamNews([], [], 5, [idea, { ...idea, by: "Chen" }])).toBe("Your team suggests 2 versions of this app.");
@@ -141,6 +146,78 @@ describe("showing an app to the team", () => {
     const kept = await ben.store.project(copy.id);
     expect(kept.app?.turns.map((t) => t.ask)).toEqual(["Start from Habits, which Asha showed."]);
     expect(kept.app?.html).toContain("<h1>Two</h1>");
+  });
+  it("lets the maker reply, and says so on the teammate's first screen until it is read", async () => {
+    const { team, asha } = await shown();
+    await press(asha.button("Show it", document));
+    await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await until("the shelf", () => ben.root.querySelector(".bd-team-shelf"));
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the app", () => ben.root.querySelector("iframe"));
+    await type(ben.root.querySelector("textarea"), "Make the title bigger");
+    await press(ben.button("Comment"));
+    await press(ben.button("Apps"));
+    const line = () => ben.root.querySelector(".bd-team-shelf")?.textContent ?? "";
+    await until("the shelf again", () => line().includes("1 comment"));
+    expect(line()).not.toContain("new");
+
+    await until("the comment", () => dialog()?.textContent?.includes("Make the title bigger"));
+    await press(asha.button("Reply", document));
+    const box = dialog()?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to Ben"]');
+    expect(document.activeElement).toBe(box);
+    await type(box, "How much bigger?");
+    team.state.refuse = "collab_forbidden";
+    await press(asha.button("Send reply", document));
+    expect(box?.value).toBe("How much bigger?");
+    team.state.refuse = undefined;
+    await press(asha.button("Send reply", document));
+    await until("the reply", () => dialog()?.querySelector(".bd-say-replies")?.textContent?.includes("How much bigger?"));
+    expect(dialog()?.querySelector("textarea")).toBeNull();
+
+    await until("the new reply on Ben's first screen", () => line().includes("1 new reply"));
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the reply under the comment", () => ben.root.querySelector(".bd-say-replies")?.textContent?.includes("How much bigger?"));
+    await press(ben.button("Apps"));
+    await until("the shelf again", () => line().includes("2 comments"));
+    expect(line()).not.toContain("new");
+  });
+  it("tells the team what is new with a version, from what the maker asked for", async () => {
+    const { team, asha, draft } = await shown();
+    await press(asha.button("Show it", document));
+    await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    expect([...document.querySelectorAll("label")].some((l) => l.textContent?.includes("What is new"))).toBe(false);
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await until("the shelf", () => ben.root.querySelector(".bd-team-shelf"));
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the app", () => ben.root.querySelector("iframe"));
+    // Asha goes on in a later sitting, and shows what came of it.
+    const kept = await asha.store.project(draft.projectId ?? "");
+    await asha.store.save(withApp(kept, await commit(kept.app, { html: page("Three"), ask: "Make the title bigger.", status: "done", at: 3 })));
+    act(() => { render(null, asha.root); });
+    await asha.start(await asha.store.project(draft.projectId ?? ""));
+    await until("the row for it", async () => {
+      await press(asha.button("More"));
+      const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.trim() === "What the team says");
+      if (row) await press(row); else await press(asha.button("More"));
+      return row;
+    });
+    await until("the dialog", dialog);
+    const box = dialog()?.querySelector("textarea");
+    expect(box?.labels?.[0]?.textContent).toContain("What is new in version 3?");
+    expect(box?.value).toBe("Make the title bigger");
+    await type(box, "The title is easier to read");
+    await press(asha.button("Show version 3", document));
+    await until("it to be with the team", () => dialog()?.textContent?.includes("The team has version 3"));
+    expect(dialog()?.querySelector("textarea")).toBeNull();
+
+    await until("the word of it", () => ben.root.textContent?.includes("Version 3 is here.The title is easier to read"));
+    expect(ben.root.querySelector("iframe")?.getAttribute("srcdoc")).toContain("<h1>Two</h1>");
+    await press(ben.button("Show it"));
+    await until("the new version", () => ben.root.querySelector("iframe")?.getAttribute("srcdoc")?.includes("<h1>Three</h1>"));
+    expect(ben.root.querySelector(".bd-team-question")?.textContent).toBe("New in version 3 The title is easier to read");
   });
   it("asks a teammate for an answer, and tells the maker before publishing", async () => {
     const { team, asha } = await shown();
@@ -200,7 +277,11 @@ describe("showing an app to the team", () => {
     await until("both sides", () => asha.root.querySelector('[role="radiogroup"][aria-label="Which version to try"]'));
     await press([...asha.root.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Yours"));
     expect(asha.root.querySelector("iframe")?.getAttribute("srcdoc")).toContain("<h1>Two</h1>");
+    // Beside her own there is nothing to use.
     await until("the button", () => asha.button("Use this version"));
+    expect(asha.button("Use this version")?.disabled).toBe(true);
+    await press([...asha.root.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Ben"));
+    expect([...asha.root.querySelectorAll('[role="radio"]')].map((r) => r.textContent)).toEqual(["Ben", "Yours"]);
     await press(asha.button("Use this version"));
     await until("Asha's own app", () => asha.root.querySelector(".bd-work-head"));
     expect(asha.root.querySelector(".bd-work-version")?.textContent).toContain("Version 3");
@@ -221,6 +302,45 @@ describe("showing an app to the team", () => {
     expect(chen.button("Use this version")).toBeUndefined();
     await press(chen.button("Habits"));
     await until("the app again", () => chen.root.querySelector("iframe")?.getAttribute("srcdoc")?.includes("<h1>Two</h1>"));
+  });
+  it("puts a suggested version together with what the maker changed meanwhile, and says so when both changed the same part", async () => {
+    const lines = (title: string, foot: string) => `<!doctype html>\n<html lang="en">\n<head><title>Habits</title></head>\n<body>\n<h1>${title}</h1>\n<main>\n<button>Add</button>\n</main>\n<p>${foot}</p>\n</body>\n</html>`;
+    const team = fakeTeam(), asha = await builder(team, "ua", "Asha"), fresh = await asha.store.create("Habits");
+    const one = await commit(undefined, { html: lines("Habits", "One"), header, ask: "A habit tracker", status: "done", at: 1 });
+    const mine = withApp(fresh, await commit(one, { html: lines("Habits", "Asha's words"), ask: "Change the words", status: "done", at: 2 }));
+    await asha.store.save({ ...mine, name: "Habits" });
+    const hers = await openTeamApps(team.person("ua", "Asha")) as TeamApps, his = await openTeamApps(team.person("ub", "Ben")) as TeamApps;
+    const show = { projectId: mine.projectId ?? "", name: "Habits", about: "", number: 1, page: { header, html: lines("Habits", "One") } };
+    await hers.show(show);
+    const [card] = his.list(), of = { app: card.key, number: 1, version: card.version };
+    await his.show({ ...show, projectId: "bens", number: 2, page: { header, html: lines("My habits", "One") }, of });
+    await asha.start({ ...mine, name: "Habits" });
+    const open = asha.shared.onOpen.mock.calls[0][0], theirs = his.list().find((a) => a.of)?.key ?? "";
+    await act(async () => { open(theirs); });
+    const side = (name: string) => [...asha.root.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === name);
+    await until("both together", () => side("Both"));
+    expect(asha.root.textContent).toContain("Ben started from version 1, and you changed the app after that. Both has your changes and theirs.");
+    await press(side("Yours"));
+    expect(asha.root.querySelector("iframe")?.getAttribute("srcdoc")).toContain("Asha's words");
+    await press(side("Both"));
+    const both = asha.root.querySelector("iframe")?.getAttribute("srcdoc") ?? "";
+    expect(both).toContain("<h1>My habits</h1>"); expect(both).toContain("Asha's words");
+    await press(asha.button("Use both"));
+    await until("Asha's own app", () => asha.root.querySelector(".bd-work-version")?.textContent?.includes("Version 3"));
+    expect(asha.root.textContent).toContain("Add what Ben changed to my version.");
+    await until("Ben to hear of it", () => his.list().find((a) => a.key === theirs)?.used);
+    expect(his.list().find((a) => a.key === theirs)?.used).toMatchObject({ number: 3, both: true });
+    // Now it is all in her app.
+    await act(async () => { open(theirs); });
+    await until("the word of it", () => asha.button("In your app"));
+
+    // The same words changed by both: there is no version with both, and the screen says why.
+    await his.show({ ...show, projectId: "bens", number: 3, page: { header, html: lines("Habits", "Ben's words") }, of });
+    await until("the newer one", () => asha.button("Show it"));
+    await press(asha.button("Show it"));
+    await until("why not", () => asha.root.textContent?.includes("it can't be added: you and Ben changed the same part."));
+    expect(side("Both")).toBeUndefined();
+    hers.close(); his.close();
   });
   it("opens a teammate's app that Mini hands on, and says so when it is gone", async () => {
     const { team, asha } = await shown();
