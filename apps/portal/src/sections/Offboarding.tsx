@@ -4,7 +4,7 @@ import * as api from "../portal";
 import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
 import { ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useSession } from "../session";
-import { bare, fmtTime, whenOptions } from "../util";
+import { bare, fmtDate, fmtTime, whenOptions } from "../util";
 import type { Member } from "../types";
 import { offboardDoneNote, offboardPreview } from "../offboardPreview";
 
@@ -126,7 +126,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <Who name={member.name} sub={member.email} size={36} />
       </div>
-      <KV rows={[["Role", ROLE_LABEL[member.role as OrgRole] ?? member.role], ["Joined", member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : "—"]]} keyWidth={80} />
+      <KV rows={[["Role", ROLE_LABEL[member.role as OrgRole] ?? member.role], ["Joined", fmtDate(member.joinedAt) || "—"]]} keyWidth={80} />
       {roster.error && !s.people.length && <Note icon="info">{roster.error.message} <Button size="sm" onClick={roster.reload}>Try again</Button></Note>}
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div class="cap">What happens</div>

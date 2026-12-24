@@ -8,7 +8,7 @@ import { Button, Checkbox, Dialog, Field, FilePicker, Pill, Section, Select } fr
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { bare } from "../util";
-import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
+import { Async, Avatar, Note, downloadText, run, useBusy, useResource } from "../kitx";
 import {
   bundleFileName, countsText, eligibleArtifacts, identityMap, initialChoice, parseBundle, receiptSummary,
   mustBeMapped, sharedTargets, undecided, usedAsText,
@@ -100,7 +100,7 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
           const blocked = p.artifacts.filter((a) => !a.eligible);
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
-              <Section title={`Moves: ${p.project.name}`} sub={countsText(p.counts)}>{null}</Section>
+              <Section title={`What moves with ${p.project.name}`}><p class="muted" style={{ fontSize: "var(--fs-sm)" }}>{countsText(p.counts)}</p></Section>
               <Section title="Shared artifacts" sub="Only the ones you tick travel.">
                 {retired?.project === p.project.id && <p role="status">
                   {retired.count === 1 ? "A previously selected artifact was removed from this export." : `${retired.count} previously selected artifacts were removed from this export.`} Review the current selection before exporting.
@@ -112,10 +112,10 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
               </Section>
               <Section title="People named in the project" sub="Names only. The importer decides who they become.">
                 <ul class="portal-list" aria-label="People named in the project">
-                  {p.identities.map((i) => <li key={i.sourceUserId} class="portal-row">{i.name} <span class="muted">({usedAsText(i.usedAs)})</span></li>)}
+                  {p.identities.map((i) => <li key={i.sourceUserId} class="portal-row"><Avatar name={i.name} size={24} /><span class="ell" style={{ flex: 1 }}>{i.name}</span><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{usedAsText(i.usedAs)}</span></li>)}
                 </ul>
               </Section>
-              {p.unavailableLinks > 0 && <Note icon="link">{p.unavailableLinks} link(s) point at things that do not move; they will read as unavailable.</Note>}
+              {p.unavailableLinks > 0 && <Note icon="link">{p.unavailableLinks === 1 ? "1 link points at something that does not move; it will read as unavailable." : `${p.unavailableLinks} links point at things that do not move; they will read as unavailable.`}</Note>}
               <Excluded items={p.excluded} />
             </div>
           );
