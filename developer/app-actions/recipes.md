@@ -508,7 +508,7 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | `mode` | "read", "ask", "full" |  |
 | `tzOffsetMinutes` | number | Minutes east of UTC for the schedule (India +330). If you leave it out, Mini uses the device's time zone; if it does not know it, it uses UTC and says so in the answer. |
 | `enabled` | boolean |  |
-| `triggerOnEvent` | string | Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. |
+| `triggerOnEvent` | string | Run when this happens, with or without a schedule: bills.bill.added (the person added a bill), bills.bill.due (one is due tomorrow), trips.trip.soon (a trip is a week away), trips.trip.ended (a trip is over), keepintouch.birthday.soon (a birthday is a week away), spending.limit.passed (this month passed its limit), browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. Refused when the recipe could make the same thing happen again, by itself or by way of another routine. |
 | `after` | object | With triggerOnEvent recipes.recipe.finished: run after another recipe. Give recipeId (however that one is run) or routineId (only that routine). Refused when the two would start each other, or for more than 5 in a row. |
 | `after.recipeId` | string |  |
 | `after.routineId` | string |  |
@@ -516,8 +516,9 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | `watch` | object | With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves. |
 | `watch.id` | string | The watch's id in the Browser. |
 | `watch.title` | string | Its name, for the sentence that says what the routine waits for. |
-| `eventInputs` | object | Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result). |
-| `cooldownSec` | number | Seconds to leave between two runs the event starts. Left out, 10 to 600 depending on the event. For browser.page.changed it counts for each page. At least 0. |
+| `eventInputs` | object | Recipe inputs to fill from what happened, by input name: title or date (the bills events), title, start or end (the trips events), name, title or date (keepintouch.birthday.soon), title or month (spending.limit.passed), url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result). |
+| `cooldownSec` | number | Seconds to leave between two runs the event starts. Left out, 0 to 600 depending on the event. For browser.page.changed it counts for each page. At least 0. |
+| `perDay` | integer | The most times the event may start it in 24 hours. Left out, 20. What comes after that is left out, and its history says so. 1 to 500. |
 | `timeZone` | string | IANA time zone for daily/weekday/days schedules (e.g. America/Los_Angeles). Wall-clock times stay right across daylight saving. Wins over tzOffsetMinutes; an unknown name is ignored and the offset applies. |
 | `respectFocus` | boolean | Hold scheduled runs while a Focus session is on (recorded as 'Deferred during Focus') and try again after it ends. Default off; Run now always runs. |
 | `botTrigger` | object | Also trigger an Agent Bot after each run via agent.bot.trigger.v1. The Bot is named by botId; botTitle is only for display. |
@@ -728,7 +729,7 @@ const out = await ctx.invoke("recipes.routine.restore.v1", { id: "<its id>", kep
 
 `recipes.routine.arm.v1`
 
-Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it reads Schedule again for the routines that start before an event. Recipes and Mini call it themselves.
+Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it looks again at Schedule, Bills, Trips, Keep in touch and Spending, each only while a routine that is on waits for something there. Recipes and Mini call it themselves.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
