@@ -13,6 +13,7 @@ import {
   type HintId, type HintLine, type HintMemory, type HintVerdict, type Rect,
 } from "./firstHintsModel";
 import { keyFor, keyRunTaps, shortcutOs } from "./shortcuts";
+import type { MomentId } from "./momentsModel";
 
 /** How long a hint stays when nobody touches it. */
 export const SHOW_MS = 8_000;
@@ -28,7 +29,14 @@ export const anchorOf = (el: Element | null | undefined): Anchor => () => {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 };
 
-export interface ShownHint { line: HintLine; anchor: Anchor }
+/** A moment's line (state/momentsModel.ts): words, maybe a key, and the one button that does it. */
+export interface MomentLine extends Omit<HintLine, "id"> { id: MomentId; action: string }
+export type ShownHint =
+  | { line: HintLine; anchor: Anchor; moment?: undefined }
+  /** `placed`: it is on screen now, so it counts as shown. `run`: its button. */
+  | { line: MomentLine; anchor: Anchor; moment: { placed: () => void; run: () => void } };
+/** How long a moment stays: it has a button to reach. */
+export const SHOW_MOMENT_MS = 14_000;
 
 const storage = (): Storage | null => { try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; } };
 const readMemory = (): HintMemory => { try { return parseMemory(storage()?.getItem(HINTS_KEY)); } catch { return EMPTY_MEMORY; } };
@@ -39,6 +47,8 @@ export const hintMemory = signal<HintMemory>(readMemory());
 export const shownHint = signal<ShownHint | null>(null);
 /** Hints whose control was used while another showed, oldest first. */
 const waiting = signal<{ id: HintId; anchor: Anchor }[]>([]);
+/** The moment on screen that was already placed once (a resize places it again). */
+let momentPlaced = false;
 /** Nothing may show: locked, presenting, or Glance-safe sees someone. */
 export const hintsBlocked = computed(() => lockedNow.value || !!audienceContext.value.presenting);
 /** Settings › General › Don't show tips. */
@@ -76,15 +86,45 @@ function show(id: HintId, anchor: Anchor): boolean {
 }
 
 /** The chip is on screen beside its control (frame/FirstHint.tsx): now it counts as shown, once, and is said once. */
-export function hintPlaced(id: HintId): void {
+export function hintPlaced(id: HintId | MomentId): void {
   const now = shownHint.peek();
-  if (!now || now.line.id !== id || hintMemory.peek().seen.includes(id)) return;
-  remember(markSeen(hintMemory.peek(), id)); // shown once: never again on this device
+  if (!now || now.line.id !== id) return;
+  if (now.moment) {
+    if (momentPlaced) return;
+    momentPlaced = true;
+    now.moment.placed();
+    announce(now.line.spoken, { key: "first-hint" });
+    return;
+  }
+  if (hintMemory.peek().seen.includes(now.line.id)) return;
+  remember(markSeen(hintMemory.peek(), now.line.id)); // shown once: never again on this device
   announce(now.line.spoken, { key: "first-hint" }); // polite, and focus stays where it was
 }
 
 /** The chip found no control to stand by (it left the screen): it goes without counting as shown. */
 export function hintLost(): void { if (shownHint.peek()) end(); }
+
+/** Show a moment (state/moments.ts decides which and when). False while another tip is up, tips are off or nothing may show. */
+export function showMoment(line: MomentLine, anchor: Anchor, moment: { placed: () => void; run: () => void }): boolean {
+  if (shownHint.peek() || tipsOff.peek() || hintsBlocked.peek() || !anchor()) return false;
+  momentPlaced = false;
+  shownHint.value = { line, anchor, moment };
+  held = false;
+  startTimer(SHOW_MOMENT_MS);
+  return true;
+}
+/** A moment's button: the tip goes, and the thing happens. */
+export function pressMoment(): void {
+  const now = shownHint.peek();
+  if (!now?.moment) return;
+  end();
+  now.moment.run();
+}
+/** The moment on screen goes (the person did it, or something else opened). With an id, only that one. */
+export function endMoment(id?: MomentId): void {
+  const now = shownHint.peek();
+  if (now?.moment && (!id || now.line.id === id)) end();
+}
 
 /** The hint goes; the next one waiting shows, unless `clear`. */
 function end(clear = false): void {

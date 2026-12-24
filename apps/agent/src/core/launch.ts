@@ -16,6 +16,10 @@
 //   Tide:          { conversationId, prefill, source: "tide" }  (the shell, after the person's press of "Write in its chat"
 //                  on a lapsed request whose run had ended; the line they would have told the run, as a draft in that
 //                  run's chat, never sent, whatever else it says)
+//   Elsewhere:     { prefill, attachments?, source: "elsewhere", crossing, data: { project } }  (the Agent itself, after the person's
+//                  press on a place under "Ask in another project…"; the words of their own message, in a new chat with a
+//                  draft of its own, never sent; `crossing` is used once, and `project` is the one they picked, "" for a
+//                  workspace; core/askElsewhere.ts)
 //   Agents:        { conversationId, agents: "1", agentRun?, agentId? }  (the side panel's sub-agent strip and its
 //                  "sub-agents used" card; only the view moves: that chat's inspector opens on its Agents tab, at the
 //                  run's list or at one sub-agent of it; `parseAgentsLaunch`)
@@ -28,7 +32,7 @@
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
 import { parseIntentBack, parseSource, sourceOfView, type SourceRef } from "@mini/sdk";
-import { crossingOf, type Crossing } from "./customs-arrival";
+import { CROSSING_ID, crossingOf, type Crossing } from "./customs-arrival";
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode, type RanCommand } from "./types";
 import { normalizedImageType } from "./vision";
 
@@ -52,7 +56,10 @@ export interface Launch {
   crossing?: Crossing;
   /** `ask.agent` for a chat that began here: its id, or `NEW_CHAT` for one of its own. The chat is looked up before it is used. */
   chat?: string;
+  /** "Ask in another project…": the once-only id it came with, and the project the person picked ("" for a workspace). */
+  elsewhere?: Elsewhere;
 }
+export interface Elsewhere { id: string; project: string }
 
 export const NEW_CHAT = "new";
 
@@ -189,7 +196,13 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
-export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam", "tide", "project"]);
+export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam", "tide", "project", "elsewhere"]);
+
+function elsewhereOf(p: Record<string, unknown>, prefill: string): Elsewhere | undefined {
+  if (p.source !== "elsewhere" || !prefill.trim() || typeof p.crossing !== "string" || !CROSSING_ID.test(p.crossing)) return undefined;
+  const project = isRecord(p.data) ? str(p.data.project) : "";
+  return { id: p.crossing, project: AGENT_REF.test(project) ? project : "" };
+}
 
 /** Read the launch hand-off from view params (or a `view.params` command). Never throws. */
 export function parseLaunch(params: unknown): Launch {
@@ -211,11 +224,11 @@ export function parseLaunch(params: unknown): Launch {
   // does what a patch cable carried (labs, core/cable.ts) and a block the person circled with a pen (Circle it, labs).
   const send = !DRAFT_ONLY.has(source ?? "") && (p.send === true || (source === "palette" && !!prefill.trim()));
   // Customs, round fifty-nine: a fresh start carries nothing at all, whatever else the params say.
-  const crossing = crossingOf(p, prefill);
+  const crossing = crossingOf(p, prefill), elsewhere = elsewhereOf(p, prefill);
   if (crossing?.fresh) return { prefill: "", attachments: [], send: false, source, crossing };
   // Only the intent names a chat of its own; it stays a draft there.
   const chat = source === "intent" && typeof p.chat === "string" && AGENT_REF.test(p.chat) ? p.chat : undefined;
-  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send: send && !chat, source, ...(chat ? { chat } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}) };
+  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send: send && !chat, source, ...(chat ? { chat } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}), ...(elsewhere ? { elsewhere } : {}) };
 }
 
 /** A run id or a sub-agent's id as view params may carry it: printable, with no spaces, and bounded. */

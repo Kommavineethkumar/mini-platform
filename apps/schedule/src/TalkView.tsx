@@ -17,6 +17,7 @@ import {
 } from "./cameOfIt";
 import { DecisionRow, OutcomeLine, RowMenu, StepForm, StepRow, type RowItem, type StepDraft } from "./OutcomeRows";
 import { copyText } from "./copyText";
+import { earlierTimes, type Earlier } from "./earlier";
 import { EditLine, OWN_ESCAPE } from "./EditLine";
 import { LIST_TASKS, MAKE_TASK, makeTask, taskInput, type Made, type StepRoom } from "./stepTask";
 import {
@@ -58,6 +59,8 @@ export interface TalkRoomView {
   /** How many points are still open. */
   open: (event: string, day: string) => number;
   last: (m: Meeting) => LastTime | null;
+  /** The earlier times of a repeating event that left something, the latest first (earlier.ts). */
+  earlier: (m: Pick<Meeting, "event" | "start">) => Earlier[];
   /** Adds what fits of `lines`, in one go, once the room is open. Answers how many that were. */
   add: (m: Meeting, lines: readonly string[]) => Promise<number>;
   edit: (p: TalkPoint, text: string) => Promise<void>;
@@ -191,6 +194,7 @@ export function useTalk({ room, read, stored, known, now, owns }: {
     from: (event, day) => talk.all.some((p) => p.home.event === event && p.home.day >= day) || left.from(event, day),
     open: (event, day) => talk.of(event, day).filter((p) => !p.done).length,
     last: (m) => (ready ? lastTime(talk, m, events, now) : null),
+    earlier: (m) => (ready ? earlierTimes({ talk, left, events, meeting: m }) : []),
     add: async (m, lines) => {
       await opening();
       const at = current.current(), points = at.now.of(m.event, m.day);

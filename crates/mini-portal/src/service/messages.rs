@@ -33,6 +33,8 @@ pub const CHAIN_WINDOW_MS: i64 = 10 * 60 * 1000;
 pub const INLINE_EVENT_BYTES: usize = 8 * 1024;
 pub const DEFAULT_PAGE: usize = 50;
 pub const MAX_PAGE: usize = 200;
+/// The most `conversations_for_owner` answers with.
+const CONVERSATIONS_LISTED: usize = 500;
 const MAX_CLIENT_ID_BYTES: usize = 128;
 pub(crate) const MAX_VIA_CHARS: usize = 60;
 /// How much of a message a mention notification keeps.
@@ -168,13 +170,13 @@ fn sees_scope(tx: &mut Tx<'_>, user: &User, org_id: &str, s: &ConversationScope)
     perm::can(tx, user, p, &target)
 }
 
-fn answers_for(user: &User, members: &[ConversationMember]) -> bool {
+pub(super) fn answers_for(user: &User, members: &[ConversationMember]) -> bool {
     members.iter().any(|m| m.address.owner() == user.id)
 }
 
 /// `user` reads the messages after this seq: the earliest that any address they answer for joined at. Someone added to
 /// mail later reads from then on, not what was said before.
-fn floor(user: &User, members: &[ConversationMember]) -> i64 {
+pub(super) fn floor(user: &User, members: &[ConversationMember]) -> i64 {
     members.iter().filter(|m| m.address.owner() == user.id).map(|m| m.from_seq).min().unwrap_or(0)
 }
 
@@ -575,14 +577,17 @@ fn answer(tx: &mut Tx<'_>, user: &User, c: &ConversationRow) -> MiniResult<Value
 
 // ---------------------------------------------------------------- operations
 
-/// `GET /orgs/{org}/conversations?kind=`: the caller's conversations, most recent first.
-pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, q: ListQ) -> MiniResult<Value> {
+/// The conversations of the org the caller is in and may read now, most recent first, and whether the store gave all it gives
+/// at once, so that older ones may be left out.
+pub(super) fn readable(tx: &mut Tx<'_>, user: &User, org_key: &str, kind: Option<ConversationKind>) -> MiniResult<(Org, Vec<ConversationRow>, bool)> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    // Each scope is checked once, and the members of every listed conversation come in one read.
+    // Each scope is checked once.
     let mut sees: HashMap<String, bool> = HashMap::new();
     let mut listed = Vec::new();
-    for c in tx.conversations_for_owner(&org.id, &user.id, q.kind)? {
+    let all = tx.conversations_for_owner(&org.id, &user.id, kind)?;
+    let capped = all.len() >= CONVERSATIONS_LISTED;
+    for c in all {
         let key = match &c.scope {
             ConversationScope::Org => String::new(),
             ConversationScope::Workspace(w) => format!("w:{w}"),
@@ -600,6 +605,13 @@ pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, q: ListQ) -> MiniResult
             listed.push(c);
         }
     }
+    Ok((org, listed, capped))
+}
+
+/// `GET /orgs/{org}/conversations?kind=`: the caller's conversations, most recent first.
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, q: ListQ) -> MiniResult<Value> {
+    let (org, listed, _) = readable(tx, user, org_key, q.kind)?;
+    // The members of every listed conversation come in one read.
     let ids: Vec<&str> = listed.iter().map(|c| c.id.as_str()).collect();
     let mut members: HashMap<String, Vec<ConversationMember>> = HashMap::new();
     for (id, m) in tx.conversation_members_of(&ids)? {

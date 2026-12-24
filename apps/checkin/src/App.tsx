@@ -5,7 +5,9 @@ import { AutoChunkSentinel, Button, Checkbox, Chip, ChipGroup, Disclosure, Empty
 import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { addedLines, addLines, sameText, taskBase, unsaid, wordsOf, type Kept, type Step, type Words } from "./draftStep";
+import { EXAMPLE, HINTS, ONLY_YOU } from "./example";
 import { EditCheckin } from "./EditCheckin";
+import { EntryMore } from "./EntryMore";
 import { boxesOf, changeOwn } from "./ownEdit";
 import { useDeleted } from "./Deleted";
 import { useKeepFocus } from "./keepFocus";
@@ -74,6 +76,11 @@ const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "gates", labe
 function setTitle(title: string): void {
   try { mini.ui?.setTitle?.(title, title === APP_NAME ? undefined : APP_NAME); } catch { /* not hosted */ }
 }
+const updateOf = (params: unknown): string | null => {
+  const id = (params as { update?: unknown } | null | undefined)?.update;
+  return typeof id === "string" && id.length <= 200 && id ? id : null;
+};
+
 export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
   const activeContext = useRef(ctx);
@@ -434,6 +441,9 @@ export function App() {
     meCache.current = { account: ctx.account, name };
     return name;
   };
+  // Before the first check-in: an example to read, and who will see what is posted.
+  const [example, setExample] = useState(false);
+  const firstCheckin = feed?.length === 0 && !feedError, showExample = firstCheckin && example;
   const chosen = list.find(m => m.id === selected);
   // In a shared project the checklist is everyone's (useSignoffs.ts). What this person kept here before is only offered to it.
   const sharedSigns = !personal(ctx) && canShareSignoffs();
@@ -539,7 +549,9 @@ export function App() {
   const me = sharedFeed && draftOwner?.ctx === ctx ? draftOwner.author : null;
   const around = useAround({ on: mode === "checkins" && sharedFeed, ctx, client, feed, talk, me, own: useMemo(() => (me ? ownIn(feed ?? [], me)?.id : undefined), [feed, me]), seen: onScreen });
   const movedOffer = useMoved({ on: mode === "checkins" && sharedFeed, ctx, client, feed, me });
-  const marked = useMarkedEntry(labs.blockersStay, ctx, view);
+  // A check-in is marked by the blockers list (Labs), and by the way back below whether that is on or not.
+  const [led, setLed] = useState(false);
+  const marked = useMarkedEntry(labs.blockersStay || led, ctx, view);
   const weeks = useWeekFilter(labs.healthWeeks, ctx, feed, sharedFeed), inWeek = weeks.within(feed);
   // The health chips count what the week holds; a kind that is no longer there is not kept as a filter.
   const healthChips = healthCounts(inWeek ?? []), health1 = healthChips.some(c => c.health === onlyHealth) ? onlyHealth : null;
@@ -547,6 +559,16 @@ export function App() {
   // The first check-ins at once, the rest as the page is scrolled: every key typed in the form above draws the list again.
   const chunk = useAutoChunk(found?.length ?? 0, { initial: ENTRIES_FIRST, step: ENTRIES_FIRST / 2, resetKey: `${milestoneScope}|${search}|${health1}|${weeks.picked?.start}`, minShown: 1 + (found?.findIndex(u => marked.is(u.id)) ?? -1) });
   const rows = found?.slice(0, chunk.shown);
+  // `{ update }` in the view params: the way back to a check-in that was sent to another app (EntryMore.tsx).
+  const [wanted, setWanted] = useState<string | null>(() => updateOf(mini.view?.params));
+  useEffect(() => mini.on("command", ({ name, args }) => { const id = name === "view.params" ? updateOf(args) : null; if (id) setWanted(id); }), []);
+  useEffect(() => {
+    if (!wanted || !feed) return;
+    setWanted(null);
+    if (!feed.some(u => u.id === wanted)) { setNotice("That check-in is not in this list any more."); return; }
+    setMode("checkins"); setSearch(""); setOnlyHealth(null); weeks.pick(null);
+    setLed(true); marked.open(wanted);
+  }, [wanted, feed]);
   // The check-in just posted settles in on top and the earlier ones make room; another health or week is another list. The first read moves nothing.
   const stack = useRef<HTMLElement>(null), feedRead = useRef(false);
   const [entries] = useState<RefObject<HTMLElement | null>>(() => ({ get current() { return feedRead.current ? stack.current : null; } }));
@@ -721,6 +743,7 @@ export function App() {
         (e.currentTarget.querySelector(".post-checkin") as HTMLButtonElement | null)?.click();
       }}>
       <div class="actions"><Button disabled={busy} onClick={() => void draftFromTasks()}>Draft from my tasks</Button>
+        {firstCheckin && <Button kind="ghost" pressed={example} onClick={() => setExample(v => !v)}>{example ? "Hide the example" : "See an example"}</Button>}
       <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={e => {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         setMenu(menu ? null : { x: r.right - 240, y: r.bottom + 4 });
@@ -765,14 +788,15 @@ export function App() {
         && <span class="draft-rest"> {rest.length} more open {rest.length === 1 ? "task" : "tasks"}. <LinkButton onClick={addRest}>{rest.length === 1 ? "Add it" : "Add them"}</LinkButton></span>}</p>}
       <MovedOffer moved={movedOffer} form={form} busy={busy} onAdd={addMoved} />
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
-      {([["done", "Completed", "What you finished since your last check-in"], ["next", "Up next", "What you will work on next"], ["blockers", "Blockers", "Anything in your way, or leave it empty"]] as const).map(([field, label, hint]) => (
+      {showExample && <p class="muted kept-draft" role="status">This is an example to read. It goes as you write, and it is never posted.</p>}
+      {([["done", "Completed"], ["next", "Up next"], ["blockers", "Blockers"]] as const).map(([field, label]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
           onCompositionEnd={event => {
             if (activeContext.current !== ctx || !(event.target instanceof HTMLTextAreaElement)) return;
             patch(field, event.target.value);
             composingDraft.current.delete(field);
           }}>
-          <TextArea label={label} value={form[field]} onInput={value => patch(field, value)} rows={Math.min(8, Math.max(3, form[field].split("\n").length))} placeholder={hint} />
+          <TextArea label={label} value={form[field]} onInput={value => patch(field, value)} rows={Math.min(8, Math.max(3, form[field].split("\n").length))} placeholder={(showExample ? EXAMPLE : HINTS)[field]} />
         </div>
       ))}
       {sharedFeed && (asks.canWrite || form.answers?.some(saysSomething)) && <QuestionFields key={milestoneScope} list={asks.canWrite ? asks.list : null} answers={form.answers ?? []}
@@ -789,6 +813,7 @@ export function App() {
           <Button disabled={busy} onClick={() => checkSavedCheckin(true)}>Retry reviewed check-in</Button>
         </>}
       </div>}
+      {firstCheckin && personal(ctx) && <p class="muted kept-draft">{ONLY_YOU}</p>}
       <div class="actions composer-foot">
       {(() => { const n = [form.done, form.next, form.blockers, ...(form.answers ?? []).map(a => a.text)].join(" ").split(/\s+/).filter(Boolean).length; return n > 0 && <span class="muted">{n} {n === 1 ? "word" : "words"}</span>; })()}
       <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
@@ -900,9 +925,7 @@ export function App() {
         {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
       </ChipGroup>}
       {found && search.trim() && !found.length && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
-      {deleted.place(rows, rows?.map(u => <article class="entry" key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<IconButton icon="copy" label="Copy as text" onClick={() => {
-        void navigator.clipboard?.writeText(u.body).then(() => setNotice("Check-in copied."), () => setNotice("Could not copy this check-in."));
-      }} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{editing?.ctx === ctx && editing.update.id === u.id
+      {deleted.place(rows, rows?.map(u => <article class="entry" key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
         : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
       <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />

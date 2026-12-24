@@ -7,6 +7,7 @@ import type { Mini, SharedItem } from "@mini/sdk";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { newSnippet, type SnippetKind } from "../src/core/notebook";
 import { openTeamBook, PAGES_ROOM, type TeamBook } from "../src/teamBook";
+import { runKey } from "../src/core/pageRuns";
 import { PINS_ROOM } from "../src/teamPins";
 import { VIEWS_ROOM } from "../src/teamViews";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -256,6 +257,46 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     await until("his alone", () => everyone.every((page) => page.root.querySelectorAll(".sf-pin").length === 1) && raw.entries().length === 1);
     await ben.press("Remove my pin");
     await until("no pins", () => everyone.every((page) => !pins(page)) && raw.entries().length === 0);
+    raw.close();
+    for (const p of everyone) p.close();
+    await book.removePage(id); await book.close();
+  }, 120_000);
+
+  it("Ben tells how a page ran for him, Asha and Vic read it and go to what failed, and it is for an older version once she mends it", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const book = await openTeamBook(minis[0].collab), raw = await minis[0].collab.room<{ by: string; mark: string }>(PINS_ROOM, { presenceMs: 0 });
+    const id = await book.share({ title: "Checks", snippets: [text("Before we ship"), script("1 + 1"), script("throw new Error('No /Users/ben/acme/cities.csv here')")] });
+    const openChecks = async (mini: Mini) => { const page = await openPage(mini, "Notebook", "Checks"); await page.row("Checks"); await until("the scripts", () => page.field(1)); return page; };
+    const everyone = [await openChecks(minis[0]), await openChecks(minis[1]), await openChecks(minis[2])] as const, [asha, ben, vic] = everyone;
+    const line = (page: typeof asha) => page.root.querySelector(".sf-ran .mini-disc-title")?.textContent;
+
+    await ben.press("Run page"); await ben.press("Share how it ran…");
+    const goes = await until("what goes", () => document.querySelector('[role="dialog"] [aria-label="What everyone sees"]')?.textContent);
+    expect(goes).toBe("Snippet 3 failed for Ben: No cities.csv here1 of 2 snippets failed");
+    expect(raw.entries()).toEqual([]);
+    await ben.inDialog("Share how it ran");
+    await until("the line for everyone", () => same([asha, ben, vic].map(line), ["Ben", "you", "Ben"].map((who) => `Snippet 3 failed for ${who}: No cities.csv here`)));
+    const [entry] = raw.entries();
+    expect(entry?.id).toBe(runKey(String(entry?.by), id));
+    expect(entry?.value).toEqual({ v: 1, by: "Ben", mark: expect.any(String), scripts: 2, stopped: 1, examples: 0, passed: 0, failed: [{ part: book.page(id)?.snippets[2]?.id, n: 3, error: "No cities.csv here" }] });
+
+    // Nothing ran for the others; Vic, who may only look, runs it for himself and is not offered to tell.
+    for (const page of [asha, vic]) expect(page.root.querySelector(".sf-result")).toBeNull();
+    vic.root.querySelector<HTMLElement>(".sf-ran .mini-disc-head")?.click();
+    await vic.press("Go to snippet 3");
+    expect(document.activeElement).toBe(vic.snippets()[2]);
+    await vic.press("Run page"); await vic.says("Script stopped");
+    expect([vic.find("Share how it ran…"), vic.find("Remove how it ran for me")]).toEqual([undefined, undefined]);
+
+    // Asha mends the script and tells that it runs for her: Ben's line is for an older version, and stays inside.
+    await asha.type(2, "2 + 2");
+    await until("an older version everywhere", () => everyone.every((page) => page.root.querySelector(".sf-ran .mini-disc-sub")?.textContent?.includes("for an older version")));
+    await asha.press("Run page"); await asha.press("Share how it ran…"); await asha.inDialog("Share how it ran");
+    await until("her line for everyone", () => same([asha, ben, vic].map(line), ["Ran for you", "Ran for Asha", "Ran for Asha"]));
+    expect(vic.root.querySelectorAll(".sf-ran-people > li")).toHaveLength(2);
+
+    for (const page of [ben, asha]) { page.root.querySelector<HTMLElement>(".sf-ran .mini-disc-head")?.click(); await page.press("Remove how it ran for me"); }
+    await until("no line", () => everyone.every((page) => !line(page)) && raw.entries().length === 0);
     raw.close();
     for (const p of everyone) p.close();
     await book.removePage(id); await book.close();

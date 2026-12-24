@@ -29,7 +29,7 @@ export const MAX_ARRIVALS = 200;
 /** The longest question that may cross (the shell's `ROOM_ASK_TEXT_MAX`). */
 export const MAX_CROSSED_CHARS = 4000;
 
-const CROSSING_ID = /^cx_[a-z0-9]{16}$/;
+export const CROSSING_ID = /^cx_[a-z0-9]{16}$/;
 
 /** How a chat came across the wall: from which Room (by the shell's name; none for the hallway), with how many characters. */
 export interface Arrival {
@@ -144,7 +144,7 @@ export function arrivalLine(a: Arrival): string {
 export function crossedLine(a: Arrival): string {
   return a.fresh
     ? `This chat began fresh from ${fromWords(a)}: nothing crossed.`
-    : `This chat began with your customs note from ${fromWords(a)}: ${chars(a.chars)}, and nothing else from there.`;
+    : `This chat began with your note from ${fromWords(a)}: ${chars(a.chars)}, and nothing else from there.`;
 }
 
 /** The customs note's third press: start an empty chat in the other Room, with nothing from here. */
