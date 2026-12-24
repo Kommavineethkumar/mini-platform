@@ -719,6 +719,13 @@ describe("the morning reminder", () => {
     await press("Remind me in the morning"); await toggle(); await press("Save");
     expect(mini.entries.size).toBe(0); expect(text()).toContain("Reminder off.");
   });
+  it("knows who may only look, so that it does not ask them to cook", async () => {
+    const kept = (): unknown => h.host.kv.get(`me:${team.scope().key}`);
+    await open(); expect(kept()).not.toHaveProperty("looks");
+    await act(async () => { render(null, root); }); team.say(team.scope({ role: "viewer" })); await open();
+    expect(kept()).toMatchObject({ looks: true });
+    await ask(); expect(dialog()?.textContent).not.toContain("nobody cooks it yet");
+  });
   it("stays off, and says why, when Mini does not allow it", async () => {
     h.host.revoke("schedule");
     await open(); await ask(); await toggle(); await press("Save");

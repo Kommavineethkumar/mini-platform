@@ -5,11 +5,11 @@
 // a way back that must be told which change it takes back (`isWayBack`).
 import type { ActionInfo } from "@mini/types";
 
-const PART = /\.(launcher|kept|dates|stain|agent_storage|liveboard|console|network|snapshot|store|deadletter)(\.|$)/;
+const PART = /\.(launcher|kept|dates|linked|stain|agent_storage|liveboard|console|network|snapshot|store|deadletter)(\.|$)/;
 /** The agent's own hands: running other runs, and working a page in its own tab. */
 const AGENTS = /^(agent\.(delegate|run\.(steer|tune|board|get)|bot\.(state|work|trigger|picture)|widget)|browser\.(read|click|type|fill|fill_form|press|select|hover|scroll|wait_for|navigate|screenshot|check_url|icons|prompt|card|page\.(transcript|compare)))\./;
 /** What one app asks another: a note run as a recipe or a page, what Notes answers Check-ins, Schedule, Agent and Browser, and the dates Schedule reads from Board. */
-const APPS = /^(recipes\.note|moldable\.notebook|notes\.(about|todos\.(dated|ticked))|teamboard\.portfolio\.schedule)\./;
+const APPS = /^(recipes\.note|moldable\.notebook|notes\.(about|todos\.(dated|ticked))|teamboard\.portfolio\.schedule|platform\.items)\./;
 /** What an action asks for by a name only a program has. */
 const HANDLE = /^(id|ids|key|digest|selector|batch|ref)$|[a-z](Id|Ids|Key|Hash|Digest)$/;
 
