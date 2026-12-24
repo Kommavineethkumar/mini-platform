@@ -90,8 +90,9 @@ body { overflow: hidden; background: var(--ground); }
 .choice .hint { margin-block: var(--sp-15) 0; }
 .found { display: grid; gap: var(--sp-25); }
 .found p { text-wrap: pretty; }
-.sample { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-.sample td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-top: 1px solid var(--hair-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sample { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
+.sample td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sample tr + tr td { border-top: 1px solid var(--hair-0); }
 /* The description takes the room that is left, and is the one that is cut. */
 .sample td:nth-child(2) { width: 100%; max-width: 0; }
 @media (max-width: 420px) { .sample td:nth-child(3) { display: none; } }

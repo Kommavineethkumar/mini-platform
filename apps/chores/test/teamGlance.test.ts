@@ -77,6 +77,11 @@ it("say who asks for a hand, with their words, and who does it for them", async 
   expect((await widget()).items).toMatchObject([{ title: "Take out the bins", subtitle: "You do it for Asha · due 3 days ago · as of 23 Dec" }, { title: "Water the plants" }]);
   expect(await ask()).toMatchObject({ summary: expect.stringContaining("2 wait for the person"), chores: [{ name: "Take out the bins", turn: "You", doneFor: "Asha" }, {}] });
 });
+it("say what someone left for next time", async () => {
+  kept("n:bins:u1", { name: "Asha", day: "2026-12-23", note: "The lid is loose" });
+  expect(await ask()).toMatchObject({ chores: [{}, { notesForNext: [{ name: "Asha", note: "The lid is loose" }] }] });
+  expect((await screen())[0]?.items[1]).toMatchObject({ detail: { facts: expect.arrayContaining([{ label: "Note from Asha", value: "The lid is loose" }]) } });
+});
 it("say how far one is that people do together, and who did what", async () => {
   chore("plants", { parts: ["Water", "Dust the leaves"] }); kept("p:plants:u1", { name: "Asha", round: "2026-12-15", parts: ["Water"] });
   expect(await ask()).toMatchObject({ chores: [{ key: "plants", parts: [{ name: "Water", doneBy: ["Asha"] }, { name: "Dust the leaves" }] }, {}] });

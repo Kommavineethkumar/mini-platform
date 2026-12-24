@@ -1,0 +1,27 @@
+/* Meet your team (frame/MeetTeamDialog.tsx): the person's own row, everybody else, and the form for a few words about oneself. */
+.meet-team-me { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--wash); }
+.meet-team-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.meet-team-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: start; padding: var(--sp-3) 0; }
+.meet-team-list > li + li { border-top: var(--bw) solid var(--hair-0); }
+.meet-team-text { display: flex; flex: 1; flex-direction: column; min-width: 0; font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
+.meet-team-text strong { font-weight: var(--fw-semibold); }
+.meet-team-text small { color: var(--muted); font-size: var(--fs-sm); }
+.meet-team-text small[data-here] { color: var(--ok-ink); }
+.meet-team-me > .btn { flex: none; }
+.meet-team-do { display: flex; gap: var(--sp-1); }
+.meet-team-list dl { display: flex; flex-direction: column; grid-column: 2 / -1; gap: var(--sp-25); margin: 0; }
+.meet-team-list dt { color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+.meet-team-list dd { margin: 0; font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line; }
+.meet-team-list dd small { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.meet-team-none { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
+.meet-team-wait, .meet-team-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.meet-team-hours { display: grid; grid-template-columns: minmax(0, 9rem) auto minmax(0, 9rem) 1fr; gap: var(--sp-15) var(--sp-2); align-items: center; min-width: 0; margin: 0; padding: 0; border: 0; }
+.meet-team-hours > p { grid-column: 1 / -1; }
+.meet-team-out { margin-right: auto; }
+/* Narrow: what can be done stands under who it is. */
+@media (max-width: 640px) {
+  .meet-team-list > li { grid-template-columns: auto minmax(0, 1fr); }
+  .meet-team-do { grid-column: 2; }
+  .meet-team-list dl { grid-column: 2; }
+}
+@media (forced-colors: active) { .meet-team-me { border: var(--bw) solid CanvasText; } }

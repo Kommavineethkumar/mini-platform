@@ -4,7 +4,7 @@ import type { CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
 import {
-  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, goneOps, handId, keyOf, myName, partners, partsId, readParts, readShared, ROOM, thanksId, turnId,
+  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, goneOps, handId, keyOf, myName, noteId, partners, partsId, readParts, readShared, ROOM, thanksId, turnId,
   type Away, type AwayValue, type DoneValue, type FactsValue, type PartsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
 } from "./shared";
 import { told } from "./told";
@@ -53,6 +53,8 @@ export interface Shared {
   /** This person takes turns on something here. */
   takesTurns: boolean;
   setAway(to: Away | null): Promise<Back>;
+  /** Leaves a note for whoever does it next, or takes this person's own away. */
+  leaveNote(c: SharedChore, note: string | null): Promise<Back>;
   thank(c: SharedChore, day: string): Promise<Back>;
   takeOff(c: SharedChore): Promise<Back>;
   bringBack(id: string): Promise<void>;
@@ -217,6 +219,15 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       if (!at?.asks) throw problem(at?.helps ? `${at.turn?.name} does it already.` : "Nobody asks for a hand with this any more.", "conflict");
       const back = await put(id, { name: me.name, for: at.asks.by.id, round: at.round });
       told(c.chore.id, "does it this time", "does a chore for someone");
+      return back;
+    },
+    leaveNote: async (c, words) => {
+      const id = noteId(c.chore.id, me.id);
+      if (words === null) return take(id);
+      const note = parseNote(words);
+      if (!note) throw problem("Write what the next person should know.");
+      const back = await put(id, { name: me.name, day: today, note });
+      told(c.chore.id, "left a note for next time", "left a note on a chore");
       return back;
     },
     thank: (c, day) => put(thanksId(c.chore.id, day, me.id), { name: me.name }),

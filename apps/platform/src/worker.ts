@@ -1,16 +1,17 @@
 // The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings, type LauncherShownList } from "@mini/types";
-import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
+import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, type Again, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems, type TeamQuestion } from "./team";
+import { nextMoment } from "@mini/types/reminderDays";
 import { remindersWidget } from "./remindersWidget";
 import { teamItem, type TeamItemAnswer } from "./teamItem";
 import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
 import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { answerQuestion, askQuestion, closeQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
-import { sendMessage, teamMessages, type TeamMessages } from "./teamMessages";
+import { correctMessage, sendMessage, takeBackMessage, teamMessages, type TeamMessages } from "./teamMessages";
 import { waitForAnswer, type TeamAnswer } from "./teamWait";
 import { askAbout, teamWaiting, type Waiting } from "./teamWaiting";
 import { recap, type TeamRecap } from "./teamRecap";
@@ -22,7 +23,7 @@ import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, t
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
-type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[] };
+type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[]; /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string };
 
 type ProgramInput = { command: string; args?: string[]; cwd?: string; timeoutMs?: number };
 type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean };
@@ -61,7 +62,7 @@ export type Actions = {
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
   "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
-  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number }; output: Reminder };
+  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string }; output: Reminder };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
@@ -85,6 +86,8 @@ export type Actions = {
   "platform.team.question.answer.v1": { input: ItemInput & { seq: number; text: string; pick: string[] }; output: { changed: boolean; question: TeamQuestion; note?: string } };
   "platform.team.messages.v1": { input: { with?: string; conversation?: string; limit?: number; before?: number }; output: TeamMessages };
   "platform.team.message.send.v1": { input: { to: string; conversation?: string; text: string; mention?: string[] }; output: { sent: true; to: string; conversation: string; seq: number } };
+  "platform.team.message.correct.v1": { input: { to: string; conversation: string; seq: number; was: string; text: string; mention?: string[] }; output: { changed: boolean; seq: number } };
+  "platform.team.message.takeback.v1": { input: { to: string; conversation: string; seq: number; was: string }; output: { changed: boolean; seq: number } };
   "platform.team.waiting.v1": { input: { person?: string; people?: string[]; limit?: number }; output: Waiting };
   "platform.team.task.ask.v1": { input: { task: string; title: string; to: string; text: string }; output: { asked: true; to: string; after: number } };
   "platform.team.wait.v1": { input: { conversation?: string; app?: string; key?: string; task?: string; after: number; people?: number; from?: string; seconds?: number }; output: TeamAnswer };
@@ -107,8 +110,13 @@ const text = (v: unknown, what: string, max: number): string => {
   return v;
 };
 const scheduleId = (id: string) => `reminder-${id}`;
-type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number; /** One that repeats: as it was asked for. */ every?: string; daily?: string; days?: number[] };
+type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number; /** One that repeats: as it was asked for. */ every?: string; daily?: string; days?: number[]; /** With `at`, its next time. */ again?: Again };
 const repeats = (k: { every?: string; daily?: string; days?: number[] } | null | undefined) => ({ ...(k?.every ? { every: k.every } : {}), ...(k?.daily ? { daily: k.daily } : {}), ...(k?.daily && k.days ? { days: k.days } : {}) });
+/** A reminder for a moment, as it is answered: once, or with how it comes again. */
+const forMoment = (id: string, words: string, at: number, again?: Again | null): Reminder => ({
+  id, text: words, when: again ? `Every ${again.repeats}` : "Once", nextAt: at,
+  ...(again ? { repeats: again.repeats, day: again.day, ...(typeof again.zone === "string" ? { timeZone: again.zone } : {}) } : {}),
+});
 /** Set the timer of a one-time reminder. A moment missed while Mini was closed is shown when it is open again. */
 const waitFor = (ctx: WorkerCtx, id: string, words: string, at: number) =>
   ctx.cap("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), every: reminderWait(at, Date.now()), catchUp: true });
@@ -121,7 +129,7 @@ async function remindersOf(ctx: WorkerCtx): Promise<Reminder[]> {
     if (s.action !== REMINDER_ACTION || !id) continue;
     const kept = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
     const at = kept.value?.at;
-    reminders.push({ id, text: kept.value?.text ?? "", when: at ? "Once" : s.describe ?? "", nextAt: at ?? s.nextAt ?? null, ...(at ? {} : repeats(kept.value)) });
+    reminders.push(at ? forMoment(id, kept.value?.text ?? "", at, kept.value?.again) : { id, text: kept.value?.text ?? "", when: s.describe ?? "", nextAt: s.nextAt ?? null, ...repeats(kept.value) });
   }
   return reminders;
 }
@@ -280,12 +288,13 @@ export default defineWorker<Actions>({
     if (input.at && input.inMinutes !== undefined) throw coded("invalid_input", "Say when only once: at or inMinutes.");
     const at = input.inMinutes === undefined ? reminderAt(input.at, Date.now()) : Date.now() + bounded(input.inMinutes, 5, 1, 1440) * 60_000;
     if (at !== null && (input.every || input.daily)) throw coded("invalid_input", "Say when only once: at, every or daily.");
+    const again = reminderAgain(input, at);
     const when = at === null ? reminderWhen(input) : null;
     const id = reminderId(input.id, Date.now());
-    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, ...(at === null ? repeats(when) : { at }) } });
+    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, ...(at === null ? repeats(when) : { at, ...(again ? { again } : {}) }) } });
     if (at !== null) {
       await waitFor(ctx, id, words, at);
-      return { id, text: words, when: "Once", nextAt: at };
+      return forMoment(id, words, at, again);
     }
     const r = await ctx.cap<{ schedule?: Schedule }>("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), ...when });
     return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: r.schedule?.nextAt ?? null, ...repeats(when) };
@@ -320,7 +329,7 @@ export default defineWorker<Actions>({
     const id = reminderId(text(input.id, "The reminder id", 40), 0);
     const kept = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
     if (!kept.value?.text) return { shown: false };
-    const { text: words, at } = kept.value;
+    const { text: words, at, again } = kept.value;
     // Only the timer moves a one-time reminder on: shown by hand, it still comes at its time.
     const timer = ctx.actor.kind === "app";
     if (at && timer && !reminderDue(at, Date.now())) {
@@ -342,6 +351,13 @@ export default defineWorker<Actions>({
     } catch (e) {
       await waitFor(ctx, id, words, Date.now());
       throw e;
+    }
+    if (again) {
+      // Months it missed while Mini was closed are one reminder, not one each.
+      const next = nextMoment(at, again.repeats, again.zone, Date.now(), again.day, again.minute);
+      await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, at: next, again } });
+      await waitFor(ctx, id, words, next);
+      return { shown: true };
     }
     await ctx.cap("storage.kv", "delete", { key: REMINDER_PREFIX + id });
     return { shown: true };
@@ -365,6 +381,8 @@ export default defineWorker<Actions>({
   "platform.team.question.answer.v1": (input, ctx) => answerQuestion(ctx, input),
   "platform.team.messages.v1": (input, ctx) => teamMessages(ctx, input),
   "platform.team.message.send.v1": (input, ctx) => sendMessage(ctx, input),
+  "platform.team.message.correct.v1": (input, ctx) => correctMessage(ctx, input),
+  "platform.team.message.takeback.v1": (input, ctx) => takeBackMessage(ctx, input),
   "platform.team.waiting.v1": (input, ctx) => teamWaiting(ctx, input),
   "platform.team.task.ask.v1": (input, ctx) => askAbout(ctx, input),
   "platform.team.wait.v1": (input, ctx) => waitForAnswer(ctx, input),
