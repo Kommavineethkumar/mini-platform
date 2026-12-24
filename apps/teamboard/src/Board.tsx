@@ -93,13 +93,15 @@ import { picksOn, planParam, todayKey, todayTasks } from "./todayPicks";
 import { LinkedCount, LinkedWork } from "./WorkLinks";
 import { ADD_WORK_SEEN_KEY, NO_LINKS, VIEW_ONLY, forTeam, readAddWork, readSeen, usedWords, withSeen } from "./linkedWork";
 import type { AddWorkRead } from "./linkedWork";
-import { allLinks, isPrivate, keyOf, openAny, privateKey } from "./privateWork";
+import { allLinks, isPrivate, keyOf, openAny, privateKey, sharedToo } from "./privateWork";
 import type { AnyWork } from "./privateWork";
 import { useBoardWork } from "./useBoardWork";
 import { usePrivateWork } from "./usePrivateWork";
 import { useCopyTo } from "./useCopyTo";
 import { useAppNames, useTaskLinks } from "./useTaskLinks";
 import { thingSent } from "./taskLinks";
+import { useMeetings } from "./MeetingDue";
+import { linkNow } from "./meetingTimes";
 
 type LazyComponent<P extends object> = ComponentType<P> & { preload(): void };
 function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): LazyComponent<P> {
@@ -1189,6 +1191,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   useEffect(() => setLinking(null), [openId]);
   const names = useAppNames(!!arrival || !!linkingTo || (!!openId && links.has(openId)));
   const canLink = can.write && linked.writable;
+  /** An event the board shares on that task already needs no link of the person's own beside it. */
+  const addLink = async (task: string, w: AnyWork) => (!isPrivate(w) ? linked.add(task, w) : sharedToo(w, linked.links.get(task)) ? "already" as const : mine.add(task, w));
+  const meetings = useMeetings(open?.id, (open && links.get(open.id)) || []);
   const [freshWork, setFreshWork] = useState<string>();
   const cameFrom = useCallback((id: string) => origins.of(id), [origins.known]);
   const linkedCount = useCallback((id: string) => links.get(id)?.length ?? 0, [links]);
@@ -2200,9 +2205,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} origin={openFrom && <OriginLine from={openFrom} />} onLink={() => setLinking(open.id)}
-          linkedWork={<LinkedWork key={open.id} links={links.get(open.id) ?? []} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
+          meetings={meetings} linkedWork={<LinkedWork key={open.id} links={links.get(open.id) ?? []} times={meetings} today={today} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
             onRemove={(l) => (isPrivate(l) ? mine.remove(l) : linked.remove(l))} onPutBack={(l) => (isPrivate(l) ? mine.putBack(l) : linked.putBack(l))}
-            onOpen={(l) => openAny(l, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} />} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
+            onOpen={(l) => openAny(linkNow(l, meetings), { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} />} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
           onClose={() => setOpenId(null)} onSaved={afterSave} onStepSaved={afterStep} onMoveTo={(column) => void applyMove(open.id, column, undefined)} onMoved={(from, t) => { const words = finished.moved(from, t); if (words) say(words); }} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");
@@ -2231,7 +2236,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && open && linkingTo === open.id && (
         <LinkFind key={`link:${open.id}`} task={open} links={links.get(open.id) ?? []} names={names} workspace={ctx.workspace} place={{ team: !personal, canShare: can.write, project: !!ctx.project }}
           onAdd={async (work) => {
-            const how = await (isPrivate(work) ? mine.add(open.id, work) : linked.add(open.id, work));
+            const how = await addLink(open.id, work);
             if (how === "added") setFreshWork(keyOf(open.id, work));
             return how;
           }}
@@ -2243,7 +2248,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {open && rounds.setting === open.id && <RoundSetting key={open.id} task={open} rounds={rounds} today={today} personal={personal} onClose={() => rounds.set(null)} />}
       {data && arrival && (
         <AddWork key={arrival.id} work={arrival.work} names={names} links={isPrivate(arrival.work) ? privateLinks : linked.links} canMake={can.write} tasks={tasks} columns={columns} doneColumn={doneColumn} openTask={openId} column={firstAddColumn} required={requiredDefs}
-          people={people} agents={allAgents} meId={meId} personal={personal} onAdd={(id) => (isPrivate(arrival.work) ? mine.add(id, arrival.work) : linked.add(id, arrival.work))} onMake={makeForWork} onDone={(t, shown) => workAdded(arrival.work, t, shown)} onLate={(why) => mini.ui.toastError(`“${arrival.work.title}” was not added. ${why}`)} onClose={() => setArrival(null)} />
+          people={people} agents={allAgents} meId={meId} personal={personal} onAdd={(id) => addLink(id, arrival.work)} onMake={makeForWork} onDone={(t, shown) => workAdded(arrival.work, t, shown)} onLate={(why) => mini.ui.toastError(`“${arrival.work.title}” was not added. ${why}`)} onClose={() => setArrival(null)} />
       )}
       {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes ? "Recover task draft" : "Recover comment draft"}
         footer={<Button onClick={() => setRecoveredTaskDraft(value => value === recoveredTaskDraft ? undefined : value)}>Discard draft</Button>}>

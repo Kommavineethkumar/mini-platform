@@ -147,6 +147,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .due-row > :not(:first-child) { flex: none; }
 .plan-words { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .plan-words > svg { color: var(--muted); }
+/* A meeting after the due date: one line, its name cut before what is said about it. Takes no room while there is nothing to say. */
+.due-cell > .meet-due { flex-wrap: nowrap; min-width: 0; color: var(--muted); }
+.due-cell > .meet-due:empty { display: none; }
+.meet-due > * { flex: none; }
+.meet-due > .meet-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 /* A quiet button that starts the line has its words, not its padding, in line with the fields. */
 .hand-line > .btn { margin-left: calc(-1 * var(--sp-2)); }
 .kv select.inp, .kv input.inp { height: 30px; }
@@ -531,6 +536,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .work-list .work-t, .work-thing .work-t, .work-row .work-t { display: flex; align-items: baseline; gap: var(--sp-15); white-space: nowrap; }
 .work-list .work-t > *, .work-thing .work-t > *, .work-row .work-t > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .work-meta { flex-shrink: 3; color: var(--muted); font-size: var(--fs-sm); }
+/* When a meeting is matters as much as its name, so neither is cut first. */
+.work-meta.work-when { flex-shrink: 1; font-variant-numeric: tabular-nums; }
 .work-add { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .work-thing { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
 .work-hint { margin: 0; font-size: var(--fs-sm); }
