@@ -66,6 +66,9 @@ const WORDS: Record<ProblemCode, string> = {
   not_public: "This address is not on the public web.",
   no_model: "Mini needs an AI service to understand what to look for.",
   model_failed: "Your AI service did not answer.",
+  no_price: "Mini can’t tell which price on this page is the one to watch.",
+  no_stock: "The page doesn’t say whether it can be bought.",
+  other_money: "The shop shows its price in another currency now.",
 };
 /** One sentence for a person. The screens that explain more start from the code. */
 export const problemWords = (p: ProblemCode): string => WORDS[p];

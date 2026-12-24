@@ -2,7 +2,8 @@
 // docs/design/page-watch.md is its documentation, and a change here is a change there. Types only, no code but the limits.
 
 import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
-import type { ShopPage } from "../../shop/core/read";
+import type { Pick, ShopPage } from "../../shop/core/read";
+import type { StockState } from "../../shop/core/stock";
 
 /** What a watch waits for, as Mini understood the person's words (core/rule.ts). */
 export type Rule =
@@ -10,6 +11,13 @@ export type Rule =
   | { kind: "change" }
   /** The page says these words; with `not`, it no longer does. */
   | { kind: "says"; words: string; not?: true }
+  /**
+   * What a shop asks (core/shop.ts): `below` or less; `by` percent less than at the start; `any` other price; without these a lower one.
+   * `u`: the money the person wrote.
+   */
+  | { kind: "price"; below?: number; u?: string; by?: number; any?: true }
+  /** It can be bought, in this size when one is named. */
+  | { kind: "stock"; size?: string }
   /** Only a reader can tell: the person's own words go to their model, with the page's lines as data (core/meaning.ts). */
   | { kind: "meaning" };
 
@@ -30,7 +38,10 @@ export type ProblemCode =
   | "looks_wrong"    // far less on it than usual: perhaps half loaded
   | "not_public"     // an address on the person's own network
   | "no_model"       // the words need a model, and none is set up or allowed
-  | "model_failed";
+  | "model_failed"
+  | "no_price"       // a price is waited for, and Mini cannot tell which one it is
+  | "no_stock"       // the page does not say whether it can be bought
+  | "other_money";   // the shop shows its price in another currency than before
 
 export interface Problem {
   code: ProblemCode;
@@ -50,6 +61,24 @@ export interface WatchOwner {
   /** The app, when an app made it. An app sees and changes only its own watches. */
   appId?: string;
 }
+
+/** An amount of money: `u` is the currency's code, or a sign with the site when the page never says whose it is. `per`: "month". */
+export interface Amount { n: number; u: string; per?: string }
+/** A price that was waited for. `was`: the one it is compared with. */
+export interface PriceNews extends Amount { was?: number }
+/** What a watch for a price or for stock knows of the thing. */
+export interface ShopState {
+  /** Which size the price is of, and which of the page's numbers it is, where the person had to say so. */
+  size?: string;
+  pick?: Pick;
+  /** The price that a drop is counted from: the first one, then the one last told. */
+  from?: Amount;
+  /** The price at the last good check that had one, and whether it could be bought at the last. */
+  seen?: Amount;
+  stock?: StockState;
+}
+/** The price from this moment on, until the next point. Without `n` the page had none. `out`: it could not be bought. */
+export interface PricePoint { at: number; n?: number; u?: string; per?: string; out?: true }
 
 export interface Watch {
   id: string;
@@ -92,17 +121,19 @@ export interface Watch {
   /** Whether what was asked for held at the last good check. Absent before the first. */
   met?: boolean;
   matches: number;
-  lastMatch?: { at: number; quote?: string };
+  lastMatch?: { at: number; quote?: string; price?: PriceNews };
   /** What worked last time, so the next check starts there. */
   via?: Via;
   /** A finding that waits for a second look before it counts (core/step.ts). */
-  confirm?: { why: "less" | "gone"; at: number };
+  confirm?: { why: "less" | "gone" | "price"; at: number };
   /** Matches of "any change" in a row: a page that rewrites itself all day. From RESTLESS on, at most one notice a day. */
   streak?: number;
   /** Notices are held until then (restless pages). Events are still kept. */
   quietUntil?: number;
   /** Times the model was asked today. */
   asked?: { day: string; n: number };
+  /** With a `price` or `stock` rule. */
+  shop?: ShopState;
 }
 
 /** What one check found. The newest `CHECKS_KEPT` of each watch are kept. */
@@ -120,6 +151,8 @@ export interface Check {
   gone?: string[];
   /** The page's own words that made it a match. Untrusted. */
   quote?: string;
+  /** The price that was waited for. */
+  price?: PriceNews;
   problem?: ProblemCode;
 }
 
@@ -132,6 +165,8 @@ export interface WatchEvent {
   at: number;
   watch: { id: string; url: string; title: string; ask: string; ref?: string; appId?: string };
   quote?: string;
+  /** The price that was waited for, or the price of what can be bought again. */
+  price?: PriceNews;
   added?: string[];
   gone?: string[];
   problem?: ProblemCode;

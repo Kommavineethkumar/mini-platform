@@ -35,6 +35,8 @@ what Mini will do (`means`).
 | --- | --- | --- |
 | `change` | nothing, "when this page changes", "any updates" | Comparing the page's lines with the check before. Dates, times, counters and a paragraph that moved do not count (the filter of [Look again](../../apps/browser/src/core/lookAgain.ts)) |
 | `says` | `when it says "Sold out"`, `"Sold out" is gone`, "when it mentions Priya Nair" | Looking for the words as whole words, whatever the case, accents, quotes or line breaks. Menus and the foot of the page are searched too |
+| `price` | "when it costs ₹1,000 or less", "when the price drops", "when it drops by 10%", "when the price changes" | The shop reader, with no model ([shop-prices.md](shop-prices.md)) |
+| `stock` | "when it’s back in stock", "when size M is back in stock" | The same |
 | `meaning` | everything else: "when tickets go on sale", and every sentence without quotes in another language than English | The person's model, only when the page is different from the last time it was asked |
 
 A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`): then it goes on,
@@ -89,7 +91,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
-| `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks}`, newest first |
+| `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks, prices?}`, checks newest first; `prices` is how a watched price has moved, oldest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
 | `browser.prices.read.v1` | `{url}` | `{title, prices}`: every price on the page that is paid again and again ([shop-prices.md](shop-prices.md)). Looks once, within the same limits, and keeps nothing |
 | `browser.watch.tick.v1` | `{}` | The scheduler's own. Refused for agents and other apps |
@@ -97,6 +99,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 * `every`: `hour` (default), `day`, `week`, `month`, `30m`, `6h`, `2d` or minutes; 15 minutes to 31 days. `at: "08:00"` with a day or more.
 * `days`: how long it lasts, 1 to 366, 90 unless given.
 * `tell`: `notice` (default) shows a notice, also as a system notification when no Mini window is in front; `quiet` keeps only the event.
+* `shop`: for a price or stock, `{size}` or `{pick}` when the page has several ([shop-prices.md](shop-prices.md)); `null` takes it back.
 * `ref`: the maker's own name for what the watch is about, given back with each event.
 * `call`: for an app, one of **its own** actions; the Browser runs it with `{event}` on a match.
 
@@ -140,7 +143,8 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 | --- | --- |
 | Setup and managing screens | Call `plan`, `create`, `edit`, `pause`, `remove`, `list` and `results`. `alreadyTrue` and `needs_model` are the two answers to design for |
 | Watching one part of a page | A field on `Watch` and a step between `loadPage` and `look` that leaves only that part's lines in the `Reading` |
-| Prices, stock, dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
+| Prices and stock | Done: `core/shop.ts`. With one part of a page watched, the reader needs that part's lines in the `Reading`, and no `data` or `shop` |
+| Dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge` |
 | What is said about failures | `Problem.code`, the `trouble` and `recovered` events, and `problemWords` |
 | A daily summary | `tell: "quiet"`, or the events of the day from `events` |
 | A recipe, a table, a tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |

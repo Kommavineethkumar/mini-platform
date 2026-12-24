@@ -23,7 +23,7 @@ describe("the words", () => {
     ["when the page doesn't say 'Closed' any more", { kind: "meaning" }],
     ["when tickets go on sale", { kind: "meaning" }],
     ["when it says tickets are on sale", { kind: "meaning" }],
-    ["when the price drops below 5000", { kind: "meaning" }],
+    ["when the price drops below 5000", { kind: "price", below: 5000 }],
     ["when “Sold out” is no longer next to size M", { kind: "meaning" }],
     ["जब टिकट मिलने लगें", { kind: "meaning" }],
   ])("reads %j", (ask, rule) => { expect(ruleOf(ask)).toEqual(rule as never); });

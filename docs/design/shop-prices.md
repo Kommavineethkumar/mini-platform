@@ -61,6 +61,32 @@ A false "it is back" costs the most, so the page's words and its data have to ag
 `unknown`, and nobody is told anything. What is said about one size counts for that size only. "Pickup unavailable" or "no cash on delivery"
 is not about the thing.
 
+## Waiting for a price
+
+"Tell me when" ([page-watch.md](page-watch.md)) understands a price and stock by itself, with no model: `watch/core/shop.ts` has the words, the
+judging and the history.
+
+| Words | Tells when |
+| --- | --- |
+| "it costs ₹1,000 or less", "the price is under $50" | It costs that or less. Exactly that counts |
+| "the price drops", "it drops by 10%" | It is lower than when the watch began, by 1% or by what was said. Then the price that was told is the one to beat |
+| "the price changes" | It is another price, up or down |
+| "it’s back in stock", "size M is back in stock" | It can be bought, in that size |
+
+What it never does:
+
+* **Tell of a price nobody can pay.** Sold out at the price asked for is no news; it is when it can be bought again.
+* **Take a raised price for a sale.** ₹1,000, then ₹1,500, then ₹1,200 is no drop.
+* **Believe a halved price at once.** It counts when a second look 15 minutes later agrees.
+* **Compare two kinds of money**, or a price per month with a price. That is `other_money` or `no_price`, told after three checks like any trouble.
+* **Guess which price.** With several, the watch needs `shop: {size}` or `{pick}` from the reader's `choices`. Without it, `no_price`.
+
+The watch keeps `shop`: the size or number picked, `from` (what a drop is counted from), `seen` (the last price) and `stock`. The match event,
+the check and `lastMatch` carry `price: {n, u, per?, was?}`, so a sink needs no page text to say what happened.
+
+**History.** `browser.watch.results.v1` answers `prices`: a point `{at, n, u, per?, out?}` for each moment the price or whether it can be bought
+changed, the last 365, kept on this device and gone with the watch or when it gets another address. `spanOf` gives the lowest, the highest and the first.
+
 ## Plans
 
 `plansOn` lists every price with a period, in the page's order, with the nearest name above it. Left out on purpose: prices without a
