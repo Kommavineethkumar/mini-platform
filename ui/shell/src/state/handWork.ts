@@ -51,6 +51,12 @@ export function goneWith(from: { board: OnBoard; topics: readonly Topic[] }, kno
   return [...n].filter(([id]) => isId(id)).map(([id, k]) => ({ id, n: k })).sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1));
 }
 
+/** "Cal left, and 3 things in Atlas are still theirs". */
+export function leftTitle(who: readonly { name: string; n: number }[], place: string): string {
+  const n = who.reduce((a, g) => a + g.n, 0), l = who.length === 1 ? who[0].name || "Someone" : `${who.length} people`;
+  return `${l} left, and ${n === 1 ? "1 thing" : `${n} things`} in ${place} ${n === 1 ? "is" : "are"} still theirs`;
+}
+
 const some = (n: number, one: string, many: string): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
 export interface Count { tasks: number; talks: number; topics: number }
 export const countOf = (l: readonly Pick<Piece, "kind">[]): Count => ({ tasks: l.filter((p) => p.kind === "task").length, talks: l.filter((p) => p.kind === "talk").length, topics: l.filter((p) => p.kind === "topic").length });

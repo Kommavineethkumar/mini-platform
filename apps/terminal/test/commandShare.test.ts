@@ -46,6 +46,13 @@ describe("what goes", () => {
     expect(secretsIn(fixed, "")).toBe(0);
   });
 
+  it("sees a secret behind characters that cannot be seen, which do not go", () => {
+    const hidden = `${TOKEN.slice(0, 9)}\u200b${TOKEN.slice(9)}`;
+    expect(secretsIn("", hidden)).toBe(1);
+    expect(coverText(`with ${hidden}`).text).toBe(`with ${COVERED}`);
+    expect(coverText("a\u200cb")).toEqual({ text: "a\u200cb", n: 0 }); // words with nothing to cover stay as they were written
+  });
+
   it("keeps the end of a long output and says how much is missing", () => {
     const many = draftOfText(Array.from({ length: 5000 }, (_, i) => `line ${i}`).join("\n"));
     expect(many.output.split("\n")).toHaveLength(OUTPUT_LINES);

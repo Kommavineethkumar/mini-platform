@@ -45,7 +45,7 @@ const S = {
   appLooks: { section: "appearance", row: "app-looks", title: "Per-app looks", sub: "An app's own accent on its pane." },
   sidebarLayout: { section: "appearance", row: "sidebar-layout", title: "Sidebar layout", sub: LAYOUT_NAMES },
   sidebar: { section: "appearance", row: "sidebar", title: "Sidebar", sub: "Collapse the sidebar for more room." },
-  sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe." },
+  sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or hiding details from others." },
   sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar colour", sub: "Tint the sidebar's glass." },
   sidebarTransparency: { section: "appearance", row: "sidebar-transparency", title: "Sidebar transparency", sub: "How much shows through the sidebar." },
   island: { section: "appearance", row: "island", title: "Live activity in the top bar", sub: "What the island in the top bar shows." },

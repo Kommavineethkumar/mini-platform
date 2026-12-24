@@ -40,8 +40,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- up next */
 .schedule-app .next { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--sp-2); padding: var(--sp-25); border-bottom: 1px solid var(--hair); }
-.schedule-app .card { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-left: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); }
-.schedule-app .card.live { border-color: var(--k); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.schedule-app .card { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: calc(var(--sp-2) + 1px) calc(var(--sp-25) + 1px) calc(var(--sp-2) + 1px) var(--sp-25); border: 0; border-left: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.schedule-app .card.live { outline: 1px solid var(--k); box-shadow: var(--c-card-sh, var(--card-lift)); }
 .schedule-app .card-open { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--c-btn-r, var(--r-sm)); }
 .schedule-app .card-title, .schedule-app .row-title, .schedule-app .ev-title { display: flex; align-items: center; gap: 5px; min-width: 0; font-weight: var(--fw-semibold); }
 .schedule-app .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -84,7 +84,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .now::before { content: ""; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--danger); }
 
 .schedule-app .ev { position: absolute; box-sizing: border-box; padding: 1px var(--sp-05) 1px 1px; z-index: 1; }
-.schedule-app .ev-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: var(--sp-1) var(--sp-15); overflow: hidden; border: 0; border-left: 3px solid var(--k); border-radius: var(--r-sm); background: linear-gradient(var(--k-wash), var(--k-wash)), var(--ground); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; touch-action: none; }
+.schedule-app .ev-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: var(--sp-1) var(--sp-15); overflow: hidden; border: 0; border-left: 3px solid var(--k); border-radius: var(--r-sm); background: linear-gradient(var(--k-wash), var(--k-wash)), var(--ground); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) var(--edge, 26%), transparent); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; touch-action: none; }
 .schedule-app .ev-body:focus-visible, .schedule-app .card-open:focus-visible, .schedule-app .row-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .schedule-app .ev-time, .schedule-app .ev-meta { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .schedule-app .ev.xs .ev-body { flex-direction: row; align-items: center; gap: var(--sp-15); padding-block: 1px; }
@@ -95,6 +95,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The kind wash is translucent: it sits on --ground so hour lines don't run through the event text. A past event
    fades its fill and stripe, not its text (opacity took the title to 2.7:1 and the time below that). */
 .schedule-app .ev.past .ev-body { background: linear-gradient(color-mix(in srgb, var(--k-wash) 45%, transparent), color-mix(in srgb, var(--k-wash) 45%, transparent)), var(--ground); border-left-color: color-mix(in srgb, var(--k) 40%, transparent); color: var(--ink2); }
+/* Every event has a thin edge in its own colour, so it stands clear of the hour lines and of today's tint; one that is over keeps a fainter one. */
+.schedule-app .ev:is(.past, .cant) { --edge: 14%; }
 .schedule-app .ev.live .ev-body { box-shadow: inset 0 0 0 var(--bw-md) var(--k); }
 .schedule-app .ev.dragging { z-index: 4; }
 .schedule-app .ev.dragging .ev-body { box-shadow: var(--pop-shadow); cursor: grabbing; }
@@ -149,7 +151,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .month-open:hover, .schedule-app .month-more:hover { background: var(--hover); } /* not var(--row, ...): --row is the row height, so that drew nothing */
 /* A darker wash cannot be seen on a dark ground, so an event answers the pointer with a ring in its own colour. */
 @media (hover: hover) {
-  .schedule-app .month-ev:hover, .schedule-app .ev-body:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k, var(--muted)) 45%, transparent); }
+  .schedule-app .month-ev:hover, .schedule-app .ev-body:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k, var(--muted)) 60%, transparent); }
   .schedule-app button.ov-chip:hover { background: var(--hover); }
 }
 .schedule-app .month-open:focus-visible, .schedule-app .month-ev:focus-visible, .schedule-app .month-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -157,11 +159,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- agenda */
 .schedule-app .agenda { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-35) var(--sp-5); }
-.schedule-app .agenda-free { display: inline-block; margin: 0 0 var(--sp-1); padding: 0 var(--sp-2); font-size: var(--fs-sm); border: 1px solid var(--hair); border-radius: var(--r-pill); font-weight: var(--fw-regular); color: var(--muted); }
+.schedule-app .agenda-free { display: inline-block; margin: var(--sp-05) 0 var(--sp-15); padding: 0 var(--sp-2); font-size: var(--fs-sm); border: 1px solid var(--hair); border-radius: var(--r-pill); font-weight: var(--fw-regular); color: var(--muted); }
 .schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
-.schedule-app .row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-05) 0; border-radius: 0; border-left: 3px solid var(--k); border-bottom: 1px solid var(--hair); }
-.schedule-app .row.past { border-left-color: color-mix(in srgb, var(--k) 40%, transparent); }
+.schedule-app .row { position: relative; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--bw-heavy); border-radius: 0; border-bottom: 1px solid var(--hair); }
+/* The kind's stripe is each row's own mark: it stops short of the lines, so the stripes of a day do not run into one bar. */
+.schedule-app .row::before { content: ""; position: absolute; inset: var(--sp-15) auto var(--sp-15) 0; box-sizing: border-box; border-left: 3px solid var(--k); border-radius: var(--r-pill); }
+.schedule-app .row.past::before { border-left-color: color-mix(in srgb, var(--k) 40%, transparent); }
 .schedule-app .row.past .row-open { color: var(--ink2); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .schedule-app .row-open { flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; padding: 7px var(--sp-2); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
@@ -196,6 +200,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .origin-open .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-form .origin-open svg { flex: none; }
 .event-form .origin-line .when-said { flex-basis: 100%; margin: 0; }
+/* Several events from one text (SeveralEvents.tsx): each line a row, with its words under it. */
+.several .sv-rows { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.several .sv-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.several .sv-row > :first-child { flex: none; padding-top: var(--sp-15); }
+.several .sv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.several .sv-fields { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.several .sv-title { flex: 1 1 200px; min-width: 0; }
+.several .sv-date { flex: 0 0 150px; }
+.several .sv-time { flex: 0 0 104px; }
+.several .sv-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.several .sv-line.bad { color: var(--danger-ink); }
+.several .sv-row[data-off] .inp { color: var(--muted); }
 .audience { display: inline-flex; align-items: center; gap: 5px; }
 .mini-dialog .confirm { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 .mini-dialog .grow { flex: 1; }
@@ -239,12 +255,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .portfolio-milestone { display: block; cursor: default; overflow-wrap: anywhere; }
 .schedule-app .ov-chip .t, .schedule-app .ov-body .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .ev.ov { z-index: 1; }
-.schedule-app .ev.ov .ov-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: 3px var(--sp-15); overflow: hidden; border: 1.5px dashed var(--muted); border-radius: var(--r-sm); background: color-mix(in srgb, var(--ground) 80%, transparent); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.schedule-app .ev.ov .ov-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: 3px var(--sp-15); overflow: hidden; border: 1px dashed var(--muted); border-radius: var(--r-sm); background: color-mix(in srgb, var(--ground) 80%, transparent); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .schedule-app .ev.ov.xs .ov-body { flex-direction: row; align-items: center; gap: var(--sp-15); padding-block: 1px; }
 .schedule-app .ev.ov .ov-body:hover { background: color-mix(in srgb, var(--ink) 6%, var(--ground)); }
 .schedule-app .ev.ov.from-before .ov-body { border-top-style: none; }
 .schedule-app .ev.ov.runs-on .ov-body { border-bottom-style: none; }
-.schedule-app .row.ov { border-left: 3px dotted var(--muted); }
+.schedule-app .row.ov::before { border-left: 3px dotted var(--muted); border-radius: 0; }
 .schedule-app .row.ov .row-who { max-width: 40%; text-align: right; }
 
 /* ---------------------------------------------------------------- dialog: repeat and live rows */
@@ -479,7 +495,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* An event this person cannot come to steps back, still whole to read: a fainter fill, a dashed stripe, and the words. */
 .schedule-app .ev.cant .ev-body { background: linear-gradient(color-mix(in srgb, var(--k-wash) 45%, transparent), color-mix(in srgb, var(--k-wash) 45%, transparent)), var(--ground); border-left-style: dashed; color: var(--ink2); }
 .schedule-app .month-ev.cant { background: color-mix(in srgb, var(--k-wash) 45%, transparent); border-left-style: dashed; color: var(--ink2); }
-.schedule-app .card.cant, .schedule-app .row.cant { border-left-style: dashed; }
+.schedule-app .card.cant { border-left-style: dashed; }
+.schedule-app .row.cant::before { border-left-style: dotted; border-radius: 0; }
 .schedule-app .cant :is(.card-title, .row-title) { color: var(--ink2); }
 
 /* ---------------------------------------------------------------- importing a calendar file */
@@ -553,6 +570,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app :is(.day-head.today, .month-day.today) .dom { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .schedule-app .month-day.today { outline: 2px solid Highlight; outline-offset: -2px; }
   .schedule-app .ev-body, .schedule-app .month-ev { border-top: 1px solid CanvasText; border-right: 1px solid CanvasText; border-bottom: 1px solid CanvasText; }
+  .schedule-app .card { border-top: 1px solid CanvasText; border-right: 1px solid CanvasText; border-bottom: 1px solid CanvasText; }
+  .schedule-app .card.live { outline: 2px solid Highlight; outline-offset: -2px; }
+  .schedule-app .fit-slipped { border: 1px solid CanvasText; }
   .schedule-app .ev.live .ev-body { outline: 2px solid Highlight; outline-offset: -2px; }
   .schedule-app .ev.past .ev-body, .schedule-app .month-ev.past { border-style: dashed; }
   .schedule-app .now, .schedule-app .river-now { border-top-color: Highlight; }
@@ -621,6 +641,38 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bring-input { flex: 1; min-width: 0; }
 .bring-found { max-height: 252px; overflow-y: auto; overscroll-behavior: contain; }
 .bring-found:empty { display: none; }
+/* ---------------------------------------------------------------- earlier times of a repeating meeting, as one thread (Labs: labsEarlier, earlier.ts) */
+.ear-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-height: var(--row); margin-inline: calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.ear-toggle:hover { background: var(--hover); }
+.ear-toggle:focus-visible, .ear-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ear-name { font-weight: var(--fw-semibold); }
+.ear-sum { min-width: 0; overflow-wrap: anywhere; }
+/* One line down the side holds the dates together; each date is a dot on it. */
+.ear-list { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0 0 0 var(--sp-15); padding: 0; border-inline-start: 1px solid var(--hair); list-style: none; }
+.ear-time { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding-inline-start: var(--sp-35); }
+.ear-time::before { content: ""; position: absolute; inset-inline-start: -4px; top: .45lh; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--faint); box-shadow: 0 0 0 3px var(--pop); }
+.ear-day { margin: 0; border-radius: var(--r-sm); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ear-lines { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.ear-line { display: flex; align-items: flex-start; gap: var(--sp-15); min-width: 0; }
+.ear-mark { flex: none; display: grid; place-items: center; height: 1lh; color: var(--muted); }
+.ear-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ear-of, .ear-here { color: var(--muted); font-size: var(--fs-sm); }
+.ear-of { display: block; }
+.ear-here { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.ear-more { align-self: flex-start; }
+/* ---------------------------------------------------------------- get ready for what is next (Labs: labsGetReady, getReady.ts) */
+.schedule-app .card.prep { grid-column: 1 / -1; }
+.get-ready { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding-top: var(--sp-2); border-top: 1px solid var(--hair-0); }
+.gr-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.gr-who { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.gr-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--sp-3) var(--sp-5); }
+.gr-part { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.gr-title { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.gr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.gr-lines { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.gr-line { min-width: 0; overflow-wrap: anywhere; }
+.gr-sub { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.gr-more { align-self: flex-start; margin-left: calc(-1 * var(--sp-2)); }
 /* Which meeting something sent here is for (ReadyForDialog.tsx). */
 .ready-for { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .ready-thing { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
@@ -767,7 +819,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-short p { display: flex; gap: var(--sp-1); }
 .schedule-app .fit-short p svg { align-self: flex-start; margin-top: var(--sp-05); }
 .fit-none { margin: 0; padding: var(--sp-15) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.schedule-app .fit-slipped { padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); }
+.schedule-app .fit-slipped { padding: calc(var(--sp-2) + 1px) calc(var(--sp-25) + 1px); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); }
 .schedule-app .fit-slipped h3 { margin-bottom: var(--sp-05); color: var(--ink); }
 .schedule-app .fit-slip { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); }
 .schedule-app .fit-slip:last-child { border-bottom: 0; }
@@ -872,3 +924,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ad-name { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .ad-said { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .ad-by { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+/* The menu on another app's date (DateMenu.tsx). */
+.date-menu-top { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-2); }
+.date-menu-icon { display: inline-flex; flex: none; align-items: center; height: 1lh; color: var(--muted); }
+.date-menu-words { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.date-menu-name { font-weight: var(--fw-semibold); }
+.date-menu-said { color: var(--muted); font-size: var(--fs-sm); }
+.date-menu-head { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }

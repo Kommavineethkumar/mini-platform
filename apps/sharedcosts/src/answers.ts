@@ -30,6 +30,8 @@ export interface EntryOut {
   /** A teammate asked to check this cost: who, what they said, whether that was me, and whether I am the one to answer. `kept`: who said that it is right. */
   question?: { by: string; mine: boolean; toMe: boolean; text?: string; kept?: string; keptByMe?: boolean };
   note?: string;
+  /** The cost comes every month. `next`: when the next one does, on the last of its kind so far. */
+  monthly?: true; next?: string;
   /** The teammate who wrote it down, when that was not the person themselves. */
   addedBy?: string;
   /** My share was written into Spending. */
@@ -99,7 +101,7 @@ export function entryOut(e: Entry, g: Group): EntryOut {
     id: e.id, kind: "cost", date: e.date, what: e.what, about: aboutCost(e, g.people), amount: toDecimal(e.amount, code), currency: code, value: home(worthOf(e, g.currency)),
     paid: e.paid.map(([id, n]) => ({ person: nameOf(g, id), amount: toDecimal(n, code) })), split: e.split,
     shares: e.of.map(([id, n]) => ({ person: nameOf(g, id), value: e.split === "amounts" ? toDecimal(n, code) : e.split === "percent" ? n / 100 : n, part: home(effects.find((x) => x.person === id)?.part ?? 0) })),
-    ...(e.other ? { rate: e.other.rate, rateOtherWay: !!e.other.flipped } : {}), ...note, ...questionOut(e, g), ...(e.spent ? { inSpending: true as const } : {}),
+    ...(e.other ? { rate: e.other.rate, rateOtherWay: !!e.other.flipped } : {}), ...note, ...(e.monthly ? { monthly: true as const } : {}), ...questionOut(e, g), ...(e.spent ? { inSpending: true as const } : {}),
   };
 }
 
@@ -193,7 +195,7 @@ export function balancesScreen(groups: readonly { group: Group; entries: readonl
         actions: [
           { do: "open", title: "Open group", icon: "users", view: "main", params: { group: g.id } },
           // What a team shares is changed in the open app only.
-          ...(g.team ? [] : out.payments).slice(0, LAUNCHER_PAYMENTS).map((p) => ({ do: "run" as const, title: `Paid: ${p.text}`, icon: "check", action: "sharedcosts.payment.add.v1", input: { group: g.id, from: p.from, to: p.to, amount: p.amount }, after: "refresh" as const })),
+          ...(g.team ? [] : out.payments).slice(0, LAUNCHER_PAYMENTS).map((p) => ({ do: "run" as const, title: `Paid: ${p.text}`, icon: "check", action: "sharedcosts.payment.add.v1", input: { group: g.id, from: p.from, to: p.to, amount: p.amount, owed: true }, after: "refresh" as const })),
           ...(g.team?.unread ? [] : [{ do: "copy" as const, title: "Copy who pays whom", icon: "copy", text: summary(g, entries, false, g.team ? g.people.find((p) => p.me)?.name ?? ME : ME, today) }]),
         ],
       };

@@ -48,7 +48,7 @@ describe("the crew on the line", () => {
   it("counts the newest split's crew in words, a dot each in crew order", () => {
     const split = step({ id: "f", status: "running", children: [kid("running", "Read the docs"), kid("waiting"), kid("done"), kid("running")] });
     const line = crewLine(run([step({ id: "1" }), split]));
-    expect(line).toMatchObject({ stepId: "f", text: "Crew: 2 working, 1 waiting, 1 returned" });
+    expect(line).toMatchObject({ stepId: "f", text: "Helpers: 2 working, 1 waiting, 1 returned" });
     expect(line?.dots.map((d) => [d.index, d.phase])).toEqual([[0, "working"], [1, "queued"], [2, "returned"], [3, "working"]]);
     expect(line?.dots[0]?.task).toBe("Read the docs");
   });
@@ -114,7 +114,7 @@ describe("Shades round two in the composer", () => {
     const { c, state } = setup({ labsShades: true, labsCrew: true });
     await show(c, state(running(run([split]))));
     const line = (root.querySelector(".ag-shade-crew") as HTMLElement);
-    expect(line.textContent).toContain("Crew: 1 working, 1 returned");
+    expect(line.textContent).toContain("Helpers: 1 working, 1 returned");
     expect(line.querySelectorAll(".ag-shade-dots i").length).toBe(2);
     const off = setup({ labsShades: true });
     await show(off.c, off.state(running(run([split]))));

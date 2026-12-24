@@ -11,19 +11,21 @@ import "./projects.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, reducedMotion } from "@mini/kit";
+import { CARRY_MARK } from "@mini/types/projectPick";
 import { sidebarCreateLabel } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { askingOf } from "../../state/askPulse";
 import { labProjects } from "../../state/labSignals";
-import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project, type ProjectItem } from "../../state/projects";
+import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project } from "../../state/projects";
 import {
-  addToProject, currentProject, editProject, enterProject, leaveProject, newProject, offeredRows, onlyYou, openKept, passOver, projectPick, projects, projectsLocked,
+  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, passOver, projectCarry, projectPick, projects, projectsLocked,
   removeFromProject, renamingProject, sharedKeys,
 } from "../../state/projectsStore";
-import { activeLabel, appById, focused, focusView, layout, openView, sidebarSheet, toast } from "../../state/store";
+import { activeLabel, appById, focused, sidebarSheet } from "../../state/store";
 import { appName, entries, folded, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, prettySite, type SbEntry } from "../../state/sidebarModel";
+import { BROWSER_APP } from "../premendedPortal";
 import { canCloseRow } from "./closeUndo";
 import { sidebarCommand } from "./commands";
 import { endDrag, leave, sbDragAll, sbDrop } from "./dnd";
@@ -31,6 +33,7 @@ import { shareMenuFor } from "./projectMenu";
 import { TeamShelf } from "./ProjectShare";
 import { AddThings, ProjectMenu, type PanelAt } from "./ProjectPanels";
 import { closeRows } from "./pickedActs";
+import { openItem, openPages, pagesOf, showApp } from "./projectPages";
 import { EnvironmentLine } from "./ProjectEnvironment";
 import { LooseRow } from "./ProjectsLoose";
 import { askAboutProject, canAskAboutProject } from "./projectAsk";
@@ -99,13 +102,16 @@ function open(p: Project, from?: Element | null) {
 
 // ---------------------------------------------------------------- dropping rows
 
+/** What the drag stands for: the sidebar's own rows, or what an app's list said it is carrying when the drag has the app's mark. */
+const heldRows = (ev: DragEvent): readonly SbEntry[] => sbDragAll.peek().length ? sbDragAll.peek()
+  : onlyYou.peek() && ev.dataTransfer && [...ev.dataTransfer.types].includes(CARRY_MARK) ? projectCarry.peek() : [];
 /** Rows of the drag that could go in (`p` null: in a new project). */
-const takes = (p: Project | null) => sbDragAll.peek().filter((e) => canHold(e) && !(p && holds(p, e)));
+const takes = (ev: DragEvent, p: Project | null) => heldRows(ev).filter((e) => canHold(e) && !(p && holds(p, e)));
 export function dropProps(key: string, p: Project | null, onRows: (rows: SbEntry[]) => void) {
   return {
     "data-drop": sbDrop.value?.key === key ? "into" : undefined,
     onDragOver: (ev: DragEvent) => {
-      if (!takes(p).length) return;
+      if (!takes(ev, p).length) return;
       ev.preventDefault();
       ev.stopPropagation();
       if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
@@ -113,11 +119,12 @@ export function dropProps(key: string, p: Project | null, onRows: (rows: SbEntry
     },
     onDragLeave: (ev: DragEvent) => leave(key, ev),
     onDrop: (ev: DragEvent) => {
-      const rows = takes(p);
+      const rows = takes(ev, p);
       if (!rows.length) return;
       ev.preventDefault();
       ev.stopPropagation();
       endDrag();
+      projectCarry.value = [];
       onRows(rows);
     },
   };
@@ -187,7 +194,7 @@ export function ProjectsShelf({ compact }: { compact?: boolean }) {
   const id = compact ? "projects:tabs" : "projects";
   const kept = useOpen(id, !compact);
   const spring = useRef<ReturnType<typeof setTimeout>>();
-  const dragging = sbDragAll.value.length > 0;
+  const dragging = sbDragAll.value.length > 0 || projectCarry.value.length > 0;
   useEffect(() => { if (!dragging) { clearTimeout(spring.current); setSprung(false); } }, [dragging]);
   useEffect(() => () => clearTimeout(spring.current), []);
   if (!labProjects.value) return null;
@@ -249,22 +256,16 @@ export function ProjectsRail() {
 
 // ---------------------------------------------------------------- in a project
 
-/** Show an app of the project: the view of it on screen, else a new one. */
-function showApp(appId: string) {
-  const here = layout.peek().items.find((i) => i.appId === appId && i.slot !== "sidebar-panel");
-  if (here) focusView(here.id); else openView({ appId });
+/** Pick up where it was left: most of the project's pages are closed, and one press brings them back. Gone once they are open. */
+function PickUp({ p }: { p: Project }) {
+  const { open, closed } = pagesOf(p, entries.value);
+  if (closed.length < 2 || closed.length <= open) return null;
+  return (
+    <button type="button" class="pj-env pj-pickup" title="They come back as they were" onClick={() => void openPages(closed)}>
+      <Icon name="history" size={12} /><span class="t">{open ? `Open its ${closed.length} closed pages` : `Open its ${closed.length} pages`}</span>
+    </button>
+  );
 }
-
-/** Pages opened by one press at most, so a big project does not fill the window. */
-const OPEN_AT_ONCE = 12;
-async function openPagesOf(p: Project, pages: readonly ProjectItem[]) {
-  for (const i of pages.slice(0, OPEN_AT_ONCE)) {
-    await openKept(p.id, i, (e) => sidebarCommand(e, "activate"));
-    await new Promise((r) => setTimeout(r, OPEN_GAP_MS)); // each is its own tab: the Browser takes one address at a time
-  }
-  if (pages.length > OPEN_AT_ONCE) toast(`Opened the first ${OPEN_AT_ONCE}. The rest are a press away in the project.`, { icon: "folder" });
-}
-const OPEN_GAP_MS = 250;
 
 /** The apps of the project as one band: each as wide as its share, and a press opens it. */
 function Band({ p }: { p: Project }) {
@@ -323,9 +324,9 @@ export function ProjectHead({ p }: { p: Project }) {
   };
   const under = (el: Element, dx = 0): PanelAt => { const r = el.getBoundingClientRect(); return { id: p.id, x: Math.max(8, r.left + dx), y: r.bottom + 4 }; };
   const held = heldBy(p, entries.value).filter((h) => h.item.kind === "tab");
-  const openPages = held.flatMap((h) => (h.live && !h.live.pinned && canCloseRow(h.live) ? [h.live] : []));
-  const closedPages = held.filter((h) => !h.live).map((h) => h.item);
-  const pages = { open: openPages.length, closed: closedPages.length, putAway: () => { void closeRows(openPages); }, bringBack: () => { void openPagesOf(p, closedPages); } };
+  const openRows = held.flatMap((h) => (h.live && !h.live.pinned && canCloseRow(h.live) ? [h.live] : []));
+  const closedPages = pagesOf(p, entries.value).closed;
+  const pages = { open: openRows.length, closed: closedPages.length, putAway: () => { void closeRows(openRows); }, bringBack: () => { void openPages(closedPages); } };
   return (
     <div ref={box} class="pj-head" style={{ "--pj": projectColor(p) }} data-mini-region="shell.sidebar.project" data-mini-region-label="Project">
       <button type="button" class="pj-back" onClick={back}><Icon name="left" size={11} stroke={1.8} /><span class="t">Everything</span></button>
@@ -356,7 +357,7 @@ function KeptRow({ p, h }: { p: Project; h: Held }) {
   const share = shareMenuFor(p, i);
   return (
     <div class="sb-item pj-kept" data-rest-scope="" data-kept={itemKey(i)}>
-      <button type="button" class="sb-r" aria-label={[title, site, "not open"].filter(Boolean).join(", ")} title={[title, site].filter(Boolean).join("\n")} onClick={() => void openKept(p.id, i, (e) => sidebarCommand(e, "activate"))}
+      <button type="button" class="sb-r" aria-label={[title, site, "not open"].filter(Boolean).join(", ")} title={[title, site].filter(Boolean).join("\n")} onClick={() => void openItem(p, i)}
         onKeyDown={(ev) => { if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); removeFromProject(p.id, new Set([itemKey(i)])); } }}>
         {site ? <span class="pj-site" aria-hidden="true">{site[0]?.toUpperCase()}</span> : <EntryIcon e={icon} />}
         <span class="t">{title}</span>
@@ -385,6 +386,7 @@ function AppShelf({ p, appId, held, onMenu }: { p: Project; appId: string; held:
       <SectionHead id={id} title={appName(appId)} count={isOpen ? undefined : held.length}>
         {create && <button type="button" class="sb-x pj-new" aria-label={`${create} in ${p.name}`} title={create} onClick={() => makeHere(p, appId)}><Icon name="plus" size={12} stroke={1.7} /></button>}
       </SectionHead>
+      {isOpen && appId === BROWSER_APP && <PickUp p={p} />}
       {isOpen && live.map((h) => <Shared key={h.key} on={sharedKeys.value.has(h.key)}><EntryRow node={{ entry: h.entry, children: [] }} onMenu={onMenu} sibs={`project:${p.id}:${appId}`} /></Shared>)}
       {isOpen && early.map((h) => <Shared key={itemKey(h.item)} on={sharedKeys.value.has(itemKey(h.item))}><KeptRow p={p} h={h} /></Shared>)}
       {isOpen && rest.length > 0 && (

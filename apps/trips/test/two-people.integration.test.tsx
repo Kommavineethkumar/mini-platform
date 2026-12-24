@@ -108,6 +108,17 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await until("Ben’s own count", async () => (await ben.action("trips.list.v1", {})).next?.packing?.total === 1);
     await pb.press("Bookings");
     await pb.says("Asha booked it and has the code");
+    // Asha says that the hotel is for her, and Ben that it is for him too.
+    await pa.press("Bookings");
+    await pa.press("More for Hotel Alma");
+    await pa.press("Edit…");
+    await pa.press("You");
+    await pa.press("Save changes");
+    await closed();
+    await pb.says("For Asha");
+    await pb.press("More for Hotel Alma");
+    await pb.press("It is for me too");
+    await pa.says("For you and Ben");
     await pb.press("Plan");
     await pa.press("Plan");
 
@@ -131,8 +142,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     expect(pv.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
 
     // Everyone hears of what each of them did by hand, and of nothing that only came to them.
-    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added something to bring"]);
-    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "changed who brings what"]);
+    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added something to bring", "changed a booking"]);
+    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "changed who brings what", "changed a booking"]);
     expect(pv.did).toEqual([]);
 
     // The other trip reached nobody, not even its name.

@@ -14,7 +14,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Working by itself", ["wakelater", "nightcrew", "worktreeseed"]],
   ],
   [BUILDER_APP]: [
-    ["Starting an app", ["setuptalk", "sentenceapp", "rapid", "fanout", "togetherbuilder"]],
+    ["Starting an app", ["setuptalk", "sentenceapp", "rapid", "fanout", "togetherbuilder", "appsends"]],
     ["Making a change", ["nocode", "pointat", "words", "look", "askabout", "lineup", "ideas", "pourbuilder"]],
     ["Seeing what changed", ["watchwork", "plansteps", "wherechanged", "compare", "allsizes", "firstlook"]],
     ["Versions and keeping track", ["versions", "another", "otherways", "carryapp", "apppics", "appnotes", "trailbuilder"]],
@@ -22,13 +22,13 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [CANVAS_APP]: [
     ["Drawing and arranging", ["sprout", "ports", "gaps", "measure", "turn", "borrow", "tidyup", "review", "lantern", "droplet", "pour", "listnotes"]],
     ["Diagrams", ["diagram", "flow", "loops"]],
-    ["Frames and finding your way", ["tallies", "framehop", "focusframe", "peek", "boardfind", "speakernotes", "trailcanvas"]],
+    ["Frames and finding your way", ["tallies", "framehop", "focusframe", "peek", "boardfind", "speakernotes", "boardtime", "trailcanvas"]],
     ["People on a board", ["rollcall", "edgemarks", "follow", "spotlight", "mapfaces", "cursorchat", "laser", "cheer", "dotvote", "boardtimer", "doorway"]],
     ["The Agent and bots", ["annotate", "tagbots", "outsideboards"]],
   ],
   [CREATIVE_APP]: [
     ["Cards", ["stacks", "pins", "reactions", "lightup", "pourcreative"]],
-    ["Running a session", ["round", "invite", "helper", "liveahead", "marks"]],
+    ["Running a session", ["round", "invite", "helper", "liveahead", "elsewhere", "marks"]],
     ["Catching up", ["catchmeup", "catchup", "trailcreative"]],
     ["From cards to an app", ["together", "fanoutcreative"]],
     ["Small and touch screens", ["holdmove", "thumbreach", "lanelife"]],

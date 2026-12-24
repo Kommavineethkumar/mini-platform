@@ -339,7 +339,7 @@ describe("ApprovalCard compact", () => {
     for (const sel of [".mini-approval-because", ".mini-approval-preview", ".mini-approval-sub"]) expect(card.querySelector(sel)).toBeNull();
     expect(verbs()).toEqual([]);
     expect(card.querySelectorAll("dt").length).toBe(4);
-    expect(card.querySelector('[data-action="review"]')).not.toBeNull();
+    expect(card.querySelector('[data-action="review"]')?.className).toBe("btn primary sm");
   });
 });
 

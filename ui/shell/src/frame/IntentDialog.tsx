@@ -160,7 +160,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
           {canPick && <Button size="sm" kind="ghost" pressed={!!picked} title={`Send it to up to ${MOST_PLACES} apps at once`} onClick={() => { setPicked(picked ? null : []); find.current?.focus(); }}>Pick several</Button>}
           <span class="ic-count" role="status">{picked && full ? `${MOST_PLACES} is the most` : ""}</span>
           <Button size="sm" onClick={() => finish(null)}>Cancel</Button>
-          <Button size="sm" kind="primary" disabled={picked ? !places.length : !cur} onClick={go}>{places.length > 1 ? `Send to ${places.length}` : intentPress(ask.intent)}</Button>
+          <Button size="sm" kind="primary" disabled={picked ? !places.length : !cur} onClick={go}>{places.length > 1 ? `Send to ${places.length}` : intentPress(ask.intent, (picked ? places[0] : cur)?.kind)}</Button>
         </div>
       </div>
     </Dialog>

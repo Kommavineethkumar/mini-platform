@@ -99,7 +99,7 @@ describe("Working screen header", () => {
     await act(async () => { [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Make it")?.click(); });
     await settle();
     const controls = [...(head()?.querySelectorAll("button, input") ?? [])];
-    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "New app", "More"]);
+    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "Tally counter", "More"]);
     await openMore();
     expect(menuRows()).toEqual(["Keyboard shortcuts"]);
   });
