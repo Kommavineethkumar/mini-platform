@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
-import { countProblem, dateInput, endsNextDay, eventOf, everyProblem, minuteOfInput, timeInput, untilProblem, type Draft, type Visibility } from "./form";
+import { countProblem, dateInput, endsNextDay, eventOf, everyProblem, minuteOfInput, startMoved, timeInput, untilProblem, type Draft, type Visibility } from "./form";
 import { shortLength } from "./lengths";
 import { oneOf, shiftDate } from "./oneDate";
 import { endBefore, fromDate } from "./laterDates";
@@ -289,6 +289,15 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     }
     return { ...value, start: shifted(base.start), end: shifted(base.end) };
   };
+  // A new start takes the end along. A field that is being typed in can be empty for a moment, so the last real start is kept.
+  const realStart = useRef(stored.start);
+  const moveStart = (start: string) => {
+    ending.settle();
+    const now = currentDraft.current;
+    // An event over several days keeps the end it has: only its clock times are in the form.
+    patch(keepsClockDates(meant(now)) ? { start } : startMoved(now, start, now.start || realStart.current));
+    if (minuteOfInput(start) !== null) realStart.current = start;
+  };
   const value = eventFor(draft);
   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
   const repeatProblem = untilProblem(draft);
@@ -491,7 +500,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           </div>}
           <div class="when-row">
             <Field label={readOnly && selectedOccurrence ? "Series starts" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
-            <Field label="Starts" type="time" value={draft.start} onInput={(start) => { ending.settle(); patch({ start }); }} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
+            <Field label="Starts" type="time" value={draft.start} onInput={moveStart} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
             <Field label="Ends" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}

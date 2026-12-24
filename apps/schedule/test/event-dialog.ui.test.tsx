@@ -711,3 +711,17 @@ it("says what is wrong with every N next to the field and does not save", async 
   await act(() => { button("Create event").click(); });
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it("moves the end with the start, so an hour stays an hour", async () => {
+  const onSave = vi.fn(async (_value: ScheduleEvent) => {});
+  await show({ onSave, initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Call the bank" } });
+  await type(field("Starts"), "");
+  await type(field("Starts"), "16:00");
+  expect(field("Ends").value).toBe("17:00");
+  expect(root.textContent).toContain("Tuesday, 1 hr");
+  await type(field("Ends"), "16:20");
+  await type(field("Starts"), "18:00");
+  expect(field("Ends").value).toBe("18:20");
+  await act(() => { button("Create event").click(); });
+  expect(onSave.mock.calls[0]?.[0]).toMatchObject({ start: new Date(2026, 11, 8, 18).getTime(), end: new Date(2026, 11, 8, 18, 20).getTime() });
+});
