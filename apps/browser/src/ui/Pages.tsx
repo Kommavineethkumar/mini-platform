@@ -7,6 +7,8 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, textPx, isApplePlatform, keyClick, useDelayed, useListMotion, useSettle } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmarkImport, type BookmarkImport, type ImportBatch } from "../core/bookmarkImport";
+import { bookmarksFile, bookmarksFileName } from "../core/bookmarkExport";
+import { saveBlob } from "../saveText";
 import { ImportPreviewDialog, ImportTabsDialog } from "./ImportPreview";
 import { TAB_IMPORT_MAX, parseTabFile, selectTabs, type TabImport } from "../core/tabImport";
 import { quietToast } from "../live";
@@ -457,6 +459,13 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
       }} />, document.body)}
     </span>
   );
+}
+
+/** "Export bookmarks": every bookmark and folder in one file that any browser can import, saved to the person's downloads. */
+function exportBookmarks() {
+  const kept = bookmarks.peek(), name = bookmarksFileName(new Date()), n = kept.items.length;
+  if (saveBlob(name, bookmarksFile(kept), "text/html;charset=utf-8")) quietToast(`Saving ${n.toLocaleString()} ${n === 1 ? "bookmark" : "bookmarks"} as ${name} to your downloads.`);
+  else mini.ui.toastError("Mini couldn’t save the file. Try again.");
 }
 
 export function tabImportSummary(opened: number, already: number, overCap: number): string {
@@ -1650,7 +1659,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const now = Date.now();
   return (
     <div class="int"><div class="int-in bm-manager" style={{ maxWidth: 960 }}>
-      <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} right={<ImportBookmarksButton />} />
+      <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} right={<div class="bm-head">
+        <ImportBookmarksButton />
+        {b.items.length > 0 && !readStatus && <Button size="sm" icon="download" title="Save every bookmark in a file that other browsers can import" onClick={exportBookmarks}>Export bookmarks</Button>}
+      </div>} />
       {readStatus === "loading" && <p role="status">Loading saved bookmarks…</p>}
       {readStatus === "unavailable" && <div>
         <p role="alert">Couldn’t load saved bookmarks.</p>

@@ -3777,3 +3777,26 @@ describe("History: one site, one day", () => {
     expect(day()).toBeNull();
   });
 });
+
+describe("Export bookmarks", () => {
+  it("saves every bookmark in one file, says so, and is not there with nothing to export", async () => {
+    const files: { name: string; data: Blob }[] = [];
+    const blobs: Blob[] = [];
+    const made = vi.spyOn(URL, "createObjectURL").mockImplementation((data) => { if (data instanceof Blob) blobs.push(data); return "blob:fixture"; });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { files.push({ name: this.download, data: must(blobs.at(-1)) }); });
+    const { toasts } = await import("../live");
+    toasts.value = [];
+    try {
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      expect(btn("Export bookmarks")).toBeUndefined();
+      await act(() => { S.bookmarks.value = { folders: [{ id: "f1", name: "Reading" }], items: [{ id: "a", url: "https://one.test/", title: "One", folder: "f1", addedAt: 1 }] }; });
+      await act(() => must(btn("Export bookmarks")).click());
+      expect(files).toHaveLength(1);
+      expect(files[0]?.name).toMatch(/^bookmarks-\d{4}-\d\d-\d\d\.html$/);
+      const text = await must(files[0]).data.text();
+      expect(text).toContain("<H3>Reading</H3>");
+      expect(text).toContain('HREF="https://one.test/"');
+      expect(toasts.value.at(-1)?.text).toMatch(/^Saving 1 bookmark as bookmarks-.*\.html to your downloads\.$/);
+    } finally { made.mockRestore(); click.mockRestore(); toasts.value = []; }
+  });
+});
