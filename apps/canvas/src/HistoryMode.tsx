@@ -102,7 +102,8 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   const before = useMemo(() => { const prev = moments[index - 1]; return (prev ? timeline.docAt(prev.id) : null) ?? NONE; }, [timeline, moments[index - 1]?.id]);
   const layout = useMemo(() => new Layout(doc), [doc]);
   const diff = useMemo(() => diffDocs(before, doc), [before, doc]);
-  const marked = useMemo(() => [...diff.added, ...diff.changed], [diff]);
+  // The first moment has nothing before it: outlining the whole board as changed would say nothing.
+  const marked = useMemo(() => (index > 0 ? [...diff.added, ...diff.changed] : []), [diff, index > 0]);
   const isLive = useMemo(() => { const d = diffDocs(doc, live); return !d.added.length && !d.changed.length && !d.removed.length; }, [doc, live]);
   const chosen = picked?.moment === moment?.id && picked?.epoch === copyEpoch ? picked.shapes.filter((id) => doc.has(id)) : [];
   useLayoutEffect(() => { if (picked && (picked.moment !== moment?.id || picked.epoch !== copyEpoch)) setPicked(null); }, [picked, moment?.id, copyEpoch]);

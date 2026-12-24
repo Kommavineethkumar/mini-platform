@@ -145,7 +145,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
           {removedDrafts.map(draft => (
             <label key={draft.key} class="chat-input">
               <span>From {draft.frame}</span>
-              <textarea rows={2} aria-label={`Private comment draft for a removed shape, from ${draft.frame}`} value={draft.text} readOnly />
+              <textarea class="inp" rows={2} aria-label={`Private comment draft for a removed shape, from ${draft.frame}`} value={draft.text} readOnly />
             </label>
           ))}
         </details>}
@@ -474,7 +474,7 @@ function LineEdit(p: { lines: Connector[]; disabled: boolean; onWrite(patch: Sha
 function FillPick(p: { label: string; value: Fill | "mixed" | undefined; disabled: boolean; onPick(fill: Fill): void }) {
   return (
     <fieldset class="review-fills" aria-label={p.value === "mixed" ? `${p.label}, mixed` : p.label}>
-      <legend class="review-fills-label">{p.label}</legend>
+      <span class="review-fills-label" aria-hidden="true">{p.label}</span>
       {FILLS.map((f) => (
         <button key={f} type="button" class="review-swatch" data-fill={f} aria-pressed={p.value === f} title={FILL_LABEL[f]} aria-label={FILL_LABEL[f]} disabled={p.disabled}
           onClick={() => { if (isFill(f)) p.onPick(f); }} />
@@ -576,7 +576,7 @@ function PinnedComments(p: ReviewPanelProps & {
         (status === "live" || status === "offline") && !busy && text.trim() &&
         <div class="chat-compose">
           <label class="chat-input">Unsent comment for this shape
-            <textarea rows={2} aria-label="Unsent comment for this shape" value={text} readOnly />
+            <textarea class="inp" rows={2} aria-label="Unsent comment for this shape" value={text} readOnly />
           </label>
         </div>}
       {earlier.length > 0 && <details class="chat-note">
@@ -585,14 +585,14 @@ function PinnedComments(p: ReviewPanelProps & {
         {earlier.map(draft => (
           <label key={draft.key} class="chat-input">
             <span>From {draft.name}</span>
-            <textarea rows={2} aria-label={`Private comment draft from ${draft.name}`} value={draft.text} readOnly />
+            <textarea class="inp" rows={2} aria-label={`Private comment draft from ${draft.name}`} value={draft.text} readOnly />
           </label>
         ))}
       </details>}
       {canWrite && (
         <div class="chat-compose">
           <label class="chat-input">
-            <textarea ref={box} rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={!!busy}
+            <textarea ref={box} class="inp" rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={!!busy}
               onInput={(e) => edit({ ...read(), text: (e.currentTarget as HTMLTextAreaElement).value })}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={() => { composing.current = false; }}

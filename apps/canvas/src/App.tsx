@@ -1116,7 +1116,7 @@ export function App() {
     setFocused({ id, back: { ...vpRef.current } });
     focusLook.current = { id, since: performance.now(), leaving: false };
     if (s?.clientWidth && s.clientHeight) easeTo(fitViewport(b, { width: s.clientWidth, height: s.clientHeight, pad: FOCUS_PAD, zoomMin: ZOOM_MIN, zoomMax: FOCUS_ZOOM_MAX }));
-    say(`Focused on ${frameName(id)}. Press Escape or Shift+F to step back out.`);
+    say(`Focused on ${hopName(id)}. Press Escape or Shift+F to step back out.`);
     invalidate();
   };
   /** Steps back out of focus: the rest of the board fades back in, and the view goes back where it was (`back`). */
@@ -2368,7 +2368,7 @@ export function App() {
       laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}
-      focusNote={focusOn && focused ? <FocusPill name={frameName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={finishFocus} /> : null}
+      focusNote={focusOn && focused ? <FocusPill name={hopName(focused.id)} people={(() => { const b = store.current.bounds(focused.id); return b && room && room.scope.kind !== "personal" ? peopleIn(rs.peers, b) : []; })()} onDone={finishFocus} /> : null}
       lineUpNote={lineUpNote}
       findNote={nav.presenting ? null : findNote}
       notesPanel={nav.presenting ? null : speakerNotes.panel}

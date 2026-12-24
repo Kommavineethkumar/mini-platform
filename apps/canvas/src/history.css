@@ -2,7 +2,7 @@
    features can land side by side. */
 
 /* Above the stage's layers and the toolbar, below the kit's dialogs and toasts. */
-.canvas-app .canvas-history { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; min-width: 0; background: var(--ground); color: var(--ink); outline: none; } /* style-ok: above the presenting view (5), below the toast (10) */
+.canvas-app .canvas-history { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; min-width: 0; background: var(--ground); color: var(--ink); outline: none; } /* style-ok: above the presenting view (5) and the timer, vote and focus notes (7), below the toast (10) */
 .canvas-app .canvas-history-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); min-width: 0; }
 .canvas-app .canvas-history-head .grow { flex: 1; }
 .canvas-app .canvas-history-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
