@@ -128,6 +128,18 @@ describe("two people and one app", () => {
     expect(kim.bar()).not.toContain("new change");
   }, 15_000);
 
+  it("says that a teammate works on the same records with a newer version of the app, and who is still on an older one", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    await says(sam, "Only you can see these records");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim", "member", { version: "0.1.1" });
+    await says(kim, "Sam shares"); kim.press("Open the shared records");
+    await says(sam, "Kim has a newer version of this app.");
+    expect(kim.bar()).not.toContain("version");
+    sam.press("Manage"); await says(sam, "0.1.1, and you have 0.1.0.");
+    kim.press("Manage"); await says(kim, "Sam has an older version of this app than you.");
+  });
+
   it("a task a teammate puts one's name on stands first, and says so before the list is opened", async () => {
     const tables = TABLES.replace('"stage":', '"owner":"text","stage":');
     const o = office(draft(html(tables, `${SCRIPT}\nwindow.give = (name, owner) => deals.add({ name, owner });`))), sam = o.person("Sam");

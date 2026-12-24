@@ -74,6 +74,7 @@ describe("where it never looks", () => {
     ["a site the person never keeps", () => { never = ["shop.example"]; }],
     ["a page that is asleep", () => { pages.value = {}; }],
     ["a page that has a card", () => { siteCards.value = { v: 1, off: [], cards: [{ schema: "mini.siteCard/v1", id: "c", name: "Mine", match: { host: "shop.example" }, at: 1, parts: [] }] }; }],
+    ["any page on a day Mini offered to watch one", () => { store["browser.watchOffers"] = { v: 1, last: NOW, noes: 1, skip: [] }; }],
     ["any page once the suggestions are off", () => { store["browser.cardOffers"] = { v: 1, off: true, last: 0, noes: 0, skip: [] }; }],
   ])("reads nothing on %s", async (_, set) => {
     set(); expect(await look(7)).toBeNull(); expect(evalIn).not.toHaveBeenCalled();

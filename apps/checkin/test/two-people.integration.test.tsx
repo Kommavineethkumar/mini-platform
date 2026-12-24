@@ -591,3 +591,54 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate is asked about a blocker whi
     own.close();
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("whoever comes back is told what came since, and a week summed up reaches the others without counting as a check-in", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  try {
+    const [a, b, v] = await Promise.all(t.people.map(p => p.mini(APP))) as [Mini, Mini, Mini];
+    const post = (mini: Mini, name: string, done: string, blockers: string) => mini.portal.request(t.of(name).account, "POST", `projects/${t.project}/updates`, { health: "on_track", body: `## Completed\n- ${done}\n\n## Up next\nNone\n\n## Blockers\n${blockers}`, syncProjectHealth: false });
+    const line = (p: Page) => p.root.querySelector(".since-line [role=status]")?.textContent ?? "";
+    await post(b, "Ben", "Set up", "- Legal review");
+    // The first visit says nothing, and is remembered for Asha alone.
+    const first = await pageOf(a);
+    await first.says("Set up");
+    const kept = async (m: Mini, who: string) => (await m.kv.list(key(m.context as never, "last-look:"))).some(k => k.endsWith(t.of(who).id.split("/").pop() ?? ""));
+    await until("remembered", () => kept(a, "Asha"));
+    expect(line(first)).toBe("");
+    await first.leave();
+    const ben = await pageOf(b);
+    await ben.press("Mark cleared: “Legal review”");
+    await until("cleared", () => ben.button("Undo"));
+    await post(b, "Ben", "Search", "- API keys");
+    await post(a, "Asha", "Plan", "None");
+
+    const back = await pageOf(await t.of("Asha").mini(APP));
+    await until("what came", () => /: Ben checked in, 1 thing is in the way, 1 was cleared\.$/.test(line(back))).catch(e => { throw new Error(`${e.message}\n${line(back)}`); });
+    expect([...back.root.querySelectorAll(".entry")].filter(e => e.querySelector(".since-new")).map(e => e.textContent?.includes("Search"))).toEqual([true]);
+    await back.press("Show me");
+    await back.says("1 of 2");
+    await back.press("Next");
+    await until("the cleared one", () => back.root.querySelector(".since-stop")?.textContent?.includes("cleared “Legal review”"));
+    await back.press("Done");
+    await until("kept", async () => { await back.leave(); return true; });
+    const third = await pageOf(await t.of("Asha").mini(APP));
+    await third.says("Search");
+    await new Promise(r => setTimeout(r, 1500));
+    expect(line(third)).toBe("");
+
+    // Asha posts the week. Everyone reads it, and nobody is called checked in by it. Vic may only copy.
+    await third.press("Sum up this week");
+    const box = await until("the text", () => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea'));
+    expect(box.value).toContain("Completed\n- Plan (Asha)\n- Search (Ben)\n- Set up (Ben)");
+    expect(box.value).toContain("In the way\n- API keys (Ben)");
+    expect(box.value).not.toContain("Legal review");
+    await act(async () => { box.value = "All good, says Asha"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await third.press("Post as a project update");
+    await third.says("Summary posted. Everyone in Launch can read it");
+    const vic = await pageOf(v);
+    await vic.says("All good, says Asha");
+    await vic.press("Sum up this week");
+    await vic.says("view only, so you can copy this but not post it");
+    expect(vic.button("Post as a project update")).toBeUndefined();
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 90_000);

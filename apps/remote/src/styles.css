@@ -77,6 +77,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-btn.hidden-tb { opacity: .8; }
 .tb-btn.pair.live { padding: 0; border-radius: var(--c-btn-r, var(--tb-radius)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); color: var(--ok-ink); }
 @media (max-width: 620px) { .pair-word { display: none; } }
+@media (max-width: 760px) { .layout-strip .pair-word { display: none; } } /* the bar's own buttons need the room */
 .live-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--ok); box-shadow: 0 0 0 2px var(--tb-bg); }
 
 .app-pill { max-width: 256px; padding-left: var(--sp-2); }
@@ -331,6 +332,7 @@ textarea { resize: vertical; min-height: 64px; }
 .topbar-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .topbar-list.compact { flex-direction: row; align-items: center; gap: var(--sp-15); }
 .sys { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
+.sys-label { flex-basis: 100%; margin-top: var(--sp-1); font-size: var(--fs-sm); }
 .sys.compact { flex-wrap: nowrap; flex: none; }
 .seg { display: inline-flex; padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-lg)); background: var(--c-seg-c, var(--fill2)); gap: var(--sp-05); flex: none; }
 .seg button { border: 0; background: none; height: var(--icon-hit); padding: 0 var(--sp-25); border-radius: var(--c-thumb-r, var(--r-md)); font-size: var(--fs-sm); }
@@ -554,6 +556,9 @@ textarea { resize: vertical; min-height: 64px; }
 .tm-what { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .tm-one .pp-acts { margin-top: var(--sp-1); }
 .tm-words { margin: 0; font-size: var(--fs-body); white-space: pre-line; overflow-wrap: anywhere; }
+.tm-pick { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); }
+.tm-pick .tb-btn { flex: 0 1 auto; max-width: 100%; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.tm-sees { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .tm-reply { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-1); }
 .tm-reply > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .tm-one :is(.tb-btn, .btn) { min-height: 44px; /* style-ok: a thumb's size */ }

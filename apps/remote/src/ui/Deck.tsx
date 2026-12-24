@@ -1,6 +1,6 @@
 // The Control Deck: what the strip shows, with room — Needs you, the focused app's live status (views, sessions, agent
 // runs, routines, its widget), all its actions, sending to the desktop, the open views, its options, and the top bar.
-import { LiveOutput } from "./LiveOutput";
+import { LiveOutput, canSend } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
@@ -99,7 +99,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   const app = ctl.target.app;
   const [askOpen, setAskOpen] = useState(askOpenInit);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  if (!app) return <EmptyPanel size="inline" icon={null} title="No app to control yet. Open one in Mini." />;
+  if (!app) return null;
   const s = ctl.snapshot;
   const relay = s.relayShell ?? null;
   const inRelayMode = ctl.target.source === "relay" && !!relay;
@@ -424,9 +424,9 @@ export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) 
       {top}
       {needs > 0 && <Section id="needs" title="Needs you" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
       {/* Its own head names the app, so the section has no title that says it again. */}
-      <section class="deck-sec" aria-label={app ? app.name : "No app"}><FocusedApp ctl={ctl} /></section>
+      {app && <section class="deck-sec" aria-label={app.name}><FocusedApp ctl={ctl} /></section>}
       {app && <Section id="actions" title="Actions" icon="zap"><ActionsList ctl={ctl} /></Section>}
-      <LiveOutput ctl={ctl} />
+      {canSend(ctl) && <LiveOutput ctl={ctl} />}
       {hasViews && <Section id="apps" title="Apps" icon="grid"><AppRail ctl={ctl} chips={false} /></Section>}
       {app && app.settingsSchema.length > 0 && <section class="deck-sec"><AppOptions ctl={ctl} /></section>}
       <Section id="topbar" title="Top bar and system" icon="bell"><TopbarList ctl={ctl} /></Section>

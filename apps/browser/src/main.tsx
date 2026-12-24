@@ -8,7 +8,7 @@ import { mini, onViewParams, ready, viewInstance } from "./mini";
 import { handleViewParams } from "./viewHandoff";
 import { incomingPacketRevision, packetRevisionLink } from "./packetRevisionLink";
 import { quietToast } from "./live";
-import { boot, refreshTabs, settings, tabs } from "./state";
+import { applySettings, boot, refreshTabs, settings, tabs } from "./state";
 import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
 import { Button, ErrorNote, watchMakeApp, watchProjectHere } from "@mini/kit";
@@ -40,13 +40,16 @@ import { startTellingRecipes } from "./tellRecipes";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
 import { startArticles } from "./articles";
+import { startPageDates } from "./pageDates";
 import { startPageLinks } from "./pageLinks";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
+import { piecesLabOn, watchPieces } from "./pieces/piecesLab";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { watchProjectTabs } from "./projectTabs";
+import { watchWorkspaceNames } from "./historyWhere";
 import { postShell } from "./shell";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
 import { watchSitesWait } from "./sitesWait";
@@ -61,6 +64,8 @@ watchPremended(mini);
 watchClosedTabs(mini);
 // And for Live cards for websites (siteCards.ts): until the shell says it is on, no page is read for a card.
 watchSiteCards(mini);
+// And for Live pieces (pieces/pieces.ts): until the shell says it is on, no piece is offered or opened.
+watchPieces(mini);
 // Sites that wait while you focus (sitesWait.ts): the switch, and the word that Focus's block changed.
 watchSitesWait();
 // Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).
@@ -78,6 +83,8 @@ watchProjectHere(mini);
 watchMakeApp(mini);
 // And which tabs are in any project, so what is kept of one that closes outlasts recently closed tabs (projectTabs.ts).
 watchProjectTabs(mini);
+// History by workspace (historyWhere.ts): what the person's other workspaces are called, for the rows of History.
+watchWorkspaceNames(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
@@ -89,6 +96,7 @@ async function start() {
   // pop-out gives a hand-off a document did not finish to its next document. They apply once the UI is up; a failure
   // is shown and reported.
   onViewParams(async (params, h) => {
+    if (mini.view?.id === "pieces") return; // Given its piece once, at the start.
     if (mini.view?.id === "packet-send-checks") return; // This view never opens pages or applies a packet handoff.
     await mainMounted;
     if (params && typeof params === "object" && "revisePacket" in params) {
@@ -131,6 +139,13 @@ async function start() {
       render(<PacketSendChecks />, root);
       return;
     }
+    if (init.view?.id === "pieces") {
+      const { PiecesView } = await import("./ui/PiecesView");
+      applySettings(init.settings);
+      mini.on("settings", (s: Record<string, unknown>) => { applySettings(s); });
+      render(<PiecesView params={init.view.params} />, root);
+      return;
+    }
     await Promise.all([
       hasOtherMain(root, startup.signal).then((other) => boot({ wipePrivate: !other })),
       loadProfiles(),
@@ -164,9 +179,12 @@ async function start() {
     startLoginOffer();
     startLoginSave();
     startArticles();
+    startPageDates();
     // Labs, Say no to cookie notices: loads and watches the page in front only while its switch is on.
     watchNotices();
     startPageLinks();
+    // An offer to watch the page in front (watchOffer.ts): it looks at nothing until somebody has settled on a page.
+    void import("./watchOfferLink").then((m) => m.startWatchOffers()).catch(() => { /* no offers this time */ });
   } catch (e) {
     startup.abort();
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);

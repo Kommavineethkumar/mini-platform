@@ -2175,7 +2175,8 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')];
     // At rest the sheet's row is folded behind More…, which shows it in place and moves focus to the first revealed row.
     expect(rows().some((b) => b.textContent === "Keyboard shortcuts")).toBe(false);
-    expect(rows().length).toBeLessThanOrEqual(8);
+    // Eight, and "Read aloud from the start", which is Voice's (#1585).
+    expect(rows().length).toBeLessThanOrEqual(9);
     expect(rows().at(0)?.textContent).toBe("Open file…");
     expect(rows().at(-1)?.textContent).toBe("Close PDF");
     const fold = rows().find((b) => b.textContent === "More…");

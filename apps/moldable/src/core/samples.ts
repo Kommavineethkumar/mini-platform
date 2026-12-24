@@ -20,19 +20,23 @@ export const FIRST_SCRIPT = lines(
   "orders",
 );
 
-export const ADD_VIEW_SNIPPET = lines(
-  "// None of the tabs shows orders by status, so write one. Run it, then run `orders` again: there is a new tab.",
+/** One press of "Open an example view" (Coach.tsx): data, a view that answers a question about it, and one word to change. */
+export const EXAMPLE_TITLE = "Order totals";
+export const EXAMPLE_VIEW = lines(
+  "// A view: a chart of what these orders add up to.",
   "defineView({",
-  '  title: "By status",',
+  `  title: "${EXAMPLE_TITLE}",`,
   "  priority: 5,",
   "  when: (v) => Array.isArray(v) && v.length > 0 && v[0].status !== undefined,",
-  "  build: (v) => bars(",
-  "    Object.entries(v.reduce((m, o) => { m[o.status] = (m[o.status] || 0) + 1; return m; }, {})),",
-  "    (e) => e[1],",
-  "    (e) => e[0]",
-  "  ),",
+  "  build: (v) => {",
+  '    const by = "status"; // change "status" to "customer", then press Run and inspect',
+  "    const sum = {};",
+  "    for (const order of v) sum[order[by]] = (sum[order[by]] || 0) + order.total;",
+  "    return bars(Object.entries(sum), (e) => e[1], (e) => e[0]);",
+  "  },",
   "});",
-  "orders",
+  "",
+  ...FIRST_SCRIPT.split("\n").slice(FIRST_SCRIPT.split("\n").indexOf("const orders = [")),
 );
 
 export const TOOL_TEMPLATES: { id: string; title: string; hint: string; source: string }[] = [
