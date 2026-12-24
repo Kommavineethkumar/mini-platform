@@ -77,11 +77,11 @@ describe("a dialog that is told what its form holds", () => {
       draw(list);
       draw(false);
       input().focus();
-      escape();
+      pressEscape();
       expect(dialogs()).toBe(1);
       expect(shut).toHaveBeenCalledTimes(1);
       draw(true);
-      escape();
+      pressEscape();
       expect(dialogs()).toBe(2);
       expect(shut).toHaveBeenCalledTimes(1);
       act(() => { render(null, root); });
