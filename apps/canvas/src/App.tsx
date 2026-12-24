@@ -137,6 +137,7 @@ import { useMindMap } from "./mindmap";
 import { boardOnDevice } from "./linkBoard";
 import { encodeLink, linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
+import { useSharedBoard } from "./sharedBoard";
 import { useBoardHistory, type BoardHistory } from "./useBoardHistory";
 import { WayBar } from "./WayBar";
 import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
@@ -1889,6 +1890,7 @@ export function App() {
   // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that says where it came from arrives around what it opens.
   linkOpen.current = (params) => { nav.openParams(params); const back = backArrived(params, trailRef.current); if (back) setBoardArrival(back); };
   retirePresentation.current = nav.retirePresentation;
+  useSharedBoard({ room, board: copyBoard === null ? roomBoard : copyBoard, team: () => { const c = collabApi(); return !!c && c.scope().kind !== "personal"; }, openShared: () => { if (copyBoard !== null) nav.openParams({ params: {} }); }, toast: setToast });
   const describeShape = (id: ShapeId) => {
     const s = store.current.doc.get(id), b = store.current.bounds(id);
     // A kind this build does not know is not described to the Agent: there is nothing true to say about it but its box.

@@ -562,6 +562,8 @@ If the link names a personal copy that is not on this device, the board on scree
 
 A link can also be clicked outside Mini, in a chat, an email or a web page. The desktop app is registered for `mini://` links, so the click brings Mini to the front (starting it if it is not running) and the link opens the way a pasted one does, with the same rules and the same refusal messages. If Mini is locked, the link waits until you unlock it; a link that has waited more than 10 minutes is dropped and nothing opens. Only the newest clicked link is kept. This was tried in a built app on macOS only; the Linux and Windows registrations are written but were not run.
 
+The board of a shared workspace or project is also one of the team's shared items: Mini names it (`Design board`) in `Here now` and on the home page, a teammate can go there or follow, and it can be kept on the team shelf. Opening it from there goes to the board the way a link does. Mini offers no discussion of its own for the board and no `Hand to a teammate`: `Chat` is the one place to talk about the board as a whole, `Comments` about a frame, and `Add to a task…` gives someone work to do. Your own boards, copies and a chat's board are on your device only and are never named.
+
 ### What a link may carry
 
 | Part | Meaning | Rule |
