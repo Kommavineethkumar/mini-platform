@@ -394,13 +394,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .annot-composer { position: absolute; z-index: 3; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--c-pop-r, var(--r-md)); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); } /* style-ok: stacks above .fb-pins (2), below .toast-wrap (10) */
 .canvas-app .annot-composer textarea { width: 100%; height: auto; min-height: 64px; box-sizing: border-box; padding: var(--sp-15) var(--sp-2); resize: vertical; font: inherit; font-size: var(--field-fs); }
 .canvas-app .annot-hint { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .annot-hint > span { white-space: nowrap; }
 .canvas-app .annot-actions { display: flex; justify-content: flex-end; gap: var(--sp-1); }
 .canvas-app .annot-answer .annot-actions { flex: none; padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--hair); }
 /* Review round (Labs): the Inspect panel beside the board, and the shape a comment is pinned to. */
 .canvas-app .fb-on { margin: 0 var(--sp-3); color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .review-body { padding: var(--sp-1) 0; }
 .canvas-app .review-section { padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); }
-.canvas-app .review-title { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.canvas-app .review-title { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .canvas-app .review-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); }
 .canvas-app .review-field { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15); border-radius: var(--c-field-r, var(--r-sm)); background: var(--field, var(--wash)); font-size: var(--fs-meta); }
 .canvas-app .review-field span:first-child { color: var(--muted); }
