@@ -19,7 +19,9 @@ const CHIP_CHARS = 32;
 /** Open a thing in its app, in the workspace and project it was made in. A file is its workspace's, whichever project is open. */
 export function openMade(c: Pick<Controller, "mini">, t: MadeThing): void {
   const context = t.key.startsWith("file:") ? fileElsewhere({ context: t.place }, undefined, c.mini.context) : placeToName(t.place, c.mini.context);
-  openView(c, { app: t.app, view: t.view, slot: "pane", params: t.params, ...(context ? { context } : {}) });
+  // Notes lays out a report or a table that was written for the person, this once, instead of showing its marks.
+  const params = t.app === "dev.mini.notes" ? { ...t.params, made: "app" } : t.params;
+  openView(c, { app: t.app, view: t.view, slot: "pane", params, ...(context ? { context } : {}) });
 }
 
 /** The runs being read, by controller: two parts of one answer that need the same sub-agent's run read it once. */

@@ -76,7 +76,7 @@ describe("the row under an answer", () => {
     const { c, openView } = ctl();
     await show(<RunBody run={{ ...base, skillsContext: { workspace: "acct/ws", project: "p2" } }} c={c} />);
     await press(chips()[1]);
-    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId: "n_1" }, context: { workspace: "acct/ws", project: "p2" } });
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId: "n_1", made: "app" }, context: { workspace: "acct/ws", project: "p2" } });
   });
 
   it("offers no chip for an app that is gone, or before the list of apps is read", async () => {
