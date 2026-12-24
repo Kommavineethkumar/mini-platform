@@ -87,6 +87,7 @@ describe("sidebar rows", () => {
     expect(beside.subtitle).toBeUndefined();
     expect(beside.thumbnail).toBeUndefined();
     expect(glanceRow(tab({ time: { start: 1, end: 2 } }), "beside").time).toBeUndefined();
+    expect(glanceRow(tab({ about: { line: "1 decided" } }), "beside").about).toBeUndefined();
     expect(beside.spark).toEqual({ values: [1, 2] });
     expect(glanceRow(tab(), "sharing").title).toBe("mail.example.com");
     expect(glanceRow(tab({ selected: true }), "sharing").title).toBe("Inbox (3) – personal mail");

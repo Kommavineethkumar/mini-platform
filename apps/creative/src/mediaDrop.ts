@@ -6,6 +6,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { RefObject } from "preact";
 import { carriesFiles, MAX_AT_ONCE, mediaOf, readTransfer, SHARED_NOTE, type CardMedia, type Incoming } from "./media";
+import { onDevice } from "./kept";
 
 export interface MediaDropOptions {
   /** The Labs switch is on and the person may write on the board. */
@@ -23,14 +24,13 @@ export interface MediaDropOptions {
 const NOTE_KEY = "creative.media.noted.";
 
 /** Whether the one-time line for this kind was already said on this device; marks it said. */
-export function noteOnce(kind: CardMedia["k"], store: Pick<Storage, "getItem" | "setItem"> | null = safeStorage()): boolean {
+export function noteOnce(kind: CardMedia["k"], store: Pick<Storage, "getItem" | "setItem"> | null = onDevice): boolean {
   try {
     if (!store || store.getItem(NOTE_KEY + kind) === "1") return false;
     store.setItem(NOTE_KEY + kind, "1");
     return true;
   } catch { return false; }
 }
-function safeStorage(): Storage | null { try { return globalThis.localStorage ?? null; } catch { return null; } }
 
 /** Whether `el` is somewhere a person types: a field, a text area or an editable element. */
 export function typingIn(el: EventTarget | null): boolean {

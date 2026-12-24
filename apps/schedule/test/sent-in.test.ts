@@ -52,7 +52,7 @@ describe("a day and a time in words", () => {
   it("says what was understood, and what is still to be checked", () => {
     const said = (text: string) => { const f = findWhen(text, now, 1); return f ? whenSaid(f, now) : ""; };
     expect(said("Mon 28 Dec, 10:00")).toMatch(/^Mon, .*28.*, read from “Mon 28 Dec, 10:00”\.$/);
-    expect(said("Mon 28 Dec")).toMatch(/28.*\. No time was found, so check the hours\.$/);
+    expect(said("Mon 28 Dec")).toMatch(/28.*\. No time was found, so it takes the whole day\.$/);
     expect(said("Mon 28 Dec, 3pm PST")).toMatch(/3pm PST”\. It names a time zone \(PST\), so check the hours\.$/);
   });
 
@@ -80,15 +80,34 @@ describe("the form that opens", () => {
     expect(hall.draft).toMatchObject({ title: "Call with Priya about the hall", date: "2026-12-29", start: "10:00", notes: "Call with Priya Tue 10am about the hall\n- Ask about the deposit\n  - Projector", from: { title: "Village hall" } });
     expect(hall.said).toBe("Tue, Dec 29, read from “Call with Priya Tue 10am about the hall”.");
     const titled = (text: string) => send("share.text", { title: "Launch plan", text }).draft.title;
-    for (const text of ["Mon 28 Dec, 10:00-11:00", "When: Mon 28 Dec 10:00", "The review is Monday at 10am", "We moved it to Mon 28 Dec 10:00", "Launch Mon 28 Dec 10:00", "Dinner with Sam Mon 28 Dec", "Standup with Asha every Monday at 10am"]) expect(titled(text)).toBe("Launch plan");
+    for (const text of ["Mon 28 Dec, 10:00-11:00", "When: Mon 28 Dec 10:00", "The review is Monday at 10am", "We moved it to Mon 28 Dec 10:00", "Launch Mon 28 Dec 10:00", "Standup with Asha every Monday at 10am"]) expect(titled(text)).toBe("Launch plan");
+    // A day alone names the event when the line is all that was sent, and not when it is one line of a note.
+    expect(titled("Dinner with Sam Mon 28 Dec")).toBe("Dinner with Sam");
+    expect(titled("Dinner with Sam Mon 28 Dec\nAsk about the hall")).toBe("Launch plan");
     // A page and an event are called what their sender calls them.
     expect(send("share.url", { url: "https://example.com/a", title: "Launch week", excerpt: "Doors with Priya Tue 10am" }).draft.title).toBe("Launch week");
     expect(send("create.event", { title: "Launch review", notes: "Call with Priya Tue 10am" }).draft.title).toBe("Launch review");
   });
 
+  it("one card of a session is named by what it says, not by the session", () => {
+    const card = (text: string) => send("share.text", { title: "Offsite ideas · Decided", text, back: { view: "main", params: { session: "s1", card: "c1" } } }).draft;
+    expect(card("Book the boat")).toMatchObject({ title: "Book the boat", notes: "", from: { title: "Offsite ideas · Decided" } });
+    expect(card("Lunch with Sam tomorrow at 1pm\nSomewhere new")).toMatchObject({ title: "Lunch with Sam", notes: "Somewhere new", date: "2026-12-25", start: "13:00" });
+  });
+
   it("one line with a time in it gives a title without the time", () => {
     const { draft } = send("share.text", { text: "Lunch with Sam tomorrow at 1pm" });
     expect(draft).toMatchObject({ title: "Lunch with Sam", notes: "", date: "2026-12-25", start: "13:00", end: "14:00" });
+  });
+
+  it("a day without a time is the whole day, and several days are one event over them", () => {
+    expect(send("share.text", { text: "Report due Dec 29" }).draft).toMatchObject({ title: "Report due", date: "2026-12-29", lastDay: "2026-12-29", notes: "" });
+    const trip = send("share.text", { title: "Travel", text: "Lisbon, Jan 5 to 9" });
+    expect(trip.draft).toMatchObject({ title: "Lisbon", date: "2027-01-05", lastDay: "2027-01-09" });
+    expect(trip.said).toBe("Tue, Jan 5, 2027 to Sat, Jan 9, 2027, read from “Lisbon, Jan 5 to 9”.");
+    expect(send("share.text", { text: "Off site Mon to Wed" }).draft).toMatchObject({ title: "Off site", date: "2026-12-28", lastDay: "2026-12-30" });
+    expect(send("share.text", { text: "Lunch Dec 29 1pm" }).draft.lastDay).toBeUndefined();
+    expect(send("share.text", { text: "Lunch" }).draft.lastDay).toBeUndefined();
   });
 
   it("a long first line stays whole in the notes, and a line that only labels something is not the title", () => {
@@ -123,7 +142,9 @@ describe("the form that opens", () => {
     const start = new Date(2026, 11, 30, 9).getTime();
     expect(send("create.event", { title: "Dentist", notes: "Mon 28 Dec 10:00", start, end: start + 45 * 60_000 })).toMatchObject({ draft: { title: "Dentist", date: "2026-12-30", start: "09:00", end: "09:45" }, said: "", exact: true });
     expect(send("create.event", { title: "Dentist", start: "2026-12-28T10:00", end: "2026-12-28T10:30" }).draft).toMatchObject({ date: "2026-12-28", start: "10:00", end: "10:30" });
-    expect(send("create.event", { title: "Holiday", start: "2026-12-28" })).toMatchObject({ draft: { date: "2026-12-28", start: newDraft(now).start }, said: "", exact: false });
+    expect(send("create.event", { title: "Holiday", start: "2026-12-28" })).toMatchObject({ draft: { date: "2026-12-28", lastDay: "2026-12-28", start: newDraft(now).start }, said: "", exact: true });
+    expect(send("create.event", { title: "Holiday", start: "2026-12-28", end: "2026-12-30" }).draft).toMatchObject({ date: "2026-12-28", lastDay: "2026-12-30" });
+    expect(send("create.event", { title: "Holiday", start: "2026-12-28", end: "2026-12-20" }).draft).toMatchObject({ date: "2026-12-28", lastDay: "2026-12-28" });
     // An end before the start, or days later, is not one the form can hold.
     expect(send("create.event", { title: "Trip", start: "2026-12-28T10:00", end: "2026-12-31T10:00" }).draft).toMatchObject({ start: "10:00", end: "11:00" });
     expect(send("create.event", { title: "Trip", start: "2026-12-28T10:00", end: "2026-12-28T09:00" }).draft).toMatchObject({ start: "10:00", end: "11:00" });
