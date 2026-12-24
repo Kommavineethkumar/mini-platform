@@ -2465,6 +2465,8 @@ export function App() {
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       // Format document: Alt+Shift+F (by the key's place, since Option changes the letter it types on a Mac).
       if (!mod && e.altKey && e.shiftKey && (e.code === "KeyF" || (!e.code && k === "f"))) { e.preventDefault(); formatDocument(); return; }
+      // Explain, by the key's place too. ⌘⇧E is Mini's own: it edits the layout, and never reached this.
+      if (!mod && e.altKey && e.shiftKey && (e.code === "KeyE" || (!e.code && k === "e")) && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask("explain"); return; }
       if (e.key === "F2" && !mod && !e.altKey && !e.shiftKey && !document.querySelector('[aria-modal="true"]')) {
         // The file or folder the keyboard is on in the list or the row of tabs, else the one in front.
         const row = e.target instanceof Element ? e.target.closest<HTMLElement>(".trow[data-path], .tab[data-tab]") : null;
@@ -2479,7 +2481,7 @@ export function App() {
       else if (e.shiftKey && k === "o") { if (act.current.openParts()) e.preventDefault(); }
       else if (e.shiftKey && k === "t" && closed.current.last(tabsRef.current.map((t) => t.path))) { e.preventDefault(); void act.current.reopenClosed(); }
       else if (e.shiftKey && k === "f") { e.preventDefault(); act.current.openFind(); }
-      else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
+      else if (e.shiftKey && (k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "r" ? "review" : "fix"); }
     };
     window.addEventListener("keydown", key);
     return () => { autosaver.clear(); saver.flush(); openTabs.flush(); offCheckpoint(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offSbClose(); offIntent(); offShared(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
@@ -3082,7 +3084,7 @@ export function App() {
       {keysOpen && <LazyShortcuts tabLeaves={showEditor && view.current ? !!loadedEditorCore()?.tabLeaves(view.current) : undefined} onTab={() => { const v = view.current; if (v) loadedEditorCore()?.toggleTabOut(v); }} onClose={() => { setKeysOpen(false); view.current?.focus(); }} />}
       {askMenu && (
         <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask the Agent" onClose={() => setAskMenu(null)}>
-          <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
+          <MenuItem icon="info" agent shortcut={formatShortcut("Shift+Alt+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
           <MenuItem icon="eye" agent shortcut={formatShortcut("Mod+Shift+R")} sub="Bugs, risks and improvements" onClick={() => void ask("review")}>Review</MenuItem>
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
         </Popover>

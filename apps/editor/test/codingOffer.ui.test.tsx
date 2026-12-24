@@ -62,7 +62,7 @@ it("lists the coding keys that work now, and the rest behind one press", async (
   const more = [...document.querySelectorAll("button")].find((b) => /^Show \d+ more that are off$/.test(b.textContent ?? ""))?.textContent ?? "";
   await press(more); expect(rows()).toContain("Run it again");
 });
-it.each([["rerun", "Run it again"], ["lint", "Run a command of this project"], ["git diff", "Changed files"], ["review changes", "Changed files"], ["stash", "Review and commit"], ["merge conflict", "Next merge conflict, or the one before"], ["definition", "Go to where a name is defined"], ["stack trace", "Next place from a pasted error, or the one before"]])("finds %s", async (words, row) => {
+it.each([["rerun", "Run it again"], ["lint", "Run a command of this project"], ["git diff", "Changed files"], ["review changes", "Changed files"], ["stash", "Review and commit"], ["merge conflict", "Next merge conflict or error, or the one before"], ["definition", "Go to where a name is defined"], ["stack trace", "Next place from a pasted error, or the one before"]])("finds %s", async (words, row) => {
   await keys(); await find(words); expect(rows()).toContain(row);
 });
 it("names each switch as Labs does", async () => {

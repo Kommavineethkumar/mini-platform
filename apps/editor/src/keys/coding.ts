@@ -26,7 +26,7 @@ export const CODING_KEYS: readonly CodingKeyRow[] = [
   { does: "Find a name in the project", keys: "Mod+T", words: "symbol function class", labs: ["labsNames"], lab: "Go to where a name is defined" },
   { does: "Go to a part of the file", keys: "Mod+Shift+O", words: "outline symbols function heading", labs: ["labsParts"], lab: "Go to a part of the file" },
   { does: "Format document", keys: "Shift+Alt+F", words: "prettier tidy indent code" },
-  { does: "Ask the Agent to explain the selection", keys: "Mod+Shift+E", words: "what this code does" },
+  { does: "Ask the Agent to explain the selection", keys: "Shift+Alt+E", words: "what this code does" },
   { does: "Ask the Agent to review the selection", keys: "Mod+Shift+R", words: "bugs code review" },
   { does: "Ask the Agent to fix the selection", keys: "Mod+Shift+X", words: "bugs correct error" },
 ];

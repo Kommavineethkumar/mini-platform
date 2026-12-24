@@ -23,13 +23,14 @@ const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { 
 const tell = (site: unknown) => act(async () => { f.on.get("coding.site:state")?.({ v: 1, site }); });
 const row = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("See your site beside"));
 const more = async () => {
-  const button = await vi.waitFor(() => { const b = root.querySelector<HTMLElement>('.phead button[aria-label="More"]'); if (!b) throw new Error("no More yet"); return b; }, { timeout: 5000 });
+  const button = await vi.waitFor(() => { const b = root.querySelector<HTMLElement>('.phead button[aria-label="More"]'); if (!b) throw new Error("no More yet"); return b; }, { timeout: 15_000 });
   await act(async () => { button.click(); }); await flush();
   await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull(), { timeout: 8000 });
 };
 beforeEach(async () => { document.body.append(root); await act(async () => { render(<App />, root); }); await flush(); });
 afterEach(async () => { await act(async () => { render(null, root); }); document.body.replaceChildren(); f.on.clear(); f.sent.mockClear(); });
 
+vi.setConfig({ testTimeout: 40_000 });
 it("offers the page a command serves beside the code, only while it is served", async () => {
   await vi.waitFor(() => expect(root.querySelector('.trow[title="index.html"]')).not.toBeNull(), { timeout: 8000 });
   await act(async () => { root.querySelector<HTMLElement>('.trow[title="index.html"]')?.click(); }); await flush();

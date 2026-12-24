@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.64.0",
+    "version": "1.65.0",
     "sha256": "d7f153535dca7bb49bdc649d191ebc61ebf454a9302944188765a2864c80bf0c",
     "size": 2265745,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.64.0",
+      "version": "1.65.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5900,6 +5900,10 @@
             "about",
             "item"
           ]
+        },
+        {
+          "id": "agent.changes",
+          "version": "1.0.0"
         }
       ]
     }
@@ -36496,14 +36500,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.18.1",
+    "version": "1.19.0",
     "sha256": "2ab273fbf52ade598a45ade5a460861e9096f1d9366c002edc6aab417763afd2",
     "size": 1191242,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.18.1",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -37478,6 +37482,13 @@
           "default": false
         },
         {
+          "key": "codingOffer",
+          "type": "boolean",
+          "title": "Offer the coding extras",
+          "description": "In a folder that is a code project, one line says that Mini has extras for coding. It goes once you answer it, and while one of them is on.",
+          "default": true
+        },
+        {
           "key": "autosave",
           "type": "boolean",
           "title": "Save automatically",
@@ -37669,6 +37680,11 @@
           "id": "coding.site",
           "range": "^1.0.0",
           "optional": true
+        },
+        {
+          "id": "agent.changes",
+          "range": "^1.0.0",
+          "optional": true
         }
       ],
       "roles": [
@@ -37773,14 +37789,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.22.0",
+    "version": "1.23.0",
     "sha256": "62bd06efb083bc0d8082b8275ba0b2d309bbc5d55c32bfaf5286ab881b738d25",
     "size": 1223518,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.22.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -83986,14 +84002,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.30.0",
+    "version": "1.31.0",
     "sha256": "026d440dd8bc4bd622facf2494c0f0170171743a914df4bdd002333f08d1bb98",
     "size": 629214,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.30.0",
+      "version": "1.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
