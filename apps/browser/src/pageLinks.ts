@@ -183,6 +183,10 @@ export function pageLinksFor(tab: FrontTab): PageLinkGroup[] | null {
   return last.groups;
 }
 
+/** What a list or the address field of `tab` may look things up in, or null: a private tab and an agent's tab show nothing of it. */
+export const pageLinksBeside = (tab: { private?: boolean; agent?: boolean } | null | undefined): PageLinksIndex | null =>
+  tab?.private || tab?.agent ? null : pageLinksIndex.value;
+
 let live: ReturnType<typeof createPageLinks> | null = null;
 
 /** Open a thing in its own app, in the pane Mini gives it. `appId` is the app that was asked, never a name from its answer. */

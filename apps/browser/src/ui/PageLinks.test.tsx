@@ -15,7 +15,7 @@ const item = (id: string, over: object = {}) => ({ id, title: `Thing ${id}`, ope
 const group = (appName: string, n: number, over: object = {}): PageLinkGroup => ({ appId: `dev.mini.${appName.toLowerCase()}`, appName, items: Array.from({ length: n }, (_, i) => item(`${appName}-${i}`, over)) });
 let root: HTMLDivElement;
 let opener: HTMLButtonElement;
-const show = async (groups: PageLinkGroup[], onClose: () => void = vi.fn()) => { await act(async () => { render(h(PageLinksPanel, { groups, x: 0, y: 0, onClose }), root); await new Promise((r) => setTimeout(r, 20)); }); return onClose; };
+const show = async (groups: PageLinkGroup[], onClose: () => void = vi.fn(), from?: { appId: string; id: string }) => { await act(async () => { render(h(PageLinksPanel, { groups, from, x: 0, y: 0, onClose }), root); await new Promise((r) => setTimeout(r, 20)); }); return onClose; };
 const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
 const rows = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
 const key = (k: string) => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
@@ -81,4 +81,16 @@ it("closes with the page it is about, so it does not come back on the next one",
   const onClose = await show([group("Notes", 1)]);
   await act(async () => { render(null, root); });
   expect(onClose).toHaveBeenCalled();
+});
+
+it("puts the thing the tab was opened from first, and says so", async () => {
+  const board = { appId: "dev.mini.board", appName: "Board", items: [item("t1"), item("t2", { kind: "Task", sub: "Done" })] };
+  await show([group("Notes", 12), board], undefined, { appId: "dev.mini.board", id: "t2" });
+  expect(rows().slice(0, 3).map((r) => r.textContent)).toEqual(["Thing t2, You came from here · Task · Done", "Thing t1", "Thing Notes-0"]);
+  expect(rows().filter((r) => r.textContent?.includes("You came from here"))).toHaveLength(1);
+});
+
+it("says nothing of it when the row it was opened from is not one of these things", async () => {
+  await show([group("Notes", 2)], undefined, { appId: "dev.mini.board", id: "Notes-1" });
+  expect(rows().map((r) => r.textContent)).toEqual(["Thing Notes-0", "Thing Notes-1"]);
 });

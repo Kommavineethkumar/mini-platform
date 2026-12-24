@@ -11,6 +11,25 @@ Labs switch: **What links to this page** (Browser setting `labsPageLinks`, off b
 - Its list, **Links to this page**: the things by app, newest first, with what each is and when it changed. Eight at rest, then
   **Show all 23**. Each app shows two before any shows more. A press opens the thing in its own app.
 
+## Finding a page by what links to it
+
+People remember where they wrote about a page better than the page's own title. The same switch covers all of this.
+
+- **Address field.** Type words from a thing's title ("harbor walk") and the pages it links to are offered: "Linked in Harbor walk ·
+  Note". Three letters or more, every word at the start of a word in the title, at most two rows, and at most the first two pages of
+  one thing. They come after the search row, so nothing above them moves and Enter does what it did. The Browser gives the page the
+  title it knows from an open tab, a bookmark or a visit, else its address. A page that is already offered keeps its row, which adds
+  the same words when there is room.
+- **History and Bookmarks.** A row whose page is linked shows the count in faint text, and its menu has **Links to this page**. The
+  search there finds pages by the title of a thing too; such a row shows that title in place of the count. Only the rows that are
+  drawn are looked up.
+- **You came from here.** When the tab was opened from one of the things in the list, that thing comes first and says so. A tab keeps
+  the sidebar row it was opened from (`Tab.openedBy`). It is matched only when the app and the id are both the same.
+
+Every part reads what the Browser already has in memory: no app is asked anything more, and nothing is kept. In a private tab or the
+Agent's tab there are no such rows, no counts and no such search. The pure parts are in `core/pageLinks.ts` and
+`core/pageLinksSuggest.ts`; the two lists share `ui/RowLinks.tsx`.
+
 ## The Browser never says which page is open
 
 It could ask each app "what do you have about this address?". Then every app would learn every page a person visits. So it asks the
@@ -28,7 +47,7 @@ itself. A short table knows Google documents, YouTube videos, and GitHub and Git
 1. Answer one read-only worker action, `<your actions' first word>.page.links.v1`, with side effect `none`.
 2. Answer only the Browser acting for the person: `isPageLinksActor` in `@mini/sdk/page-links`. Everyone else gets no items.
 3. Gather with `pageLinksCollector()`. Use `pagesIn(text)` for addresses in text. Name only what the person can see in your app:
-   nothing from the trash.
+   nothing from the trash. Where a thing also has a row in Mini's sidebar, give it the same id, so a tab opened from it can say so.
 4. Give each thing an `open`: one of your own views, with params it already takes.
 
 The Browser finds the action in Mini's list of actions, and reads the answer with `parsePageLinks`, which drops what it can't trust.

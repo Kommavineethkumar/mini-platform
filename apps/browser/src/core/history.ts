@@ -133,7 +133,8 @@ export const historySearchText = (value: string) => value.toLowerCase().replaceA
 /** Only visits inside this window count; both ends are epoch milliseconds and inclusive. */
 export interface HistoryWindow { since?: number; until?: number }
 
-export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: "you" | "agent", window?: HistoryWindow): HistoryEntry[] {
+/** `also`: visits the words find in another way than by their own title and address. */
+export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: "you" | "agent", window?: HistoryWindow, also?: (h: HistoryEntry) => unknown): HistoryEntry[] {
   const tokens = historySearchText(q).split(/\s+/).filter(Boolean);
   const out: HistoryEntry[] = [];
   for (let i = list.length - 1; i >= 0 && out.length < limit; i--) {
@@ -143,7 +144,7 @@ export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: 
     if (window?.until !== undefined && h.visitedAt > window.until) continue;
     if (tokens.length) {
       const hay = historySearchText(h.title + " " + h.url + (h.by === "agent" ? " " + (h.runName ?? "") : ""));
-      if (!tokens.every((t) => hay.includes(t))) continue;
+      if (!tokens.every((t) => hay.includes(t)) && !also?.(h)) continue;
     }
     out.push(h);
   }
