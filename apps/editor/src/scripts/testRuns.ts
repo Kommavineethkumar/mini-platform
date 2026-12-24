@@ -16,6 +16,8 @@ export interface TestRun {
   what: "test" | "group" | "file";
   /** What a person calls it: the test's own name, or the file's. */
   name: string;
+  /** The groups around it. */
+  path?: readonly string[];
   /** The whole line, as it is typed. */
   command: string;
   /** The folder it runs in, inside the workspace folder; "" is that folder itself. */
@@ -65,7 +67,7 @@ interface Project {
 /** The whole file on its first line, then each test. A test on that very line has it to itself. */
 function runs(p: Project, folder: string, tests: readonly TestAt[], file: string | null, one: (t: TestAt) => string | null): TestRun[] {
   if (!tests.some((t) => t.kind === "test")) return [];
-  const each = tests.flatMap((t): TestRun[] => { const command = one(t); return command === null ? [] : [{ line: t.line, end: t.end, what: t.kind, name: t.name, command, folder }]; });
+  const each = tests.flatMap((t): TestRun[] => { const command = one(t); return command === null ? [] : [{ line: t.line, end: t.end, what: t.kind, name: t.name, ...(t.path.length ? { path: t.path } : {}), command, folder }]; });
   return [...each, ...(file === null ? [] : [{ line: 1, end: 1, what: "file" as const, name: basename(p.path), command: file, folder }])];
 }
 

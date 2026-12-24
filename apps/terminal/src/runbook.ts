@@ -18,9 +18,9 @@ export interface Mark { v: 1; kind: "tick" | "start"; by: string; at: number; ru
 export interface BookDraft { /** The one of mine that this changes. */ key?: string; title: string; steps: Step[] }
 export const newStep = (): Step => ({ id: newId(), text: "", command: "" });
 
-const oneLine = (s: string, max: number) => plainWords(s, max).replace(/\s+/g, " ");
+export const oneLine = (s: string, max: number) => plainWords(s, max).replace(/\s+/g, " ");
 /** A tab would ask the shell to complete the line, so none is ever shown or sent. */
-const command = (s: string) => plainText(s).replaceAll("\t", " ").trim();
+export const command = (s: string) => plainText(s).replaceAll("\t", " ").trim();
 
 /** The runbook as it goes: every text cleaned, and steps that nobody wrote in left out. */
 export const tidyBook = (d: Pick<BookDraft, "title" | "steps">): Pick<BookDraft, "title" | "steps"> => ({
