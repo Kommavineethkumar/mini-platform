@@ -17,7 +17,7 @@ document.body.append(root);
 const must = <T,>(v: T | null | undefined, what = "that"): T => { if (v == null) throw new Error(`not on the page: ${what}\n${root.textContent}`); return v; };
 const DAY = 86_400_000, me = "u-me", ben = "u-ben", cy = "u-cy";
 const roles: Record<string, string> = {}, names: Record<string, string> = { [me]: "Me", [ben]: "Ben", [cy]: "Cy" };
-let task: Task, comments: Comment[], posts: [string, string | undefined][], onPost: () => "lost" | undefined, asked: number;
+let task: Task, comments: Comment[], posts: [string, string | undefined][], onPost: () => "lost" | undefined;
 const base = (o: Partial<Task> = {}): Task => ({ id: "t", boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", title: "Menu", notes: "", column: "review", order: 0, due: null, labels: [], fields: {},
   assignee: `user:${me}` as Task["assignee"], assigneeLabel: "Me", createdBy: { id: me, name: "Me" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, ...o });
 const say = (who: string, body: string, days = 0) => { const c: Comment = { id: `c${comments.length + 1}`, taskId: "t", author: { id: who, name: names[who] ?? "Somebody" }, via: null, body, createdAt: Date.now() - days * DAY }; comments.push(c); return c; };
@@ -31,7 +31,7 @@ const show = async (write = true) => {
   const data = { board: { id: "b1", orgId: "org_1", workspaceId: "ws_1", projectId: "prj_1", workspace: { id: "ws_1", name: "Studio" }, project: { id: "prj_1", name: "Launch" }, fields: [], cardFields: [],
     columns: [{ id: "todo", name: "To do" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }] }, tasks: [task], people, can: { write, delete: false, columns: false } } as BoardData;
   await act(async () => { render(null, root); });
-  await act(async () => render(<TaskSheet task={task} data={data} meId={me} api={api} today="2026-12-24" agents={[]} onClose={() => {}} onSaved={() => {}} onCommented={() => { asked++; }} onDeleted={() => {}} />, root));
+  await act(async () => render(<TaskSheet task={task} data={data} meId={me} api={api} today="2026-12-24" agents={[]} onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
   await settle();
 };
 const button = (label: string) => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
@@ -39,7 +39,7 @@ const press = async (label: string) => { await act(async () => must(button(label
 const row = () => root.querySelector(".rm")?.textContent ?? "";
 const choose = async (name: string) => { const o = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((x) => x.textContent?.trim() === name); await act(async () => must(o, name).click()); await settle(); };
 
-beforeEach(() => { forgetAnswers(); for (const k of Object.keys(roles)) delete roles[k]; task = base(); comments = []; posts = []; onPost = () => undefined; asked = 0; });
+beforeEach(() => { forgetAnswers(); for (const k of Object.keys(roles)) delete roles[k]; task = base(); comments = []; posts = []; onPost = () => undefined; });
 afterEach(async () => { await act(() => render(null, root)); });
 
 it("says that nobody looked yet after a while, and reminds them once with one press", async () => {
