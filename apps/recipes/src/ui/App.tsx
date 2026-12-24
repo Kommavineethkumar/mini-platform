@@ -22,6 +22,7 @@ import { Gallery, type GalleryHandle } from "./Gallery";
 import { GroupsButton } from "./GroupsButton";
 import { NoMatch } from "./NoMatch";
 import { RunsToTell } from "./Runners";
+import { useReady } from "./Ready";
 import { SharedTab, TeamSheet, sharingNote } from "./Team";
 import { useSharedItem, useSharedOpen } from "./sharedItem";
 import { isResultKey } from "../teamResults";
@@ -117,6 +118,7 @@ export function App() {
   const held = useRef((): boolean => false);
   held.current = () => panelHeld.current || !!sharingNow;
   const shareResult = (recipe: Recipe, run: RunRecord) => { if (team) setSharing({ team: team.id, recipe, run }); };
+  const ready = useReady(team, d.recipes, d.routineError ? null : d.routines);
   const [asking, setAsking] = useState(false);
   const onShow = panel.kind === "shared" ? team?.items.find((t) => t.key === panel.key) : panel.kind === "detail" ? team?.own(panel.id) : undefined;
   const result = panel.kind === "result" ? team?.results.find((r) => r.key === panel.key) : undefined;
@@ -397,7 +399,7 @@ export function App() {
 
           <div ref={tabPanel} class="rc-tab">
           {tab === "shared" && team ? (
-            <SharedTab team={team} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} compact={compact} bar={barRef} onOpen={openShared} onMine={() => { setQ(""); setTab("recipes"); }} />
+            <SharedTab team={team} ready={ready} onShareRun={shareResult} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} compact={compact} bar={barRef} onOpen={openShared} onMine={() => { setQ(""); setTab("recipes"); }} />
           ) : tab === "recipes" ? (
             <>
               {d.error && <ErrorNote error={d.error} />}
@@ -453,7 +455,7 @@ export function App() {
           onMake={() => setPanel({ kind: "edit", key: newDraftKey(), draft: starterFor(panel.thing), thing: panel.thing })} />
       )}
       {panel.kind === "shared" && team && d.recipes && (
-        <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} suggest={panel.suggest} team={team} discuss={discuss} recipes={d.recipes} routines={d.routineError ? null : d.routines} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })} onResult={openShared}
+        <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} suggest={panel.suggest} team={team} discuss={discuss} recipes={d.recipes} routines={d.routineError ? null : d.routines} ready={ready} onShareRun={shareResult} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })} onResult={openShared}
           onHeld={onHeld} onChanged={d.refresh} onSay={(text, back) => { undo.current = back ? () => undoSaid(back) : null; mini.ui.toast(text, back && UNDO); void d.refresh(); }}
           onAdded={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }}
           onUpdated={(r, back) => {
@@ -463,7 +465,7 @@ export function App() {
             setPanel((current) => (current === panel ? { kind: "detail", id: r.id } : current));
           }} />
       )}
-      {panel.kind === "result" && team && <ResultSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} team={team} discuss={discuss} onOpen={openShared} onClose={close} />}
+      {panel.kind === "result" && team && <ResultSheet key={team.id} itemKey={panel.key} team={team} discuss={discuss} onOpen={openShared} onClose={close} />}
       {panel.kind === "edit" && (!panel.id || d.recipes) && (
         <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing || panel.starter} actions={d.actions} routines={d.routines ?? []}
           onHeld={onHeld} asking={asking} onKeep={() => setAsking(false)}
