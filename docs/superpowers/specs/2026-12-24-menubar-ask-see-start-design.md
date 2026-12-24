@@ -54,6 +54,7 @@ A press on the head sends `menubar.drag` and then the window op `startDrag` (`pa
 - A picture is redrawn at most 1,568 pixels long and made lighter until it is under 450 KB. Copied text is cut at 40,000 characters, which is what the Agent reads of one file, and the chip says so.
 - They travel inside the `ask` act (`files`, base64) and reach `agent.ask.v1` as `attachments`, which the Agent marks as untrusted. The desktop takes a `glance.act` up to 2 MB only when it is a message to the Agent with files; every other limit is as it was. The main shell checks type, count and size again.
 - The conversation here keeps the names, never the bytes. A lock drops what was waiting.
+- What waits stays in the window's own page and nowhere else. On a Mac a closed window is let go after a minute, and the main shell keeps the words for the next one; so while something waits the page says so (`menubar.hold`) and the desktop holds on to the closed window. Only critical memory still takes it, and the next window then says that what was added is gone (`keep.files`), so the words are never sent alone unnoticed.
 - The clipboard is read when the person presses the button, never before. When the system refuses, the box says which keys paste.
 
 ## Privacy
