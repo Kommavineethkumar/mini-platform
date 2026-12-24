@@ -5,7 +5,7 @@
 // goes to and the words as the agent gave them, so what is done has to be exactly that: a title that is not the item's is refused.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { HANDOVER_SUBJECT, encodeMentions, handoverBody, viaWords, type Person } from "@mini/sdk/conversations";
-import { parseConversation, parseMessage, userAddress, type Address, type MailItem, type Message } from "@mini/types";
+import { parseConversation, parseMessage, type Address, type MailItem, type Message } from "@mini/types";
 import type { CoreOp } from "@mini/types/coreRoom";
 import { ID, applyChange, entryValue, parseEntry, viaName, type Actor, type DiscussionChange, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
