@@ -37,23 +37,19 @@ describe("installedCells", () => {
     expect(c.undo).toMatchObject({ state: "undoable", text: "Undo for 10 minutes" });
   });
 
-  it("claims no undo for grants from the install review, and names them", () => {
+  it("says a grant from the install review can be allowed again here, and names it", () => {
     const c = cells(["host.pty"], [grant("g1", "host.pty", "user")]);
-    expect(c.undo.state).toBe("no");
-    expect(c.undo.text).toBe("No undo here");
-    expect(c.undo.sub).toBe("Terminal was allowed when it was installed, so revoking it can't be put back. It asks again when it needs it.");
+    expect(c.undo).toEqual({ state: "undoable", text: "Allow it again any time", sub: "Terminal stays here as Not allowed, with Allow beside it" });
   });
 
-  it("is partly undoable when only some tiles can come back", () => {
+  it("says which come back by themselves and which are allowed again", () => {
     const c = cells(["host.pty", "net.fetch"], [grant("g1", "host.pty", "user"), grant("g2", "net.fetch", "request")]);
-    expect(c.undo).toMatchObject({ state: "partly", text: "Undo for 10 minutes, not for all" });
-    expect(c.undo.sub).toContain("Network can come back.");
-    expect(c.undo.sub).toContain("Terminal was allowed when it was installed");
+    expect(c.undo).toEqual({ state: "undoable", text: "Undo for 10 minutes", sub: "Network comes back from its tile. Terminal stays here as Not allowed, with Allow beside it" });
   });
 
-  it("a tile mixing a request yes with a dev folder grant has no undo, in plain words", () => {
+  it("a tile mixing a request yes with a dev folder grant is allowed again, in plain words", () => {
     const c = cells(["host.pty"], [grant("g1", "host.pty", "request"), grant("g2", "host.pty", "dev")]);
-    expect(c.undo).toMatchObject({ state: "no", sub: "Revoking Terminal can't be put back here. It asks again when it needs it." });
+    expect(c.undo).toMatchObject({ state: "undoable", text: "Allow it again any time" });
   });
 
   it("only automatic access: nothing to revoke and nothing to undo", () => {
@@ -111,8 +107,8 @@ describe("the Library page", () => {
     expect(dl.querySelectorAll("button, a, input, [tabindex]").length).toBe(0);
     expect(cell("what")).toContain("Revoke an area");
     expect(cell("where")).toContain("Library · just you");
-    expect(cell("undo")).toContain("Undo for 10 minutes, not for all");
-    expect(cell("undo")).toContain("Network was allowed when it was installed");
+    expect(cell("undo")).toContain("Undo for 10 minutes");
+    expect(cell("undo")).toContain("Network stays here as Not allowed, with Allow beside it");
   });
 
   it("follows a revoke from the map: the Undo cell names what can still come back, and nothing is granted", async () => {

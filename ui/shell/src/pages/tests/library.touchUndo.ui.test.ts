@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Lab "What it can touch", round three: a revoke from an installed app's map can be undone, and Undo puts back exactly
 // the grant that press took, through the host's restore of that same Trust line (never a new or wider grant). A grant
-// from the install review has no restore on the host, so the tile says there is no undo. Lit tiles say when an agent
+// from the install review has no restore on the host, so the tile says it can be allowed again. Lit tiles say when an agent
 // last used them. With the lab off the Library page is as before.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -156,12 +156,12 @@ describe("undo on the map", () => {
     expect(host.grants.map((g) => `${g.id}:${g.capability}:${g.decision}`).sort()).toEqual(["g1:host.pty:allow", "g2:net.fetch:allow", "g3:vault:deny"]);
   });
 
-  it("an install grant: the tile says there is no undo, and nothing is restored", async () => {
+  it("an install grant: the tile says it can be allowed again, and nothing is restored", async () => {
     const { host, notify, draw } = mountHarness([grant("g1", "host.pty", "user")]);
     await act(async () => { tile("host.pty").click(); });
     await flush(); draw();
     expect(undoButton()).toBeNull();
-    expect(root.querySelector('[data-testid="cmap-undo"]')?.textContent).toContain("Allowed when it was installed, so there is no undo here");
+    expect(root.querySelector('[data-testid="cmap-undo"]')?.textContent).toContain("You can allow it again on its page in the Library");
     expect(must(notify.mock.calls[0])[1]).toBeUndefined();
     expect(host.restoreTrust).not.toHaveBeenCalled();
   });

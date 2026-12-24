@@ -13,6 +13,7 @@ import { focusHeldRequests, unionHeld } from "./focusDimSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
+import { namesFromApps } from "./actionNames";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
@@ -386,6 +387,7 @@ function themeFromSettings(s: Record<string, unknown> | null | undefined): Theme
 
 // ------------------------------------------------------------------ derived
 export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])));
+namesFromApps(() => appById.value.values());
 const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
 export const launchable = computed(() =>
   apps.value

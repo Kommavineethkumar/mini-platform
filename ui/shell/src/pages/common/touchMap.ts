@@ -4,7 +4,6 @@ import type { CapabilityRequest, Grant } from "@mini/types";
 import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
 import { clock, dayHeading } from "./format";
 import { mini } from "../../state/mini";
-import { CONSENT_ID } from "@mini/types/topbarActivities";
 
 // The tile table is shared with the Portal's listing review (sdk/types/touchAreas.ts), so both draw the same map.
 import { TOUCH_AREAS, type TouchTileDef } from "@mini/types/touchAreas";
@@ -25,6 +24,8 @@ export interface TouchLine {
   change?: "new" | "wider";
   /** An update review: the installed version asked for it and this one does not (drawn out of reach, marked Dropped). */
   dropped?: boolean;
+  /** An update, when the installed version's asks are known: whether that version asked for this too. */
+  had?: boolean;
   autoGranted?: boolean;
   perUse?: boolean;
   /**
@@ -68,11 +69,8 @@ export function deviceWords(info: CapInfo, platform: string | undefined): CapInf
   return { ...info, sentence: say(info.sentence) };
 }
 
-/** The consent line of an app that shows top bar alerts is not in the catalogue, so its raw id was drawn as a name. */
-const named = (info: CapInfo): CapInfo => (info.id === CONSENT_ID ? { ...info, title: "Top bar alerts", sentence: "Show alerts in the top bar when something happens", sensitive: false } : info);
-
 const infoFor = (l: TouchLine | undefined, id: string): CapInfo =>
-  deviceWords(named(capabilityInfo(id, l ? ({ ...((l.constraints as object) ?? {}), reason: l.reason } as Partial<CapabilityRequest>) : {})), mini()?.platform);
+  deviceWords(capabilityInfo(id, l ? ({ ...((l.constraints as object) ?? {}), reason: l.reason } as Partial<CapabilityRequest>) : {}), mini()?.platform);
 
 /** Every fixed tile, each lit, off or dim for these lines; asked-for capabilities with no tile go under "Other". */
 export function touchAreas(lines: readonly TouchLine[]): TouchArea[] {
@@ -99,7 +97,7 @@ export type MapMode = "review" | "installed" | "across";
 export function tileStatus(t: TouchTile, mode: MapMode): string {
   if (t.state === "dim") return t.dropped ? "Out of reach. This version no longer asks for it." : "Out of reach.";
   const parts: string[] = [];
-  if (t.state === "off") parts.push("Off: it will not get this.");
+  if (t.state === "off") parts.push(mode === "installed" ? "Not allowed. Press to allow it." : "Off: it will not get this.");
   if (t.amber) parts.push("Sensitive.");
   if (t.wider) parts.push("Reaches further in this update.");
   else if (t.isNew) parts.push("New in this update.");
@@ -131,6 +129,18 @@ export function heldLines(asked: readonly CapabilityRequest[], grants: readonly 
   return lines;
 }
 
+/**
+ * What the installed version asks for and may not use now (declined in a review, or revoked), as off tiles on its page's map:
+ * a press there allows it. `held` are the map's lit lines.
+ */
+export function notAllowedLines(asked: readonly CapabilityRequest[], held: readonly TouchLine[], notAllowed: readonly string[]): TouchLine[] {
+  const lit = new Set(held.map((l) => l.id));
+  return notAllowed.filter((id) => !lit.has(id)).map((id) => {
+    const c = asked.find((x) => x.id === id);
+    return { id, constraints: c ? constraintsOf(c) : undefined, reason: c?.reason, on: false };
+  });
+}
+
 /** Capabilities the host grants without asking (`AUTO_GRANTED` in mini-contract). */
 export const AUTO_GRANTED: ReadonlySet<string> = new Set(["storage.kv", "storage.docs", "notify", "shell.sidebar"]);
 
@@ -152,11 +162,16 @@ export function withDropped(lines: readonly TouchLine[], previous?: readonly str
   if (!previous) return [...lines];
   const asked = new Set(lines.map((l) => l.id));
   const gone = [...new Set(previous)].filter((id) => !asked.has(id) && id !== "shell.sidebar");
-  return [...lines, ...gone.map((id) => ({ id, on: false, dropped: true }))];
+  const before = new Set(previous);
+  return [...lines.map((l) => ({ ...l, had: before.has(l.id) })), ...gone.map((id) => ({ id, on: false, dropped: true }))];
 }
 
-/** What an update changes, by tile name: new access, access that reaches further, what it keeps, what it no longer asks. */
-export interface UpdateDiff { added: string[]; wider: string[]; kept: string[]; dropped: string[] }
+/**
+ * What an update changes, by tile name: new access, access that reaches further, what the installed version asked for too, what
+ * it no longer asks, and what it asks for the first time that Mini gives every app (`automatic`: nothing to decide, but the
+ * installed version never asked for it, and the sentence must not say it did).
+ */
+export interface UpdateDiff { added: string[]; wider: string[]; kept: string[]; dropped: string[]; automatic?: string[] }
 
 export function updateDiff(lines: readonly TouchLine[]): UpdateDiff {
   const d: UpdateDiff = { added: [], wider: [], kept: [], dropped: [] };
@@ -165,7 +180,9 @@ export function updateDiff(lines: readonly TouchLine[]): UpdateDiff {
     if (l.dropped) d.dropped.push(name);
     else if (l.isNew && l.change === "wider") d.wider.push(name);
     else if (l.isNew) d.added.push(name);
-    else d.kept.push(name);
+    else if (l.had !== false) d.kept.push(name);
+    else if (l.autoGranted) d.automatic = [...(d.automatic ?? []), name];
+    else d.added.push(name);
   }
   return d;
 }
@@ -186,6 +203,7 @@ export function diffSentences(d: UpdateDiff, to: string, from?: string): string[
   if (d.added.length) out.push(`${v}adds ${andList(d.added)}.`);
   if (d.wider.length) out.push(`${andList(d.wider)} ${d.wider.length === 1 ? "reaches" : "reach"} further than before.`);
   if (!d.added.length && !d.wider.length) out.push(`${v}asks for nothing new.`);
+  if (d.automatic?.length) out.push(`It also uses ${andList(d.automatic)}, which every app may use.`);
   if (d.kept.length) out.push(`${from ? `${from} already asked for` : "It already asked for"} ${andList(d.kept)}.`);
   if (d.dropped.length) out.push(`It no longer asks for ${andList(d.dropped)}.`);
   return out;

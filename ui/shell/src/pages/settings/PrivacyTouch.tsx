@@ -23,7 +23,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { InstalledApp } from "@mini/types";
 import { Button, ErrorNote } from "@mini/kit";
 import { api } from "../../api/client";
-import { CapabilityMap } from "../common/CapabilityMap";
+import { ALLOW_AGAIN, CapabilityMap } from "../common/CapabilityMap";
 import { capabilityInfo } from "../common/capabilities";
 import { clock, humanizeId } from "../common/format";
 import { useAction, useLoad, useRowMotion } from "../common/hooks";
@@ -248,8 +248,7 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
       setRecent((cur) => [...cur, x]);
       const t = setTimeout(() => { timers.current.delete(t); drop(r); }, TOUCH_UNDO_MS);
       timers.current.add(t);
-      const why = h.how === "install" ? "Allowed when it was installed, so there is no undo here" : "There is no undo here";
-      notify(withTold(`${said}. ${why}.`, h.name, tell ? await tell : false));
+      notify(withTold(`${said}. ${ALLOW_AGAIN}.`, h.name, tell ? await tell : false));
     }
     void data.reload();
   };
@@ -419,7 +418,7 @@ function Picked(props: {
             <li key={`gone-${x.appId}`} data-flip-key={x.appId} data-testid="touch-revoked" data-app={x.appId} style={{ alignItems: "center" }}>
               <span class="cmap-says-text muted" style={{ flex: 1 }}>
                 <span>{x.name}</span>
-                <span class="cmap-says-notes">{[x.r.undoable ? putBackRowText(x.until) : "Revoked. There is no undo here.", t ? takenToldText(t) : ""].filter(Boolean).join(" ")}</span>
+                <span class="cmap-says-notes">{[x.r.undoable ? putBackRowText(x.until) : `Revoked. ${ALLOW_AGAIN}.`, t ? takenToldText(t) : ""].filter(Boolean).join(" ")}</span>
               </span>
               {x.r.undoable && <Button size="sm" disabled={x.undoing} onClick={() => props.onUndo(x)} label={`Undo: allow ${name} for ${x.name} again`}>{x.undoing ? "Undoing…" : "Undo"}</Button>}
             </li>

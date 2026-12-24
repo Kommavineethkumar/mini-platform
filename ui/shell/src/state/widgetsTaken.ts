@@ -150,7 +150,7 @@ const REFUSED_WORDS = /capability_not_granted|\bnot (?:been )?(?:allowed|granted
 
 /**
  * Round one hundred and twenty-one: the area of `needs` a refusal for want of a grant names, or undefined (another error, an
- * area the widget did not declare, or a refusal that names none). The host's run says "System Monitor has not been allowed to
+ * area the widget did not declare, or a refusal that names none). An older host's run says "System Monitor has not been allowed to
  * use host.metrics."; a refused read carries the code and, sometimes, the capability in its detail.
  */
 export function refusedNeed(needs: readonly string[], r: WidgetRefusal): string | undefined {
@@ -213,7 +213,8 @@ export function refusedWithoutArea(r: WidgetRefusal): boolean {
   if (r.code !== "capability_not_granted" && !REFUSED_WORDS.test(text)) return false;
   const named = (r.detail as { capability?: unknown } | null | undefined)?.capability;
   if (typeof named === "string" && named) return false;
-  if (/\ballowed to use\s+\S/i.test(text)) return false;
+  // An older host's words name the area by its id right there; today's say it in plain words, with the id in `detail` only.
+  if (/\bbeen allowed to use\s+\S/i.test(text)) return false;
   return !text.split(/[^\w.-]+/).map((t) => t.replace(/\.+$/, "")).some((t) => AREA_ID.test(t));
 }
 
@@ -240,6 +241,8 @@ export function missingNeeds(needs: readonly string[], grants: readonly HeldGran
  * error (or with the switch off, where the error stays as it was).
  */
 export function plainRefusal(r: WidgetRefusal): string | undefined {
+  // The host's own refusal already says it plainly, and where to allow it.
+  if (typeof r.text === "string" && /\byou can allow it on\b/i.test(r.text)) return undefined;
   return labTouch.peek() && refusedWithoutArea(r) ? WIDGET_REFUSED_PLAIN : undefined;
 }
 
