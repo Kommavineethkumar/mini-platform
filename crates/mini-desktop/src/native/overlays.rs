@@ -206,6 +206,7 @@ impl Native {
                 self.run_in_shell_of(&owner.window, &crate::scripts::native_page_press_script(&owner.view_instance, dismiss));
             }
             NativeNote::PageShell { window, script } => self.run_in_shell_of(&window, &script),
+            NativeNote::PageKeysStale { page } => self.tell_page_keys(&page),
             NativeNote::ShellGone { win } => {
                 // Nothing in the window can ask for this: the page went with its process. The shell restores its panes
                 // from what it saved, as after any reload.

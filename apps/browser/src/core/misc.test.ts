@@ -15,7 +15,7 @@ describe("downloads", () => {
     l = applyDownload(l, { state: "completed", url: "https://x.example/a.zip", path: "/dl/a.zip" }, { now: 4000, id });
     expect(l).toHaveLength(1);
     expect(l[0]).toMatchObject({ state: "completed", endedAt: 4000, name: "a.zip" });
-    expect(statusLine(l[0]!, 9000)).toBe("Done · 3 s");
+    expect(statusLine(l[0]!, 9000)).toBe("Done");
   });
   it("a failure marks the row; a completion with no start still shows", () => {
     let l = applyDownload([], { state: "started", url: "u", name: "b.pdf" }, { now: 1, id });

@@ -205,7 +205,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
               {onOpenTask && onBoard.has(b.id)
                 ? <button type="button" class="dep-t dep-open" title={`Open ${b.title}`} onClick={() => onOpenTask(b.id)}>{b.title}{b.done ? <span class="muted"> · done</span> : null}</button>
                 : <span class="dep-t">{b.title}{b.done ? <span class="muted"> · done</span> : null}</span>}
-              {status && <details class="dep-status">
+              {status && <details class="set-disc dep-status">
                 <summary>Why it is waiting</summary>
                 <span>Last confirmed on this board: {status.column} · {status.due ? `Due ${status.due}` : "No due date"}</span>
               </details>}

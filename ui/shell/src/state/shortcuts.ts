@@ -69,8 +69,9 @@ export function runBinding(cmd: string): void {
  * The frame asks this first for every key press. "run": a moved key or a Hyper chord ran (the press is the shell's now).
  * "pass": a default key whose action has moved away, so the shell leaves the press to the page. "default": the shell's
  * own handler decides, as before.
+ * `only`: the commands the asking window runs this way (a window of its own runs few); any other key is left as it was.
  */
-export function shortcutKey(e: KeyboardEvent): "run" | "pass" | "default" {
+export function shortcutKey(e: KeyboardEvent, only?: ReadonlySet<string>): "run" | "pass" | "default" {
   if (recordingChord.peek() || e.isComposing || e.defaultPrevented || isModifierKey(e)) return "default";
   // AltGr types a character on many keyboards (Windows reports it as Ctrl+Alt): never a chord, so the character is typed.
   if (e.getModifierState?.("AltGraph")) return "default";
@@ -79,6 +80,7 @@ export function shortcutKey(e: KeyboardEvent): "run" | "pass" | "default" {
   if (e.altKey && /^Numpad\d$/.test(e.code ?? "")) return "default";
   const chord = chordFromEvent(e, shortcutOs, capsIsHyper.peek() && capsDown.peek());
   const d = dispatchFor(chord, activeBindings.peek(), shortcutOs);
+  if (only && !(d.kind === "run" && only.has(d.cmd))) return "default";
   if (d.kind === "run") {
     e.preventDefault(); e.stopPropagation();
     if (!e.repeat) { runBinding(d.cmd); tapKeyRun(d.cmd); } // a held key repeats: one press, one action

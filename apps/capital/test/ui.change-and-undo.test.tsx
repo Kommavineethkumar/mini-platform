@@ -31,6 +31,7 @@ import { dayAfter } from "../src/planTimes";
 import { dayOf } from "../src/todayGlanceModel";
 
 const host = document.body.appendChild(document.createElement("div"));
+const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dayOf(d); };
 const plain = (text: string | null | undefined) => (text ?? "").replace(/\u00a0/g, " ");
 const settle = () => act(async () => { await new Promise(r => setTimeout(r, 40)); });
 const named = (text: string) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find(b => plain(b.getAttribute("aria-label") ?? b.textContent).startsWith(text));
@@ -151,4 +152,31 @@ it("reads today's hours in time order, with the time now between the ones behind
   const line = host.querySelector(".now-line");
   expect(line?.nextElementSibling?.textContent).toContain("Later");
   expect(line?.previousElementSibling?.textContent).toContain("Middle");
+});
+
+it("starts an empty day from the last one's plan, leaving out what is already past", async () => {
+  keep("early", { date: yesterday(), startTime: "09:00", intention: "Mail", status: "completed" });
+  keep("noon", { date: yesterday(), startTime: "13:00", intention: "Write", status: "completed", category: "Learning" });
+  keep("late", { date: yesterday(), startTime: "15:00", intention: "Review", status: "completed" });
+  await open();
+  await press("Use the plan from yesterday (2 hours)");
+  await settle();
+  expect(rows()).toEqual(["1:00 PM · Write", "3:00 PM · Review"]);
+  expect(host.textContent).toContain("Planned 2 hours, the same as yesterday.");
+  expect(named("Use the plan")).toBeUndefined();
+});
+
+it("puts a follow-up on the backlog when asked, and closes the current hour from its card", async () => {
+  keep("now", { startTime: "10:00", intention: "Draft" });
+  await open();
+  await press("Close out Draft now");
+  const field = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Follow-up"))?.querySelector("input");
+  if (!field) throw new Error("no follow-up field");
+  await act(async () => { field.value = "Send it to Priya"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { [...host.querySelectorAll("label")].find(l => l.textContent?.includes("Put the follow-up"))?.querySelector("input")?.click(); });
+  await submit("Save close-out");
+  await settle();
+  expect(plain(document.body.textContent)).toContain("Added “Send it to Priya” to the backlog");
+  await press("Backlog");
+  expect(rows()).toEqual(["Send it to Priya"]);
 });

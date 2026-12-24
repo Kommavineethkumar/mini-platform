@@ -174,6 +174,15 @@ function setChoice(c: Choice) {
   choices.value = next;
   try { ls?.setItem(FOLLOW_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
 }
+/** The team layout this person made the team's from this computer, last: no news to them (state/homeTeam.ts). */
+const OWN_REV_KEY = "mini.teamLayout.ownRev.v1";
+export const ownLayoutRev = signal<string | null>((() => { try { return ls?.getItem(OWN_REV_KEY) ?? null; } catch { return null; } })());
+function noteOwnLayout(level: BaseLevel): void {
+  const t = team.peek(), rev = t?.rev;
+  if (!rev || t.level !== level) return; // the one in force here is somebody else's
+  ownLayoutRev.value = rev;
+  try { ls?.setItem(OWN_REV_KEY, rev); } catch { /* kept for this session */ }
+}
 const hasOwnLook = () => Object.keys(myLayout.value.shell).length + Object.keys(myLayout.value.apps).length > 0;
 /** Does the person follow the suggested team layout? Their choice, else: yes when they have no layout of their own. */
 export const following = computed(() => {
@@ -183,7 +192,7 @@ export const following = computed(() => {
   return c ? c === "team" : !hasOwnLook();
 });
 /** For tests: forget every follow choice. */
-export function resetSharedLayoutsForTests() { choices.value = {}; team.value = null; teamError.value = null; sharedWithMe.value = []; proposals.value = []; }
+export function resetSharedLayoutsForTests() { choices.value = {}; ownLayoutRev.value = null; team.value = null; teamError.value = null; sharedWithMe.value = []; proposals.value = []; }
 export const followTeam = () => { setChoice("team"); applyTeamArrangement(true); };
 export const keepMine = () => setChoice("own");
 
@@ -419,8 +428,8 @@ async function send(account: string, org: string, conv: string, b: Bundle, kind:
 
 export interface Person { userId: string; name: string }
 /** People in the organisation to send a layout to (the Portal's directory). */
-export async function findPeople(q: string): Promise<Person[]> {
-  const p = portalTarget.peek();
+export async function findPeople(q: string, where?: { account: string; org: string; me: string }): Promise<Person[]> {
+  const p = where ?? portalTarget.peek();
   if (!p) return [];
   const r = await api.portal<{ people?: { userId: string; name?: string; email?: string }[] }>(p.account, "GET", `orgs/${enc(p.org)}/people?limit=20${q.trim() ? `&q=${enc(q.trim())}` : ""}`);
   return (r.people ?? []).filter((x) => x.userId !== p.me).map((x) => ({ userId: x.userId, name: x.name || x.email || x.userId }));
@@ -467,6 +476,7 @@ export async function propose(s: SavedLayout): Promise<{ ok: boolean; message: s
 }
 
 // ---------------------------------------------------------------- publishing
+const SHELL_PARTS = "sidebar, top bar and panes";
 export interface PublishResult { ok: boolean; message: string }
 
 /**
@@ -484,14 +494,14 @@ export async function publishTeam(t: TeamTarget, b: Bundle, mode: Mode, parts: r
   if (partsOf(shellBundle).length) {
     const f = fits(shellBundle, "setting");
     if (!f.ok) return { ok: false, message: f.message! };
-    try { await api.portal(t.account, "PUT", path, { values: { shellLayout: shellBundle, shellLayoutMode: mode } }); done.push("sidebar, top bar and panes"); }
+    try { await api.portal(t.account, "PUT", path, { values: { shellLayout: shellBundle, shellLayoutMode: mode } }); done.push(SHELL_PARTS); }
     catch (e) { errors.push(isPortalTooOld(e) ? PORTAL_TOO_OLD : explain(e)); }
   }
   if (dash) {
     try { await api.portal(t.account, "PUT", path, { values: { layout: dash, layoutMode: mode } }); done.push("Dashboard"); }
     catch (e) { errors.push(explain(e)); }
   }
-  if (done.length) void loadTeam();
+  if (done.length) void loadTeam().then(() => { if (done.includes(SHELL_PARTS)) noteOwnLayout(t.level); });
   if (!done.length) return { ok: false, message: errors.join(" ") || "Pick at least one part." };
   return { ok: !errors.length, message: `“${b.name}” is now the ${mode} team layout of ${t.name} (${done.join(" and ")}).${errors.length ? ` ${errors.join(" ")}` : ""}` };
 }
