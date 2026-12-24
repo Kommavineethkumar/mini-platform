@@ -1,7 +1,7 @@
 // The three places of the app and the screens inside them. App holds what is on screen and what was read; every change goes
 // through the worker's actions, and what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
-import { EmptyPanel, ErrorNote, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus } from "@mini/kit";
+import { EmptyPanel, ErrorNote, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type DishOut, toBuyText } from "./answers";
 import { call, type Desk, type ToastExtra, type Undo, words } from "./api";
@@ -11,6 +11,7 @@ import type { DishRow } from "./dish";
 import { DishesPage } from "./DishesPage";
 import { DishForm } from "./DishForm";
 import { DishPage } from "./DishPage";
+import { useSettled } from "./motion";
 import { focusSoon } from "./parts";
 import { PlanDialog } from "./PlanDialog";
 import { SAMPLES } from "./samples";
@@ -162,20 +163,26 @@ export function App() {
   const saved = (d: DishOut, message: string, undo: Undo | undefined, isNew: boolean): void => { void refresh(); go({ at: "dish", id: d.id }); tell(message, isNew && undo ? async () => { await mini.call(undo.action, undo.input); leave(); } : undo); };
   const row = (id: string): DishRow | undefined => data?.dishes.find((d) => d.id === id);
 
+  // Another place, dish or step settles under the tabs, and so does the list once the first dish is in it.
+  const panel = useRef<HTMLDivElement>(null);
+  useSettled(panel, screen.at === "tab" ? (tab === "dishes" && data && !data.dishes.length ? "first" : tab) : `${screen.at} ${screen.id ?? ""}`);
+
   return (
     <main class="cookbook mini-root">
       <div class="column" ref={root}>
         {screen.at === "tab" && <Tabs label="Cookbook" items={[...TABS]} value={tab} onChange={(t) => { setTab(t); setToasts([]); }} />}
         {data && <ErrorNote error={error} />}
+        <div class="panel" ref={panel}>
         {!data ? (
           error ? <EmptyPanel kind="error" title="Your cookbook could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} />
-            : <div class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></div>
+            : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>
         ) : screen.at === "dish" ? <DishPage key={screen.id} id={screen.id} name={row(screen.id)?.name ?? ""} servings={screen.servings} stamp={stamp} desk={desk} onBack={() => leave(screen.id)} />
           : screen.at === "cook" ? <CookView key={screen.id} id={screen.id} name={row(screen.id)?.name ?? ""} servings={screen.servings} today={today} onBack={() => go({ at: "dish", id: screen.id, servings: screen.servings })} />
           : screen.at === "form" ? <DishForm key={screen.id ?? "new"} id={screen.id} paste={screen.paste} tags={data.tags} onSaved={saved} onPaste={(paste) => setScreen({ at: "form", paste })} onBack={() => (screen.id ? go({ at: "dish", id: screen.id }) : leave())} />
           : tab === "dishes" ? <DishesPage dishes={data.dishes} tags={data.tags} desk={desk} onAdd={(paste) => go({ at: "form", paste })} onSamples={() => void addSamples()} />
           : tab === "week" ? <WeekPage week={data.week} dishes={data.dishes} away={weeksAway} onWeek={setWeeksAway} desk={desk} showList={showList} />
           : <ShoppingPage list={data.list} desk={desk} onList={(list) => setData({ ...data, list })} hasPlan={data.week.days.some((d) => d.meals.some((m) => m.dish))} onPlan={() => setTab("week")} />}
+        </div>
       </div>
       {planning && <PlanDialog dish={planning} dishes={data?.dishes ?? []} desk={desk} onClose={() => setPlanning(null)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden items={toasts} onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />
