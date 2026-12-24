@@ -56,6 +56,8 @@ import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown, undoP
 import { BAR_DETAIL_MIN_W, applyPaneFill, askPaneFill, endPaneFill, filledFromPane, paneFillAsk, paneFillLine, paneFillShown } from "./palette/paneFill";
 import { refreshWeek, theWeekStep } from "../state/firstWeek";
 import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, SUGGESTED_GROUP_KEY } from "./firstWeekCommands";
+import { goalPaletteItems, readForGoals, withGoals } from "./goalCommands";
+import { bundledApps } from "../state/bundledApps";
 import { PINNED_GROUP_KEY, PIN_KEY, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
 import { whyHere } from "./palette/barWhy";
 import { WORDS_GROUP_KEY, isWordsRow, seededValues, wordsItems, wordsLine, wordsSeed } from "./palette/barWords";
@@ -827,6 +829,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const undoAsk = barOn ? barUndoAsk.value : null;
   // Pick up again: what was opened from here in this workspace. Nothing of it while Mini is locked.
   const opened = useMemo(() => (locked ? [] : openedIn(openedList.value, ws)), [locked, openedList.value, ws]);
+  // The apps that come with Mini, read once when the words mean a goal, so one whose app is not installed yet can be offered and add it.
+  const bundled = bundledApps.value;
+  useEffect(() => { if (!locked && !standalone) readForGoals(q); }, [q, locked, standalone]);
   const ranked = useMemo(() => {
     const query = q.trim();
     const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
@@ -976,7 +981,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
     // Plain words for the pane's verbs (lab on, over a pane): "search ring" fills Search notes with "ring" (barWords.ts).
     const words = barApp && scope === "all" && !locked && query ? wordsItems(query, actions, barApp) : [];
-    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && !words.length && !quick.length && !offers.length && nothingMatches(r);
+    // Start by goal (goalCommands.ts): "plan week" is a thing to get done, not the name of a row.
+    const goals = scope === "all" && !locked && !standalone ? goalPaletteItems(query) : [];
+    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && !words.length && !goals.length && !quick.length && !offers.length && nothingMatches(r);
     if (noMatch) r.push(webItem(query));
     // With nothing typed over an app's pane, what its actions answered lately from the bar (this session only).
     const now = Date.now();
@@ -984,8 +991,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With nothing typed (lab on), the bar's one undo, while its app still lists the action that takes the change back.
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
-    return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : selRows, noMatch, answers, undo, skills, words, again };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick]);
+    return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : selRows, noMatch, answers, undo, skills, words, again, goals };
+  }, [all, bundled, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick]);
 
   // Its apps have answered for these words, and there was nothing: the one way on is to look everywhere.
   const placeMiss = !!only && q.trim().length >= CROSS_MIN_CHARS && cross.q === q.trim() && cross.place === only.word && !ranked.found;
@@ -1019,6 +1026,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // An open tab, file, note or chat named by what was typed is one of the first rows, not under every command that matches a little.
     if (!reelFocus) gs = liftNamed(gs, q, named);
     if ("again" in ranked && ranked.again?.length) gs = placePickUp(gs, ranked.again);
+    if ("goals" in ranked && ranked.goals?.length) gs = withGoals(gs, ranked.goals, q);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = offers.length ? [{ kind: "view", key: PLACES_GROUP_KEY, title: "Look in one place", items: offerRows(offers) }] : [];
     // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on.
