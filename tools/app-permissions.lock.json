@@ -363,7 +363,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.6.0",
+    "version": "1.7.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -598,7 +598,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.7.0",
+    "version": "2.8.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
