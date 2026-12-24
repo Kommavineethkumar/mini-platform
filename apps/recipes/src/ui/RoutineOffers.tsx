@@ -20,7 +20,7 @@ const FIRST = 6;
 
 export type Begin = Start | Happened;
 const startWords = (s: Begin): string => ("event" in s ? `When ${eventWhen(s.event)}` : ownWords(s));
-const startOffers = (starts: readonly Begin[], pick: (s: Begin) => void): Offer[] =>
+const startOffers = <T extends Begin>(starts: readonly T[], pick: (s: T) => void): Offer[] =>
   starts.map((s) => ({ id: s.id, title: s.title, says: startWords(s), agent: usesAgent(s.recipe), pick: () => pick(s) }));
 
 function Offers({ offers }: { offers: readonly Offer[] }) {
