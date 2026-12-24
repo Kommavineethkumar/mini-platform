@@ -2,28 +2,9 @@
 // (ReviewPane.tsx), and the notes for the Agent. It reads git and writes nothing but the ticks (looked.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import type { GitDiff } from "@mini/types";
-import { fsx } from "../files";
-import { gitHere } from "../repos/here";
-import { patchFor } from "./gitRead";
-import { type Looked, LookedStore, lookedOf, markOf, needsStamp, type Tick, ticked } from "./looked";
-import { type ChangedFile, specOf } from "./model";
+import { type Looked, LookedStore, lookedOf, type Tick, ticked } from "./looked";
+import type { ChangedFile } from "./files";
 import { MAX_NOTES, type Note, notesAsk } from "./notes";
-import { patchOf, type PathPatch, readPatch } from "./patch";
-
-const stampOf = async (path: string): Promise<string> => { try { const s = await fsx.stat(path); return s.exists === false ? "gone" : `${s.size}:${s.mtime}`; } catch { return "gone"; } };
-/** The mark of a change: what a tick on it is about. */
-export const readMark = async (path: string, p: PathPatch): Promise<string> => markOf(p, needsStamp(p) ? await stampOf(path) : "");
-
-/** The marks of these files as they are now, asked of git at once; one by one when all of it is too long. */
-async function marksOf(files: readonly ChangedFile[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  if (!files.length) return out;
-  const d: GitDiff = await gitHere.diff({ base: "HEAD", includeUntracked: true, paths: files.flatMap((f) => (f.from ? [f.path, f.from] : [f.path])).map(specOf) });
-  const parts = readPatch(d.patch ?? "", d.truncated);
-  for (const f of files) out.set(f.path, await readMark(f.path, d.truncated ? await patchFor(f.path, f.from) : patchOf(parts, f.path)));
-  return out;
-}
 
 /** The files a review goes through: a new folder has nothing to show, and `scope` narrows it to the ones asked for. */
 export const toReview = (files: readonly ChangedFile[], scope?: ReadonlySet<string> | null): ChangedFile[] => files.filter((f) => f.kind !== "folder" && (!scope || scope.has(f.path)));
@@ -70,7 +51,7 @@ export function useReview({ files, known, watching, scope }: { files: readonly C
   useEffect(() => {
     if (!on || !known || !wanted) return;
     const mine = ++turn.current, names = new Set(wanted.split("\n"));
-    marksOf(files.filter((f) => names.has(f.path))).then((m) => { if (mine === turn.current) setMarks(m); }, () => { /* the list itself says when git can't be read */ });
+    import("./compare").then((c) => c.marksOf(files.filter((f) => names.has(f.path)))).then((m) => { if (mine === turn.current) setMarks(m); }, () => { /* the list itself says when git can't be read */ });
     return () => { turn.current++; };
   }, [on, known, files, wanted]);
 

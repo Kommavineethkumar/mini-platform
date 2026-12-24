@@ -8,8 +8,7 @@ import { mini } from "@mini/sdk";
 import type { GitStashSaved } from "@mini/types";
 import type { BranchFiles } from "../branchfiles/useBranchFiles";
 import type { Said } from "../commit/job";
-import { type Change, type FileDiff, rowsOf } from "../commit/model";
-import { plainTrouble } from "../commit/trouble";
+import type { Change, FileDiff } from "../commit/changes";
 import type { CommitView } from "../commit/useCommit";
 import { putAtPrompt, sentPath } from "../handOff";
 import { join } from "../paths";
@@ -53,6 +52,8 @@ export interface SetAside {
   drop(sha: string): Promise<void>;
 }
 
+/** What went wrong, in words: loads when something did. */
+const plainTrouble = async (e: unknown, start: string) => (await import("../commit/trouble")).plainTrouble(e, start);
 const reasonOf = (e: unknown) => (e as { detail?: { reason?: unknown; files?: unknown } } | null)?.detail;
 
 export function useSetAside(d: SetAsideDeps): SetAside {
@@ -100,8 +101,16 @@ export function useSetAside(d: SetAsideDeps): SetAside {
   // The labs' own looks are the moments to look too: one that ends has a new answer of git's.
   useEffect(() => {
     if (!commits.on) return;
-    let was = commits.host.state().git.status;
-    const heard = () => { const s = commits.host.state(); setBranch(s.branch); if (s.seen === "repo" && s.git.status !== was) { was = s.git.status; void look(); } };
+    let { status: was, refs } = commits.host.state().git;
+    const heard = () => {
+      const s = commits.host.state();
+      setBranch(s.branch);
+      if (s.seen !== "repo" || s.git.status === was) return;
+      // Most answers are of a save, and nothing was set aside or brought back by one: then the list is still right.
+      const same = !!listRef.current && !!refs && s.git.refs === refs;
+      was = s.git.status; refs = s.git.refs;
+      if (!same) void look();
+    };
     setBranch(commits.host.state().branch);
     if (was) void look();
     return commits.host.subscribe(heard);
@@ -139,7 +148,7 @@ export function useSetAside(d: SetAsideDeps): SetAside {
         const message = tidyWords(words);
         let done: GitStashSaved;
         try { done = await mini.git.stashSave({ ...repo(), ...(message ? { message } : {}) }); }
-        catch (e) { await settled(); const t = plainTrouble(e, "Could not set the changes aside."); return { ...no(t.text), trouble: t }; }
+        catch (e) { await settled(); const t = await plainTrouble(e, "Could not set the changes aside."); return { ...no(t.text), trouble: t }; }
         await settled();
         if (!done.stash) return no("There was nothing to set aside.");
         const n = nameOf(done.stash.sha)?.files?.length;
@@ -156,7 +165,7 @@ export function useSetAside(d: SetAsideDeps): SetAside {
       read: (sha) => { void readFiles(sha); },
       async diff(f) {
         const p = await mini.git.diff({ ...repo(), commit: f.rev, paths: f.from ? [f.from, f.path] : [f.path] });
-        return rowsOf(p.patch ?? "", p.truncated);
+        return (await import("../commit/model")).rowsOf(p.patch ?? "", p.truncated);
       },
       bringBack: (sha) => host.during(async () => {
         await readFiles(sha);
@@ -174,13 +183,13 @@ export function useSetAside(d: SetAsideDeps): SetAside {
           if (why?.reason === "would_overwrite") return no(inTheWay(Array.isArray(why.files) ? why.files.filter((f): f is string => typeof f === "string") : []));
           if (why?.reason === "no_such_stash") return no("These changes are not set aside any more. They were brought back or deleted somewhere else.");
           if (why?.reason === "unresolved" || why?.reason === "in_progress") return no("There are conflicts to settle first. What you set aside is still kept.");
-          const t = plainTrouble(e, "Could not bring the changes back. What you set aside is still kept.");
+          const t = await plainTrouble(e, "Could not bring the changes back. What you set aside is still kept.");
           return { ...no(t.text), trouble: t };
         }
       }),
       drop: (sha) => host.during(async () => {
         try { await mini.git.stashDrop({ ...repo(), ref: sha }); }
-        catch (e) { if (reasonOf(e)?.reason !== "no_such_stash") { const t = plainTrouble(e, "Could not delete it."); return { ...no(t.text), trouble: t }; } }
+        catch (e) { if (reasonOf(e)?.reason !== "no_such_stash") { const t = await plainTrouble(e, "Could not delete it."); return { ...no(t.text), trouble: t }; } }
         await settled();
         return { tone: "done", text: "Deleted the set-aside copy." };
       }),

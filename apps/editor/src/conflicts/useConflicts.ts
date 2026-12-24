@@ -8,7 +8,7 @@ import type { EditorView } from "@codemirror/view";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { fsx } from "../files";
 import type { CommitView } from "../commit/useCommit";
-import { marksOf, type TreeMarks } from "../commit/model";
+import { marksOf, type TreeMarks } from "../commit/changes";
 import type { GitChanges } from "../gitchanges/useGitChanges";
 import { findConflicts } from "./find";
 

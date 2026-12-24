@@ -221,6 +221,3 @@ export function askFailed(e: unknown, model: string): string {
   const said = plainText(x.message, 240);
   return `${model} did not answer.${said ? ` ${said}${/[.!?…]$/.test(said) ? "" : "."}` : ""}`;
 }
-
-/** The shell's family, for the built-in answers. */
-export const familyOf = (kind: "posix" | "fish" | "powershell" | "cmd"): ShellFamily => (kind === "powershell" || kind === "cmd" ? kind : "unix");

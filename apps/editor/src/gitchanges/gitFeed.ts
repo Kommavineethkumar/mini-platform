@@ -1,10 +1,10 @@
 // Changes since your last commit (`labsGitChanges`) beside Review and commit (`labsCommit`): what the two share when both are on.
 // Git is then asked in one place (../commit/job.ts), and the changed files are one list (../commit/ChangesView.tsx). Pure.
 import type { GitDiff, GitStatus } from "@mini/types";
-import type { Change } from "../commit/model";
+import type { Change } from "../commit/changes";
 import type { GitSaid } from "../commit/job";
 import type { Looked } from "./looked";
-import { type ChangedFile, NO_COMMIT, type Why, whyNot } from "./model";
+import { type ChangedFile, NO_COMMIT, type Why, whyNot } from "./files";
 
 /** What is known of the folder; `why`: why there is nothing, or nothing newer. */
 export interface Look { status?: GitStatus; diff?: GitDiff; why?: Why }

@@ -1,9 +1,9 @@
 // Set changes aside (in the labs `labsCommit` and `labsBranchWork`): the words, and the one command that sets only some files aside,
 // which is put at Terminal's prompt and never run. Pure; useSetAside.ts asks git, SetAsideList.tsx and SetAsideDialogs.tsx draw it.
 import type { GitCommitFile, GitStash } from "@mini/types";
-import { quoteWord } from "@mini/kit/src/projectScripts";
-import type { Change } from "../commit/model";
-import { whenWords } from "../leftoff/model";
+import { quoteWord } from "@mini/kit/src/projectNames";
+import type { Change } from "../commit/changes";
+import { whenWords } from "../leftoff/found";
 import { basename } from "../paths";
 
 /** What was set aside once. `files`: undefined until they are read, null when they could not be. */

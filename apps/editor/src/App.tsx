@@ -49,7 +49,7 @@ import { PathRows } from "./PathRows";
 import { ChangeCount, ChangesCard } from "./changes/ChangesCard";
 import { useChanges } from "./changes/useChanges";
 import { useGitChanges } from "./gitchanges/useGitChanges";
-import { type ChangedFile, lineNow, nextFile } from "./gitchanges/model";
+import { type ChangedFile, lineNow, nextFile } from "./gitchanges/files";
 import { askedPaths, changesToShow } from "./gitchanges/showChanges";
 import { SelectionToTerminal, commandIn, putSelected, usePageCommands } from "./commandsout/CommandsOut";
 import { findAsked } from "./commandsout/findAsked";
@@ -118,7 +118,6 @@ import { useClash, useConflicts } from "./conflicts/useConflicts";
 import { useGuides } from "./guides/useGuides";
 import { useIndent } from "./indent/useIndent";
 import { BranchCount } from "./commit/BranchCount";
-import { takeMessage } from "./commit/messageBack";
 import { useRepoHere } from "./repos/useRepoHere";
 import { type CommitView, useCommit } from "./commit/useCommit";
 import { RunStatus } from "./run/RunStatus";
@@ -1552,7 +1551,7 @@ export function App() {
 
   /** `commit.message`: what the Agent wrote, for the message box of the Changes view (./commit/messageBack.ts). */
   const commitMessage = (data: unknown) => {
-    void takeMessage(commits, data, () => { setQuick(false); setFind(null); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); if (git.look.on) git.toCommit(); });
+    void import("./commit/messageBack").then((m) => m.takeMessage(commits, data, () => { setQuick(false); setFind(null); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); if (git.look.on) git.toCommit(); }));
   };
 
   /** A change the Agent proposed (review.ts): shown read-only, once per id; refused for another workspace or project. */

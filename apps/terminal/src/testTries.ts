@@ -2,7 +2,7 @@
 // whether they pass now. For the line after a failure (afterFailBar.tsx), and for what the Editor is told (lastRun.ts). Pure: no DOM,
 // no SDK, kept in memory; nothing is run here.
 import { platformKind } from "@mini/kit/src/platform";
-import { quoteWord, type Quote } from "@mini/kit/src/projectScripts";
+import { quoteWord, type Quote } from "@mini/kit/src/projectNames";
 import { type Again, type FailedTest, findTests, onlyFailed, passedCount, passWords, type TestCommand, testCommand, type TestRunFound, testWords } from "@mini/kit/src/testResults";
 import type { CmdEntry } from "./cmdLog";
 import type { Left } from "./afterFail";

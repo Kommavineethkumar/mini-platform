@@ -9,6 +9,7 @@ import { basename, MAX_OPEN_BYTES, toHostPath } from "../paths";
 import { gitHere, repoHere } from "../repos/here";
 import { keepable, readKept, textHash, withKept, withoutKept, type KeptWrite } from "../undo";
 import { type Change, changesOf, type Doing, doingOf, type FileDiff, filesWord, commitsWord, MOST_FILES, newRows, planOf, type Remote, remoteOf, rowsOf, suggested, tidyMessage, withCounts } from "./model";
+import { START } from "./host";
 import { type Marks, movedBetween, filesNamed, STOPPED_TEXT, type Stopped, stoppedBy } from "./stopped";
 import { commitTrouble, plainTrouble, sendTrouble, shutOut, type Trouble } from "./trouble";
 
@@ -27,7 +28,7 @@ export interface EditorSide {
 export interface PutBack extends KeptWrite { kind: Change["kind"]; paths: string[]; staged: boolean }
 export interface Said { text: string; tone: "done" | "note"; trouble?: Trouble; /** A check stopped the commit: kept until the next press, while the person fixes what it said. */ stopped?: Stopped }
 /** What git itself answered, for the other features that read it (gitchanges/gitFeed.ts), so it is asked once for all of them. */
-export interface GitSaid { status?: GitStatus; /** How the files differ from the last commit, once counted; not when there are more than MOST_FILES. */ diff?: GitDiff; /** Why the last look failed. */ error?: unknown }
+export interface GitSaid { status?: GitStatus; /** How the files differ from the last commit, once counted; not when there are more than MOST_FILES. */ diff?: GitDiff; /** Why the last look failed. */ error?: unknown; /** Moves with every entry of the stash, and with little else; not known where git keeps its folder elsewhere. */ refs?: string }
 export interface CommitState {
   git: GitSaid;
   /** "unknown" until git has answered once. */
@@ -57,8 +58,6 @@ export interface CommitState {
   said: Said | null;
   kept: PutBack[];
 }
-
-const START: CommitState = { git: {}, seen: "unknown", shut: null, stale: null, repo: "", branch: null, head: null, upstream: null, ahead: 0, behind: 0, remote: "none", doing: null, total: 0, changes: [], all: [], stagedOnly: [], counted: false, busy: null, said: null, kept: [] };
 
 export interface CommitHost {
   state(): CommitState;
@@ -114,16 +113,18 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
 
   // ---------------------------------------------------------------- what git says
   /** What is under way, and where the branch would be sent, from the repository's own folder. Best effort: a linked worktree has none here. */
-  const readFolder = async (): Promise<{ doing: Doing; remote: Remote; merge: boolean }> => {
+  const readFolder = async (): Promise<{ doing: Doing; remote: Remote; merge: boolean; refs?: string }> => {
     const entries = await fsx.list(repoHere.git()).catch(() => []);
     const names = entries.map((e) => e.name), file = entries.find((e) => e.name === "config");
     if (file && config?.mtime !== file.mtime) config = { mtime: file.mtime, remote: await fsx.read(repoHere.git("config")).then(remoteOf, () => "none" as const) };
     if (!file) config = null;
-    return { doing: doingOf(names), remote: config?.remote ?? "none", merge: names.includes("MERGE_MSG") };
+    // git writes a lock beside the ref of the stash each time, so the folder that holds it moves with it.
+    const refs = entries.filter((e) => e.name === "refs" || e.name === "reftable" || e.name === "packed-refs").map((e) => `${e.name} ${e.mtime}`).join();
+    return { doing: doingOf(names), remote: config?.remote ?? "none", merge: names.includes("MERGE_MSG"), ...(refs ? { refs: `${repoHere.dir}\0${refs}` } : {}) };
   };
 
   const count = async (at: number, repo: string, head: string | null, changes: Change[]) => {
-    const same = (diff: GitDiff | undefined): GitSaid => (diff ? { status: state.git.status, diff } : state.git);
+    const same = (diff: GitDiff | undefined): GitSaid => (diff ? { ...state.git, error: undefined, diff } : state.git);
     if (!changes.length) { tell({ counted: true, stagedOnly: [], git: same(head ? { files: [], patch: null, truncated: false, additions: 0, deletions: 0, staged: false, base: "HEAD" } : undefined) }); return; }
     const paths = changes.filter((c) => c.kind !== "repo").flatMap((c) => c.paths);
     try {
@@ -155,7 +156,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
     tell({
       ...(old ? { said: null } : {}), seen: "repo", shut: null, stale: null, repo: status.repo, branch: status.branch, head: status.head, upstream: status.upstream, ahead: status.ahead, behind: status.behind,
       doing: folder.doing, remote: folder.remote, total: all.length, all, counted: false,
-      git: { status, ...(state.git.diff && state.git.status?.head === status.head ? { diff: state.git.diff } : {}) },
+      git: { status, ...(folder.refs ? { refs: folder.refs } : {}), ...(state.git.diff && state.git.status?.head === status.head ? { diff: state.git.diff } : {}) },
       // The old counts stay until the new ones are in, so the list does not blink.
       changes: shown.map((c) => { const b = was.get(c.path); return b && c.added === undefined ? { ...c, added: b.added, removed: b.removed, binary: b.binary } : c; }),
     });
