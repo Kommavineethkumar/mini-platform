@@ -11,6 +11,7 @@ import { replyId } from "../src/replies";
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
 import { App } from "../src/App";
+import { OTHERS_LAB, OTHERS_TOLD, othersLab, watchOthers } from "../src/useOtherPlaces";
 
 // Wednesday 7 February 2024, twenty to eleven.
 const on = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
@@ -198,6 +199,21 @@ it("keeps to the person's own hours and lunch, and tomorrow's too", async () => 
   await later("From now");
   expect(words("spec")).toBe("1 – 2 PM was 10 AM");
   expect(words("slides")).toBe("Tomorrow 9 – 10 AM was 1:30 PMNo room left today");
+});
+
+it("goes around what the person has on in another workspace, today and in the days ahead", async () => {
+  const shell: ((c: { name: string; args?: unknown }) => void)[] = [];
+  const stop = watchOthers({ on: (_ev, fn) => { shell.push(fn); return () => {}; } });
+  const word = (name: string, args: unknown) => act(async () => { for (const fn of shell) fn({ name, args }); });
+  const away = (id: string, d: number, h: number, hours: number) => ({ id, title: id, start: on(d, h), end: on(d, h + hours), day: `2024-02-0${d}` });
+  await word(OTHERS_LAB, { on: true });
+  await start();
+  await word(OTHERS_TOLD, { places: [{ key: "p00000000000000aa", name: "Personal", color: "#34a853", kind: "personal", state: "ok", events: [away("Dentist", 7, 13, 5), away("Run", 8, 8, 1)] }] });
+  await running();
+  // Between the design review and the dentist, which goes on until six, nothing is open.
+  expect(words("budget")).toBe("Tomorrow 9 – 10 AM was 11 AMNo room left today");
+  await tearDown();
+  stop(); othersLab.set(false);
 });
 
 it("works from the schedule as it is: a block moved by hand and a meeting that lands while the panel is open", async () => {
