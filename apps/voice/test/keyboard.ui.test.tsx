@@ -63,17 +63,15 @@ it("the keyboard stays on the mic when a session starts and when it ends, and go
   expect(at().textContent).toContain("Try again");
 });
 
-it("a deleted message passes the keyboard to the next one, and the last to the mic", async () => {
+it("deleting a message puts the keyboard on Undo, and Undo keeps it among the messages", async () => {
   const message = (id: string) => ({ id, at: Date.now(), to: "", who: "Mini", text: `Note ${id}`, state: "failed" });
   voice.kv.set(MESSAGES_KEY, [message("a"), message("b")]);
   await show();
-  expect(root.querySelectorAll(".messages li")).toHaveLength(2);
   await press(must(root.querySelector<HTMLElement>('.messages li [aria-label^="Delete message"]')));
-  expect(root.querySelectorAll(".messages li")).toHaveLength(1);
-  expect(at().closest(".messages li")).toBe(root.querySelector(".messages li"));
-  await press(must(root.querySelector<HTMLElement>('.messages li [aria-label^="Delete message"]')));
-  expect(root.querySelector(".messages")).toBeNull();
-  expect(at()).toBe(byLabel("Start talking"));
+  expect(at().textContent).toContain("Undo");
+  await press(at());
+  expect(root.querySelectorAll('.messages li [aria-label^="Delete message"]')).toHaveLength(2);
+  expect(at().closest(".messages li")).toBeTruthy();
 });
 
 it("Reset on the talk shortcut leaves the keyboard on Change", async () => {

@@ -14,7 +14,7 @@ import { listInputs } from "../platform/mic";
 import type { InputDevice } from "../platform/recorder";
 import type { VoiceInfo } from "../platform/tts";
 import { ShortcutRecorder } from "./Recorder";
-import { useKeepFocus } from "./keepFocus";
+import { useKeepFocus as useKeepPlace } from "./keepFocus";
 import { useBots } from "./useBots";
 import { MessageList, useMessages } from "./Messages";
 import { useVoice, type VoiceView } from "./useVoice";
@@ -162,9 +162,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   };
 
   // What the keyboard was on goes when Settings opens or closes, when a session starts or ends, and when a message is deleted.
-  // It goes to Done, to the Settings button, to the mic (or an error's first button), and to the next message.
-  const root = useRef<HTMLDivElement>(null);
-  useKeepFocus(root, ({ gone, row, at }) => {
+  // It goes to Done, to the Settings button, to the mic (or an error's first button), and to the message in its place.
+  useKeepPlace(root, ({ gone, row, at }) => {
     const find = (sel: string) => root.current?.querySelector<HTMLElement>(sel);
     const messages = root.current?.querySelectorAll<HTMLElement>(".messages li") ?? [];
     return find(".settings .caprow button") ?? (gone.closest(".settings") ? find(".vhead > button") : undefined)
