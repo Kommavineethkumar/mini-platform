@@ -58,7 +58,7 @@ function failureReason(s: Step): string {
 /** One label per step, for the person's notice and for a parent agent's report: `Send mail (denied)`, `Close tabs (failed: why)`. */
 export function unresolvedLabels(steps: readonly Step[]): string[] {
   return steps.map((s) => {
-    if (s.status === "denied") return `${s.title} (denied)`;
+    if (s.status === "denied") return `${s.title} (${s.error === "The request expired before anyone answered." ? "no answer in time" : "denied"})`;
     if (s.status === "ok") return `${s.title} ${UNKNOWN}`;
     const why = failureReason(s);
     return why ? `${s.title} (failed: ${why})` : `${s.title} (failed)`;
@@ -98,9 +98,9 @@ export function changesMadeSentence(steps: readonly Step[], shown = 5): string {
   return `Already done by the sub-agent, do not repeat: ${made.slice(0, shown).join(", ")}${made.length > shown ? ` and ${made.length - shown} more` : ""}.`;
 }
 
-/** The notice a run ends with when some of its changes did not happen, or may not have. */
+/** The notice a run ends with when some of its changes did not happen, or may not have, in the person's words. */
 export function unresolvedNotice(labels: readonly string[], shown = 5): string {
-  return `${unresolvedSentences(labels, "Did not happen in this run", shown)} Check the reply against this.`;
+  return `${unresolvedSentences(labels.map((l) => l.replace(/ \(denied\)$/, " (not allowed)")), "This was not done", shown)} If the answer says otherwise, go by this.`;
 }
 
 /** How the note to a model that stopped with checklist items still under way begins. */
