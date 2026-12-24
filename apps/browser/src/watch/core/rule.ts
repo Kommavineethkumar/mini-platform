@@ -144,7 +144,17 @@ export function diffLines(before: readonly string[], now: readonly string[]): Di
   gone = gone.filter((l) => { const n = quietWas.get(l) ?? 0; if (n) { quietWas.set(l, n - 1); return false; } return !bare(l); });
   const entries = meaningfulChanges(before.join("\n\n"), now.join("\n\n")).entries;
   const first = entries.find((e) => e.kind !== "removed") ?? entries[0];
-  return { added, gone, worth: entries.length > 0, ...(first ? { quote: cut(first.text, QUOTE_MAX) } : {}) };
+  if (first) return { added, gone, worth: true, quote: cut(first.text, QUOTE_MAX) };
+  const swap = shortSwap(before, now, added, gone);
+  return { added, gone, worth: swap !== undefined, ...(swap ? { quote: cut(swap, QUOTE_MAX) } : {}) };
+}
+/** A short line says little alone, but one that stands exactly where another stood is news: "Sold out" is now "Buy tickets". */
+function shortSwap(before: readonly string[], now: readonly string[], added: readonly string[], gone: readonly string[]): string | undefined {
+  // The same words with another figure are a counter, or a price that its own rule watches.
+  const keys = new Set(gone.map(noiseKey)), came = new Set(added.filter((l) => !keys.has(noiseKey(l)))), went = new Set(gone);
+  if (!came.size || !went.size) return undefined;
+  const places = new Set(before.flatMap((l, i) => (went.has(l) ? [`${before[i - 1] ?? ""}\n${before[i + 1] ?? ""}`] : [])));
+  return now.find((l, i) => came.has(l) && places.has(`${now[i - 1] ?? ""}\n${now[i + 1] ?? ""}`));
 }
 /** A few of them, short, to keep with a check or an event. */
 export const told = (lines: readonly string[]): string[] => lines.slice(0, LINES_TOLD).map((l) => cut(l, QUOTE_MAX));

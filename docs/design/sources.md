@@ -7,13 +7,26 @@ at its passage has to be searched for by hand, so the apps share one shape for t
 |---|---|---|
 | `page` | `url`, `title?`, `quote?` | the Browser at the page; at the passage when `quote` is given (`{ url, quote }`) |
 | `document` | `path` (in the workspace), `page?`, `title?`, `quote?` | the Reader at the page, with the words lit (`{ path, page, quote }`) |
-| `file` | `path` (in the workspace), `title?` | Files, at the file: a picture, a table, plain text. An app older than this kind reads it as no source |
+| `file` | `path` (in the workspace), `line?`, `title?` | Files, at the file: a picture, a table, plain text; the Editor, at the line, when there is one. An app older than this kind reads it as no source |
 | `note` | `id`, `title?` | the note |
 | `chat` | `id`, `title?` | the chat |
+| `task` | `id`, `title?` | the task on its board |
+| `event` | `id`, `day` (`YYYY-MM-DD`, the day it starts on), `title?` | Schedule at the event on that day |
+| `board` | `id?` (a copy board of this device), `go?` (the shapes, as a Canvas link names them), `title?` | Canvas, at those shapes |
+| `session` | `id`, `title?` | the session in Creative |
+| `app` | `id` (its project in Builder), `title?` | the app in Builder |
+
+Every kind but `page` may also say where the thing is: `place`, `{ workspace, project? }`, ids as `mini.context` has them. It is what
+lets a chip in one project open a task of another: `sourceView(from, mini.context)` adds `context` when the thing is somewhere else, and
+Mini goes there first (it checks that the place is one of the person's). A chat, a file, a PDF and an app belong to the whole workspace, so
+they never move the person out of a project. A sender may leave `place` out; whoever keeps the source adds where it was read
+(`placedSource`). It is ids about this person's workspaces, so it is never written where other people can read it.
 
 * **Read it with `parseSource`, always.** It is the boundary between apps: only these fields, cut to size, and an address loses
   its user name, password, fragment, and the query fields that can carry a session or a campaign.
-* **Open it with `sourceView`**, on the person's own press, and name it with `sourceLabel` and `sourceOpenLabel`.
+* **Open it with `sourceView(from, mini.context)`**, on the person's own press, and name it with `sourceLabel` and `sourceOpenLabel`.
+* **A view's own params are a way back too.** An intent may carry `back` (`{ view, params }`, `parseIntentBack`): `sourceOfView(app, params)`
+  turns it into a source, with the app the host named as the sender. A view that shows no one thing gives none.
 * **A private tab has no source.** The Browser refuses before it reads the tab (cross-app-flow.md).
 * **A file's or a PDF's path is about this computer.** It never goes onto a board, a session or a page other people can see. A page's
   address may.
@@ -63,6 +76,20 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   In a note other people can open, a PDF is named by its title and page, never its path, and what an app keeps for the person
   alone with no page or PDF behind it (Agent memory) is not offered. The same quote can start a note, or go into one the person
   picks, from a row opened in the sources list.
+* **Find support for this** (`apps/notes/src/support/`), in More while words are chosen or the caret is in a sentence, beside
+  Reword in the bar at chosen words, or Ctrl- or Cmd-Shift-6, lists passages the person already has that say something close to that
+  sentence, the closest first: from their PDFs, the pages they highlighted, Read later and saved articles, and their other notes. The
+  panel does not say that a passage backs the sentence; the person judges. A press opens the passage at its place. "Add under the
+  sentence" writes the quote and its source line right after the paragraph, under what was added there before, with Undo; another note
+  is named by a link to it. The sentence is followed while the note is written on.
+  **No model.** `@mini/sdk/passages` takes the words of the sentence that say something (small words go by its language, numbers and
+  names weigh more) and finds them in their other everyday forms. A passage counts by how much of the sentence it says, and how close
+  together; it needs two of the words and about a third of their weight. The words stand in the panel's search field, to change.
+  **From what is kept.** The Reader answers from the text "Find in all PDFs" kept (`reader.passages.find.v1`, a part every half
+  second) and says how many PDFs that is; it opens no file. The `kept.items` apps are asked for two of the words at a time, since they
+  find a thing only when every word is in it, so a passage without two of the four weightiest words is missed there. An app that is
+  slow or refuses is named. In a note other people can open, a PDF is named by its title and page, and what an app keeps for the
+  person alone is never listed.
 * **Ask about these**, in Sources in this note and under ticked rows of Your sources, opens the Agent beside the note with exactly those
   sources attached and the question left to the person. "Put in the note" under the answer brings it back as text with a source line for
   each place, where the person was writing (`apps/notes/src/askset/`; cross-app-flow.md, "Ask about these sources").
