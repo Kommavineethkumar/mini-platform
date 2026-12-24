@@ -26,6 +26,7 @@
 .rd-v { font: inherit; color: var(--ink); background: transparent; border: 1px dashed var(--hair2, var(--hair)); border-radius: var(--r-sm); padding: 0 var(--sp-1); margin: 0 var(--sp-05); cursor: default; max-width: 100%; overflow-wrap: anywhere; text-align: start; }
 .rd-v[data-input] { color: var(--accent-text); background: var(--sel); border: 1px solid color-mix(in srgb, var(--sys-accent) 45%, transparent); font-weight: var(--fw-semibold); }
 .rd-v[aria-disabled="true"] { cursor: default; }
+.rd-v:not([aria-disabled="true"]):hover { background: color-mix(in srgb, var(--sel), var(--ink) 8%); }
 .rd-fx { color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .rd-note { margin: 0; color: var(--warn-ink); font-size: var(--fs-meta); line-height: 1.4; }
 .rd-card[data-shown-only] .rd-note { color: var(--muted); }

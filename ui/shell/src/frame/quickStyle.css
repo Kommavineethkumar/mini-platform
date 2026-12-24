@@ -75,6 +75,7 @@
 /* Switches strip */
 .qs-switches { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .qs-switch { display: inline-flex; align-items: center; gap: 7px; min-height: var(--hit-sm); padding: 0 var(--sp-25) 0 var(--sp-15); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--fill2, var(--hover))); box-shadow: var(--c-chip-sh, none); color: var(--ink); font: inherit; cursor: default; }
+.qs-switch:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
 .qs-knob { position: relative; width: 22px; height: 13px; border-radius: var(--r-pill); background: var(--hair3); flex: none; transition: background-color var(--dur-fast) var(--ease); }
 .qs-knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 9px; height: 9px; border-radius: var(--r-round); background: #fff; transition: transform var(--dur-fast) var(--ease); }
 .qs-switch.on .qs-knob { background: var(--sys-accent); }
