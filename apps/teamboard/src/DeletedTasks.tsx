@@ -38,7 +38,7 @@ export function DeletedTasks({ api, meId, there, onBack, onClose }: {
   onClose: () => void;
 }) {
   const [, tell] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: one list for as long as the dialog is up
+  // One list for as long as the dialog is up
   const list = useMemo(() => goneList(api, meId, () => tell((n) => n + 1)), [api]);
   const mayForget = (id: string) => list.deleted(() => false).some((g) => g.of === id && g.value.canForget);
   return (

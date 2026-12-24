@@ -288,7 +288,7 @@ function NoteRow({ n, l, scope, busy, may, task, nameOf, onTask, onChange, onOut
     <li class="look-note" data-note={n.key} tabIndex={-1}>
       <p>{markWords(n.text, wordsIn(scope), openWord)}</p>
       <div class="look-by">
-        <Avatar size={18} name={n.byName} /><span class="look-who">{own ? "You" : n.byName}{task && <span class="look-made" title={task}><Icon name="kanban" size={14} /><span class="sr-only">. {task}</span></span>}</span>
+        <Avatar size={18} name={n.byName} /><span class="look-who">{own ? "You" : n.byName}{n.via && ` via ${n.via}`}{task && <span class="look-made" title={task}><Icon name="kanban" size={14} /><span class="sr-only">. {task}</span></span>}</span>
         {can ? <Button size="sm" kind="ghost" class="look-too" pressed={said} label={`Me too${k ? `, ${k} so far` : ""}: ${n.text}`} title={k ? who : undefined} onClick={() => void press()}>Me too{k > 0 && <span>{k}</span>}</Button>
           : k > 0 && <span class="look-too" title={who}>Me too <span>{k}</span></span>}
         {(onTask || change) && <Button size="sm" kind="ghost" icon="more" label={`Options for: ${n.text}`} haspopup="menu" expanded={!!menu} disabled={busy}

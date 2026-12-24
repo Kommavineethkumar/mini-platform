@@ -17,6 +17,6 @@ export function ConversationMark({ kind, title }: { kind: ConversationKind; titl
 }
 
 /** Words with the people named in them, in the plain Inbox's own look. */
-export function Words(p: { text: string; names: Names; me: Address; onDm: (a: Address) => void }): ComponentChildren {
+export function Words(p: { text: string; names: Names; me: Address; onDm?: (a: Address) => void }): ComponentChildren {
   return <BriefWords mention="tb-in-mention" {...p} />;
 }

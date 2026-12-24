@@ -7,6 +7,7 @@ import { sentencePrefill } from "./core/draftCreate";
 import { HANDOFF_SEEN_KEY, projectParam, readyParam, startParam } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
+import { installedRows, type InstalledRow } from "./core/installedRows";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ORIGINS_KEY } from "./core/seed";
 import { ASKS_KEY } from "./core/ask";
@@ -86,17 +87,8 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
   } catch { /* The visual studio works without connected actions. */ return []; }
 }
 
-/** The name an installed app goes by. */
-const nameIn = (manifest: unknown): { name?: string } =>
-  manifest && typeof manifest === "object" && "name" in manifest && typeof manifest.name === "string" ? { name: manifest.name } : {};
-
 /** Mini's installed apps, id, version and name: Publish looks here to see when the person added the app. */
-async function installedApps(): Promise<{ id: string; version: string; name?: string }[]> {
-  const result: unknown = await mini.request("GET", "/api/v1/apps");
-  const rows: unknown[] = Array.isArray(result) ? result : [];
-  return rows.flatMap((r) => r && typeof r === "object" && "id" in r && typeof r.id === "string"
-    ? [{ id: r.id, version: "version" in r && typeof r.version === "string" ? r.version : "", ...nameIn("manifest" in r ? r.manifest : null) }] : []);
-}
+const installedApps = async (): Promise<InstalledRow[]> => installedRows(await mini.request("GET", "/api/v1/apps"));
 
 /** The pane a deep link names: `open` in the view's params, or `?open=` on the page's own address. */
 function openParam(inside: boolean): ReturnType<typeof paneFrom> {

@@ -42,7 +42,7 @@ const CSS = [
   "dialog[open]{display:flex;flex-direction:column}",
   "dialog::backdrop{background:var(--scrim-modal,transparent)}",
   "header{display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-4) var(--sp-3) 0 var(--sp-6)}",
-  "h2{flex:1;margin:0;font-size:var(--fs-head,1.4em);font-weight:600;line-height:1.3;outline:0}",
+  "h2{flex:1;margin:0;font-size:var(--fs-head,1.4em);font-weight:600;line-height:1.3}h2:focus-visible{outline:0}",
   "h3{margin:0;font:inherit;font-weight:600}",
   "p{margin:0}",
   ".x{width:32px;height:32px;padding:var(--sp-2);border:0;border-radius:var(--r-md);background:transparent;color:var(--muted,inherit);cursor:pointer}",
@@ -161,7 +161,10 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
 
   /** Beside the line that says who sees the records, where there is one; else at the top of the page, in the room above the title. */
   const place = () => {
-    const line = doc.querySelector("[data-mini-team-bar]:not([hidden]):not([data-open])>.mt-row");
+    const bar = doc.querySelector("[data-mini-team-bar]:not([hidden])");
+    const line = bar && !bar.hasAttribute("data-open") ? bar.querySelector(":scope>.mt-row") : null;
+    // While the person has something open in the line, it is away: at the top of the page it would push everything down.
+    if (bar?.getAttribute("data-open")) return way.remove();
     const page = doc.querySelector(".page") ?? doc.body;
     if (way.parentNode === (line ?? page)) return;
     if (line) {
