@@ -1,6 +1,6 @@
 // The packing list in its groups, under what the person's team brings for everyone. A tick is one press anywhere on the line; the rest of a thing (how many, its group) is behind "More".
 import { Button, Checkbox, Chip, EmptyPanel, Field, IconButton, MenuItem, Popover, RollingTally, useKeepFocus, useListMotion } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { BringList, useBringTicks } from "./ForEveryone";
 import type { PackItem } from "./core";
 import { PackForm, StartPacking } from "./PackingForms";
