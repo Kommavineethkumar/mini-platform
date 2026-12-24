@@ -23,8 +23,10 @@ export function DetailsChip({ onOpen }: { onOpen(el: Element): void }) {
 let lastSet = "";
 
 export function DetailsPanel() {
-  const at = detailsPanel.value;
-  if (!at || activeTab.value?.id !== at.tabId) return null;
+  const at = detailsPanel.value, gone = !!at && activeTab.value?.id !== at.tabId;
+  // Another tab came to the front: the list was about this one, and doesn't come back with it.
+  useEffect(() => { if (gone) detailsPanel.value = null; }, [gone]);
+  if (!at || gone) return null;
   return <Panel key={at.tabId} {...at} />;
 }
 
@@ -88,7 +90,10 @@ function Panel({ tabId, x, y, set: wanted }: { tabId: string; x: number; y: numb
         : <Select ariaLabel="Which details" value={set.id} onChange={(id) => { setChosen(id); setTurned({}); }} options={sets.map((s) => ({ value: s.id, label: s.label }))} />}</div>}
       {plan.part && <p class="dt-part">{PART_WORDS[plan.part]}</p>}
       {plan.rows.length
-        ? <ul class="dt-rows" aria-label={`What goes into this form on ${host}`}>{plan.rows.map((r) => <li key={`${set.id}:${r.id}`}><Checkbox checked={on(r)} onChange={(v) => setTurned({ ...turned, [r.id]: v })} label={<Line row={r} />} /></li>)}</ul>
+        ? <ul class="dt-rows" aria-label={`What goes into this form on ${host}`}>{plan.rows.map((r, i) => <li key={`${set.id}:${r.id}`}>
+            {r.below && !plan.rows[i - 1]?.below && <p class="dt-below">Further down the page</p>}
+            <Checkbox checked={on(r)} onChange={(v) => setTurned({ ...turned, [r.id]: v })} label={<Line row={r} on={on(r)} />} />
+          </li>)}</ul>
         : <p class="dt-note" role="status">{`${set.label} has nothing more for this form.`}</p>}
       {plan.yours && <p class="dt-note muted">Card numbers, birth dates, ID numbers and passwords stay yours to type.</p>}
     </>;
@@ -112,7 +117,7 @@ function Panel({ tabId, x, y, set: wanted }: { tabId: string; x: number; y: numb
   );
 }
 
-function Line({ row }: { row: Row }) {
-  const note = [row.has ? "Replaces what is there" : "", row.below ? "Further down the page" : ""].filter(Boolean).join(" · ");
+function Line({ row, on }: { row: Row; on: boolean }) {
+  const note = !row.has ? "" : on ? "Replaces what is there" : "Something is there already";
   return <span class="dt-line"><span class="dt-k">{row.label}</span>{" "}<span class="dt-v" dir="auto">{row.value}</span>{note && <span class="dt-more">{note}</span>}</span>;
 }

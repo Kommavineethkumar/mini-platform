@@ -9,6 +9,7 @@
 .dt-line { display: grid; grid-template-columns: minmax(72px, 104px) minmax(0, 1fr); column-gap: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); }
 .dt-k { color: var(--muted); }
 .dt-v { color: var(--ink); overflow-wrap: anywhere; }
+.dt-below { margin: 0; padding: var(--sp-1) 0; color: var(--muted); font-size: var(--fs-meta); }
 .dt-more { grid-column: 2; color: var(--muted); font-size: var(--fs-meta); }
 .dt-rows .box:not([data-checked]) + span .dt-v { color: var(--muted); }
 .dt-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-2) var(--sp-1); border-top: var(--bw) solid var(--hair); }

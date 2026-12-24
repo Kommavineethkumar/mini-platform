@@ -13,7 +13,7 @@ Labs switch: **Fill in your details** (the Browser's setting `labsDetails`, off 
 | After the press | "Filled in 9 fields.", with Undo filling, and what the page didn't take by name |
 | The Browser menu | "Fill in your details…" on any page, a private tab too; "Your details…" where there is no page to fill |
 
-A line is unticked when the person typed something there already ("Replaces what is there"), and says so when its field is further down the page. "Not now" ends the offer on that page. Before there are any details it ends it everywhere; the menu still has it.
+A line is unticked when the person typed something there already. Fields that are not in sight until they scroll stand under "Further down the page". "Not now" ends the offer on that page. Before there are any details it ends it everywhere; the menu still has it.
 
 The details are added in one short form: name, email, phone, country, address. The rest is under More details. If the person has typed into the page's form already, "Start from what I typed here" begins with that, for them to check and save. That is the only time Mini reads what is in a field, and only after the press.
 

@@ -42,7 +42,7 @@ describe("the list", () => {
     await panel();
     expect(lines()).toEqual([["Name", "Sam Reyes", true], ["Email", "sam@harbour.example", false], ["City", "Springfield", true]]);
     const text = document.body.textContent ?? "";
-    expect(text).toContain("Replaces what is there"); expect(text).toContain("Further down the page");
+    expect(text).toContain("Something is there already"); expect(text).toContain("Further down the page");
     expect(text).toContain("Card numbers, birth dates, ID numbers and passwords stay yours to type.");
     expect(document.activeElement?.textContent).toBe("Fill in 2 fields");
     expect(fillForm).not.toHaveBeenCalled();
@@ -60,6 +60,8 @@ describe("the list", () => {
     sets = [home, work]; await panel();
     await act(async () => { [...document.body.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Work")?.click(); });
     expect(lines()[1]).toEqual(["Email", "sam@work.example", false]);
+    await act(async () => { document.body.querySelectorAll<HTMLInputElement>(".dt-rows input")[1]?.click(); });
+    expect(document.body.textContent).toContain("Replaces what is there"); button("Fill in 3 fields");
   });
   it("Not now closes and says so to the offer; a page without a form says why", async () => {
     await panel(); await tap("Not now");
