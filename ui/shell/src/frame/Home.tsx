@@ -34,6 +34,7 @@ import { HomeSection } from "./HomeSection";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
+import { FirstDayCard } from "./FirstDayCard";
 import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
@@ -309,6 +310,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         {note}
         <AskLine column={column} />
         <NewHereCard quiet={quiet === true} />
+        <FirstDayCard quiet={quiet === true} />
         <SeasonCard />
         <MiseCard />
         <NextThingCard />
