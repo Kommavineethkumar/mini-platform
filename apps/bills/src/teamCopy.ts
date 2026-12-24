@@ -15,7 +15,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 export const keepMe = (cap: Cap, scope: string, id: string, today: string): Promise<unknown> => cap("storage.kv", "set", { key: ME + scope, value: { v: 1, id, on: today } });
 
 export interface Copy<T> { me: string; entries: { id: string; value: T; seq: number; by: string; at: number }[] }
-/** The room of that name in every workspace and project it was opened in lately. One that was closed to this person is left out. */
+/** The room of that name in this workspace and those of its projects it was opened in lately: Mini keeps each workspace's storage apart.
+ *  One that was closed to this person is left out. */
 export async function readCopies<T>(ctx: WorkerCtx, room: string, problemOf: (id: string, value: unknown) => string | null, today: string): Promise<Copy<T>[]> {
   const under = async (prefix: string) => (await ctx.cap<{ entries: Kept[] }>("storage.kv", "getPrefix", { prefix, limit: 2000 })).entries;
   const places = (await under(ME)).flatMap(({ key, value: v }) => (isObj(v) && typeof v.id === "string" && v.id && isDay(v.on) && v.on >= addDays(today, -STALE_DAYS) ? [{ scope: key.slice(ME.length), me: v.id }] : []));

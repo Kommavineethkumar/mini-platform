@@ -2683,7 +2683,7 @@
       "key": "remind",
       "type": "boolean",
       "title": "Remind me in the morning",
-      "description": "One short notice on a morning when something can soon no longer be returned, a warranty is about to end, or something lent or borrowed is due back. In a team, also when what you booked is yours, or what you have is wanted next. Only while Mini is open. After a change here, open Belongings once.",
+      "description": "One short notice on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. Only while Mini is open. After a change here, open Belongings once.",
       "default": false
     },
     {

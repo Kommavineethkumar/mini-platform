@@ -35,7 +35,7 @@ function warrantiesText(days: readonly string[], today: string): string {
   return `${some(n, "a warranty", "warranties")} ${n === 1 ? "ends" : "end"} ${when}`;
 }
 
-/** The team's part, for every workspace together. */
+/** The team's part, for the workspace and its projects together. */
 function teamTexts(teams: readonly TeamMorning[]): string[] {
   const sum = (of: keyof TeamMorning) => teams.reduce((n, t) => n + t[of], 0), back = sum("back"), mine = sum("mine"), wanted = sum("wanted");
   return [
