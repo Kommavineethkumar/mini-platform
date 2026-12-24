@@ -18,6 +18,7 @@ import { OPEN_NOW_GROUP_KEY } from "./openNow";
 import { QUICK_GROUP_KEY } from "./quickAdd";
 import { SETTING_GROUP_KEY } from "./settingWords";
 import { TEXT_GROUP_KEY, textRowOf } from "./textToolRows";
+import { ALIAS_GROUP_KEY } from "../picker/rows";
 
 /** At most this many reasons are given, most telling first. */
 export const WHY_MAX = 3;
@@ -122,6 +123,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     case PINNED_GROUP_KEY:
       add(query ? "You pinned it, and every word you typed matches it well." : "You pinned it, so it leads the bar.");
       if (query) add(...queryReasons(query, item));
+      return out;
+    case ALIAS_GROUP_KEY:
+      add("What you typed is your own word for it, so it comes first.");
       return out;
     case PICK_UP_GROUP_KEY:
       add("You opened it from here lately.", "The list is kept on this device only.");
