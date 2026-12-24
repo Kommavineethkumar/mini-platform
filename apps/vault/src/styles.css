@@ -223,6 +223,11 @@ h1, h2, h3, p { margin: 0; }
 }
 .item:hover { background: var(--c-row-hov-c, var(--hover)); }
 .item-row.selected .item:hover { background: transparent; }
+.item:active, .item-row.selected .item:active { background: var(--press); }
+/* Inside the row: the list clips what hangs outside it, and the ring lost its sides. */
+.item:focus-visible { outline-offset: -2px; }
+/* Beside the details the list is narrow: the chips give way before the name does. */
+.item > .chip.mini-chip { flex: 0 1 auto; min-width: 0; }
 .item > svg:last-child { color: var(--faint); flex: none; }
 .item-icon {
   width: 28px;
@@ -240,7 +245,7 @@ h1, h2, h3, p { margin: 0; }
   height: 32px;
   border-radius: var(--c-tile-r, var(--r-md));
 }
-.item-text { flex: 1; min-width: 0; }
+.item-text { flex: 1; min-width: min(50%, 12ch); }
 .item-text strong, .item-text small {
   display: block;
   overflow: hidden;
