@@ -6,6 +6,7 @@ import "./portal.css";
 import "./stage.css";
 import { mini } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
+import { pageParam } from "./orgPages";
 import { SessionEnded } from "./SessionEnded";
 import { LiveUpdated } from "./LiveUpdated";
 import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
@@ -30,7 +31,7 @@ export function App({ initialSection, initialParams }: { initialSection?: string
   const answer = acceptedAnswer && answerLaunch(initialParams, ctx);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} initialEntry={entryParam(initialParams)} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -84,9 +85,9 @@ function NoOrganisation() {
 
 // ---------------------------------------------------------------- connected
 
-function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; answer?: AnswerLaunch }) {
+function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, initialPage, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; initialPage?: string; answer?: AnswerLaunch }) {
   // A row from Notes (`kept.items`, kept.ts) opens Knowledge on one entry: `{ section: "knowledge", entry }`, checked by `entryParam`.
-  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}) } };
+  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}), ...(initialPage ? { tab: "snapshots", snapshot: initialPage } : {}) } };
   const { boot, reload } = useBoot(account, orgHint, first, () => {});
   // Fetch the first section's code while `me` loads, when everyone may open it (a gated one waits for the role).
   useEffect(() => { if (canOpenSection(first.section, "member")) void loadSection(first.section); }, []);
@@ -104,6 +105,8 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
   useEffect(() => mini.on("command", (cmd: { name?: string; args?: unknown }) => {
     if (cmd?.name !== "view.params") return;
     const args = cmd.args as { params?: unknown } | undefined;
+    const page = pageParam(args?.params ?? args);
+    if (page) { setPendingParams({ tab: "snapshots", snapshot: page }); setPending("shared"); return; }
     const entry = entryParam(args?.params ?? args);
     if (!entry) return;
     setPendingParams({ entry });

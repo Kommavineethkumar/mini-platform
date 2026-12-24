@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat.",
   "icon": "icon.svg",
@@ -187,6 +187,7 @@
     { "id": "shell.views", "reason": "Send a selection or an error to the Agent." },
     { "id": "shell.sidebar", "reason": "List your running shells in Mini's sidebar", "privacy": "private" }
   ],
+  "requires": ["host.pty"],
   "settings": [
     {"key": "fontSize", "type": "number", "title": "Font size", "description": "In pixels, 9 to 32. Cmd+plus, Cmd+minus and Cmd+0 change it while you work (Ctrl+Shift on Windows and Linux).", "default": 13},
     {"key": "scheme", "type": "enum", "title": "Colour scheme", "description": "mini follows Mini's light or dark theme; midnight and paper are always dark or light; contrast is a high-contrast palette. A profile can pick its own.", "options": ["mini", "midnight", "paper", "contrast"], "default": "mini"},

@@ -16,6 +16,22 @@ Eight ideas about how apps are built and extended, taken as refinements of what 
 | D115 | Background work from outside Mini | It stays off until the person turns it on, and the ready screen and the app's page say so, with the one press that does it. | No change to what may run. The offer is not shown where the organization blocks such services. |
 | D116 | Building an app together | Builder keeps an app for each session, known by its title, and never changes another session's app. A build that was cut short is told to the session as stopped. The feature stays in Labs. | A renamed session gets a new app at its next change, because the link says nothing else about a session. |
 
+## 2026-12-23: A pane from another workspace (see the workspace model, pull request 565)
+
+Builder's calls, made while letting two workspaces share one window. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D103 | Two workspaces side by side | (1) One pane can show an app of another workspace of the person's. The window stays in its own workspace: the sidebar, the palette, agents and the layout keep working in the one in front. (2) The pane is a page of the shell that hosts the app's frame, not an app pane with a mark on it. So a row, an open or an agent's action that looks for "the Notes pane" can only find this workspace's. (3) The app's token is bound to the other workspace's address, as in its own window, and the host checks each call against it. Nothing is carried across: what the person copies or drags by hand is what moves. (4) A line above the app always says whose workspace it is, and has the way there. (5) What the app opens stays in its workspace, in the same pane or one beside it. (6) A workspace the person loses shows as gone and its app stops. (7) It opens from the workspace menu ("Show another workspace beside this") and the palette ("Show beside this: …"). | `state/otherWorkspaceModel.ts`, `state/otherWorkspace.ts` (`openOtherWorkspace`), `frame/OtherWorkspacePane.tsx`. Saved with the layout as an address (account, organisation, workspace, project). A shared layout carries no address, so the pane asks which workspace. The learning pane can call `openOtherWorkspace({context, app, view, params})`. The pane is not offered in a separate window or where only one pane fits. |
+
+## 2026-12-23: Tabs, chats and sessions share the same actions (see `docs/dev/SIMPLE_FIRST.md`)
+
+Builder's calls, made while making the sidebar's rows work together. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D102 | What every Browser tab, Agent chat and Terminal session can do from its row | (1) Two actions, in the same words for all three: "Open beside" (a pane of its own beside what is in front, with Undo) and "Ask the Agent beside it" (for a chat, "Ask about it in a new chat"). (2) The Agent gets the page's address, the session's latest 200 lines, or the other chat's text, as a chip in the composer. Nothing is sent until the person asks. (3) Only the person's press reads anything, only the row they pressed is read, and a private or hidden row is never handed over. (4) These two are ordinary menu rows now. The drags stay in the Pair lab, which also takes a chat or a session dropped on the Agent's icon. (5) No row acts on another app by itself: there is no "run this in Terminal" from a chat's row, because the Agent already asks before it runs a command. | `frame/sidebar/tabActions.ts`. Another app joins by naming its row kind in `sharedKind` and what its view opens with in `besideParams`. The Browser's own "Open in Split Pane" is not listed twice when "Open beside" is there. |
+
 ## 2026-12-23: Rooms remember more, and can be shared (see `docs/design/mini-vision/ROOMS-SPEC.md`, `docs/superpowers/specs/2026-11-21-shareable-layouts-design.md`)
 
 Builder's calls, made while finishing what Rooms left for later. Waiting for the owner's review in the pull request.

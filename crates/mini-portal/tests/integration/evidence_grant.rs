@@ -145,6 +145,9 @@ fn store_snapshot(p: &TestPortal, t: &Teams, token: &str, content: &str) -> Stri
             revoked_by: None,
             pinned_at: None,
             pinned_by: None,
+            revision: 1,
+            updated_at: None,
+            updated_by: None,
         })
     })
     .unwrap();
