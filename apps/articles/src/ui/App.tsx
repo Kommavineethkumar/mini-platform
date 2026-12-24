@@ -17,6 +17,7 @@ import { Shortcuts } from "./Shortcuts";
 import { SitePage, SitesTab } from "./SitesTab";
 import { RowSkeletons } from "./Skeletons";
 import { Store, useStore } from "./store";
+import { mine } from "./words";
 import { useSize } from "./useSize";
 
 const TABS: { value: Tab; label: string }[] = [{ value: "new", label: "New" }, { value: "saved", label: "Saved" }, { value: "sites", label: "Sites" }];
@@ -40,7 +41,7 @@ export function App() {
   const now = useRef({ reading, tab, siteId, wide, state });
   now.current = { reading, tab, siteId, wide, state };
   const site = tab === "sites" && siteId ? state.sites.find((s) => s.id === siteId) : undefined;
-  const bare = state.ready && !state.error && !state.sites.length && !state.saved.length;
+  const bare = state.ready && !state.error && !state.sites.length && !mine(state.saved).length;
   const next = useMemo(() => {
     if (reading?.kind !== "post") return null;
     const all = inOrder(state), at = all.findIndex((p) => p.id === reading.id);
@@ -98,7 +99,7 @@ export function App() {
     ];
     const line = () => store.set({ offline: !navigator.onLine });
     window.addEventListener("online", line); window.addEventListener("offline", line);
-    return () => { for (const f of off) f(); window.removeEventListener("online", line); window.removeEventListener("offline", line); };
+    return () => { store.stop(); for (const f of off) f(); window.removeEventListener("online", line); window.removeEventListener("offline", line); };
   }, []);
 
   const post = reading?.kind === "post" ? state.news.find((p) => p.id === reading.id) ?? state.bySite[reading.siteId]?.find((p) => p.id === reading.id) : undefined;
@@ -145,8 +146,9 @@ export function App() {
         case "s": case "S": {
           done();
           const p = inPane ? undefined : focusedPost();
+          const saved = p?.savedId ? now.current.state.saved.find((x) => x.id === p.savedId) : undefined;
           if (!p) acts.current?.save();
-          else if (p.savedId) { const saved = now.current.state.saved.find((x) => x.id === p.savedId); if (saved) void store.remove(saved); }
+          else if (saved) void (saved.auto ? store.keepAuto(saved) : store.remove(saved));
           else void store.save({ url: p.url, title: p.title, post: p });
           break;
         }

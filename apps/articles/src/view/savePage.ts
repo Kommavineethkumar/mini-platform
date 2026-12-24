@@ -5,7 +5,7 @@
 import { mini } from "@mini/sdk";
 import { blocksFromHtml, blocksText, countWords } from "../core/blocks";
 import { articleFromPage } from "../core/extract";
-import { LIMITS, type Actions, type Block, type Post, type SavedPage, type Site } from "../core/types";
+import { KEYS, LIMITS, type Actions, type Block, type Post, type SavedPage, type Site } from "../core/types";
 import { keepable } from "./pictures";
 
 const call = <K extends keyof Actions & string>(action: K, input: Actions[K]["input"]): Promise<Actions[K]["output"]> => mini.call<Actions[K]["output"]>(action, input);
@@ -31,6 +31,8 @@ export interface SaveInput {
   byline?: string;
   site?: string;
   fromPost?: { siteId: string; id: string };
+  /** Kept by Articles itself, not by the person. */
+  auto?: boolean;
   /** What to keep. Without it the page is fetched and read. */
   blocks?: Block[];
 }
@@ -71,17 +73,18 @@ export function fitBody(blocks: readonly Block[], max = BODY_BYTES): Block[] {
 const codeOf = (e: unknown): string => (e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "");
 
 /** Fetches, redraws and keeps pictures in order, from the `from`th on, then says the page is done. */
-async function keepPictures(page: SavedPage, pictures: readonly string[], from: number, on?: SaveStep, opts: SaveOptions = {}): Promise<SavedPage> {
+async function keepPictures(page: SavedPage, pictures: readonly string[], there: ReadonlySet<number>, on?: SaveStep, opts: SaveOptions = {}): Promise<SavedPage> {
   const id = page.id, of = pictures.length;
-  // The next few are fetched while one is written. They are written in order, so `pictures` of a page says how far it got.
+  // The next few are fetched while one is written.
   const ahead = new Map<number, ReturnType<typeof keepable>>();
   let refused = 0, kept = page.pictures;
-  on?.({ pictures: from, of });
-  for (let i = from; i < of; i++) {
+  on?.({ pictures: there.size, of });
+  for (let i = 0; i < of; i++) {
+    if (there.has(i + 1)) continue;
     await opts.gate?.();
     for (let k = i; k < Math.min(of, i + 3); k++) {
       const src = pictures[k];
-      if (src && !ahead.has(k)) ahead.set(k, keepable(src));
+      if (src && !ahead.has(k) && !there.has(k + 1)) ahead.set(k, keepable(src));
     }
     const p = await ahead.get(i);
     ahead.delete(i);
@@ -99,7 +102,7 @@ async function keepPictures(page: SavedPage, pictures: readonly string[], from: 
       // Not this picture's fault: the page stays unfinished, and finishPending goes on when there is a connection again.
       return { ...page, pictures: kept, pending: true };
     }
-    on?.({ pictures: i + 1, of });
+    on?.({ pictures: Math.max(there.size, i + 1), of });
   }
   return (await call("articles.saved.done.v1", { id })).page;
 }
@@ -125,20 +128,22 @@ export function savePage(input: SaveInput, on?: SaveStep, opts?: SaveOptions): P
     const site = input.site || read?.site, byline = input.byline || read?.byline;
     const { blocks, pictures, found } = numberPictures(fitBody(input.blocks?.length ? input.blocks : read?.blocks ?? []));
     const { page } = await call("articles.saved.put.v1", {
-      url: input.url, title, ...(site ? { site } : {}), ...(byline ? { byline } : {}), blocks, picturesFound: found, ...(input.fromPost ? { fromPost: input.fromPost } : {}),
+      url: input.url, title, ...(site ? { site } : {}), ...(byline ? { byline } : {}), blocks, picturesFound: found, ...(input.fromPost ? { fromPost: input.fromPost } : {}), ...(input.auto ? { auto: true } : {}),
     });
-    return once(finishing, page.id, () => keepPictures(page, pictures, 0, on, opts));
+    return once(finishing, page.id, () => keepPictures(page, pictures, new Set(), on, opts));
   });
 }
 
 /** Goes on with a page whose pictures were interrupted. Answers the page as it is when there is nothing left to do. */
 export function finishPending(page: SavedPage, body: { blocks: readonly Block[] }, on?: SaveStep, opts?: SaveOptions): Promise<SavedPage> {
   if (!page.pending) return Promise.resolve(page);
-  return once(finishing, page.id, () => {
+  return once(finishing, page.id, async () => {
     const pictures: string[] = [];
     for (const b of body.blocks) if (b.t === "img" && b.pic && !pictures[b.pic - 1]) pictures[b.pic - 1] = b.src;
-    // They were written in order, so as many as are kept were at least tried before this one was cut off.
-    return keepPictures(page, Array.from(pictures, (s) => s ?? ""), Math.min(page.pictures, pictures.length), on, opts);
+    // The Browser hands over the pictures it could draw, in any order, so each one is looked for.
+    const there = new Set<number>();
+    for (let n = 1; n <= pictures.length; n++) if (await mini.kv.get(KEYS.savedPic(page.id, n)).catch(() => null)) there.add(n);
+    return keepPictures(page, Array.from(pictures, (s) => s ?? ""), there, on, opts);
   });
 }
 
@@ -193,7 +198,7 @@ export function offlineKeeper(opts: OfflineOptions = {}): OfflineKeeper {
         if (countWords(blocksText(whole.blocks)) > countWords(blocksText(blocks))) { blocks = whole.blocks; byline ||= whole.byline; }
       } catch (e) { if (!blocks.length) throw e; }
     }
-    const page = await savePage({ url: post.url, title: post.title, site: site.title, ...(byline ? { byline } : {}), blocks, fromPost: { siteId: site.id, id: post.id } }, undefined, { gate });
+    const page = await savePage({ url: post.url, title: post.title, site: site.title, ...(byline ? { byline } : {}), blocks, fromPost: { siteId: site.id, id: post.id }, auto: true }, undefined, { gate });
     opts.onSaved?.(page, post);
   }
 

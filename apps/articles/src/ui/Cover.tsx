@@ -5,12 +5,12 @@ import { Sun } from "./marks";
 import { inOrder } from "./NewTab";
 import type { Tab } from "./params";
 import type { State } from "./store";
-import { editionOf, plural, savedGroup, savedTime } from "./words";
+import { editionOf, mine, plural, savedGroup, savedTime } from "./words";
 
 export function Cover({ state, tab, onPost, onPage }: { state: State; tab: Tab; onPost: (p: Post) => void; onPage: (p: SavedPage) => void }) {
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   const e = editionOf(state.news), first = inOrder(state).find((p) => !p.readAt);
-  const stopped = state.saved.filter((p) => savedGroup(p) === "left").sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0))[0];
+  const stopped = mine(state.saved).filter((p) => savedGroup(p) === "left").sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0))[0];
   const goOn = stopped && <><p class="cover-sub">You left off in this one, with {savedTime(stopped)}.</p><Button size="lg" onClick={() => onPage(stopped)}>Go on reading</Button></>;
   return (
     <section class="front mini-settle-sm" key={tab} aria-label="Start here">

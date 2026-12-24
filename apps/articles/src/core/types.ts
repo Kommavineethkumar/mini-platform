@@ -90,6 +90,8 @@ export interface SavedPage {
   finishedAt?: number;
   /** Set while the pictures are still being fetched. */
   pending?: true;
+  /** Articles kept it by itself, for a site that is ready offline. It is not under Saved, and goes after LIMITS.autoDays. */
+  auto?: true;
 }
 
 export interface SavedBody { blocks: Block[] }
@@ -115,6 +117,8 @@ export const LIMITS = {
   body: 200_000,
   /** How long an unread post stays under New. After that it waits under its site, so New never becomes a pile. */
   newDays: 14,
+  /** How long a copy that Articles made by itself is kept. */
+  autoDays: 14,
   savedPages: 1000,
   blocks: 4000,
   picturesPerPage: 60,
@@ -157,14 +161,15 @@ export interface Actions {
 
   /** Starts or replaces a saved page. Its pictures follow one by one with articles.saved.picture.v1, then articles.saved.done.v1. */
   "articles.saved.put.v1": {
-    input: { url: string; title: string; site?: string; byline?: string; blocks: Block[]; picturesFound?: number; fromPost?: { siteId: string; id: string } };
+    input: { url: string; title: string; site?: string; byline?: string; blocks: Block[]; picturesFound?: number; fromPost?: { siteId: string; id: string }; auto?: boolean };
     output: { page: SavedPage; replaced: boolean };
   };
   "articles.saved.picture.v1": { input: { id: string; n: number; src: string }; output: { kept: boolean } };
-  "articles.saved.done.v1": { input: { id: string }; output: { page: SavedPage } };
+  /** `fetch`: first get the pictures the caller could not hand over, from their own addresses. Those still missing leave the page `pending`. */
+  "articles.saved.done.v1": { input: { id: string; fetch?: boolean }; output: { page: SavedPage } };
   "articles.saved.list.v1": { input: { query?: string }; output: { pages: SavedPage[]; bytes: number } };
   "articles.saved.get.v1": { input: { id: string }; output: { page: SavedPage; body: SavedBody } };
-  "articles.saved.progress.v1": { input: { id: string; progress: number; finished?: boolean }; output: { page: SavedPage } };
+  "articles.saved.progress.v1": { input: { id: string; progress: number; finished?: boolean; /** The person wants it: a copy made by itself moves to Saved. */ keep?: boolean }; output: { page: SavedPage } };
   "articles.saved.remove.v1": { input: { id: string }; output: { removed: boolean; undo?: unknown } };
   "articles.saved.restore.v1": { input: { id: string }; output: { page: SavedPage } };
 }

@@ -1,7 +1,6 @@
 // Sites: who the person follows. Pressing one shows all of its posts and what can be changed about it.
 import { Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Toggle } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
-import { cadenceWords } from "../core/cadence";
 import type { Post, Site } from "../core/types";
 import { openAddress } from "../api";
 import { Filter, has, LONG } from "./Filter";
@@ -13,7 +12,7 @@ import { Row } from "./Row";
 import { Rows } from "./Rows";
 import { RowSkeletons } from "./Skeletons";
 import type { State, Store } from "./store";
-import { hostOf, longAgo } from "./words";
+import { hostOf, longAgo, rhythmWords } from "./words";
 
 /** Why nothing comes from a site at the moment, in one line. */
 export function problemWords(site: Site): string | null {
@@ -35,7 +34,7 @@ export function SitesTab({ store, state, onSite }: { store: Store; state: State;
         <ul role="list" class="group sites">
           {sites.map((s) => (
             <Row key={s.id} id={`site:${s.id}`} title={s.title} side={<Rhythm posts={state.bySite[s.id]} />} onOpen={() => onSite(s)}>
-              <p class="row-facts"><span>{cadenceWords(s)}</span>{s.offline && <span>Ready offline</span>}</p>
+              <p class="row-facts"><span>{rhythmWords(s, state.bySite[s.id])}</span>{s.offline && <span>Ready offline</span>}</p>
               <Problem site={s} />
             </Row>
           ))}
@@ -78,7 +77,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
         <div class="head-side"><Rhythm posts={posts} /></div>
         <div>
           <h2 class="site-title" dir="auto">{site.title}</h2>
-          <p class="row-facts"><span>{hostOf(site.home)}</span><span>{cadenceWords(site)}</span></p>
+          <p class="row-facts"><span>{hostOf(site.home)}</span><span>{rhythmWords(site, posts)}</span></p>
           <Problem site={site} />
           <div class="site-set">
             <div><div>Keep new posts ready offline</div><div class="muted">Their text and pictures stay on this device.</div></div>

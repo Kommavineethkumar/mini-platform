@@ -10,6 +10,7 @@ import { clock } from "../core/format";
 import type { Instance } from "../core/types";
 import type { Store, WState } from "../store";
 import { modal, useStore } from "./ctx";
+import { TeamLinksView } from "./TeamLinks";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
 import { audience, redact } from "./Redacted";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
@@ -21,6 +22,7 @@ export function BuiltinView({ inst, state, id, preview }: { inst: Instance; stat
     case "needs-you": return <NeedsYou inst={inst} state={state} preview={preview} />;
     case "activity": return <Activity state={state} />;
     case "links": return <Links inst={inst} />;
+    case "team-links": return <TeamLinksView state={state} preview={preview} />;
     case "clock": return <ClockView />;
     case "summary": return <Summary state={state} />;
     default: return <EmptyPanel size="compact" fill icon={null} title="This built-in widget is not available in this version." />;
@@ -235,7 +237,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
 }
 
 /** Marks a scrolling list whose rows continue below (or above), so the widget can fade that edge. */
-function useScrollCue<T extends HTMLElement>(deps: unknown[]) {
+export function useScrollCue<T extends HTMLElement>(deps: unknown[]) {
   const ref = useRef<T>(null);
   useEffect(() => {
     const el = ref.current; if (!el) return;
@@ -278,7 +280,7 @@ function Activity({ state }: { state: WState }) {
   );
 }
 
-export async function openLink(store: Store, l: QuickLink) {
+export async function openLink(store: Store, l: Partial<QuickLink>) {
   if (l.url) {
     let url: URL;
     try { url = new URL(l.url); } catch { store.say("That link is not a valid web address."); return; }

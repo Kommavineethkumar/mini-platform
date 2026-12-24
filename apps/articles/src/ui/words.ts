@@ -1,9 +1,12 @@
 // The words and numbers under a title: how old, how long, how big. Pure.
-import { minutesFor } from "../core/cadence";
-import type { Post, SavedPage } from "../core/types";
+import { cadenceWords, readingMinutes } from "../core/cadence";
+import type { Post, SavedPage, Site } from "../core/types";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** How often a site posts. With its posts at hand, a site that has gone quiet says since when. */
+export const rhythmWords = (site: Pick<Site, "perWeek">, posts?: readonly Pick<Post, "at">[]): string | undefined => cadenceWords(site.perWeek, posts?.[0]?.at);
 
 /** An age short enough for the quiet column beside a title: "Now", "12 min", "3 h", "Tue", "18 Dec", "2024". */
 export function shortAge(at: number, now = Date.now()): string {
@@ -37,7 +40,7 @@ export function bytesText(bytes: number): string {
 export interface Edition { total: number; left: number; sites: number; minutes: number }
 export function editionOf(posts: Post[]): Edition {
   const left = posts.filter((p) => !p.readAt);
-  return { total: posts.length, left: left.length, sites: new Set(posts.map((p) => p.siteId)).size, minutes: left.reduce((n, p) => n + minutesFor(p.words), 0) };
+  return { total: posts.length, left: left.length, sites: new Set(posts.map((p) => p.siteId)).size, minutes: left.reduce((n, p) => n + readingMinutes(p.words), 0) };
 }
 /** "7 new from 4 sites, about 22 minutes", then "3 of 7 left, about 9 minutes", then "All 7 read". */
 export function editionWords(e: Edition): string {
@@ -47,6 +50,9 @@ export function editionWords(e: Edition): string {
   return e.left === e.total ? `${e.total} new from ${plural(e.sites, "site")}, ${time}` : `${e.left} of ${e.total} left, ${time}`;
 }
 
+/** The pages the person saved, without the copies Articles made by itself. */
+export const mine = (pages: SavedPage[]): SavedPage[] => pages.filter((p) => !p.auto);
+
 export type SavedGroup = "left" | "unread" | "done";
 export function savedGroup(p: SavedPage): SavedGroup {
   if (p.finishedAt) return "done";
@@ -54,7 +60,7 @@ export function savedGroup(p: SavedPage): SavedGroup {
 }
 /** How long is left of a page the person stopped in, else how long the whole of it takes. */
 export function savedTime(p: SavedPage): string {
-  const all = minutesFor(p.words);
+  const all = readingMinutes(p.words);
   return savedGroup(p) === "left" ? `${plural(Math.max(1, Math.round(all * (1 - (p.progress ?? 0)))), "minute")} left` : plural(all, "minute");
 }
 export const savedWhere = (p: SavedPage): string => (p.pending ? "Keeping its pictures…" : `On this device, ${bytesText(p.bytes)}`);

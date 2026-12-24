@@ -3,7 +3,7 @@ import type { StackToast } from "@mini/kit";
 import { useEffect, useReducer } from "preact/hooks";
 import { call, explain, noConnection } from "../api";
 import type { Block, Post, SavedPage, Site } from "../core/types";
-import { savePage } from "../view/savePage";
+import { finishPending, offlineKeeper, savePage } from "../view/savePage";
 import { plural } from "./words";
 
 export interface State {
@@ -49,6 +49,19 @@ export class Store {
   dismiss(id: StackToast["id"]): void { this.set({ toasts: this.state.toasts.filter((t) => t.id !== id) }); }
   failed(what: string, e: unknown): void { this.toast({ text: what, sub: noConnection(e) ? "There is no connection right now." : explain(e), kind: "danger", icon: "warn", duration: 7000 }); }
 
+  /** Copies of new posts for the sites that are ready offline, made quietly while Articles is on screen. */
+  private readonly copies = offlineKeeper({ onSaved: (page, post) => { this.keepPage(page); this.change(new Set([post.id]), (p) => ({ ...p, savedId: page.id })); } });
+  private copy(): void {
+    for (const site of this.state.sites) if (site.offline) this.copies.add(site, this.state.news.filter((p) => p.siteId === site.id));
+  }
+  stop(): void { this.copies.stop(); }
+  /** Pages whose pictures were cut off (Mini was closed, the connection went) are finished one after another. */
+  private async finish(): Promise<void> {
+    for (const page of this.state.saved.filter((p) => p.pending)) {
+      try { this.keepPage(await finishPending(page, (await call("articles.saved.get.v1", { id: page.id })).body)); } catch { /* the next visit tries again */ }
+    }
+  }
+
   private latest(): Promise<Post[]> { return call("articles.posts.list.v1", { scope: "new", keep: [...this.keep] }).then((r) => r.posts); }
 
   async load(): Promise<void> {
@@ -56,6 +69,8 @@ export class Store {
       const [{ sites }, news, { pages }] = await Promise.all([call("articles.sites.list.v1", {}), this.latest(), call("articles.saved.list.v1", {})]);
       this.loadedAt = Date.now();
       this.set({ ready: true, error: null, sites, news, saved: pages });
+      this.copy();
+      void this.finish();
     } catch (e) { this.set({ ready: true, error: explain(e) }); }
   }
 
@@ -73,6 +88,7 @@ export class Store {
       this.loadedAt = Date.now();
       if (added) this.forgetSitePosts();
       this.set({ sites, offline, looking: false, ...(quietly && more && !settled() ? { waiting: news } : { news, waiting: null }), ...(quietly ? {} : { said: more ? plural(more, "new post") : "Nothing more is new" }) });
+      this.copy();
     } catch (e) {
       const offline = noConnection(e);
       this.set({ looking: false, offline });
@@ -147,6 +163,11 @@ export class Store {
     } catch (e) { this.failed("Could not save the page.", e); return null; }
     finally { const { [url]: _done, ...rest } = this.state.saving; this.set({ saving: rest }); }
   }
+  /** A copy Articles made by itself becomes a page the person saved. */
+  async keepAuto(page: SavedPage): Promise<void> {
+    try { this.keepPage((await call("articles.saved.progress.v1", { id: page.id, progress: page.progress ?? 0, keep: true })).page); this.say(`Saved ${page.title}`); }
+    catch (e) { this.failed("Could not save the page.", e); }
+  }
   async remove(page: SavedPage): Promise<void> {
     const was = this.state;
     const linked = new Set([...was.news, ...Object.values(was.bySite).flat()].filter((p) => p.savedId === page.id).map((p) => p.id));
@@ -183,7 +204,7 @@ export class Store {
     const old = was.find((s) => s.id === id);
     if (!old) return;
     swap({ ...old, ...change });
-    try { swap((await call("articles.site.update.v1", { id, ...change })).site); } catch (e) { swap(old); this.failed("Could not change the site.", e); }
+    try { swap((await call("articles.site.update.v1", { id, ...change })).site); if (change.offline) this.copy(); } catch (e) { swap(old); this.failed("Could not change the site.", e); }
   }
   async checkSite(site: Site): Promise<void> {
     try {

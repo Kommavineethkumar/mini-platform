@@ -6,6 +6,8 @@ import { all, calls, host, key, must, press, row, settle, start, stop, type } fr
 afterEach(stop);
 
 const LIMPET = "post:tidepoolnotes:limpet", KUDAI = "post:mazhai:kudai";
+/** What the person saved: a site that is ready offline gets copies of its own beside it. */
+const puts = () => calls("articles.saved.put.v1").filter((i) => !(i as { auto?: boolean }).auto);
 const text = () => document.body.textContent ?? "";
 
 it("shows one finite edition, quiet sites first, and ends it", async () => {
@@ -67,7 +69,7 @@ it("goes to the next post with J while reading, opens the page with O and saves 
   await key("o");
   expect(host.now.opened).toEqual(["https://mazhai.example/kudai"]);
   await key("s");
-  expect(calls("articles.saved.put.v1")).toMatchObject([{ url: "https://mazhai.example/kudai", fromPost: { siteId: "mazhai", id: "kudai" } }]);
+  expect(puts()).toMatchObject([{ url: "https://mazhai.example/kudai", fromPost: { siteId: "mazhai", id: "kudai" } }]);
   expect(must(document.querySelector(".pane [aria-pressed]")).getAttribute("aria-pressed")).toBe("true");
 });
 
@@ -174,7 +176,7 @@ it("shows what a site sends before following it", async () => {
   await type("Address", "fernandink.example");
   await settle(700);
   const box = must(document.querySelector('[role="dialog"]'));
-  expect(box.textContent).toContain("About 2 a week");
+  expect(box.textContent).toContain("About twice a week");
   expect(all(".add-posts li")).toHaveLength(3);
   expect(all('[role="dialog"] button.primary').map((b) => b.textContent)).toEqual(["Follow"]);
   await press("Follow");
@@ -187,7 +189,7 @@ it("still offers to save a page when nothing can be followed", async () => {
   await settle(30);
   expect(document.querySelector(".add-note")?.textContent).toContain("cannot be followed");
   await press("Save page");
-  expect(calls("articles.saved.put.v1")).toMatchObject([{ url: "https://nofeeds.example/story" }]);
+  expect(puts()).toMatchObject([{ url: "https://nofeeds.example/story" }]);
   await press("Read now");
   expect(document.querySelector(".pane")?.textContent).toContain("fetched from the page itself");
 });
@@ -221,4 +223,18 @@ it("shows the shortcuts from the keyboard", async () => {
   await start();
   await key("?");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Next and previous post");
+});
+
+it("keeps copies for a site that is ready offline out of Saved, until Save is pressed", async () => {
+  await start({ change: (d) => { d.sites = d.sites.map((s) => ({ ...s, offline: s.id === "mazhai" })); d.saved = []; } });
+  await settle(60);
+  expect(calls("articles.saved.put.v1")).toMatchObject([{ auto: true, fromPost: { siteId: "mazhai", id: "kudai" } }]);
+  await press("Saved");
+  expect(text()).toContain("No saved pages yet");
+  await press("New");
+  await press(row(KUDAI));
+  await press("Save");
+  expect(calls("articles.saved.progress.v1")).toMatchObject([{ keep: true }]);
+  expect(must(document.querySelector(".pane [aria-pressed]")).getAttribute("aria-pressed")).toBe("true");
+  expect(puts()).toEqual([]);
 });

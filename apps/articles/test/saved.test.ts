@@ -156,3 +156,50 @@ describe("fetching for the view", () => {
     for (const [url, code] of [["https://a.example/2.svg", "invalid_input"], ["https://a.example/3.png", "invalid_input"], ["https://a.example/4", "invalid_input"], ["https://a.example/none", "not_found"], ["data:image/png;base64,AA", "invalid_input"]] as const) await expect(get(url), url).rejects.toMatchObject({ code });
   });
 });
+
+describe("copies Articles makes by itself", () => {
+  const AUTO = { auto: true, fromPost: { siteId: "s1", id: "a" } };
+  it("become the person's when they press Save, and stay theirs", async () => {
+    const f = fake();
+    const { page: made } = await put(f, AUTO);
+    expect(made.auto).toBe(true);
+    expect((await f.worker["articles.saved.progress.v1"]({ id: made.id, progress: 0.2 }, f.ctx)).page.auto).toBe(true);
+    expect((await f.worker["articles.saved.progress.v1"]({ id: made.id, progress: 0.2, keep: true }, f.ctx)).page).not.toHaveProperty("auto");
+    expect((await put(f, AUTO)).page, "a newer copy does not take it back").not.toHaveProperty("auto");
+  });
+  it("go after their days, or with their site's offline switch; saved pages stay", async () => {
+    const f = fake({ web: { "https://river.example/feed": rss([{ n: 1, daysAgo: 1 }, { n: 2, daysAgo: 9 }]) } });
+    const { site } = await f.worker["articles.site.follow.v1"]({ feed: "https://river.example/feed" }, f.ctx);
+    const mine = (await put(f, { url: "https://a.example/mine" })).page, from = { siteId: site.id, id: "x" };
+    const copy = (await put(f, { url: "https://a.example/copy", auto: true, fromPost: from, blocks: [p("Words"), img(1)] })).page;
+    await f.worker["articles.saved.picture.v1"]({ id: copy.id, n: 1, src: PNG }, f.ctx);
+    await f.worker["articles.site.update.v1"]({ id: site.id, offline: false }, f.ctx);
+    expect((await f.worker["articles.saved.list.v1"]({}, f.ctx)).pages.map((x) => x.id)).toEqual([mine.id]);
+    expect([...f.store.keys()].filter((k) => k.includes(copy.id))).toEqual([]);
+    const old = (await put(f, { url: "https://a.example/copy", auto: true, fromPost: from })).page;
+    f.store.set(KEYS.saved(old.id), { ...(f.store.get(KEYS.saved(old.id)) as object), savedAt: Date.now() - (LIMITS.autoDays + 1) * 86_400_000 });
+    await f.worker["articles.refresh.v1"]({}, f.ctx);
+    expect((await f.worker["articles.saved.list.v1"]({}, f.ctx)).pages.map((x) => x.id)).toEqual([mine.id]);
+  });
+  it("cannot be made by the Browser", async () => {
+    const f = fake();
+    expect((await f.worker["articles.saved.put.v1"](page(AUTO) as never, f.as(BROWSER))).page).not.toHaveProperty("auto");
+  });
+});
+
+describe("a page the Browser hands over", () => {
+  const bytes = { bodyBase64: PNG.split(",")[1] ?? "", headers: { "content-type": "image/png" } };
+  it("gets the pictures its site would not let the page draw, and waits for the ones it cannot get", async () => {
+    const f = fake({ web: { "https://a.example/2.png": bytes } });
+    const browser = f.as(BROWSER);
+    const { page: made } = await f.worker["articles.saved.put.v1"](page({ blocks: [p("Words"), img(1), img(2), img(3)] }), browser);
+    await f.worker["articles.saved.picture.v1"]({ id: made.id, n: 1, src: PNG }, browser);
+    const { page: first } = await f.worker["articles.saved.done.v1"]({ id: made.id, fetch: true }, browser);
+    expect(first).toMatchObject({ pending: true, pictures: 2 });
+    expect(f.asked.map((a) => a.url).sort(), "the one handed over is not asked for again").toEqual(["https://a.example/2.png", "https://a.example/3.png"]);
+    f.web["https://a.example/3.png"] = bytes;
+    const { page: done } = await f.worker["articles.saved.done.v1"]({ id: made.id, fetch: true }, browser);
+    expect(done).toMatchObject({ pictures: 3 });
+    expect(done).not.toHaveProperty("pending");
+  });
+});

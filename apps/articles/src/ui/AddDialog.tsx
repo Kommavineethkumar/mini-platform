@@ -3,16 +3,16 @@ import { BusyButton, Button, Dialog, Field, Icon, Spinner, useDelayed } from "@m
 import { useEffect, useRef, useState } from "preact/hooks";
 import { call, explain, noConnection } from "../api";
 import { cadenceWords } from "../core/cadence";
-import type { FeedPreview, Site } from "../core/types";
+import type { FeedPreview } from "../core/types";
 import { asAddress } from "./address";
 import type { State, Store } from "./store";
-import { fullDate, hostOf, iso, shortAge } from "./words";
+import { fullDate, hostOf, iso, mine, shortAge } from "./words";
 
 const REST = 550;
 const NOTHING = "This address has no posts to follow. You can still save the page.";
 type Found = { url: string; feeds: FeedPreview[]; note?: string };
 
-const howOften = (f: FeedPreview) => (f.perWeek === undefined ? null : cadenceWords({ id: "", title: f.title, home: f.home, feed: f.feed, addedAt: 0, perWeek: f.perWeek } satisfies Site));
+const howOften = (f: FeedPreview) => cadenceWords(f.perWeek, f.latest[0]?.at);
 /** "example.org/notes/first", the part of an address a person reads. */
 const plainAddress = (url: string) => { try { const u = new URL(url); return hostOf(url) + (u.pathname === "/" ? "" : decodeURI(u.pathname)); } catch { return url; } };
 
@@ -46,7 +46,7 @@ export function AddDialog({ store, state, start, page, onClose, onSite, onSaved 
 
   const feeds = found && found.url === url ? found.feeds : [];
   const follow = async (f: FeedPreview) => { setBusy(f.feed); const site = await store.follow({ feed: f.feed, home: f.home, title: f.title }); setBusy(null); if (site) onClose(); };
-  const saved = url ? state.saved.find((p) => p.url === url) : undefined;
+  const saved = url ? mine(state.saved).find((p) => p.url === url) : undefined;
   const saving = url && url in state.saving ? state.saving[url] ?? { pictures: 0, of: 0 } : null;
   const save = async () => {
     if (!url) return;

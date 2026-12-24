@@ -152,8 +152,8 @@ export async function savePageToRead(tabId: string, captured?: PageActionSource)
       ...(article.byline ? { byline: article.byline.slice(0, 200) } : {}), blocks: saved.blocks, picturesFound: saved.picturesFound,
     });
     // From here the page is saved. A picture that does not go through leaves its place and its caption; the rest still go.
-    for (const [n, src] of saved.pictures.entries()) await mini.call(PICTURE, { id: page.id, n, src }).catch(() => undefined);
-    await mini.call(DONE, { id: page.id }).catch(() => undefined);
+    for (const { n, src } of saved.pictures) await mini.call(PICTURE, { id: page.id, n, src }).catch(() => undefined);
+    await mini.call(DONE, { id: page.id, fetch: true }).catch(() => undefined);
     quietToast(saved.cut ? "Saved to read later. The page is very long, so only the first part was kept." : "Saved to read later", { label: "Open", run: () => openArticles({ page: page.id }) });
   } catch (e) {
     quietToast(`This page wasn’t saved. ${(e as Error).message}`);

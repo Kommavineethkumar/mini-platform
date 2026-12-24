@@ -101,8 +101,8 @@ describe("Save page to read later", () => {
     const put = call.mock.calls[0]?.[1] as { blocks: { t: string; pic?: number }[] };
     expect(Object.keys(put).sort()).toEqual(["blocks", "byline", "picturesFound", "site", "title", "url"]);
     expect(put).toMatchObject({ url: URL_A, title: "Ferries", site: "harbourline.example", byline: "A. Writer", picturesFound: 2 });
-    expect(put.blocks.map((b) => [b.t, b.pic])).toEqual([["p", undefined], ["img", 0], ["p", undefined], ["img", 1], ["p", undefined]]);
-    expect(call.mock.calls.slice(1).map((c) => c[1])).toEqual([{ id: "p1", n: 0, src: DATA }, { id: "p1", n: 1, src: DATA }, { id: "p1" }]);
+    expect(put.blocks.map((b) => [b.t, b.pic])).toEqual([["p", undefined], ["img", 1], ["p", undefined], ["img", 2], ["p", undefined]]);
+    expect(call.mock.calls.slice(1).map((c) => c[1])).toEqual([{ id: "p1", n: 1, src: DATA }, { id: "p1", n: 2, src: DATA }, { id: "p1", fetch: true }]);
     expect(quietToast).toHaveBeenCalledExactlyOnceWith("Saved to read later", { label: "Open", run: expect.any(Function) });
     expect(openView).not.toHaveBeenCalled();
     const open = quietToast.mock.calls[0]?.[1] as { run(): void } | undefined;
@@ -111,7 +111,7 @@ describe("Save page to read later", () => {
   });
   it("a picture that does not go through does not stop the rest", async () => {
     call.mockImplementation(async (action, input) => {
-      if (action === "articles.saved.picture.v1" && (input as { n: number }).n === 0) throw new Error("too big");
+      if (action === "articles.saved.picture.v1" && (input as { n: number }).n === 1) throw new Error("too big");
       return { page: { id: "p1" } };
     });
     await mod.savePageToRead("a");

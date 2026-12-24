@@ -579,6 +579,10 @@
               "id"
             ],
             "description": "The post it is a copy of"
+          },
+          "auto": {
+            "type": "boolean",
+            "description": "A copy Articles makes by itself for a site that is ready offline"
           }
         },
         "required": [
@@ -653,13 +657,17 @@
     {
       "id": "articles.saved.done.v1",
       "title": "Finish saving a page",
-      "description": "Says that all pictures of a page have come. Only for the person, never for an agent.",
+      "description": "Says that all pictures of a page have come, or gets the missing ones from their own addresses first. Only for the person, never for an agent.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "description": "The page's id"
+          },
+          "fetch": {
+            "type": "boolean",
+            "description": "Get the pictures that were not handed over from their own addresses first"
           }
         },
         "required": [
@@ -678,8 +686,9 @@
           "page"
         ]
       },
-      "sideEffect": "local",
-      "handler": "worker"
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 120000
     },
     {
       "id": "articles.saved.list.v1",
@@ -779,6 +788,10 @@
           },
           "finished": {
             "type": "boolean"
+          },
+          "keep": {
+            "type": "boolean",
+            "description": "Move a copy Articles made by itself to Saved"
           }
         },
         "required": [

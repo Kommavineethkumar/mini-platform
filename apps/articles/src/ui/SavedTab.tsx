@@ -9,7 +9,7 @@ import { keyOf, type Reading } from "./params";
 import { Heading, Row } from "./Row";
 import { Rows } from "./Rows";
 import type { State, Store } from "./store";
-import { savedGroup, savedTime, savedWhere, type SavedGroup } from "./words";
+import { mine, savedGroup, savedTime, savedWhere, type SavedGroup } from "./words";
 
 const covers = new Map<string, string | null>();
 /** The page's own picture, or the first letter of its site in the reading face. */
@@ -29,18 +29,18 @@ const GROUPS: [SavedGroup, string][] = [["left", "Left off"], ["unread", "Not st
 
 export function SavedTab({ store, state, reading, onOpen }: { store: Store; state: State; reading: Reading | null; onOpen: (p: SavedPage) => void }) {
   const [query, setQuery] = useState("");
-  const now = reading && keyOf(reading);
-  if (!state.saved.length) return (
+  const now = reading && keyOf(reading), saved = mine(state.saved);
+  if (!saved.length) return (
     <div class="end blank">
       <Sun done={0.5} size={56} />
       <h2 class="end-title">No saved pages yet</h2>
       <p class="end-sub">Press Save while you read a post, or use Add with the address of any page. Its text and pictures stay on this device, so it opens without a connection.</p>
     </div>
   );
-  const found = query.trim() ? state.saved.filter((p) => has(query, p.title, p.site, p.byline, p.excerpt)) : state.saved;
+  const found = query.trim() ? saved.filter((p) => has(query, p.title, p.site, p.byline, p.excerpt)) : saved;
   return (
     <>
-      {state.saved.length > LONG && <Filter value={query} onChange={setQuery} label="Search saved pages" />}
+      {saved.length > LONG && <Filter value={query} onChange={setQuery} label="Search saved pages" />}
       <Rows>
         {GROUPS.map(([id, title]) => {
           const pages = found.filter((p) => savedGroup(p) === id);

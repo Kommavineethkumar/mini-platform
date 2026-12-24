@@ -1,0 +1,74 @@
+// Shared items (CONTRACT § 5, "Shared items"): which item each view shows that teammates can open too, by the app's own word
+// (`shared.show`), and in which team scope. Who has an item open, its discussion and handing it over are all built on this one map.
+//
+// A title or key here goes no further than the workspace or project the view works in. Coming back from a teammate, only a key
+// reaches the app, as `{ sharedItem: key }`: never other view params, which no app wrote for a stranger (state/openLink.ts).
+import { computed, signal } from "@preact/signals";
+import type { CollabScope, Context } from "@mini/types";
+import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type SharedItem } from "@mini/types/sharedItem";
+import { appCollabMode, frameCollabScopes } from "./collabScope";
+import { CORE } from "./layout";
+import { appById, contexts, openView } from "./store";
+
+interface Said extends SharedItem { appId: string; viewId: string; bound: Context | undefined }
+
+/** What a view shows, and the team scope it works in. */
+export interface SharedView extends SharedItem { itemId: string; appId: string; viewId: string; scope: CollabScope }
+
+const said = signal<ReadonlyMap<string, Said>>(new Map());
+
+/** View `itemId` said which item it shows; null for none. */
+export function sharedSaid(itemId: string, item: Said | null): void {
+  const cur = said.peek().get(itemId);
+  if (!item) { sharedForgot(itemId); return; }
+  if (cur && cur.key === item.key && cur.title === item.title && cur.bound === item.bound && cur.viewId === item.viewId) return;
+  said.value = new Map(said.peek()).set(itemId, item);
+}
+
+/** The view's document is gone or starts over: what it said no longer holds. */
+export function sharedForgot(itemId: string): void {
+  if (!said.peek().has(itemId)) return;
+  const next = new Map(said.peek());
+  next.delete(itemId);
+  said.value = next;
+}
+
+/** The views that show a shared item, by view item id. Views in a personal workspace or a personal copy are left out: nobody else is there. */
+export const sharedViews = computed<ReadonlyMap<string, SharedView>>(() => {
+  const out = new Map<string, SharedView>();
+  if (!said.value.size) return out;
+  const tree = contexts.value;
+  for (const [itemId, s] of said.value) {
+    const scope = frameCollabScopes(s.appId, tree, s.bound, appCollabMode.value[s.appId])?.scope;
+    if (scope && scope.kind !== "personal") out.set(itemId, { itemId, appId: s.appId, viewId: s.viewId, key: s.key, title: s.title, scope });
+  }
+  return out;
+});
+
+/** One name for an item across this window: its scope, its app and its key. */
+export const sharedRef = (scopeKey: string, appId: string, key: string): string => JSON.stringify([scopeKey, appId, key]);
+
+/** What the team has on each item, by `sharedRef`. Filled by the discussions; an item without an entry has nothing on offer. */
+export const sharedInfos = signal<ReadonlyMap<string, SharedInfo>>(new Map());
+
+export const sharedInfoOf = (v: Pick<SharedView, "scope" | "appId" | "key">): SharedInfo =>
+  sharedInfos.value.get(sharedRef(v.scope.key, v.appId, v.key)) ?? NO_SHARED_INFO;
+
+/** An app's `shared.ask`: who draws the discussion and the hand-over listens here. */
+export const sharedAsked = signal<{ view: SharedView; act: SharedAsk } | null>(null);
+export function askShared(itemId: string, act: SharedAsk): void {
+  const view = sharedViews.peek().get(itemId);
+  if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act };
+}
+
+/**
+ * Open the item a teammate has open, discussed or handed over. All three come from somebody else: the app must be one of this
+ * workspace's, the view one it lists (else its first), and the key is the only thing the app is given.
+ */
+export function openShared(appId: string, key: string, viewId?: string): string | null {
+  const app = appById.peek().get(appId);
+  const clean = parseSharedKey(key);
+  if (appId === CORE || !app || !clean) return null;
+  const view = app.manifest.views.find((v) => v.id === viewId && v.unlisted !== true)?.id;
+  return openView({ appId, ...(view ? { viewId: view } : {}), params: { [SHARED_PARAM]: clean } });
+}

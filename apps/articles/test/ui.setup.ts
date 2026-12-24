@@ -1,6 +1,7 @@
 // The view over the stand-in host of lab/fake.ts. `mini` is a proxy, so each test starts with a fresh host.
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { beforeAll } from "vitest";
 import { sample, type Sample } from "../lab/data";
 import { makeFake, type Fake } from "../lab/fake";
 
@@ -37,3 +38,5 @@ export async function start(o: { width?: number; params?: unknown; change?: (s: 
   await settle();
 }
 export const stop = () => { act(() => render(null, root)); document.querySelector("#mini-overlay-root")?.replaceChildren(); };
+// The first import of the whole app takes a while on a busy computer; it is not part of what a test measures.
+beforeAll(async () => { await import("../src/ui/App"); }, 60_000);

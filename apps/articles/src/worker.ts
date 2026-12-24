@@ -11,7 +11,7 @@ import { fetchPage, fetchPicture } from "./core/fetchPage";
 import { findFeeds } from "./core/find";
 import { fail } from "./core/net";
 import { refresh } from "./core/refresh";
-import { finishPage, getPage, putPage, putPicture, readTo, removePage, restorePage, searchPages } from "./core/saved";
+import { dropAuto, fetchMissing, waits, finishPage, getPage, putPage, putPicture, readTo, removePage, restorePage, searchPages } from "./core/saved";
 import { follow, restoreSite, syncSchedule, unfollow, updateSite } from "./core/sites";
 import { change, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicPost, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPost } from "./core/store";
 import { ARTICLES_APP, BROWSER_APP, KEYS, type Actions, type Post, type PostBody } from "./core/types";
@@ -79,6 +79,7 @@ export default defineWorker<All>({
     allowed(ctx);
     const site = await unfollow(ctx, idOf(input?.id));
     if (!site) return { removed: false };
+    await quietly(ctx, "copies", () => dropAuto(ctx, site.id));
     await quietly(ctx, "sweep", () => sweep(ctx));
     await pushWidget(ctx);
     return { removed: true, undo: undoUnfollow(site) };
@@ -93,7 +94,9 @@ export default defineWorker<All>({
 
   async "articles.site.update.v1"(input, ctx) {
     allowed(ctx);
-    return { site: publicSite(await updateSite(ctx, { ...input, id: idOf(input?.id) })) };
+    const site = await updateSite(ctx, { ...input, id: idOf(input?.id) });
+    if (input.offline === false) await quietly(ctx, "copies", () => dropAuto(ctx, site.id));
+    return { site: publicSite(site) };
   },
 
   async "articles.refresh.v1"(input, ctx) {
@@ -103,6 +106,7 @@ export default defineWorker<All>({
     if (input?.id === undefined) {
       // A check with nobody waiting for it is the time to tidy up, and to put back an hourly check that is not there.
       await quietly(ctx, "sweep", () => sweep(ctx));
+      await quietly(ctx, "copies", () => dropAuto(ctx));
       await quietly(ctx, "schedule", async () => syncSchedule(ctx, await following(ctx)));
     }
     return out;
@@ -175,8 +179,8 @@ export default defineWorker<All>({
   async "articles.saved.put.v1"(input, ctx) {
     allowed(ctx, true);
     // The Browser saves the page in front of the person; which post that is a copy of is for Articles to say.
-    const { fromPost, ...page } = input;
-    const put = await putPage(ctx, { ...page, ...(fromPost && !isBrowser(ctx) ? { fromPost } : {}) });
+    const { fromPost, auto, ...page } = input;
+    const put = await putPage(ctx, { ...page, ...(isBrowser(ctx) ? {} : { ...(fromPost ? { fromPost } : {}), ...(auto ? { auto } : {}) }) });
     return { page: publicPage(put.page), replaced: put.replaced };
   },
 
@@ -187,7 +191,13 @@ export default defineWorker<All>({
 
   async "articles.saved.done.v1"(input, ctx) {
     allowed(ctx, true);
-    return { page: publicPage(await finishPage(ctx, idOf(input?.id))) };
+    const id = idOf(input?.id);
+    if (input.fetch === true) {
+      await fetchMissing(ctx, id);
+      const { page } = await getPage(ctx, id);
+      if (waits(page)) return { page: publicPage(page) };
+    }
+    return { page: publicPage(await finishPage(ctx, id)) };
   },
 
   async "articles.saved.list.v1"(input, ctx) {
@@ -236,6 +246,6 @@ export default defineWorker<All>({
   async "articles.launcher.saved.v1"(input, ctx) {
     allowed(ctx);
     const query = typeof input?.query === "string" ? input.query : "";
-    return savedScreen((await searchPages(ctx, query)).pages, query);
+    return savedScreen((await searchPages(ctx, query)).pages.filter((p) => !p.auto), query);
   },
 });

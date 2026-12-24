@@ -40,9 +40,9 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     "articles.posts.mark.v1": ({ items, read }) => { const ids = new Set(items.map((i) => i.id)); data.posts = data.posts.map((p) => { if (!ids.has(p.id)) return p; const { readAt: _r, ...rest } = p; return read ? { ...rest, readAt: Date.now() } : rest; }); return { changed: ids.size }; },
     "articles.page.fetch.v1": ({ url }) => ({ url, html: data.pages[url] ?? `<html><head><title>A page of its own</title></head><body><p>This text was fetched from the page itself.</p></body></html>` }),
     "articles.picture.fetch.v1": ({ url }) => ({ src: need(data.pictures[url]) }),
-    "articles.saved.put.v1": ({ url, title, site: from, byline, blocks, picturesFound = 0, fromPost }) => {
+    "articles.saved.put.v1": ({ url, title, site: from, byline, blocks, picturesFound = 0, fromPost, auto }) => {
       const id = `page${++made}`, words = JSON.stringify(blocks).split(/\s+/).length;
-      const p: SavedPage = { id, url, title, site: from ?? new URL(url).hostname, ...(byline ? { byline } : {}), excerpt: "", savedAt: Date.now(), words, bytes: 9000 + JSON.stringify(blocks).length, pictures: 0, picturesFound, pending: true };
+      const p: SavedPage = { id, url, title, site: from ?? new URL(url).hostname, ...(byline ? { byline } : {}), excerpt: "", savedAt: Date.now(), words, bytes: 9000 + JSON.stringify(blocks).length, pictures: 0, picturesFound, pending: true, ...(auto ? { auto: true } : {}) };
       data.saved = [p, ...data.saved]; data.savedBlocks[id] = blocks as Block[];
       if (fromPost) link(fromPost.id, id);
       return { page: p, replaced: false };
@@ -51,7 +51,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     "articles.saved.done.v1": ({ id }) => { const { pending: _p, ...rest } = page(id); data.saved = data.saved.map((x) => (x.id === id ? rest : x)); return { page: rest }; },
     "articles.saved.list.v1": () => ({ pages: data.saved, bytes: data.saved.reduce((n, p) => n + p.bytes, 0) }),
     "articles.saved.get.v1": ({ id }) => ({ page: page(id), body: { blocks: data.savedBlocks[id] ?? [] } }),
-    "articles.saved.progress.v1": ({ id, progress, finished }) => ({ page: edit(id, { progress, openedAt: Date.now(), ...(finished ? { finishedAt: Date.now() } : {}) }) }),
+    "articles.saved.progress.v1": ({ id, progress, finished, keep }) => ({ page: edit(id, { ...(keep ? { auto: undefined } : {}), progress, openedAt: Date.now(), ...(finished ? { finishedAt: Date.now() } : {}) }) }),
     "articles.saved.remove.v1": ({ id }) => { gone.saved.set(id, page(id)); data.saved = data.saved.filter((p) => p.id !== id); link(id); return { removed: true }; },
     "articles.saved.restore.v1": ({ id }) => { const p = need(gone.saved.get(id)); data.saved = [p, ...data.saved]; return { page: p }; },
   };
@@ -68,6 +68,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     call, view: { id: "main", params: o.params }, ready: async () => {},
     on: (event: string, f: (v: unknown) => void) => { const set = heard.get(event) ?? new Set(); heard.set(event, set.add(f)); return () => { set.delete(f); }; },
     onViewParams: (f: (p: unknown) => void) => { onParams = f; if (o.params) f(o.params); return () => { onParams = null; }; },
+    onActive: (f: (on: boolean) => void) => { f(true); return () => {}; },
     ui: { setTitle: (t: string) => { titles.push(t); } },
     intents: { send: async (req: { data: { url: string } }) => { opened.push(req.data.url); return { ok: true, handler: "dev.mini.browser" }; } },
     kv: { get: async (k: string) => { const m = /^savedpic:(.+):(\d+)$/.exec(k); return (m ? data.pictures[`${m[1]}:${m[2]}`] : kv.get(k)) ?? null; }, set: async (k: string, v: unknown) => { kv.set(k, v); } },

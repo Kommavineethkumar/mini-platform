@@ -1,7 +1,7 @@
 // New: one edition with a beginning and an end. Quiet sites first, a busy one folded, and a clear last line.
 import { Button, Spinner, useDelayed } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { cadenceWords, orderQuietFirst } from "../core/cadence";
+import { orderQuietFirst } from "../core/cadence";
 import type { Post } from "../core/types";
 import { Rhythm, Sun } from "./marks";
 import { keyOf, type Reading } from "./params";
@@ -9,10 +9,10 @@ import { PostRow } from "./PostRow";
 import { Heading } from "./Row";
 import { Rows } from "./Rows";
 import type { State, Store } from "./store";
-import { editionOf, editionWords, longAgo, plural } from "./words";
+import { editionOf, editionWords, longAgo, plural, rhythmWords } from "./words";
 
 /** The edition in the order it is drawn, for "next post" too. */
-export const inOrder = (s: Pick<State, "sites" | "news">): Post[] => orderQuietFirst(s.sites, s.news).flatMap((g) => [...g.posts, ...g.folded]);
+export const inOrder = (s: Pick<State, "sites" | "news">): Post[] => orderQuietFirst(s.sites, s.news).flatMap((g) => [...g.shown, ...g.folded]);
 export const lastLook = (s: Pick<State, "sites">): number | undefined => {
   const all = s.sites.map((x) => x.checkedAt ?? 0);
   return all.length ? Math.max(...all) || undefined : undefined;
@@ -43,19 +43,19 @@ export function NewTab({ store, state, reading, onOpen }: { store: Store; state:
       )}
       {waiting > 0 && <div class="arrived"><Button size="sm" onClick={() => store.showWaiting()}>{`Show ${plural(waiting, "more new post")}`}</Button></div>}
       <Rows>
-        {groups.map(({ site, posts, folded }) => (
+        {groups.map(({ site, shown, folded }) => (
           <section key={site.id} class="group" aria-labelledby={`site-${site.id}`}>
-            <Heading id={`site-${site.id}`} side={<Rhythm posts={state.bySite[site.id]} />} title={site.title} sub={cadenceWords(site)} />
+            <Heading id={`site-${site.id}`} side={<Rhythm posts={state.bySite[site.id]} />} title={site.title} sub={rhythmWords(site, state.bySite[site.id])} />
             {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
             <ul role="list">
-              {posts.map(row)}
+              {shown.map(row)}
               {unfolded.has(site.id) ? folded.map(row) : folded.length > 0 && (
                 <li class="row fold"><div class="row-side" /><div class="row-main">
                   <button type="button" class="row-hit" data-row={`more:${site.id}`} aria-expanded={false} onClick={(e) => {
                     const list = (e.currentTarget as HTMLElement).closest("ul");
                     setUnfolded(new Set([...unfolded, site.id]));
                     // The button is gone once the rest shows: the keyboard goes on with the first of them.
-                    requestAnimationFrame(() => list?.querySelectorAll<HTMLElement>("[data-row]")[posts.length]?.focus());
+                    requestAnimationFrame(() => list?.querySelectorAll<HTMLElement>("[data-row]")[shown.length]?.focus());
                   }}>{`${folded.length} more from ${site.title}`}</button>
                 </div></li>
               )}

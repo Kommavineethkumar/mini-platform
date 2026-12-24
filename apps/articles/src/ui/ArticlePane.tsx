@@ -2,7 +2,7 @@
 import { BusyButton, Button, ErrorNote, Icon, MenuItem, MenuSep, useDelayed } from "@mini/kit";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { explain, noConnection, openAddress } from "../api";
-import { minutesFor } from "../core/cadence";
+import { readingMinutes } from "../core/cadence";
 import type { Post } from "../core/types";
 import { wholePost } from "../view/savePage";
 import { readArticle, withoutTitle, type Article, type Short } from "./article";
@@ -62,7 +62,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const site = post && state.sites.find((s) => s.id === post.siteId);
   const name = post?.title ?? page?.title ?? "", url = post?.url ?? page?.url ?? "";
   const words = got?.page?.words ?? post?.words ?? page?.words ?? 0;
-  const savedHere = got?.pageId;
+  const savedHere = got?.pageId, isSaved = !!page && !page.auto;
 
   const load = useCallback(() => {
     setError(null);
@@ -111,6 +111,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const isSaving = url in state.saving;
   const save = () => {
     if (isSaving || !url) return;
+    if (page?.auto) { void store.keepAuto(page); return; }
     if (page) { void store.remove(page); if (reading.kind === "page") onBack(); return; }
     // The start of a post is not worth keeping: without its text the whole page is fetched and saved.
     void store.save({ url, title: name, ...(post ? { post } : {}), ...(got && !got.short ? { blocks: got.blocks } : {}) });
@@ -135,8 +136,8 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
       <div class="bar" data-scrolled={scrolled ? "" : undefined}>
         {!beside && <Button kind="ghost" icon="left" onClick={onBack}>Back</Button>}
         <span class="bar-title ell" aria-hidden="true">{name}</span>
-        <Button kind="ghost" icon={page && !isSaving ? "check" : "bookmark"} pressed={!!page && !isSaving} disabled={isSaving || !url} onClick={save} title={page ? "Remove from Saved" : "Keep this on your device"}>
-          {isSaving ? (saving?.of ? `Saving ${saving.pictures} of ${saving.of}` : "Saving…") : page ? "Saved" : "Save"}
+        <Button kind="ghost" icon={isSaved && !isSaving ? "check" : "bookmark"} pressed={isSaved && !isSaving} disabled={isSaving || !url} onClick={save} title={isSaved ? "Remove from Saved" : "Keep this on your device"}>
+          {isSaving ? (saving?.of ? `Saving ${saving.pictures} of ${saving.of}` : "Saving…") : isSaved ? "Saved" : "Save"}
         </Button>
         {!tight && <Button kind="ghost" icon="globe" disabled={!url} onClick={open}>Open page</Button>}
         <MoreMenu label="More for this article">{(close) => <>
@@ -159,7 +160,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
               {post ? <time dateTime={iso(post.at)}>{fullDate(post.at)}</time> : page && <span>{`Saved ${fullDate(page.savedAt)}`}</span>}
             </p>
             <h1 ref={title} tabIndex={-1} dir="auto">{name}</h1>
-            <p class="art-by">{(post?.author || page?.byline) && <span dir="auto">{post?.author || page?.byline}</span>}{words > 0 && !got?.short && <span>{plural(minutesFor(words), "minute")}</span>}</p>
+            <p class="art-by">{(post?.author || page?.byline) && <span dir="auto">{post?.author || page?.byline}</span>}{words > 0 && !got?.short && <span>{plural(readingMinutes(words), "minute")}</span>}</p>
           </header>
           {error && <div class="art-error"><ErrorNote error={error} /><Button onClick={() => void load()}>Try again</Button></div>}
           {!got && !error && slow && <ArticleSkeleton />}

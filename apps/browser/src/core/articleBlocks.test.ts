@@ -64,25 +64,25 @@ return  17:40</pre>
     expect({ pictures, picturesFound, cut }).toEqual({ pictures: [], picturesFound: 0, cut: false });
   });
 
-  it("numbers the pictures the page gave up, and keeps the address of the ones it did not", () => {
+  it("numbers the pictures, and hands over the ones the page gave up", () => {
     const img = (i: number, src: string) => `<figure><img data-mini-img="${i}" data-mini-w="800" data-mini-h="500" src="${src}" alt="Boat ${i}"><figcaption>Caption ${i}</figcaption></figure>`;
     const a = read(`<p>${P}.</p>${img(0, "/a.jpg")}<p>${P} still.</p>${img(1, "https://cdn.example/b.jpg")}<p>${P} yet.</p>${img(2, "data:image/gif;base64,AA")}${img(3, "data:image/gif;base64,BB")}`);
     expect(figuresWanted(a).map((w) => w.i)).toEqual([0, 1, 2, 3]);
     const s = articleBlocks(withFigures(a, new Map([[0, DATA], [2, `${DATA}BBBB`]])), PAGE);
     expect(s.blocks.filter((b) => b.t === "img")).toEqual([
-      { t: "img", src: "https://harbourline.example/a.jpg", alt: "Boat 0", caption: "Caption 0", w: 800, h: 500, pic: 0 },
-      { t: "img", src: "https://cdn.example/b.jpg", alt: "Boat 1", caption: "Caption 1", w: 800, h: 500 },
-      { t: "img", src: PAGE, alt: "Boat 2", caption: "Caption 2", w: 800, h: 500, pic: 1 },
+      { t: "img", src: "https://harbourline.example/a.jpg", alt: "Boat 0", caption: "Caption 0", w: 800, h: 500, pic: 1 },
+      { t: "img", src: "https://cdn.example/b.jpg", alt: "Boat 1", caption: "Caption 1", w: 800, h: 500, pic: 2 },
+      { t: "img", src: PAGE, alt: "Boat 2", caption: "Caption 2", w: 800, h: 500, pic: 3 },
     ]);
     expect(s.blocks.at(-1), "no picture and no address: its caption is still words to read").toEqual({ t: "p", spans: [{ text: "Caption 3" }] });
-    expect(s.pictures).toEqual([DATA, `${DATA}BBBB`]);
+    expect(s.pictures).toEqual([{ n: 1, src: DATA }, { n: 3, src: `${DATA}BBBB` }]);
     expect(s.picturesFound).toBe(4);
   });
 
   it("leaves out a picture too big for Articles, and says when the page is", () => {
     const big = `data:image/jpeg;base64,${"A".repeat(SAVED_LIMITS.picture)}`;
     const figure = { t: "figure" as const, text: "", alt: "", img: 0, from: "/a.jpg", src: big };
-    expect(articleBlocks({ blocks: [figure] }, PAGE)).toEqual({ blocks: [{ t: "img", src: "https://harbourline.example/a.jpg", alt: "" }], pictures: [], picturesFound: 1, cut: false });
+    expect(articleBlocks({ blocks: [figure] }, PAGE)).toEqual({ blocks: [{ t: "img", src: "https://harbourline.example/a.jpg", alt: "", pic: 1 }], pictures: [], picturesFound: 1, cut: false });
     // Counted in bytes, as storage does: these letters are three bytes each.
     const long = articleBlocks({ blocks: Array.from({ length: 50 }, () => ({ t: "p" as const, text: "海".repeat(10_000) })) }, PAGE);
     expect(long.cut).toBe(true);

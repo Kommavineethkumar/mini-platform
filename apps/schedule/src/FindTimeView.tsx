@@ -2,7 +2,9 @@
 // on the event. A press only fills in the form: nothing is saved until Save, and nobody is told.
 import { useId, useMemo, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
-import { clashSaid, clashesAt, fitsWorkDay, goesBy, LOOK_DAYS, peopleOn, slotLabel, timesThatSuit, unknownHere } from "./findTime";
+import type { SharedBusy } from "./busy";
+import { clashSaid, clashesAt, fitsWorkDay, goesBy, LOOK_DAYS, peopleOn, slotLabel, timesThatSuit, unknownHere, type Clash } from "./findTime";
+import { samePerson } from "./freeTime";
 import { workDay } from "./lengths";
 import { addDays, clock, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 
@@ -20,13 +22,33 @@ export interface FindTimeProps {
   me: Person;
   /** This person has Only me events beside the schedule, and they are counted. */
   onlyMe: boolean;
+  /** When other people here are busy, as they share it, and whether that could not be loaded. */
+  shared: readonly SharedBusy[];
+  sharedMissing: boolean;
   offline: boolean;
   now: number;
   hour12: boolean;
   onPick: (span: Span) => void;
 }
 
-export function FindTime({ value, except, series, stored, me, onlyMe, offline, now, hour12, onPick }: FindTimeProps) {
+function Clashes({ clashes, me }: { clashes: Clash[]; me: Person }) {
+  return (
+    <div class="suit-clash" role="status">
+      {clashes.slice(0, SAID).map((c, i) => <p key={i}><Icon name="info" size={12} /><span>{clashSaid(c, me)}.</span></p>)}
+      {clashes.length > SAID && <p><Icon name="info" size={12} /><span>{clashes.length - SAID} more {clashes.length === SAID + 1 ? "event is" : "events are"} in the way then.</span></p>}
+    </div>
+  );
+}
+
+/** With "Find a time" off, the form still says when someone on the event shares that they are busy at the chosen time. */
+export function BusyThen({ value, shared, me, now }: { value: ScheduleEvent; shared: readonly SharedBusy[]; me: Person; now: number }) {
+  // This person's own events are in their own sight already.
+  const others = peopleOn(value).filter((p) => !samePerson(p, me));
+  const { start, end } = value;
+  return <div class="suit suit-then"><Clashes clashes={end <= now ? [] : clashesAt([], others, me, { start, end }, shared)} me={me} /></div>;
+}
+
+export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, offline, now, hour12, onPick }: FindTimeProps) {
   const heading = useId();
   const { start, end } = value;
   // Where the search starts: the day the person chose. It stays there after a press, so the list does not move under the pointer.
@@ -37,18 +59,17 @@ export function FindTime({ value, except, series, stored, me, onlyMe, offline, n
   const ahead = useMemo(() => expandEvents(others, { start: from, end: addDays(from, LOOK_DAYS) }), [others, from]);
   const people = peopleOn(value);
   const fits = fitsWorkDay(end - start, from);
-  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, people, me, length: end - start, fromDay: from, now });
-  const clashes = series || end <= now ? [] : clashesAt(expandEvents(others, { start, end }), people, me, { start, end });
+  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, shared, people, me, length: end - start, fromDay: from, now });
+  const clashes = series || end <= now ? [] : clashesAt(expandEvents(others, { start, end }), people, me, { start, end }, shared);
   const hours = workDay(from);
   const [opens, closes] = [clock(hours.from, hour12), clock(hours.to, hour12)];
   const repeats = (value.repeat ?? "none") !== "none";
 
+  const until = Math.max(end, ...slots.map((s) => s.end));
+
   return (
     <section class="suit" aria-labelledby={heading}>
-      <div class="suit-clash" role="status">
-        {clashes.slice(0, SAID).map((c, i) => <p key={i}><Icon name="info" size={12} /><span>{clashSaid(c, me)}.</span></p>)}
-        {clashes.length > SAID && <p><Icon name="info" size={12} /><span>{clashes.length - SAID} more {clashes.length === SAID + 1 ? "event is" : "events are"} in the way then.</span></p>}
-      </div>
+      <Clashes clashes={clashes} me={me} />
       <h3 class="lbl" id={heading}>Times that suit everyone</h3>
       {series ? <p class="suit-by">This event already repeats, and its date is its first day. Moving it would move every time, so no other day is offered here.</p>
         : !fits ? <p class="suit-by">This event is longer than a working day ({opens} to {closes}), so no times are offered.</p>
@@ -65,7 +86,7 @@ export function FindTime({ value, except, series, stored, me, onlyMe, offline, n
               );
             })}
           </ul>}
-      <p class="suit-by">{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me) })}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
+      <p class="suit-by">{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing } })}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
     </section>
   );
 }

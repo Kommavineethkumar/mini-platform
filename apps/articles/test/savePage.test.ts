@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const call = vi.hoisted(() => vi.fn());
 const load = vi.hoisted(() => vi.fn());
-vi.mock("@mini/sdk", () => ({ mini: { call, onActive: (cb: (a: boolean) => void) => { cb(true); return () => {}; } } }));
+const stored = vi.hoisted(() => new Set<string>());
+vi.mock("@mini/sdk", () => ({ mini: { call, kv: { get: async (k: string) => (stored.has(k) ? "data:image/webp;base64,A" : null) }, onActive: (cb: (a: boolean) => void) => { cb(true); return () => {}; } } }));
 vi.mock("../src/view/pictures", () => ({ keepable: load, loadPicture: load }));
 
 import type { Block, Post, SavedPage, Site } from "../src/core/types";
@@ -78,7 +79,7 @@ describe("saving a page", () => {
     await expect(savePage({ url: "https://quay.test/b", title: "B", blocks: many })).rejects.toThrow("no longer saved");
   });
 
-  it("stays unfinished when the connection goes, and is finished from where it stopped", async () => {
+  it("stays unfinished when the connection goes, and only gets what is missing later", async () => {
     const blocks = [img(1), img(2), img(3), img(4)];
     vi.stubGlobal("navigator", { onLine: false });
     load.mockImplementation(async (src: string) => (/[12]\.jpg/.test(src) ? { src: "data:image/webp;base64,A", w: 1, h: 1 } : null));
@@ -89,6 +90,7 @@ describe("saving a page", () => {
     vi.stubGlobal("navigator", { onLine: true });
     load.mockReset().mockResolvedValue({ src: "data:image/webp;base64,A", w: 1, h: 1 });
     log = [];
+    stored.add("savedpic:s1:1").add("savedpic:s1:2");
     const steps: number[] = [];
     const done = await finishPending(page, { blocks: numberPictures(blocks).blocks }, (s) => steps.push(s.pictures));
     expect(named("articles.saved.picture.v1").map((i) => i.n)).toEqual([3, 4]);

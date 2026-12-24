@@ -3,6 +3,7 @@
 import { countWords } from "./cadence";
 import { blocksText, cleanBlocks, jsonBytes, pictureNumbers } from "./cleanBlocks";
 import { isPictureData } from "./bytes";
+import { fetchPicture } from "./fetchPage";
 import { hash } from "./hash";
 import { fail, type Ctx } from "./net";
 import { all, change, del, deletePictures, get, KEPT_DAYS, keptPageKey, PREFIX, set, type Kept, type StoredPage, type StoredPost } from "./store";
@@ -26,7 +27,7 @@ async function markPost(ctx: Ctx, from: StoredPage["from"], id: string, saved: b
   });
 }
 
-export interface PutInput { url: string; title: string; site?: string; byline?: string; blocks: Block[]; picturesFound?: number; fromPost?: { siteId: string; id: string } }
+export interface PutInput { url: string; title: string; site?: string; byline?: string; blocks: Block[]; picturesFound?: number; fromPost?: { siteId: string; id: string }; auto?: boolean }
 
 export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: StoredPage; replaced: boolean }> {
   const address = absolute(input.url);
@@ -43,7 +44,7 @@ export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: Stored
     id, url, title: line(input.title, LIMITS.title) || siteOf(url), site: line(input.site, 120) || siteOf(url), ...(byline ? { byline } : {}),
     excerpt: line(prose || text, LIMITS.summary), savedAt: Date.now(), words: countWords(text), bytes: jsonBytes(body), pictures: 0,
     picturesFound: Math.max(want.length, typeof found === "number" && Number.isInteger(found) && found >= 0 ? Math.min(found, 10_000) : 0),
-    ...(want.length ? { pending: true, want } : {}), ...(from ? { from } : {}),
+    ...(want.length ? { pending: true, want } : {}), ...(from ? { from } : {}), ...(input.auto === true ? { auto: true } : {}),
   };
   // The old copy goes, and so does one removed earlier: its pictures belong to other blocks.
   await deletePictures(ctx, id);
@@ -54,7 +55,9 @@ export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: Stored
     replaced = !!cur;
     // How far a person has read is theirs, whatever the page has become.
     const keep = cur ? { ...(cur.progress !== undefined ? { progress: cur.progress } : {}), ...(cur.openedAt !== undefined ? { openedAt: cur.openedAt } : {}), ...(cur.finishedAt !== undefined ? { finishedAt: cur.finishedAt } : {}), ...(cur.from && !from ? { from: cur.from } : {}) } : {};
-    return { ...made, ...keep };
+    // A page the person saved stays theirs when Articles gets a newer copy of it by itself.
+    const { auto, ...rest } = made;
+    return { ...rest, ...keep, ...(auto && (!cur || cur.auto) ? { auto } : {}) };
   });
   await markPost(ctx, from, id, true);
   return { page: page ?? made, replaced };
@@ -73,6 +76,34 @@ export async function putPicture(ctx: Ctx, input: { id: string; n: number; src: 
   });
   return { kept: now?.sizes?.[input.n] !== undefined };
 }
+
+const FETCH_AT_ONCE = 4;
+/** Left for writing what was fetched, before the worker's time is up. */
+const FETCH_LAST_START = 28_000;
+
+/**
+ * Gets the pictures a page still waits for from their own addresses. The Browser can only hand over a picture its site lets it draw, and
+ * most come from another address than the page. One that is too large to keep as it is waits for the view, which can make it smaller.
+ */
+export async function fetchMissing(ctx: Ctx, id: string): Promise<void> {
+  const page = await get<StoredPage>(ctx, KEYS.saved(id));
+  if (!page?.pending) return;
+  const body = await get<SavedBody>(ctx, KEYS.savedBody(id));
+  const missing = new Map((body?.blocks ?? []).flatMap((b) => (b.t === "img" && b.pic !== undefined && page.want?.includes(b.pic) && page.sizes?.[b.pic] === undefined && absolute(b.src) !== page.url ? [[b.pic, b.src] as const] : [])));
+  const queue = [...missing];
+  const work = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      if (ctx.deadlineAt !== undefined && ctx.deadlineAt - Date.now() < FETCH_LAST_START) return;
+      const [n, src] = next;
+      const got = await fetchPicture(ctx, src).catch(() => null);
+      if (got) await putPicture(ctx, { id, n, src: got.src });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FETCH_AT_ONCE, queue.length) }, work));
+}
+
+/** Does it still wait for a picture that has an address to get it from? */
+export const waits = (page: StoredPage): boolean => !!page.pending && (page.want ?? []).some((n) => page.sizes?.[n] === undefined);
 
 /** All pictures that will come have come: the ones that did not are taken out of the blocks, and the page's size is counted. */
 export async function finishPage(ctx: Ctx, id: string): Promise<StoredPage> {
@@ -117,14 +148,14 @@ export async function getPage(ctx: Ctx, id: string): Promise<{ page: StoredPage;
   return { page, body: (await get<SavedBody>(ctx, KEYS.savedBody(id))) ?? { blocks: [] } };
 }
 
-export async function readTo(ctx: Ctx, input: { id: string; progress: number; finished?: boolean }): Promise<StoredPage> {
+export async function readTo(ctx: Ctx, input: { id: string; progress: number; finished?: boolean; keep?: boolean }): Promise<StoredPage> {
   if (typeof input.progress !== "number" || !Number.isFinite(input.progress)) throw fail("invalid_input", "progress is a number from 0 to 1.");
   const now = Date.now(), progress = Math.round(Math.min(1, Math.max(0, input.progress)) * 1000) / 1000;
   const page = await change<StoredPage>(ctx, KEYS.saved(input.id), (cur) => {
     if (!cur) return undefined;
-    const { finishedAt, ...rest } = cur;
+    const { finishedAt, auto, ...rest } = cur;
     const end = input.finished === true ? (finishedAt ?? now) : input.finished === false ? undefined : finishedAt;
-    return { ...rest, progress, openedAt: now, ...(end !== undefined ? { finishedAt: end } : {}) };
+    return { ...rest, progress, openedAt: now, ...(end !== undefined ? { finishedAt: end } : {}), ...(auto && input.keep !== true ? { auto } : {}) };
   });
   if (!page) throw fail("not_found", GONE);
   return page;
@@ -149,4 +180,16 @@ export async function restorePage(ctx: Ctx, id: string): Promise<StoredPage> {
   await del(ctx, keptPageKey(id));
   await markPost(ctx, kept.it.from, id, true);
   return kept.it;
+}
+
+/** Lets go of copies that Articles made by itself: the ones of a site, or the ones past their days. Nobody saved them, so nothing is kept to put back. */
+export async function dropAuto(ctx: Ctx, siteId?: string, now = Date.now()): Promise<number> {
+  const gone = (await pageList(ctx)).filter((p) => p.auto && (siteId !== undefined ? p.from?.siteId === siteId : now - p.savedAt > LIMITS.autoDays * 86_400_000));
+  for (const p of gone) {
+    await deletePictures(ctx, p.id);
+    await del(ctx, KEYS.savedBody(p.id));
+    await del(ctx, KEYS.saved(p.id));
+    await markPost(ctx, p.from, p.id, false);
+  }
+  return gone.length;
 }

@@ -18,8 +18,8 @@ export type SavedBlock =
 
 export interface SavedArticle {
   blocks: SavedBlock[];
-  /** The pictures to hand over, by their number: `pictures[n]` belongs to the block with `pic: n`. */
-  pictures: string[];
+  /** The pictures drawn here, each with its number `n`, from 1: it belongs to the block with `pic: n`. A number without one is a picture its site would not let the page give up; Articles gets it from its address. */
+  pictures: { n: number; src: string }[];
   /** How many pictures the article has, kept or not. */
   picturesFound: number;
   /** The page was longer than Articles keeps, so only its first part is here. */
@@ -27,7 +27,7 @@ export interface SavedArticle {
 }
 
 /** Articles keeps a page's text in one storage value of 1 MB, and each picture in another (its LIMITS.blocks and LIMITS.picture). */
-export const SAVED_LIMITS = { blocks: 4000, bytes: 900_000, code: 200_000, picture: 900_000 };
+export const SAVED_LIMITS = { blocks: 4000, bytes: 900_000, code: 200_000, picture: 900_000, pictures: 60 };
 
 const bytes = new TextEncoder();
 const sizeOf = (b: SavedBlock) => bytes.encode(JSON.stringify(b)).length + 1;
@@ -74,8 +74,8 @@ export function articleBlocks(article: Pick<Article, "blocks" | "notes">, page: 
   const label = new Map((article.notes ?? []).map((n) => [n.id, n.label]));
   const spans = (b: Exclude<ReaderBlock, { t: "code" }>) =>
     spansOf(b.text, b.links, (b.refs ?? []).map((r) => ({ at: r.at, label: label.get(r.note) ?? "" })));
-  const blocks: SavedBlock[] = [], pictures: string[] = [];
-  let picturesFound = 0, place = 0, used = 0, cut = false;
+  const blocks: SavedBlock[] = [], pictures: { n: number; src: string }[] = [];
+  let picturesFound = 0, numbered = 0, place = 0, used = 0, cut = false;
   const add = (b: SavedBlock) => {
     const size = sizeOf(b);
     if (cut || blocks.length >= SAVED_LIMITS.blocks || used + size > SAVED_LIMITS.bytes) { cut = true; return false; }
@@ -100,11 +100,12 @@ export function articleBlocks(article: Pick<Article, "blocks" | "notes">, page: 
       const from = pictureAddress(b.from, page);
       // Neither the picture nor an address to find it at: only its caption can be read.
       if (!kept && !from) { if (b.text) add({ t: "p", spans: spans(b) }); continue; }
+      const n = numbered < SAVED_LIMITS.pictures ? numbered + 1 : undefined;
       const added = add({
         t: "img", src: from ?? page, alt: b.alt, ...(b.text ? { caption: b.text } : {}), ...(b.w && b.h ? { w: b.w, h: b.h } : {}),
-        ...(kept ? { pic: pictures.length } : {}),
+        ...(n ? { pic: n } : {}),
       });
-      if (added && kept) pictures.push(kept);
+      if (added && n) { numbered = n; if (kept) pictures.push({ n, src: kept }); }
     }
   }
   const notes = (article.notes ?? []).filter((n) => n.text);
