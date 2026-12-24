@@ -3,7 +3,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { takeBody } from "@mini/briefs/handover";
+import { finishedBody, looksGoodBody, notYetBody, takeBody } from "@mini/briefs/handover";
 import { MiniApiError } from "@mini/sdk";
 import type { OrgTask } from "./types";
 
@@ -182,4 +182,25 @@ it("keeps what is being typed when the task moves on meanwhile, and does not sho
   expect(root.textContent).toContain("Finished lately");
   expect(row("t1")?.textContent).toContain("Ben: Live since noon");
   expect(root.querySelector("input")?.value).toBe("Half a sent");
+});
+
+it("says that finished work waits to be looked over, until it is answered, and opens the task for it", async () => {
+  const done = { done: true, columnName: "Done", updatedAt: Date.now() - DAY };
+  fx.tasks = [task("waits", done), task("bare", done), task("good", done), task("told", done), task("back")];
+  const note = comment("ben", finishedBody(["me"], "Two images"), 2);
+  fx.comments = { waits: [note], bare: [comment("ben", finishedBody(["me"]), 2)], good: [note, comment("me", looksGoodBody("ben"))], told: [comment("ben", "Here it is")], back: [note, comment("me", notYetBody("ben", "The caption"), 1)] };
+  await show();
+  expect(row("waits")?.textContent).toContain("Finished. Look it over");
+  expect(row("waits")?.textContent).toContain("Ben: Two images");
+  expect(row("bare")?.textContent).toContain("Finished. Look it over");
+  expect(row("good")?.textContent).toContain("You said that it looks good");
+  expect(row("good")?.textContent).not.toContain("Look it over");
+  expect(row("told")?.textContent).not.toContain("Look it over");
+  expect(row("back")?.textContent).toContain("You said what is missing yesterday");
+  await press(button("Look it over: waits"));
+  expect(fx.openView.mock.calls[0]?.[0]).toMatchObject({ params: { task: "waits" } });
+  // Somebody who may only read there is not asked for a word they cannot give.
+  render(null, root); fx.wsRole = "viewer";
+  await show();
+  expect(root.textContent).not.toContain("Look it over");
 });

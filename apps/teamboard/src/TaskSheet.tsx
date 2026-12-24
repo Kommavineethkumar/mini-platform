@@ -605,7 +605,8 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
   const lookOver = useLookOver({
     task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
     onRead: (t) => { base.current = { ...base.current, column: t.column }; onSaved(t); },
-    onSaid: (written) => { if (written) onCommented(task.id); setCommentRefresh((n) => n + 1); },
+    onSaid: (c) => { addToList(c); onCommented(task.id); },
+    onCheck: () => setCommentRefresh((n) => n + 1),
     onAsk: replyBelow,
   });
   handWords.current = hand.words;

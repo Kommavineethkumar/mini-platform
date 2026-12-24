@@ -17,15 +17,17 @@ import "./handOver.css";
 /** A comment holds 4000 characters; this leaves room for its first line. */
 const MOST = 2000;
 
-export function useLookOver({ task, data, comments, meId, api, isOpen, locked, onRead, onSaid, onAsk }: {
+export function useLookOver({ task, data, comments, meId, api, isOpen, locked, onRead, onSaid, onCheck, onAsk }: {
   task: Task; data: BoardData; comments: Comment[] | null; meId: string; api: BoardApi;
   isOpen: () => boolean;
   /** The sheet is saving, or asking about a draft. */
   locked: boolean;
   /** The task as the portal has it now, also after it went back. */
   onRead: (t: Task) => void;
-  /** The comments are to be read again. `written`: one was added here. */
-  onSaid: (written: boolean) => void;
+  /** A comment was written here. */
+  onSaid: (c: Comment) => void;
+  /** One may have been, or somebody was faster: the comments are to be read again. */
+  onCheck: () => void;
   onAsk: (commentId: string) => void;
 }) {
   const done = boardDoneColumn(data.board), canEdit = data.can.write && !data.board.personal;
@@ -53,7 +55,7 @@ export function useLookOver({ task, data, comments, meId, api, isOpen, locked, o
     board: async () => ({ columns: board.current.columns, doneColumn: boardDoneColumn(board.current) }),
     // Naming the holder it has already changes nothing, and has the portal refuse when somebody else got it meanwhile.
     move: (t, column) => api.updateTask(t.id, { column, assignee: t.assignee, base: t }),
-    comments: () => api.comments(task.id), comment: (body) => api.addComment(task.id, body), reason: explain,
+    comments: () => api.comments(task.id), comment: async (body) => { const c = await api.addComment(task.id, body); if (c?.id && isOpen()) onSaid(c); return c; }, reason: explain,
   };
   const input = (about: LookInput<Task>["seen"]): LookInput<Task> => ({ ports, meId, seen: { holder: about.holder, note: about.note },
     onRead: (t) => { if (isOpen() && t.id === task.id && t.updatedAt !== task.updatedAt) onRead(t); }, onMoved: (t) => { if (isOpen()) onRead(t as Task); } });
@@ -63,8 +65,8 @@ export function useLookOver({ task, data, comments, meId, api, isOpen, locked, o
     const { holder } = seen;
     await work(input(seen));
     const now = answerAt(key);
-    if (now.phase === "done") { mini.ui.toast(toldWords(now.decided, holder.name)); if (isOpen()) onSaid(true); return; }
-    if (isOpen()) onSaid(false); // it may be there after all, or somebody was faster: the comments are read again
+    if (now.phase === "done") { mini.ui.toast(toldWords(now.decided, holder.name)); if (isOpen()) onCheck(); return; }
+    if (isOpen()) onCheck();
     else mini.ui.toastError(now.decided ? `The task is open again, but ${holder.name} was not told yet. Open it to try again.` : now.notice);
   };
   const good = () => void run((x) => sayLooksGood(key, x));
@@ -118,7 +120,7 @@ export function useLookOver({ task, data, comments, meId, api, isOpen, locked, o
       <section class="ho-card" aria-label="Your answer was not sent">
         <p class="ho-words" role="alert"><b class="ho-title">{a.notice}</b></p>
         {a.text.trim() && <p class="ho-words lo-words"><span class="muted">What you wrote</span> {a.text}</p>}
-        <div class="ho-acts"><Button size="sm" onClick={drop}>Close</Button></div>
+        <div class="ho-acts"><Button size="sm" onClick={drop}>Dismiss</Button></div>
       </section>
     );
   } else if (look?.is === "missing") {
