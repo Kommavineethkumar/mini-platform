@@ -102,7 +102,7 @@ export function findIn(e: Findable, query: string): Found | undefined {
   if (title) return { rank: 3, why: `Can do: ${title}` };
   if (e.description && e.description !== says && all(e.description)) return { rank: 3, why: `“${around(e.description, words)}”` };
   // An exact id or a maker's name, for someone who has one.
-  if (lower(e.publisher).includes(q) || (id && id.includes(q))) return { rank: 5 };
+  if (lower(e.publisher).includes(q) || id.includes(q)) return { rank: 5 };
   if (!words.every((w) => [e.name, says, e.description ?? "", ...helps, ...titles].some((t) => holds(t, w)))) return undefined;
   const also = helps.filter((h) => words.some((w) => holds(h, w)));
   const first = also[0] ?? titles.find((t) => words.some((w) => holds(t, w)));
