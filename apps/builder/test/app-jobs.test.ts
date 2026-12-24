@@ -242,6 +242,38 @@ describe("a run while the app is closed", () => {
     expect(runs()).toBe(1);
   });
 
+  it("tells the job which time it is for, also when it is late", async () => {
+    const m = mini();
+    const run = jobOf(draft(page(block("return String(mini.due.getTime());"))));
+    vi.setSystemTime(at(8, 0, 23));
+    await run({ why: "start" }, m);
+    vi.setSystemTime(at(8, 30, 23) + 900);
+    expect((await run({ why: "time" }, m)).text).toBe(String(at(8, 30, 23)));
+    // Mini was closed over the next time and started the morning after that.
+    vi.setSystemTime(at(7, 0, 25));
+    expect((await run({ why: "start" }, m)).text).toBe(String(at(8, 30, 24)));
+    vi.setSystemTime(at(7, 5, 25));
+    expect((await run({}, m)).text).toBe(String(at(7, 5, 25)));
+  });
+
+  it("shows a job's notifications once its work is saved, and none of a run that failed", async () => {
+    const m = mini();
+    await jobOf(draft(page(block('await mini.notify("Ready"); localStorage.setItem("app:x", "1"); return "ok";'))))({ why: "time" }, m);
+    const order = m.calls.map((c) => `${c[0]}.${c[1]}`);
+    expect(order.indexOf("notify.toast")).toBeGreaterThan(order.indexOf("storage.kv.setMany"));
+    const failed = mini();
+    await expect(jobOf(draft(page(block('mini.notify("Ready"); throw new Error("No answer.");'))))({ why: "time" }, failed)).rejects.toThrow("No answer.");
+    expect(failed.calls.some((c) => c[0] === "notify")).toBe(false);
+    // A notification Mini refuses does not undo the run.
+    const refused = mini();
+    const cap = refused.cap.getMockImplementation();
+    refused.cap.mockImplementation(async (c, op, args) => {
+      if (c === "notify") throw new Error("Not allowed.");
+      return cap?.(c, op, args) as Promise<Json>;
+    });
+    expect(await jobOf(draft(page(block('await mini.notify("Ready"); return "ok";'))))({ why: "time" }, refused)).toEqual({ ok: true, text: "ok" });
+  });
+
   it("an every-so-often job catches up only when its gap has passed", async () => {
     const m = mini();
     const run = jobOf(draft(page(block("return 1;", 'id="daily-summary" data-title="T" data-every="2h"'))));
@@ -262,6 +294,14 @@ describe("a run while the app is closed", () => {
     expect(m.calls.find((c) => c[0] === "net.fetch")?.[2]).toMatchObject({ method: "GET", url: "https://api.example.org/x?a=1" });
     expect(m.calls.find((c) => c[0] === "notify")?.[2]).toEqual({ text: "Day notes: Done", deliver: true });
     expect(m.invoke).toHaveBeenCalledWith("notes.list.v1", { limit: 5 });
+  });
+
+  it("says in plain words that a site could not be reached", async () => {
+    const m = mini();
+    m.cap.mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ ok: true })).mockImplementationOnce(async () => ({ entries: [] })).mockImplementationOnce(async () => {
+      throw new Error("could not reach `api.example.org`: dns error");
+    });
+    await expect(jobOf(draft(page(block('await mini.fetch("https://api.example.org/x"); return "ok";'))))({ why: "time" }, m)).rejects.toThrow("Could not reach api.example.org. It tries again at its next time.");
   });
 
   it("refuses a site the manifest does not name", async () => {
@@ -317,7 +357,7 @@ describe("a job over the app's own tables", () => {
 });
 
 describe("the kit both sides share", () => {
-  const kit = jobKit({ runs: 2, text: 10 });
+  const kit = jobKit({ runs: 2, text: 10, notes: 5 });
   it("finds the last time a job was due", () => {
     expect(kit.lastDue({ daily: "08:30" }, at(9))).toBe(at(8, 30));
     expect(kit.lastDue({ daily: "08:30" }, at(8))).toBe(at(8, 30, 23));
