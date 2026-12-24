@@ -108,35 +108,35 @@ it("runs the last command again from More, only once a command has finished, wit
 it("runs it on its shortcut, once per press, also where the person came from another field", async () => {
   await boot();
   await feed(ran("npm test"));
-  await chord("Enter"); await chord("Enter");
+  await chord("y"); await chord("y");
   expect(typed()).toBe("npm test\r"); // the second press came before the shell had started it
   await feed(ran("npm test"));
-  await chord("Enter");
+  await chord("y");
   expect(typed()).toBe("npm test\rnpm test\r");
   await feed(ran("npm test"));
   const field = document.createElement("textarea");
   document.body.append(field);
-  await chord("Enter", field);
+  await chord("y", field);
   expect(typed()).toBe("npm test\rnpm test\r");
 });
 
 it("refuses while something runs, at a half typed line, and when it does not know the command", async () => {
   await boot();
-  await chord("Enter");
+  await chord("y");
   expect(lastToast()).toBe("Run a command first, then you can run it again");
   await feed(ran("npm test") + start("sleep 9"));
-  await chord("Enter");
+  await chord("y");
   expect(lastToast()).toBe("A program is still running in this terminal. Nothing was run");
   await feed(`${osc("133;D;0")}${prompt()}`);
   await feed(ran("export TOKEN=abc"));
-  await chord("Enter");
+  await chord("y");
   expect(lastToast()).toBe("Terminal did not keep that command. Press the up arrow in the terminal to bring it back");
   await feed(ran("npm test"));
   const input = root.querySelector<HTMLTextAreaElement>(".pane-term:not(.hidden) textarea");
   await act(async () => { input?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", keyCode: 38, bubbles: true, cancelable: true } as KeyboardEventInit)); });
   await feed("git push");
   const before = typed();
-  await chord("Enter");
+  await chord("y");
   expect(lastToast()).toBe("Something is already typed at the prompt. Clear it, then run the command again");
   expect(typed()).toBe(before);
 });
@@ -147,18 +147,18 @@ it("says that Shell integration is off", async () => {
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(FakeWs.all.length).toBeGreaterThan(0));
   await feed("$ ");
-  await chord("Enter");
+  await chord("y");
   expect(lastToast()).toBe("Terminal can't see your commands. Turn on Shell integration in its settings, then open a new session");
 });
 
 it("puts several lines at the prompt instead of running them, and says the folder when it changed", async () => {
   await boot();
   await feed(ran("echo a\necho b"));
-  await chord("Enter");
+  await chord("y");
   expect(typed()).toBe("");
   expect(lastToast()).toBe("This command has several lines, and this shell would run them at once. Press the up arrow in the terminal to bring it back");
   await feed(`${ESC}[?2004h`);
-  await chord("Enter");
+  await chord("y");
   expect(typed()).toBe(`${ESC}[200~echo a\recho b${ESC}[201~`);
   expect(lastToast()).toBe("It has several lines, so it is at the prompt. Press Enter to run it");
 });
@@ -166,7 +166,7 @@ it("puts several lines at the prompt instead of running them, and says the folde
 it("runs in the folder the shell is in now, and says so when it is another one", async () => {
   await boot();
   await feed(ran("cd web", "", 0, "/w/web"));
-  await chord("Enter");
+  await chord("y");
   expect(typed()).toBe("cd web\r");
   expect(lastToast()).toBe("Running it again in /w/web");
 });
@@ -177,7 +177,7 @@ it("is each session's own last command", async () => {
   await press(by('[role="tab"]', "Second"));
   await feed(prompt() , "two");
   await feed(ran("make"), "two");
-  await chord("Enter");
+  await chord("y");
   expect([typed(), typed("two")]).toEqual(["", "make\r"]);
 });
 

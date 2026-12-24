@@ -5496,14 +5496,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.22.0",
+    "version": "1.22.1",
     "sha256": "68e7c3206eac4f708ecd0a50eb3985a76bfbd0b06bd7bf20770e4a36f7fe4bb7",
     "size": 1283693,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.22.0",
+      "version": "1.22.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10300,14 +10300,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.7.0",
+    "version": "0.7.1",
     "sha256": "d3b1e625e9db3b7802a8ed5279a83f1a761a8fbd228f87114787f726e3b7be67",
     "size": 644389,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -16424,14 +16424,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.6.1",
+    "version": "0.7.0",
     "sha256": "c47bb110dbdc7f984562624683cdf6f3e8172fd181c020debd44490546fb1f52",
     "size": 371578,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

@@ -37,6 +37,7 @@ import { PictureView } from "./previews/PictureView";
 import { PickBox, usePicking } from "./pick/usePicking";
 import { isShowFile, onShowFile, useRowInSight } from "./showFile";
 import { useSpace } from "./space/useSpace";
+import { tidyAsked } from "./tidy/link";
 import { useTidy } from "./tidy/useTidy";
 import { useTree } from "./tree/useTree";
 import { UNDO, useUndoLast } from "./useUndoLast";
@@ -156,7 +157,8 @@ function ListSaid({ about, text }: { about: string; text: string }) {
 
 export function App() {
   const initial = mini.view.params as { path?: unknown; folder?: unknown; checkpoints?: boolean } | undefined;
-  const [path, setPath] = useState(() => { try { return normalizePath(initial?.path ?? initial?.folder ?? ""); } catch { return ""; } });
+  const [tidyFirst] = useState(() => tidyAsked(initial));
+  const [path, setPath] = useState(() => { if (tidyFirst) return "folder" in tidyFirst ? tidyFirst.folder : ""; try { return normalizePath(initial?.path ?? initial?.folder ?? ""); } catch { return ""; } });
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [selection, setSelection] = useState<string | null>(null);
   // The file Files opened by itself on start. Until the person picks something this view is at home: no row (openPlaces.ts).
@@ -458,8 +460,9 @@ export function App() {
     previewRequest.current++;
     closeDiskReview();
     setQuery(""); setSearchResult(undefined); setFilter("all");
-    void loadFolder(folder, true);
+    const loading = loadFolder(folder, true);
     setSelection(null); setPreview(null);
+    return loading;
   };
   // Edits that were not saved when Mini let this view go wait on this device and come back with their file (draftKeep.ts).
   const drafts = useDraftKeep(dirty, () => dirtyRef.current && selectionRef.current && openedWorkspace.current
@@ -528,6 +531,10 @@ export function App() {
   // few seconds while it is visible: once a folder is chosen (Settings › Workspaces), the tree loads without a reload.
   const showingNoFolder = !!noFolder;
   const mounted = useRef(true);
+  /** The sheet of tidy/, for a link from another app; set once its hook has run below. */
+  const openTidy = useRef<(folder: string) => void>(() => {});
+  /** Only over the folder's own listing: one that could not be read says so in the list instead. */
+  const openTidyOn = (folder: string) => { if (mounted.current && settledListing.current?.folder === folder) openTidy.current(folder); };
   const loadRecent = async () => {
     const workspace = mini.context?.workspace;
     const read: RecentRead = { kind: "loading", workspace };
@@ -681,7 +688,10 @@ export function App() {
       if (typeof initial?.path === "string") initialFile = normalizePath(initial.path);
       else if (typeof initial?.folder === "string") initialFolder = normalizePath(initial.folder);
     } catch (e) { setError(explain(e)); }
-    if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
+    if (tidyFirst) {
+      if ("problem" in tidyFirst) void loadFolder("").then(() => { if (mounted.current) setError(tidyFirst.problem); });
+      else void loadFolder(tidyFirst.folder).then(() => openTidyOn(tidyFirst.folder));
+    } else if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
     else if (initialFolder) void loadFolder(initialFolder);
     // Opened to show a file (show.file below): the folder waits for it, without a first file nobody chose.
     else if (isShowFile(initial)) void loadFolder("");
@@ -735,6 +745,16 @@ export function App() {
     if (rootRef.current) ro.observe(rootRef.current);
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
     const goTo = (next: { path?: unknown; folder?: unknown; checkpoints?: boolean; show?: boolean } | undefined) => {
+      const tidying = tidyAsked(next);
+      if (tidying) {
+        if ("problem" in tidying) { setError(tidying.problem); return; }
+        const { folder } = tidying;
+        guard(() => {
+          placesNow.current.keep({ kind: "folder", path: folder }); closeCheckpoints(); setPreviewError(undefined); setShowPreview(false);
+          void enterFolder(folder).then(() => openTidyOn(folder));
+        });
+        return;
+      }
       const checkpoints = next?.checkpoints;
       const target = typeof next?.path === "string" ? next.path : next?.folder;
       if (typeof target === "string") {
@@ -1725,7 +1745,8 @@ export function App() {
       ];
     },
   });
-  const tidy = useTidy({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard });
+  const tidy = useTidy({ folder: path, entries, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard });
+  openTidy.current = tidy.openFor;
   const onListKey = (event: KeyboardEvent) => {
     if (picking.key(event, listKeyRow(event))) return;
     // Modified keys belong to the browser, system or assistive technology, not to Files navigation.
@@ -2076,6 +2097,7 @@ export function App() {
         </div>}
         {tree.on && <span class="sr-only" role="status">{tree.said}</span>}
         {picking.foot(!listLoading && shown.length > 0 && (!searching || !!result?.rows) && <p class="folder-summary" data-mini-region="file-column/summary" data-mini-region-label="Folder summary">{searching ? matchSummary(shown.length) : folderSummary(shown)}</p>)}
+        {!listLoading && !searching && filter === "all" && !picking.active && tidy.offer}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
           <p role="alert">{result.error}</p>
