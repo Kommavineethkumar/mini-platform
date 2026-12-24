@@ -6,7 +6,7 @@ import { parseSlash, skillsBlock } from "../src/core/skills";
 import { runTurn } from "../src/core/loop";
 import { MemoryKv } from "../src/core/store";
 import { skillPorts } from "../src/platform/skills";
-import type { SkillBody, SkillInfo } from "../src/core/types";
+import type { SkillInfo } from "../src/core/types";
 import worker from "../src/worker";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
@@ -131,7 +131,7 @@ describe("reading a skill's text", () => {
       const kv = cap === "storage.person" ? stores.personStore! : stores.store;
       return { value: await kv.get(args.key) };
     } } as never;
-    const read = (name: string) => worker["agent.skill.read.v1"]({ name }, ctx) as Promise<SkillBody>;
+    const read = (name: string) => worker["agent.skill.read.v1"]({ name }, ctx);
     for (const name of ["helper", "/helper", APP.id]) await expect(read(name)).rejects.toThrow(/has not read the skill helper yet/);
     await setSkillOff(stores, MINE.id, true);
     await expect(read("triage")).rejects.toThrow(/turned the skill triage off/);

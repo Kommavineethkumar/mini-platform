@@ -63,7 +63,7 @@ describe("the prompt block", () => {
   });
 
   it("says who saves a skill, so the model never claims it did", () => {
-    expect(skillsBlock([sk("one", "x")])).toContain("Only the person saves a skill.");
+    expect(skillsBlock([sk("one", "x")])).toContain("You cannot save a skill: the person does");
   });
 });
 

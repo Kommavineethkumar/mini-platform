@@ -72,7 +72,7 @@ describe("starting a skill from a palette", () => {
   it("reads the skills again for the shell when none are known yet", async () => {
     const c = controller();
     // The person has read the team's skill (core/skillChoices.ts).
-    await c.platform.store.set("skill-choices", { v: 1, off: [], read: { "team:acme:review": "h1" } });
+    await c.mini.kv.set("skill-choices", { v: 1, off: [], read: { "team:acme:review": "h1" } });
     const listed = await c.paletteSkills();
     expect(listed.map((s) => s.name)).toEqual(["triage", "summarize", "triage", "review"]);
     expect(skillsForPalette(listed).skills.map((s) => s.name)).toEqual(["triage", "summarize", "review"]);

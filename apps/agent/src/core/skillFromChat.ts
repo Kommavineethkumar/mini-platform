@@ -44,7 +44,8 @@ export interface ChatLesson {
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const LINK = /\bhttps?:\/\/[^\s<>"')\]]+/gi;
 const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/g;
-const DIGITS = /(?<![\p{L}\p{N}])\+?\(?\d(?:[\s().-]?\d){7,}(?![\p{L}\p{N}])/gu;
+const DIGITS = /(?<![\p{L}\p{N}])\+?\(?\d(?:[ \t().-]{0,2}\d){7,}(?![\p{L}\p{N}])/gu;
+/** A date, alone or with what follows it (a time, the end of a range). */
 const DATE = /^(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{4})/;
 const HOME = /(?:\/(?:Users|home)\/|\b[A-Z]:\\Users\\)[^/\\\s]+/g;
 
