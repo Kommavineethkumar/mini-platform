@@ -90,7 +90,7 @@
 .bd-dock-turn { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
 .bd-dock-turn > .bd-turn-say { flex: 1 1 10em; min-width: 0; margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .bd-turn-mark.ok { color: var(--ok-ink); }
-.bd-dock-meta { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); min-height: calc(var(--fs-body) * var(--lh)); color: var(--muted); font-size: var(--fs-sm); }
+.bd-dock-meta { flex: 0 1 auto; min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); min-height: calc(var(--fs-body) * var(--lh)); color: var(--muted); font-size: var(--fs-sm); }
 .bd-dock-meta > .bd-turn-act { min-height: 0; }
 .bd-dock-turn > .ib { margin: calc(-1 * var(--sp-05)) 0; }
 
