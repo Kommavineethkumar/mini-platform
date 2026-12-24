@@ -19,7 +19,7 @@ export interface NewsRow { /** Which change it is, also when it is drawn again. 
 export type TableWords = Record<string, { one: string; many?: string; title: string; fields?: readonly { name: string; type: string }[] }>;
 /** What the line knows of the app it is in: its words, and how to open one of its records. */
 export interface BarApp { words?: TableWords; /** The version of the app that is open. */ version?: string; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void>;
-  /** Something was done from the line itself, for the team's "What changed". */ did?(what: DidWhat, table: string | null): void; /** Mini opened the app from there: `cb` opens the list of what is new. */ onNews?(cb: () => void): void }
+  /** Something was done from the line itself, for the team's "What changed". */ did?(what: DidWhat, table: string | null): void; /** Mini opened the app from there: `cb` opens the list of what is new. */ onNews?(cb: () => void): void; /** The page asks for the comments on one record: `cb` opens them. */ onTalk?(cb: (table: string, id: string) => void): void }
 /** What a person did to shared records, in the words that go on from their name. */
 export type DidWhat = "added" | "changed" | "removed" | "put back" | "commented on" | "shared";
 
@@ -194,7 +194,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     }
     const { on } = at, record = panel === "talk" && s.talk && on ? team.records().find((r) => r.table === on.table && r.id === on.id) : undefined;
     if (on && panel === "talk" && s.talk) {
-      const back: Choice = { label: "Back", go: at.from ?? "talks" };
+      const back: Choice = { label: at.from === "none" ? "Close" : "Back", go: at.from ?? "talks" };
       if (!record) return { icon: "team", text: "Someone removed this record.", more: "Its comments come back with it if someone puts it back.", choices: [back] };
       const said = team.comments(on.table, on.id), { open } = app, title = titleOf(on.table, record.value, app.words);
       const other = team.people().find((p) => p.id !== team.me().id && firstName(p.name));
@@ -326,6 +326,8 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   /** What was begun and not sent, by record: closing the comments does not lose it. */
   const drafts = new Map<string, string>();
   let at: BarAt = {}, box: HTMLInputElement | HTMLTextAreaElement | null = null, names: NamePicker | null = null;
+  /** What the person pressed in the app to get to the comments: they go on from there when they close them. */
+  let came: Element | null = null;
   let panel: Panel = "none", most = ROWS, mine = 0, busy = false, error = "", gone = false, focusNext = false, asked = false, newsBy = 0, sends: Choice | undefined;
 
   const place = () => {
@@ -343,7 +345,11 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
       if (c.go === "talk" && c.on) at = { on: c.on, from: panel === "talk" ? at.from : panel };
       if (c.go === "talks" && panel === "none") drafts.delete("find");
       panel = c.go; most = ROWS;
+      const back = panel === "none" && came?.isConnected ? (came as HTMLElement) : null;
+      if (panel !== "talk") came = null;
+      if (back) focusNext = false;
       await count(); draw();
+      back?.focus();
       return;
     }
     busy = true; draw();
@@ -506,6 +512,15 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   // Whether the records are shared already is known first: then there is nothing to ask.
   onAsk?.(() => { void Promise.resolve(team.checked).then(async () => { asked = true; await count(); draw(); }); });
   // What is new is known a moment after the records are here. Later than that the list would come up over what the person is doing.
+  app.onTalk?.((table, id) => {
+    if (gone || busy) return;
+    const from = doc.activeElement;
+    came = from && from !== doc.body && !bar.contains(from) ? from : null;
+    at = { on: { table, id }, from: "none" };
+    panel = "talk"; most = ROWS; error = ""; focusNext = true;
+    draw();
+    bar.scrollIntoView?.({ block: "nearest" });
+  });
   app.onNews?.(() => { newsBy = Date.now() + NEWS_MS; draw(); });
   return () => { gone = true; off(); watch.disconnect(); bar.remove(); style.remove(); };
 }
