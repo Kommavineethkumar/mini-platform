@@ -19,7 +19,7 @@ export type MoreRow = {
  * The ⋯ button that holds the actions that do not need to sit on screen all the time. Groups are split by a line;
  * `extra` rows wait behind one "More…" row and open in place, in the same menu, so the menu stays short.
  */
-export function MoreMenu({ label, menuLabel, groups, extra = [], width = 240 }: { label: string; menuLabel: string; groups: MoreRow[][]; extra?: MoreRow[]; width?: number }) {
+export function MoreMenu({ label, menuLabel, groups, extra = [], width = 272 }: { label: string; menuLabel: string; groups: MoreRow[][]; extra?: MoreRow[]; width?: number }) {
   const [at, setAt] = useState<{ x: number; y: number }>();
   const [showAll, setShowAll] = useState(false);
   const trigger = useRef<HTMLElement | null>(null);

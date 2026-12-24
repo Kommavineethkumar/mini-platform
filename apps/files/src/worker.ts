@@ -13,6 +13,7 @@ export type FilesActions = {
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
+  "files.folder.create.v1": { input: { path: string }; output: { path: string } };
   "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.trash.v1": { input: { path: string }; output: { item: TrashItem; undo?: FilesUndo } };
   "files.trash.list.v1": { input: undefined; output: { items: TrashItem[] } };
@@ -493,6 +494,22 @@ export default defineWorker<FilesActions>({
     if ((await stat(ctx, path)).exists) throw new Error(`"${name}" already exists in this folder.`);
     await ctx.cap("host.fs", "create", { path: hostPath(path), content });
     return { path, bytes };
+  },
+
+  async "files.folder.create.v1"(input, ctx) {
+    const path = requireOutsideTrash(input?.path);
+    const name = requireLeafName(path.split("/").at(-1));
+    const folder = parentPath(path);
+    if (folder) {
+      const parent = await stat(ctx, folder);
+      if (!parent.exists || parent.kind !== "dir") throw coded("not_found", `The folder ${folder} does not exist.`);
+    }
+    const taken = () => coded("invalid_input", `"${name}" already exists in this folder.`);
+    if ((await stat(ctx, path)).exists) throw taken();
+    // One made by someone else since the look above is answered with created: false, and is not this one.
+    const made = await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: hostPath(path), recursive: false });
+    if (made?.created !== true) throw taken();
+    return { path };
   },
 
   async "files.rename.v1"(input, ctx) {

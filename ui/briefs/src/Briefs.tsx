@@ -47,7 +47,7 @@ export function turnWords(turn: Turn, c: Pick<Conversation, "members">, names: N
   return rest.length === 1 && rest[0] ? `Waiting for ${firstName(rest[0], names, me)}` : "Waiting for a reply";
 }
 export function TurnChip({ turn, children }: { turn: ChipKind; children: ComponentChildren }) {
-  return <span class="brief-turn" data-turn={turn}><Icon name={TURN_ICON[turn]} size={11} />{children}</span>;
+  return <span class="brief-turn" data-turn={turn}><Icon name={TURN_ICON[turn]} size={11} /><span class="ell">{children}</span></span>;
 }
 
 /** A mail shows who wrote last, with a small envelope; a channel and a direct message keep their marks. */

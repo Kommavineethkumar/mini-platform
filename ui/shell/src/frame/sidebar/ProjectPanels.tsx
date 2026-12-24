@@ -9,7 +9,7 @@ import { labProjects } from "../../state/labSignals";
 import { searchWorkspace } from "../../state/crossSearch";
 import { canHold, hasItem, holds, itemKey, PROJECT_COLORS, projectColor, type ProjectItem } from "../../state/projects";
 import { FIND_KINDS, itemOfHit } from "../../state/projectSearch";
-import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openTeamSpace, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
+import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openEnvSheet, openTeamSpace, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
 import { appName, entries } from "../../state/sidebar";
 import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
@@ -32,6 +32,7 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
       {!p.team && <MenuItem icon="edit" onClick={run(() => { if (currentProject.peek()?.id !== p.id) enterProject(p.id); renamingProject.value = p.id; })}>Rename…</MenuItem>}
       {onAbout && <MenuItem icon="note" onClick={run(onAbout)}>{p.about ? "Edit what it's for…" : "Say what it's for…"}</MenuItem>}
       {p.team && <MenuItem icon="flag" sub="Its board, milestones and people" onClick={run(() => openTeamSpace(p))}>Open the team's space</MenuItem>}
+      {onAbout && <MenuItem icon="gear" onClick={run(() => openEnvSheet(p.id))}>Environment…</MenuItem>}
       {onAsk && <MenuItem icon="agent" sub="You see it before it is sent" onClick={run(onAsk)}>Ask the Agent about it…</MenuItem>}
       {pages && pages.closed > 0 && <MenuItem icon="popout" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
       {pages && pages.open > 0 && <MenuItem icon="x" sub={pages.open === 1 ? "It stays in the project" : "They stay in the project"} onClick={run(pages.putAway)}>{pages.open === 1 ? "Close its page" : `Close its ${pages.open} pages`}</MenuItem>}

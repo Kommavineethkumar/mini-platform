@@ -30,6 +30,8 @@ export const COMMAND_ICON: Readonly<Record<string, string>> = {
   "edit.duplicate": "copy",
   "order.front": "up",
   "order.back": "down",
+  "order.forward": "up",
+  "order.backward": "down",
   "link.selection": "link",
   "link.frame": "link",
   "frame.clip": "layers",
