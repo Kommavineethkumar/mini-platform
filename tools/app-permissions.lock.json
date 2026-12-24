@@ -758,7 +758,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.21.0",
+    "version": "2.22.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
