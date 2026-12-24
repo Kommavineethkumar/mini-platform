@@ -16,6 +16,7 @@ import { fixWidget, widgetLine } from "../state/widgetLine";
 import { titleWithChoice } from "../state/widgetOptions";
 import { appById, openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../state/widgetsModel";
+import { CopyWidgetText } from "./CopyWidgetText";
 import { menuAt } from "./HomeSection";
 import { Detail } from "./sidebar/Widgets";
 import { peekWords } from "./TopbarPeek";
@@ -93,6 +94,7 @@ function Card({ w, index, count, onMove }: { w: SidebarWidget; index: number; co
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label={title}>
           <MenuItem icon="popout" onClick={pick(open)}>Open</MenuItem>
+          <CopyWidgetText w={w} title={title} onDone={() => setMenu(null)} />
           {count > 1 && <MenuSep />}
           {index > 0 && <MenuItem icon="left" shortcut={formatShortcut("Alt+ArrowLeft")} onClick={pick(() => onMove(-1))}>Move left</MenuItem>}
           {index < count - 1 && <MenuItem icon="right" shortcut={formatShortcut("Alt+ArrowRight")} onClick={pick(() => onMove(1))}>Move right</MenuItem>}

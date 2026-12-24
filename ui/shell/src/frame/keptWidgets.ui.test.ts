@@ -201,7 +201,7 @@ describe("moving and folding", () => {
     await keep(COOK);
     press(label("Shopping list options"));
     const rows = [...document.querySelectorAll<HTMLElement>(".mini-menu button")];
-    expect(rows.map((r) => r.textContent)).toEqual(["Open Cookbook", "Choose what it shows…", "Small", "Medium", "Large", "Bottom right", "Bottom left", "Top right", "Top left"]);
+    expect(rows.map((r) => r.textContent)).toEqual(["Open Cookbook", "Choose what it shows…", "Copy as text", "Small", "Medium", "Large", "Bottom right", "Bottom left", "Top right", "Top left"]);
     press(must(rows.find((r) => r.textContent === "Top left")));
     await settle();
     expect(at()).toEqual([212, 52]);

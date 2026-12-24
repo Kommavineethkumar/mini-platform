@@ -15,10 +15,11 @@ import { appById, openWidgetTarget, removeFromTopbar, topbarWidgets, unwatchWidg
 import { instanceKey, oldWords, topbarChip, type SidebarWidget } from "../state/widgetsModel";
 import { homeWidgetMenu } from "../state/homeWidgetsStore";
 import { isKept, keepOffered, keepToggle } from "../state/keptWidgets";
-import { canChoose, openChoices } from "../state/widgetOptions";
+import { canChoose, openChoices, titleWithChoice } from "../state/widgetOptions";
 import { takenChipNote, widgetTakenBy } from "../state/widgetsTaken";
 import "./intents.css";
 import "./topbarActions.css";
+import { CopyWidgetText } from "./CopyWidgetText";
 import { BAND_ICON } from "./PaneCount";
 import { PEEK_WIDTH, TopbarPeek } from "./TopbarPeek";
 
@@ -103,6 +104,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
           {canChoose(menu.w) && <MenuItem icon="sliders" onClick={() => { const m = menu; setMenu(null); openChoices("topbar", m.w.id); }}>Choose what it shows…</MenuItem>}
           {home && <MenuItem icon="star" disabled={!!home.why} sub={home.why} onClick={() => { setMenu(null); home.run(); }}>{home.words}</MenuItem>}
           {keepOffered.value && <MenuItem icon="pin" check={isKept(menu.w)} onClick={() => { const m = menu; setMenu(null); keepToggle(m.w); }}>Keep on screen</MenuItem>}
+          <CopyWidgetText w={menu.w} title={titleWithChoice(menu.w, menu.title)} onDone={() => setMenu(null)} />
           <MenuItem icon="layers" onClick={() => { setMenu(null); openCore("widgets"); }}>Widget gallery</MenuItem>
           <MenuItem icon="trash" onClick={() => { const m = menu; setMenu(null); removeFromTopbar(m.w.id); }}>Remove from top bar</MenuItem>
         </Popover>

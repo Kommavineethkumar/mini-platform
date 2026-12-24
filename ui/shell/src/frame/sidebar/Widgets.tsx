@@ -27,6 +27,7 @@ import { canChoose, choiceAsk, openChoices, titleWithChoice } from "../../state/
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/widgetsModel";
 import { WIDGETS_FOLD } from "../../state/sidebar";
 import { ChoiceName } from "../ChoiceName";
+import { CopyWidgetText } from "../CopyWidgetText";
 import { RedactedView, WidgetView } from "../WidgetView";
 import { SectionHead, useOpen } from "./rows";
 import { WidgetStack, type OneCard } from "./WidgetStack";
@@ -169,6 +170,7 @@ function Card({ w, index, count, one, together }: { w: SidebarWidget; index: num
         <Popover key="menu" x={menu.x} y={menu.y} width={200} onClose={() => setMenu(null)} label={`${title} options`}>
           {canChoose(w) && <MenuItem icon="sliders" onClick={() => { setMenu(null); openChoices("sidebar", w.id); }}>Choose what it shows…</MenuItem>}
           {keepOffered.value && <MenuItem icon="pin" check={isKept(w)} onClick={() => { setMenu(null); keepToggle(w); }}>Keep on screen</MenuItem>}
+          <CopyWidgetText w={w} title={title} onDone={() => setMenu(null)} />
           {(count > 1 || one) && <MenuItem icon="lay1" check={!!one} onClick={() => { setMenu(null); setSidebarStack(!one); }}>Show one at a time</MenuItem>}
           {setsApply() && <MenuItem icon="grid" onClick={() => setMenu({ ...menu, view: "sets" })}>My sets…</MenuItem>}
           <MenuItem icon="eye" onClick={() => setMenu({ ...menu, view: "look" })}>Look…</MenuItem>
