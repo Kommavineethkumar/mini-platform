@@ -9,9 +9,15 @@ import "../src/styles.css";
 import "./lab.css";
 import { BROUGHT } from "./lists";
 import { fake, play, query } from "./mini";
+import { fakeVoice } from "./voice";
 
 // For the scripts that take pictures of it: a list to paste.
 Object.assign(window, { BROUGHT });
+
+if (!window.speechSynthesis) {
+  const { engine, Utterance } = fakeVoice({ letter: 60 });
+  Object.assign(window, { speechSynthesis: engine, SpeechSynthesisUtterance: Utterance });
+}
 
 function Lab() {
   const [dark, setDark] = useState(query.get("dark") === "1" ? "dark" : "light");

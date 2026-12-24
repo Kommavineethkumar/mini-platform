@@ -208,6 +208,7 @@ export function App() {
           break;
         }
         case "o": case "O": done(); acts.current?.open(); break;
+        case "l": case "L": if (reading) { done(); acts.current?.listen(); } break;
         case "r": case "R": done(); void store.look(); break;
         case "+": case "=": done(); resize(1); break;
         case "-": done(); resize(-1); break;

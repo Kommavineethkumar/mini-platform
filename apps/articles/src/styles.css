@@ -328,3 +328,10 @@ body { overflow: hidden; }
 .mark-row > .row-main { padding-inline-start: var(--sp-35); }
 .mark-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; font-family: var(--read); font-size: var(--fs-lg); line-height: 1.5; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
 .mark-said { font-size: var(--fs-body); line-height: 1.5; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+
+/* ------------------------------------------------------------------ reading aloud */
+.listen { flex: none; display: flex; align-items: center; gap: var(--sp-1); min-height: 48px; padding: var(--sp-1) var(--sp-4) calc(var(--sp-1) + var(--bottom-inset)); box-shadow: inset 0 1px 0 var(--hair-0); animation: mini-fade var(--dur-base) var(--ease); }
+.listen-where { flex: 1; min-width: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); font-variant-numeric: tabular-nums; }
+.listen-speed { min-width: 48px; font-variant-numeric: tabular-nums; }
+.listen-light { position: absolute; box-sizing: content-box; z-index: -1; /* style-ok: behind the words being read */ padding: var(--sp-1) var(--sp-3); margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-3)); border-radius: var(--r-lg); background: var(--sel); animation: mini-fade var(--dur-settle) var(--ease); }
+@media (forced-colors: active) { .listen-light { outline: 1px solid Highlight; } }

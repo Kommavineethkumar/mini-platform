@@ -1,7 +1,8 @@
 // The article: site and date, title, byline, the text at a comfortable measure, and a way on to the next post.
 import { BusyButton, Button, ErrorNote, formatShortcut, Icon, MenuItem, MenuSep, useDelayed } from "@mini/kit";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { explain, noConnection, openAddress } from "../api";
+import { mini } from "@mini/sdk";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { explain, noConnection, openAddress, readSpeed } from "../api";
 import { readingMinutes } from "../core/cadence";
 import type { Post } from "../core/types";
 import { articleId } from "../core/highlights";
@@ -9,6 +10,8 @@ import { readArticle, type Article, type Short } from "./article";
 import { ArticleHighlights, type Jump } from "./ArticleHighlights";
 import { Blocks } from "./Blocks";
 import { FindBar, useFinding } from "./FindBar";
+import { ListenBar, ListenLight } from "./ListenBar";
+import { canListen, Listener, passagesOf, useListening } from "./listening";
 import { Sun } from "./marks";
 import { MoreMenu } from "./Menu";
 import { growTitle, type From } from "./motion";
@@ -20,7 +23,7 @@ import { getWholePost } from "./whole";
 import { fullDate, iso, plural } from "./words";
 
 /** What the bar's buttons and the keyboard do to the open article. */
-export interface ArticleActs { save: () => void; open: () => void; focus: () => void }
+export interface ArticleActs { save: () => void; open: () => void; listen: () => void; focus: () => void }
 
 const WHY: Record<Short, string> = {
   partial: "This site sends only the start of each post.",
@@ -133,7 +136,28 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   };
   const open = () => { void openAddress(url).catch((e) => store.failed("Could not open the page.", e)); };
 
-  acts.current = { save, open, focus: () => title.current?.focus() };
+  // -------------------------------------------------- reading aloud: for as long as this article is open and on screen
+  const listener = useMemo(() => new Listener(() => store.say("That was the whole article")), []);
+  const listening = useListening(listener), speed = useRef(1);
+  aloud.current = listening ? listener.passage()?.range ?? null : null;
+  const listen = async () => {
+    if (listener.now) { listener.toggle(); return; }
+    const el = scroller.current, art = el?.querySelector(".art");
+    if (!el || !art || !got) return;
+    // From where the person is: the first paragraph that is still on screen.
+    const list = passagesOf(art), top = el.getBoundingClientRect().top + 8;
+    const why = await listener.start(list, el.scrollTop < 40 ? 0 : Math.max(0, list.findIndex((p) => (p.range.getBoundingClientRect?.().bottom ?? 0) > top)), speed.current);
+    if (why) store.toast({ text: why, kind: "warn", icon: "warn", duration: 8000 });
+  };
+  if (listening) speed.current = listening.speed;
+  useEffect(() => {
+    void readSpeed().then((n) => { speed.current = n; });
+    const stop = () => listener.stop(), hidden = mini.on("visibility", (on) => { if (!on) listener.pause(); });
+    window.addEventListener("pagehide", stop);
+    return () => { stop(); hidden(); window.removeEventListener("pagehide", stop); };
+  }, []);
+  useLayoutEffect(() => () => listener.stop(), [got]);
+  acts.current = { save, open, listen: () => void listen(), focus: () => title.current?.focus() };
   useEffect(() => () => { acts.current = null; }, []);
   const getWhole = async () => {
     setFetching(true); setNotWhole(null);
@@ -161,6 +185,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
         <MoreMenu label="More for this article">{(close) => <>
           {tight && <MenuItem icon="globe" shortcut="O" disabled={!url} onClick={() => { close(); open(); }}>Open page</MenuItem>}
           {post && <MenuItem icon="mail" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{post.readAt ? "Mark as unread" : "Mark as read"}</MenuItem>}
+          {canListen() && <MenuItem icon={listening ? "stop" : "speaker"} shortcut={listening ? undefined : "L"} disabled={!got} onClick={() => { close(); if (listening) listener.stop(); else void listen(); }}>{listening ? "Stop reading aloud" : "Listen"}</MenuItem>}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} disabled={!got} onClick={() => { close(); finding.start(); }}>Find in this article</MenuItem>
           {marked > 0 && <MenuItem icon="edit" sub={String(marked)} onClick={() => { close(); onHighlights(); }}>Highlights</MenuItem>}
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
@@ -209,9 +234,11 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           )}
           {got && !next && last && <p class="last"><Sun done={1} /><span>That's everything new.</span></p>}
         </article>
+        {listening && <ListenLight listener={listener} now={listening} scroller={scroller} />}
         <ArticleHighlights store={store} state={state} scroller={scroller} text={got} short={got?.short} jump={jump} aloud={aloud} onWhole={() => void getWhole()} onJump={() => { jumped.current = performance.now() + 700; }}
           of={{ url, title: name, ...(site?.title ?? page?.site ? { site: site?.title ?? page?.site } : {}), ...(post ? { post: { siteId: post.siteId, id: post.id } } : {}) }} />
       </section>
+      {listening && <ListenBar listener={listener} now={listening} scroller={scroller} />}
     </section>
   );
 }

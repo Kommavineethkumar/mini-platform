@@ -99,6 +99,18 @@ hour at most, and may miss some." A real feed always wins: it is looked for firs
 * **Highlights** stands at the top of Saved once there is one, and in the article's menu. **Save to Notes** hands an article's passages to
   Notes' own sheet, where the person presses Save. At most 100 in an article, 1200 characters each.
 
+## Listen
+
+* **Listen** (or L) reads the article aloud from where the person is: the title, headings, paragraphs, points of lists, and "Picture:" with its
+  caption. Not code, tables, addresses, or a picture's description. The bar under the article has pause, one paragraph back and on, speed, stop.
+* **Not through Voice.** `voice.speak.v1` is for a short answer: it returns before it has spoken, takes 1200 letters, opens Voice, and may
+  listen afterwards. Articles uses what Voice itself speaks with, `speechSynthesis`, in its own view, so it needs no permission. The voice
+  and speed chosen in Voice's settings do not apply here.
+* **Nothing leaves the device.** A voice that sends words to a server is never used. The language is told from the letters or small words; with no
+  voice for it, one sentence says so. Where the engine has no speech (as in the WebKitGTK it was tried in) the row is not shown.
+* It stops at the end, when the article is left, and when another opens. It pauses when Articles is not on screen, because the bar that
+  stops it is not there either.
+
 ## Ready offline
 
 A site can be set to keep its new posts ready. The copies are made quietly while Articles is on screen, stay out of Saved (the

@@ -23,6 +23,15 @@ export function keepTextSize(step: number): void {
   void Promise.resolve().then(() => mini.kv.set(TEXT_SIZE, step)).catch(() => { /* it holds for this visit */ });
 }
 
+const SPEED = "view:speed";
+/** How fast articles are read aloud on this device. */
+export async function readSpeed(): Promise<number> {
+  try { const n = await mini.kv.get<unknown>(SPEED); return typeof n === "number" && n >= 0.5 && n <= 3 ? n : 1; } catch { return 1; }
+}
+export function keepSpeed(n: number): void {
+  void Promise.resolve().then(() => mini.kv.set(SPEED, n)).catch(() => { /* it holds for this visit */ });
+}
+
 /** An address from a site, only when it is a web address: nothing else is ever opened or put in an href. */
 export function webAddress(url: string | undefined): string | null {
   if (!url) return null;
