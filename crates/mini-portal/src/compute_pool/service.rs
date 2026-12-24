@@ -505,7 +505,7 @@ fn team_job_view_cached(
 
 fn team_job(tx: &mut Tx<'_>, user: &User, org_key: &str, job_id: &str) -> MiniResult<(crate::model::Org, JobRow)> {
     let org = find_org(tx, org_key)?;
-    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    perm::require(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))?;
     let job = tx.pool().job_get(job_id)?.filter(|j| j.team_org_id == org.id).ok_or_else(|| MiniError::not_found("Job not found."))?;
     if tx.fixture_dispatch_for_job(job_id)?.is_some() {
         return Err(MiniError::not_found("Job not found."));
@@ -523,6 +523,10 @@ pub fn list_jobs(tx: &mut Tx<'_>, user: &User, org_key: &str, pool_id: Option<&s
     expire_leases(tx, now)?;
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    // A guest has no jobs here to see. An empty list rather than a refusal, so the page that asks still opens.
+    if !perm::can(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))? {
+        return Ok(json!({"jobs": []}));
+    }
     let mut out = Vec::new();
     let mut readiness = HashMap::new();
     for j in tx.pool().jobs_for_team(&org.id, pool_id, 200)? {
