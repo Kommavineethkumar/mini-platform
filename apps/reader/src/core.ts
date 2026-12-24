@@ -87,3 +87,10 @@ export const DOC_PREFIX = "reader:doc:";
 export const RECENT_KEY = "reader:recent";
 export const MAX_RECENT = 30;
 export const MAX_PDF_BYTES = 10_000_000; // host.fs read limit (CONTRACT § 3.12)
+
+/** Keys are derived from the path so they stay short and safe whatever the file name holds. */
+export function docKey(path: string): string {
+  let a = 0x811c9dc5, b = 0x9e3779b9;
+  for (let i = 0; i < path.length; i++) { const c = path.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); }
+  return DOC_PREFIX + (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
+}

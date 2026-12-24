@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { mini, sourceView } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { progressLine, readFraction, timeLeft, wordsLeftByPage } from "./readingProgress";
-import { Button, Dialog, EmptyState, Icon, inProjectFirst, inProjectLabel, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere } from "@mini/kit";
+import { Button, Dialog, EmptyState, Icon, inProjectFirst, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -14,6 +14,7 @@ import { isPdfPath, openTarget, placeTarget, requirePdfPath } from "./policy";
 import { citeWithWeb, documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
+import { ProjectShelf } from "./shelf/Shelf";
 import { markCurrent, Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { CopySourceError, ReaderSession, type DocState } from "./session";
@@ -1921,9 +1922,9 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
   const moreOpen = useRef(false);
   if (path || notice || focusInitialPath) moreOpen.current = true;
   const shell = inShell();
-  // In a project (labs): its PDFs first. A PDF's row in the sidebar goes by its path when it is pinned, else by `openRowId`.
+  // In a project (labs): all its PDFs first, on a shelf (shelf/). A PDF's row in the sidebar goes by its path when it is pinned, else by `openRowId`.
   const project = useProjectHere();
-  const { inside, rest } = inProjectFirst(recent, project, (d) => (project?.ids.has(d.path) ? d.path : openRowId(d.path)));
+  const { rest } = inProjectFirst(recent, project, (d) => (project?.ids.has(d.path) ? d.path : openRowId(d.path)));
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`}>
       {shell && <h1 class="sr">Open a PDF</h1>}
@@ -1942,12 +1943,11 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
           }}>Retry recent PDFs</Button>
         </>}
       </section>}
-      {[{ label: project && inProjectLabel(project), docs: inside }, { label: "Continue reading", docs: rest }].map(({ label, docs }) => label && docs.length > 0 && (
-        <section key={label} aria-label={label}>
-          <h2>{docs === inside && <><i class="mini-project-dot" style={{ background: project?.color }} aria-hidden="true" /> </>}{label}</h2>
-          <RecentList docs={docs} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
-        </section>
-      ))}
+      {project && !recentLoading && <ProjectShelf key={project.name} project={project} recent={recent} onOpen={onOpenRecent ?? onOpen} />}
+      {rest.length > 0 && <section aria-label="Continue reading">
+        <h2>Continue reading</h2>
+        <RecentList docs={rest} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
+      </section>}
       <details class="more-opts" open={moreOpen.current || undefined}>
         <summary>More options</summary>
         <div class="more-opts-body">
