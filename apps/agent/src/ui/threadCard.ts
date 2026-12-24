@@ -19,8 +19,6 @@ export interface ThreadCard {
   what: ThreadCell;
   where: ThreadCell;
   undo: ThreadCell & { state: CardUndoState };
-  /** What it would write, send or run, in the host's plain words ("Amount: 450"), masked line by line. */
-  preview?: string;
   /**
    * Agent IDs (Labs): who an MCP tool call signs in to its server as, from the host's `card.agentId`. Information only: the
    * thread never decides, and this changes nothing it offers. `text` is the host's sentence ("Signs in to tickets with its own
@@ -33,8 +31,6 @@ export interface ThreadAgentId { text: string; agent: string; outside?: true }
 /** The longest a cell's headline is shown (TRUST-SPEC 5.5 rule 2; the host already cuts it there). */
 const CELL_MAX = 40;
 const TITLE_MAX = 60;
-/** The longest preview the thread shows; the review has the rest. */
-const PREVIEW_MAX = 1600;
 /** The longest the Agent ID sentence is shown: the host's words fit well inside it. */
 const AGENT_ID_MAX = 160;
 const RISKS: readonly CardRisk[] = ["low", "medium", "high"];
@@ -80,15 +76,6 @@ export function agentIdOf(v: unknown): ThreadAgentId | undefined {
   return { text, agent, ...(v.outside === true ? { outside: true as const } : {}) };
 }
 
-/** The host's preview as the thread shows it: a secret hidden, numbers masked, and how much more there is. */
-function previewOf(v: unknown): string | undefined {
-  if (!isRec(v) || typeof v.text !== "string" || !v.text.trim()) return undefined;
-  if (SECRET_RE.test(v.text)) return SECRET_HIDDEN;
-  const text = v.text.slice(0, PREVIEW_MAX).split("\n").map(numbersMasked).join("\n");
-  const more = typeof v.more === "number" && v.more > 0 ? v.more : 0;
-  return more ? `${text}\n… and ${more} more ${v.kind === "list" ? "" : more === 1 ? "character" : "characters"}`.trimEnd() : text;
-}
-
 function kindOf(kind: unknown, undo: CardUndoState): ThreadKind {
   if (kind === "send" || kind === "pay" || kind === "delete") return kind;
   return undo === "readonly" ? "read" : "change";
@@ -111,13 +98,12 @@ export function threadCardOf(request: unknown): ThreadCard | undefined {
   // The request's own risk is the floor: the card never shows less (TRUST-SPEC 5.2).
   const floor = isRec(request) && RISKS.includes(request.risk as CardRisk) ? (request.risk as CardRisk) : "low";
   const risk = RISKS[Math.max(RISKS.indexOf(c.risk as CardRisk), RISKS.indexOf(floor))];
-  const agentId = agentIdOf(c.agentId), preview = previewOf(c.preview);
+  const agentId = agentIdOf(c.agentId);
   return {
     title: shown(c.title, TITLE_MAX) || what.text, risk, kind: kindOf(c.kind, state), what, where,
     undo: { text: u.unknown === true ? "Can't be undone" : undoCell.text, state },
     ...(RISK_CLASSES.includes(c.riskClass as RiskClass) ? { riskClass: c.riskClass as RiskClass } : {}),
     ...(agentId ? { agentId } : {}),
-    ...(preview ? { preview } : {}),
   };
 }
 

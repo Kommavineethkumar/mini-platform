@@ -3,7 +3,7 @@
 use crate::acp_turn::{Permission, PermissionAsk};
 use crate::apps;
 use crate::state::{ActionSlot, HostState, PendingUi, S};
-use crate::{trust, trust_model};
+use crate::{app_words, trust, trust_model};
 use mini_contract::{
     new_id, now_ms, ActionDef, ActionKind, Actor, ApprovalRequest, Context, Decision, ErrorCode, Event, Grant, Handler,
     InstalledApp, InvokeRequest, InvokeResponse, MiniError, MiniResult, RequestKind, RequestStatus, Risk, Rule,
@@ -623,7 +623,8 @@ pub fn create_request_bound(state: &HostState, mut req: ApprovalRequest, input_h
         && !mcp_consent
         && req.detail.get("card").is_none()
     {
-        crate::card::attach(&mut req, &crate::card::CardInputs::default());
+        let asker = app_words::asker(state, &req.actor);
+        crate::card::attach(&mut req, &crate::card::CardInputs { asker: Some(&asker), ..Default::default() });
     }
     state.store.request_insert_bound(&req, input_hash)?;
     state.emit(Event::new("request.created", json!({ "request": req })));
@@ -1694,10 +1695,17 @@ pub fn grant_constraints(state: &HostState, app: &InstalledApp, capability: &str
             return Ok(g.constraints.clone());
         }
     }
-    Err(MiniError::new(
-        ErrorCode::CapabilityNotGranted,
-        format!("{} has not been allowed to use {capability}.", app.manifest.name),
-    ))
+    Err(not_allowed(app, capability))
+}
+
+/// The refusal for an access the person declined or took back, in their words and with the way forward. The capability id is
+/// in `detail`, for the shell and for apps; it is never in the sentence.
+pub(crate) fn not_allowed(app: &InstalledApp, capability: &str) -> MiniError {
+    let name = &app.manifest.name;
+    let what = mini_contract::capability_use(capability).unwrap_or("do this");
+    let s = if name.ends_with(['s', 'S']) { "" } else { "s" };
+    MiniError::new(ErrorCode::CapabilityNotGranted, format!("{name} is not allowed to {what}. You can allow it on {name}'{s} page in the Library."))
+        .with_detail(json!({ "capability": capability }))
 }
 
 /// `actions.invoke` narrowed with `actions` (mini_contract::invoke_scope): the action must match what the manifest declares
@@ -1810,10 +1818,6 @@ fn check_required(schema: &Value, obj: &serde_json::Map<String, Value>, id: &str
     Ok(())
 }
 
-fn summarize(app: &InstalledApp, def: &ActionDef, actor: &Actor) -> String {
-    format!("{} wants to {} ({})", actor.name(), def.title.to_lowercase(), app.manifest.name)
-}
-
 pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<InvokeResponse> {
     invoke_with_mode(state, actor, req, None).await
 }
@@ -1879,7 +1883,7 @@ fn replayed(state: &HostState, actor: &Actor, app: &InstalledApp, def: &ActionDe
         Some(&app.id),
         "action.denied",
         Some(&def.id),
-        format!("Not run again: {}", summarize(app, def, actor)),
+        format!("Not run again: {}", app_words::wants(state, app, def, actor)),
         "denied",
         json!({ "invocation": original, "replayed": true, "reason": reason }),
         task,
@@ -2123,7 +2127,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 Some(&app.id),
                 "action.denied",
                 Some(&def.id),
-                format!("Blocked: {}", summarize(&app, &def, &actor)),
+                format!("Blocked: {}", app_words::wants(state, &app, &def, &actor)),
                 "denied",
                 json!({ "invocation": invocation, "error": error, "sideEffect": side_effect_str(def.side_effect) }),
                 task,
@@ -2193,7 +2197,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if let (Some(r), Some(level)) = (&asking, leash_level) {
                     detail["leash"] = json!({ "line": format!("rule:{}", r.id), "level": level });
                 }
-                let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, summarize(&app, &def, &actor), detail, risk, task);
+                let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, app_words::wants(state, &app, &def, &actor), detail, risk, task);
                 if let Some(v) = via {
                     crate::release::mark_request(&mut nr, v, crate::release::reads_sealed(&def));
                 }
@@ -2205,13 +2209,14 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
                 // The card (spec step 2): Mini states the cells from the action, the input and its own stores.
                 let own = crate::card::own_of(state, &ctx);
+                let asker = app_words::asker(state, &actor);
                 // Agent IDs (Labs): an MCP tool call to a `wag` server names the identity it will sign in with. Information
                 // only: the card's offers are worked out without it.
                 let agent_id = if app.id == crate::mcp_client::APP_ID { state.mcp.agent_id_for(state, &def.id, &actor, Some(&ctx)) } else { None };
                 // The names behind the ids in the input, for the card's words. Not on a card that goes to the organization's admins:
                 // it says what the call says and nothing the agent read beside it.
                 let known = routed.is_none().then(|| crate::item_names::known(state, &actor, &ctx, &def.id, &req.input));
-                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: stain.as_ref(), own: Some(&own), agent_id, known: known.as_ref() });
+                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), asker: Some(&asker), stain: stain.as_ref(), own: Some(&own), agent_id, known: known.as_ref() });
                 if leash_level == Some(2) {
                     crate::leash::narrow_to_task(&mut nr);
                 }

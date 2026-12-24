@@ -309,7 +309,7 @@ export class TeamGroups {
       case "collab_conflict": return refuse("A teammate changed this at the same moment. Look at it again, then try once more.", "conflict");
       case "collab_closed": return refuse("Shared costs was closed before this was done. Try again.", "conflict");
       case "collab_offline": return refuse(`This needs a connection to ${this.place}. Nothing was changed. Try again when you are online.`, "conflict");
-      case "collab_too_large": case "collab_invalid": return refuse("That is too long to be shared. Shorten the note and try again.");
+      case "collab_too_large": case "collab_invalid": return refuse("That is too long to be shared. Shorten the note or the names of the items and try again.");
       default: return e;
     }
   }

@@ -18,7 +18,7 @@ import { BotFirstWordsFields, BotWhoFields } from "./IdentityFields";
 import { ScopePicker } from "./ScopePicker";
 import { BotWelcome } from "./Thread";
 import { BotNameTaken, createBotFromDraft, errText } from "./actions";
-import { BLANK_TEMPLATE, type BotDraft, DRAFT_BOT_ID, type DraftField, type DraftPatch, draftBot, draftProblem, editDraft, fillDraft, newDraft, pickTemplate, takenHues, templateChoices, templateSeed } from "./draft";
+import { BLANK_TEMPLATE, type BotDraft, DRAFT_BOT_ID, type DraftField, type DraftPatch, draftBot, draftProblem, editDraft, fillDraft, newDraft, pickTemplate, takenHues, templateChoices, templateSeed, wantsDrawing } from "./draft";
 import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./options";
 
 type Step = "start" | "identity" | "behaviour" | "first";
@@ -59,7 +59,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const [taken, setTaken] = useState<BotNameTaken | undefined>();
   const reviewedConflict = useRef<BotNameTaken>();
   const dismissConflict = () => { reviewedConflict.current = undefined; setTaken(undefined); };
-  const [picture, setPicture] = useState<{ file: Blob; src: string } | undefined>();
+  const [picture, setPicture] = useState<{ file?: Blob; src: string } | undefined>();
   // "Describe your bot"
   const [about, setAbout] = useState("");
   const [drafting, setDrafting] = useState(false);
@@ -137,12 +137,14 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
       const src = await readBotPicture(file);
       if (!alive.current) return;
       setPicture({ file, src });
-      setD((x) => editDraft(x, { picture: true }));
+      setD((x) => editDraft(x, { picture: true, drawn: false }));
     } catch (e) {
       if (alive.current) setError(errText(e));
     }
   };
-  const removePicture = () => { setPicture(undefined); edit({ picture: false }); };
+  const removePicture = () => { setPicture(undefined); edit({ picture: false, drawn: false }); };
+  const chooseDrawing = (src: string) => { setPicture({ src }); edit({ picture: true, drawn: true, glyph: "" }); };
+  const draw = (wish: string, signal: AbortSignal) => c.drawBotIcon({ name: d.name || "New bot", role: d.role, tagline: d.tagline, instructions: d.instructions, wish, hue: d.hue }, { model: d.model, signal });
 
   const create = async (onTaken?: "replace" | "both") => {
     if (creating.current) return;
@@ -158,8 +160,10 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
     dismissConflict();
     try {
       const made = await createBotFromDraft(c, d, onTaken);
-      // The bot exists; a picture that cannot be kept leaves it with the drawn face, and says so.
-      if (picture) await c.setBotPicture(made, picture.file).catch((e) => toastError(c, `The picture was not kept: ${errText(e)}`));
+      // The bot exists; a picture that cannot be kept leaves it with its icon, and says so.
+      if (picture) await (picture.file ? c.setBotPicture(made, picture.file) : c.setDrawnBotIcon(made, picture.src)).catch((e) => toastError(c, `The picture was not kept: ${errText(e)}`));
+      // An icon of its own is drawn behind it; until then, and if none comes out, it wears the one that goes with its job.
+      else if (wantsDrawing(d)) void c.drawNewBotIcon(made).catch(() => undefined);
       onCreated(made);
     } catch (e) {
       if (!alive.current) return;
@@ -227,7 +231,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
             </>
           )}
 
-          {step === "identity" && <BotWhoFields id={id} d={d} onEdit={edit} onPicture={(file) => void choosePicture(file)} onRemovePicture={removePicture} />}
+          {step === "identity" && <BotWhoFields id={id} d={d} role={ownRole} draw={s.models.length ? draw : undefined} onDrawn={chooseDrawing} later={wantsDrawing(d) && document.documentElement.dataset.iconPack !== "classic"} onEdit={edit} onPicture={(file) => void choosePicture(file)} onRemovePicture={removePicture} />}
 
           {step === "behaviour" && (
             <>

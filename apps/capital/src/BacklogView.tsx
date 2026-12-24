@@ -9,6 +9,7 @@ import { DryGhost, type DryMark } from "./BarDryRun";
 import { focusSoon } from "./focusSoon";
 import { MoreMenu } from "./MoreMenu";
 import { MoreOptions } from "./MoreOptions";
+import { useRowStops } from "./rowStops";
 import { useShownRow } from "./showRow";
 
 const label=(text:string, element:preact.ComponentChildren)=><label>{text}{element}</label>;
@@ -29,6 +30,7 @@ export function BacklogView({dryMark = null, showRow = null, backlog, act, categ
   return ()=>window.removeEventListener("keydown", onKey);
  },[]);
  const list=useRef<HTMLElement>(null), titleBox=useRef<HTMLInputElement>(null);
+ useRowStops(list);
  // The row goes once it is complete: focus goes on to the row that took its place, else to the form (an inert row is the one fading out).
  const complete=async (b:Row)=>{
   const at=shown.indexOf(b);

@@ -386,7 +386,8 @@ describe("policyDelta", () => {
     const after = formToJson("agent", { ...defaultValues("agent"), allowFull: false, domains: ["*.acme.com"], stain: "admin", highRisk: [{ action: "git push", appliesTo: "Engineering", decision: "admin", routeTo: "admins", slaMinutes: 20 }] });
     expect(policyDelta("agent", before, after)).toEqual([
       { key: "allowFull", title: "Full mode", next: "off", was: "on" },
-      { key: "highRisk", title: "Agents doing “git push”", next: "an admin decides within 20 min (Engineering)", was: "the person decides" },
+      { key: "highRisk", title: "Agents doing “git push”", next: "an admin decides within 20 min (Engineering)", was: "the person decides",
+        rule: { was: { action: "git push", appliesTo: "Everyone", decision: "member", routeTo: "approvers", slaMinutes: 30 }, now: { action: "git push", appliesTo: "Engineering", decision: "admin", routeTo: "admins", slaMinutes: 20 } } },
       { key: "stain", title: "Text from web pages", next: "an approver decides within 30 min", was: "the person decides" },
       { key: "domains", title: "Domains the agent may act on", next: "adds *.acme.com; removes *.acme.io", was: "" },
     ]);

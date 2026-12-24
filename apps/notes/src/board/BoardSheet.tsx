@@ -15,6 +15,13 @@ import "./board.css";
 type Went = { is: "adding"; waiting?: boolean } | { is: "added"; id: string | null } | { is: "failed"; why: string };
 interface Ready extends Rows { board: BoardNow; /** What a decision's task gets in its notes. */ decided: string | null }
 
+/**
+ * The button in the footer changes under the pointer (Add, Stop, Try again, Close), so the second click of a double click is no
+ * press of its own there. Stop is also deaf for a moment after it comes, for a double or a held Enter.
+ */
+const once = (go: () => void) => (e: MouseEvent) => { if (e.detail < 2) go(); };
+const STOP_AFTER_MS = 500;
+
 export interface BoardSheetProps {
   noteId: string; text: string; createdAt?: number | undefined; updatedAt?: number | undefined; at: Context | undefined; personal: boolean; me: string | null; readOnly: boolean; deps: BoardDeps;
   /** The place the sheet was opened in is still the one shown. */
@@ -39,7 +46,7 @@ export function BoardSheet(p: BoardSheetProps) {
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [ticking, setTicking] = useState(false);
   const [tickWhy, setTickWhy] = useState<string | null>(null);
-  const live = useRef(true), running = useRef(false), stop = useRef(false), ends = useRef(new AbortController()), reading = useRef(0);
+  const live = useRef(true), running = useRef(false), stop = useRef(false), began = useRef(0), ends = useRef(new AbortController()), reading = useRef(0);
   const seen = useRef(new Set<string>());
   const status = useRef<HTMLParagraphElement>(null);
   const now = useRef({ text: p.text, went }); now.current = { text: p.text, went };
@@ -89,7 +96,7 @@ export function BoardSheet(p: BoardSheetProps) {
 
   const add = async () => {
     if (running.current || !ready || !todo.length || empty.length || cannot.length || untitled) return;
-    running.current = true; stop.current = false; ends.current = new AbortController(); setSaid("");
+    running.current = true; stop.current = false; began.current = performance.now(); ends.current = new AbortController(); setSaid("");
     const fields = Object.fromEntries(asks.map((n) => [n.id, needValue(n, needs[n.id] ?? "")]));
     let added = 0, not = 0, had = 0, moved = false;
     for (const [i, r] of todo.entries()) {
@@ -133,6 +140,7 @@ export function BoardSheet(p: BoardSheetProps) {
     setTicked(ok); setTicking(false); setTickWhy(bad);
   };
 
+  const halt = () => { if (performance.now() - began.current < STOP_AFTER_MS) return; stop.current = true; ends.current.abort(); };
   const close = () => { stop.current = true; p.onClose(); };
   const where = p.personal ? "Tasks go to your own board on this device. Only you see them." : `Tasks go to ${ready?.board.name ?? "the team"}. Everyone there sees them.`;
   const tells = !p.personal && todo.some((r) => r.who && r.who !== p.me);
@@ -147,9 +155,9 @@ export function BoardSheet(p: BoardSheetProps) {
     <Sheet title={name} sub={from ? `From ${from}` : undefined} width={520} scrim onClose={close} footer={<>
       <p ref={status} class="nb-said" role="status" tabIndex={-1}>{line}</p>
       {(ready || problem) && <Button kind="ghost" onClick={() => p.openBoard()}>Open Board</Button>}
-      {busy ? <Button onClick={() => { stop.current = true; ends.current.abort(); }}>Stop</Button>
-        : todo.length || (!ready && !problem) ? <Button kind="primary" disabled={!ready || empty.length > 0 || cannot.length > 0 || untitled} onClick={() => void add()}>{!ready ? "Add tasks" : failed ? `Try again, ${tasksWord(todo.length)}` : `Add ${tasksWord(todo.length)}`}</Button>
-          : <Button onClick={close}>Close</Button>}
+      {busy ? <Button onClick={once(halt)}>Stop</Button>
+        : todo.length || (!ready && !problem) ? <Button kind="primary" disabled={!ready || empty.length > 0 || cannot.length > 0 || untitled} onClick={once(() => void add())}>{!ready ? "Add tasks" : failed ? `Try again, ${tasksWord(todo.length)}` : `Add ${tasksWord(todo.length)}`}</Button>
+          : <Button onClick={once(close)}>Close</Button>}
     </>}>
       {!ready ? problem ? <div class="nb-stop"><ErrorNote error={`Board could not be read. ${problem}`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>
         : <p class="nb-say" role="status"><Spinner color="currentColor" label="" /> Reading Board</p> : <div ref={body} class="nb-body">

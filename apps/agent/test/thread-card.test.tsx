@@ -42,14 +42,9 @@ describe("reading the host's card for the thread", () => {
     });
   });
 
-  it("keeps a What that names the thing whole, and what would be written, with numbers masked and secrets hidden", () => {
+  it("keeps a What that names the thing whole", () => {
     const named = "Mark a bill as paid: 'Electricity and gas, flat 4'";
-    const c = threadCardOf(request(hostCard({ title: named, what: { text: named, source: "mini" }, preview: { kind: "text", text: "Amount: 450\nCard: 4242 4242 4242 4242", more: 3 } })));
-    expect(c?.what.text).toBe(named);
-    expect(c?.preview).toMatch(/^Amount: 450\nCard: .*4242\n… and 3 more characters$/);
-    expect(c?.preview).not.toContain("4242 4242");
-    expect(threadCardOf(request(hostCard({ preview: { kind: "text", text: "key sk-abcdefghijklmnop1234" } })))?.preview).toBe(SECRET_HIDDEN);
-    expect(threadCardOf(request(hostCard({ preview: { kind: "text", text: " " } })))).not.toHaveProperty("preview");
+    expect(threadCardOf(request(hostCard({ title: named, what: { text: named, source: "mini" } })))?.what.text).toBe(named);
   });
 
   it("is none for a legacy request or a card of another shape", () => {
@@ -202,7 +197,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(card().dataset.risk).toBe("low");
     const note = card().querySelector(".mini-approval-note")?.textContent;
     expect(note).toBe(REQUEST_NOTE);
-    expect(note).toBe("This is also in Requests.");
+    expect(note).toBe("This is also in Requests. If nobody answers in time, it is not done.");
     expect(note).not.toMatch(/island/i);
   });
 

@@ -106,7 +106,7 @@ function Slipped({ fit, now, hour12 }: Common) {
   );
 }
 
-function Body({ fit, now, hour12, goesBy, thisWeek }: Common & { goesBy: string; thisWeek: boolean }) {
+function Body({ fit, now, hour12, goesBy, onHours, thisWeek }: Common & { goesBy: string; onHours: (() => void) | undefined; thisWeek: boolean }) {
   const [most, setMost] = useState(OTHERS_SHOWN);
   const heading = useId();
   const row = (t: PlanTask, i: number, list: PlanTask[]) => <TaskRow key={t.id} fit={fit} task={t} now={now} hour12={hour12} last={(p) => !list.slice(i + 1).some((x) => isFor(p, x.id))} />;
@@ -148,7 +148,7 @@ function Body({ fit, now, hour12, goesBy, thisWeek }: Common & { goesBy: string;
         </Disclosure>
       )}
       {missing}
-      <p class="fit-by">{goesBy}</p>
+      <p class="fit-by">{goesBy}{onHours && <>{" "}<LinkButton size="inline" haspopup="dialog" onClick={onHours}>Change my hours</LinkButton></>}</p>
     </>
   );
 }
@@ -156,11 +156,11 @@ function Body({ fit, now, hour12, goesBy, thisWeek }: Common & { goesBy: string;
 /** One quiet line for an app that did not say what it has. What the other one has is listed all the same. */
 function Unread({ board = "ok", notes = "ok", retry }: { board?: BoardState | undefined; notes?: BoardState | undefined; retry: () => void }) {
   const said = [
-    board === "missing" ? "Board is not installed here, so there are no tasks to fit."
+    board === "missing" ? "Board is not installed or is turned off, so there are no tasks to fit."
       : board === "denied" ? "Schedule isn’t allowed to read Board tasks."
       : board === "failed" ? "The Board did not answer, so its tasks cannot be listed right now." : "",
     // One permission covers both apps, and one missing beside the other needs no second sentence.
-    notes === "missing" && board === "ok" ? "Notes is not installed here, so only Board tasks are listed."
+    notes === "missing" && board === "ok" ? "Notes is not installed or is turned off, so only Board tasks are listed."
       : notes === "denied" && board !== "denied" ? "Schedule isn’t allowed to read to-dos in Notes."
       : notes === "failed" ? "Notes did not answer, so its to-dos are not listed." : "",
   ].filter(Boolean);
@@ -198,10 +198,10 @@ function Foot({ fit }: { fit: Fit }) {
 
 const sub = (othersSeeBusy: boolean) => `Nothing is added until you press Add. ${othersSeeBusy ? "Others here see only that you are busy then." : "Nobody is told."}`;
 
-export interface FitPanelProps extends Common { narrow: boolean; /** Others here see when this person is busy with their Only me events (busy.ts). */ othersSeeBusy: boolean; week: Span; goesBy: string; onClose: () => void }
+export interface FitPanelProps extends Common { narrow: boolean; /** Others here see when this person is busy with their Only me events (busy.ts). */ othersSeeBusy: boolean; week: Span; goesBy: string; /** "My working hours" (Labs): opens them. */ onHours?: (() => void) | undefined; onClose: () => void }
 
 /** Beside the grid in a wide pane, so its dashed blocks can be seen and moved; a sheet over it in a narrow one. */
-export function FitPanel({ fit, now, hour12, narrow, othersSeeBusy, week, goesBy, onClose }: FitPanelProps) {
+export function FitPanel({ fit, now, hour12, narrow, othersSeeBusy, week, goesBy, onHours, onClose }: FitPanelProps) {
   const panel = useRef<HTMLElement>(null);
   const heading = useId();
   // A pressed dashed block leads to its own line; the sheet takes focus by itself.
@@ -209,7 +209,7 @@ export function FitPanel({ fit, now, hour12, narrow, othersSeeBusy, week, goesBy
     const line = fit.revealed && document.querySelector<HTMLElement>(`[data-proposal="${CSS.escape(fit.revealed.key)}"] button`);
     if (line) line.focus(); else if (!narrow) panel.current?.focus({ preventScroll: true });
   }, [narrow, fit.revealed]);
-  const body = <Body fit={fit} now={now} hour12={hour12} goesBy={goesBy} thisWeek={isThisWeek(week, now)} />;
+  const body = <Body fit={fit} now={now} hour12={hour12} goesBy={goesBy} onHours={onHours} thisWeek={isThisWeek(week, now)} />;
   if (narrow) return <Sheet title="Fit my tasks" sub={sub(othersSeeBusy)} width={SHEET_WIDTH} scrim onClose={onClose} footer={<Foot fit={fit} />}><div class="fit-body">{body}</div></Sheet>;
   return (
     <aside ref={panel} class="fit-panel" tabIndex={-1} aria-labelledby={heading} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>

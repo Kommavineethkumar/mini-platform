@@ -5,8 +5,8 @@
 .sc-look { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--row); font-size: var(--fs-body); }
 .sc-pad { padding: var(--sp-2) 0; font-size: var(--fs-body); }
 .sc-group { display: flex; flex-direction: column; }
-.sc-gt { margin: 0; padding: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
-.sc-head { display: flex; gap: var(--sp-15); padding: var(--sp-1) 0; font-size: var(--fs-micro); color: var(--muted); }
+.sc-gt { margin: 0; padding: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.sc-head { display: flex; gap: var(--sp-15); padding: var(--sp-1) 0; font-size: var(--fs-meta); color: var(--muted); }
 .sc-head > span:first-child { flex: 1; }
 /* An unseen Record button and More's place end the head as they end each row, so Chord and Hyper stand over their own keys. */
 .sc-head .btn.sc-head-rec { visibility: hidden; flex: none; height: 0; min-height: 0; }
@@ -16,7 +16,8 @@
 .sc-none { font-size: var(--fs-sm); }
 /* Holds the place of the More button on a row that has none, so every Record button sits in one column. */
 .sc-menu-gap { width: var(--icon-hit); flex: none; }
-.sc-mark { margin-left: var(--sp-15); font-size: var(--fs-micro); color: var(--muted); font-weight: var(--fw-normal, 400); }
+/* The dot a changed setting has (settingsUi.css), beside an action whose key was changed. */
+.sc-changed { display: inline-block; margin-inline-start: var(--sp-15); vertical-align: middle; }
 .sc-warn { color: var(--warn-ink, var(--danger-ink)); }
 .sc-msg { color: var(--accent-text); }
 .sc-taken { display: flex; gap: var(--sp-15); margin-top: var(--sp-15); }

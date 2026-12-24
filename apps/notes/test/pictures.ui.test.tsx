@@ -223,6 +223,7 @@ describe("in the note", () => {
     expect(dialog()?.textContent).toContain("1 of 2");
     await act(async () => { dialog()?.querySelector(".pic-stage")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); }); await wait();
     expect(dialog()?.getAttribute("aria-label") ?? dialog()?.textContent).toContain("Before");
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("Before, 2 of 2");
     await press("Show in Files");
     expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.files", view: "main", params: { path: "Pictures/Before.png" } });
     expect(dialog()).toBeNull();
@@ -242,6 +243,8 @@ describe("the Save to Notes sheet", () => {
     mocks.settings = on ? { labsPictures: true } : {}; mocks.params = params; disk.set("Pictures/Price list.png", Buffer.from(PNG).toString("base64"));
     mocks.call.mockResolvedValue({ id: "n_9", note: { title: "Market prices" } });
     await act(async () => { render(<CaptureView />, host); }); await wait();
+    // The sheet comes once it knows whether this was saved before, and only then reads its picture: one draw more.
+    await wait();
   };
   for (const on of [true, false]) it(`${on ? "on: shows it" : "off: names it"}, and saves it above the text either way`, async () => {
     await open(on);
