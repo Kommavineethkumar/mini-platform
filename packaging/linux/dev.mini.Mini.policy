@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <!-- Mini asks the system to confirm it is the person using it (crates/mini-desktop/src/polkit.rs). It gives no rights to
+       anything: the answer only goes back to Mini, and the person's own password is asked for every time. -->
+  <action id="dev.mini.Mini.confirm-owner">
+    <description>Confirm it is you</description>
+    <message>Mini wants to confirm it is you</message>
+    <icon_name>mini</icon_name>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>auth_self</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

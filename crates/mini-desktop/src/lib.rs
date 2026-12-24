@@ -76,6 +76,8 @@ mod lift_gtk;
 #[cfg(target_os = "linux")]
 mod print_gtk;
 #[cfg(target_os = "linux")]
+mod polkit;
+#[cfg(target_os = "linux")]
 mod gtk_cookies;
 #[cfg(target_os = "linux")]
 mod gtk_appearance;

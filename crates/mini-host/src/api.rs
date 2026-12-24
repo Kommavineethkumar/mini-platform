@@ -2808,7 +2808,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
             return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
         }
         if k == crate::biometric::SETTING {
-            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change Touch ID."));
+            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change this setting."));
         }
         if k == crate::REOPEN_SETTING && !v.is_boolean() && !v.is_null() {
             return Err(err(ErrorCode::InvalidInput, "Reopen windows and tabs must be a boolean."));
