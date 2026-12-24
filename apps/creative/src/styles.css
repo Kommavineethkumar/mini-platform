@@ -21,7 +21,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- bar */
 /* The screens' own headers only: the kit's tabs (Your profile) draw their underline with a .bar too. */
 .creative-app header.bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
-.creative-app .heading { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+/* The headers' own: a sketch of an app has parts called headings too. */
+.creative-app :where(header.bar) > .heading { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .creative-app .heading h1 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app.home .heading h1 { font-size: var(--fs-head); line-height: var(--lh-tight); }
 .creative-app .heading .muted { font-size: var(--fs-sm); }
@@ -30,6 +31,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app.session > .bar > .grow { display: none; }
 /* The line under the title breaks between its parts, not inside "3 cards · 2 votes". */
 .creative-app .heading :is(.kind-item, .tally, .view-only) { white-space: nowrap; }
+/* With the sketch of the app open under the title, the buttons beside it stay on the title's line. */
+.creative-app.session > .bar:has(.screen-peek-card) { align-items: flex-start; }
 /* The title, renamed in place by people who can write; a quiet word beside it only while a change saves or failed. */
 .creative-app .title-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
 .creative-app .title-line h1 { min-width: 0; }
