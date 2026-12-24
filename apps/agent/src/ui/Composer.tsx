@@ -1312,7 +1312,7 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
   const m = SLASH_LINE.exec(t);
   if (!m || m[2] !== undefined || /\s/.test(t)) return undefined;
   const name = m[1]!.toLowerCase();
-  if (slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined;
+  if (name === "skill" || slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined; // `/skill` saves this chat as one
   return name;
 }
 

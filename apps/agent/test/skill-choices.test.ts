@@ -96,6 +96,14 @@ describe("the record", () => {
     expect([skillState(MINE, c), skillState(APP, c), skillState(sk("profile:later"), c)]).toEqual(["on", "new", "new"]);
   });
 
+  it("takes it once also when the store for the whole person will not be written", async () => {
+    const { stores } = host([MINE]);
+    stores.personStore!.set = async () => { throw new Error("read only"); };
+    expect(await takeFolderAsRead(stores, [MINE])).toBe(true);
+    expect(await takeFolderAsRead(stores, [sk("profile:later")])).toBe(false);
+    expect((await loadChoices(stores)).read).toEqual({ [MINE.id]: "h1" });
+  });
+
   it("a store that fails allows nothing new", async () => {
     const { stores } = host([]);
     await allowSkill(stores, APP);

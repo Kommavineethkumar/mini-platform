@@ -90,6 +90,13 @@ describe("what a chat teaches", () => {
 });
 
 describe("the draft", () => {
+  it("the short line leaves out a sentence that lost a detail, and keeps the rest", () => {
+    const d = chatTemplate({ prompts: ["Write my weekly report. Send questions to {{email}}."], actions: [], leftOut: ["email"] }, []);
+    expect(d.description).toBe("Write my weekly report.");
+    expect(d.body).toContain("Send questions to {{email}}.");
+    expect(cleanDraft({ name: "a", description: "Writes the report. Mail sam@x.org.", body: "1. Write it." }, { leftOut: [] }, [])?.draft.description).toBe("Writes the report.");
+  });
+
   it("without a model, holds the first request and what was asked after it, and is one the host takes", () => {
     const d = chatTemplate({ prompts: ["Make the weekly sales report for {{email}}", "Group it by region"], actions: [], leftOut: [] }, []);
     expect(d.body).toContain("Make the weekly sales report for {{email}}");

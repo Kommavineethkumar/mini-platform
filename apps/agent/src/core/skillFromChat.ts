@@ -186,19 +186,24 @@ export const chatRequest = (lesson: ChatLesson, taken: string[]): { system: stri
 /** The draft when no model call is made: the first request, and what the person asked for after it. */
 export function chatTemplate(lesson: ChatLesson, taken: string[]): SkillDraft {
   // Not the chat's title: a model may have written it from what a page said.
-  const base = templateDraft(lesson.prompts, "", taken);
+  const made = templateDraft(lesson.prompts, "", taken);
+  const base = { ...made, description: shortLine(lesson.prompts[0]?.replace(/\s+/g, " ").trim() ?? "") || made.description };
   const after = lesson.prompts.slice(1).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
   if (!after.length) return base;
   const body = [base.body, "", "What was asked for after that:", ...after.map((p) => `- ${p.length > 200 ? `${p.slice(0, 199)}…` : p}`)].join("\n");
   return { ...base, body: body.slice(0, 1500).trim() };
 }
 
+/** The short line without the sentences something was taken out of: "Send it to ." says nothing, and the line is in every request. */
+const shortLine = (text: string): string => plainDescription(text.split(/(?<=[.!?])\s+/).filter((l) => !/\{\{[a-z0-9_]+\}\}/.test(l)).join(" "));
+
 /** A model's draft once more without what may not be in it: it saw none of it, and it can still make up a number or repeat a line. */
 export function cleanDraft(d: SkillDraft, lesson: Pick<ChatLesson, "leftOut">, runs: readonly Pick<Run, "steps">[]): { draft: SkillDraft; leftOut: LeftOut[] } | undefined {
   const found = new Set<LeftOut>(lesson.leftOut);
   const pages = pageWords(runs);
   const body = withoutPrivate(d.body.split("\n").filter((l) => !copied(l, pages) || (found.add("copied"), false)).join("\n"), new Map(), found).trim();
-  const description = plainDescription(withoutPrivate(d.description, new Map(), found).replace(/\{\{[a-z0-9_]+\}\}/g, "").replace(/\s+/g, " "));
+  const said = withoutPrivate(d.description, new Map(), found);
+  const description = shortLine(said) || plainDescription(said.replace(/\{\{[a-z0-9_]+\}\}/g, "").replace(/\s+/g, " "));
   return body && description ? { draft: { ...d, body, description }, leftOut: [...found] } : undefined;
 }
 

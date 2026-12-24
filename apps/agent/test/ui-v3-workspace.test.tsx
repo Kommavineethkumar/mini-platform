@@ -665,6 +665,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
 describe("6 · Composer: unknown commands, the queue, and export", () => {
   it("says at once when a /word is no command, template or skill", async () => {
     expect(unknownSlash("/zzz")).toBe("zzz");
+    expect(unknownSlash("/skill")).toBeUndefined();
     expect(unknownSlash("/comp")).toBeUndefined();
     expect(unknownSlash("/compact")).toBeUndefined();
     expect(unknownSlash("/etc/hosts")).toBeUndefined();

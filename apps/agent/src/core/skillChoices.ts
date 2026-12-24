@@ -94,12 +94,11 @@ const storeOf = (s: ChoiceStores, id: string): KvStore => (isTeamSkillId(id) ? s
 export async function loadChoices(s: ChoiceStores): Promise<SkillChoices> {
   const read = async (kv: KvStore | undefined) => (kv ? readChoices(await kv.get(K.skillChoices).catch(() => undefined)) : undefined);
   const [here, person] = await Promise.all([read(s.store), read(s.personStore)]);
-  const own = person ?? here;
   return {
     v: 1,
     off: [...new Set([...(here?.off ?? []), ...(person?.off ?? [])])],
     read: { ...here?.read, ...person?.read },
-    ...(own?.folder ? { folder: true as const } : {}),
+    ...(person?.folder || here?.folder ? { folder: true as const } : {}), // kept here when the person-wide store would not take it,
   };
 }
 
