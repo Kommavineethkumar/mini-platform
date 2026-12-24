@@ -13,8 +13,8 @@ const roundRect = (c: CanvasRenderingContext2D, x: number, y: number, w: number,
   c.beginPath(); c.moveTo(x + k, y); c.arcTo(x + w, y, x + w, y + h, k); c.arcTo(x + w, y + h, x, y + h, k); c.arcTo(x, y + h, x, y, k); c.arcTo(x, y, x + w, y, k); c.closePath();
 };
 
-/** Draw `part` (page pixels) of the picture `img`, which shows `shot`, at `scale` output pixels per page pixel. `area`: the whole kept part, for the numbers. */
-export function flatten(img: CanvasImageSource & { naturalWidth: number }, shot: Rect, area: Rect, part: Rect, doc: Doc, scale: number, inks: Inks): HTMLCanvasElement | null {
+/** Draw `part` (page pixels) of the picture `img`, which shows `shot`, at `scale` output pixels per page pixel. `area`: the whole kept part, for the numbers; `numbers`: draw them. */
+export function flatten(img: CanvasImageSource & { naturalWidth: number }, shot: Rect, area: Rect, part: Rect, doc: Doc, scale: number, inks: Inks, numbers = true): HTMLCanvasElement | null {
   const s = Math.min(scale, Math.sqrt(MOST_PIXELS / Math.max(1, part.w * part.h)), 30_000 / part.h);
   const cv = document.createElement("canvas");
   cv.width = Math.max(1, Math.round(part.w * s)); cv.height = Math.max(1, Math.round(part.h * s));
@@ -49,6 +49,7 @@ export function flatten(img: CanvasImageSource & { naturalWidth: number }, shot:
       c.fill();
     }
   }
+  if (!numbers) return cv;
   c.textAlign = "center"; c.textBaseline = "middle"; c.font = `700 ${BADGE_TEXT * px}px ${inks.font}`;
   for (const { n, mark } of list) {
     const p = places.get(mark.id);
