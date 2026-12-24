@@ -16,9 +16,13 @@ import { RUNCARD_VIEW } from "../../../../apps/remote/src/runcard";
 import { runCardDigest, takeRunCardFromPhone, wireRunCard } from "./runCardStore";
 import { TOPHONE_VIEW } from "../../../../apps/remote/src/tophone";
 import { takeToPhone, toPhoneDigest, wireToPhone } from "./toPhoneStore";
+import { TODAY_VIEW } from "../../../../apps/remote/src/today";
+import { phoneTodayDigest, takeTodayFromPhone, wirePhoneToday } from "./phoneTodayStore";
 import { PHONEPAD_VIEW } from "../../../../apps/remote/src/phonepad";
 import { TEAM_VIEW } from "../../../../apps/remote/src/teamcard";
 import { phoneTeamDigest, takeTeamFromPhone } from "./phoneTeam";
+import { MYSTATUS_VIEW } from "../../../../apps/remote/src/mystatus";
+import { phoneStatusDigest, takeStatusFromPhone } from "./phoneStatus";
 import { phonePadDigest, takePadFromPhone } from "./phonePadStore";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { viewsOnShow } from "./sharedItems";
@@ -42,6 +46,7 @@ export function wireRemoteSync(): void {
   wireRemoteHand();
   wireRunCard();
   wireToPhone();
+  if (relaySessionId.peek() === null) wirePhoneToday();
   let lastActiveAppId: string | null = null;
   let lastShared: string | null = null;
   let lastPushed: string | undefined;
@@ -108,7 +113,7 @@ export function wireRemoteSync(): void {
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value, shared: onShow.shared,
-      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, team: phoneTeamDigest.value, tophone: toPhoneDigest.value }),
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, team: phoneTeamDigest.value, mystatus: phoneStatusDigest.value, tophone: toPhoneDigest.value, today: phoneTodayDigest.value }),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -147,6 +152,11 @@ export function wireRemoteSync(): void {
           if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeRunCardFromPhone(cmd.params);
           break;
         }
+        // Today on your phone (labs.phonetoday): a look, a tick or an open from the paired phone, by an id it was given here.
+        if (cmd.appId === CORE && cmd.viewId === TODAY_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") takeTodayFromPhone(cmd.params);
+          break;
+        }
         // Send to my phone: an item to hold or take back from Remote's own view, or a paired phone's word that it saw one or is done
         // with it, for the desktop shell only. It opens nothing. The host's word says which of the two it is.
         if (cmd.appId === CORE && cmd.viewId === TOPHONE_VIEW) {
@@ -161,6 +171,11 @@ export function wireRemoteSync(): void {
         // An answer to what a teammate handed over or asks ("From your team" on the phone), on the same terms.
         if (cmd.appId === CORE && cmd.viewId === TEAM_VIEW) {
           if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeTeamFromPhone(cmd.params);
+          break;
+        }
+        // What the person says to their team of how things are with them ("Your status" on the phone), on the same terms.
+        if (cmd.appId === CORE && cmd.viewId === MYSTATUS_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeStatusFromPhone(cmd.params);
           break;
         }
         if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;

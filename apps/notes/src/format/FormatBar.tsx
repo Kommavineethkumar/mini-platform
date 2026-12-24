@@ -54,11 +54,13 @@ export interface FormatBarProps {
   more?: readonly MoreButton[];
   /** What one of them opened is there: no bar at the words meanwhile, and the keys still work. */
   away?: boolean;
+  /** Comment on the chosen words, where the note takes comments: one bar by the words, not two. */
+  onComment?: () => void;
 }
 interface Asking { from: number; to: number; /** The words the link will be on. */ on: { from: number; to: number }; value: string; start: string; linked: boolean }
 interface Place { left: number; top: number; over: boolean }
 
-export function FormatBar({ taRef, text, notes, noteId, blocked, more, away = false }: FormatBarProps) {
+export function FormatBar({ taRef, text, notes, noteId, blocked, more, away = false, onComment }: FormatBarProps) {
   const [asking, setAsking] = useState<Asking | null>(null);
   const [menu, setMenu] = useState<{ of: "turn" | "more"; x: number; y: number; up: boolean } | null>(null);
   /** With a button of another feature the bar is wider than the text: that one waits behind More too. */
@@ -281,6 +283,12 @@ export function FormatBar({ taRef, text, notes, noteId, blocked, more, away = fa
                 {extra.length > 0 && <span class="format-rule" aria-hidden="true" />}
                 {others}
                 {folded && <Button size="sm" kind="ghost" class="format-mark" label="More" haspopup="menu" expanded={menu?.of === "more"} onClick={(e) => openMenu(e, "more")}><Icon name="more" size={14} /></Button>}
+                {onComment && (
+                  <>
+                    <span class="format-rule" aria-hidden="true" />
+                    <Button size="sm" kind="ghost" class="format-turn" icon="chat" onClick={() => { putAway(); onComment(); }}>Comment</Button>
+                  </>
+                )}
               </>
             )}
           </div>

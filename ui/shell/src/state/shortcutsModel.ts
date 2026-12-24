@@ -480,9 +480,9 @@ export function checkChord(chord: string, cmd: string, slot: Slot, overrides: Ov
   const mods = new Set(parsed.mods);
   const fkey = /^F\d+$/.test(parsed.key);
   const main = o.os === "mac" ? "⌘ or ⌃" : "Ctrl";
-  if (slot === "hyper" && !mods.has("Hyper")) return { kind: "invalid", reason: "A Hyper chord needs Hyper." };
+  if (slot === "hyper" && !mods.has("Hyper")) return { kind: "invalid", reason: "A Hyper shortcut needs Hyper." };
   if (!fkey && (mods.size === 0 || (mods.size === 1 && mods.has("Shift")))) return { kind: "invalid", reason: `Add ${main} or Hyper, so typing never sets it off.` };
-  if (!fkey && !mods.has("Hyper") && !mods.has("Mod") && !mods.has("Ctrl") && !mods.has("Super") && mods.has("Alt")) return { kind: "invalid", reason: o.os === "linux" ? "Alt on its own opens menus and moves windows. Add Ctrl or Hyper." : `${o.os === "mac" ? "⌥ on its own types characters, and holding it is kept for Copy as call" : "Alt with a key opens menus"}. Add ${main} or Hyper.` };
+  if (!fkey && !mods.has("Hyper") && !mods.has("Mod") && !mods.has("Ctrl") && !mods.has("Super") && mods.has("Alt")) return { kind: "invalid", reason: o.os === "linux" ? "Alt on its own opens menus and moves windows. Add Ctrl or Hyper." : `${o.os === "mac" ? "⌥ on its own types characters, and holding it shows the command behind an action" : "Alt with a key opens menus"}. Add ${main} or Hyper.` };
   if (parsed.key === "Escape" && !mods.has("Hyper")) return { kind: "invalid", reason: "Esc closes dialogs and menus everywhere. Pick another key." };
   if (bindingOf(overrides, cmd, slot, o) === c) return { kind: "same", chord: c };
   const res = reservedChords(o.os).find((x) => x.chord === c) ?? (o.os !== "mac" && mods.has("Super") && !mods.has("Hyper") ? { chord: c, owner: o.os === "windows" ? "Windows" : "your desktop", note: o.os === "windows" ? "The system keeps the Windows and Super key chords." : "The desktop keeps the Super key for its own shortcuts." } : undefined);
@@ -536,18 +536,18 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "pane.focusPrevious", title: "Focus the previous pane", keywords: ["pane", "focus", "previous", "back", "switch"] },
   { name: "layoutEdit.toggle", title: "Edit layout", keywords: ["layout", "edit"] },
   { name: "toggleSkin", title: "Fill window (Full skin)", keywords: ["full", "skin", "fill"] },
-  { name: "commons.toggle", title: "Stand in the Commons, or go back to the panes", sub: "Standing in the Commons (Labs)", keywords: ["commons", "stand", "around me", "turn", "labs"] },
+  { name: "commons.toggle", title: "Show panes standing around you, or go back", sub: "Panes standing around you (Labs)", keywords: ["commons", "stand", "around me", "turn", "labs"] },
   ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => ({ name: workspaceGoCommand(i + 1), title: `Workspace ${i + 1}`, sub: `Switch to workspace ${i + 1} in the switcher`, keywords: ["workspace", "switch", "jump", "number", String(i + 1)] })),
   ...Array.from({ length: PANE_KEYS }, (_, i) => ({ name: paneFocusCommand(i + 1), title: `Focus pane ${i + 1}`, sub: `Move the keyboard to pane ${i + 1}`, keywords: ["pane", "focus", "go to", String(i + 1)] })),
 ];
 
-const GROUP_ORDER = ["The bar and Mini", "Panes", "Layout", "Workspaces", "Windows", "Voice and Lasso", "More"];
+const GROUP_ORDER = ["The bar and Mini", "Panes", "Layout", "Workspaces", "Windows", "Voice and page selection", "More"];
 export function groupOf(name: string): string {
   if (/^(pane\.|closeView$|detachPane$|openAsApp$|reloadView$)/.test(name)) return "Panes";
   if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|sidebar\.go$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
-  if (/^(voice$|lasso\.)/.test(name)) return "Voice and Lasso";
+  if (/^(voice$|lasso\.)/.test(name)) return "Voice and page selection";
   if (/^(togglePalette$|openPalette$|openApps$|openapps\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|openMenubar$|widgetglance\.|toggleTheme$|lockMini$|toasts\.go$)/.test(name)) return "The bar and Mini";
   return "More";
 }
