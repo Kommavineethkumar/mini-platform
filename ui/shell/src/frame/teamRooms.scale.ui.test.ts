@@ -30,7 +30,8 @@ vi.mock("../api/client", async (orig) => {
     portal.asked.push(`${method} ${name}${action}`);
     if (action === "/ops") portal.wrote.push(`${decodeURIComponent(ws)} ${name}`);
     if (action === "/presence") return {};
-    const room = (portal.rooms[name] ??= new Map());
+    portal.rooms[name] ??= new Map();
+    const room = portal.rooms[name];
     if (method === "GET") return JSON.parse(JSON.stringify({ head: portal.head, entries: Object.fromEntries(room) }));
     const applied = (body?.ops ?? []).map((op, i) => { const seq = ++portal.head; if (op.op === "del") room.delete(op.id); else room.set(op.id, { value: op.value, seq, by: "u_me", at: Date.now() }); return { i, seq }; });
     // The Portal tells every window, the one that wrote it too.
