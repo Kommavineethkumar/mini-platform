@@ -28,6 +28,7 @@ import { printBootSource } from "./print";
 import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
 import { linkBootSource, type OpenAnswer } from "./links";
+import { type SendAnswer, sendBootSource } from "./sends";
 import { type AppSurfaces, surfaceBootSource } from "./surfaces";
 import { RECORD_PREFIX, type RecordStore } from "./records";
 import { PREVIEW_NOTES } from "./uses";
@@ -60,6 +61,8 @@ export interface AppHost {
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** Asks Mini to open a web address (links.ts). Absent in the preview and the smoke run, where nothing opens. */
   open?(url: string): Promise<OpenAnswer>;
+  /** Asks Mini to hand a task, a note or an event to another app (sends.ts). Absent in the preview and the smoke run. */
+  send?(intent: string, data: Record<string, unknown>): Promise<SendAnswer>;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */
@@ -91,11 +94,12 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links">, html = ""): string {
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends">, html = ""): string {
   const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, valueMax: VALUE_MAX, retryMax: RETRY_MAX_MS, notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
-  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
+  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts) or
+  // `mini.send` (sends.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
