@@ -2,14 +2,17 @@
 // items since this person was here, and before (docs/design/collaboration-framework.md, "What changed"). Loaded when first opened.
 // Like the team shelf it is no modal: Escape closes it. Everything a teammate wrote is drawn as text, their name apart from their words.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Empty, IconButton, ListRow, StatePanel, ago, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
+import { AppIcon, Button, Empty, ErrorNote, Icon, IconButton, ListRow, StatePanel, ago, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { api } from "../api/client";
+import { announce } from "../state/announce";
+import { cameIn, cameSeen, takeBack } from "../state/awayHanded";
+import { cameWords } from "../state/awayHandedLogic";
 import { openItemOf } from "../state/itemDiscussions";
 import { appById, connection, toast } from "../state/store";
 import { activityOf, activitySheet, changesIn, closeActivity, loadActivity, lookedAt, seenIn } from "../state/teamActivity";
-import { WHO_SHOWN, moreWho, type ChangedItem } from "../state/teamActivityLogic";
-import { placeName, reachable } from "../state/teamShelf";
+import { WHO_SHOWN, agoWords, moreWho, type ChangedItem } from "../state/teamActivityLogic";
+import { blockedWords, placeName, reachable } from "../state/teamShelf";
 import { focusFrontView } from "./focusReturn";
 import "./teamSheet.css";
 import "./teamActivity.css";
@@ -39,7 +42,7 @@ function Sheet({ scope }: { scope: CollabScope }) {
   const held = useRef<{ head: number; live: boolean } | null>(null);
   if (room && (ready || room.slots.size)) held.current = { head: room.head, live: ready };
   useEffect(() => {
-    const look = () => { if (held.current) lookedAt(scope, held.current.head, held.current.live); };
+    const look = () => { cameSeen(scope); if (held.current) lookedAt(scope, held.current.head, held.current.live); };
     window.addEventListener("pagehide", look);
     return () => { window.removeEventListener("pagehide", look); look(); };
   }, []);
@@ -58,6 +61,7 @@ function Sheet({ scope }: { scope: CollabScope }) {
         <IconButton icon="x" label="Close" onClick={closeActivity} />
       </div>
       <div class="db activity-body" ref={body}>
+        <WhileAway scope={scope} />
         {items.length > 0 && (room?.status === "failed" || !reachable(scope)) && (
           <div class="sheet-old" role="status"><span>There may be newer changes. Mini cannot reach your team right now.</span><Button size="sm" onClick={again}>Try again</Button></div>
         )}
@@ -77,6 +81,29 @@ function Sheet({ scope }: { scope: CollabScope }) {
   );
 }
 
+/** What became of what the person handed over before they were away, in one line, and the way to have the rest back. */
+function WhileAway({ scope }: { scope: CollabScope }) {
+  const line = useRef<HTMLParagraphElement>(null);
+  const [busy, setBusy] = useState(false), [failed, setFailed] = useState<string | null>(null), [had, setHad] = useState("");
+  const came = cameIn(scope), still = came.filter((c) => c.kind === "still"), one = still.length === 1 ? still[0] : undefined, words = cameWords(came) || had;
+  if (!words) return null;
+  const back = async () => {
+    setBusy(true); setFailed(null);
+    const got: string[] = [], not: string[] = [];
+    for (const c of still) { const why = await takeBack(scope, c.gone); if (why) not.push(`${c.title} was not taken back. ${why}`); else got.push(c.title); }
+    setBusy(false);
+    if (got.length) { const said = got.length === 1 ? `You have ${got[0]} back.` : `You have ${got.length} things back.`; setHad(said); announce(said, { key: "take-back" }); }
+    if (not.length) setFailed(not.join(" ")); else line.current?.focus();
+  };
+  return (
+    <div class="activity-away">
+      <p ref={line} tabIndex={-1}>{words}</p>
+      {still.length > 0 && scope.capabilities.canWrite && <Button size="sm" kind="ghost" busy={busy} disabled={busy} label={one ? `Take back ${one.title}` : undefined} onClick={() => void back()}>{one ? "Take it back" : `Take back ${still.length} things`}</Button>}
+      <ErrorNote error={failed} />
+    </div>
+  );
+}
+
 function Part({ title, items, line }: { title: string; items: readonly ChangedItem[]; /** The line between what is new and what was seen. */ line?: boolean }) {
   const id = useId();
   return (
@@ -93,7 +120,7 @@ function List({ items, label, labelledBy }: { items: readonly ChangedItem[]; lab
 
 function Row({ item }: { item: ChangedItem }) {
   const app = appById.value.get(item.app);
-  const blocked = !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : null;
+  const blocked = blockedWords(app);
   const open = () => {
     if (!blocked && openItemOf({ appId: item.app, key: item.key, viewId: item.view })) { closeActivity(); focusFrontView(); return; }
     toast(`${item.title} cannot be opened. ${blocked ?? "Its app did not open it."}`, { icon: "warn" });
@@ -104,11 +131,10 @@ function Row({ item }: { item: ChangedItem }) {
       sub={<>
         {item.who.slice(0, WHO_SHOWN).map((w, i) => <span key={i}><b class="activity-who">{w.name}</b>{` ${w.did}, `}</span>)}
         {more > 0 && <span>{`${moreWho(more)}, `}</span>}
-        <span class="activity-at">{words(ago(item.at))}</span>
+        <span class="activity-at">{agoWords(ago(item.at))}</span>
         {blocked && <span class="activity-off">{` ${blocked}`}</span>}
       </>}
+      trail={item.yours && <span class="activity-yours" title="You hear about this one first"><Icon name="bell" size={13} /><span class="sr-only">Yours</span></span>}
       onClick={open} />
   );
 }
-/** Inside a sentence: "just now", "yesterday". A date keeps its capital. */
-const words = (at: string): string => at.replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());

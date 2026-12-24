@@ -8,9 +8,11 @@ import { effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { parseSharedItem } from "@mini/types/sharedItem";
 import { HostError } from "../api/client";
+import { awayNews } from "./awayHanded";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom } from "./coreRooms";
-import { activeTeamScope, closeDiscussions, discussionSheet, eventIn } from "./itemDiscussions";
-import { missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, indexOf } from "./itemDiscussions";
+import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
+import { yours } from "./itemYours";
 import { CORE } from "./layout";
 import { showOpen } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
@@ -63,27 +65,31 @@ function put(scope: CollabScope, change: Partial<Activity>): void {
 const reads = new Map<string, Promise<void>>();
 /** Read what the room holds since it was last read; the whole of it the first time and after a failure. One read at a time. */
 export function loadActivity(scope: CollabScope): Promise<void> {
-  const under = reads.get(scope.key);
+  const under = reads.get(scope.key), have = rooms.peek().get(scope.key), since = have?.status === "ready" ? have.head : 0;
+  // Also when a read from before the person left and came back is under way: its answer needs a room to go to.
+  if (under ? !have : !have?.slots.size && have?.status !== "ready") put(scope, { status: "loading" });
   if (under) return under;
-  const have = rooms.peek().get(scope.key), since = have?.status === "ready" ? have.head : 0;
-  if (!have?.slots.size && have?.status !== "ready") put(scope, { status: "loading" });
+  const lost = () => startedOver(since, rooms.peek().get(scope.key));
   const read = (async () => {
+    let again = false;
     try {
       const doc = await readCoreRoom(scope, "activity", since);
       const cur = rooms.peek().get(scope.key);
-      if (!doc || !cur) return;
+      again = lost();
+      if (again || !doc || !cur) return;
       // The Portal answers with the whole room also when it has started over: what was known then is older, whatever its numbers say.
-      const again = doc.whole && doc.head < cur.head, from = again || !since ? new Map<string, ActivitySlot>() : cur.slots;
-      const head = again ? doc.head : Math.max(cur.head, doc.head);
+      const anew = doc.whole && doc.head < cur.head, from = anew || !since ? new Map<string, ActivitySlot>() : cur.slots;
+      const head = anew ? doc.head : Math.max(cur.head, doc.head);
       put(scope, { status: "ready", head, slots: patchEntries(from, doc, parseSlot) });
       // Never been here, on this computer: from now on there is a "since".
       if (scope.self && untracked(() => marks.value[placeOf(scope)]) === undefined) setMark(scope, head);
     } catch (e) {
-      if (!rooms.peek().has(scope.key)) return;
+      again = lost();
+      if (again || !rooms.peek().has(scope.key)) return;
       // No longer this person's to see. Anything else is a Portal that did not answer: what is known stays.
       const closed = e instanceof HostError && (e.status === 403 || e.status === 404);
       put(scope, { status: "failed", ...(closed ? { slots: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await loadActivity(scope); }
   })();
   reads.set(scope.key, read);
   return read;
@@ -95,7 +101,10 @@ const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.t
 
 /** Up to where the person has seen the room, as of now. The sheet holds on to the one it was opened with. */
 export const seenIn = (scope: CollabScope): number => markIn(marks.value[placeOf(scope)], activityOf(scope)?.head ?? 0);
-export const changesIn = (scope: CollabScope, mark: number): ChangedItem[] => changedItems(entriesOf(activityOf(scope)), scope.self?.id, mark);
+const isYours = (scope: CollabScope) => (id: string): boolean => yours(scope, id, indexOf(scope)?.entries.get(id));
+export const changesIn = (scope: CollabScope, mark: number): ChangedItem[] => changedItems(entriesOf(activityOf(scope)), scope.self?.id, mark, isYours(scope));
+/** A teammate changed something here, at any time the room still tells of. */
+export const changedByOthers = (scope: CollabScope): boolean => entriesOf(activityOf(scope)).some((e) => e.by.id !== scope.self?.id);
 
 /** The list was looked at while it held the room up to `head`. One read before a lost connection never moves a mark back. */
 export function lookedAt(scope: CollabScope, head: number, live: boolean): void {
@@ -103,10 +112,11 @@ export function lookedAt(scope: CollabScope, head: number, live: boolean): void 
   if (was !== head && (live || head > was)) setMark(scope, head);
 }
 
-/** The home page's line for the workspace or project on screen, when teammates changed something. `shown`: what the page has already. */
+/** The home page's one line for the workspace or project on screen: what came of what the person handed over before they were away, else what teammates changed. `shown`: what the page has already. */
 export function activityNews(shown: (appId: string, key: string) => boolean): string | null {
+  if (awayNews.value) return awayNews.value;
   const scope = activeTeamScope.value, room = scope && activityOf(scope);
-  return scope?.self && room ? newsLine(entriesOf(room), scope.self.id, seenIn(scope), (e) => shown(e.app, e.key)) : null;
+  return scope?.self && room ? newsLine(entriesOf(room), scope.self.id, seenIn(scope), (e) => shown(e.app, e.key), isYours(scope)) : null;
 }
 
 // ---------------------------------------------------------------- telling the team

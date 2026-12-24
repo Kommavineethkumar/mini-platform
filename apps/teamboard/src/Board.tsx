@@ -2,6 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
 import { AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
@@ -223,8 +224,10 @@ export function runWithAgent(task: Task, board: BoardData["board"] | undefined, 
   return true;
 }
 
-/** A task named in view params: `{ taskId }` (deep link) or `{ task }` (My tasks). */
+/** A task named in view params: `{ taskId }` (deep link), `{ task }` (My tasks) or another app's `show.task`. */
 export function taskParam(p: unknown): string | undefined {
+  const shown = shownId(p, SHOW_TASK);
+  if (shown) return shown;
   const o = (p && typeof p === "object" ? p : {}) as { taskId?: unknown; task?: unknown };
   const v = typeof o.taskId === "string" && o.taskId ? o.taskId : typeof o.task === "string" && o.task ? o.task : undefined;
   return v;
@@ -1975,10 +1978,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <Button size="sm" kind="danger" onClick={() => settleViewDiscard(viewDiscardHere, true)}>Discard and switch</Button>
         </fieldset>}
         <section class="tb-bar tb-filters mini-settle-sm" id="tb-filters" aria-label="Filters" hidden={!filtersShown}>
-          <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
+          <Segmented<Filter> kind="choice" label="Show tasks for" value={filter} onChange={setFilter}
             items={[{ value: "everyone", label: <><Icon name="users" size={14} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={14} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={14} /> Agents</> }]} />
           {/* What the board has none of is not offered, unless it is on. */}
-          {(kind !== "all" || hasDecisions) && <Segmented<KindFilter> label="Show tasks or decisions" value={kind} onChange={setKind}
+          {(kind !== "all" || hasDecisions) && <Segmented<KindFilter> kind="choice" label="Show tasks or decisions" value={kind} onChange={setKind}
             items={[{ value: "all", label: "All" }, { value: "tasks", label: "Tasks" }, { value: "decisions", label: "Decisions" }]} />}
           <ChipGroup label="Quick filters">
             {QUICK_FILTERS.filter((q) => onBoard[q.id] > 0 || quick.includes(q.id)).map((q) => (

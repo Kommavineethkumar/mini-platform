@@ -14,7 +14,8 @@ export function PagePick({ value, onChange }: { value: WatchRef | undefined; onC
     return () => { live = false; };
   }, []);
   const list = Array.isArray(pages) ? pages : [];
-  const gone = value && !list.some((p) => p.id === value.id);
+  const chosen = value && list.find((p) => p.id === value.id);
+  const gone = value && !chosen;
   const options = [
     { value: ANY, label: "Any page you watch" },
     // The one it was saved with stays chosen, also when the Browser no longer watches it.
@@ -27,7 +28,8 @@ export function PagePick({ value, onChange }: { value: WatchRef | undefined; onC
         onChange={(id) => { const p = list.find((x) => x.id === id); if (id === ANY) onChange(undefined); else if (p) onChange({ id: p.id, title: p.title }); }} />
       {Array.isArray(pages) && (gone
         ? <div class="rc-sub">Browser no longer watches this page, so nothing starts it. Choose another one.</div>
-        : !list.length && <div class="rc-sub">You don’t watch a page yet. Open one in Browser and turn on its watch.</div>)}
+        : !list.length && <div class="rc-sub">You don’t watch a page yet. Open one in Browser and ask Mini to watch it.</div>)}
+      {chosen?.looksFor && <div class="rc-sub">{chosen.looksFor}{chosen.once ? " Browser stops watching after that, so this runs once." : ""}</div>}
     </>
   );
 }

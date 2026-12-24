@@ -6,13 +6,13 @@ import { shown } from "./when";
 
 /** One of the pages the person watches, as a routine keeps it: the Browser's id for the watch, and its name for the sentence. */
 export interface WatchRef { id: string; title: string }
-/** Who set the watch up. Only the person's own count for a routine that takes any page they watch. */
-export type SetBy = "you" | "agent" | "recipe" | "team" | "other";
+/** Who set the watch up (the Browser's `WatchOwner`). Only the person's own count for a routine that takes any page they watch. */
+export type SetBy = "you" | "agent" | "app" | "other";
 export interface PageChange { watchId: string; title: string; url: string; setBy: SetBy }
 
 const ID = /^[a-zA-Z0-9][\w.:-]{0,79}$/;
 const URL_MAX = 2000;
-const SETTERS: ReadonlySet<string> = new Set<SetBy>(["you", "agent", "recipe", "team"]);
+const SETTERS: ReadonlySet<string> = new Set<SetBy>(["you", "agent", "app"]);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** A web address as it can be opened again, or "" : no other kind, none that carries a sign-in, and never half of one. */
@@ -46,7 +46,7 @@ export function readWatch(raw: unknown): WatchRef | undefined {
 
 /**
  * Does this change count for this routine? With a page chosen, only that one, whoever set the watch up: the person chose it here.
- * With any page, only the ones the person watches themselves, so a watch an agent or a teammate adds starts nothing by itself.
+ * With any page, only the ones the person watches themselves, so a watch that an agent or another app adds starts nothing by itself.
  */
 export const pageFits = (r: { watch?: WatchRef }, c: PageChange): boolean => (r.watch ? r.watch.id === c.watchId : c.setBy === "you");
 
@@ -95,13 +95,13 @@ export function actedOn(steps: RunRecord["steps"], url: string): boolean {
 // ---------------------------------------------------------------- the pages there are to choose from
 
 /** A page the person watches, for the list in the routine's sheet and for "Try it". */
-export interface WatchedPage extends WatchRef { url: string; setBy: SetBy; /** When it last changed. */ changedAt?: number }
+export interface WatchedPage extends WatchRef { url: string; setBy: SetBy; /** When it last had news. */ changedAt?: number; /** What the Browser looks for, in a sentence. */ looksFor?: string; /** The Browser stops after the first time. */ once?: true }
 
 /** The pages in the Browser's answer, or null when it is not one. */
 export function watchesIn(answer: unknown): WatchedPage[] | null {
   const rows = isObj(answer) && Array.isArray(answer.watches) ? answer.watches : null;
   return rows && rows.flatMap((w: unknown): WatchedPage[] => {
     const ref = readWatch(w), url = isObj(w) ? webAddress(w.url) : "";
-    return ref && url ? [{ ...ref, title: shown(isObj(w) ? w.title : "", new URL(url).hostname), url, setBy: setterOf(isObj(w) ? w.setBy : undefined), ...(isObj(w) && typeof w.changedAt === "number" && Number.isFinite(w.changedAt) ? { changedAt: w.changedAt } : {}) }] : [];
+    return ref && url ? [{ ...ref, title: shown(isObj(w) ? w.title : "", new URL(url).hostname), url, setBy: setterOf(isObj(w) ? w.setBy : undefined), ...(isObj(w) && typeof w.changedAt === "number" && Number.isFinite(w.changedAt) ? { changedAt: w.changedAt } : {}), ...(isObj(w) && typeof w.looksFor === "string" && w.looksFor.trim() ? { looksFor: shown(w.looksFor, "").slice(0, 200) } : {}), ...(isObj(w) && w.once === true ? { once: true as const } : {}) }] : [];
   });
 }

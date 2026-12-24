@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { type WatchedPage, watchesIn } from "../pageChange";
 
-export const WATCHES_ACTION = "browser.watches.list.v1";
+export const WATCHES_ACTION = "browser.watch.choices.v1";
 
 export async function watchedPages(): Promise<WatchedPage[] | null> {
   try { return watchesIn(await mini.call(WATCHES_ACTION, {})); } catch { return null; }

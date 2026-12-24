@@ -646,6 +646,23 @@ describe("a live round", () => {
   });
 });
 
+it("the decks others share are one stop for Tab, with the arrows, Home and End between them", async () => {
+  const boxes = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+  for (const [i, name] of ["French", "German", "Hindi"].entries()) team.put("decks", `d:asha0000001${i}`, { name, from: "asha", who: "Asha", cards: 2 });
+  await open();
+  const rows = () => [...document.querySelectorAll<HTMLElement>(".shared-decks button")];
+  const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+  expect(rows()).toHaveLength(3);
+  expect(rows().filter((b) => b.tabIndex === 0)).toHaveLength(1);
+  rows()[0]?.focus();
+  await key("ArrowDown");
+  expect(document.activeElement).toBe(rows()[1]);
+  await key("End");
+  expect(rows().filter((b) => b.tabIndex === 0)).toEqual([rows()[2]]);
+  expect(document.activeElement).toBe(rows()[2]);
+  boxes.mockRestore();
+});
+
 describe("a mistake in a shared deck", () => {
   const was = (room = `was-${S}`) => team.entries(room).map((e) => e.value as { was: { back: string; by: string }[]; gone?: true });
   const mineToo = async () => { ashas(); await open(); await press("Add Spanish to my decks"); await heard(); };
