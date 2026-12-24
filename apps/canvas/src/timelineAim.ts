@@ -2,7 +2,8 @@
 // in words, and what comes along when the timeline itself is pulled wider. Reads the layout and what the hand holds; changes nothing.
 // A board without a timeline is asked about once for each version of it, and only while something is in a hand.
 import { boundsOfAll } from "./fit";
-import { isBox, moveOps, topLevel, type BoxShape, type Doc, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
+import { DEFAULT_SIZE } from "./kinds";
+import { frameAt, isBox, moveOps, topLevel, type BoxKind, type BoxShape, type Doc, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
 import { canHaveDate, daysOf, daysPhrase, daysSaid, settleOps, spanDays, spanOf, stretched, timelineOf, type Span } from "./timeline";
 import type { TimelineAim } from "./timelineDraw";
@@ -65,6 +66,17 @@ export function dropOps(layout: Layout, ids: ShapeId[], dx: number, dy: number):
   const plain = new Set(moved);
   if (ops !== moved) for (const op of ops) { const b = layout.bounds(op.id); if (b && !plain.has(op)) from.set(op.id, { x: b.x + dx, y: b.y + dy }); }
   return { ops, from };
+}
+
+/**
+ * A press with a tool puts its shape's corner there. On a timeline the press means the day under it, so the shape goes with its middle
+ * there across, and settles on that day.
+ */
+export function clickedOn(layout: Layout, kind: BoxKind, r: Rect): Rect {
+  const d = DEFAULT_SIZE[kind];
+  if (kind === "text" || kind === "frame" || r.w !== d.w || r.h !== d.h || !anyTimeline(layout.doc)) return r;
+  const f = frameAt(layout, r);
+  return f !== "root" && timelineOf(layout.doc.get(f)) ? { ...r, x: r.x - r.w / 2 } : r;
 }
 
 /** What the board's status line says of things that were just moved on a timeline: "Sticky note: Launch is on Thu, Jan 14." Null when they are on none. */

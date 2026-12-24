@@ -19,7 +19,7 @@ import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render"
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
 import { FRAME_LABEL, LINE, labelPad, wrapLines, type TextMeasure } from "./textLayout";
-import { exportMarks, HAIR_ALPHA, WASH_ALPHA } from "./timelineDraw";
+import { exportMarks, HAIR_ALPHA, QUIET, WASH_ALPHA } from "./timelineDraw";
 import { isTranslation } from "./transform";
 
 export interface SvgOptions {
@@ -184,8 +184,11 @@ function timeline(s: BoxShape, box: Rect, cx: SvgContext): string[] {
   if (!marks) return [];
   const { palette: pal } = cx, hair = shown(pal.hair) ?? pal.muted, bottom = num(box.y + s.h), at = (x: number) => num(box.x + x);
   const out = marks.washes.map((w) => `<rect ${boxAttrs({ ...w, x: box.x + w.x, y: box.y + w.y })} ${paint("fill", pal.muted)} opacity="${WASH_ALPHA}"/>`);
-  const down = marks.lines.map((l) => `M ${at(l.x)} ${num(box.y + l.y)} V ${bottom}`).join(" ");
-  out.push(`<path d="${down} M ${num(box.x)} ${num(box.y + marks.rule)} H ${at(s.w)}" fill="none" ${paint("stroke", hair)} stroke-width="1"${pal.hair ? "" : ` opacity="${HAIR_ALPHA}"`}/>`);
+  const down = (strong: boolean) => marks.lines.filter((l) => l.strong === strong).map((l) => `M ${at(l.x)} ${num(box.y + l.y)} V ${bottom} `).join("");
+  for (const strong of [false, true]) {
+    const d = `${down(strong)}${strong ? `M ${num(box.x)} ${num(box.y + marks.rule)} H ${at(s.w)}` : ""}`.trim(), part = (pal.hair ? 1 : HAIR_ALPHA) * (strong ? 1 : QUIET);
+    if (d) out.push(`<path d="${d}" fill="none" ${paint("stroke", hair)} stroke-width="1" opacity="${num(part)}"/>`);
+  }
   if (marks.today !== null) out.push(`<path d="M ${at(marks.today)} ${num(box.y + marks.rule * 0.15)} V ${bottom}" fill="none" ${paint("stroke", pal.accent)} stroke-width="1.5"/>`);
   for (const w of marks.words) {
     out.push(`<text x="${at(w.x)}" y="${num(box.y + w.y + (cx.text.ascent - 0.5) * w.size)}" font-family="${xmlAttr(fontStack(pal.font))}" font-size="${num(w.size)}" ${paint("fill", w.tone === "accent" ? pal.accent : pal.muted)}>${xmlText(w.text)}</text>`);

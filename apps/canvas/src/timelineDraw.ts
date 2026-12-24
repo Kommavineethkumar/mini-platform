@@ -12,7 +12,7 @@ type Tone = "muted" | "accent";
 export interface TimelineMarks {
   washes: Rect[];
   /** Lines down the frame, by their x: the quiet ones, and those a month or a week starts at. */
-  lines: { x: number; y: number }[];
+  lines: { x: number; y: number; strong: boolean }[];
   /** Under the ruler, across. */
   rule: number;
   words: { x: number; y: number; text: string; size: number; tone: Tone }[];
@@ -62,11 +62,11 @@ export function timelineMarks(f: Pick<BoxShape, "w" | "h">, t: Timeline, zoom: n
   const first = weekday(dayNumber(t.from) ?? 0) === 0 ? 0 : 1, week = t.by === "day" ? Math.max(0, starts.findIndex((d) => weekday(dayNumber(d) ?? 0) === first)) : 0;
   const major = (i: number) => (t.by === "day" ? (i - week) % 7 === 0 : t.by === "month" ? (starts[i] ?? "").slice(5, 7) === "01" : i > 0 && (starts[i] ?? "").slice(0, 7) !== (starts[i - 1] ?? "").slice(0, 7));
   const near = col * zoom < LINE_PX, lines: TimelineMarks["lines"] = [];
-  for (let i = 1; i < t.count; i++) if (!near || major(i)) lines.push({ x: i * col, y: ruler });
+  for (let i = 1; i < t.count; i++) if (!near || major(i)) lines.push({ x: i * col, y: ruler, strong: major(i) });
 
   const room = zoom >= WORDS_ZOOM && line <= ruler;
   if (room) {
-    const fits = (label: (i: number) => string, step: number) => { for (let i = 0; i < t.count; i += step) if (width(label(i), size) + GAP * size > Math.min(step, t.count - i) * col) return false; return true; };
+    const fits = (label: (i: number) => string, step: number) => { for (let i = 0; i < t.count; i += step) if (width(label(i), size) + GAP * size > step * col) return false; return true; };
     const two = line * 2 + 6 <= ruler;
     // One line further out: the month belongs in each date then. With two, it has the line above to itself.
     const kinds: ((i: number) => string)[] = t.by === "month" ? [(i) => said.month(starts[i] ?? "")]
@@ -75,7 +75,11 @@ export function timelineMarks(f: Pick<BoxShape, "w" | "h">, t: Timeline, zoom: n
     let pick: { label: (i: number) => string; step: number } | null = null;
     for (const step of STEPS[t.by]) { const label = kinds.find((k) => fits(k, step)); if (label) { pick = { label, step }; break; } }
     const low = two ? ruler - line * 0.5 - 6 : ruler / 2, high = ruler - line * 1.5 - 6;
-    if (pick) for (let i = pick.step % 7 === 0 ? week : 0; i < t.count; i += pick.step) words.push({ x: i * col + inset, y: low, text: pick.label(i), size, tone: "muted" });
+    if (pick) for (let i = pick.step % 7 === 0 ? week : 0; i < t.count; i += pick.step) {
+      // The last one is left out where the timeline ends before its words do.
+      const x = i * col + inset, text = pick.label(i);
+      if (x + width(text, size) <= f.w) words.push({ x, y: low, text, size, tone: "muted" });
+    }
     const word = "Today", ww = width(word, size), pad = GAP * size;
     // Far out there is one line, and today's word takes the place of the dates it would run into.
     const beside = todayX === null ? null : todayX + 6 + ww <= f.w ? todayX + Math.min(inset, 6) : todayX - 6 - ww;
@@ -86,11 +90,13 @@ export function timelineMarks(f: Pick<BoxShape, "w" | "h">, t: Timeline, zoom: n
       heads.forEach((i, n) => {
         const from = i * col + inset, end = (heads[n + 1] ?? t.count) * col, d = starts[i] ?? "";
         const texts = t.by === "month" ? [said.year(d)] : [said.monthYear(d), said.month(d)];
-        const text = texts.find((x) => from + width(x, size) + (heads[n + 1] === undefined ? 0 : pad) <= end);
+        const fit = texts.filter((x) => from + width(x, size) + (heads[n + 1] === undefined ? 0 : pad) <= end), clear = (x: string) => spot === null || spot >= from + width(x, size) + pad || spot + ww + pad <= from;
+        // The short name where the long one would run into today's word.
+        const text = fit.find(clear) ?? fit[0];
         if (!text) return;
         const w = width(text, size);
         // Today at the very start of a month has the place beside its line; the month's name then stands after it.
-        if (spot !== null && spot < from + w + pad && spot + ww + pad > from) {
+        if (spot !== null && !clear(text)) {
           const left = (todayX ?? 0) - 6 - ww, before = tops[tops.length - 1];
           if (left >= 0 && left >= (before ? before.x + before.w + pad : 0) && (todayX ?? 0) <= from + 1) spot = left;
           else if (spot + ww + pad + w + (heads[n + 1] === undefined ? 0 : pad) <= end && spot <= from + 1) { tops.push({ x: spot + ww + pad, w }); words.push({ x: spot + ww + pad, y: high, text, size, tone: "muted" }); return; }
@@ -121,6 +127,8 @@ export interface Pen { line: number; x(v: number): number; y(v: number): number;
 
 /** How strongly a weekend is washed, and a line drawn where the theme has no hair colour. */
 export const WASH_ALPHA = 0.06, HAIR_ALPHA = 0.25;
+/** The lines between two days of one week are half as strong as the one a week, or a month, starts at. */
+export const QUIET = 0.45;
 const AIM_ALPHA = 0.12;
 
 /** The ruler and the columns of `s` when it is a timeline, inside its box at `box` in the space the context is in. */
@@ -137,13 +145,15 @@ export function drawTimeline(g: CanvasRenderingContext2D, s: BoxShape, box: Rect
     for (const w of marks.washes) { const x = pen.x(box.x + w.x); g.fillRect(x, box.y + w.y, pen.x(box.x + w.x + w.w) - x, w.h); }
   }
   // Without the theme's hair colour the muted ink stands in, faded to about the same weight, as for the dot grid.
-  g.globalAlpha = alpha * (pal.hair ? 1 : HAIR_ALPHA);
+  const hair = alpha * (pal.hair ? 1 : HAIR_ALPHA), across = pen.y(box.y + marks.rule);
   g.strokeStyle = pal.hair ?? pal.muted; g.lineWidth = pen.line;
-  g.beginPath();
-  for (const l of marks.lines) { const x = pen.x(box.x + l.x); g.moveTo(x, box.y + l.y); g.lineTo(x, bottom); }
-  const across = pen.y(box.y + marks.rule);
-  g.moveTo(box.x, across); g.lineTo(box.x + s.w, across);
-  g.stroke();
+  for (const strong of [false, true]) {
+    g.globalAlpha = strong ? hair : hair * QUIET;
+    g.beginPath();
+    for (const l of marks.lines) if (l.strong === strong) { const x = pen.x(box.x + l.x); g.moveTo(x, box.y + l.y); g.lineTo(x, bottom); }
+    if (strong) { g.moveTo(box.x, across); g.lineTo(box.x + s.w, across); }
+    g.stroke();
+  }
   g.globalAlpha = alpha;
   if (marks.today !== null) {
     const x = pen.x(box.x + marks.today);
@@ -191,8 +201,8 @@ export function timelineItems(s: BoxShape, k: number, at: (p: { x: number; y: nu
   if (!marks) return [];
   const items: Item[] = [], line = (x1: number, y1: number, x2: number, y2: number, color: string, w: number): Item => ({ kind: "line", points: [at({ x: x1, y: y1 }), at({ x: x2, y: y2 })], color, width: w * k, name: "Timeline" });
   for (const w of marks.washes) { const p = at(w); items.push({ kind: "box", shape: "rect", x: p.x, y: p.y, w: w.w * k, h: w.h * k, fill: faint(pal.muted, WASH_ALPHA) }); }
-  const hair = pal.hair ?? faint(pal.muted, HAIR_ALPHA);
-  for (const l of marks.lines) items.push(line(l.x, l.y, l.x, s.h, hair, 1));
+  const hair = pal.hair ?? faint(pal.muted, HAIR_ALPHA), quiet = /^#[0-9a-f]{8}$/i.test(hair) ? faint(hair.slice(0, 7), (parseInt(hair.slice(7), 16) / 255) * QUIET) : faint(hair, QUIET);
+  for (const l of marks.lines) items.push(line(l.x, l.y, l.x, s.h, l.strong ? hair : quiet, 1));
   items.push(line(0, marks.rule, s.w, marks.rule, hair, 1));
   if (marks.today !== null) items.push(line(marks.today, marks.rule * 0.15, marks.today, s.h, pal.accent, 1.5));
   for (const w of marks.words) {

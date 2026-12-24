@@ -167,7 +167,7 @@ import { useBoardTasks } from "./MakeTask";
 import { useMeetingBoard } from "./MeetingBoard";
 import { useTimelines, type Timelines } from "./TimelinePanels";
 import { settleOps, stretchOps, timelineOf, todayKey } from "./timeline";
-import { anyTimeline, dropOps, movedOnWords } from "./timelineAim";
+import { anyTimeline, clickedOn, dropOps, movedOnWords } from "./timelineAim";
 import { meetingView } from "./meetingFrames";
 import { usePlanTime, type PlanTime } from "./PlanTime";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
@@ -1286,7 +1286,7 @@ export function App() {
   };
   const { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
-    invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, copyBy, resizeTo, connect, mind, portsRef,
+    invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create: (kind, rect) => { create(kind, clickedOn(store.current, kind, rect)); }, moveBy, copyBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text), voteRef: voteTaking, votePick: (id) => votePickRef.current(id),
     laserRef, laserEcho: (l) => laserHandle.current?.mine(l),
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),

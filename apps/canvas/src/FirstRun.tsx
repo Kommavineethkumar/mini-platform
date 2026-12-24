@@ -146,7 +146,7 @@ export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter
 /** "Start from a layout…": the same cards in a dialog, for a board that already has something on it. */
 export function StarterDialog({ onPick, timeline, onClose }: { onPick: (id: StarterId) => void; timeline?: (() => void) | undefined; onClose: () => void }) {
   return (
-    <Dialog title="Start from a layout" sub="Added in the middle of the view, clear of what is there." width={440} onClose={onClose} class="canvas-starters">
+    <Dialog title="Start from a layout" sub="Added in the middle of the view, clear of what is there." width={timeline ? 500 : 440} onClose={onClose} class="canvas-starters">
       <StarterCards onPick={(id) => { onClose(); onPick(id); }} timeline={timeline && (() => { onClose(); timeline(); })} />
     </Dialog>
   );

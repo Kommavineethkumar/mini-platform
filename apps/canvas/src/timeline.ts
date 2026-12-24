@@ -101,13 +101,13 @@ export function columnsAt(t: Timeline, width: number, x: number, w: number): Spa
   return i >= 0 && i < t.count ? { a: i, b: i } : null;
 }
 
-type Placeable = Pick<BoxShape, "x" | "y" | "w" | "h" | "rot">;
+type Placeable = Pick<BoxShape, "kind" | "x" | "y" | "w" | "h" | "rot">;
 /**
  * Whether a shape can have a date at all. Not a line, which joins things; not a kind this build cannot read; not a timeline in a
- * timeline, whose things have their own. And not plain text: on a timeline that is a label, the name of a lane or a heading over a few
+ * timeline, whose things have their own; not a node of a mind map, which stands where its map puts it. And not plain text: on a timeline that is a label, the name of a lane or a heading over a few
  * weeks, and a label told to Schedule as if it were due is worse than one more press on "Change shape".
  */
-export const canHaveDate = (s: Shape | undefined): s is BoxShape => isBox(s) && s.kind !== "text" && timelineOf(s) === undefined;
+export const canHaveDate = (s: Shape | undefined): s is BoxShape => isBox(s) && s.kind !== "text" && !s.mind && timelineOf(s) === undefined;
 /** The columns a thing stands in, for its place in the frame. None for one whose middle is in the ruler or outside the frame. */
 export function spanOf(f: BoxShape, t: Timeline, s: Placeable): Span | null {
   const middle = s.y + s.h / 2;
@@ -156,12 +156,17 @@ function oneColumn(f: Pick<BoxShape, "w">, t: Timeline, i: number, w: number): {
 /**
  * Where a thing let go here settles: on the same days, straight on their columns. One no wider than a column goes to its left side and
  * keeps its size; one over several fills them; one a little wider than the only column it is in stands on its middle, or with `fit` (it
- * was resized, not moved) becomes as wide as the column. Up and down it stays where it was put.
+ * was resized, not moved) becomes as wide as the column. Up and down it stays where it was put, and a frame keeps the size it was given,
+ * as what it holds does not go along with it.
  */
 export function settle(f: BoxShape, t: Timeline, s: Placeable, fit = false): { x: number; w: number } | null {
   const span = spanOf(f, t, s);
   if (!span) return null;
   const full = filling(f, t, span);
+  if (s.kind === "frame") {
+    const at = fit ? null : columnsAt(t, f.w, full.x, s.w);
+    return { x: at?.a === span.a && at.b === span.b ? full.x : s.x, w: s.w };
+  }
   if (s.rot) return { x: Math.round(((span.a + 0.5) * f.w) / t.count - s.w / 2), w: s.w };
   return span.b > span.a || (fit && s.w > full.w) ? full : oneColumn(f, t, span.a, s.w);
 }
@@ -171,11 +176,11 @@ export function settle(f: BoxShape, t: Timeline, s: Placeable, fit = false): { x
 type Patch = Partial<BoxShape>;
 /**
  * `ops` with everything they put on a timeline settled on its columns (`settle`). `also` are shapes that were let go where they already
- * are, so that no op moves them. A mind map keeps the places it lays out itself.
+ * are, so that no op moves them.
  */
 export function settleOps(doc: Doc, tree: Tree, ops: readonly DocOp[], also: readonly ShapeId[] = [], fit = false): DocOp[] {
   const one = (id: ShapeId, s: Shape | undefined, parent: ParentId | undefined): { x: number; w: number } | null => {
-    if (!parent || parent === "root" || !canHaveDate(s) || s.mind) return null;
+    if (!parent || parent === "root" || !canHaveDate(s)) return null;
     const f = doc.get(parent), t = timelineOf(f), to = t && !doc.get(id)?.locked ? settle(f as BoxShape, t, s, fit) : null;
     return to && (to.x !== s.x || to.w !== s.w) ? to : null;
   };
@@ -267,7 +272,9 @@ function toColumn(on: { frame: BoxShape; t: Timeline }, id: ShapeId, s: BoxShape
   const { frame: f, t } = on, full = filling(f, t, to), at = spanOf(f, t, s), ruler = rulerOf(f);
   // One in the ruler or under the frame comes down or up into it: only there does it have a date.
   const y = at ? s.y : Math.round(Math.min(Math.max(s.y, ruler + LANE_GAP), Math.max(ruler, f.h - s.h)));
-  const put = s.rot ? { x: Math.round(full.x + (full.w - s.w) / 2), w: s.w } : to.b > to.a ? full : oneColumn(f, t, to.a, s.w);
+  // As far as its columns went, so that what it holds stays whole.
+  const by = at && s.kind === "frame" && at.b - at.a === to.b - to.a ? { x: Math.round(s.x + ((to.a - at.a) * f.w) / t.count), w: s.w } : null;
+  const put = by ?? (s.rot ? { x: Math.round(full.x + (full.w - s.w) / 2), w: s.w } : to.b > to.a ? full : oneColumn(f, t, to.a, s.w));
   const patch: Patch = { ...(put.x !== s.x ? { x: put.x } : {}), ...(put.w !== s.w ? { w: put.w } : {}), ...(y !== s.y ? { y } : {}) };
   return Object.keys(patch).length ? [{ op: "update", id, patch }] : [];
 }

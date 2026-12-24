@@ -44,6 +44,7 @@ function chords(spelled: string): Chord[] {
   if (key === "Space") return [{ key: " ", code: "Space", ...mods }];
   if (key === "`") return [{ key: "`", code: "Backquote", ...mods }];
   if (/^[A-Z]$/.test(key)) return [{ key: mods.shift ? key : key.toLowerCase(), code: `Key${key}`, ...mods }];
+  if (key === "Left" || key === "Right") return [{ key: `Arrow${key}`, code: `Arrow${key}`, ...mods }];
   return [{ key, code: "", ...mods }];
 }
 

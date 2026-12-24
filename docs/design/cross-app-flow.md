@@ -810,6 +810,21 @@ see it. Off, or without a Schedule that has all four actions: no row, no mark, a
 
 The script that drives both ends together on the real host is `tools/e2e/canvas-plan-time.e2e.mjs`.
 
+## Canvas and Schedule: the days on a timeline
+
+A timeline on a board (Labs, Canvas setting `labsBoardTime`, off) is a frame that knows the days it covers: the frame shape's one
+optional field `timeline: { v: 1, from, by: "day" | "week" | "month", count }`, read strictly (`timelineOf`,
+`apps/canvas/src/timeline.ts`). A thing on it is dated by the columns it stands in and nothing else says when it is, so a move, Undo and a
+teammate's drag are the new date. A plain text, a line, a node of a mind map and what stands in the ruler have none. The ruler is
+board content: everyone who opens the board sees it, whatever their own switch says. Canvas offers those days as `dates.items`
+([developer/dates-items.md](../../developer/dates-items.md)); Schedule asks for them once the person picked Canvas under "Dates from
+your apps…" (Schedule's Labs setting `labsAppDates`), shows them to that person alone, and keeps nothing.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/worker.ts` `canvas.dates.list.v1`, `timelineDates.ts` | Schedule asks, for a month back and a year on | `{ icon, dates: [{ id, title, day, until?, detail, open }] }`: `title` the thing's first line, `detail` the timeline's name, both cut to 120; `open` the params of the thing's link (`{ go, board?, ws?, prj? }`). Read from this device's copy of the board of the workspace or project in front, and of the person's own boards there (the 12 opened last) | Schedule itself, or the person; any other app and every assistant is refused, also one that works for either | every other line of a thing, who made or moved it, things without words, hidden ones, boards of other places and one the person may no longer open. With the switch off the list is empty and no board is read | `apps/canvas/test/timelineDates.test.ts` |
+| `apps/schedule/src/appDates.ts` | a press on the date in Schedule | the `open` it was given, always to Canvas | Canvas, which follows it as any link | the event list | `timelineDates.test.ts`, `tools/e2e/canvas-timeline.e2e.mjs` |
+
 ## Focus, Schedule and Board
 
 Focus reads today's schedule so that a block ends before the next event, and can mark the Board task a block came from as done.
