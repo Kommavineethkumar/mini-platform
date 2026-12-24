@@ -168,6 +168,12 @@ export function useProjectApps(row: ProjectRow, projectId: string): { items: rea
   return read && last.current ? { items: read.items, apps: last.current } : null;
 }
 
+/** What is discussed or kept in a project, for writing it up (WriteUp.tsx): what the page has read, or the read on its way, and only else a new one. */
+export async function projectTalk(s: Session, row: ProjectRow, projectId: string): Promise<{ items: readonly TeamItem[]; failed: boolean }> {
+  const org = bare(s.org.id), me = bare(s.me.user.id), at = placeOf(row, projectId), key = JSON.stringify([s.account, me, org, placeId(at.place)]);
+  return begun.get(key)?.read ?? kept.get(key) ?? readOnce(key, () => readPlace(s.account, org, me, at, undefined));
+}
+
 const withYou = (rows: readonly Row[], me: string): string => { const n = rows.filter((r) => isWith(r.item, me)).length; return n ? `${n} with you` : ""; };
 
 /** On a project's Home. Someone who may write reads in one line how things get here; anyone else sees nothing until there is something. */
