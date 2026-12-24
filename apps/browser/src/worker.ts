@@ -5,7 +5,9 @@ import { IMPORT_BATCHES_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmar
 import { iconsForUrls } from "./core/answerIcons";
 import { historyText, withoutTop } from "./core/noteText";
 import { searchHistory, type HistoryWindow } from "./core/history";
-import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, keptAboutPage, keptList, offsetOf, waitingPages } from "./core/kept";
+import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, copiesToSearch, keptAboutPage, keptItem, keptList, offsetOf, waitingPages } from "./core/kept";
+import { COPIES_MS, searchCopies } from "./keptCopies";
+import { parseKeptItemInput } from "@mini/sdk/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
@@ -170,7 +172,7 @@ function isPersonOrNotes(ctx: Ctx): boolean {
   return !ctx.task && (a?.kind === "user" || (a?.kind === "app" && KEPT_HIGHLIGHT_APPS.has(a.appId ?? "")));
 }
 
-/** `kept.items`: the pages waiting on Read later, for the person and Notes only, as highlights are. Undefined for anyone else; never a saved copy's words. */
+/** `kept.items`: the pages waiting on Read later, for the person and Notes only, as highlights are. Undefined for anyone else. */
 const keptLater = async (ctx: Ctx): Promise<unknown> => (isPersonOrNotes(ctx) ? await get<unknown>(ctx, KV.readLater).catch(() => undefined) : undefined);
 
 function keptLimit(v: unknown, fallback: number, max: number): number {
@@ -413,7 +415,8 @@ export default {
 
   /**
    * `kept.items` v1 (Notes lists what each app keeps): bookmarks, and with Labs' Gathered highlights on the highlighted
-   * pages (core/kept.ts). Reads only; never history or tabs. Newest first, `query` words over title and address.
+   * pages (core/kept.ts). Reads only; never history or tabs. Newest first; `query` words over title and address and, for the
+   * person and Notes, over highlights, the notes on them and the saved copies of Read later.
    */
   /** The pages of the team in front, from the copy this device keeps of what the team shares. Nothing here says which pages anybody has open. */
   async "browser.team.pages.v1"(_input: unknown, ctx: Ctx) {
@@ -433,7 +436,20 @@ export default {
       offset = at;
     }
     const [bookmarks, highlights, later] = await Promise.all([get<BookmarksState>(ctx, KV.bookmarks), keptHighlights(ctx), keptLater(ctx)]);
-    return keptList({ bookmarks, highlights, later }, { source: source || undefined, query: (query as string | undefined) ?? "", limit, offset });
+    const words = (query as string | undefined) ?? "", ids = !source || source === "later" ? copiesToSearch(later, words) : [];
+    const copies = ids.length ? await searchCopies(ids, words, async (keys) => (await ctx.cap("storage.kv", "getMany", { keys }))?.values ?? {}, Date.now() + COPIES_MS) : undefined;
+    return keptList({ bookmarks, highlights, later, copies }, { source: source || undefined, query: words, limit, offset });
+  },
+
+  /** `kept.items` 1.1: one row again, and for a highlight its whole words. Asks who is calling exactly as the list does. */
+  async "browser.kept.item.v1"(input: unknown, ctx: Ctx) {
+    const asked = parseKeptItemInput(input);
+    if (!asked) return { item: null };
+    const [bookmarks, highlights, later] = await Promise.all([
+      asked.source === "bookmarks" ? get<BookmarksState>(ctx, KV.bookmarks) : undefined,
+      asked.source === "highlights" ? keptHighlights(ctx) : undefined, asked.source === "later" ? keptLater(ctx) : undefined,
+    ]);
+    return keptItem({ bookmarks, highlights, later }, asked);
   },
 
   /** `kept.items` v1 "about": what the Browser keeps about a page (the bookmark, others from the site, its highlights). */

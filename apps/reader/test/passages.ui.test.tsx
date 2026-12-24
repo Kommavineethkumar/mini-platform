@@ -172,7 +172,7 @@ describe("a selection over two pages", () => {
     expect(fx.sent.at(-1)).toMatchObject({ intent: "share.text", data: { path: "papers/paper.pdf", page: 3 } });
     expect(String(fx.sent.at(-1)?.data.text)).toMatch(/^Words of page 3/);
     await more("Copy citation");
-    expect(fx.copied.at(-1)).toMatch(/^\[paper, pages 3 to 4\] “Words of page 3/);
+    expect(fx.copied.at(-1)).toMatch(/^“Words of page 3.*”\npaper \(pp\. 3–4\)\. \(n\.d\.\)\.$/);
     await more("Ask the Agent");
     expect(fx.sent.at(-1)?.data).toMatchObject({ prompt: "Explain this passage from “paper” (pages 3 to 4).", attachments: [{ title: "paper, pages 3 to 4", from: { kind: "document", path: "papers/paper.pdf", page: 3, title: "paper" } }] });
     expect(asked().attachments[0]?.from.quote).toMatch(/^Words of page 3/);

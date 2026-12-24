@@ -1,6 +1,7 @@
 // Today in clock order: which hours are taken, where the free time between them is, and where now stands. Every hour Capital
 // plans is sixty minutes from its start. Pure: minutes since midnight in and out; the caller says what time it is.
 import type { Row } from "./core";
+import { type Busy, folded } from "./day/around";
 import { clockWord } from "./planTimes";
 
 export const HOUR = 60, DAY = 24 * HOUR;
@@ -39,13 +40,13 @@ export function hourAt(hours: readonly Row[], day: string, time: string, except?
 
 export interface Gap { start: number; end: number }
 
-/** The stretches of at least an hour with nothing planned, between `from` and `to`. */
-export function freeGaps(taken: readonly number[], from: number, to: number): Gap[] {
+/** The stretches of at least an hour with nothing planned, between `from` and `to`; `busy` is what else takes time. */
+export function freeGaps(taken: readonly number[], from: number, to: number, busy: readonly Gap[] = []): Gap[] {
   const out: Gap[] = [];
   let at = Math.max(0, from);
-  for (const t of [...taken].sort((a, b) => a - b)) {
-    if (t - at >= HOUR && at < to) out.push({ start: at, end: Math.min(t, to) });
-    at = Math.max(at, t + HOUR);
+  for (const { start, end } of [...taken.map(t => ({ start: t, end: t + HOUR })), ...busy].sort((a, b) => a.start - b.start)) {
+    if (start - at >= HOUR && at < to) out.push({ start: at, end: Math.min(start, to) });
+    at = Math.max(at, end);
   }
   if (to - at >= HOUR) out.push({ start: at, end: to });
   return out.filter(g => g.end - g.start >= HOUR);
@@ -62,27 +63,31 @@ export const clockAt = (min: number): string => clockWord(toTime(min));
 /** "12:00 PM – 2:00 PM". */
 export const rangeWords = (gap: Gap): string => `${clockAt(gap.start)} – ${clockAt(gap.end)}`;
 
-export type TimelineRow = { kind: "hour"; hour: Row; now: boolean } | { kind: "gap"; gap: Gap } | { kind: "now" };
+export type TimelineRow = { kind: "hour"; hour: Row; now: boolean } | { kind: "gap"; gap: Gap } | { kind: "now" } | { kind: "event"; event: Busy; over: boolean } | { kind: "more"; count: number };
 
 /**
  * Today as it is drawn: every hour in clock order, the free time still ahead between them (working hours, and further when an
  * hour is planned outside them), and a line for now between what is behind and what is to come, where no hour is running.
+ * `events` (day/around.ts) stand between the hours and cut the free time; past the first few they fold into one line, unless `all`.
  */
-export function timeline(hours: readonly Row[], day: string, now: number): TimelineRow[] {
+export function timeline(hours: readonly Row[], day: string, now: number, events: readonly Busy[] = [], all = false): TimelineRow[] {
   const rows = dayHours(hours, day);
   const taken = takenStarts(hours, day);
-  if (rows.length === 0) return [];
+  if (rows.length === 0 && events.length === 0) return [];
+  const { shown, more } = folded(events, now);
   const next = Math.ceil(now / HOUR) * HOUR;
   // Free time starts at the next full hour, or where a running hour ends when that is sooner.
   const running = taken.filter(t => t <= now && t + HOUR > now).map(t => t + HOUR);
   const from = Math.max(Math.min(next, ...running), Math.min(WORK_START, taken[0] ?? WORK_START));
-  const gaps = freeGaps(taken, from, Math.max(WORK_END, taken[taken.length - 1] ?? 0));
+  const gaps = freeGaps(taken, from, Math.max(WORK_END, taken[taken.length - 1] ?? 0), events);
   const live = new Set(rows.filter(h => { const t = toMinutes(h.startTime); return h.status === "planned" && t !== null && t <= now && now < t + HOUR; }).map(h => h.id));
   const placed: { at: number; order: number; row: TimelineRow }[] = [
     ...rows.map(hour => ({ at: toMinutes(hour.startTime) ?? DAY, order: 1, row: { kind: "hour", hour, now: live.has(hour.id) } as const })),
     ...gaps.map(gap => ({ at: gap.start, order: 2, row: { kind: "gap", gap } as const })),
+    ...(all ? events : shown).map(event => ({ at: event.start, order: 1, row: { kind: "event", event, over: event.end <= now } as const })),
   ];
   if (live.size === 0) placed.push({ at: now, order: 0, row: { kind: "now" } });
   return placed.sort((a, b) => a.at - b.at || a.order - b.order).map(p => p.row)
-    .filter((row, i, all) => row.kind !== "now" || (i > 0 && i < all.length - 1));
+    .filter((row, i, list) => row.kind !== "now" || (i > 0 && i < list.length - 1))
+    .concat(more ? [{ kind: "more", count: more }] : []);
 }
