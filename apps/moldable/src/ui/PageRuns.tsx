@@ -3,7 +3,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { ago, Banner, Button, Dialog, Disclosure, ErrorNote } from "@mini/kit";
 import type { Snippet } from "../core/notebook";
-import { countsSaid, failedSaid, pageMark, placeOf, runEntry, runSaid, secretInRun, summaryOf, type PageRun, type RunEntry, type TeamRun } from "../core/pageRuns";
+import { countsSaid, failedSaid, isNow, placeOf, runEntry, runSaid, secretInRun, summaryOf, type PageRun, type RunEntry, type TeamRun } from "../core/pageRuns";
 
 /** What one person's run says, under the line that says whose it is. `said`: that line has the only error in it. `onGo`: brings up the snippet that failed. */
 function RunBody({ run, snippets, said, onGo }: { run: PageRun; snippets: Snippet[]; said?: boolean; onGo?(part: string): void }) {
@@ -40,8 +40,8 @@ interface Props {
 
 export function PageRuns({ runs, snippets, onGo, onRemove, all }: Props) {
   const [error, setError] = useState("");
-  const mark = pageMark(snippets), { title, only, older } = summaryOf(runs, snippets);
-  const when = (r: TeamRun) => [ago(r.at), r.mark !== mark && "for an older version", r.waiting && "waiting for a connection"].filter(Boolean).join(", ");
+  const { title, only, older } = summaryOf(runs, snippets);
+  const when = (r: TeamRun) => [ago(r.at), !isNow(r, snippets) && "for an older version", r.waiting && "waiting for a connection"].filter(Boolean).join(", ");
   const remove = (run: TeamRun) => { setError(""); onRemove?.(run).catch((e: Error) => setError(e.message)); };
   return (
     <Disclosure class="sf-ran" title={title} sub={only ? when(only) : older && "For an older version"}>
@@ -94,7 +94,7 @@ export function ShareRun({ run, snippets, me, team, offline, again, onShare, onC
         </section>
         <dl class="sf-goes">
           <dt>Shared</dt><dd>What you see above, with your name</dd>
-          <dd>Which version of the page you ran{goes.mark === pageMark(snippets) ? "" : ". Someone changed its scripts since, so it reads as an older version"}</dd>
+          <dd>Which version of the page you ran{isNow(goes, snippets) ? "" : `. Someone changed its scripts${goes.given ? " or answers" : ""} since, so it reads as an older version`}</dd>
           <dt>Not shared</dt><dd>Your results, the lines the scripts printed, and the files they read</dd>
         </dl>
         {secret && <Banner tone="danger" role="alert">{secret}</Banner>}

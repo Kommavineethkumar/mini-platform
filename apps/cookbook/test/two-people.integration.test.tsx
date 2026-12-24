@@ -68,8 +68,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one shopping list, two people in the sh
 
     await asha.press("Clear ticked");
     await vic.says("Nothing is on it yet.");
+    expect(vic.control("Buy something again")).toBeUndefined();
+
+    // What was bought is offered again: Ben puts the milk back, and it is no longer offered to Asha.
+    await ben.press("Buy something again");
+    const row = (name: string) => until(name, () => [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] li input')].find((i) => i.closest("li")?.textContent?.startsWith(name)));
+    await row("Onion"); (await row("Milk")).click();
+    (await until("the way to add it", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Add 1 thing"))).click();
+    await asha.says("Milk"); await vic.says("Milk");
     const room = await vic.mini.collab.room("shopping", { presenceMs: 0 });
-    expect(room.entries()).toEqual([]);
+    expect(room.entries().map((e) => e.id.split(":")[0]).sort()).toEqual(["b", "b", "l"]);
     room.close();
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
@@ -115,6 +123,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await until("the time in the field", () => document.querySelector<HTMLInputElement>("[role=dialog] input")?.value === "19:30");
     [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save")?.click();
     await asha.says("Ben cooks, ready about 7:30"); await vic.says("Ben cooks, ready about 7:30"); await until("the time dialog to close", () => !document.querySelector("[role=dialog]"));
+
+    // Asha brings guests, so more come than it is for. Ben makes enough with one press, and a viewer is not asked to.
+    await asha.press("More for Dal");
+    (await until("the way to bring guests", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Bring guests")))).click();
+    const guests = await until("how many guests", () => document.querySelector<HTMLInputElement>("[role=dialog] input"));
+    guests.value = "4"; guests.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await until("the number in the field", () => guests.value === "4");
+    [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save")?.click();
+    await ben.says("6 people are in, and it is for 4"); await vic.says("6 people are in, and it is for 4");
+    expect(vic.control("Make Dal for 6")).toBeUndefined(); expect(asha.control("Make Dal for 6")).toBeUndefined();
+    await ben.press("Make Dal for 6");
+    await until("Asha's page with enough", () => !asha.root.textContent?.includes("and it is for")); expect(asha.root.textContent).toContain("for 6");
 
     // Asha brings something, and everyone reads what.
     await asha.press("More for Dal");
