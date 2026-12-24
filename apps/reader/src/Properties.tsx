@@ -2,6 +2,8 @@
 // is given; App reads it through the session. Every value is untrusted text from the file and is rendered as text.
 import type { ComponentChildren } from "preact";
 import { Button, Sheet } from "@mini/kit";
+import { CiteSection } from "./cite/CiteSection";
+import type { CiteApi } from "./cite/useCite";
 import { siteOf } from "./home/home";
 import "./home/home.css";
 import { formatBytes, paperName, type DocProperties } from "./view/docinfo";
@@ -25,6 +27,8 @@ export interface PropertiesProps {
   metadataUnavailable?: boolean;
   /** Where on the web the PDF is from, when that is known, and what can be done with it. */
   web?: { url: string; title?: string; open(): void; copy(): void; remove(): void } | null;
+  /** The PDF as a reference, with its details to correct. */
+  cite?: { api: CiteApi; onCopy: () => void };
   onClose: () => void;
 }
 
@@ -111,6 +115,7 @@ export function Properties(p: PropertiesProps) {
     <Sheet title="Properties" sub={p.name} onClose={p.onClose}>
       {p.metadataUnavailable && <p role="alert">Couldn’t read the PDF metadata.</p>}
       {list(main)}
+      {p.cite && <CiteSection {...p.cite} />}
       <details class="more-opts">
         <summary>More details</summary>
         {list(more)}

@@ -85,6 +85,28 @@ beside the page (bookmarks, highlights, memory, notes from the same site) follow
   answers. An app that is slow, off, or held by a rule, or that looked at the newest things only, is named in one line under the list.
 * **Never for a private tab.** The Browser refuses before it reads the tab, and nothing is asked until the person opens the panel.
 
+## Citations
+
+`sdk/js/src/cite.ts` (`@mini/sdk`, or `@mini/sdk/cite` for a worker) turns a source and what is known of the work (title, authors,
+year, publisher or site, DOI, arXiv id, address, page, day seen) into APA (7), MLA (9), Chicago (author and date) or BibTeX. It is
+pure, and `parseCiteDetails` is its boundary.
+
+* **Nothing is made up.** With no author the title comes first; with no year APA and Chicago say "n.d." and MLA leaves it out. A
+  name that may be an organisation's is written whole. BibTeX entries are `@misc`, because the kind of work is not known. Titles
+  keep the capitals they have.
+* **Reader finds the details in the PDF** (`apps/reader/src/cite/find.ts`), with no look-up: authors from the metadata only (never
+  the file name, the text or a computer's user name), the DOI from the metadata or the one DOI the first page is about, the arXiv
+  stamp, and a year that is printed. The year the file was made counts only when the page has it too; otherwise the form names it
+  as a hint. *Properties* shows the citation, the style and "Edit details"; *Copy citation* there and in More uses the same. What a
+  person wrote stands for the whole until "Use what the PDF says".
+* **Kept** by workspace and path in the Reader's storage (`mini.reader.cite.v1:`): what was found, and the person's own beside it.
+  A renamed PDF takes the person's own along, and its old path leads to the new one.
+* **References** in Notes, the other side of "Sources in this note" (`apps/notes/src/sources/references.ts`), writes "References" at
+  the end of the note: one line for each work, in order of author. It asks the Reader for the note's PDFs
+  (`reader.cite.details.v1`) while it is open and makes do with the source line when there is no answer. An update writes only
+  lines Notes wrote (known by a mark kept on this device, or because Notes would write the same line now). A line the person
+  corrected stays and stands for its source, and so does anything else in the section. BibTeX is copied, not written in a note.
+
 ## Where each app keeps one
 
 * **Articles** (`apps/articles/src/core/keptHighlights.ts`): the address of the article a highlight is in, kept as long as the
