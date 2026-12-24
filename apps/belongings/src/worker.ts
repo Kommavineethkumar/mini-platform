@@ -1,11 +1,14 @@
+import { isNotesActor, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { comingWidget, findScreen } from "./glances";
 import { insuranceList, type InsuranceList } from "./insurance";
+import { keptList, NOTHING_KEPT } from "./kept";
 import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, type Photo, photoKey, THUMB_MAX, URL_MAX } from "./photos";
 import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
+import { morningOf, readReminded, reminder } from "./reminder";
 import {
   compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
 } from "./thing";
@@ -37,12 +40,17 @@ export type Actions = {
   "belongings.restore.v1": { input: { id: string }; output: { name: string } };
   "belongings.deleted.clear.v1": { input: Record<string, never>; output: { cleared: number } };
   "belongings.currency.set.v1": { input: { currency: string }; output: { currency: string; undo: Undo } };
+  "belongings.kept.list.v1": { input: KeptListInput; output: KeptList };
+  "belongings.remind.v1": { input: Record<string, never>; output: { sent: boolean; text?: string } };
   "belongings.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
   "belongings.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
 const THING = "thing:";
 const MONEY = "money";
+/** What the morning reminder said last (reminder.ts). */
+const REMINDED = "reminded";
+const APP = "dev.mini.belongings";
 const BIN_DAYS = 30;
 /** Keys in one step: under the host's limit of 500. */
 const BATCH_KEYS = 400;
@@ -59,6 +67,12 @@ async function prefix(ctx: WorkerCtx, at: string): Promise<{ key: string; value:
   return (await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: at, limit: 2000 })).entries;
 }
 const readAll = async (ctx: WorkerCtx): Promise<Thing[]> => (await prefix(ctx, THING)).flatMap((e) => readThing(e.value) ?? []);
+
+/** The things that have a date or are lent, and how many there are in all. Most have neither, so a refresh costs next to nothing. */
+async function dated(ctx: WorkerCtx, day: string): Promise<{ rows: ThingRow[]; have: number }> {
+  const all = await prefix(ctx, THING);
+  return { rows: all.flatMap(({ value }) => { const v = value as Partial<Thing> | null; return v && (v.loan || v.returns || v.warranty) ? readThing(v) ?? [] : []; }).map((t) => rowOf(t, day)), have: all.length };
+}
 
 /** The worker's `Intl` speaks English only, so without a kept currency its time zone is the best hint it has. */
 async function currencyIn(ctx: WorkerCtx): Promise<{ code: string; decided: boolean }> {
@@ -299,11 +313,26 @@ export default defineWorker<Actions>({
     return { currency: code, undo: { action: "belongings.currency.set.v1", input: { currency: was.code }, title: `Use ${currencyOf(was.code).name} again` } };
   },
 
+  async "belongings.kept.list.v1"(input, ctx) {
+    if (!isNotesActor(ctx.actor, ctx.task)) return NOTHING_KEPT;
+    const day = today();
+    return keptList((await readAll(ctx)).map((t) => rowOf(t, day)), input ?? {}, day);
+  },
+
+  async "belongings.remind.v1"(_input, ctx) {
+    if (ctx.actor.kind !== "app" || ctx.actor.appId !== APP || ctx.task) throw problem("Only Belongings itself can send its morning reminder.", "forbidden");
+    if (!morningOf(ctx.settings).on) return { sent: false };
+    const day = today(), was = await get(ctx, REMINDED), due = reminder((await dated(ctx, day)).rows, readReminded(was), day);
+    if (!due) return { sent: false };
+    await ctx.cap("storage.kv", "set", { key: REMINDED, value: due.told });
+    // A notice that could not be shown was not said: the next run may.
+    try { await ctx.cap("notify", "toast", { text: due.text, deliver: true, view: { viewId: "main" } }); } catch (e) { await ctx.cap("storage.kv", "set", { key: REMINDED, value: was ?? null }); throw e; }
+    return { sent: true, text: due.text };
+  },
+
   async "belongings.widget.coming.v1"(_input, ctx) {
-    // Only what can be in the widget is read closely: most things have no date and are not lent, and a refresh should cost next to nothing.
-    const day = today(), all = await prefix(ctx, THING);
-    const rows = all.flatMap(({ value }) => { const v = value as Partial<Thing> | null; return v && (v.loan || v.returns || v.warranty) ? readThing(v) ?? [] : []; }).map((t) => rowOf(t, day));
-    return comingWidget(rows, all.length, day);
+    const day = today(), { rows, have } = await dated(ctx, day);
+    return comingWidget(rows, have, day);
   },
 
   async "belongings.launcher.find.v1"(input, ctx) {
