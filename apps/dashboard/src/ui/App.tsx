@@ -20,6 +20,7 @@ const loadCatalog = () => import("./Catalog");
 const loadGallery = () => import("./Gallery");
 const loadBuilder = () => import("./Builder");
 const loadDialogs = () => import("./Dialogs");
+const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
 
 /** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
@@ -93,6 +94,10 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const galleryMod = useLazy(loadGallery, m?.t === "gallery");
   const builderMod = useLazy(loadBuilder, m?.t === "builder");
   const dialogsMod = useLazy(loadDialogs, m?.t === "io" || m?.t === "reset" || m?.t === "presets" || m?.t === "settings");
+  // Look closer (Labs): switched off, or the layout being edited, the large view closes with it.
+  const lookOn = m?.t === "look" && labOn(store.mine.value, "labsLookcloser") && !store.editing.value;
+  const lookMod = useLazy(loadLook, lookOn);
+  useEffect(() => { if (m?.t === "look" && !lookOn) modal.value = null; }, [m, lookOn]);
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
@@ -153,6 +158,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
         {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} icon={store.toastIcon.value} {...(store.presetUndo.value ? { action: "Undo", onAction: () => store.undoPreset() } : {})} /></div>}
         <ConfirmTile />
+        {lookOn && lookMod && <lookMod.LookDialog store={store} id={m.id} />}
         {m?.t === "gallery" && galleryMod && <galleryMod.Gallery />}
         {m?.t === "builder" && builderMod && <builderMod.Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}
         {m?.t === "io" && dialogsMod && <dialogsMod.IODialog />}

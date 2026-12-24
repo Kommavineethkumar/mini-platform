@@ -126,6 +126,13 @@
       "title": "Labs: Wrap up the day",
       "description": "From 4 PM until midnight, a card at the top of the Dashboard shows what your apps recorded as finished today, what is still open, and what is first tomorrow, with one line you can write for tomorrow. You can change the hour on the card. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLookcloser",
+      "type": "boolean",
+      "title": "Labs: Look closer",
+      "description": "Adds a Look closer button to widgets that hold more than fits. It opens the widget large over the Dashboard: every row, a bigger chart with its values, when it was updated, Refresh and a way to its app. With the keyboard, press L while a widget's button has the focus; Escape goes back. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "orgSettings": [

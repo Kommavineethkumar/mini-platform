@@ -486,3 +486,23 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .wu-note-t { overflow-wrap: anywhere; margin-inline-end: var(--sp-2); }
 .wu-notes [data-off] .wu-note-t { text-decoration: line-through; color: var(--muted); }
 @media (forced-colors: active) { .wu-card { border: 1px solid CanvasText; } }
+
+/* Look closer (Labs, ui/LookDialog.tsx): a tile, large. Text that a tile cuts short wraps here, and the dialog does the scrolling. */
+.lc { flex: 1; min-width: 0; box-sizing: border-box; padding: var(--sp-3) var(--sp-4) var(--sp-4); font-size: var(--fs-body); line-height: 1.45; color: var(--ink); --wv-ink: var(--ink); --wv-ink-2: var(--muted); --wv-hair: var(--hair); }
+.lc .wv { --wv-ink: var(--ink); --wv-ink-2: var(--muted); --wv-hair: var(--hair); }
+.lc .wv-main, .lc .td, .lc .dash-scroll { overflow: visible; -webkit-mask-image: none; mask-image: none; }
+.lc .wv-title, .lc .wv-sub, .lc .wv-when, .lc .wv-cap, .lc .wv-badge, .lc .li-tx > span, .lc .td-item-t, .lc .wv-table :is(th, td) { white-space: normal; overflow: visible; overflow-wrap: anywhere; -webkit-line-clamp: none; }
+.lc .wv-when { display: inline; }
+.lc .wv-table-wrap { overflow: auto visible; }
+.lc .wv-table:not(.wv) { font-size: var(--fs-body); }
+.lc .wv-table td { vertical-align: top; }
+.lc .chart { height: min(340px, 45vh); min-height: 200px; flex: none; }
+/* The header keeps room for one more button than usual. */
+.w[data-look] > .wg:not([data-split]) .wg-hd { padding-right: calc(2 * var(--sp-10)); }
+/* The keys of Needs you work on the Dashboard, not in a dialog, so the line that names them stays away. */
+.lc .org-note:not(.ny-note) { display: none; }
+.lc-values { width: 100%; margin-top: var(--sp-4); border-collapse: collapse; font-size: var(--fs-sm); }
+.lc-values caption { text-align: left; padding-bottom: var(--sp-1); font-weight: var(--fw-semibold); color: var(--muted); }
+.lc-col, .lc-x, .lc-n { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-bottom: 1px solid var(--hair); text-align: right; font-weight: var(--fw-medium); }
+.lc-col { color: var(--muted); }
+.lc-x { text-align: left; }

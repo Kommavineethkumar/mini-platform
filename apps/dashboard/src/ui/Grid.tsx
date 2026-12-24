@@ -1,15 +1,17 @@
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Icon, IconButton, Spinner, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, type WgData } from "@mini/kit";
+import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
 import { normalizeWidgetData } from "../core/data";
+import { labOn } from "../core/labs";
+import { canLook } from "../core/lookcloser";
 import type { Instance, WidgetData } from "../core/types";
 import { SIZES } from "../core/types";
 import type { Store, WState } from "../store";
 import { ActionTileView } from "./ActionTile";
 import { BuiltinView, waitingCount } from "./builtins";
-import { editing as editSignal, gridRef, pure, useStore } from "./ctx";
+import { editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
 import { useLazy } from "./lazy";
 import { GridCtl } from "./gridctl";
 import { AudienceView, audience, redact } from "./Redacted";
@@ -46,6 +48,15 @@ export function Grid() {
 /** Where the Edit widget popover opens for a button or a pointer. */
 export function openEdit(id: string, at: { x: number; y: number }) { editSignal.value = { id, x: Math.max(8, at.x), y: Math.max(8, at.y) }; }
 
+/** Look closer (Labs): open a tile large. A pressed button takes the focus first (not every browser gives it), so closing comes back to the tile. */
+function lookCloser(id: string, button?: HTMLElement) {
+  button?.focus({ preventScroll: true });
+  modal.value = { t: "look", id };
+}
+/** A bare L typed in a tile, outside any field. A tile itself is no tab stop outside edit mode (tile-focus.test.ts); its buttons are. */
+const isLookKey = (e: KeyboardEvent) => e.key.toLowerCase() === "l" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.defaultPrevented
+  && !(e.target as HTMLElement).closest("input,textarea,select,[contenteditable],[role=textbox]");
+
 const SIZE_WORD = { s: "small", m: "medium", l: "large", xl: "extra large" } as const;
 
 /** The icon in a tile's header chip. */
@@ -66,6 +77,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const data = st.data as WidgetData | undefined;
   const title = inst.title ?? (inst.ref.t === "builtin" ? spec?.title : undefined) ?? (data && inst.ref.t !== "builtin" ? data.title : undefined) ?? store.titleOf(inst);
   const sizes = store.sizesOf(inst);
+  const look = labOn(store.mine.value, "labsLookcloser") && !editing && canLook(inst.ref, st.data, redact(st.data, store.decl(inst)?.privacy).level);
   const label = `${title}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
   const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) }), [store, inst.id]);
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
@@ -75,7 +87,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const menu = (e: MouseEvent) => { if (!canEdit || (e.target as HTMLElement).closest("input,textarea,select,a,[contenteditable]")) return; e.preventDefault(); openEdit(inst.id, { x: e.clientX, y: e.clientY }); };
   return (
     <section
-      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
+      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-look={look ? "" : undefined} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
       {...(inst.ref.t === "builtin" && inst.ref.id === "needs-you" ? NEEDS_YOU_REGION : {})}
       aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
       onPointerDown={(e) => {
@@ -84,6 +96,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
       }}
       onKeyDown={(e) => {
         if (!editing && (e.key === "Enter" || e.key === " ")) store.writer?.press(inst.id);
+        if (look && isLookKey(e)) { e.preventDefault(); lookCloser(inst.id); return; }
         if (!editing || e.target !== e.currentTarget) return;
         if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") || e.key === "Enter") { e.preventDefault(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openEdit(inst.id, { x: r.right - 300, y: r.top + 12 }); return; }
         ctl.key(e, inst.id);
@@ -100,6 +113,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
             {st.busy && st.data !== undefined && <span class="wh-spin" aria-label="Refreshing"><Spinner size={10} /></span>}
             {st.at && <span class="wh-when num" title={new Date(st.at).toLocaleString()}>{ago(st.at)}</span>}
             <IconButton icon="refresh" label={`Refresh ${title}`} onClick={() => store.refresh(inst.id)} size={13} />
+            {look && <ToolbarButton icon="search" iconSize={13} label={`Look closer at ${title}`} title="Look closer (L)" keyshortcuts="L" haspopup="dialog" onClick={(e) => lookCloser(inst.id, e.currentTarget as HTMLElement)} />}
           </span>
         ) : undefined}
       />

@@ -48,7 +48,8 @@ export async function mountLab(root: HTMLElement, o: { settings?: Record<string,
   return { store, mem, touched };
 }
 
-export const button = (name: string | RegExp) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => {
+/** A button by its label or words; one in an open dialog wins, as it does for the person. */
+export const button = (name: string | RegExp) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'), ...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => {
   const says = [b.getAttribute("aria-label"), b.textContent?.trim()];
   return says.some((t) => typeof t === "string" && (typeof name === "string" ? t === name : name.test(t)));
 });

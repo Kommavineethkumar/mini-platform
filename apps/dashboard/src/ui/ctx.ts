@@ -12,7 +12,9 @@ export const useStore = (): Store => useContext(StoreCtx);
 export type Modal =
   | { t: "gallery" } | { t: "io" } | { t: "reset" } | { t: "presets" }
   | { t: "builder"; edit?: { custom: CustomWidget; instanceId: string }; seed?: { decl?: WidgetDecl } }
-  | { t: "settings"; instance: Instance };
+  | { t: "settings"; instance: Instance }
+  /** Look closer (Labs, `labsLookcloser`): one tile, large. */
+  | { t: "look"; id: string };
 export const modal = signal<Modal | null>(null);
 /** The Edit widget popover: which tile, and where. */
 export const editing = signal<{ id: string; x: number; y: number } | null>(null);
