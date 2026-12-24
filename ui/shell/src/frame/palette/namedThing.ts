@@ -13,7 +13,7 @@ export interface Named { start: number; end: number; name: string }
 
 const NAME_MIN = 3, NAME_MAX = 80;
 const QUOTED = /(?<![\p{L}\p{N}])(?:"([^"\n]+)"|“([^”\n]+)”|«([^»\n]+)»|'([^'\n]+)'(?![\p{L}\p{N}])|‘([^’\n]+)’)/u;
-const KIND = String.raw`(?:note|file|document|doc|task|event|chat|tab|bookmark|page)`;
+const KIND = "(?:note|file|document|doc|task|event|chat|tab|bookmark|page)";
 /** Words in front of what is to be worked on. */
 const ASKED: readonly RegExp[] = [
   new RegExp(String.raw`^\s*(?:please\s+)?(?:translate|explain|summari[sz]e|sum\s+up|rewrite|rephrase|reword|paraphrase|simplify|proofread|shorten)\s+(?:(?:the|my|our)\s+)?(?:${KIND}\s+(?:(?:called|named)\s+)?)?`, "i"),

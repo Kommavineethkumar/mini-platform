@@ -121,14 +121,14 @@ describe("walking", () => {
 describe("a full path pasted from elsewhere", () => {
   beforeEach(() => { contexts.value = { active: { workspace: "ws" }, local: [{ id: "ws", name: "Work", folder: "/Users/pat/work" }], accounts: [], orgs: [] } as never; });
   it("offers that file, whatever line it names, and Return opens it", async () => {
-    DISK.plans!.push(e("plans/old-budget.md"));
+    DISK.plans?.push(e("plans/old-budget.md"));
     await open("/Users/pat/work/plans/budget.md:12:3");
     expect(rows()).toEqual(["budget.md"]);
     await type("file:///Users/pat/work/plans");
     expect(rows()).toEqual(["plans"]);
     await type("~/work/plans/budget.md"); await key("Enter");
     expect(opened()).toEqual([[EDITOR, { path: "plans/budget.md" }]]);
-    DISK.plans!.pop();
+    DISK.plans?.pop();
   });
   it("asks for nothing outside the workspace", async () => {
     await open("/Users/pat/other/plans/budget.md");
