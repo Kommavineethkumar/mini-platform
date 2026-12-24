@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater 
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut, useMakesRoom } from "@mini/kit";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
@@ -76,6 +77,9 @@ export interface NoteListProps {
   cards?: Cards["head"];
 }
 
+/** The rows of notes under the search. */
+const ROWS = ".scroll button.item:not([data-exit])";
+
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
 export function NoteListHead({ notes, query, setQuery, room, sortBy, toggleSort, readOnly, startNew, newLabel, ask, cards, compact }: NoteListProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -83,7 +87,13 @@ export function NoteListHead({ notes, query, setQuery, room, sortBy, toggleSort,
   return (
     <>
     {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Enter and Escape; the row under it and the button in it do the same */}
-    <div ref={box} class="grow" onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); clear(); } else ask?.onKeyDown(e); }}>
+    <div ref={box} class="grow" onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); clear(); return; }
+      // From the words on to what they found: the arrows walk the rows from there (walkRows).
+      if (e.key === "ArrowDown" && !e.isComposing && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.target instanceof HTMLInputElement) {
+        const row = box.current?.closest(".list")?.querySelector<HTMLElement>(ROWS);
+        if (row) { e.preventDefault(); row.focus(BY_KEY); return; }
+      }
+      ask?.onKeyDown(e); }}>
       {/* "/" anywhere outside a text box jumps here (App.tsx); the keycap says so while the box is empty. */}
       <Field value={query} onInput={setQuery} placeholder={ask?.placeholder ?? "Search notes"} icon="search" trailing={query ? <IconButton icon="x" label="Clear search" size={13} onClick={clear} /> : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
@@ -247,7 +257,15 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuer
       ) : (
         sections.map((s, i) => (
           // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
-          <div key={s.label || "all"} onKeyDown={(e) => walkRows(e, e.currentTarget.closest(".scroll"), "button.item:not([data-exit])")}
+          <div key={s.label || "all"} onKeyDown={(e) => {
+            const list = e.currentTarget.closest(".list"), first = list?.querySelector(ROWS);
+            walkRows(e, e.currentTarget.closest(".scroll"), "button.item:not([data-exit])");
+            // Up from the first row is back in the search, as Down from there came in.
+            if (e.key === "ArrowUp" && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && first && document.activeElement === first) {
+              const field = list?.querySelector<HTMLInputElement>(".list-head input");
+              if (field) { e.preventDefault(); field.focus(); }
+            }
+          }}
             onFocusIn={(e) => { const id = (e.target as HTMLElement).dataset.row; if (id) on(id); }}>
             {(s.label || byTitle) && <h2 class="sec" data-flip-key={`sec:${s.label || "Notes"}`}>{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span class={s.color ? "sec-project" : undefined}>{s.label || "Notes"}</span>{byTitle && i === 0 && <span class="sec-order">Sorted by title</span>}</h2>}
             <ul class="rows" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
