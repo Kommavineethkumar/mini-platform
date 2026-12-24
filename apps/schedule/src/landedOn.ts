@@ -24,7 +24,7 @@ export const isAllDay = (e: Span): boolean => e.end - e.start >= DAY_MINUTES * M
 
 /** Time this person set aside: for a task of another app, or held as focus time. `allMine`: a schedule of this person's alone. */
 export const isPlanned = (o: Pick<Occurrence, "value" | "private">, allMine: boolean): boolean =>
-  (o.private || allMine) && (o.value.about !== undefined || o.value.notes === FOCUS_NOTE);
+  (o.private || allMine) && (o.value.about !== undefined || o.value.plan !== undefined || o.value.notes === FOCUS_NOTE);
 
 export interface Pair {
   /** What is remembered about it: the same for every date of time that repeats, another one once the time itself is moved. */

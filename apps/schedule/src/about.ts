@@ -118,6 +118,7 @@ export const aboutSaid = (about: EventAbout | undefined): string | null => {
     const what = about.task.slice(0, Math.max(0, about.task.indexOf(":")));
     return Object.hasOwn(FROM_READER, what) ? FROM_READER[what] ?? null : null;
   }
+  if (about?.app === "dev.mini.capital") return "From Capital:";
   const app = about && APPS.get(about.app);
   return app ? `For a ${app.thing} on ${app.name}:` : null;
 };

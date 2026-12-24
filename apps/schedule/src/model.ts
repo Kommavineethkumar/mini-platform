@@ -62,6 +62,11 @@ export interface ScheduleEvent {
    * event moves to a shared schedule, and never read from one. A version from before it leaves it as it is.
    */
   about?: EventAbout;
+  /**
+   * The start a day plan gave this time (dayPlan.ts). Only on events this person alone sees, and taken off with `about`. While `start`
+   * is still the same, Mini chose it; another `start` means that the person moved it. A version from before it leaves it as it is.
+   */
+  plan?: number;
   /** Where it was made from, when another app sent it here ("From Notes: Launch plan"), on an event only this person sees (origin.ts).
    *  On a shared one it is there only as `sharedOrigin` allows: a shape on this place's own Canvas board, which everyone can open.
    *  Never refused for what it holds: it is read with `readOrigin` wherever it is shown, and an event without it is as before. */
@@ -110,8 +115,8 @@ export function isAbout(x: unknown): x is EventAbout {
 
 /** The event as a shared schedule may hold it: without what the person set the time aside for. */
 export function withoutAbout(e: ScheduleEvent): ScheduleEvent {
-  if (e.about === undefined) return e;
-  const { about: _about, ...rest } = e;
+  if (e.about === undefined && e.plan === undefined) return e;
+  const { about: _about, plan: _plan, ...rest } = e;
   return rest;
 }
 

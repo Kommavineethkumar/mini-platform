@@ -6,12 +6,14 @@ import { watchGravity } from "./gravitySoon";
 import { watchOthers } from "./useOtherPlaces";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
 import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, isPerson, runCreate, runUndo, takeBackTyped, withWayBack, type Say } from "./askedEvent";
+import { DAY_SAVE_ACTION, runSave } from "./daySave";
 import { TypedLine, UNDO, addedWords } from "./typedAsk";
 import { TYPE_ACTION } from "./typedLine";
 import { localeHour12, localeWeekStart } from "./locale";
 import { watchReminderJoin } from "./reminderJoin";
 import { watchCardNotes } from "./aroundPress";
 import { watchCardReady } from "./readyPress";
+import { watchCardFocus } from "./focusCard";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -36,6 +38,8 @@ mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
   return runCreate(input).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : made));
 });
 mini.handle(UNDO_ACTION, (input: unknown, ctx) => runUndo(input, ctx.actor, undefined, undefined, ctx.task));
+// A day plan the Agent worked out (dayPlan.ts), once the person agreed to it.
+mini.handle(DAY_SAVE_ACTION, (input: unknown) => runSave(input));
 // A line typed in the Up next widget (typedAsk.ts), and the Undo of the notice that says what was added.
 const say: Say = (text, undo) => mini.ui.toast(text, undo ? UNDO : undefined);
 mini.handle(TYPE_ACTION, (input: unknown, ctx) => {
@@ -52,6 +56,8 @@ watchReminderJoin(mini, (text) => mini.ui.toastError(text));
 watchCardNotes(mini, (text) => mini.ui.toastError(text));
 // And the button that opens what was wanted ready (readyPress.ts, Labs).
 watchCardReady(mini, (text, wrong) => { if (wrong) mini.ui.toastError(text); else mini.ui.toast(text); });
+// And "Start focus" for a block of a day plan (focusCard.ts).
+watchCardFocus(mini, (text, wrong) => { if (wrong) mini.ui.toastError(text); else mini.ui.toast(text); });
 mini.ready().then(
   () => render(<App />, root),
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = e instanceof Error ? e.message : String(e); root.append(p); },
