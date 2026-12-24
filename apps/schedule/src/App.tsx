@@ -267,13 +267,13 @@ function Marks({ occ, who, talk, leads, now, clash }: { occ: Occurrence; who: Tu
   return (
     <span class="marks-text">
       {leading && <span class="mark">{YOU_LEAD}</span>}
-      {repeat && <span class="mark"><Icon name="sync" size={11} />{repeat}</span>}
-      {occ.private && <span class="mark"><Icon name="lock" size={11} />Only me</span>}
-      {occ.value.live && <span class="mark"><Icon name="play" size={11} />Live in Mini</span>}
-      {asks && who && <span class="mark ask"><Icon name="mail" size={11} />{askWords(who)}</span>}
+      {repeat && <span class="mark"><Icon name="sync" size={12} />{repeat}</span>}
+      {occ.private && <span class="mark"><Icon name="lock" size={12} />Only me</span>}
+      {occ.value.live && <span class="mark"><Icon name="play" size={12} />Live in Mini</span>}
+      {asks && who && <span class="mark ask"><Icon name="mail" size={12} />{askWords(who)}</span>}
       {cant && <span class="mark">{CANT}</span>}
-      {coming !== null && <span class="mark"><Icon name="users" size={11} />{coming} coming</span>}
-      {points > 0 && <span class="mark"><Icon name="list" size={11} />{points} to talk about</span>}
+      {coming !== null && <span class="mark"><Icon name="users" size={12} />{coming} coming</span>}
+      {points > 0 && <span class="mark"><Icon name="list" size={12} />{points} to talk about</span>}
       {clash && <span class="mark clash-said"><ClashMark />{clash}</span>}
     </span>
   );
@@ -304,7 +304,7 @@ function PossibleRow({ mark: m, flipKey, hour12, onOpen }: { mark: TimeMark; fli
     <li data-flip-key={flipKey} class="row ov possible">
       <button type="button" class="row-open" data-event={m.question} onClick={() => onOpen(m.question)}>
         <span class="row-time">{rangeLabel(m.start, m.end, hour12)}</span>
-        <span class="row-title"><Icon name="cal" size={13} /><span class="t">{m.title}?</span></span>
+        <span class="row-title"><Icon name="cal" size={14} /><span class="t">{m.title}?</span></span>
         <span class="row-who" aria-hidden="true">{m.said}</span><span class="sr-only">, {m.spoken}</span>
       </button>
     </li>
@@ -2406,9 +2406,9 @@ export function App() {
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {lateOffered && <MenuItem icon="clock" onClick={() => { moreRow(() => { fit.setOpen(false); setTogether(false); plans.runLate(); }); }}>Running late</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
-            {wentShown && <MenuItem icon="clock" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
+            {wentShown && <MenuItem icon="chart" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
-            {offersBusy && <MenuItem icon="clock" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
+            {offersBusy && <MenuItem icon="share" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
               sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
             {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
           </>}
@@ -2445,7 +2445,7 @@ export function App() {
             return (
               <article key={o.id} class={`card ${helps || on ? "prep " : ""}${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
-                  <span class="card-title"><span class="card-kind" title={KIND_LABEL[v.kind]}><Icon name={KIND_ICON[v.kind]} size={13} /></span><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span></span>
+                  <span class="card-title"><span class="card-kind" title={KIND_LABEL[v.kind]}><Icon name={KIND_ICON[v.kind]} size={14} /></span><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
                   <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} />
                 </button>
@@ -2500,7 +2500,7 @@ export function App() {
                   <li key={it.id} data-flip-key={agendaKey(it.id)} class={`row ov ${it.source}`}>
                     <button type="button" class="row-open" title={`Open in ${overlayApp(it)}`} onClick={(e) => openItem(it, e.currentTarget)}>
                       <span class="row-time">All day</span>
-                      <span class="row-title"><Icon name={overlayIcon(it)} size={13} /><span class="t">{it.title}</span></span>
+                      <span class="row-title"><Icon name={overlayIcon(it)} size={14} /><span class="t">{it.title}</span></span>
                       <span class="row-who">{overlayApp(it)}{it.detail ? ` · ${it.detail}` : ""}</span>
                     </button>
                   </li>
@@ -2514,7 +2514,7 @@ export function App() {
                       <li key={it.id} data-flip-key={agendaKey(it.id)} class={`row ov ${it.source}`}>
                         <button type="button" class="row-open" title={`Open in ${overlayApp(it)}`} onClick={(e) => openItem(it, e.currentTarget)}>
                           <span class="row-time">{rangeLabel(it.start, it.end, hour12)}</span>
-                          <span class="row-title"><Icon name={overlayIcon(it)} size={13} /><span class="t">{it.title}</span></span>
+                          <span class="row-title"><Icon name={overlayIcon(it)} size={14} /><span class="t">{it.title}</span></span>
                           <span class="row-who">{overlayApp(it)}{it.detail ? ` · ${it.detail}` : ""}</span>
                         </button>
                       </li>
@@ -2527,7 +2527,7 @@ export function App() {
                     <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                       <button type="button" class="row-open" data-event={o.eventId} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} clash={clash.get(o.id)} /></span>
+                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={14} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} clash={clash.get(o.id)} /></span>
                         {v.end - v.start < DAY_MS && !isWholeDays(v) && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         {!(scope.kind === "personal" && v.attendees.length === 0) && <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>}
                       </button>
