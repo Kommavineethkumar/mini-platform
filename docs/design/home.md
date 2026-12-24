@@ -19,7 +19,8 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 The cards other labs put on the start page (Seasons, Mise en place, The next thing) sit under the question. A suggestion (Mise en
 place, The next thing) lies along the page, words on the left and answers on the right, so the apps stay in sight below it. In a
 team's workspace or project where nobody has made anything yet, the suggestion is to start it with a set of first items
-(`project-starters.md`); it waits while another is shown.
+(`project-starters.md`); it waits while another is shown. Someone who has just been added there gets a welcome instead, and every
+suggestion waits for it.
 
 ## Rules
 
