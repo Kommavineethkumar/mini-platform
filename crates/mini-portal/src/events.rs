@@ -2444,6 +2444,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             "listing.decided"
         }
         "snapshot.create" => "snapshot.created",
+        "snapshot.update" => "snapshot.updated",
         "snapshot.revoke" => "snapshot.revoked",
         "snapshot.pin" | "snapshot.unpin" => "snapshot.pinned",
         "knowledge.update" => "knowledge.updated",
@@ -2532,6 +2533,11 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         }
         "gateway.updated" | "policy.published" | "snapshot.created" | "snapshot.revoked" => {
             one(org, kind, Audience::Org, None, None, detail.clone())
+        }
+        // a page for one workspace is news to the people who can see that workspace, and to nobody else
+        "snapshot.updated" => {
+            let audience = scoped_audience(&ws, &project).unwrap_or(Audience::Org);
+            one(org, kind, audience, ws, project, detail.clone())
         }
         "snapshot.pinned" => {
             // a pin only ever lands on a project-scoped snapshot, so only that project's people hear about it
@@ -3652,6 +3658,9 @@ mod tests {
         .pop()
         .unwrap();
         assert_eq!((pinned.kind, pinned.audience), ("snapshot.pinned", Audience::Project("prj_1".into())));
+        // a page for one workspace is announced there; one for the whole organisation, to everyone
+        assert_eq!(a(row(Some("o"), "snapshot.update", json!({"workspaceId": "ws_1", "title": "Handbook"}))), Audience::Workspace("ws_1".into()));
+        assert_eq!(a(row(Some("o"), "snapshot.update", json!({"title": "Handbook"}))), Audience::Org);
         assert_eq!(pinned.data["pinned"], false);
         assert!(translate(&row(Some("o"), "snapshot.pin", json!({"title": "No scope"}))).is_empty());
         let pending = translate(&row(

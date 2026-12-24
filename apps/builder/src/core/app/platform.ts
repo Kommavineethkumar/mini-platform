@@ -74,7 +74,7 @@ export const BUILT_IN: readonly PlatformCapability["prompt"][] = [
   },
   {
     label: "Home widget",
-    text: `when one number or a short list is worth a glance, save it after every change: localStorage.setItem("${WIDGET_KEY}", JSON.stringify({ value: "3 left", label: "Tasks", caption: "2 due today" })), or { label, items: [{ title, subtitle }] } with at most ${SURFACE_LIMITS.widgetItems} items. Mini shows it on the Dashboard and in the sidebar, also while the app is closed.`,
+    text: `when one number or a short list is worth a glance, save it after every change: localStorage.setItem("${WIDGET_KEY}", JSON.stringify({ value: "3 left", label: "Tasks", caption: "2 due today" })), or { label, items: [{ title, subtitle }] } with at most ${SURFACE_LIMITS.widgetItems} items. Mini shows it on the Dashboard and in the sidebar, also while the app is closed. Work it out from the person's own records, never from the examples, so nothing is saved before their first one.`,
   },
   {
     label: "Added from Mini",

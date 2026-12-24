@@ -84,8 +84,9 @@ export function readCatalog(listed: readonly ListedAction[] | undefined): Catalo
 /**
  * The catalog as the planner reads it: how `mini.use` is called, then one line per action, the ones whose words match
  * the person's request first, cut to `CATALOG_TOKEN_BUDGET`. Empty when there is nothing to offer, so nothing is added.
+ * With `matchingOnly` (a change to an app) only the actions the request's words name are listed, so most changes get none.
  */
-export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: string): string {
+export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: string, matchingOnly = false): string {
   if (!catalog || catalog.length === 0) return "";
   const words = new Set(ask.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
   const score = (a: CatalogAction) => {
@@ -97,7 +98,8 @@ export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: 
   const ranked = catalog.map((a, i) => ({ a, i, s: score(a) })).sort((x, y) => y.s - x.s || x.i - y.i);
   const lines: string[] = [];
   let used = bytes(CATALOG_INTRO) + bytes(CATALOG_OUTRO);
-  for (const { a } of ranked) {
+  for (const { a, s } of ranked) {
+    if (matchingOnly && s === 0) break;
     if (lines.length >= CATALOG_MAX_ACTIONS) break;
     const line = catalogLine(a);
     if (Math.ceil((used + bytes(line) + 1) / 3) > CATALOG_TOKEN_BUDGET) break;

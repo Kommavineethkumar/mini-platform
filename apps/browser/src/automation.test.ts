@@ -99,7 +99,7 @@ beforeEach(async () => {
   Reg.engines.value = []; Reg.currentEngine.value = undefined;
   Live.prompts.value = []; Live.agentSteps.value = {};
   Acc.revokeAccess(); Acc.accessRequests.value = []; Acc.accessTuning.waitMs = Acc.ACCESS_WAIT_MS;
-  Object.assign(Auto.tuning, { overlayLeadMs: 0, graceMs: 5, pollMinMs: 5, pollMs: 5, quietMs: 40 });
+  Object.assign(Auto.tuning, { overlayLeadMs: 0, graceMs: 5, pollMinMs: 5, pollMs: 5, quietMs: 40, labelWaitMs: 20 });
   S.settings.value = { ...S.settings.value, blockThirdPartyCookies: true };
   P.resetStorePolicy();
   const el = document.createElement("div");
@@ -367,6 +367,24 @@ describe("fill, press, select, hover, scroll", () => {
     expect(r).toMatchObject({ ok: true, filled: { role: "textbox", name: "Coupon code" }, submitted: false });
     expect(wv.perform).toHaveBeenCalledWith("wv1", { action: "fill", ref: "e3", text: "SAVE10", clear: true });
     expect(wv.overlay).toHaveBeenCalledWith("wv1", expect.objectContaining({ highlight: "e3", label: "Fill: Coupon code" }));
+  });
+
+  it("a saved step finds its part by name, with no snapshot of its own", async () => {
+    await start();
+    expect(await call("browser.fill.v1", { label: "Coupon code", role: "textbox", text: "SAVE10" })).toMatchObject({ ok: true, filled: { name: "Coupon code" } });
+    expect(wv.perform).toHaveBeenLastCalledWith("wv1", { action: "fill", ref: "e3", text: "SAVE10", clear: true });
+    expect(await call("browser.select.v1", { label: "Country", values: ["France"] })).toMatchObject({ ok: true });
+    expect(await call("browser.click.v1", { label: "Checkout", role: "button" })).toMatchObject({ ok: true, clicked: { name: "Checkout" } });
+  });
+
+  it("a name that is missing, shared or a password's is refused, and nothing is done", async () => {
+    await start(); resetOps();
+    await expect(call("browser.click.v1", { label: "Buy it all" })).rejects.toMatchObject({ code: "not_found" });
+    await expect(call("browser.fill.v1", { label: "Password", text: "x" })).rejects.toMatchObject({ code: "denied_by_rule" });
+    page.nodes.push(N("e9", "button", "Checkout"));
+    await expect(call("browser.click.v1", { label: "Checkout" })).rejects.toMatchObject({ code: "conflict" });
+    await expect(call("browser.fill.v1", { text: "x" })).rejects.toMatchObject({ code: "invalid_input" });
+    expect(wv.perform).not.toHaveBeenCalled();
   });
 
   it("fill with submit presses Enter on the same field", async () => {

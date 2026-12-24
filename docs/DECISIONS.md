@@ -2,6 +2,59 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: A pane from another workspace (see the workspace model, pull request 565)
+
+Builder's calls, made while letting two workspaces share one window. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D103 | Two workspaces side by side | (1) One pane can show an app of another workspace of the person's. The window stays in its own workspace: the sidebar, the palette, agents and the layout keep working in the one in front. (2) The pane is a page of the shell that hosts the app's frame, not an app pane with a mark on it. So a row, an open or an agent's action that looks for "the Notes pane" can only find this workspace's. (3) The app's token is bound to the other workspace's address, as in its own window, and the host checks each call against it. Nothing is carried across: what the person copies or drags by hand is what moves. (4) A line above the app always says whose workspace it is, and has the way there. (5) What the app opens stays in its workspace, in the same pane or one beside it. (6) A workspace the person loses shows as gone and its app stops. (7) It opens from the workspace menu ("Show another workspace beside this") and the palette ("Show beside this: …"). | `state/otherWorkspaceModel.ts`, `state/otherWorkspace.ts` (`openOtherWorkspace`), `frame/OtherWorkspacePane.tsx`. Saved with the layout as an address (account, organisation, workspace, project). A shared layout carries no address, so the pane asks which workspace. The learning pane can call `openOtherWorkspace({context, app, view, params})`. The pane is not offered in a separate window or where only one pane fits. |
+
+## 2026-12-23: Tabs, chats and sessions share the same actions (see `docs/dev/SIMPLE_FIRST.md`)
+
+Builder's calls, made while making the sidebar's rows work together. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D102 | What every Browser tab, Agent chat and Terminal session can do from its row | (1) Two actions, in the same words for all three: "Open beside" (a pane of its own beside what is in front, with Undo) and "Ask the Agent beside it" (for a chat, "Ask about it in a new chat"). (2) The Agent gets the page's address, the session's latest 200 lines, or the other chat's text, as a chip in the composer. Nothing is sent until the person asks. (3) Only the person's press reads anything, only the row they pressed is read, and a private or hidden row is never handed over. (4) These two are ordinary menu rows now. The drags stay in the Pair lab, which also takes a chat or a session dropped on the Agent's icon. (5) No row acts on another app by itself: there is no "run this in Terminal" from a chat's row, because the Agent already asks before it runs a command. | `frame/sidebar/tabActions.ts`. Another app joins by naming its row kind in `sharedKind` and what its view opens with in `besideParams`. The Browser's own "Open in Split Pane" is not listed twice when "Open beside" is there. |
+
+## 2026-12-23: Rooms remember more, and can be shared (see `docs/design/mini-vision/ROOMS-SPEC.md`, `docs/superpowers/specs/2026-11-21-shareable-layouts-design.md`)
+
+Builder's calls, made while finishing what Rooms left for later. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D101 | Coming back to a room | (1) Entering a room, or showing one of its panes alone, puts each pane back on the tab it was on. The shell asks that pane with the `sidebar.activate` every app already answers, so nothing changes in the app contract. (2) Only a tab that is still open comes back: a closed one is not opened again, a private one was never remembered, and a tab another pane on screen shows stays there. (3) It is quiet: no toast when an app cannot do it, and focus returns to where the room was left. (4) A room is shared as a layout, from its row's menu or the palette, through the same dialog as a saved layout: its panes and widths only, never its tabs, chats, files or members. There is no second kind of shared thing. | `state/roomTabs.ts`, `state/rooms.ts` (`tabsToRestore`, `restoreStep`), `frame/sidebar/roomShare.ts`. While a pane is being put back (8 seconds at most), autosave keeps what the room remembers for it. Which tab a pane shows is read from the pane's own toolbar first, because two Browser panes each publish the whole tab list. |
+
+## 2026-12-23: Gestures are set like keys (Settings › Shortcuts)
+
+The owner asked for assignable gestures and left the design to the builder ("do this unattended").
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D100 | What a gesture may do, and where | A gesture is one more way to run a command that already exists, as a key is: it adds no command and skips no question. Mini hears gestures only on its own sidebar, top bar and pane names; a gesture over an app or a web page stays the page's. Only the sidebar swipe does something by default (switch workspace, as before); the rest do nothing until they are assigned. | `ui/shell/src/state/gesturesModel.ts`, core setting `gestures`, `frame/useShellGestures.ts`. Not built: gestures over apps and pages, more than two fingers (the system has them), and recording a shape. |
+
+## 2026-12-23: Voice messages from chat apps
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D97 | A voice message from a chat app is asked in words | A connected sender's voice message is turned into text by the person's own speech to text model and asked like a typed one (`channels/bridge.rs`). The allowlist, sizes and "a file decides nothing" rules of D64 hold as they are: a spoken "yes" allows nothing. The answer begins with what was heard. | The Agent still takes no audio, and the recording is kept nowhere. It needs a provider that can transcribe: speech on this computer reads WAV only and chat apps record Ogg, so with only that the chat is told what to set up, rather than the recording going to a provider nobody chose for it. |
+
+## 2026-12-23: Calls (see `docs/design/chat-modes-and-calls.md`)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D95 | A call is a voice session that rings | Call (Voice) is an ordinary voice session with three differences: it rings while speech gets ready (at most 4 s), every turn goes to the same chat, and it listens again after each answer until the person hangs up. "Getting ready" is `speech/warm`: it reads the installed engine and models into the system's file cache and starts nothing, so on-device speech still runs once per request with no server and nothing left running (CONTRACT § 3.0.2). Only a person's press can start one: it is a call of the `voice.session` link between app views, not an action, so no agent and no run can turn the microphone on. | A model that stays loaded between turns would answer sooner still, but needs a speech server and a few hundred megabytes held for the length of a call, which that section rules out; it stays the owner's to change. Hanging up lets work already asked for finish in the Agent, where stopping a turn any other way still stops its run. What a call may do is the headless rule: never more than the person's default permission, whatever mode the chat is in. |
+| D96 | Voice messages are words, and wait for a free bot | What the person says for a bot can be left as a message: it goes to the bot as soon as the bot has no run going, and the answer is kept beside it under Messages in Voice, to read or play. A bot or an agent can leave the person one with `voice.message.v1`. The words are kept, never the recording, at most 30, in `voice.messages` (retention class `transcripts`), until the person deletes them or their transcript period ends. A turn spoken to a bot that is busy becomes a message instead of an error. | One list in Voice, with no inbox app and no second store in the Agent. A message whose bot may already have started when Mini closed is never sent again by itself. An app cannot leave one (it has notifications), a bot's name is shown only when such a bot exists, and after 10 unheard messages an agent is refused, so messages cannot pile up. Playing a message is always the person's press. |
+
+## 2026-12-23: Chat, Work and Vibe (see `docs/design/chat-modes-and-calls.md`)
+
+The owner asked for the existing chat features to be refined, made to work better and made simpler to use, with the design left to the builder. The calls below are the builder's, taken under that.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D94 | Chat, Work and Vibe are presets | The three modes set the two settings a chat already has, together: Chat is Act with Look only, Work is Act with Ask first (the default, as before), Vibe is Act with Make changes in Mini. The mode on screen is read back from those two (`apps/agent/src/core/chat-mode.ts`); there is no third setting. Plan, Review and the settings on their own stay in the same menu under "More ways to work". How much a chat asks is now kept with the chat (`Conversation.permission`), as Act, Plan or Review already was, and a new chat starts in the person's defaults. | Nobody's chat changes what it may do by itself, and nothing new is allowed: Vibe is a choice people already had, by name. Vibe picked in one chat no longer carries into the next one. A chat kept in Chat mode stays that strict when Voice, a schedule or the command line asks in it. Chat and Vibe start a turn's steps and the checklist folded to one live line; a step waiting on the person always shows. |
+
 ## 2026-12-16: Everyday basics (see `docs/superpowers/specs/2026-12-16-everyday-basics-design.md`)
 
 A code audit on 2026-12-16 found basics missing that people expect from the tools Mini replaces. The owner approved closing all of them ("all of them"), one lane per owner path.

@@ -5288,14 +5288,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.11.0",
+    "version": "1.13.0",
     "sha256": "2661e98c5b0dbe619ea6c54e259e03064938e131dc8092bad43f8a85f472b7a4",
     "size": 1034782,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.11.0",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5914,6 +5914,16 @@
                   ]
                 }
               },
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Instead of ref: the element's name exactly as browser.snapshot.v1 gives it, for a saved step that runs long after its snapshot. Refused when the page has two of them."
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "With label: the element's role, for example textbox or button."
+              },
               "tabId": {
                 "type": "string",
                 "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
@@ -6359,6 +6369,16 @@
                 "type": "boolean",
                 "description": "Press Enter afterwards."
               },
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Instead of ref: the element's name exactly as browser.snapshot.v1 gives it, for a saved step that runs long after its snapshot. Refused when the page has two of them."
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "With label: the element's role, for example textbox or button."
+              },
               "tabId": {
                 "type": "string",
                 "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
@@ -6370,7 +6390,6 @@
               }
             },
             "required": [
-              "ref",
               "text"
             ]
           },
@@ -6686,6 +6705,16 @@
                 "minItems": 1,
                 "maxItems": 20
               },
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Instead of ref: the element's name exactly as browser.snapshot.v1 gives it, for a saved step that runs long after its snapshot. Refused when the page has two of them."
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "With label: the element's role, for example textbox or button."
+              },
               "tabId": {
                 "type": "string",
                 "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
@@ -6697,7 +6726,6 @@
               }
             },
             "required": [
-              "ref",
               "values"
             ]
           },
@@ -8032,6 +8060,29 @@
           "handler": "ui"
         },
         {
+          "id": "browser.page.agentsRead.v1",
+          "title": "Let agents only read this page",
+          "description": "Marks the page in the front tab so that agents can read it and never click, type or press keys on it, or takes the mark off. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "readOnly": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Lets agents only read this page, or lets them use it again"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
           "id": "browser.page.copyMarkdownLink.v1",
           "title": "Copy page link as Markdown",
           "description": "Copies the front tab's title and address as a Markdown link. Private tabs and pages that can't be linked are refused. Only a person can run this, from the command bar.",
@@ -8899,21 +8950,12 @@
             "http",
             "https"
           ]
-        },
-        {
-          "intent": "open.url",
-          "title": "Open in Browser",
-          "view": "main",
-          "schemes": [
-            "http",
-            "https"
-          ]
         }
       ],
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, and save a login you typed to Vault when you press Save login."
+          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, and save an action you built on a practice copy to Recipes when you press Save as recipe."
         },
         {
           "id": "host.webview",
@@ -9163,6 +9205,13 @@
           "default": false
         },
         {
+          "key": "labsPractice",
+          "type": "boolean",
+          "title": "Labs: Practice copy",
+          "description": "Build an action for a website, like creating a ticket, on a copy of the page's fields and buttons. Nothing you do on the copy reaches the site, and you say how the site might answer to see how it would go. Save it as a recipe when it does what you want. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsFrameRefused",
           "type": "boolean",
           "title": "Labs: This site does not allow embedding",
@@ -9171,7 +9220,6 @@
         }
       ],
       "roles": [
-        "desktop",
         "desktop"
       ],
       "minHost": "0.1.0",
@@ -21642,14 +21690,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "sha256": "7fc2fc62398b59fa01fc81cdd9e2afd02bf4df8416a19381d037c74f55ddac84",
     "size": 515018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22406,6 +22454,9 @@
           "reason": "List your running shells in Mini's sidebar",
           "privacy": "private"
         }
+      ],
+      "requires": [
+        "host.pty"
       ],
       "settings": [
         {

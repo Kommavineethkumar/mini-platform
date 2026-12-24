@@ -160,6 +160,8 @@ export interface Settings {
   labsExtHole: boolean;
   /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
   labsDesignPick: boolean;
+  /** Labs, Practice copy (core/practice.ts): build an action for a site on a copy of the page's fields and buttons, and save it as a recipe. Off by default. */
+  labsPractice: boolean;
   /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
   labsFrameRefused: boolean;
 }
@@ -193,6 +195,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsLens: false,
   labsExtHole: false,
   labsDesignPick: false,
+  labsPractice: false,
   labsFrameRefused: false,
 };
 

@@ -9,7 +9,7 @@
 //
 // Results that carry page content are marked untrusted and scanned for injection (core/injection.ts).
 import { MiniApiError } from "@mini/sdk";
-import { clipText, centerOf, describeNode, indexSnapshot, outlineOf, remapRef, reportsUnsupported, scrollDelta, sensitiveField, textOfNodes, waitSeconds, type Automation, type RefIndex, type SnapNode, type Snapshot } from "./core/automation";
+import { clipText, centerOf, describeNode, indexSnapshot, outlineOf, refByLabel, remapRef, reportsUnsupported, scrollDelta, sensitiveField, textOfNodes, waitSeconds, type Automation, type RefIndex, type SnapNode, type Snapshot } from "./core/automation";
 import { fillFormPlan, FILL_FORM_MAX } from "./core/fillForm";
 import { scanAll, untrustedEnvelope, wrapUntrusted, type InjectionResult } from "./core/injection";
 import { hasTextScript, viewportScript } from "./core/scripts";
@@ -27,7 +27,7 @@ import { tabs } from "./state";
 import { wv, type InputArgs, type Performed } from "./webview";
 
 /** Timings the tests shorten; real values are for a person watching. */
-export const tuning = { overlayLeadMs: 220, graceMs: 600, pollMinMs: 50, pollMs: 400, quietMs: 800 };
+export const tuning = { overlayLeadMs: 220, graceMs: 600, pollMinMs: 50, pollMs: 400, quietMs: 800, labelWaitMs: 5_000 };
 
 // ---------------------------------------------------------------- the target of an action
 
@@ -192,6 +192,27 @@ function needRef(v: unknown, name = "ref"): string {
   return v.trim();
 }
 
+/** What a step acts on: a ref from the latest snapshot, or for a saved step the part's own name (`label`, and its `role`). */
+export interface Named { ref?: string; label?: string; role?: string }
+function checkTarget(input: Named | undefined): void {
+  if (input?.ref !== undefined || input?.label === undefined) { needRef(input?.ref); return; }
+  if (typeof input.label !== "string" || !input.label.trim() || input.label.length > 200) throw new MiniApiError("invalid_input", "label must be the name of the element, as browser.snapshot.v1 gives it.");
+  if (input.role !== undefined && (typeof input.role !== "string" || input.role.length > 40)) throw new MiniApiError("invalid_input", "role must be a role from browser.snapshot.v1, for example \"button\".");
+}
+/** The ref to act on. A label is looked up in a fresh snapshot, waiting a little for a page that is still drawing. */
+async function targetRef(t: Target, input: Named): Promise<string> {
+  if (input.ref !== undefined) return needRef(input.ref);
+  const label = (input.label ?? "").trim(), until = Date.now() + tuning.labelWaitMs;
+  for (;;) {
+    const hit = refByLabel((await takeSnapshot(t)).nodes, label, input.role);
+    if ("ref" in hit) return hit.ref;
+    if (hit.found > 1) throw new MiniApiError("conflict", `The page has ${hit.found} elements called "${clipText(label, 80)}", so it is not clear which one is meant. Take browser.snapshot.v1 and give a ref.`);
+    if (Date.now() >= until) throw new MiniApiError("not_found", `Nothing on the page is called "${clipText(label, 80)}". The site may have changed, or be asking you to sign in.`);
+    await sleep(Math.min(250, tuning.labelWaitMs));
+    await assertNotStopped();
+  }
+}
+
 /** Step 3: label the target on the page, then let a moment pass so the person sees it before it happens. */
 async function announce(t: Target, ref: string | undefined, verb: string) {
   const node = ref ? nodeOf(t, ref) : undefined;
@@ -272,10 +293,11 @@ async function actOnRef(t: Target, ref: string, what: string, verb: string, make
 }
 const trace = (r: { value: Acted; remapped?: { from: string; to: string } }, ...more: (Acted | undefined)[]) => ({ trusted: !!r.value?.trusted, ...(r.remapped ? { remapped: r.remapped } : {}), ...outcome(r.value, ...more) });
 
-export async function clickByRef(input: TabInput & { ref?: string; doubleClick?: boolean; button?: string; modifiers?: string[] }) {
-  const ref = needRef(input.ref);
+export async function clickByRef(input: TabInput & Named & { doubleClick?: boolean; button?: string; modifiers?: string[] }) {
+  checkTarget(input);
   const t = await prepareChange(input, "Clicking", "snapshot");
   return step(t, async () => {
+    const ref = await targetRef(t, input);
     const action = input.doubleClick ? "dblclick" : input.button === "right" ? "rightclick" : "click";
     const mods = Array.isArray(input.modifiers) ? input.modifiers.filter((m): m is "Shift" | "Control" | "Alt" | "Meta" => ["Shift", "Control", "Alt", "Meta"].includes(m)) : undefined;
     const r = await actOnRef(t, ref, "Click", "Click", (rf) => ({ action, ref: rf, ...(mods?.length ? { modifiers: mods } : {}) }));
@@ -284,12 +306,13 @@ export async function clickByRef(input: TabInput & { ref?: string; doubleClick?:
   });
 }
 
-export async function fillAction(input: TabInput & { ref?: string; text?: string; submit?: boolean }) {
-  const ref = needRef(input?.ref);
+export async function fillAction(input: TabInput & Named & { text?: string; submit?: boolean }) {
+  checkTarget(input);
   if (typeof input?.text !== "string") throw new MiniApiError("invalid_input", "text is required (it may be empty to clear the field).");
   if (input.text.length > 20000) throw new MiniApiError("invalid_input", "text is too long (at most 20,000 characters).");
   const t = await prepareChange(input, "Filling a field", "snapshot");
   return step(t, async () => {
+    const ref = await targetRef(t, input);
     const guard = sensitiveField(nodeOf(t, ref));
     if (guard) throw new MiniApiError("denied_by_rule", `Guard is on: the agent doesn't touch ${guard}s. The person can fill it in, or use a saved login through the vault.`);
     const r = await actOnRef(t, ref, "Fill", "Fill", (rf) => ({ action: "fill", ref: rf, text: input.text, clear: true }));
@@ -397,12 +420,13 @@ export async function pressAction(input: TabInput & { key?: string; ref?: string
   });
 }
 
-export async function selectAction(input: TabInput & { ref?: string; values?: string[] }) {
-  const ref = needRef(input?.ref);
+export async function selectAction(input: TabInput & Named & { values?: string[] }) {
+  checkTarget(input);
   const values = Array.isArray(input?.values) ? input.values.filter((v): v is string => typeof v === "string").slice(0, 20) : [];
   if (!values.length) throw new MiniApiError("invalid_input", "values must list at least one option to choose, by its text or value.");
   const t = await prepareChange(input, "Choosing an option", "snapshot");
   return step(t, async () => {
+    const ref = await targetRef(t, input);
     const r = await actOnRef(t, ref, "Select", "Choose", (rf) => ({ action: "select", ref: rf, values }));
     return withNotes(t, { ok: true, selected: values, ...trace(r), ...pageIdentity(t) });
   });

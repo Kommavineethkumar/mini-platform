@@ -67,7 +67,19 @@ open '{"appId":"dev.mini.notes"}'; sleep 3
 import -window root "$SHOTS/1-notes.png"
 open '{"appId":"dev.mini.browser"}'; sleep 3
 "$BIN" call browser.navigate.v1 '{"url":"http://127.0.0.1:$SITE_PORT/"}' > "$work/nav.json" 2>&1
-sleep 4
+sleep 2
+# An agent's page opens in a tab behind the person's, so the page is loaded but not on screen. Show it the way a row in the
+# sidebar does, or the presses below land on the new tab page instead of a native page.
+tabid=\$("$BIN" call browser.tabs.list.v1 '{}' 2>/dev/null | python3 -c "
+import json,sys
+def walk(v):
+    if isinstance(v,dict):
+        if isinstance(v.get('id'),str) and str(v.get('url','')).startswith('http://127.0.0.1:$SITE_PORT/'): yield v['id']
+        for x in v.values(): yield from walk(x)
+    elif isinstance(v,list):
+        for x in v: yield from walk(x)
+print(next(walk(json.load(sys.stdin)),''))")
+open "{\\"appId\\":\\"dev.mini.browser\\",\\"params\\":{\\"tabId\\":\\"\$tabid\\"}}"; sleep 3
 import -window root "$SHOTS/2-native-page.png"
 xdotool key ctrl+k; sleep 1.5
 import -window root "$SHOTS/3-palette-over-page.png"
@@ -105,15 +117,6 @@ import -window root "$SHOTS/pop-1-notes.png"
 # there (a page cannot change window) and lets the main window's go. The same call is made here through the API, not
 # by pressing a button at a pixel offset: the Browser's layout is not part of what this check is about, and a click that
 # misses leaves the page where it was, where "moved" and "closing the window closes its page" both read 1 page.
-tabid=\$("$BIN" call browser.tabs.list.v1 '{}' 2>/dev/null | python3 -c "
-import json,sys
-def walk(v):
-    if isinstance(v,dict):
-        if isinstance(v.get('id'),str) and str(v.get('url','')).startswith('http://127.0.0.1:$SITE_PORT/'): yield v['id']
-        for x in v.values(): yield from walk(x)
-    elif isinstance(v,list):
-        for x in v: yield from walk(x)
-print(next(walk(json.load(sys.stdin)),''))")
 echo "TAB id=\$tabid" >> "$work/pop.log"
 # The move is taken "from" the view that shows the tab now (adoptFrom): the Browser's own record of who holds each tab names it.
 holder=\$(curl -s -X POST -H "authorization: Bearer \$btok" -H 'content-type: application/json' -d '{"key":"browser.owners"}' http://127.0.0.1:\$port/api/v1/cap/storage.kv/get | python3 -c "
