@@ -1467,6 +1467,20 @@ An event planned as a follow-up keeps the first one the same way ("Follow-up to 
 | Capital `useStartFocus.ts` | "Start Focus timer" on an hour | `back: { view: "main", params: { closeHourId } }` beside what it sent before | the app that handles `focus.start` | nothing new | `apps/capital/test/ui.test.tsx` |
 | the way back: Schedule `App.tsx` `openOrigin`, Focus `FromLine.tsx` | the "From …" line | `openView` with the sender's own `back` params, else `open.url` with the page's address | the app it came from; the app that opens links | nothing but those params | as above; `apps/focus/test/sentIn.ui.test.tsx` |
 
+## Who is away
+
+Somebody puts "Holiday, Mon to Wed" on the schedule everyone sees. Board says it beside their name where work is handed out, and Check-ins
+does not wait for them. It comes only from what that person shared: a whole-day event that they host on the shared schedule, whose title
+plainly says so (`hostIsAway`). Nobody's "I’m away then" mark and no Only me event is read. An event has no mark for it, because a
+Schedule from before such a mark would drop it when the event is edited. It is read from the copy of the schedule on this device, which
+moves on while Schedule is open here, so days added since may not be known yet; then nothing is said.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| Schedule answers "who is away": `schedule.away.list.v1` (`apps/schedule/src/whoAway.ts`) | an app asks with `{ from?, to? }`, days, at most 31 | `{ people: [{ id, name, from, to }], incomplete? }`, `from` and `to` the first and last day of a stretch, soonest first, at most 200 | Board and Check-ins, as the host names them, and the person; refused to every other app, a guest and an assistant, before anything is read | the title and what kind of leave it is, notes, people, events with hours, Only me events, the private mark, an event somebody put there for another person | `apps/schedule/test/who-away.test.ts` |
+| Board asks it: `ui/kit/src/whoAway.ts` `useWhoAway`, `apps/teamboard/src/awayWords.ts` | a task on a team's board opens, tasks are selected, or Hand over my work opens, and the person comes back to it; never on a timer | `{ from, to }`: 31 days from today, and the due date alone when it is after them | Schedule | the task. Nothing of the answer is kept, sent on or written in a comment; it never stops a task from being given | `ui/kit/src/whoAway.test.tsx`, `apps/teamboard/test/away.ui.test.tsx` |
+| Check-ins asks it: `apps/checkin/src/awayDays.ts` `useAwayAll` | the check-in day is shown, "Who has checked in" (Labs) or "Sum up this week" is open | `{ from, to }`: that day, or Monday to Friday of the week | Schedule | the check-ins. The names stand only in the details; a summary that is posted leaves the person out of who did not check in and does not say why | `apps/checkin/test/day-status.test.ts`, `whosin.test.ts`, `days-line.ui.test.tsx`, `week-summary.test.ts` |
+
 ## Linked work on a Board task
 
 **Add to a task…** (Board's icon, `kanban`) is the same menu entry in every app that has it, and a button in an open event of

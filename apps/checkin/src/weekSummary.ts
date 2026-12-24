@@ -25,6 +25,8 @@ export interface SummaryInput {
   feed: readonly Update[]; back: number; now: number; me: string;
   /** Who can add to the project. */
   people: readonly Member[] | null | undefined;
+  /** Who is away all of that week, by the team's schedule. */
+  off?: ReadonlySet<string>;
   entries: readonly RoomEntry[]; nameOf(id: string): string | undefined;
 }
 
@@ -40,7 +42,7 @@ function add(to: SumLine[], text: string, more: readonly string[], who: string, 
   line.helpers.push(...helpers.filter(h => !line.helpers.includes(h)));
 }
 
-export function summaryOf({ feed, back, now, me, people, entries, nameOf }: SummaryInput): Summary {
+export function summaryOf({ feed, back, now, me, people, off, entries, nameOf }: SummaryInput): Summary {
   const own = feed.filter(u => !isAutomatic(u)), r = roundUp(own, now, back, true), at = Math.min(now, r.end - 1);
   const done: SumLine[] = [], next: SumLine[] = [], blockers: SumLine[] = [];
   for (const p of r.people) {
@@ -55,7 +57,7 @@ export function summaryOf({ feed, back, now, me, people, entries, nameOf }: Summ
   }
   const wrote = written(upTo, r.start), has = new Set(wrote.map(u => u.who)), took = new Set(written(feed, -Infinity).map(u => u.who));
   // Whoever runs the organisation can add to every project, so they are waited for only where they take part (dayStatus.ts).
-  const waited = people?.filter(p => !p.admin || took.has(p.id)), sure = !r.partial && own.every(u => u.createdAt < r.start || u.createdAt >= r.end || !!(u.author as { id?: unknown } | undefined)?.id);
+  const waited = people?.filter(p => (!p.admin || took.has(p.id)) && !off?.has(p.id)), sure = !r.partial && own.every(u => u.createdAt < r.start || u.createdAt >= r.end || !!(u.author as { id?: unknown } | undefined)?.id);
   return {
     start: r.start, end: r.end, week: weekWords(r, now), over: r.end <= now, done, next, blockers,
     missing: waited && sure ? waited.filter(p => !has.has(p.id)).map(p => p.name).sort((a, b) => a.localeCompare(b)) : null,

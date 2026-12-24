@@ -5,10 +5,11 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
 import { SEVERAL_MAX } from "@mini/sdk/run-on-several";
-import { Button, Field, Icon, IconButton, MenuItem, Popover } from "@mini/kit";
+import { Button, Field, Icon, IconButton, MenuItem, Popover, useWhoAway } from "@mini/kit";
 import { byName, namesById } from "./boardPeople";
-import { assigneeValue } from "./core";
+import { assigneeValue, dayString } from "./core";
 import type { Board, BoardData, Task } from "./core";
+import { awayDays, awaySub } from "./awayWords";
 import { isDay } from "./plan";
 import { recipesForTasks, useRecipesHere } from "./recipeThis";
 import { before, changeBack, failure, mayHaveSaved, progressWords, rangeOf, resultWords, selectedWords, undoneWords, partOf, whyNot, whyNotBack, withSaved } from "./severalTasks";
@@ -230,7 +231,8 @@ export function SelectBar({ several: s, board, people, meId, personal, onTalk }:
 }) {
   const root = useRef<HTMLElement>(null);
   const [at, setAt] = useState({ x: 0, y: 0 });
-  const n = s.selected.length;
+  const n = s.selected.length, today = dayString(new Date());
+  const away = useWhoAway(mini, n > 0 && !personal ? awayDays(today) : []);
   const shown = s.on && (n > 0 || s.picking || !!s.run || !!s.result);
   // The button that was pressed is gone while the tasks are changed, and again after: focus stays with the bar.
   useEffect(() => {
@@ -279,8 +281,8 @@ export function SelectBar({ several: s, board, people, meId, personal, onTalk }:
         <MenuItem key={c.id} check={all(c.id, "move")} sub={c.id === board.reviewWorkflow?.doneColumn ? "Each task needs its own review" : undefined} onClick={() => choose({ kind: "move", to: c.id }, c.name)}>{c.name}</MenuItem>
       )))}
       {s.menu === "hand" && menu("Hand to", <>
-        {people.map((x) => ({ value: assigneeValue({ assignee: `user:${x.id}` as Task["assignee"], assigneeLabel: x.name }), name: names.get(x.id) ?? x.name })).sort(byName).map((x) => (
-          <MenuItem key={x.value} icon="user" check={all(x.value, "hand")} onClick={() => choose({ kind: "hand", to: x.value }, x.name)}>{x.name}</MenuItem>
+        {people.map((x) => ({ value: assigneeValue({ assignee: `user:${x.id}` as Task["assignee"], assigneeLabel: x.name }), name: names.get(x.id) ?? x.name, sub: awaySub(away, x.id, today) })).sort(byName).map((x) => (
+          <MenuItem key={x.value} icon="user" sub={x.sub} check={all(x.value, "hand")} onClick={() => choose({ kind: "hand", to: x.value }, x.name)}>{x.name}</MenuItem>
         ))}
         <MenuItem icon="x" check={all("", "hand")} onClick={() => choose({ kind: "hand", to: "" }, "nobody")}>Nobody</MenuItem>
       </>)}

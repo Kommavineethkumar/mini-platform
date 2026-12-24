@@ -13,6 +13,8 @@ export interface Member { id: string; name: string; admin?: true }
 export interface WhosIn {
   /** Everyone who has checked in, by name; those on the project's list first counted against it. */
   posted: Member[]; notYet: Member[] | null;
+  /** The project's people who are away all of that time and have not checked in: nobody waits for them, and they are not counted. */
+  away: Member[];
   /** How many of the project's people have, and how many there are (null when that is not known). */
   count: number; of: number | null;
   /** Check-ins that do not say who wrote them, and whether earlier ones may not be loaded. */
@@ -36,7 +38,7 @@ export function readPeople(answer: unknown): Member[] | null {
 
 const byName = (a: Member, b: Member) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
 
-export function whosIn(feed: readonly Update[], people: readonly Member[] | null, span: Span, now: number): WhosIn {
+export function whosIn(feed: readonly Update[], people: readonly Member[] | null, span: Span, now: number, off?: ReadonlySet<string>): WhosIn {
   const d = new Date(now), start = span === "week" ? weekStart(now) : new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const posts = feed.filter(u => u.createdAt >= start && !isAutomatic(u));
   const found = new Map<string, Member>();
@@ -48,10 +50,11 @@ export function whosIn(feed: readonly Update[], people: readonly Member[] | null
   }
   const partial = isCapped(feed, true) && start < Math.min(...feed.map(u => u.createdAt));
   const posted = [...found.values()].sort(byName);
+  const gone = (people ?? []).filter(p => off?.has(p.id) && !found.has(p.id)).sort(byName), waited = people?.filter(p => !gone.includes(p)) ?? null;
   return {
-    posted, unsigned, partial,
-    count: people ? people.filter(p => found.has(p.id)).length : posted.length, of: people?.length ?? null,
-    notYet: people && !partial && !unsigned ? people.filter(p => !found.has(p.id)).sort(byName) : null,
+    posted, unsigned, partial, away: gone,
+    count: people ? people.filter(p => found.has(p.id)).length : posted.length, of: waited?.length ?? null,
+    notYet: waited && !partial && !unsigned ? waited.filter(p => !found.has(p.id)).sort(byName) : null,
   };
 }
 
@@ -67,6 +70,7 @@ export function whoLine(w: WhosIn, span: Span): string {
     if (!w.posted.length) return `No check-ins seen ${when} yet`;
     return `${w.of === null ? `${w.count}` : `At least ${w.count} of ${w.of}`} ${when}: ${names(w.posted)}`;
   }
+  if (!w.of) return `No check-ins seen ${when} yet`;
   if (!w.count) return `0 of ${w.of} ${when} so far`;
-  return w.notYet.length ? `${w.count} of ${w.of} ${when}. Not yet: ${names(w.notYet)}` : `${w.count} of ${w.of} ${when}. Everyone has checked in`;
+  return w.notYet.length ? `${w.count} of ${w.of} ${when}. Not yet: ${names(w.notYet)}` : `${w.count} of ${w.of} ${when}${w.away.length ? "" : ". Everyone has checked in"}`;
 }

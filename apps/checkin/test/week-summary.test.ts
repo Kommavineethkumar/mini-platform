@@ -48,6 +48,12 @@ it("sums up a week that is over, whoever has checked in since", () => {
   expect(weeksBack(weekStart(NOW, -3), NOW)).toBe(3);
 });
 
+it("does not wait for who was away all week", () => {
+  const all = sum([post("b", at(15), body("- Demo", "", ""), ben)]).missing ?? [];
+  expect(all).toContain("Asha");
+  expect(sum([post("b", at(15), body("- Demo", "", ""), ben)], { off: new Set(["u1", "u2"]) }).missing).toEqual(all.filter(n => n !== "Asha"));
+});
+
 it("names nobody as missing while that is not certain, and says why", () => {
   const feed = [post("x", at(15), body("- Demo", "", "- API keys"), { name: "Someone" }), post("o", at(15), "Free words", ben)];
   const s = sum(feed);

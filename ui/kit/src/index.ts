@@ -76,6 +76,7 @@ export * from "./widgets";
 export { countedDown, countedText, countsDownTo, leftText, saysLeft, ticksOf, useCountdown, useTicks } from "./widgetCountdown";
 export * from "./bringUp";
 export * from "./workingDays";
+export * from "./whoAway";
 export * from "./connection";
 export * from "./codeInput";
 export * from "./statePanel";

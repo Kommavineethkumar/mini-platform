@@ -8,7 +8,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, hasTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useMakeApp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
+import { Avatar, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useWhoAway, useMakeApp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -55,6 +55,7 @@ import { ViaPill } from "./ViaPill";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
 import { EMPTY, addMention, bodyOf, replyTells, type Draft } from "./mentionPick";
 import { taskBack, taskFocus, taskShare } from "./sendTo";
+import { awayDays, awaySaid, awaySub } from "./awayWords";
 import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 import type { DeletedTask, PersonalHeld } from "./personal";
@@ -508,6 +509,11 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
   const isDone = task.column === boardDoneColumn(data.board);
+  // Who of the people here is away, by what they put on the shared schedule themselves (awayWords.ts): a word beside a name.
+  const away = useWhoAway(mini, data.board.personal || isDone ? [] : awayDays(today, displayedDue));
+  const awayOf = (id: string) => awaySub(away, id, today, displayedDue);
+  const holder = assignedUserId({ assignee: (canEdit ? assignee : task.assignee) as Task["assignee"], assigneeLabel: null });
+  const gone = awaySaid(away, holder, meId, today, displayedDue);
   const planning = usePlanTime({ task: planTask(task, mini.context), due: displayedDue, today, done: isDone });
   const focusing = useFocusTask({ task, done: isDone, shared: !data.board.personal });
   // Notes that are nothing but steps would say every line twice, so their box folds away. It stays as it is once the person is in it.
@@ -628,7 +634,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   const replyBelow = (id: string) => { chooseReply(id); requestAnimationFrame(() => { const box = document.getElementById(COMMENT_BOX); box?.focus(); box?.scrollIntoView?.({ block: "nearest" }); }); };
   const hand = useHandOver({
     task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, unsaved: Object.keys(patch).some((k) => k !== "assignee" && k !== "assigneeLabel"),
-    picked: patch.assignee !== undefined ? assignedUserId({ assignee: assignee as Task["assignee"], assigneeLabel: null }) : null,
+    awayOf, picked: patch.assignee !== undefined ? assignedUserId({ assignee: assignee as Task["assignee"], assigneeLabel: null }) : null,
     onGiven: (t) => {
       // The sheet stays open with its unsaved edits; only who has the task is now what was saved.
       const same = baseTask.updatedAt === task.updatedAt && t.title === baseTask.title && t.notes === baseTask.notes && t.risk === baseTask.risk;
@@ -866,7 +872,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   const kind = assigneeKind(task);
   const humanAssignees = people.flatMap((p) => {
     const value = userAddress(p.id);
-    return value ? [{ value, label: pickName(p, meId), email: typeof p.email === "string" ? p.email.trim() : "" }] : [];
+    return value ? [{ value, label: pickName(p, meId), email: typeof p.email === "string" ? p.email.trim() : "", sub: awayOf(p.id) }] : [];
   });
   const labelKey = (label: string) => label.trim().toLowerCase();
   const contactsByLabel = new Map<string, string[]>();
@@ -881,7 +887,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     .map(([key]) => key));
   const assigneeOptions = [
     { value: "", label: "Unassigned" },
-    ...humanAssignees.map(({ value, label, email }) => ({ value, label: distinctLabels.has(labelKey(label)) ? `${label} · ${email}` : label })),
+    ...humanAssignees.map(({ value, label, email, sub }) => ({ value, label: distinctLabels.has(labelKey(label)) ? `${label} · ${email}` : label, ...(sub ? { sub } : {}) })),
     // a person who left the board (or is not on it any more) stays selectable so saving does not drop them silently
     ...(kind === "user" && !knownIds.has(assignedUserId(task) ?? "") ? [{ value: current, label: `${assigneeName(task)} (no longer on this board)` }] : []),
     ...bots.flatMap((b) => { const v = myBotAddress(meId, b); return v ? [{ value: v, label: botLabel(b, bots), lead: <BotAvatar {...botLookOf(b.look, b.id)} src={pictures[b.id]} size="sm" /> }] : []; }),
@@ -1200,6 +1206,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
               {planning.said}
               {planning.panel}
               <MeetingDue times={meetings} due={displayedDue} today={today} done={isDone} />
+              {away.size > 0 && <div class="plan-line meet-due" role="status">{gone && <><Icon name="user" size={12} /><span class="meet-name">{holder === meId ? "You" : data.people.find((p) => p.id === holder)?.name ?? assigneeName(task)}</span> <span>{gone}</span></>}</div>}
             </div>
           </div>
 

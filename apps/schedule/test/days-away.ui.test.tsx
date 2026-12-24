@@ -65,7 +65,7 @@ it("offers the tick unticked when the title says it, says who sees the event, an
   await start();
   await openEvent("Holiday");
   expect(tick().checked).toBe(false);
-  expect(document.querySelector(".away-tick")?.textContent).toContain("Everyone in Team sees this event. The tick is only for you.");
+  expect(document.querySelector(".away-tick")?.textContent).toContain("Everyone in Team sees this event. Board and Check-ins show that you are away. The tick is only for you.");
   expect(lab.kv.get(KEY)).toBeUndefined();
   await click(tick(), "the tick");
   await settle();

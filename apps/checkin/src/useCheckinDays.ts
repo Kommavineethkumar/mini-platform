@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
+import { useAwayAll } from "./awayDays";
 import { awayId, dayNow, daysProblem, KEY, outdated, postedId, ROOM, samePlan, showsFrom, type CheckinDay, type DaysEntry, type DaysValue, type Plan, type PlanValue } from "./checkinDays";
 import { explain, type Context, type Update } from "./core";
 import { canRemind, dropReminder, isStale, readReminder, setReminder } from "./dayReminder";
@@ -70,7 +71,8 @@ export function useCheckinDays({ on, ctx, client, feed, refresh }: { on: boolean
   });
 
   const people = usePeople(ctx, client, feed, shows);
-  const status = useMemo(() => shows && day && feed ? dayStatus({ day, feed, entries, people, me, canWrite, nameOf: id => names.get(id), now }) : null, [shows, day, feed, entries, people, me, canWrite, names, minute]);
+  const off = useAwayAll(shows && day ? { from: day.day, to: day.day } : null);
+  const status = useMemo(() => shows && day && feed ? dayStatus({ day, feed, entries, people, me, canWrite, nameOf: id => names.get(id), now, off }) : null, [shows, day, feed, entries, people, me, canWrite, names, minute, off]);
 
   // This app is not told when a teammate posts. So a page says which check-in is its own person's newest, and a page that does
   // not know that one reads the list again, once.

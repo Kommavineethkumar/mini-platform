@@ -47,6 +47,16 @@ it("lists someone who checked in and is not among the people, without counting t
   expect(whoLine(w, "week")).toBe("1 of 1 this week. Everyone has checked in");
 });
 
+it("does not wait for who is away all of that time, nor count them", () => {
+  const off = new Set(["u2", "u4"]), feed = [by("a", NOW, "u1", "Asha")], w = whosIn(feed, people, "today", NOW, off);
+  expect([w.of, w.away.map(p => p.id), w.notYet?.map(p => p.id)]).toEqual([2, ["u4", "u2"], ["u3"]]);
+  expect(whoLine(w, "today")).toBe("1 of 2 today. Not yet: Sam");
+  expect(whoLine(whosIn([...feed, by("b", NOW, "u3", "Sam")], people, "today", NOW, off), "today")).toBe("2 of 2 today");
+  // Whoever checked in all the same has checked in.
+  expect(whosIn([by("b", NOW, "u2")], people, "today", NOW, off)).toMatchObject({ count: 1, of: 3 });
+  expect(whoLine(whosIn([], [people[1] as Member], "today", NOW, off), "today")).toBe("No check-ins seen today yet");
+});
+
 it("keeps the line short", () => {
   const many = Array.from({ length: 9 }, (_, i) => P(`m${i}`, `N${i}`));
   expect(whoLine(whosIn([by("a", NOW, "m0")], many, "week", NOW), "week")).toBe("1 of 9 this week. Not yet: N1, N2, N3 and 5 more");

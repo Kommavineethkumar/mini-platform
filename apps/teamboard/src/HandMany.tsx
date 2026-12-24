@@ -5,7 +5,8 @@
 // meanwhile is undone, and a task that could not go says why.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, Icon, LinkButton, Listbox, Skeleton, Spinner, TextArea } from "@mini/kit";
+import { Button, Checkbox, Dialog, Icon, LinkButton, Listbox, Skeleton, Spinner, TextArea, useWhoAway } from "@mini/kit";
+import { awayDays, awaySub } from "./awayWords";
 import { byName, namesById } from "./boardPeople";
 import { dueInfo } from "./core";
 import type { Ctx, MyTask } from "./core";
@@ -57,7 +58,8 @@ export function HandMany({ api, ctx, meId, tasks, today, onChanged, onClose }: {
   const people = useMemo(() => takers(rows), [work]);
   const names = useMemo(() => namesById(people, meId), [people, meId]);
   const nameOf = (id: string) => names.get(id) ?? "A teammate";
-  const options = (of: WorkRow["people"]) => of.map((p) => ({ value: p.id, label: nameOf(p.id), name: nameOf(p.id) })).sort(byName).map(({ value, label }) => ({ value, label }));
+  const away = useWhoAway(mini, awayDays(today));
+  const options = (of: WorkRow["people"], due?: string | null) => of.map((p) => ({ value: p.id, label: nameOf(p.id), name: nameOf(p.id), sub: awaySub(away, p.id, today, due ?? "") })).sort(byName).map(({ value, label, sub }) => ({ value, label, ...(sub ? { sub } : {}) }));
   const told = toldOf(rows, choices);
   const missed = all ? rows.filter((r) => choices[r.task.id]?.on && !r.people.some((p) => p.id === all)).length : 0;
   const canTick = Math.min(MOST, rows.filter((r) => r.people.length).length);
@@ -156,7 +158,7 @@ export function HandMany({ api, ctx, meId, tasks, today, onChanged, onClose }: {
         {canTick > 0 && <div class="hm-head"><b>{told.ticked} of {tasksWord(rows.length)} ticked</b>
           <LinkButton tone="muted" onClick={() => tickAll(told.ticked < canTick)}>{told.ticked < canTick ? "Tick all" : "Untick all"}</LinkButton>
           <span class="ho-note">Ticked for you: under way, or due in the next {SOON_DAYS} days.</span></div>}
-        <ul class="hm-rows" aria-label="My open tasks">{rows.map((r) => <Offer key={r.task.id} row={r} choice={choices[r.task.id]} today={today} options={options(r.people)} onChange={(c) => change(r.task.id, c)} />)}</ul>
+        <ul class="hm-rows" aria-label="My open tasks">{rows.map((r) => <Offer key={r.task.id} row={r} choice={choices[r.task.id]} today={today} options={options(r.people, r.task.due)} onChange={(c) => change(r.task.id, c)} />)}</ul>
         {!rows.length && !work.unread && <p class="ho-note">There is nothing here that you can hand over. You can look at the boards your tasks are on, but not change them.</p>}
         {rows.length > 0 && work.lookOnly > 0 && <p class="ho-note">{tasksWord(work.lookOnly)} left out: you can look at the board but not change it.</p>}
         {work.unread > 0 && <p class="ho-note" role="alert">{tasksWord(work.unread)} left out, because {work.unread === 1 ? "its board" : "their boards"} could not be read. <LinkButton onClick={() => void read()}>Try again</LinkButton></p>}
@@ -167,7 +169,7 @@ export function HandMany({ api, ctx, meId, tasks, today, onChanged, onClose }: {
 
 const placeName = (t: MyTask) => t.scope.project?.name ?? t.scope.workspace.name;
 
-function Offer({ row: { task, people }, choice, today, options, onChange }: { row: WorkRow; choice: Choice | undefined; today: string; options: { value: string; label: string }[]; onChange: (c: Partial<Choice>) => void }) {
+function Offer({ row: { task, people }, choice, today, options, onChange }: { row: WorkRow; choice: Choice | undefined; today: string; options: { value: string; label: string; sub?: string }[]; onChange: (c: Partial<Choice>) => void }) {
   const due = dueInfo(task.due, today), on = choice?.on === true;
   return (
     <li class="hm-row">

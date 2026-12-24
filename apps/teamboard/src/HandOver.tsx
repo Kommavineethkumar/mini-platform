@@ -36,7 +36,7 @@ const elsewhere = (e: unknown): Pick<Task, "assignee" | "assigneeLabel"> | null 
   return d?.reason === "field_conflict" && d.field === "assignee" ? { assignee: (typeof d.current === "string" ? d.current : null) as Task["assignee"], assigneeLabel: null } : null;
 };
 
-export function useHandOver({ task, data, comments, meId, api, isOpen, locked, unsaved, picked, onGiven, onSaid, onAsk, onCheck }: {
+export function useHandOver({ task, data, comments, meId, api, isOpen, locked, unsaved, picked, awayOf, onGiven, onSaid, onAsk, onCheck }: {
   task: Task; data: BoardData; comments: Comment[] | null; meId: string; api: BoardApi;
   isOpen: () => boolean;
   /** The sheet is saving, or asking about a draft. */
@@ -45,6 +45,8 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
   unsaved: boolean;
   /** The person chosen in the assignee list and not saved yet: the one to offer first. */
   picked: string | null;
+  /** "Away, back Thu", for someone who is away now, soon or when the task is due. */
+  awayOf: (id: string) => string | undefined;
   onGiven: (t: Task) => void; onSaid: (c: Comment) => void; onAsk: (commentId: string) => void; onCheck: () => void;
 }) {
   const on = !data.board.personal;
@@ -140,7 +142,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
   const leave = () => { if (busy.current) return; if (written(formNow.current) && !asking) setAsking(true); else { setAsking(false); setForm(null); setError(null); } };
   const change = (part: Partial<Form>) => { if (formNow.current && !busy.current) setForm({ ...formNow.current, ...part }); };
 
-  const options = people.flatMap((p) => { const to = userAddress(p.id); return to && p.id !== meId && (p.id !== holder || p.id === form?.to) ? [{ value: p.id, label: names.get(p.id) ?? p.name }] : []; });
+  const options = people.flatMap((p) => { const to = userAddress(p.id); return to && p.id !== meId && (p.id !== holder || p.id === form?.to) ? [{ value: p.id, label: names.get(p.id) ?? p.name, sub: awayOf(p.id) }] : []; });
   const canHand = on && canEdit && !unsent && task.column !== boardDoneColumn(data.board) && options.length > 0;
   const first = picked && options.some((o) => o.value === picked) ? picked : "";
 
@@ -191,7 +193,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
     </section>
   ) : quietLine ? <p class="ho-line"><Icon name={s?.answer === "taken" ? "check" : "user"} size={12} /><span>{quietLine}</span></p> : null;
 
-  const to = form && known(form.to);
+  const to = form && known(form.to), off = to && awayOf(to.id);
   return {
     top: shown && <div ref={top} class="ho" tabIndex={-1}>{shown}</div>,
     button: canHand ? <div class="hand-line"><Button size="sm" kind="ghost" haspopup="dialog" disabled={sending || locked} onClick={() => open({ mode: "over", to: first, stands: "", next: "", why: "" })}>Hand over with a note</Button></div> : null,
@@ -205,7 +207,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
         <div class="ho-form">
           {form.mode === "over" ? <>
             <Listbox label="Hand it to" placeholder="Choose a person" value={form.to} options={options} disabled={sending} onChange={(v) => change({ to: v })}
-              hint={holder === meId ? undefined : holderName ? `${holderName} has it now.` : undefined} />
+              hint={[off && `${to?.name} is ${off.charAt(0).toLowerCase()}${off.slice(1)}`, holder !== meId && holderName && `${holderName} has it now`].flatMap((x) => (x ? [`${x}.`] : [])).join(" ") || undefined} />
             <TextArea label="Where it stands (optional)" rows={2} maxLength={LINE} placeholder="What is done so far" value={form.stands} disabled={sending} onInput={(v) => change({ stands: v })} />
             <TextArea label="What is next (optional)" rows={2} maxLength={LINE} placeholder="The first thing to do" value={form.next} disabled={sending} onInput={(v) => change({ next: v })} />
           </> : <TextArea label="Why (optional)" rows={2} maxLength={LINE} placeholder="What stands in the way" value={form.why} disabled={sending} onInput={(v) => change({ why: v })} />}

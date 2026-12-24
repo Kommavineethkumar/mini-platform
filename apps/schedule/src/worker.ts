@@ -46,6 +46,7 @@ import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKe
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
 import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
+import { mayAskWhoAway, whoIsAway, type WhoAway } from "./whoAway";
 import { askedIds, everyonesRoom, lastChange, mayAskTaskEvents, taskEvents, type TaskEvents } from "./taskEvents";
 import { collabScopeKey, type LauncherAnswer, type WidgetChoice, type WidgetData } from "@mini/types";
 
@@ -72,6 +73,7 @@ export type ScheduleActions = {
   "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
   "schedule.origin.events.v1": { input: { app: string; params: Record<string, string>; ids?: string[] }; output: OriginEvents };
   "schedule.task.events.v1": { input: { ids: string[] }; output: TaskEvents };
+  "schedule.away.list.v1": { input: { from?: string; to?: string } | undefined; output: WhoAway };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
@@ -547,6 +549,23 @@ export default defineWorker<ScheduleActions>({
       own ? undefined : ctx.cap<{ entries?: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix: `${room}/e/`, limit: ALL_CAP }),
     ]);
     return { events: taskEvents(ids, (id) => asked?.values?.[key(id)], now), asOf: own ? now : lastChange((all?.entries ?? []).map((e) => e.value)) };
+  },
+
+  // Who is away on which days (whoAway.ts), by what people put on the shared schedules of this workspace and of the project that is
+  // open: a holiday is often on the first while the Board is in the second. The Only me room is not read, and no title leaves.
+  async "schedule.away.list.v1"(input, ctx) {
+    if (!mayAskWhoAway(ctx.actor, ctx.task)) throw Object.assign(new Error("Only Board, Check-ins and you can ask who is away."), { code: "forbidden" });
+    const { project: _project, ...workspace } = ctx.context;
+    const places = isPersonalContext(ctx.context) ? [] : ctx.context.project ? [ctx.context, workspace] : [workspace];
+    if (places.length === 0) return { people: [] };
+    const keys = (await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/t/" }))?.keys ?? [];
+    let capped = false;
+    const read = await Promise.all(places.flatMap((c) => scheduleRooms(keys, c).filter((r) => !r.private)).map(async ({ prefix }) => {
+      const at = `${prefix}/e/`, all = keys.filter((k) => k.startsWith(at)), kept = await readMany(ctx, all.slice(0, ALL_CAP));
+      if (all.length > ALL_CAP) capped = true;
+      return storedEvents([...kept].map(([k, record]) => ({ id: k.slice(at.length), record })), false);
+    }));
+    return whoIsAway(read.flat(), input, Date.now(), capped);
   },
 
   // The person's own time blocks, for Focus, the Board, Check-ins and the Dashboard (blocksList.ts). Who asks is settled before anything is read.

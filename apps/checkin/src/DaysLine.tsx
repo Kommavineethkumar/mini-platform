@@ -4,10 +4,9 @@
 import { useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Chip, ChipGroup, ErrorNote, Field, Icon, LinkButton, useFieldId } from "@mini/kit";
 import { dayName, daysWords, isTime, nextWords, planIn, REMIND_BEFORE, samePlan, timeWords, zoneName, type Plan } from "./checkinDays";
-import { dayLine } from "./dayStatus";
+import { dayLine, type AwayPerson } from "./dayStatus";
 import { onDay } from "./days";
 import { useFocusNext } from "./keepFocus";
-import type { Person } from "./round";
 import type { CheckinDays } from "./useCheckinDays";
 
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
@@ -82,7 +81,7 @@ export function DaysLine({ days, onWrite }: { days: CheckinDays; onWrite(): void
   </div>;
 
   const own = planIn(plan, zone, now), mine = status?.me;
-  const list = (title: string, who: readonly Person[] | null) => !!who?.length && <div><dt>{title}</dt><dd>{who.map((p, i) => <>{i > 0 && ", "}<bdi>{p.id === days.me ? "You" : p.name}</bdi></>)}</dd></div>;
+  const list = (title: string, who: readonly AwayPerson[] | null) => !!who?.length && <div><dt>{title}</dt><dd>{who.map((p, i) => <>{i > 0 && ", "}<bdi>{p.id === days.me ? "You" : p.name}</bdi>{p.off && " (away)"}</>)}</dd></div>;
   return <div class="who days" ref={root}>
     <div class="days-row">
       <button type="button" class="who-line" aria-expanded={open} aria-controls={`${id}-body`} onClick={() => { setOpen(!open); if (open) { setDraft(null); setProblem(null); } }}>

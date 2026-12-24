@@ -2,6 +2,7 @@
 // that the person changes as they like, then copies or posts as a project update. See weekSummary.ts and postSummary.ts.
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
+import { useAwayAll, workWeek } from "./awayDays";
 import { isAutomatic } from "./checkinBody";
 import { healthLabel, type Context, type Health, type Update } from "./core";
 import { dateWords } from "./days";
@@ -44,8 +45,8 @@ const weekWords = (back: number, now: number, inside = false): string => {
 function Page({ feed, ctx, client, way, me, onPosted, backs, first, kept, setKept, onClose }: Props & { backs: number[]; first: number; kept: Kept; setKept(change: (k: Kept) => Kept): void; onClose(): void }) {
   // The page stays on the weeks it was opened with, past midnight on Sunday too.
   const [now] = useState(() => Date.now()), [back, setBack] = useState(first);
-  const people = usePeople(ctx, client, feed);
-  const sum = useMemo(() => summaryOf({ feed, back, now, me: me ?? "", people, entries: way.ready ? way.entries : [], nameOf: way.nameOf }), [feed, back, now, me, people, way.ready, way.entries]);
+  const people = usePeople(ctx, client, feed), off = useAwayAll(people ? workWeek(weekStart(now, -back)) : null);
+  const sum = useMemo(() => summaryOf({ feed, back, now, me: me ?? "", people, off, entries: way.ready ? way.entries : [], nameOf: way.nameOf }), [feed, back, now, me, people, off, way.ready, way.entries]);
   const made = useMemo(() => summaryText(sum), [sum]), written = kept.written[sum.start], text = written?.text ?? made;
   const health = kept.health[sum.start] ?? summaryHealth(feed, sum);
   const [said, setSaid] = useState(""), [problem, setProblem] = useState<string | null>(null), [posting, setPosting] = useState(false), [undo, setUndo] = useState<Written | null>(null);

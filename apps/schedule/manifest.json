@@ -1360,6 +1360,66 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.away.list.v1",
+      "title": "Read who is away",
+      "description": "Which people of this workspace are away on which days, for Board and Check-ins to say it beside a name. Only from whole-day events on the schedule everyone here sees, hosted by that person, whose title plainly says so (\"Holiday\", \"Out of office\"); never from Only me events. The title is not in the answer. Read from this device's copy of the schedule. Answered only to those two apps and to the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+          },
+          "to": {
+            "type": "string",
+            "description": "Optional. Last day, YYYY-MM-DD, local, included. At most 31 days, which is also the default."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "first day away, YYYY-MM-DD"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "last day away, YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "from",
+                "to"
+              ]
+            }
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "true when not every event could be looked at"
+          }
+        },
+        "required": [
+          "people"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.about.today.v1",
       "title": "Read which tasks were planned earlier today",
       "description": "The Board tasks the person had set time aside for today, where that time is over and no other time is planned: each task's id and that time. Answered only to the Dashboard and to the person.",

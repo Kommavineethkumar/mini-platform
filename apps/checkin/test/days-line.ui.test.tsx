@@ -255,3 +255,16 @@ it("takes long names and a large team", async () => {
   await mount(App);
   expect(line()).toMatch(/ and \d+ (more|others) have checked in, 51 to go\.$/);
 });
+
+it("stands who is away by the team's schedule with Not today, in the details, and looks as before without Schedule", async () => {
+  const before = mini.cap as (n: string, op: string, a: Record<string, unknown>) => Promise<unknown>, asked: unknown[] = [];
+  mini.cap = async (n: string, op: string, a: Record<string, unknown>) => (n === "actions.invoke" && op === "list" ? { actions: [{ id: "schedule.away.list.v1" }] } : before(n, op, a));
+  mini.invoke = async (id: string, input: unknown) => { asked.push([id, input]); return { status: "ok", output: { people: [{ id: "u2", name: "Ben", from: "2026-12-11", to: "2026-12-16" }] } }; };
+  try {
+    agree();
+    await mount(App);
+    expect(asked).toEqual([["schedule.away.list.v1", { from: DAY, to: DAY }]]);
+    expect(line()).toBe(`Check in by ${ELEVEN}. Asha has checked in.`);
+    expect(lists()).toEqual({ "Checked in": "Asha", "Not yet": "You", "Not today": "Ben (away)" });
+  } finally { delete mini.invoke; }
+});

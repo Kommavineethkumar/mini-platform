@@ -41,6 +41,17 @@ it("does not count whoever says Not today, and only that person can say it", () 
   expect(of({ entries: [agreed, away("me")], feed: [post("m", "me", now)] })).toMatchObject({ me: "in", away: [] });
 });
 
+it("does not wait for somebody the team's schedule says is away, and asks nothing of them", () => {
+  const off = new Set(["u2", "stranger"]), s = of({ off });
+  expect([s.away, s.notYet?.map(p => p.name)]).toEqual([[{ id: "u2", name: "Ben", off: true }], ["Asha", "Cara", "Mira"]]);
+  // The line stays as it is for "Not today": only the number is smaller, and nobody is named.
+  expect(line({ off })).toBe(line({ entries: [agreed, away("u2")] }));
+  expect(of({ off, entries: [agreed, away("u2")] }).away).toEqual([{ id: "u2", name: "Ben" }]);
+  expect(of({ off, feed: [post("b", "u2", now)] })).toMatchObject({ away: [], posted: [{ id: "u2" }] });
+  expect(of({ off: new Set(["me"]) })).toMatchObject({ me: "none" });
+  expect(line({ off: new Set(["me"]) })).toBe(`Check-in day, by ${by}. 3 to go.`);
+});
+
 it("leaves viewers out, and an organisation's admin who takes no part", () => {
   const admin: Member = { id: "o1", name: "Olga", admin: true };
   expect(of({ people: [...people, admin] }).notYet?.some(p => p.id === "o1")).toBe(false);

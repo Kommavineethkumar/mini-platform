@@ -48,6 +48,7 @@ import { canFree } from "./spent";
 import { doneOnCard, useSpent } from "./useSpent";
 import { useLanded } from "./useLanded";
 import { canBeAway, isOwn, saysAway } from "./daysAway";
+import { hostIsAway } from "./whoAway";
 import { useDaysAway } from "./useDaysAway";
 import { AwayDialog, AwayLine, AwayTick, type AwayListProps } from "./DaysAwayView";
 import { blockSaid } from "./taskBlocks";
@@ -2629,7 +2630,7 @@ export function App() {
     const on = daysAway.marked(id), tick = (next: boolean) => daysAway.tick(id, next, there), listed = there && on ? awayList(id) : null;
     if (!on && !saysAway(value.title) && !daysAway.problem) return { act: { icon: "cal", label: "I’m away then", run: () => { tickedIn.current = open; tick(true); } } };
     const seen = scope.kind === "personal" ? "Shows what falls in those days. It changes nothing by itself."
-      : own ? `Only you see this event${busyShown ? ". Others here see that you are busy then" : ", so nobody here knows"}.` : `${everyone} sees this event. The tick is only for you.`;
+      : own ? `Only you see this event${busyShown ? ". Others here see that you are busy then" : ", so nobody here knows"}.` : `${everyone} sees this event.${hostIsAway(value.title, me, known) ? " Board and Check-ins show that you are away." : ""} The tick is only for you.`;
     return { fold: { id: "away", title: "", bare: true, body: <AwayTick on={on} onTick={tick} seen={seen} problem={daysAway.problem} show={tickedIn.current === open} list={listed && { ...listed, unsaved: changed }} /> } };
   };
 
