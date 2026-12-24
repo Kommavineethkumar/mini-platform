@@ -244,11 +244,11 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
             const left = read ? undefined : minutesLeftOf(x);
             const about = [placeOf(x.url, name), left ? `${left} min left` : minutesWords(x.minutes), read ? `Read ${midSentence(savedWords(x.readAt ?? now, now))}` : `Saved ${midSentence(savedWords(x.addedAt, now))}`, !read && !x.copyAt && (laterReady.value?.cannot[x.id]?.why === "gone" ? "No longer on its site" : copies > 0 && "Online only")].filter(Boolean).join(" · ");
             return (
-              <li class={`hist-row rl-row${read ? " read" : ""}`} key={x.id} data-flip-key={x.id}>
+              <li class={`hist-row rl-row${read ? " read" : ""}`} key={x.id} data-flip-key={x.id}
+                onContextMenu={(e) => { const opener = e.currentTarget.querySelector<HTMLElement>(".lnk"); if (opener) { e.preventDefault(); setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener }); } }}>
                 <SiteTile url={x.url} title={name} />
                 <button type="button" class="lnk" onKeyDown={(e) => rowKey(e, x)} aria-keyshortcuts="e" title={pageRowTitle(x.url, undefined, now, ways)} {...middleOpens(ways.background, x.url)}
-                  onClick={(e) => openPage(x.url, undefined, e, () => openRow(x), undefined, ways)}
-                  onContextMenu={(e) => { e.preventDefault(); setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget }); }}>
+                  onClick={(e) => openPage(x.url, undefined, e, () => openRow(x), undefined, ways)}>
                   <span class="ti" dir="auto"><Found text={name} words={words} /></span>
                   <span class="ho">{left && x.place ? <span class="rl-prog" aria-hidden="true"><i style={{ width: `${Math.round(x.place.done * 100)}%` }} /></span> : null}{about}</span>
                 </button>

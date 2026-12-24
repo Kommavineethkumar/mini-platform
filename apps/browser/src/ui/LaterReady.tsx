@@ -84,9 +84,9 @@ export function LaterReadyList({ onOpen, onMark, onSaid, onProblem, menu, menuOf
             const own = (point: { x: number; y: number }, el: EventTarget | null) => menu(x, point, el as HTMLElement, { notToday: () => void pass(x, at, false), read: () => { gone.current = at; onMark(x); } });
             const name = shownName(x), left = minutesLeftOf(x), long = left ? `${left} min left` : minutesWords(x.minutes);
             return (
-              <li class="lr-row" key={x.id} data-flip-key={x.id}>
+              <li class="lr-row" key={x.id} data-flip-key={x.id} onContextMenu={(e) => { e.preventDefault(); own({ x: e.clientX, y: e.clientY }, e.currentTarget.querySelector(".lnk")); }}>
                 <SiteTile url={x.url} title={name} />
-                <button type="button" class="lnk" onClick={() => onOpen(x)} onContextMenu={(e) => { e.preventDefault(); own({ x: e.clientX, y: e.clientY }, e.currentTarget); }}>
+                <button type="button" class="lnk" onClick={() => onOpen(x)}>
                   <span class="lr-ti" dir="auto">{name}</span>
                   {pick.about && <span class="lr-about" dir="auto">{pick.about}</span>}
                   <span class="lr-meta"><Facts of={[long && <strong>{long}</strong>, placeOf(x.url, name), whyWords(pick.why, x, now)]} /></span>

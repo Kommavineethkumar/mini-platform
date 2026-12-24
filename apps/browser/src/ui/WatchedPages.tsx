@@ -177,10 +177,9 @@ function Row({ w, group, now, words, open, onOpen, onKey, onAct, onMenu }: { w: 
   const name = w.title || hostName(w.url), line = lineOf(w, now), act = actOf(w, now, onOpen);
   const about = [wants(w), group === "over" ? "" : whenSaid(w.when), setUpBy(w)].filter(Boolean).join(" · ");
   return (
-    <li class={`hist-row rl-row wp-row${group === "paused" ? " read" : ""}`}>
+    <li class={`hist-row rl-row wp-row${group === "paused" ? " read" : ""}`} onContextMenu={(e) => { const link = e.currentTarget.querySelector<HTMLElement>(".lnk"); if (link) { e.preventDefault(); onMenu(e.clientX, e.clientY, link); } }}>
       <SiteTile url={w.url} title={name} />
-      <button type="button" class="lnk" data-watch={w.id} aria-keyshortcuts="e" title={w.url} onClick={onOpen} onKeyDown={onKey}
-        onContextMenu={(e) => { e.preventDefault(); onMenu(e.clientX, e.clientY, e.currentTarget); }}>
+      <button type="button" class="lnk" data-watch={w.id} aria-keyshortcuts="e" title={w.url} onClick={onOpen} onKeyDown={onKey}>
         <span class="ti" dir="auto"><Found text={name} words={words} /></span>
         <span class="ho" dir="auto">{about}</span>
         <span class="wp-line" data-tone={line.tone}>{line.text}{line.quote && <>{": "}<q dir="auto">{line.quote}</q></>}</span>

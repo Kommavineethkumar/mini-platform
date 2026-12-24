@@ -132,7 +132,8 @@ try {
   await shot("5-another");
   await press("Undo");
   check(JSON.stringify(await rows()) === JSON.stringify(was), "and back");
-  await press(`Leave ${was[2]} for another day`);
+  await press(`More for ${was[2]}`);
+  await app().getByRole("menuitem", { name: "Not today" }).click(); await sleep(900);
   check((await rows()).length === 2 && (await list()).length === 8, "one left for another day stays on Read later");
 
   // ---- the next one with no Browser open, then New Tab for whoever was away
