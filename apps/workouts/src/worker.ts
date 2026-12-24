@@ -48,7 +48,7 @@ export type Actions = {
   "workouts.discard.v1": { input: Record<string, never>; output: Done };
   "workouts.last.v1": { input: { exercises: string[]; upTo?: string; except?: string }; output: { last: LastOut[] } };
   "workouts.setup.get.v1": { input: Record<string, never>; output: SetupOut };
-  "workouts.setup.set.v1": { input: { weightUnit?: Units["weight"]; distanceUnit?: Units["distance"]; restSeconds?: number }; output: SetupOut };
+  "workouts.setup.set.v1": { input: { weightUnit?: Units["weight"]; distanceUnit?: Units["distance"]; restSeconds?: number; guess?: boolean }; output: SetupOut };
   "workouts.export.v1": { input: Record<string, never>; output: { name: string; csv: string; rows: number; workouts: number } };
   "workouts.import.preview.v1": { input: FileInput; output: PreviewOut };
   "workouts.import.v1": { input: FileInput & { name?: string }; output: ImportedOut };
@@ -132,13 +132,16 @@ function itemsGiven(d: Draft, v: unknown): Item[] {
 
 // ------------------------------------------------------------------ helpers around storage
 
-/** The units are a guess until the person says one: a kilogram or a kilometre they typed says it, for all that is shown. */
+/** The units are a guess until the person says one: a kilogram or a kilometre they typed says it, for all that is shown. Kilograms where
+ *  pounds were the guess say kilometres too, since the guess was the United States. A distance says nothing about weights (many run 5 km and
+ *  lift pounds), so with one alone it stays a guess. */
 function typedUnits(setup: Setup, w: Workout): Setup {
   if (setup.decided) return setup;
   const sets = w.items.flatMap((i) => i.sets), { units } = setup;
   const weight = sets.find((s) => s.weightUnit && s.weightUnit !== units.weight)?.weightUnit ?? units.weight;
-  const distance = sets.map((s) => s.distanceUnit).find((u): u is Units["distance"] => (u === "km" || u === "mi") && u !== units.distance) ?? units.distance;
-  return weight === units.weight && distance === units.distance ? setup : { ...setup, units: { weight, distance }, decided: true };
+  const typed = sets.map((s) => s.distanceUnit).filter((u): u is Units["distance"] => u === "km" || u === "mi");
+  const distance = typed.find((u) => u !== units.distance) ?? typed[0] ?? (weight === "kg" && units.weight === "lb" ? "km" : units.distance);
+  return weight === units.weight && distance === units.distance ? setup : { ...setup, units: { weight, distance }, decided: weight !== units.weight };
 }
 const out = (d: Pick<Draft, "exercises" | "setup">, w: Workout): WorkoutOut => workoutOut(w, d.exercises, d.setup.units);
 const plansOut = (d: Pick<Draft, "exercises" | "setup" | "plans">): PlanOut[] => d.plans.map((p) => planOut(p, d.exercises, d.setup.units));
@@ -230,9 +233,13 @@ export default defineWorker<Actions>({
       const items = [...(said?.items.map((i) => ({ ex: join(d, i.exercise).id, sets: i.sets })) ?? []), ...(input.exercises === undefined ? [] : itemsGiven(d, input.exercises))];
       const w: Workout = { id: newId("w"), date, at: Date.now(), name: input.name === undefined ? "" : textOf(input.name, "name", TITLE_MAX), note: input.note === undefined ? said?.note ?? "" : textOf(input.note, "note", NOTE_MAX, true), items };
       d.put(w);
+      const shown = d.setup.units;
       d.setup = typedUnits(d.setup, w);
+      // What is in the list already changes with it, so it is said there; the first line just shows what was typed.
+      const { weight, distance } = d.setup.units, turned = [...(weight !== shown.weight ? [`weights show in ${weight}`] : []), ...(distance !== shown.distance ? [`distances show in ${distance}`] : [])].join(" and ");
+      const other = turned && Object.keys(kept.used).length ? ` ${turned.charAt(0).toUpperCase()}${turned.slice(1)} now.` : "";
       const workout = out(d, w);
-      return { workout, message: savedWords("Added", workout, now), undo: { action: "workouts.delete.v1", input: { id: w.id }, title: `Take back ${workout.title}`.slice(0, 80) } };
+      return { workout, message: savedWords("Added", workout, now) + other, undo: { action: "workouts.delete.v1", input: { id: w.id }, title: `Take back ${workout.title}`.slice(0, 80) } };
     });
   },
 
@@ -483,13 +490,15 @@ export default defineWorker<Actions>({
   async "workouts.setup.get.v1"(_input, ctx) { return setupOut((await read(ctx)).setup); },
 
   async "workouts.setup.set.v1"(input, ctx) {
-    const { weightUnit: w, distanceUnit: d, restSeconds: rest } = input ?? {};
+    const { weightUnit: w, distanceUnit: d, restSeconds: rest, guess } = input ?? {};
     if (w !== undefined && w !== "kg" && w !== "lb") throw refuse("weightUnit must be kg or lb.");
     if (d !== undefined && d !== "km" && d !== "mi") throw refuse("distanceUnit must be km or mi.");
     if (rest !== undefined && (typeof rest !== "number" || !Number.isInteger(rest) || rest < 0 || rest > REST_MAX)) throw refuse(`restSeconds must be a whole number from 0 (off) to ${REST_MAX}.`);
     return change(ctx, [], (x) => {
       const { setup: s } = x;
-      x.setup = { units: { weight: w ?? s.units.weight, distance: d ?? s.units.distance }, rest: rest ?? s.rest, decided: s.decided || w !== undefined || d !== undefined };
+      // A guess never takes the place of what the person chose or typed.
+      if (guess === true && s.decided) return setupOut(s);
+      x.setup = { units: { weight: w ?? s.units.weight, distance: d ?? s.units.distance }, rest: rest ?? s.rest, decided: s.decided || (guess !== true && (w !== undefined || d !== undefined)) };
       return setupOut(x.setup);
     });
   },

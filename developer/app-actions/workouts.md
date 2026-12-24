@@ -909,6 +909,7 @@ const out = await ctx.invoke("workouts.setup.set.v1", {});
 | `weightUnit` | "kg", "lb" |  |
 | `distanceUnit` | "km", "mi" |  |
 | `restSeconds` | integer | 0 turns it off. 0 to 900. |
+| `guess` | boolean | true: the units are worked out and not the person's own words, so the first unit they type takes their place. |
 
 **What comes back**
 

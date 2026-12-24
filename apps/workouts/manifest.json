@@ -1289,7 +1289,8 @@
         "properties": {
           "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
           "distanceUnit": {"type": "string", "enum": ["km", "mi"]},
-          "restSeconds": {"type": "integer", "minimum": 0, "maximum": 900, "description": "0 turns it off"}
+          "restSeconds": {"type": "integer", "minimum": 0, "maximum": 900, "description": "0 turns it off"},
+          "guess": {"type": "boolean", "description": "true: the units are worked out and not the person's own words, so the first unit they type takes their place"}
         }
       },
       "output": {
