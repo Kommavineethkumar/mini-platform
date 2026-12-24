@@ -9,6 +9,7 @@ import { Dialog, Kbd } from "@mini/kit";
 import { hintText } from "./CommandMenu";
 import { commands } from "./commands";
 import type { ToolEntry } from "./kinds";
+import { FLAG_KEYS } from "./layerFlags";
 import { MENU_SHORTCUT, isTyping } from "./navigation";
 import { TIDY_ITEMS, TIDY_UP_KEY } from "./Tidy";
 
@@ -63,6 +64,8 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Send to back", keys: ["["] },
       { label: "Bring forward", keys: ["Shift+]"] },
       { label: "Send backward", keys: ["Shift+["] },
+      { label: "Lock in place, or unlock", keys: [FLAG_KEYS.locked] },
+      { label: "Hide, or show again", keys: [FLAG_KEYS.hidden] },
       { label: "Tidy up in even rows", keys: [TIDY_UP_KEY] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
     );

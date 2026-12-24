@@ -48,6 +48,11 @@ export function flagOps(doc: Doc, ids: Iterable<ShapeId>, flag: LayerFlag, on: b
   return ops;
 }
 
+/** Whether the key for `flag` turns it on: yes while any of these shapes is without it. */
+export const flagNext = (doc: Doc, ids: readonly ShapeId[], flag: LayerFlag): boolean => ids.some((id) => doc.has(id) && !(flag === "locked" ? isLocked : isHidden)(doc.get(id)));
+/** The keys that lock and hide the selection. */
+export const FLAG_KEYS: Record<LayerFlag, string> = { locked: "Shift+L", hidden: "Shift+H" };
+
 /** What a press on a row's lock or eye did, or on the command for them all. */
 export function flagWords(names: readonly string[], flag: LayerFlag, on: boolean): string {
   const [one] = names, what = names.length === 1 && one ? one : `${names.length} shapes`, it = names.length === 1 ? "it" : "them";
