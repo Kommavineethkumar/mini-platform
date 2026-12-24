@@ -143,4 +143,39 @@ describe("installSelection", () => {
     stop();
     expect(handlers.size).toBe(0);
   });
+  it("leaves out text an app selected in a field, until the person selects there", () => {
+    const { posts, bridge } = fakeBridge();
+    const handlers = new Map<string, (e?: unknown) => void>();
+    const input = { tagName: "INPUT", type: "text", value: "scripts", selectionStart: 0, selectionEnd: 7, getBoundingClientRect: () => box };
+    const doc = {
+      activeElement: input,
+      defaultView: { addEventListener() {}, removeEventListener() {} },
+      addEventListener: (t: string, f: () => void) => { handlers.set(t, f); },
+      removeEventListener: (t: string) => { handlers.delete(t); },
+      getSelection: () => null,
+    } as unknown as Document;
+    const stop = installSelection(bridge, doc);
+    const texts = () => posts.map((p) => p.payload.text).filter(Boolean);
+    // Rename opened from a menu row, or with F2 on a file: the press and the key were somewhere else.
+    handlers.get("pointerdown")?.({ target: { tagName: "BUTTON" } });
+    handlers.get("mouseup")?.();
+    handlers.get("keydown")?.({ key: "F2", target: { tagName: "LI" } });
+    handlers.get("keyup")?.();
+    expect(texts()).toEqual([]);
+    // A key that selects nothing, such as Shift alone.
+    handlers.get("keydown")?.({ key: "Shift", shiftKey: true, target: input });
+    handlers.get("keyup")?.();
+    expect(texts()).toEqual([]);
+    // Select all by the person, there.
+    handlers.get("keydown")?.({ key: "a", ctrlKey: true, target: input });
+    handlers.get("keyup")?.();
+    expect(texts()).toEqual(["scripts"]);
+    // And with the mouse.
+    handlers.get("pointerdown")?.({ target: input });
+    input.selectionEnd = 3;
+    handlers.get("mouseup")?.();
+    expect(texts()).toEqual(["scripts", "scr"]);
+    stop();
+    expect(handlers.size).toBe(0);
+  });
 });

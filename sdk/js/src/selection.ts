@@ -137,6 +137,9 @@ export function readDomSelection(doc: Document): SelectionReport {
   return { text, rect: rectOf(sel.getRangeAt(0).getBoundingClientRect()), ...(editable ? { editable: true } : {}) };
 }
 
+/** A key that selects text: Shift with an arrow (or Home, End, a page), and Select all. */
+const selects = (e: KeyboardEvent) => (e.shiftKey ? /^(?:Arrow|Home$|End$|Page)/.test(e.key) : false) || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key?.toLowerCase() === "a");
+
 /** Report this document's own selection to the shell. Returns a function that removes the listeners. Does nothing without a DOM. */
 export function installSelection(bridge: Bridge, doc: Document | undefined | null): () => void {
   if (!doc || typeof doc.addEventListener !== "function") return () => {};
@@ -151,9 +154,13 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   // Text the person pressed Escape on. Keyboard focus is in this document, so the shell never sees that key: it is told the
   // selection is cleared, and the same selection is not offered again until it goes away or changes.
   let dismissed: string | null = null;
+  // The field the person last pressed in, or selected in with the keyboard. An app that opens a field with its text ready to be
+  // typed over (Rename, Find) selected that text itself: nobody chose it, and a panel about it would cover the field's own buttons.
+  let chosenIn: EventTarget | null = null;
+  const selected = () => hasNonEmptySelection(doc) && (!isTextField(doc.activeElement) || doc.activeElement === chosenIn);
   const now = () => {
     try {
-      if (!hasNonEmptySelection(doc)) {
+      if (!selected()) {
         dismissed = null;
         gone = false;
         if (!hadSelection) return;
@@ -171,10 +178,10 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     } catch { /* a selection that cannot be read is not reported */ }
   };
   const later = () => { clearTimeout(timer); timer = setTimeout(now, DEBOUNCE_MS); };
-  const laterIfActive = () => { if (hadSelection || hasNonEmptySelection(doc)) later(); };
+  const laterIfActive = () => { if (hadSelection || selected()) later(); };
   const changed = () => {
     try {
-      if (!hasNonEmptySelection(doc)) {
+      if (!selected()) {
         gone = true;
         if (!hadSelection) return;
       }
@@ -182,17 +189,21 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     later();
   };
   const onKeyDown = (e: Event) => {
+    if (e?.target && selects(e as KeyboardEvent)) chosenIn = e.target;
     if ((e as KeyboardEvent)?.key !== "Escape") return;
     try {
-      if (!hasNonEmptySelection(doc)) return;
+      if (!selected()) return;
       const sel = readDomSelection(doc);
       if (sel.text) { dismissed = sel.text; hadSelection = false; report(null); }
     } catch { /* nothing selected to dismiss */ }
   };
   // A double or triple click always makes a selection afresh, even when the browser reports the collapse and the new
   // selection as one change.
+  const onPress = (e: Event) => { chosenIn = e?.target ?? null; };
   const onMouseDown = (e: Event) => { if (((e as MouseEvent)?.detail ?? 0) >= 2) gone = true; };
   doc.addEventListener("selectionchange", changed);
+  // Before the page's own handlers, which may keep a press to themselves.
+  doc.addEventListener("pointerdown", onPress, true);
   doc.addEventListener("mousedown", onMouseDown);
   doc.addEventListener("keydown", onKeyDown);
   doc.addEventListener("mouseup", now);
@@ -203,6 +214,7 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   return () => {
     clearTimeout(timer);
     doc.removeEventListener("selectionchange", changed);
+    doc.removeEventListener("pointerdown", onPress, true);
     doc.removeEventListener("mousedown", onMouseDown);
     doc.removeEventListener("keydown", onKeyDown);
     doc.removeEventListener("mouseup", now);
