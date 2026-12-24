@@ -14,6 +14,7 @@ import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { installLinkOpen } from "./ui/openLink";
+import { installItemOpen } from "./ui/ItemRefLink";
 import { installFileOpen } from "./ui/openPlace";
 import { installToTerminal } from "./ui/toTerminal";
 import { publishSidebar } from "./ui/sidebar";
@@ -99,6 +100,8 @@ async function boot() {
   // A file named in an answer opens in the Editor at its line, and a command can be put at a terminal's prompt.
   const runShown = view === "run" ? (init.view?.params as { runId?: string } | undefined)?.runId : undefined;
   installFileOpen(c, runShown);
+  // So does an item of the team, in its own app.
+  installItemOpen(c);
   installToTerminal(c, runShown);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
