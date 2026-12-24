@@ -50,6 +50,25 @@ describe("a board file", () => {
     expect(text).toContain("Fix the door");
   });
 
+  it("keeps how a map of code looks, and leaves out the folder it was drawn of", () => {
+    const base = { parent: { id: "root" as const, pos: "V" }, x: 0, y: 0, w: 90, h: 40, rot: 0, fill: "neutral" as const, stroke: "neutral" as const };
+    const line = { kind: "connector", parent: base.parent, from: { shape: "a:2", side: "top" }, to: { shape: "a:3", side: "bottom" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: "neutral" } as const;
+    const doc = new Map<ShapeId, Shape>([
+      ["a:1", { kind: "frame", ...base, text: "How src works", code: { as: "map", of: { kind: "folder", path: "clients/secret" } } }],
+      ["a:2", { kind: "rect", ...base, text: "a.ts\nhands on load", code: { as: "file", main: true } }],
+      ["a:3", { kind: "rect", ...base, text: "b.ts", code: { as: "file", now: "gone", path: "/Users/ann/secret.ts" } }],
+      ["a:4", { ...line, via: [[4, 5], [6, 7]] }],
+      ["a:5", { ...line, via: [[4, 1e300]] }],
+    ]);
+    const text = writeBoard(doc, "x"), back = readBoardFile(JSON.parse(text)).doc;
+    expect(text).not.toContain("secret");
+    expect(back.get("a:1")).toEqual({ kind: "frame", ...base, text: "How src works" });
+    expect(back.get("a:2")).toEqual(doc.get("a:2"));
+    expect(back.get("a:3")).toEqual({ kind: "rect", ...base, text: "b.ts", code: { as: "file", now: "gone" } });
+    expect(back.get("a:4")).toEqual(doc.get("a:4"));
+    expect(back.get("a:5")).toEqual(line);
+  });
+
   it("checks every shape of a file nobody checked", () => {
     const ok = { kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 9, h: 9, rot: 0, fill: "ok", stroke: "ok", text: "fine" };
     const file = (shapes: unknown[]): unknown => JSON.parse(JSON.stringify({ format: "mini.canvas.board", v: 1, title: "  a\n b ", shapes }));

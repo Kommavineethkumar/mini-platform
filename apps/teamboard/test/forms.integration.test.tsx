@@ -314,3 +314,62 @@ it.skipIf(off)("a form saved just as the network goes is not called saved, and w
   await new Promise((r) => setTimeout(r, 3000));
   expect(about()).toBe("Ben's words");
 }, 120_000);
+
+it.skipIf(off)("a request that is turned down: whoever asked is told why, sees it with their requests, and has it back after Undo", async () => {
+  const { t, a } = await start([{ name: "Asha", role: "admin" }, "Ben", "Cy"]);
+  const ben = t.of("Ben"), b = await ben.mini(BOARD), pb = await pageOf(b), pa = await pageOf(a);
+  await pb.forms();
+  await pb.press("Design request");
+  await pb.write("What do you need?", "A poster");
+  await pb.press("Send request");
+  await pb.says("Your request is on the board");
+  const task = await until("the task", async () => (await tasksOf(t, b, ben))[0]);
+
+  // A task goes off a shared board by whoever made it or who can manage the workspace, so nobody else is offered it.
+  const pc = await pageOf(await t.of("Cy").mini(BOARD)), cardOf = (p: typeof pa) => until("the card", () => p.root.querySelector<HTMLElement>(`[data-task="${task?.id}"]`));
+  (await cardOf(pc))?.click();
+  await pc.says("Status");
+  expect([pc.button("Turn down"), pc.button("Delete")]).toEqual([undefined, undefined]);
+  await pc.close();
+
+  (await cardOf(pa))?.click();
+  await pa.press("Turn down");
+  await pa.write("Why?", "The print team does these.");
+  await pa.press("Turn down");
+  await pa.says("Turned down, Ben is told");
+  await until("it is off the board", async () => (await tasksOf(t, b, ben)).length === 0);
+  await pb.press("Ask for something else");
+  await pb.says("Not taken on");
+  await pb.says("Asha: “The print team does these.”");
+  const told = async () => { const out: string[] = []; for (const c of await b.messages.conversations()) out.push(...(await b.messages.open(c.id).history()).map((m) => m.body)); return out.join("\n"); };
+  await until("Ben is told", async () => (await told()).includes("Not taken on: “The print team does these.”"));
+
+  await pa.press("Undo Z");
+  await until("it is on the board again", async () => (await tasksOf(t, b, ben)).some((x) => x.id === task?.id));
+  await until("nobody reads that it was turned down", () => !pb.root.textContent?.includes("Not taken on"));
+  await until("Ben hears that it is back", async () => (await told()).includes("It is back on the board."));
+}, 90_000);
+
+it.skipIf(off)("what came in: two people take one request at once, one has it, everyone sees who, and whoever asked is told", async () => {
+  const { t, a } = await start(["Asha", "Ben", "Cy"]);
+  const ben = t.of("Ben"), b = await ben.mini(BOARD), pb = await pageOf(b);
+  await pb.forms();
+  await pb.press("Design request");
+  await pb.write("What do you need?", "A poster");
+  await pb.press("Send request");
+  await pb.says("Your request is on the board");
+  const pa = await pageOf(a), pc = await pageOf(await t.of("Cy").mini(BOARD));
+  for (const p of [pa, pc]) { await p.press("What came in: 1 request nobody has picked up. It has waited less than an hour."); await p.says("1 request nobody has picked up."); await p.says("Design request, asked by Ben"); }
+  await Promise.all([pa, pc].map((p) => p.press("Take it: “A poster”")));
+  const task = await until("somebody has it", async () => (await tasksOf(t, b, ben)).find((x) => x.assignee));
+  const [has, not, name] = task?.assigneeLabel === "Asha" ? [pa, pc, "Asha"] : [pc, pa, "Cy"];
+  await has.says("With you");
+  await not.says(`With ${name}`);
+  await until("the first is told it worked, the other that it did not", () => has.toasts.includes("“A poster” is with you now") && not.problems.length > 0);
+  expect([has.problems, not.toasts]).toEqual([[], []]);
+  await new Promise((r) => setTimeout(r, 1000));
+  expect((await tasksOf(t, b, ben)).map((x) => x.assigneeLabel)).toEqual([name]);
+  const told = async () => { const out: string[] = []; for (const c of await b.messages.conversations()) out.push(...(await b.messages.open(c.id).history()).map((m) => m.body)); return out.join("\n"); };
+  await until("Ben is told", async () => (await told()).includes(`Now with ${name}.`));
+  await until("nothing waits on Ben's board", () => !pb.button("What came in: 1 request nobody has picked up. It has waited less than an hour."));
+}, 90_000);

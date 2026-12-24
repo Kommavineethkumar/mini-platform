@@ -12,7 +12,7 @@ if (!countFile || !holdFile) {
   process.stderr.write("usage: counter-mcp.mjs <countFile> <holdFile>\n");
   process.exit(2);
 }
-const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\n");
+const reply = (id, result) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
 const tool = {
   name: "bump",
   title: "Bump the test counter",
@@ -34,11 +34,11 @@ rl.on("line", (line) => {
   } else if (msg.method === "tools/list") {
     reply(msg.id, { tools: [tool] });
   } else if (msg.method === "tools/call" && msg.params?.name === "bump") {
-    appendFileSync(countFile, JSON.stringify({ at: Date.now(), pid: process.pid, args: msg.params.arguments ?? {} }) + "\n");
+    appendFileSync(countFile, `${JSON.stringify({ at: Date.now(), pid: process.pid, args: msg.params.arguments ?? {} })}\n`);
     if (existsSync(holdFile)) return; // ran, but the answer never comes back
     reply(msg.id, { content: [{ type: "text", text: "Counter bumped." }] });
   } else {
-    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "Method not found" } }) + "\n");
+    process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "Method not found" } })}\n`);
   }
 });
 // The host owns this process: when it goes away (even by SIGKILL) stdin closes and so does the fixture.

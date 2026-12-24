@@ -1,4 +1,5 @@
 // The five views that need no drawing: text, code, list, table and tree. Composite widgets use one tab stop and arrow keys.
+import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Field, Icon } from "@mini/kit";
 import { cellBar, compareCells, groupName, groupRuns, groupSize } from "../core/molds";
@@ -10,22 +11,27 @@ import { LIMIT, press, useLimit, useRoving } from "./lists";
 export type Inspect = (value: unknown, label: string) => void;
 type Spec<K extends ViewSpec["kind"]> = Extract<ViewSpec, { kind: K }>;
 
+/** Text kept as typed, in a box the keyboard can scroll. */
+function Kept(p: { class: string; label: string; box?: Ref<HTMLPreElement>; children: ComponentChildren }) {
+  return <pre ref={p.box} class={p.class} role="region" aria-label={p.label} tabIndex={0}>{p.children}</pre>;
+}
+
 export function TextView({ text }: Spec<"text">) {
-  return <pre class="mo-text" role="region" aria-label="Text" tabIndex={0}>{text}</pre>;
+  return <Kept class="mo-text" label="Text">{text}</Kept>;
 }
 
 export function CodeView({ source, line }: Spec<"code">) {
   const ref = useRef<HTMLPreElement>(null);
   useEffect(() => { ref.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "center" }); }, [source, line]);
   return (
-    <pre ref={ref} class="mo-code" role="region" aria-label="Code" tabIndex={0}>
+    <Kept box={ref} class="mo-code" label="Code">
       {source.split("\n").map((text, i) => (
         <span class="mo-line" aria-current={i + 1 === line ? "true" : undefined}>
           <span class="mo-gutter" aria-hidden="true">{i + 1 === line && <Icon name="warn" size={12} />}</span>
           {text || " "}
         </span>
       ))}
-    </pre>
+    </Kept>
   );
 }
 

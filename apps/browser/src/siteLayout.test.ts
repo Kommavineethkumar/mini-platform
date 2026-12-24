@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseStore } from "@mini/types/layoutEdit";
+import { runScript } from "./core/testScript";
 import {
   CHANGES_MAX, PAGE_KEYS, SITE_KEY_RE, SITE_STYLE_ID, applyScript, cssForUrl, overridesForUrl, parseApplyReply, parsePageMessage, parsePageReply,
   parseSitesMessage, siteKey, siteOverrides, tabGetsLayout, bootScript,
@@ -8,7 +9,7 @@ import {
 /** Run a page script the way the desktop's eval does (an expression in the page's main world), at `url`. */
 function runAt(url: string, script: string): unknown {
   (window as unknown as { happyDOM: { setURL(u: string): void } }).happyDOM.setURL(url);
-  return (0, eval)(`(\n${script}\n)`);
+  return runScript(`(\n${script}\n)`);
 }
 
 describe("siteKey", () => {
@@ -95,7 +96,7 @@ describe("applyScript in a page", () => {
     const el = document.getElementById(SITE_STYLE_ID)!;
     expect(el.localName).toBe("style");
     expect(el.textContent).toBe(css);
-    runAt("https://example.com/b", applyScript("example.com", css + "\nhtml nav{order:1!important}"));
+    runAt("https://example.com/b", applyScript("example.com", `${css}\nhtml nav{order:1!important}`));
     expect(document.querySelectorAll(`#${SITE_STYLE_ID}`).length).toBe(1);
     expect(runAt("https://example.com/b", applyScript("example.com", ""))).toEqual({ key: "example.com", applied: false });
     expect(document.getElementById(SITE_STYLE_ID)).toBeNull();

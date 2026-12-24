@@ -7,7 +7,7 @@
 import { useAway } from "./useAway";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Avatar, Button, Dialog, ErrorNote, Icon, Listbox, TextArea } from "@mini/kit";
+import { AskLeave, Avatar, Button, Dialog, ErrorNote, Icon, Listbox, TextArea } from "@mini/kit";
 import { userAddress } from "@mini/types";
 import { giveBackBody, handoverBody, openAsk, remindedWords, takeBody } from "@mini/briefs/handover";
 import { namesById } from "./boardPeople";
@@ -213,7 +213,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
     dialog: on && form ? (
       <Dialog title={form.mode === "back" ? `Give this back to ${to?.name ?? "them"}` : "Hand over this task"} sub={task.title} width={420} onClose={leave}
         footer={asking
-          ? <><span class="grow muted" role="alert">Discard your note?</span><Button onClick={() => setAsking(false)}>Keep writing</Button><Button kind="danger" onClick={leave}>Discard</Button></>
+          ? <AskLeave question="Discard your note?" stay="Keep writing" leave="Discard" onStay={() => setAsking(false)} onLeave={leave} />
           : <><Button disabled={sending} onClick={leave}>Cancel</Button>
             <Button kind="primary" disabled={sending || !to || (form.mode === "back" && gone && !sending)} busy={sending} onClick={() => { if (formNow.current) void give(formNow.current); }}>
               {form.mode === "back" ? (sending ? "Giving back…" : "Give back") : sending ? "Handing over…" : "Hand over"}</Button></>}>

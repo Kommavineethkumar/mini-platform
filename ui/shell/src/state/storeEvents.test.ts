@@ -3,7 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
-let responses: Record<string, unknown> = {};
+const responses: Record<string, unknown> = {};
 
 beforeAll(() => {
   const mem = new Map<string, string>();

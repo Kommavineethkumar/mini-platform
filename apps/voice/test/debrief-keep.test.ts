@@ -40,7 +40,7 @@ describe("a note and the tasks", () => {
     const p = plan(editLine(draft(), "summary", "s1", { included: false }));
     expect(p.note).toContain("Debrief 24 December 2026\n\n## Summary\n\n- The price is 40 a box.");
     expect(p.note).not.toContain("met the supplier"); expect(p.note).not.toContain("[ ]");
-    expect(p.tasks.map((t) => [t.title, t.due])).toEqual([["I will send the contract by Friday", "2026-12-25"], ["Marco needs to clear the shelf", undefined], ["The first delivery will be on Monday", "2026-12-28"]]);
+    expect(p.tasks.map((t) => [t.title, t.due])).toEqual([["Send the contract by Friday", "2026-12-25"], ["Marco needs to clear the shelf", undefined], ["The first delivery will be on Monday", "2026-12-28"]]);
     expect(keepPlan(draft("We met the supplier."), NOW)).toBeNull();
   });
   it("gives no day to a task that names only a time", () => {

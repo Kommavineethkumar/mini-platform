@@ -24,8 +24,9 @@ import { createMini, type Mini } from "../../sdk/js/src/mini";
 const ROOT = resolve(import.meta.dirname, "../..");
 type Person = string | {
   name: string;
-  /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. */
-  role?: "viewer" | "guest" | "member" | "admin";
+  /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. An "org-admin" runs
+   *  the whole organisation: only they may invite somebody. */
+  role?: "viewer" | "guest" | "member" | "admin" | "org-admin";
   /** In another workspace of the same organisation, and not in the team's. */
   elsewhere?: true;
   /** Their Mini is the real window, not a headless host (`tools/team-window.ts`). Linux, on the display of DISPLAY. */
@@ -137,11 +138,12 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
     const elsewhereId = () => (other ??= admin("POST", `/orgs/${org}/workspaces`, { name: "Elsewhere" }).then((r: Json) => r.workspace.id as string));
     const join1 = async (who: Person) => {
       const { name, role, elsewhere, window }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
-      // A guest is one in the whole organisation; the other roles are the workspace's own.
-      const guest = role === "guest", workspaceRole = guest ? undefined : role;
+      // A guest or an "org-admin" is one in the whole organisation; the other roles are the workspace's own.
+      const guest = role === "guest", orgRole = guest ? "guest" : role === "org-admin" ? "admin" : "member";
+      const workspaceRole = guest ? undefined : role === "org-admin" ? "admin" : role;
       const workspace = elsewhere ? await elsewhereId() : team1, projectId = elsewhere ? undefined : teamProject;
       const email = `${name.toLowerCase()}@e2e.test`, secret = password();
-      const inviteToken: string = (await admin("POST", `/orgs/${org}/invites`, { email, role: guest ? "guest" : "member", workspaceIds: [workspace] })).token;
+      const inviteToken: string = (await admin("POST", `/orgs/${org}/invites`, { email, role: orgRole, workspaceIds: [workspace] })).token;
       const home = join(tmp, name), profile = join(home, "profile");
       let url: string, shell: string;
       if (window) {
@@ -167,13 +169,13 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
       const member = (await admin("GET", `/orgs/${org}/members`)).members.find((m: Json) => (m.email ?? m.user?.email) === email);
       const id: string = member.userId ?? member.user?.id ?? member.id;
       if (workspaceRole) await admin("POST", `/workspaces/${workspace}/members`, { userId: id, role: workspaceRole });
-      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: role === "admin" ? "manager" : guest ? "viewer" : role ?? "member" });
+      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: workspaceRole === "admin" ? "manager" : guest ? "viewer" : workspaceRole ?? "member" });
       const context = { account, org, workspace: `${account}/${workspace}`, ...(projectId ? { project: projectId } : {}) };
       /** The tree the shell reads, with the role just given in it. */
       const tree = async (): Promise<ContextsTree> => { await call("POST", `/accounts/${account}/refresh`, {}).catch(() => {}); return call("GET", "/contexts"); };
       await until(`${name}'s workspace`, async () => {
         const o = (await tree()).accounts.find(a => a.id === account)?.orgs.find(x => x.id === org), ws = o?.workspaces.find(w => w.id === context.workspace);
-        return ws && (!guest || o?.role === "guest") && (!workspaceRole || ws.role === workspaceRole) && (!projectId || ws.projects.some(p => p.id === projectId));
+        return ws && (orgRole === "member" || o?.role === orgRole) && (!workspaceRole || ws.role === workspaceRole) && (!projectId || ws.projects.some(p => p.id === projectId));
       }, 30000);
       await call("PUT", "/contexts/active", context);
       // From this binary's own catalogue, as people have them: the host trusts what Mini's own apps say about who writes, and a

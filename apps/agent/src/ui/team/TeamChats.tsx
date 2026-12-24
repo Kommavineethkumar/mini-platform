@@ -46,7 +46,7 @@ export interface TeamChatsProps {
 }
 
 export function TeamChats({ c, door, page, onOpenChat }: TeamChatsProps) {
-  const host = useTeamChats(c, door.door?.scope, page, page, true);
+  const host = useTeamChats(c, door.door?.scope, page, page, true, page, true);
   const [pick, setPick] = useState<string | undefined>(door.asked?.id);
   useEffect(() => { if (door.asked) setPick(door.asked.id); }, [door.asked?.n]);
   // Another workspace has other chats.
@@ -143,7 +143,8 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const row = (r: SharedChat, hit?: Hit) => {
     const asked = r.by.id === host.me?.id ? host.tips(r).waiting.length : 0;
     const is = host.doing(r)?.is, does = is === "working" ? "Working" : is === "waiting" ? r.by.id === host.me?.id ? "Waiting for you" : `Waiting for ${r.by.name}` : undefined;
-    const mark = asked ? asked === 1 ? "1 suggestion" : `${asked} suggestions` : does ?? host.mark(r) ?? carriedMark(host, r), who = r.by.id === host.me?.id ? "You" : r.by.name;
+    const down = asked ? 0 : r.by.id === host.me?.id ? host.turnedDown(r) : 0, forMe = host.asked.filter((a) => a.chat.id === r.id).length;
+    const mark = forMe ? forMe === 1 ? "Asks you to do a step" : `Asks you to do ${forMe} steps` : asked ? asked === 1 ? "1 suggestion" : `${asked} suggestions` : down ? down === 1 ? "1 step needs someone else" : `${down} steps need someone else` : does ?? host.mark(r) ?? carriedMark(host, r), who = r.by.id === host.me?.id ? "You" : r.by.name;
     return <li key={r.id} data-flip-key={r.id}><button type="button" class={`tc-row${r.id === pick ? " picked" : ""}`} aria-current={r.id === pick ? "true" : undefined} onClick={() => choose(r.id)}>
       <Avatar name={r.by.name} size={28} />
       <span class="tc-row-text">
@@ -241,7 +242,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     look();
     window.addEventListener("focus", look);
     return () => { live = false; window.removeEventListener("focus", look); };
-  }, [mine, chat.version]);
+  }, [mine, chat.version, host.noted]);
 
   const stop = async () => {
     setAsking(false);
@@ -267,7 +268,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
   goOnNow.current = goOn;
   const about = useCallback((words: string) => void goOnNow.current(quoteText(words)), []);
   // One line of its checklist, in a chat of this person's own.
-  const startPart = (text: string) => void goOn(`Do only this part of the checklist: “${text}”.`);
+  const startPart = (text: string) => void goOn(`Do only this part of it: “${text}”.`);
 
   // Their words go in this person's own message box, after what is there. Nothing is sent.
   const use = async (tip: Tip) => {
@@ -284,6 +285,15 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     try { await host.tell(chat, on); if (alive.current) setOwn((now) => now?.kind === "here" ? { ...now, tells: on } : now); onTold(); }
     catch (e) { if (alive.current) setError(shareWords(e)); }
     finally { if (alive.current) setTelling(false); }
+  };
+
+  const watching = host.watchers(chat).some((p) => p.id === host.me?.id), [asked, setAsked] = useState(false);
+  const watch = async (on: boolean) => {
+    setError("");
+    setAsked(true);
+    try { await host.watch(chat, on); }
+    catch (e) { if (alive.current) setError(shareWords(e)); }
+    finally { if (alive.current) setAsked(false); }
   };
 
   const top = host.top.get(chat.id);
@@ -358,6 +368,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     {!mine && doing && <p class="tc-note" role="status"><Icon name={doing.is === "working" ? "agent" : doing.is === "waiting" ? "clock" : "check"} size={14} /><span>{doing.is === "working" ? `${chat.by.name}'s agent is working on this chat now. You see what it adds once ${chat.by.name} updates this copy.`
       : doing.is === "waiting" ? `This chat waits for an answer from ${chat.by.name}.` : `${chat.by.name}'s agent finished more work on this chat ${when(doing.at, now)}. This copy is from before that.`}</span></p>}
     {may && mine && here && <SettingRow first title="Show when your agent is working" sub="Teammates see that it is working, waiting for you or finished, and none of its words." control={<Toggle on={here.tells} label="Show when your agent is working" disabled={telling || !host.tellLive} onChange={(on) => void tell(on)} />} />}
+    {may && !mine && <SettingRow first title="Tell me when this is updated" sub={`In your inbox, also while your Agent is closed. People in ${host.team} can see that you follow it.`} control={<Toggle on={watching} label="Tell me when this is updated" disabled={asked || !host.watchLive} onChange={(on) => void watch(on)} />} />}
     {after.length > 0 && <section class="tc-stood" aria-label="Continued by">
       <h3>Continued by</h3>
       <ul class="tc-tips">{after.map(({ chat: next, at }) => <li key={next.id} class="tc-tip">

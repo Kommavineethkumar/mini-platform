@@ -1885,6 +1885,8 @@ const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_request
 
 /// `state` of an assignment or a hand-over note that waits on nobody any more.
 const SETTLED: &str = "settled";
+/// `state` of an assignment that an agent, or a rule of the team, made for its sender: this, and its name.
+const VIA: &str = "via:";
 /// A task comment that hands the task to its recipient, or gives it back to them (`handoverBody`, `giveBackBody` in `@mini/briefs/handover`).
 const HANDED: [&str; 2] = ["Handed over to", "Giving this back."];
 /// The note that asks whoever has the task to give it back.
@@ -5568,10 +5570,14 @@ impl SqliteTx<'_> {
         Ok(())
     }
     pub fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
+        let done_via;
         let (kind, task, comment, conversation, message, address, state) = match about {
             NotificationAbout::TaskComment { task, comment } => ("mention", Some(task), Some(comment), None, None, None, None),
             NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None, None),
-            NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), None),
+            NotificationAbout::TaskAssigned { task, assignee, via } => {
+                done_via = via.map(|v| format!("{VIA}{v}"));
+                ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), done_via.as_deref())
+            }
             NotificationAbout::TaskWork { task, assignee, state } => ("task_work", Some(task), None, None, None, Some(assignee.to_string()), Some(state.as_str())),
             NotificationAbout::ReviewRequested { task } => ("review_requested", Some(task), None, None, None, None, None),
             NotificationAbout::AssignedPlanChanges { task, result } => ("assigned_plan_changes", Some(task), None, None, None, None, Some(result)),
@@ -5625,6 +5631,8 @@ impl SqliteTx<'_> {
                             v["state"] = state.into();
                         } else if state.as_deref() == Some(SETTLED) {
                             v["settled"] = true.into();
+                        } else if let Some(via) = state.as_deref().and_then(|s| s.strip_prefix(VIA)) {
+                            v["via"] = via.into();
                         }
                         v["kind"] = kind.into();
                     } else if matches!(kind.as_str(), "review_requested" | "assigned_plan_changes" | "assigned_plan_revision_ready" | "assigned_plan_revision_decided" | "assigned_plan_successor_ready" | "assigned_plan_successor_decided") {
@@ -5683,7 +5691,7 @@ impl SqliteTx<'_> {
         let (theirs, review) = (note_to_reader(&[&HANDED[..], &WANTED].concat()), note_to_reader(&TO_REVIEW));
         self.exec(
             &format!(
-                "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NULL AND ( \
+                "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NOT '{SETTLED}' AND ( \
                  (kind = 'task_assigned' AND (?3 OR address IS NOT ?2)) OR \
                  ({theirs} AND (?3 OR 'user:' || recipient_id IS NOT ?2)) OR (?3 AND {review}))"
             ),

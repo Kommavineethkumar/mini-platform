@@ -1197,7 +1197,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (query) r.push(...selRows);
     if (scope === "all") r.push(...here.items, ...sort.after);
     // The focused Agent's skills (SRC-21), in their own group (placed below). A skill that matches is a match.
-    const skills = scope === "all" && !locked && paneSkills && paneSkills.itemId === skillPane ? skillRows(paneSkills.skills, query, paneSkills.itemId) : [];
+    const skills = scope === "all" && !locked && paneSkills && paneSkills.itemId === skillPane && (query || focusedAgent) ? skillRows(paneSkills.skills, query, paneSkills.itemId) : [];
     // One row that opens the Agent's Skills sheet: found by typing skills, browse or try, and last in the idle skills list.
     if (scope === "all" && !locked && agent) {
       const browse = browseRow(skills.length && !query ? "skills" : query, true);

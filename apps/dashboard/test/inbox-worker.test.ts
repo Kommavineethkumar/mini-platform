@@ -7,7 +7,7 @@ it("keeps concurrent worker submissions in separate keys", async () => {
   const ctx = { cap: async (_cap: string, op: string, args: any) => {
     if (op !== "set") throw Error("unexpected operation");
     await Promise.resolve(); data.set(args.key, args.value);
-  }, log: () => {} } as any;
+  }, log: () => {} } as never;
   await Promise.all([
     worker["dashboard.widget.add.v1"]({ title: "One", action: "a.b.v1", template: "metric" }, ctx),
     worker["dashboard.widget.add.v1"]({ title: "Two", action: "a.b.v1", template: "metric" }, ctx),
