@@ -58,6 +58,7 @@ import "../state/seamTether";
 import { SeamMark, seamKey } from "./SeamMark";
 import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";
+import { paneNameGestures } from "./useShellGestures";
 import { CableLayer } from "./CableLayer";
 import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
@@ -195,7 +196,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
   const ask = band ? null : paneAsking(sidebarRows.value, item.id, focused.value?.id);
   return (
     // The band's breadcrumb is a move handle, not window chrome: `nodrag` keeps a press on it from dragging the window.
-    <div class={band ? "phead tb-crumb nodrag" : "phead"} onPointerDown={onPointerDown as any} {...(band ? {} : { "data-mini-region": "shell.pane-header", "data-mini-region-label": "Pane header" })}
+    <div class={band ? "phead tb-crumb nodrag" : "phead"} {...paneNameGestures(item.id)} onPointerDown={onPointerDown as any} {...(band ? {} : { "data-mini-region": "shell.pane-header", "data-mini-region-label": "Pane header" })}
       title={band && onPointerDown ? "Drag to move this view" : undefined} style={band && onPointerDown ? { cursor: "grab" } : undefined}>
       <span class="ico" aria-hidden="true">
         {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={16} fallback={t.icon} />}

@@ -2,7 +2,8 @@
 // person's own copy that wins its name), and put a starter skill back to the original. Every method is guarded: a failure
 // shows its reason in the sheet and never throws. The host does the writing (`skills.write` `update` and `reset`).
 import { editOrigin, usable } from "../core/skills";
-import { looksUnsafe, plainDescription, saveRefusal, checkSteps } from "../core/skillDraft";
+import { BODY_MAX, looksUnsafe, plainDescription, saveRefusal, checkSteps } from "../core/skillDraft";
+import { SKILL_FILE_BODY_CHARS } from "../core/skillFile";
 import type { AgentPlatform, RunContext } from "../core/types";
 import type { SkillsSheetState, UiState } from "./uiState";
 
@@ -53,7 +54,7 @@ export class SkillEditActions {
       return;
     }
     const seq = ++this.seq;
-    this.patch({ edit: { name, origin, phase: "loading", description: skill.description, steps: "" }, reset: undefined, error: undefined, notice: undefined });
+    this.patch({ add: undefined, edit: { name, origin, phase: "loading", description: skill.description, steps: "" }, reset: undefined, error: undefined, notice: undefined });
     let body: Awaited<ReturnType<NonNullable<AgentPlatform["readSkill"]>>>;
     try {
       body = await platform.readSkill(skill.id, this.host.context());
@@ -65,7 +66,9 @@ export class SkillEditActions {
       this.patch({ edit: undefined, error: `Could not open /${name} to change it.` });
       return;
     }
-    this.patch({ edit: { name, origin, phase: "editing", description: body.description || skill.description, steps: body.body } });
+    this.patch({ edit: { name, origin, phase: "editing", description: body.description || skill.description, steps: body.body,
+      // A skill added from a file can be longer than one written here; it must stay possible to change it.
+      ...(body.body.length > BODY_MAX ? { max: SKILL_FILE_BODY_CHARS } : {}) } });
   }
 
   cancel(): void {
@@ -84,7 +87,7 @@ export class SkillEditActions {
     const clean = plainDescription(description);
     if (!clean) return refuse("Add a short description.");
     if (looksUnsafe(clean)) return refuse(UNSAFE_DESCRIPTION);
-    const checked = checkSteps(steps);
+    const checked = checkSteps(steps, edit.max);
     if (!checked.ok) return refuse(checked.message);
     const seq = ++this.seq;
     this.patch({ edit: { ...edit, description, steps, phase: "saving", error: undefined } });
