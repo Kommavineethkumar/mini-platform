@@ -161,6 +161,15 @@ export function installKeepPlace(root: HTMLElement): () => void {
   };
 }
 
+/** The same for a dialog that opens outside every page: `dialog` is a selector for it. It must be one dialog from its first draw to its last. */
+export function useKeepPlaceInDialog(dialog: string): void {
+  useEffect(() => {
+    // The copy of one that is fading out (`data-exit`) is not it.
+    const el = [...document.querySelectorAll<HTMLElement>(`${dialog}:not([data-exit])`)].at(-1);
+    return el ? installKeepPlace(el) : undefined;
+  }, []);
+}
+
 /** `on` false: the page puts focus where it belongs itself, on every change (the setup). */
 export function useKeepPlace(ref: RefObject<HTMLElement>, on = true): void {
   useEffect(() => (on && ref.current ? installKeepPlace(ref.current) : undefined), []);
