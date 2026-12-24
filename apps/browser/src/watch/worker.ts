@@ -384,7 +384,7 @@ export async function tellDue(ctx: Ctx) {
   return tellPerson(ctx, wakes.length ? Math.min(...wakes) : null);
 }
 /** Mini itself: its schedule, or the person in the Browser's own view. */
-function onlyMini(ctx: Ctx): void {
+export function onlyMini(ctx: Ctx): void {
   const a = ctx.actor;
   if (ctx.task || !(a?.kind === "system" || a?.kind === "user" || (a?.kind === "app" && a.appId === BROWSER))) throw fail("forbidden", "Mini runs this by itself.");
 }
