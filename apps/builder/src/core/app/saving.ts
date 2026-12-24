@@ -14,6 +14,8 @@ export const SAVE_LIMITS = {
   entries: 500,
   /** Characters of values in one call. */
   size: 4_000_000,
+  /** The same for one part of a batch, which is not tried again in smaller ones. */
+  part: 1_000_000,
   /** Bytes that may still go out while the page is closed: a browser takes 64 KB for all such calls together. */
   leaving: 60_000,
   /** More changes than this on their way (an import) do not all go out in the moment a page has when it is closed. */
@@ -215,6 +217,47 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
     if (opened && tries === 0) later(Math.max(limits.soonMs, last + limits.everyMs - Date.now()));
     if (tries > 0 || !opened || waiting.size + going.size === limits.many + 1) tell();
   };
+  /**
+   * Changes that belong together (an import, its undo, a copy put back), for a caller that tells the person how it went. They go
+   * out now, behind what waited, in parts that Mini keeps whole or not at all. The first part that does not arrive ends it, and
+   * none of it is tried again. `kept` hears of each part; `sure` is false for one without an answer, which may be there. A value
+   * of null removes.
+   */
+  const batch = async (changes: Array<[string, unknown]>, kept: (keys: string[], sure: boolean) => void): Promise<void> => {
+    await flush();
+    while (running) await running;
+    // What waits by now was changed after this began (the app draws, and keeps its widget): it is newer, and goes after.
+    if (!opened || tries > 0) throw new Error("Mini could not save the last change yet. Try again in a moment.");
+    const entries = new Map(changes.map(([k, value]): [string, Entry] => [k, value === null ? { gone: true } : { value, gone: false }]));
+    const run = async () => {
+      const [sets, drops] = split(entries);
+      for (const part of [...parts(sets, limits.part), ...parts(drops, limits.part)]) {
+        const keys = part.map(([k]) => k);
+        // On its way like any other change, so what Mini tells about these keys meanwhile is looked at afterwards.
+        for (const [k, e] of part) going.set(k, e);
+        try {
+          await send(part, { ms: limits.patienceMs });
+          for (const k of keys) refused.delete(k);
+        } catch (err) {
+          if (!isNo(err as SaveError)) kept(keys, false);
+          throw err;
+        } finally {
+          for (const k of keys) going.delete(k);
+        }
+        kept(keys, true);
+      }
+    };
+    const done = run();
+    running = done.catch(() => undefined).then(() => {
+      running = null;
+      last = Date.now();
+      if (waiting.size > 0) later(limits.soonMs);
+      tell();
+    });
+    const now = running;
+    await now;
+    await done;
+  };
   const find = (key: string): Entry | undefined => waiting.get(key) ?? going.get(key) ?? refused.get(key)?.entry;
 
   return {
@@ -226,6 +269,7 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
       tell();
     },
     flush,
+    batch,
     /** What was saved before is known now: what waited goes out. */
     open: () => {
       opened = true;

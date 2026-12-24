@@ -2,8 +2,9 @@
 // about, what last time left, and what the person wanted to have ready. Pure: it only gathers what Schedule already shows in the
 // event itself, so nobody sees more here than there. GetReadyCard.tsx draws it.
 import type { Brought } from "./bring";
-import { dueSaid, type Left, type NextStep } from "./cameOfIt";
-import { MINUTE, addDays, expandEvents, startOfDay, type Occurrence, type Person, type Stored } from "./model";
+import { dueSaid, type NextStep } from "./cameOfIt";
+import type { Earlier } from "./earlier";
+import { MINUTE, type Occurrence, type Person } from "./model";
 import { samePerson } from "./freeTime";
 import { hasOthers, type Attending, type Turnout } from "./replies";
 import type { LastTime, TalkPoint } from "./talk";
@@ -12,8 +13,6 @@ import type { LastTime, TalkPoint } from "./talk";
 export const READY_BEFORE_MIN = 30, READY_AFTER_MIN = 10;
 /** The most lines each part shows; the event itself has the rest. */
 export const PART_MAX = 3;
-/** How far back last time is looked for: as long as what a meeting left behind is kept. */
-const BACK_DAYS = 90;
 
 /** The meeting to get ready for: the next of the person's own that is near enough. `mine`: they are on it, and did not say no. */
 export function readyFor(occurrences: readonly Occurrence[], now: number, mine: (o: Occurrence) => boolean): Occurrence | null {
@@ -44,18 +43,6 @@ export function whoSaid(t: Turnout | undefined, o: Occurrence, me: Person): stri
   ].filter(Boolean).join(" ");
 }
 
-export interface EarlierLeft { start: number; day: string; left: Left }
-/** The latest earlier time of a repeating event that left something behind: a decision or a next step. */
-export function leftLastTime(event: Stored, before: number, leftOf: (day: string) => Left): EarlierLeft | null {
-  if ((event.value.repeat ?? "none") === "none") return null;
-  const earlier = expandEvents([event], { start: addDays(startOfDay(before), -BACK_DAYS), end: before }).filter((o) => o.value.start < before).sort((a, b) => b.value.start - a.value.start);
-  for (const o of earlier) {
-    const left = leftOf(o.day);
-    if (left.outcomes.length + left.steps.length > 0) return { start: o.value.start, day: o.day, left };
-  }
-  return null;
-}
-
 export interface Line { id: string; text: string; /** Whose it is and when it is due. */ sub?: string }
 export interface Part { lines: Line[]; /** How many more the event has. */ more: number }
 const part = (lines: Line[]): Part => ({ lines: lines.slice(0, PART_MAX), more: Math.max(0, lines.length - PART_MAX) });
@@ -70,9 +57,9 @@ export interface GetReady {
   things: { items: Brought[]; more: number };
 }
 
-export function gather(o: { who: string; points: readonly TalkPoint[]; open: LastTime | null; left: EarlierLeft | null; things: readonly Brought[]; me: Person }): GetReady {
+export function gather(o: { who: string; points: readonly TalkPoint[]; open: LastTime | null; /** The latest earlier time that left next steps. */ left: Pick<Earlier, "start" | "steps"> | null; things: readonly Brought[]; me: Person }): GetReady {
   const points = o.points.filter((p) => !p.done).map((p) => ({ id: p.id, text: p.text }));
-  const steps = o.left ? [...o.left.left.steps].sort((a, b) => Number(samePerson(b.who, o.me)) - Number(samePerson(a.who, o.me))).map((s) => ({ id: s.id, text: s.text, sub: stepSub(s, o.me) })) : [];
+  const steps = o.left ? [...o.left.steps].sort((a, b) => Number(samePerson(b.who, o.me)) - Number(samePerson(a.who, o.me))).map((s) => ({ id: s.id, text: s.text, sub: stepSub(s, o.me) })) : [];
   const open = (o.open?.points ?? []).map((p) => ({ id: p.id, text: p.text, sub: "Not talked about yet" }));
   const start = Math.max(o.open?.start ?? 0, steps.length > 0 ? o.left?.start ?? 0 : 0);
   return {

@@ -297,6 +297,9 @@ export type LabId =
   | "severaltasks"
   | "dueahead"
   | "inboxbrief"
+  | "walkcheckin"
+  | "herealready"
+  | "comesround"
   | "messagesbrief"
   | "findnote"
   | "relatednotes"
@@ -340,6 +343,7 @@ export type LabId =
   | "scripts"
   | "runerrors"
   | "codeleftoff"
+  | "branchwork"
   | "noteconnections"
   | "asknotes"
   | "notetemplates"
@@ -379,7 +383,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage";
+  | "collectpage" | "earliertimes";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -655,15 +659,15 @@ export const LABS: readonly Lab[] = [
   {
     id: "copycall",
     name: "See the command behind an action",
-    get sentence() { return `${isApplePlatform() ? "Hold Option in the command bar or over an app's top-bar actions, or press" : "Press"} Show calls in the command bar's footer${isApplePlatform() ? "" : ` (${formatShortcut("Mod+Shift+.")})`} to see the command line behind each one, ready to copy.`; },
-    get where() { return `Command bar (${formatShortcut("Mod+K")}) and top-bar actions, ${isApplePlatform() ? "holding Option or with" : "with"} Show calls`; },
+    get sentence() { return `${isApplePlatform() ? "Hold Option in the command bar or over an app's top-bar actions, or press" : "Press"} Show commands in the command bar's footer${isApplePlatform() ? "" : ` (${formatShortcut("Mod+Shift+.")})`} to see the command line behind each one, ready to copy.`; },
+    get where() { return `Command bar (${formatShortcut("Mod+K")}) and top-bar actions, ${isApplePlatform() ? "holding Option or with" : "with"} Show commands`; },
     switch: { kind: "core", key: "labs.copycall" },
     place: "commands",
   },
   {
     id: "hyper",
-    name: "Hyper key",
-    get sentence() { return `A layer of Hyper chords (${hyperKeys(osOf(platformKind()))} held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.`; },
+    name: "A spare key for shortcuts",
+    get sentence() { return `A layer of Hyper shortcuts (${hyperKeys(osOf(platformKind()))} held together, or Caps Lock), and a map of the window that lights every Hyper shortcut while you hold it.`; },
     where: "Settings › Shortcuts",
     switch: { kind: "core", key: "labs.hyper" },
     place: "commands",
@@ -791,7 +795,7 @@ export const LABS: readonly Lab[] = [
   // Not from the hub's ranking: a design post's before-and-after line that sweeps a redesign in (state/themeWipe.ts).
   {
     id: "wipe",
-    name: "Theme wipe",
+    name: "New themes sweep across",
     sentence: "A line sweeps across the window and brings in the new theme. Hold both Shift keys to go back to the theme you used before, and let go before the line lands to stay as you are.",
     where: "Settings › Appearance, the Themes gallery, the Look panel, or both Shift keys held",
     switch: { kind: "core", key: "labs.wipe" },
@@ -1754,6 +1758,28 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsInboxBrief" },
   },
   {
+    id: "walkcheckin",
+    name: "Stand-up to check-in",
+    sentence: "The summary at the end of Walk the board also opens a small check-in form filled in from the walk: what is done, next and blocked, with who has it. You edit it, choose how it is going, and post it to the project's check-ins; nothing is sent before you press Post.",
+    where: "Board: More, Walk the board, at the end under Summary",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWalkCheckin" },
+    alsoNeeds: "walkboard",
+  },
+  {
+    id: "herealready",
+    name: "Is it here already?",
+    sentence: "While you type a new task's title, up to three tasks on this board whose titles mean nearly the same show under the box, to open with one press or to ignore.",
+    where: "On a board you can change: New task, or Add task under a column",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsHereAlready" },
+  },
+  {
+    id: "comesround",
+    name: "Tasks that come round",
+    sentence: "Set a task to come round every week, two weeks, month or few days; when its day has come, one line at the top of the board offers a new copy to add, skip or stop.",
+    where: "On a board you can change: open a task, More, then Comes round…",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsComesRound" },
+  },
+  {
     id: "messagesbrief",
     name: "Portal messages as briefs",
     sentence: "Portal's Messages read the way Board's Inbox does: whose turn it is, what is still asked, and an answer beside its question. Put one aside until later, and undo what you just sent.",
@@ -1937,6 +1963,13 @@ export const LABS: readonly Lab[] = [
     sentence: "From half an hour before a meeting, its card in Up next says who is coming, what there is to talk about and what last time left. With \"Have things ready for a meeting\" on, what you put on it opens from there too.",
     where: "Schedule, in Up next",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsGetReady" },
+  },
+  {
+    id: "earliertimes",
+    name: "Earlier times of a meeting",
+    sentence: "A repeating meeting keeps its thread: what was decided on earlier dates, what was to happen next and what nobody got to. One press talks about something again this time.",
+    where: "Schedule, in a repeating event: \"Earlier\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsEarlier" },
   },
   {
     id: "todos",
@@ -2280,6 +2313,13 @@ export const LABS: readonly Lab[] = [
     sentence: "After a few hours away or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button prepares a question for the Agent to catch you up. At most once a day.",
     where: "Editor, when you come back to it after a break",
     switch: { kind: "app", app: EDITOR_APP, key: "labsCodeLeftOff" },
+  },
+  {
+    id: "branchwork",
+    name: "Files for each branch",
+    sentence: "When you change branch, the Editor offers the files you had open on it. Files with unsaved changes stay open. The branch in the status bar lists the others: choose one and the command waits in Terminal for you to start.",
+    where: "Editor, when the branch of your folder changes, and the branch in the status bar",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsBranchWork" },
   },
   {
     id: "runerrors",
@@ -2773,9 +2813,9 @@ export const LABS: readonly Lab[] = [
   // (state/cueSheet.ts, state/cueSheetStore.ts, frame/CueSheet.tsx). No following other people's desks: that would send data.
   {
     id: "cuesheet",
-    name: "Cue sheet",
+    name: "Meeting plan",
     get sentence() { return `Each step sets out your panes, with a brief for the Agent. ${formatShortcut("Mod+Shift+G")} opens the list, then moves on, with Undo. The Agent sees a step, or drafts minutes, only when you press. Kept on this device, shared with no one.`; },
-    get where() { return `Sidebar: the Cue sheet chip while you are in a Room, ${formatShortcut("Mod+Shift+G")}, or the command bar: "Open the cue sheet"`; },
+    get where() { return `Sidebar: the Meeting plan chip while you are in a Room, ${formatShortcut("Mod+Shift+G")}, or the command bar: "Open the meeting plan"`; },
     switch: { kind: "core", key: "labs.cuesheet" },
     place: "sidebar",
   },
