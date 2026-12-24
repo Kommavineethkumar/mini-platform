@@ -543,7 +543,7 @@ body {
 /* When a block really ended: asked under the timer, and changed in a line of its own under a recent block. */
 .went-on, .fixed-end { margin: 0; display: grid; justify-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); text-align: center; overflow-wrap: anywhere; }
 .went-on p { margin: 0; text-wrap: balance; }
-.went-on strong { font-weight: var(--fw-medium); color: var(--ink); }
+.went-on p > strong { font-weight: var(--fw-medium); color: var(--ink); }
 .went-on-b, .fixed-end { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-2); }
 .recent .fixed-end { justify-content: space-between; text-align: start; }
 .recent li:has(.fix-end) { flex-wrap: wrap; }

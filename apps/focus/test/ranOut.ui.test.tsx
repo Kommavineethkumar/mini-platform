@@ -52,6 +52,9 @@ it("somebody who kept working after the time was up adds it in one press, and ca
   expect(document.activeElement).toBe(root.querySelector(".cta"));
   await press("Undo");
   expect(log()).toMatchObject([{ focusedMin: 25 }]);
+  // The next block is asked about like the first.
+  await press("Add 23 min"); await press("Start"); await go(32); await act(async () => { host.tick(); }); await flush();
+  expect(root.querySelector(".fixed-end")).toBeNull(); expect(root.querySelector(".went-on")).not.toBeNull();
 });
 
 it("No is remembered, and a break taken after the block is the same answer", async () => {

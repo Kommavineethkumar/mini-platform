@@ -617,7 +617,7 @@ export function App() {
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   const nowNotes = useNowNotes(teamHere, inFocus, notes, active);
   /** When a finished block really ended (FixEnd.tsx), and the recent block whose end is being changed. */
-  const fixEnd = useFixEnd(draftWorkspace, setAnnouncement, minutesShort, () => refreshDigests.current()), [fixing, setFixing] = useState("");
+  const fixEnd = useFixEnd(draftWorkspace, state?.session?.startedAt, setAnnouncement, minutesShort, () => refreshDigests.current()), [fixing, setFixing] = useState("");
   // Starting or ending a block swaps the whole card, and a button is off while its request runs: both take focus away. It
   // goes to the card that came (the running timer, where Space pauses; else Start), or back to the button that was off.
   const card = useRef<HTMLElement>(null);

@@ -22,11 +22,12 @@ export interface FixEnd {
   undo(): void;
 }
 
-export function useFixEnd(workspace: string | undefined, say: (words: string) => void, minutesSay: (min: number) => string, changed: () => void): FixEnd {
+/** `began`: when the block on the timer was started. With another one the last change is past, and so is its Undo. */
+export function useFixEnd(workspace: string | undefined, began: string | undefined, say: (words: string) => void, minutesSay: (min: number) => string, changed: () => void): FixEnd {
   const [last, setLast] = useState<FixEnd["last"]>(null), [problem, setProblem] = useState(""), [busy, setBusy] = useState(false), [at, setAt] = useState<Place>("timer");
   const here = useRef(workspace);
   here.current = workspace;
-  useEffect(() => { setLast(null); setProblem(""); }, [workspace]);
+  useEffect(() => { setLast(null); setProblem(""); }, [workspace, began]);
   const write = async (d: Ended, end: number): Promise<Ended | null> => {
     if (!workspace || busy) return null;
     setBusy(true); setProblem("");
