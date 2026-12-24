@@ -2222,7 +2222,7 @@ button.todo-strip:hover { background: var(--hover); }
 :root[data-motion="reduced"] .todo li[data-ticked] .box > svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .todo li[data-ticked] .box > svg { animation-name: mini-fade; } }
 /* An environment proposed for a project (EnvironmentCard.tsx) */
-.env-card { margin: var(--sp-2) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--card); }
+.env-card { margin: var(--sp-2) 0; padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .env-card h4 { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .env-card .env-guide { margin: 0 0 var(--sp-2); white-space: pre-line; }
 .env-row { margin: 0 0 var(--sp-2); }
