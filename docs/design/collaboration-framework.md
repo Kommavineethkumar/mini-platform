@@ -503,7 +503,7 @@ Added 2026-12-24. Each comment has one quiet menu (on a pointer over it, with th
 
 ### A question with answers
 
-Added 2026-12-24. "Ask with answers" in the discussion's composer turns the box into a question (200 characters), two to five answers (60 each) and one choice, one answer or several. Teammates pick with one press, and nobody has to count comments (`ui/shell/src/frame/ItemQuestion.tsx`, `state/itemQuestions.ts`, rules in `sdk/types/itemQuestion.ts`, words in `itemQuestionLogic.ts`).
+Added 2026-12-24. "Ask with answers…", under "Ask…" in the discussion's composer, turns the box into a question (200 characters), two to five answers (60 each) and one choice, one answer or several. Teammates pick with one press, and nobody has to count comments (`ui/shell/src/frame/ItemQuestion.tsx`, `state/itemQuestions.ts`, rules in `sdk/types/itemQuestion.ts`, words in `itemQuestionLogic.ts`).
 
 - **The question is a message** in the item's channel, `subject: "question"`, so notifications, unread and the counts are those of any comment. Its body is plain text, "Blue or green?", then a line for each answer, "1. Blue", and "Pick one or several." at the end where that is so. An older Mini and Portal's Messages show that text. Who asks, the words and the answers are read from the message and from nowhere else; one that is not whole is drawn as text. An @ in the question lists people as in a comment (`frame/MentionList.tsx`), and whoever is named finds the question in their inbox, to answer there.
 - **Picking.** A press picks, a press on another answer changes it, a press on one's own takes it back. Each answer has a quiet bar, a count and a tick on one's own; who picked it shows on hover and focus and is in the button's name ("Blue, 2: Priya and Leo"). Before the first pick a line says that everyone in the workspace or project sees who picked what. The press shows at once and goes back, with words, when the Portal did not take it.
@@ -515,6 +515,18 @@ Added 2026-12-24. "Ask with answers" in the discussion's composer turns the box 
 - **Tidied.** Whoever asks or closes takes out entries that say nothing, and closing takes out what was taken back. Over 400 entries, whole closed questions go, the longest untouched first, down to 320; an open one never does. `closed` then tells that picks are missing, and the question says that they are no longer kept instead of showing a wrong result. Entries of a question whose message is not in the discussion are taken out by the next person who looks for it.
 - **Viewers and guests** see the question, the counts and the names, and have nothing to press.
 - **Known limits.** Anyone in the workspace or project can read the room, also of a discussion they are not in; it holds no words. A question cannot be changed after it was sent. In Portal's Messages it is text and cannot be answered. The inbox answers one that names the reader (see Answering in the inbox). An `ask` entry that a teammate's changed Mini writes over makes a closed question open again until it is closed once more. Whoever changes their pick in the moment it is closed loses the earlier one.
+
+### Asking for a look
+
+Added 2026-12-24. "Ask for a look…", under "Ask…" in the composer and as "Ask for a look at Spring plan…" in the command bar, asks up to eight named people whether the item looks good, with a line on what to look at (`ui/shell/src/frame/ItemLook.tsx`, `state/itemLook.ts`, words in `sdk/types/itemQuestion.ts`).
+
+- **It is a question with answers** that names people and has the answers "Looks good" and "Needs changes", so it goes, waits, reaches the inbox, is answered and is closed as the section above says, and an older Mini shows it as that question. Nothing else is stored.
+- **How it stands** is one line at the top of the discussion, for everyone who reads it: "Dana asks for changes. Looks good to Priya. Waiting for Leo." Who was asked comes from the message, who answered from the picks. It is left out for somebody the look still waits for: "Ben asks: Does this look good?" stands there instead.
+- **Changed since.** A teammate's change to the item (the entries of "What changed", which every app writes) after somebody said it looks good reads "Changed since Priya looked." One's own change does not count against one's own answer. What Mini writes itself (the shelf, the discussion, handing on) leaves the item as it was. Both times are the Portal's.
+- **The next step belongs to whoever asked.** "Remind Leo…" puts "@Leo" and a sentence in the composer, to change and send: nothing goes by itself. "Ask again…", once there are changes, opens the form with the same people, and the new look closes the old one.
+- **Needs changes** offers "Say what to change", which starts a comment to whoever asked.
+- **Any open question that names people** says "Waiting for Leo." under its answers.
+- **Known limits.** It is a teammate's word and locks nothing. "What changed" keeps one entry for each person and item, with the last thing done: when that was something Mini did, a change before it is not told, and an item whose app writes no entries never reads as changed. Only a look among the messages on screen stands at the top; one further back comes there when older messages are shown.
 
 ### What changed
 
