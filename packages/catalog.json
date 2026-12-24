@@ -13479,14 +13479,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.8.0",
+    "version": "1.9.0",
     "sha256": "1d96665917a6fa8bcf0afd05061c2e76ae960b4697301ddab76bb1efb1debc45",
     "size": 494838,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23367,14 +23367,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "sha256": "2af738216a05381588d926c9b8a291618cb1c79ba473fa752efceda3e68686e9",
     "size": 664500,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25685,14 +25685,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.2.0",
+    "version": "2.3.0",
     "sha256": "85f1ef964d4f9a022f078a8cb6737a26b15732cd0b50d0511dba01e4270f284f",
     "size": 240506,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25887,6 +25887,43 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "voice.message.v1",
+          "title": "Leave the person a voice message",
+          "description": "Leaves the person a short message they can play later, shown under Messages in Voice. Use it for something worth hearing that can wait, not for an answer in the chat they are reading. Nothing is spoken until they press Play.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "description": "What to say. Plain sentences; markdown is stripped when it is spoken."
+              },
+              "from": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The name of the bot leaving it, as the person sees it. Any other name is shown as Mini."
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
         }
       ],
       "capabilities": [
@@ -25904,7 +25941,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. No recording is kept."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. No recording is kept."
         },
         {
           "id": "actions.invoke",
@@ -25931,7 +25968,7 @@
           "key": "wake",
           "type": "enum",
           "title": "When a session starts",
-          "description": "listen: start listening at once. tap: open Voice and wait until you tap the orb. (A spoken wake word is not available yet.)",
+          "description": "listen: start listening at once. tap: open Voice and wait until you tap the microphone. (A spoken wake word is not available yet.)",
           "options": [
             "listen",
             "tap"
@@ -25975,6 +26012,13 @@
           "type": "string",
           "title": "Speech recognition",
           "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
+          "default": ""
+        },
+        {
+          "key": "speakProvider",
+          "type": "string",
+          "title": "Speak with",
+          "description": "A provider id from Settings › Models that speaks the answers, or empty for this computer's own voice.",
           "default": ""
         },
         {
@@ -26034,7 +26078,7 @@
           "key": "keepRecent",
           "type": "boolean",
           "title": "Keep my last 5 transcripts",
-          "description": "Keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. They stay in Mini and no recording is kept. Turning this off deletes them at once.",
+          "description": "Keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. They stay in Mini and no recording is kept. Turning this off deletes them at once.",
           "default": true
         }
       ],
@@ -26044,13 +26088,11 @@
           "class": "transcripts"
         },
         {
-          "prefix": "voice.recent",
+          "prefix": "voice.messages",
           "class": "transcripts"
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
@@ -26062,7 +26104,9 @@
           "features": [
             "level-signal",
             "controls",
-            "history"
+            "history",
+            "calls",
+            "messages"
           ]
         }
       ],
@@ -26096,11 +26140,12 @@
           "preview": {
             "kind": "list",
             "title": "Voice",
+            "subtitle": "settings",
             "items": [
               {
                 "id": "shortcut",
-                "title": "Talk shortcut",
-                "subtitle": "⌘/Ctrl+Shift+Space",
+                "title": "⌘/Ctrl+Shift+Space",
+                "subtitle": "Talk shortcut",
                 "icon": "keyboard",
                 "open": {
                   "app": "dev.mini.voice",
@@ -26154,7 +26199,7 @@
         {
           "id": "recent",
           "title": "Recent transcripts",
-          "description": "The last things you said to Voice, with when and which bot they went to. Only while Keep my last 5 transcripts is on.",
+          "description": "Your last 5 requests to Voice, while Keep my last 5 transcripts is on.",
           "action": "voice.widget.recent.v1",
           "sizes": [
             "s",
@@ -26175,6 +26220,7 @@
           "preview": {
             "kind": "list",
             "title": "Recent transcripts",
+            "subtitle": "requests",
             "items": [
               {
                 "id": "t0",
