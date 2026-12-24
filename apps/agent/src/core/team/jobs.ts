@@ -2,7 +2,7 @@
 // in plain words when it could not finish, and leaves nothing half done on the list.
 import { clearRoom, type CopyRoom, LEFT, LOOK_ONLY, OFFLINE, type OpenRoom, sendCopy, ShareProblem } from "./copy";
 import type { Device, Mine } from "./device";
-import { checkChat, copyRoom, encodeCopy, MAX_COPY_BYTES, newToken, type Person, piecesFor, sha256, type SharedChat, type SharedTurn } from "./shared";
+import { checkChat, copyRoom, encodeCopy, MAX_COPY_BYTES, newToken, type Person, piecesFor, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
 
 /** The list's room: the parts of it used here. */
 export interface ListRoom extends CopyRoom {
@@ -11,7 +11,7 @@ export interface ListRoom extends CopyRoom {
 }
 export interface Desk { open: OpenRoom; list: ListRoom; device: Device; scopeKey: string; me: Person; signal: AbortSignal; now?: () => number }
 /** What the person agreed to on screen. `mine` stays on this device. */
-export interface Parcel { title: string; note: string; turns: SharedTurn[]; mine: Mine }
+export interface Parcel { title: string; note: string; turns: SharedTurn[]; stands?: StandItem[]; mine: Mine }
 
 /** A copy that was started and never listed is cleared away after this long. */
 const ABANDONED_MS = 10 * 60 * 1000;
@@ -76,7 +76,7 @@ async function send(desk: Desk, bytes: Uint8Array): Promise<string> {
   return copy;
 }
 async function pack(parcel: Parcel) {
-  const bytes = encodeCopy(parcel.turns);
+  const bytes = encodeCopy(parcel);
   if (!parcel.turns.length) throw new ShareProblem("Tick at least one message to share.");
   if (bytes.length > MAX_COPY_BYTES) throw new ShareProblem(TOO_LONG);
   return { bytes, facts: { turns: parcel.turns.length, size: bytes.length, pieces: piecesFor(bytes.length), sha256: await sha256(bytes) } };
