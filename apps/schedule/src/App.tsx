@@ -58,11 +58,13 @@ import { TalkAbout, useTalk } from "./TalkView";
 import { YOU_LEAD } from "./turns";
 import { TurnsAbout } from "./TurnsView";
 import { LOST, useTurns } from "./useTurns";
-import { cut, type Meeting } from "./talk";
+import { cut, NAME_MAX, type Meeting } from "./talk";
 import { dayLabel, samePerson, takesTimeOf } from "./freeTime";
 import { addThing, bringTo, broughtTo, sameKey, type BringTo } from "./bring";
 import { followDraft, hasSomething } from "./followUp";
 import { AfterMeeting } from "./AfterMeeting";
+import { duringOf, onNow } from "./during";
+import { DuringCard } from "./DuringCard";
 import { gather, hasReady, readyFor, whoSaid } from "./getReady";
 import { EarlierTimes } from "./EarlierTimes";
 import { GetReady } from "./GetReadyCard";
@@ -2158,6 +2160,17 @@ export function App() {
   // "Get ready for what is next" (Labs, getReady.ts): the nearest meeting of the person's own, and what there is to know before it.
   const isMine = (o: Occurrence): boolean => takesTimeOf(o, me, me) && whoOf(o)?.mine?.answer !== "no";
   const readyNow = labs.getReady ? readyFor(next, now, isMine) : null;
+  // "While a meeting is on" (Labs, during.ts): the point it is at, and a line to write down what came of it.
+  const running = labs.during && talk.state === "ready" ? onNow(next, now, isMine) : null;
+  const runningOf = (o: Occurrence) => {
+    if (o.id !== running?.id || o.private) return null;
+    const meeting: Meeting = { event: o.eventId, day: o.day, start: o.value.start, end: o.value.end };
+    const points = talk.points(meeting), alone = samePerson(o.value.host, me) && !o.value.attendees.some((p) => !samePerson(p, me));
+    // Time blocked out for oneself is no meeting, unless there is something to go through.
+    if (alone && points.length === 0) return null;
+    const people = [me, o.value.host, ...o.value.attendees].map((p) => ({ id: p.id, name: cut(p.name, NAME_MAX) })).filter((p, i, all) => p.name && !p.id.startsWith("name:") && all.findIndex((q) => q.id === p.id) === i);
+    return <DuringCard key={`${o.id}`} title={o.value.title} meeting={meeting} during={duringOf({ points, left: talk.left(meeting), end: o.value.end, now })} talk={talk} people={people} onOpenEvent={() => openOccurrence(o)} />;
+  };
   const readyOf = (o: Occurrence) => {
     if (o.id !== readyNow?.id || hiddenReady.has(`${o.private} ${o.id}`)) return null;
     const kept = labs.bring ? bring.of(bringTo(o.eventId, o.private, o.repeating, o.day).event) : undefined;
@@ -2166,9 +2179,11 @@ export function App() {
     // An event made from a note or a page has that ready from the start.
     const event = stored.find((s) => s.private === o.private && s.id === o.eventId), made = labs.bring && event ? thingSent(withFrom(event).from) : null;
     const all = made && !brought.some((b) => sameKey(b.what) === sameKey(made.what)) ? [{ ...made, id: "from", at: 0 }, ...brought] : brought;
+    // Once it is on, its card says what is being talked about itself.
+    const quiet = o.private || o.id === running?.id;
     const ready = gather({
-      who: whoSaid(whoOf(o), o, me), things: all, me, points: o.private ? [] : talk.points(on), open: o.private ? null : talk.last(on),
-      left: o.private || !o.repeating ? null : talk.earlier(on).find((e) => e.steps.length > 0) ?? null,
+      who: whoSaid(whoOf(o), o, me), things: all, me, points: quiet ? [] : talk.points(on), open: quiet ? null : talk.last(on),
+      left: quiet || !o.repeating ? null : talk.earlier(on).find((e) => e.steps.length > 0) ?? null,
     });
     return { ready, all };
   };
@@ -2280,9 +2295,9 @@ export function App() {
         <section class="next" aria-label="Up next">
           {nextShown.map((o) => {
             const v = o.value;
-            const status = statusOf(v, now), prep = readyOf(o), helps = !!prep && hasReady(prep.ready);
+            const status = statusOf(v, now), prep = readyOf(o), helps = !!prep && hasReady(prep.ready), on = runningOf(o);
             return (
-              <article key={o.id} class={`card ${helps ? "prep " : ""}${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
+              <article key={o.id} class={`card ${helps || on ? "prep " : ""}${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
                   <span class="card-title"><span class="card-kind" title={KIND_LABEL[v.kind]}><Icon name={KIND_ICON[v.kind]} size={13} /></span><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
@@ -2293,6 +2308,7 @@ export function App() {
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
                   {stripActs(o)}
                 </div>
+                {on}
                 {prep && <GetReady key={String(labs.bring)} title={v.title} ready={prep.ready} all={prep.all} onOpenEvent={() => openOccurrence(o)} current={() => roomFor(o.private) !== null}
                   load={(again) => { if (labs.bring) bring.load(bringTo(o.eventId, o.private, o.repeating, o.day).event, again); }}
                   onHide={() => setHiddenReady((had) => new Set([...had, `${o.private} ${o.id}`]))} />}

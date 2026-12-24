@@ -23,6 +23,7 @@ import {
 } from "./boardMap";
 import type { Board } from "./model";
 import "./BoardZoom.css";
+import { onDevice } from "./kept";
 
 /** Creative's `labsBoardMap` setting, followed live; off when Creative is not hosted. */
 export function useBoardMapLab(): boolean {
@@ -33,9 +34,9 @@ export function useBoardMapLab(): boolean {
 
 /** Whether the map shows, kept on this device. Absent means shown. */
 export const MAP_KEY = "creative.boardMap";
-function readMapOn(): boolean { try { return globalThis.localStorage?.getItem(MAP_KEY) !== "off"; } catch { return true; } }
+function readMapOn(): boolean { try { return onDevice.getItem(MAP_KEY) !== "off"; } catch { return true; } }
 function keepMapOn(on: boolean): void {
-  try { if (on) globalThis.localStorage?.removeItem(MAP_KEY); else globalThis.localStorage?.setItem(MAP_KEY, "off"); } catch { /* this visit only */ }
+  try { if (on) onDevice.removeItem(MAP_KEY); else onDevice.setItem(MAP_KEY, "off"); } catch { /* this visit only */ }
 }
 
 /** The map's box in CSS pixels. */

@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { easeOutCubic, sameView, tweenViewport, ZOOM_EASE_MS } from "./motion";
 import type { Layout } from "./spatial";
 import type { Pt, Viewport } from "./tools";
-import { wheelZoom } from "./wheelZoom";
+import { restAtActual, WHEEL_REST_MS, wheelZoom } from "./wheelZoom";
 
 export const ZOOM_MIN = 0.1, ZOOM_MAX = 8, VP_DEBOUNCE_MS = 100;
 export const HOME: Viewport = { x: -40, y: -40, zoom: 1 };
@@ -149,10 +149,19 @@ export function useViewport(host: ViewportHost): ViewportApi {
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, x1 - x0), (h - 80) / Math.max(1, y1 - y0), 1)));
     easeTo({ zoom, x: (x0 + x1) / 2 - w / 2 / zoom, y: (y0 + y1) / 2 - h / 2 / zoom });
   };
+  /** The zoom under way with the wheel or a pinch on a trackpad: where it began, how far it has really gone while the view rests at 100%, and the view it left. */
+  const wheeling = useRef<{ from: number; raw: number; at: number; view: Viewport } | null>(null);
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const v = vpRef.current;
-    if (e.ctrlKey || e.metaKey) { zoomAt(host.local(e), wheelZoom(e.deltaY, platformKind())); return; }
+    if (e.ctrlKey || e.metaKey) {
+      const was = wheeling.current, at = performance.now(), on = was && was.view === v && at - was.at < WHEEL_REST_MS ? was : null;
+      const from = on?.from ?? v.zoom, raw = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, (on?.raw ?? v.zoom) * wheelZoom(e.deltaY, platformKind()))), zoom = restAtActual(raw, from), p = host.local(e);
+      // The board point under the pointer stays under it.
+      setViewport({ zoom, x: v.x + p.x / v.zoom - p.x / zoom, y: v.y + p.y / v.zoom - p.y / zoom });
+      wheeling.current = { from, raw, at, view: vpRef.current };
+      return;
+    }
     // Like Mini's Shell, map a line to 16 CSS pixels. A page moves by the visible span of that axis.
     const mode = e.deltaMode;
     const line = mode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
