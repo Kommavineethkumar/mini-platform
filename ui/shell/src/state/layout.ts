@@ -160,11 +160,15 @@ export function closeView(l: ShellLayout, id: string): Change {
   return { layout: { ...l, mode, items }, id: null, closed: [victim] };
 }
 
-/** Change the number of columns. Extra columns (rightmost first) are closed and returned. */
-export function setMode(l: ShellLayout, mode: Mode): Change {
+/** Change the number of columns. Extra columns (rightmost first) are closed and returned; the one `keep` names stays, whichever it is. */
+export function setMode(l: ShellLayout, mode: Mode, keep?: string | null): Change {
   const cols = columns(l);
   const drop = cols.slice(mode);
   const kept = cols.slice(0, mode);
+  const mine = drop.findIndex((c) => c.id === keep);
+  const last = kept.at(-1);
+  // It is the rightmost of those kept, so it takes the place of that one and not its old column number.
+  if (mine >= 0 && last) { kept.splice(-1, 1, stripCol(drop[mine] as ViewItem)); drop.splice(mine, 1, last); }
   const slots: (ViewItem | null)[] = Array.from({ length: mode }, () => null);
   const unplaced: ViewItem[] = [];
   for (const p of kept) {
