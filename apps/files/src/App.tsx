@@ -1617,7 +1617,8 @@ export function App() {
         action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
     }
     if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
-    if (preview.kind === "csv") return <div class="csv-wrap" role="region" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+    if (preview.kind === "csv") return <section class="csv-wrap" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></section>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{memoJsonTree}</div>;
     // Keep the browser's marked text until composition ends, even if a save receipt rerenders before the first input.
@@ -1849,7 +1850,8 @@ export function App() {
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference">
         <strong>Checkpoint comparison</strong>
         {checkpointComparison?.currentMissing && <p role="status">The current file was missing when Files checked.</p>}
-        <pre aria-label="Comparison lines" tabIndex={0}>{diffShown}</pre>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+        <pre tabIndex={0}>{diffShown}</pre>
       </section>}
     </Sheet>}
     {trashOpen && <TrashSheet onClose={() => setTrashOpen(false)} onRestored={refreshShownFolder} />}
@@ -1859,6 +1861,8 @@ export function App() {
       ? `${restoreTarget.checkpoint.path} is missing. Restoring will recreate it from this checkpoint.`
       : `${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => confirmRestore(restoreTarget)}>Restore file</Button></>}><p class="restore-copy">{restoreTarget.review.currentHash === null
       ? "Files won’t overwrite a file that appears after this comparison."
-      : "Restore only if the current file still matches this comparison."}</p><pre aria-label="Reviewed checkpoint comparison" tabIndex={0} style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreShown}</pre></Dialog>}
+      : "Restore only if the current file still matches this comparison."}</p>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      <pre aria-label="Reviewed checkpoint comparison" tabIndex={0} style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreShown}</pre></Dialog>}
   </main>;
 }

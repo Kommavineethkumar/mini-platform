@@ -489,8 +489,9 @@ export function App() {
   }, [asking, detailId]);
   function onListKey(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".item")];
-    const to = listStep(e.key, rows.indexOf(e.target as HTMLElement), rows.length);
+    const row = e.currentTarget as HTMLElement;
+    const rows = [...(row.closest(".item-list")?.querySelectorAll<HTMLElement>(".item") ?? [])];
+    const to = listStep(e.key, rows.indexOf(row), rows.length);
     if (to === null) return;
     e.preventDefault();
     rows[to]?.focus();
@@ -625,9 +626,9 @@ export function App() {
         </section>}
 
         <div class={`browse${detail ? " with-detail" : ""}`}>
-          {vault.status === "unlocked" && (items.length ? <div class="item-list" onKeyDown={onListKey}>
+          {vault.status === "unlocked" && (items.length ? <div class="item-list">
             {items.map((item, index) => <div key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
-              <button type="button" class="item" tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onClick={() => { setStop(index); setDetail(item); }}>
+              <button type="button" class="item" tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); setDetail(item); }}>
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>

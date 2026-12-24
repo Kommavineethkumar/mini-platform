@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../src/main";
 
-const mock = vi.hoisted(() => ({ items: [] as any[], create: vi.fn(), remove: vi.fn(), totp: vi.fn() }));
+const mock = vi.hoisted(() => ({ items: [] as { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean }[], create: vi.fn(), remove: vi.fn(), totp: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: () => Promise.resolve(),
   on: () => () => {},
@@ -38,7 +38,7 @@ beforeEach(async () => {
   localStorage.clear();
   mock.items = ["Bank", "Chat", "Docs", "Mail"].map(name => ({ id: name, kind: "login", name, site: `https://${name.toLowerCase()}.example`, username: "ava", hasTotp: name === "Mail" }));
   mock.create.mockReset(); mock.remove.mockReset(); mock.totp.mockReset();
-  mock.create.mockImplementation(async (item: any) => { const made = { id: "made", kind: item.kind, name: item.name, hasTotp: false }; mock.items = [...mock.items, made]; return made; });
+  mock.create.mockImplementation(async (item: { kind: string; name: string }) => { const made = { id: "made", kind: item.kind, name: item.name, hasTotp: false }; mock.items = [...mock.items, made]; return made; });
   mock.remove.mockImplementation(async (id: string) => { mock.items = mock.items.filter(item => item.id !== id); return { ok: true, id }; });
   mock.totp.mockResolvedValue({ code: "123456", digits: 6, period: 30, secondsRemaining: 20 });
   await act(async () => render(<App />, host));

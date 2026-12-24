@@ -51,7 +51,7 @@ const focused = () => document.activeElement as HTMLElement;
 const button = (name: string) => { const b = [...root.querySelectorAll<HTMLButtonElement>(".hl-rail button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent?.trim()) === name); if (!b) throw new Error(`no ${name}`); return b; };
 /** Focus a control and press it, as Enter does. */
 const press = async (el: HTMLElement) => { await act(async () => { el.focus(); el.click(); }); await settle(); };
-const mark = (text: string) => S.highlight(page, [{ block: 0, start: article.blocks[0]!.text.indexOf(text), end: article.blocks[0]!.text.indexOf(text) + text.length, text }], "yellow");
+const mark = (text: string) => { const start = (article.blocks[0]?.text ?? "").indexOf(text); return S.highlight(page, [{ block: 0, start, end: start + text.length, text }], "yellow"); };
 
 it("lets Tab reach the article, plain or typeset, with a ring that its own edge cannot cut", async () => {
   await show();
@@ -67,7 +67,7 @@ it("moves to the next highlight after one is removed, and to the rail after the 
   await settle();
   const removes = () => [...root.querySelectorAll<HTMLElement>('.hl-acts button[aria-label="Remove"]')];
   expect(removes()).toHaveLength(3);
-  await press(removes()[1]!);
+  await press(removes()[1] as HTMLElement);
   expect(removes()).toHaveLength(2);
   expect(focused()).toBe(removes()[1]);
   await press(focused());
