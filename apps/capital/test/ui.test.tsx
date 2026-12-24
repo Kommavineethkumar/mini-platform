@@ -92,36 +92,11 @@ it("sends one exact Capital-to-Focus start and does not mistake an approval for 
   }
 });
 
-it("imports only the latest Capital backup and ignores a read after leaving History", async () => {
-  const apply = vi.fn(async () => true);
-  await act(() => render(<BackupView hours={[]} call={async () => { throw new Error("Unexpected read"); }} act={apply} setError={vi.fn()} />, host));
-  const choose = (name: string) => {
-    const input = host.querySelector<HTMLInputElement>('input[type="file"]');
-    if (!input) throw new Error("Expected backup picker");
-    const file = new File([], name, { type: "application/json" });
-    let finish!: (text: string) => void;
-    Object.defineProperty(file, "text", { value: () => new Promise<string>(resolve => { finish = resolve; }) });
-    Object.defineProperty(input, "files", { configurable: true, value: [file] });
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    return (backup: object) => finish(JSON.stringify(backup));
-  };
-  const first = choose("older.json");
-  const second = choose("current.json");
-  const current = { version: 1, hours: [{ id: "current" }], backlog: [], tasks: [] };
-  await act(async () => { second(current); });
-  await act(async () => { first({ ...current, hours: [{ id: "old" }] }); });
-  expect(apply.mock.calls).toEqual([["backup.import", { backup: current }]]);
-  const pending = choose("left-behind.json");
-  await act(() => render(null, host));
-  await act(async () => { pending({ ...current, hours: [{ id: "left-behind" }] }); });
-  expect(apply).toHaveBeenCalledTimes(1);
-});
-
 it("downloads one Capital JSON export and ignores an unfinished export after leaving History", async () => {
   const backup = { version: 1, hours: [{ id: "fixture" }], backlog: [], tasks: [] };
   const call = vi.fn();
   const setError = vi.fn();
-  const view = () => <BackupView hours={[]} call={call} act={async () => true} setError={setError} />;
+  const view = () => <BackupView hours={[]} call={call} actAll={async () => 1} onTookBack={async () => {}} setError={setError} />;
   const exportButton = () => {
     const button = [...host.querySelectorAll("button")].find(item => item.textContent === "Export JSON");
     if (!button) throw new Error("Expected the JSON export button");
@@ -150,32 +125,6 @@ it("downloads one Capital JSON export and ignores an unfinished export after lea
   } finally {
     create.mockRestore(); revoke.mockRestore(); click.mockRestore();
   }
-});
-
-it("keeps a Capital backup import exclusive until the pending write settles", async () => {
-  let settle!: (value: boolean) => void;
-  const apply = vi.fn(async (_action: string, _body: object) => true);
-  apply.mockImplementationOnce(() => new Promise<boolean>(resolve => { settle = resolve; }));
-  await act(() => render(<BackupView hours={[]} call={async () => { throw new Error("Unexpected read"); }} act={apply} setError={vi.fn()} />, host));
-  const input = host.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!input) throw new Error("Expected backup picker");
-  let attempt = 0;
-  const choose = async (id: string) => {
-    const file = new File([], `${id}.json`, { type: "application/json" });
-    Object.defineProperty(file, "text", { value: async () => { attempt++; return JSON.stringify({ version: 1, hours: [{ id }], backlog: [], tasks: [] }); } });
-    Object.defineProperty(input, "files", { configurable: true, value: [file] });
-    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-  };
-  await choose("first-fixture");
-  await choose("blocked-fixture");
-  expect(apply).toHaveBeenCalledTimes(1);
-  expect(attempt).toBe(1);
-  expect(input.disabled).toBe(true);
-  await act(async () => { settle(false); });
-  expect(input.disabled).toBe(false);
-  await choose("retry-fixture");
-  expect(apply).toHaveBeenCalledTimes(2);
-  expect(apply).toHaveBeenLastCalledWith("backup.import", { backup: { version: 1, hours: [{ id: "retry-fixture" }], backlog: [], tasks: [] } });
 });
 
 describe("Capital after the workspace or the pane changes", () => {

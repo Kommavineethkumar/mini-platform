@@ -1,8 +1,10 @@
 // Sending excerpts on (share.ts builds what is sent): Notes' capture sheet, the Agent, a board in Canvas, or the clipboard, each on the person's
 // press, and one quiet line when something did not go.
 import { useMemo, useRef } from "preact/hooks";
+import { saveMarkdown } from "@mini/bring/save";
+import { fileTitle } from "@mini/bring/text";
 import { boardHandoff, boardLeftOut, mini, putOnBoard } from "@mini/sdk";
-import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsMarkdown, notesCapture, type ShareDoc } from "./share";
+import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsFile, excerptsMarkdown, notesCapture, type ShareDoc } from "./share";
 import type { Excerpt } from "./model";
 
 export interface ShareDeps {
@@ -17,6 +19,8 @@ export interface ShareApi {
   ask(docs: readonly ShareDoc[]): void;
   toBoard(docs: readonly ShareDoc[]): void;
   copy(docs: readonly ShareDoc[]): void;
+  /** The same words as a Markdown file. */
+  save(docs: readonly ShareDoc[]): void;
   /** One card, with its PDF and page. */
   copyOne(title: string, e: Excerpt): void;
 }
@@ -65,6 +69,13 @@ export function useShare(deps: ShareDeps): ShareApi {
         } finally { boarding = false; }
       },
       copy(docs) { const n = countOf(docs); if (n) void put(excerptsMarkdown(docs), `${excerptWords(n)} copied`); },
+      save(docs) {
+        const n = countOf(docs), first = docs[0];
+        if (!n || !first) return;
+        const about = docs.length === 1 ? first.title || first.path : `${docs.length} PDFs`;
+        if (saveMarkdown(`${fileTitle(`Excerpts from ${about}`, "Excerpts")}.md`, excerptsFile(docs))) now.current.tell(`${excerptWords(n)} saved as a file`);
+        else now.current.problem("The file could not be saved.");
+      },
       copyOne(title, e) { void put(excerptMarkdown(title, e), "Excerpt copied with its source"); },
     };
   }, []);

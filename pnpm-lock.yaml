@@ -289,6 +289,9 @@ importers:
 
   apps/capital:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -317,6 +320,9 @@ importers:
 
   apps/checkin:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -628,6 +634,9 @@ importers:
 
   apps/focus:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -886,6 +895,9 @@ importers:
 
   apps/reader:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit

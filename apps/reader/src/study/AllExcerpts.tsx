@@ -73,6 +73,7 @@ export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
           <MenuItem icon="agent" onClick={() => { close(); share.ask(docs()); }}>Ask the Agent about these</MenuItem>
           <MenuItem icon="grid" onClick={() => { close(); share.toBoard(docs()); }}>Put on a board</MenuItem>
           <MenuItem icon="copy" onClick={() => { close(); share.copy(docs()); }}>Copy excerpts</MenuItem>
+          <MenuItem icon="download" onClick={() => { close(); share.save(docs()); }}>Save as a file</MenuItem>
           <MenuSep />
           {rest && <MenuItem icon="check" onClick={() => { close(); all.pick(found, true); }}>{selectAll}</MenuItem>}
           <MenuItem icon="x" onClick={() => { close(); all.pick([...all.picked], false); }}>Clear the selection</MenuItem>

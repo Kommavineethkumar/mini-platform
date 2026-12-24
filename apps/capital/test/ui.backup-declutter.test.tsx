@@ -10,7 +10,7 @@ import type { Row } from "../src/core";
 
 const host = document.body.appendChild(document.createElement("div"));
 const hour: Row = { id: "h1", date: "2026-12-15", startTime: "09:00", intention: "Draft", output: "", status: "completed" };
-const view = (hours: Row[]) => <BackupView hours={hours} call={async () => { throw new Error("Unexpected read"); }} act={async () => true} setError={vi.fn()} />;
+const view = (hours: Row[]) => <BackupView hours={hours} call={async () => { throw new Error("Unexpected read"); }} actAll={async () => 1} onTookBack={async () => {}} setError={vi.fn()} />;
 const bar = () => [...(host.querySelector(".actions")?.querySelectorAll("button") ?? [])].map(b => b.textContent || b.getAttribute("aria-label"));
 
 afterEach(() => { render(null, host); vi.restoreAllMocks(); });
@@ -35,10 +35,11 @@ describe("Capital History & backup, decluttered", () => {
     expect(names).toEqual(["capital-hours.csv"]);
   });
 
-  it("shows no 'No file chosen' text beside Import backup", async () => {
+  it("opens a window to choose the file in, and reads nothing before that", async () => {
     await act(() => render(view([hour]), host));
-    expect(host.textContent).not.toContain("No file chosen");
-    expect(host.querySelector('input[type="file"]')).not.toBeNull();
+    expect(host.querySelector('input[type="file"]')).toBeNull();
+    await act(() => { [...host.querySelectorAll("button")].find(b => b.textContent === "Import backup")?.click(); });
+    expect(document.querySelector('[role="dialog"] input[type="file"]')).not.toBeNull();
   });
 
   it("says what to do when there are no hours, and draws no empty output line", async () => {
