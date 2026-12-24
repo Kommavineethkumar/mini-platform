@@ -60,8 +60,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes creative-people-in { from { opacity: 0; transform: scale(.8); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .creative-app .people-here > li, .creative-app .people-here > li[data-here="arriving"] { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .people-here > li, :root[data-motion="reduced"] .creative-app .people-here > li[data-here="arriving"] { transition: none; animation: none; }
-/* The counts break to a second line as one piece, never between a number and its word. */
-.creative-app.session .heading .tally { display: inline-block; white-space: pre; }
 .creative-app.session .heading .kind-item { color: var(--k-ink); }
 
 .creative-notice { flex: none; margin: var(--sp-2) var(--sp-3) 0; }
@@ -542,14 +540,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Opening eases the height in from nothing and fades the words up, in 200 ms. */
 /* Clipped, so nothing in the opening recap (its padding, a heading) shows below the card before its rows are there. */
 .creative-app .recap-body { display: grid; grid-template-rows: 1fr; overflow: hidden; animation: creative-recap var(--dur-enter) var(--ease, ease-out) both; }
-<<<<<<< HEAD
 .creative-app .recap-inner { min-height: 0; max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-25); }
 /* What was agreed, the open questions, then the lanes, side by side (one under another in a narrow window). */
-=======
-/* In a short window it takes a smaller share, so a lane above it still shows a whole card. */
-.creative-app .recap-inner { min-height: 0; max-height: clamp(200px, 100vh - 500px, 40vh); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-25); }
-/* The top cards first, then the lanes side by side under them (one under another in a narrow window). */
->>>>>>> 6349ff55a8 (Creative: a session's narrow and short windows keep their shape)
 .creative-app .recap-cols { display: flex; flex-direction: column; gap: var(--sp-3); }
 .creative-app .recap h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-app .recap-text { overflow-wrap: anywhere; }
@@ -590,17 +582,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
-<<<<<<< HEAD
   /* The field a title is changed in takes the width there is, with Save and Cancel under it. */
   .creative-app.session > .bar .title-input { flex: 1 1 100%; min-width: 0; max-width: none; }
-=======
-  /* A long title gives way to the buttons beside it instead of taking a row of its own and sending More to a third one. */
-  .creative-app.session > .bar > .heading { flex: 1 1 160px; }
-  .creative-app.session > .bar { column-gap: var(--sp-15); }
-  /* The page scrolls as one here, so the open recap is as long as it is rather than a second scroll inside it. */
-  .creative-app .recap-inner { max-height: none; }
-  .creative-app.session > .bar > .grow { display: none; }
->>>>>>> 6349ff55a8 (Creative: a session's narrow and short windows keep their shape)
   /* The Add pill (Labs) rests at the top of the board, where the lane tabs are here: the board opens a band for it above them. */
   .creative-app .work:has(> .pour-dock) { padding-top: calc(var(--sp-3) + var(--hit) + var(--sp-1)); }
   /* The live bar keeps its own line for what is running, and Raise hand and React stay where the finger left them: a
@@ -616,7 +599,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2); transition-delay: 0s; }
 }
 /* On a phone the title gives way further, so the back button, the faces and the two buttons stay on its one row. */
-@media (max-width: 480px) { .creative-app.session > .bar > .heading { flex-basis: 72px; padding-inline-end: var(--sp-1); } .creative-app.session > .bar { column-gap: var(--sp-1); }
+@media (max-width: 480px) { .creative-app.session > .bar > .heading { flex-basis: 72px; padding-inline-end: var(--sp-1); }
+  /* The kind is in its word and its colour: without its icon the counts stay on the same line as it beside the faces. */
+  .creative-app.session > .bar .kind-item > svg { display: none; }
+  .creative-app.session > .bar { column-gap: var(--sp-1); }
   /* The mark and Invite's word (Labs) step aside for the title; the button keeps its plus, and its name for a screen reader. */
   .creative-app.session > .bar > .session-mark { display: none; }
   .creative-app .invite-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
