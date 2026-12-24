@@ -67,10 +67,10 @@ describe("header", () => {
 });
 
 describe("recipes tab", () => {
-  it("offers only the categories that hold a recipe, Yours and Other only when used", async () => {
+  it("offers only the categories that hold a recipe, Yours only when used", async () => {
     const v = await open("recipes");
     try {
-      expect(segments(v.root)).toEqual(["All", "Notes", "Browser", "Developer", "Team"]);
+      expect(segments(v.root)).toEqual(["All", "Notes", "Browser", "Developer", "Team", "Other"]);
       data.recipes = [...BUILTIN, own({ category: "notes" }), own({ id: "own-2", title: "Odd one", category: "other" })];
       await v.rerender();
       expect(segments(v.root)).toEqual(["All", "Notes", "Browser", "Developer", "Team", "Other", "Yours"]);

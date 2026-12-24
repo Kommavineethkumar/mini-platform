@@ -4,6 +4,7 @@
 import { type Recipe, type SideEffect, BOT_TRIGGER } from "./core";
 import { type ListedAction, type PracticeAgent, type PracticeStep, listedOf, practiceRight } from "./practice";
 import { Mixed, keyWords, secretKey } from "./readable";
+import { namesOfItems } from "./runEach";
 
 /** A step that goes over several things says how many. */
 export type PreviewStep = PracticeStep & { times?: number };
@@ -12,9 +13,9 @@ export type PreviewStep = PracticeStep & { times?: number };
 type Does = readonly [before: string, one: string, many: string, after?: string];
 const DOES: Readonly<Record<string, Does>> = {
   "notes.create.v1": ["write", "note", "notes"], "notes.append.v1": ["add to", "note", "notes"], "notes.update.v1": ["change", "note", "notes"],
-  "notes.delete.v1": ["move", "note", "notes", "to Trash"], "notes.restore.v1": ["bring back", "note", "notes"], "notes.import.v1": ["import", "note", "notes"],
+  "notes.copy.v1": ["make", "new note", "new notes", "from it"], "notes.delete.v1": ["move", "note", "notes", "to Trash"], "notes.restore.v1": ["bring back", "note", "notes"], "notes.import.v1": ["import", "note", "notes"],
   "files.write.v1": ["write", "file", "files"], "files.create.v1": ["write", "file", "files"], "editor.write.v1": ["write", "file", "files"],
-  "files.move.v1": ["move", "file", "files"], "files.copy.v1": ["copy", "file", "files"], "files.rename.v1": ["rename", "file", "files"],
+  "files.move.v1": ["move", "file", "files"], "files.copy.v1": ["make", "copy", "copies"], "files.write.many.v1": ["write", "file", "files"], "files.rename.v1": ["rename", "file", "files"],
   "files.trash.v1": ["move", "file", "files", "to Trash"], "files.folder.create.v1": ["make", "folder", "folders"], "files.tidy.apply.v1": ["tidy", "folder", "folders"],
   "files.bookmark.add.v1": ["bookmark", "folder", "folders"], "files.checkpoint.create.v1": ["keep a copy of", "file", "files"],
   "browser.bookmark.add.v1": ["add", "bookmark", "bookmarks"],
@@ -49,12 +50,23 @@ function countOf(s: PreviewStep): number | null {
 /** "A", "A and B", "A, B and C". */
 const andList = (l: readonly string[]): string => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
 
+/** What a tidy would move, from the plan a step before it made. */
+function planOf(s: PreviewStep, all: readonly PreviewStep[]): { files: number; folders: number } | undefined {
+  if (s.action !== "files.tidy.apply.v1" || !isRecord(s.input)) return undefined;
+  const digest = s.input.expectedDigest;
+  const plan = all.find((p) => p.action === "files.tidy.plan.v1" && isRecord(p.output) && typeof digest === "string" && p.output.digest === digest)?.output;
+  return isRecord(plan) && typeof plan.count === "number" && Array.isArray(plan.groups) ? { files: plan.count, folders: plan.groups.length } : undefined;
+}
+
 /** "write 1 note and move 12 files", the same kinds of work counted together, in the order they come. */
-function workOf(steps: readonly PreviewStep[], sideOf: (action: string) => SideEffect | "unknown"): string {
+function workOf(steps: readonly PreviewStep[], sideOf: (action: string) => SideEffect | "unknown", all: readonly PreviewStep[]): string {
   const kinds = new Map<string, { does: Does; n: number | null }>();
   for (const s of steps) {
-    const permanent = s.action === "notes.delete.v1" && isRecord(s.input) && s.input.permanent === true;
-    const does = permanent ? (["delete", "note", "notes", "for good"] as const) : DOES[s.action] ?? OTHER[sideOf(s.action)];
+    const input = isRecord(s.input) ? s.input : {};
+    const tidy = planOf(s, all);
+    if (tidy) { kinds.set(`tidy ${kinds.size}`, { does: ["move", "file", "files", `into ${tidy.folders === 1 ? "1 folder" : `${tidy.folders} folders`}`], n: tidy.files }); continue; }
+    const does = s.action === "notes.delete.v1" && input.permanent === true ? (["delete", "note", "notes", "for good"] as const)
+      : s.action === "notes.append.v1" && input.replace === true ? (["update", "note", "notes"] as const) : DOES[s.action] ?? OTHER[sideOf(s.action)];
     const key = does.join("|");
     const n = countOf(s), before = kinds.has(key) ? (kinds.get(key)?.n ?? null) : 0;
     kinds.set(key, { does, n: n === null || before === null ? null : before + n });
@@ -67,7 +79,7 @@ export function previewLine(steps: readonly PreviewStep[], agent: PracticeAgent 
   const list = listedOf(actions);
   const sideOf = (a: string) => list.get(a)?.side ?? "unknown";
   const by = (...f: PreviewStep["fate"][]) => steps.filter((s) => f.includes(s.fate));
-  const work = workOf(by("held"), sideOf), asked = workOf(by("asks"), sideOf);
+  const work = workOf(by("held"), sideOf, steps), asked = workOf(by("asks"), sideOf, steps);
   const agentToo = !!agent?.reached;
   const out: string[] = [];
   if (work) out.push(`Would ${work}${agentToo ? ", then ask Mini’s agent to do the rest" : ""}.`);
@@ -102,6 +114,16 @@ export function wouldWrite(input: unknown, names: Readonly<Record<string, string
   if (!isRecord(input)) return { facts: {}, more: input !== undefined && input !== null };
   const at = TEXT_KEYS.find((k) => isText(input[k]) && !secretKey(k));
   const facts: Record<string, unknown> = {};
+  // Files to write: the one there is as it would read, several by their names.
+  const files = Array.isArray(input.files) && input.files.every((f) => isRecord(f) && (typeof f.name === "string" || f.name instanceof Mixed)) ? (input.files as Record<string, unknown>[]) : [];
+  if (files.length && at === undefined) {
+    const { files: _all, ...rest } = input;
+    const [one] = files;
+    const inside = files.length === 1 && isText(one?.content) ? { text: one.content } : {};
+    const names = files.length === 1 ? { File: one?.name } : { Files: namesOfItems(files.map((f) => (typeof f.name === "string" ? f.name : "")), files.length) };
+    const w = wouldWrite(rest);
+    return { ...inside, facts: { ...w.facts, ...names }, more: true };
+  }
   let more = false;
   for (const [k, v] of Object.entries(input)) {
     if (k === at || v === undefined || v === null || v === "") continue;
@@ -117,8 +139,11 @@ export interface Found extends WouldWrite {
   list?: unknown[];
 }
 
-/** What a step found, without the wrapping an app's answer comes in: the text of the one note it read, the list it was given. */
-export function whatFound(output: unknown): Found {
+/**
+ * What a step found, without the wrapping an app's answer comes in: the text of the one note it read, the list it was given.
+ * `asked`: what it was given, which an answer that says it again ("Path: Downloads") doesn't have to.
+ */
+export function whatFound(output: unknown, asked?: unknown): Found {
   let v = output;
   for (let i = 0; i < 2 && isRecord(v); i++) {
     const inner = Object.entries(v).filter(([, x]) => x !== undefined && x !== null);
@@ -133,7 +158,7 @@ export function whatFound(output: unknown): Found {
   const lists = Object.entries(v).filter(([, x]) => Array.isArray(x));
   if (w.text === undefined && lists.length === 1) return { list: lists[0]?.[1] as unknown[], facts: {}, more: true };
   // A yes or no and the times are for the details; so is a title the text opens with.
-  const facts = Object.fromEntries(Object.entries(w.facts).filter(([k, x]) => typeof x !== "boolean" && typeof x !== "number" && k !== "kind" && !(k === "title" && typeof x === "string" && typeof w.text === "string" && w.text.trimStart().replace(/^#+\s*/, "").startsWith(x))));
+  const facts = Object.fromEntries(Object.entries(w.facts).filter(([k, x]) => typeof x !== "boolean" && typeof x !== "number" && k !== "kind" && !(isRecord(asked) && k in asked) && !(k === "title" && typeof x === "string" && typeof w.text === "string" && w.text.trimStart().replace(/^#+\s*/, "").startsWith(x))));
   return { ...(w.text !== undefined ? { text: w.text } : {}), facts, more: true };
 }
 

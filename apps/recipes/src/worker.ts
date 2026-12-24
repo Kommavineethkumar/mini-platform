@@ -97,6 +97,7 @@ import { nextRunOf } from "./skip";
 import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { type EachOutput, runEach } from "./runEach";
+import { fitInput, schemaOf } from "./fitInput";
 import { textList } from "./textList";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
@@ -948,7 +949,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     }
     const rule = failRule(step, own ? { side: own.side, app: "dev.mini.recipes" } : host, failLab);
     const doOnce = (vars: Record<string, unknown>) => {
-      const input = fillInput(step.action, step.input ?? {}, vars) as Record<string, unknown>;
+      const filled = fillInput(step.action, step.input ?? {}, vars) as Record<string, unknown>;
+      const input = own ? filled : fitInput(filled, schemaOf(step.action, host), { raw: step.input, vars });
       return tryStep(() => (own ? own.run(input, ctx, o.tz) : ctx.invoke(step.action, input)), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
     };
     if (step.each) {

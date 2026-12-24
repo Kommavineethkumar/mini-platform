@@ -19,6 +19,7 @@ import { type OnFail, type Recipe, type RecipeStep, type SideEffect, BOT_TRIGGER
 import { type EachOutput, nameOfItem, namesOfItems } from "./runEach";
 import { EACH_ASKS, MAX_EACH, eachAsks, eachThing, needOf, needsRun, whenWords } from "./stepEach";
 import { gateStep } from "./stepGate";
+import { fitInput, schemaOf } from "./fitInput";
 import { type Part, Mixed, maskSecrets, secretKey } from "./readable";
 
 /**
@@ -67,7 +68,7 @@ export interface PracticeResult {
   line: string;
 }
 
-export interface ListedAction { id: string; appId?: unknown; sideEffect?: unknown }
+export interface ListedAction { id: string; appId?: unknown; sideEffect?: unknown; /** Its JSON schema. */ input?: unknown }
 
 export interface PracticeDeps {
   now: number;
@@ -100,7 +101,7 @@ const READS: ReadonlySet<string> = new Set([
   "files.bookmark.list.v1", "files.checkpoint.diff.v1", "files.checkpoint.list.v1", "files.large.v1", "files.list.v1", "files.read.v1", "files.search.v1", "files.tidy.plan.v1", "files.trash.list.v1",
   "focus.presets.list.v1", "focus.widget.active.v1",
   "moldable.page.read.v1", "moldable.pages.list.v1", "moldable.search.v1",
-  "notes.about.v1", "notes.backup.v1", "notes.export.v1", "notes.get.v1", "notes.list.v1", "notes.revisions.list.v1", "notes.search.v1", "notes.todos.open.v1", "notes.todos.ticked.v1", "notes.trash.list.v1",
+  "notes.about.v1", "notes.backup.v1", "notes.export.v1", "notes.get.v1", "notes.list.v1", "notes.revisions.list.v1", "notes.search.v1", "notes.todos.open.v1", "notes.todos.ticked.v1", "notes.trash.list.v1", "notes.unchanged.v1",
   "platform.activity.recent.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.status.v1", "platform.guide.v1", "platform.reminder.list.v1", "platform.store.get.v1", "platform.store.list.v1",
   "recipes.activity.v1", "recipes.kept.list.v1", "recipes.list.v1", "recipes.text.list.v1",
   "schedule.events.list.v1",
@@ -302,7 +303,10 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     const list = Array.isArray(gate.list) ? gate.list : undefined;
     if (step.each && !list && gate.waits === undefined) { ends = true; put(i, { fate: "failed", why: "There is no list to go through, so a real run would stop here." }); continue; }
     const first = list ? { ...vars, item: list[0], itemNumber: 1 } : step.each ? { ...vars, [ITEM_FROM]: (needOf(step.each, unknown) ?? 1) - 1 } : vars;
-    const { value, needs: inputNeeds } = renderInput(step.input ?? {}, first, unknown, step.action);
+    const schema = schemaOf(step.action, listed === aborted ? [] : listed);
+    const { value: filled, needs: inputNeeds } = renderInput(step.input ?? {}, first, unknown, step.action);
+    // Shown as the person chose it ("Kind and month"); only a list takes the place of the text it would read as.
+    const value = Object.fromEntries(Object.entries(fitInput(filled as Record<string, unknown>, schema, { raw: step.input, vars: first })).map(([k, v]) => [k, typeof v === "object" ? v : (filled as Record<string, unknown>)[k]]));
     const needs = inputNeeds ?? gate.waits;
     const extra = [
       ...(gate.found ? [`It runs because ${gate.found}.`] : gate.waits !== undefined && step.when ? [`It runs ${whenWords(step.when, recipe.inputs)}.`] : []),
@@ -319,7 +323,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     const after = changed.get(placeOf(step.action));
     if (after !== undefined) { leaveHere("waits", `It only reads, but step ${after} may change what it finds, so it waits for a real run.`, value); continue; }
 
-    const ask = (at: Record<string, unknown>) => orStop(d.call(step.action, { ...(fillInput(step.action, step.input ?? {}, at) as Record<string, unknown>), ...QUIET[step.action] }, d.signal), d.signal);
+    const ask = (at: Record<string, unknown>) => orStop(d.call(step.action, { ...fitInput(fillInput(step.action, step.input ?? {}, at) as Record<string, unknown>, schema, { raw: step.input, vars: at }), ...QUIET[step.action] }, d.signal), d.signal);
     /** Read for each thing in the list, as a run does, into one answer. */
     const askEach = async (all: readonly unknown[]) => {
       const items: unknown[] = [];
