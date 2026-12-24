@@ -273,7 +273,8 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   };
   // Without the host's card the cells carry only what the step already says; a cell without data is left out, never guessed.
   const hint = inputHint(swaps ? swapped : step.input);
-  const app = step.action && step.kind === "tool" ? step.action.split(".")[0] : undefined;
+  // The app by its own name ("Notes"); the id's first word only when the catalog does not hold the action.
+  const app = step.action && step.kind === "tool" ? c.state?.actions?.find((a) => a.id === step.action)?.appName || step.action.split(".")[0] : undefined;
   const placed = review?.path ?? step.diff?.path;
   const place = placed === undefined ? undefined : numbersMasked(placed);
   const where: ApprovalCell | undefined = place ? (app ? { text: place, sub: app } : place) : app;
@@ -281,7 +282,11 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const expires = expiresIn(step.requestExpiresAt);
   const riskClass = card?.riskClass ?? step.risk;
   const title = card?.title ?? stepTitle.split(" · ")[0];
-  const whatCell: ApprovalCell = card ? card.what.text : hint ? { text: stepTitle, sub: hint } : stepTitle;
+  // The compact card draws no sub line: a What that only repeats the title gives its place to the words of the input, or
+  // is left out when all the input holds is an id (the review shows the item itself).
+  const asked = swaps ? swapped : step.input;
+  const words = hint && typeof asked === "object" ? inputHint({ ...asked, id: undefined }) : "";
+  const whatCell: ApprovalCell = card ? card.what.text : sameAsTitle(stepTitle, title) ? words || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
   return (
     <div ref={root} class="req-thread req-card">
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}

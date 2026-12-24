@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { markActed } from "@mini/kit";
 import type { ApprovalRequest } from "@mini/types";
 import { inboxOpen } from "../state/inbox";
 import type { ShellApp } from "../api/client";
@@ -137,4 +138,21 @@ it("opens on the Agents tab when asked, also while the inbox is showing Team", (
   act(() => { openAgentsInbox(); });
   expect(inboxOpen.value).toBe(true);
   expect(must(panel()).querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Agents · 2");
+});
+
+it("a declined row fades where it stood, and its picture is no row: the keyboard goes to the next one", async () => {
+  const plays = HTMLElement.prototype as unknown as { animate?: unknown };
+  const had = plays.animate;
+  plays.animate = () => ({ cancel() {}, onfinish: null, oncancel: null });
+  const place = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 10, left: 0, top: 10, right: 300, bottom: 50, width: 300, height: 40, toJSON: () => ({}) });
+  try {
+    act(() => { pendingRequests.value = [request("r7", "dev.mini.agent", 1), request("r8", "dev.mini.agent", 2)]; });
+    markActed();
+    act(() => { pendingRequests.value = [request("r8", "dev.mini.agent", 2)]; });
+    const gone = must([...document.querySelectorAll("[data-exit]")].find((el) => el.textContent?.includes("Run r7")));
+    expect(gone.hasAttribute("inert")).toBe(true);
+    press("Home", must(rows().find((r) => !r.closest("[data-exit]"))));
+    expect((document.activeElement as HTMLElement).dataset.inboxRow).toBe("request/r8");
+    expect(document.activeElement?.closest("[data-exit]")).toBeNull();
+  } finally { place.mockRestore(); plays.animate = had; }
 });

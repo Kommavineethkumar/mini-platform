@@ -1,0 +1,53 @@
+// The trips: the one that is on, or the next one, large; the others under it; past ones folded away.
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, IconButton, ListRow } from "@mini/kit";
+import type { TripRow } from "./core";
+import { whenOf } from "./cards";
+import { moveRows, type Tab } from "./shared";
+import { progressText } from "./packs";
+import { dots } from "./parts";
+import type { TripList } from "./worker";
+
+const STARTERS = ["Weekend away", "Summer holiday", "Family visit"];
+
+function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen: (id: string, tab?: Tab) => void }) {
+  const next = list.next?.id === row.id ? list.next : undefined;
+  return (
+    <section class="tr-main" aria-label={row.name} data-id={row.id}>
+      <button type="button" class="tr-main-open" onClick={() => onOpen(row.id)}>
+        <span class="tr-when">{row.when}</span>
+        <span class="tr-name">{row.name}</span>
+        <span class="muted">{dots(row.dates, row.places)}</span>
+      </button>
+      {next && next.plan.length > 0 && (
+        <dl class="tr-next">{next.plan.slice(0, 3).map((e) => <div key={`${e.id} ${e.day}`}><dt class="num">{whenOf(e, list.today)}</dt><dd>{e.text}{e.what && <span class="muted">{`\u00a0· ${e.what}`}</span>}</dd></div>)}</dl>
+      )}
+      {next && next.packing.total > 0 && (
+        <button type="button" class="tr-main-pack" onClick={() => onOpen(row.id, "packing")}>
+          <span class="tr-bar"><span class="tr-grow">Packing</span><span class="muted num">{progressText(next.packing)}</span></span>
+          <span class="tr-track" aria-hidden="true"><span style={{ width: `${(next.packing.packed / next.packing.total) * 100}%` }} /></span>
+        </button>
+      )}
+    </section>
+  );
+}
+
+export function TripsPage({ list, onOpen, onAdd, onMore }: { list: TripList; onOpen: (id: string, tab?: Tab) => void; onAdd: (name?: string) => void; onMore: (e: MouseEvent) => void }) {
+  const { trips } = list, first = trips[0], main = first && first.status !== "past" ? first : undefined;
+  const others = trips.filter((t) => t !== main && t.status !== "past"), past = trips.filter((t) => t.status === "past");
+  const rows = (some: readonly TripRow[]) => (
+    <ul class="tr-card" onKeyDown={moveRows}>{some.map((t) => <li key={t.id} data-id={t.id}><ListRow size="lg" wrap data-col="open" title={t.name} onClick={() => onOpen(t.id)} sub={dots(t.status !== "past" && t.when, t.dates, t.places)} /></li>)}</ul>
+  );
+  const more = list.deleted.length > 0 && <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />;
+  if (!trips.length) return (
+    <EmptyPanel fill level={2} icon="map" title="Where to next?" body="Keep the plan, the bookings and the packing list of a trip together in one place."
+      action={{ label: "Add trip", onClick: () => onAdd(), haspopup: "dialog" }} actions={more}>
+      <ChipGroup label="Start with one of these" class="tr-starters">{STARTERS.map((s) => <Chip key={s} icon="plus" haspopup="dialog" onClick={() => onAdd(s)}>{s}</Chip>)}</ChipGroup>
+    </EmptyPanel>
+  );
+  return <>
+    <header class="tr-head"><h1 class="tr-grow">Trips</h1><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAdd()}>Add trip</Button>{more}</header>
+    {main ? <MainTrip row={main} list={list} onOpen={onOpen} /> : <EmptyPanel size="compact" icon="map" title="No trip coming up" />}
+    {others.length > 0 && <section aria-labelledby="tr-others"><h2 id="tr-others" class="tr-sec">Later</h2>{rows(others)}</section>}
+    {past.length > 0 && <Disclosure title={`Past trips (${past.length})`} defaultOpen={!main && !others.length}>{rows(past)}</Disclosure>}
+  </>;
+}

@@ -8,6 +8,9 @@ import { basename, requirePdfPath } from "./policy";
 import { readingScreen } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
+import { excerptsOn } from "./keptExcerpts";
+import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/library";
+import { studyKey } from "./study/model";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type ReaderActions = {
@@ -130,6 +133,22 @@ async function library(ctx: WorkerCtx, max?: number): Promise<DocRecord[]> {
   return records.filter((r): r is DocRecord => !!r && typeof r.path === "string");
 }
 
+/** The Reader's storage as study/library.ts reads it, from the worker. */
+const studyStore = (ctx: WorkerCtx) => ({
+  get: async <T>(key: string): Promise<T | undefined> => (await kv.get<T>(ctx, key)) ?? undefined,
+  getPrefix: async <T>(prefix?: string, limit?: number): Promise<{ key: string; value: T }[]> => {
+    const r = await ctx.cap<{ entries?: { key: string; value: T }[] } | null>("storage.kv", "getPrefix", { prefix, limit });
+    return Array.isArray(r?.entries) ? r.entries : [];
+  },
+  list: async (prefix?: string): Promise<string[]> => (await ctx.cap<{ keys?: string[] } | null>("storage.kv", "list", { prefix }))?.keys ?? [],
+});
+
+/** What the person excerpted from one PDF of the workspace. */
+async function studyOf(ctx: WorkerCtx, path: string): Promise<PdfExcerpts | undefined> {
+  const { workspace } = ctx.context, key = studyKey(workspace, path), at = pathOfKey(key, workspace);
+  return at ? studyFrom(at, await kv.get<unknown>(ctx, key)) ?? undefined : undefined;
+}
+
 export default defineWorker<ReaderActions>({
   /** The Reader's own recents: for the Reader, the person and Mini; anyone else hears an empty library (kept.ts `listsLibrary`). */
   async "reader.library.list.v1"(input, ctx) {
@@ -182,17 +201,17 @@ export default defineWorker<ReaderActions>({
     return readingScreen(listsLibrary(ctx.actor as never, ctx.task) ? await library(ctx, MAX_RECENT) : []);
   },
 
-  /** `kept.items` v1 (kept.ts): the recent PDFs, for the Notes app acting for the person and nobody else. */
+  /** `kept.items` v1 (kept.ts): the recent PDFs and, with Study on, the excerpts, for the Notes app acting for the person and nobody else. */
   async "reader.kept.list.v1"(input, ctx) {
     if (!readsLibrary(ctx.actor as never, ctx.task)) return EMPTY_LIST;
-    return keptList(input ?? {}, await library(ctx, MAX_RECENT), docKey);
+    return keptList(input ?? {}, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await loadStudies(studyStore(ctx), ctx.context.workspace) : undefined);
   },
 
-  /** `kept.items` v1 "about": a document is where the person stopped reading it; any other subject has nothing. */
+  /** `kept.items` v1 "about": a document is where the person stopped reading it; with Study on, what they excerpted from it; any other subject has nothing. */
   async "reader.kept.about.v1"(input, ctx) {
     const subject = parseKeptSubject((input as { subject?: unknown } | undefined)?.subject);
     if (!readsLibrary(ctx.actor as never, ctx.task) || subject?.kind !== "document") return keptAbout(input ?? {}, null, [], docKey);
-    return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey);
+    return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await studyOf(ctx, subject.path) : undefined);
   },
 
   async "reader.widget.continue.v1"(input, ctx) {

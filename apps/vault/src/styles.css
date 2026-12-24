@@ -112,6 +112,11 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-15);
 }
 
+/* A deleted item that can still be kept: one quiet line where the list begins. */
+.held-delete { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
+.held-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.held-text strong { color: var(--ink); font-weight: var(--fw-medium); }
+
 /* Buttons are the kit's Button (primary, ghost, danger); only the ghost Delete is tinted. */
 .btn.danger-text { color: var(--danger-ink); }
 .btn.danger-text:hover:not(:disabled) { background: var(--danger-wash); color: var(--danger-ink); }
@@ -571,6 +576,7 @@ h1, h2, h3, p { margin: 0; }
 .gen-option input { flex: none; margin: var(--sp-05) 0 0; accent-color: var(--ink); }
 .gen-option small { display: block; font-size: var(--fs-meta); color: var(--muted); text-wrap: pretty; }
 .studio > .gen-option { margin-top: 0; }
+.gen-worth { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; text-wrap: pretty; }
 
 .strength {
   display: inline-flex;
@@ -626,9 +632,50 @@ h1, h2, h3, p { margin: 0; }
 .reuse-note > svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink, var(--muted)); }
 .reuse-note small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 
+/* Changing a password (ChangePassword.tsx), and when an item was last changed */
+.changed-note { margin: 0 0 var(--sp-25); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; }
+.changed-note small { display: block; color: var(--muted); font-size: var(--fs-meta); text-wrap: pretty; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.change-title { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.change-steps { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.change-step { display: flex; gap: var(--sp-2); }
+.change-n {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-round);
+  background: var(--fill2);
+  color: var(--ink2);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+.change-step.now .change-n { background: var(--ink); color: var(--ground); }
+.change-body { flex: 1; min-width: 0; }
+.change-body h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 20px; color: var(--ink2); }
+.change-step.now h4 { color: var(--ink); font-weight: var(--fw-semibold); }
+.change-body p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair)); }
+.change-ask p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.change-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
+.change-body .secret-box + p { margin-top: var(--sp-15); }
+.change-link { border: 0; padding: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* The card is narrow, so the generator is part of it rather than a card in a card, and its buttons go under the password. */
+.change-card .studio { padding: 0; margin-top: var(--sp-2); background: none; box-shadow: none; }
+.change-card .secret-box { flex-wrap: wrap; margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); }
+.change-card .secret-box input { height: 28px; flex: 1 1 100%; }
+.change-card .checks { flex-wrap: wrap; }
+/* One generator at a time: the page's own steps aside. In one column (the side panel) so does the list, and the steps are in sight. */
+.shell.changing .layout > :not(.library) { display: none; }
+@media (max-width: 640px) {
+  .shell.changing :is(.find, .item-list, .key-hint) { display: none; }
+}
+.change-foot { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+
 /* Windows contrast themes take fills and shadows away: fields had no edge there, and nothing showed the open item or the chosen filter. */
 @media (forced-colors: active) {
-  .search, .secret-box, .segments, .item-list, .detail, .create-card, .studio, .totp-card, .fields, .checks span, .inline-btn, .use-generated, .field > input, .field textarea, .input-action input { border: 1px solid ButtonText; }
+  .search, .secret-box, .segments, .change-n, .change-ask, .item-list, .detail, .create-card, .studio, .totp-card, .fields, .checks span, .inline-btn, .use-generated, .field > input, .field textarea, .input-action input { border: 1px solid ButtonText; }
   .segments button.active, .checks input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .item-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }

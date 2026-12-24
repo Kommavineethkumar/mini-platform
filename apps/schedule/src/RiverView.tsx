@@ -61,6 +61,8 @@ export interface RiverProps {
   cannotPlan: string | null;
   /** Whether a planned block goes to the Only me room. False on a local schedule, which has none: there the block is an ordinary event. */
   onlyMe: boolean;
+  /** Others in this shared schedule see when this person is busy with their Only me events (busy.ts). */
+  othersSeeBusy?: boolean;
   /** The block just planned, with an undo, until it is undone or dismissed. */
   planned: PlannedNote | null;
   onOpen: (o: Occurrence) => void;
@@ -80,7 +82,7 @@ function dueWords(t: RiverTask, day: number, hour12: boolean): string {
   return t.when === "overdue" ? `Overdue since ${said}` : `Due ${said}`;
 }
 
-export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned, rootRef }: RiverProps) {
+export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, othersSeeBusy, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned, rootRef }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [selection, paintSelection] = useState<{ id: string } | null>(null);
   const currentSelection = useRef<typeof selection>(null);
@@ -201,7 +203,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
           {/* How to plan is said once there is a task to plan; why planning is off is said whenever it is. */}
           {(tasks.length > 0 || cannotPlan) && <p class="river-hint">
             {canPlan
-              ? `Drag a task into open water, or pick it and choose Plan here. It becomes ${onlyMe ? "an Only me block" : "a block on this schedule, which stays"} on this device; nobody is invited or told.`
+              ? `Drag a task into open water, or pick it and choose Plan here. It becomes ${onlyMe ? "an Only me block" : "a block on this schedule, which stays"} on this device; nobody is invited or told${onlyMe && othersSeeBusy ? " what it is, only that you are busy" : ""}.`
               : cannotPlan}
           </p>}
           {tasks.length === 0
@@ -392,7 +394,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
       {planned && (
         <div class="river-planned" role="status">
           <Icon name="lock" size={12} />
-          <span class="grow">Planned “{planned.title}” {planned.when}, only on this device.</span>
+          <span class="grow">Planned “{planned.title}” {planned.when}, only on this device.{onlyMe && othersSeeBusy ? " Others here see that you are busy then." : ""}</span>
           <Button size="sm" disabled={undoPending} onClick={() => { toTask(planned.taskId); onUndo(); }}>{undoPending ? "Undoing…" : "Undo"}</Button>
           <Button size="sm" kind="ghost" onClick={() => { toTask(planned.taskId); onDismissPlanned(); }}>Done</Button>
         </div>

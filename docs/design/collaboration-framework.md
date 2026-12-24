@@ -73,6 +73,25 @@ interface Conversation { id; org; kind: ConversationKind; title?; scope: { kind:
 interface Message { id; conversation; seq: number; from: Address; via?: string; body: string; subject?: string; mentions: Address[]; replyTo?: string; hops: number; at: number }
 ```
 
+## Shared items
+
+Added 2026-12-24. The cheapest way for an app to be part of the team's work. Two calls, no capability, no room and no server code:
+
+```ts
+mini.shared.onOpen((key) => openBoard(key));
+useEffect(() => { mini.shared.show(board ? { key: board.id, title: board.name } : null); }, [board?.id, board?.name]);
+```
+
+Mini then draws, over any app: who else has the item open, its discussion with @mentions, and "Hand to a teammate". The person never learns a second way to comment.
+
+- Name an item only when teammates can open it with that key: it lives in the team scope (a room, the team folder). Say `null` for anything private. The title is seen by the whole workspace or project.
+- The key must open the item on another computer: a room name, a record id, a path relative to the team folder. Never an absolute path or an id kept in local storage.
+- `onOpen` gets a teammate's key. Look it up, and say so in the app when it is gone. If the view holds unsaved work, ask as you would for any other open.
+- `mini.shared.onInfo` gives `{ available, comments, unread, resolved }` for an app that wants a count beside its own button; `mini.shared.discuss()` opens the discussion. Both are optional.
+- An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole.
+
+The messages and their limits are in CONTRACT § 5, "Shared items".
+
 ## Membership
 
 - A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.

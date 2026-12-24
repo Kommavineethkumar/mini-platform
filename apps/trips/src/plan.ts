@@ -1,0 +1,88 @@
+// The plan of a trip, day by day: its own items and, on their days, the bookings. Pure.
+import { capital, type Booking, type BookingType, type Contents, type Trip, type TripRow } from "./core";
+import { addDays, dayTitle } from "./days";
+
+export const TYPE_NAMES: Record<BookingType, string> = { flight: "Flight", train: "Train", bus: "Bus", car: "Car", stay: "Stay", ticket: "Ticket", other: "Other" };
+/** What happens at the start of a booking, and at its end. */
+const MOMENTS: Record<BookingType, readonly [string, string]> = {
+  flight: ["leaves", "arrives"], train: ["leaves", "arrives"], bus: ["leaves", "arrives"],
+  car: ["pick up", "give back"], stay: ["check in", "check out"], ticket: ["starts", "ends"], other: ["starts", "ends"],
+};
+export const momentsOf = (type: BookingType): { start: string; end: string } => ({ start: capital(MOMENTS[type][0]), end: capital(MOMENTS[type][1]) });
+
+/** One line of the plan. A booking stands on the day it starts and again on the day it ends; it is changed under Bookings. */
+export interface Entry {
+  kind: "item" | "booking"; id: string; text: string;
+  day?: string; time?: string; note?: string;
+  type?: BookingType;
+  /** What happens with a booking then: "Check in", "Leaves, arrives 12:40". */
+  what?: string;
+  code?: string; place?: string;
+}
+export interface Day { day: string; title: string; number: number; today: boolean; past: boolean; entries: Entry[] }
+export interface Layout { days: Day[]; /** With a day that is not one of the trip's. */ outside: Entry[]; ideas: Entry[] }
+
+function bookingEntries(b: Booking): Entry[] {
+  if (!b.from) return [];
+  const [starts, ends] = MOMENTS[b.type];
+  const base = { kind: "booking" as const, id: b.id, text: b.title, type: b.type, ...(b.code ? { code: b.code } : {}), ...(b.place ? { place: b.place } : {}) };
+  // A ticket for one day needs no "starts": its time says so.
+  const happens = [b.to || !["ticket", "other"].includes(b.type) ? starts : "", !b.to && b.toTime ? `${ends} ${b.toTime}` : ""].filter(Boolean).join(", ");
+  const first: Entry = { ...base, day: b.from, ...(b.fromTime ? { time: b.fromTime } : {}), ...(happens ? { what: capital(happens) } : {}) };
+  return b.to ? [first, { ...base, day: b.to, ...(b.toTime ? { time: b.toTime } : {}), what: capital(ends) }] : [first];
+}
+
+/** By time; what has none comes after, in the order it was added. */
+const byTime = (a: Entry, b: Entry): number => { const x = a.time ?? "99", y = b.time ?? "99"; return x < y ? -1 : x > y ? 1 : 0; };
+const byDay = (a: Entry, b: Entry): number => { const x = a.day ?? "", y = b.day ?? ""; return x < y ? -1 : x > y ? 1 : byTime(a, b); };
+
+export function layOut(trip: Pick<Trip, "from" | "to">, c: Pick<Contents, "plan" | "bookings">, today: string): Layout {
+  const all: Entry[] = [...c.bookings.flatMap(bookingEntries), ...c.plan.map((p): Entry => ({ kind: "item", ...p }))];
+  const on = new Map<string, Entry[]>();
+  const outside: Entry[] = [], ideas: Entry[] = [];
+  const { from, to } = trip;
+  for (const e of all) {
+    if (!e.day) ideas.push(e);
+    else if (!from || !to || e.day < from || e.day > to) outside.push(e);
+    else on.set(e.day, [...(on.get(e.day) ?? []), e]);
+  }
+  const days: Day[] = [];
+  for (let day = from, number = 1; day && to && day <= to; day = addDays(day, 1), number++) {
+    days.push({ day, title: dayTitle(day), number, today: day === today, past: day < today, entries: (on.get(day) ?? []).sort(byTime) });
+  }
+  return { days, outside: outside.sort(byDay), ideas };
+}
+
+/** What comes next from `today`, `now` on: the next time of today, else something of today without one, else the first of a later day. */
+export function nextEntries(l: Layout, today: string, now: string, many = 1): Entry[] {
+  const ahead = l.days.filter((d) => d.day >= today).flatMap((d) => (d.today ? d.entries.filter((e) => !e.time || e.time >= now) : d.entries));
+  return ahead.slice(0, many);
+}
+
+/** The bookings in the order they are needed: by when they start, those without a day last. */
+export const byStart = (a: Booking, b: Booking): number => {
+  const x = `${a.from ?? "9999"} ${a.fromTime ?? "99"}`, y = `${b.from ?? "9999"} ${b.fromTime ?? "99"}`;
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+/** "Fri 14 May, 10:15 to 12:40", "Fri 14 May, 15:00 to Mon 17 May, 11:00". */
+export function whenText(b: Booking): string {
+  if (!b.from) return "No date yet";
+  const at = (day: string, time?: string) => `${dayTitle(day)}${time ? `, ${time}` : ""}`;
+  if (b.to) return `${at(b.from, b.fromTime)} to ${at(b.to, b.toTime)}`;
+  return `${at(b.from, b.fromTime)}${b.toTime ? `${b.fromTime ? "" : ","} to ${b.toTime}` : ""}`;
+}
+export const isOver = (b: Booking, today: string): boolean => !!b.from && (b.to ?? b.from) < today;
+
+/** The plan as plain text to send to someone. A booking says what, when and where; its code only when asked, its phone and note never. */
+export function planText(row: Pick<TripRow, "name" | "dates" | "when" | "status" | "places">, l: Layout, codes: boolean): string {
+  const say = (e: Entry): string => {
+    const words = e.kind === "booking" ? [`${e.text}${e.what ? ` (${e.what.toLowerCase()})` : ""}`, e.place, codes && e.code ? `code ${e.code}` : ""].filter(Boolean).join(", ") : e.text;
+    return `${e.time ? `${e.time} ` : "- "}${words}${e.note ? `\n${e.note.replace(/^/gm, "  ")}` : ""}`;
+  };
+  const dated = new Map<string, Entry[]>();
+  for (const e of [...l.days.flatMap((d) => d.entries), ...l.outside]) if (e.day) dated.set(e.day, [...(dated.get(e.day) ?? []), e]);
+  const blocks = [...dated].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, entries]) => `${dayTitle(day)}\n${entries.map(say).join("\n")}`);
+  const head = [row.name, [row.dates ?? row.when, row.places].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
+  return [head, ...blocks, ...(l.ideas.length ? [`Ideas\n${l.ideas.map(say).join("\n")}`] : [])].join("\n\n");
+}
+

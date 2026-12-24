@@ -83,6 +83,8 @@ describe("tab, split and integration shortcuts", () => {
     expect(shortcutFor(k("T", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("newTab");
     expect(shortcutFor(k("E", { ctrlKey: true, shiftKey: true }), "win", false)).toBe("splitDown");
     expect(shortcutFor(k("Enter", { ctrlKey: true, shiftKey: true }), "win", false)).toBe("fillPane");
+    expect(shortcutFor(k("Z", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("reopenTab");
+    expect(shortcutFor(k("T", { metaKey: true, shiftKey: true }), "mac", false)).toBe("reopenTab");
     expect(shortcutFor(k("Enter", { metaKey: true, shiftKey: true }), "mac", false)).toBe("fillPane");
     expect(shortcutFor(k("Enter", { metaKey: true }), "mac", false)).toBeNull();
     expect(shortcutFor(k("PageDown", { ctrlKey: true }), "linux", false)).toBe("nextTab");
@@ -90,7 +92,7 @@ describe("tab, split and integration shortcuts", () => {
     expect(shortcutFor(k("ArrowRight", { altKey: true, shiftKey: true }), "linux", false)).toBe("focusRight");
     expect(shortcutFor(k("B", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("broadcast");
     // Plain Ctrl+letters still belong to the shell.
-    for (const key of ["t", "d", "w", "e", "b", "s", "p"]) expect(shortcutFor(k(key, { ctrlKey: true }), "linux", false)).toBeNull();
+    for (const key of ["t", "d", "w", "e", "b", "s", "p", "z"]) expect(shortcutFor(k(key, { ctrlKey: true }), "linux", false)).toBeNull();
     // Cmd+1 is a Mac-only chord.
     expect(shortcutFor(k("1", { ctrlKey: true, shiftKey: true }), "linux", false)).toBeNull();
   });
@@ -107,4 +109,22 @@ describe("the command list's shortcut", () => {
     expect(shortcutFor(k("o", { ctrlKey: true }), "linux", false, true)).toBeNull();
     expect(shortcutLabel("commands", "mac")).toBe("⌘⇧O");
   });
+});
+
+describe("run the last command again", () => {
+  it("is Cmd+Shift+Y, or Ctrl+Shift+Y, and leaves every other Y to the shell", () => {
+    expect(shortcutFor(k("y", { metaKey: true, shiftKey: true }), "mac", false)).toBe("runAgain");
+    for (const os of ["win", "linux"] as const) expect(shortcutFor(k("y", { ctrlKey: true, shiftKey: true }), os, false)).toBe("runAgain");
+    for (const os of ["mac", "win", "linux"] as const) {
+      for (const mods of [{}, { shiftKey: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) expect(shortcutFor(k("y", mods), os, false)).toBeNull();
+      expect(shortcutLabel("runAgain", os)).toBe(os === "mac" ? "⌘⇧Y" : "Ctrl+Shift+Y");
+    }
+  });
+});
+
+it("the shortcut of Say what you want done exists only while that lab is on", () => {
+  const mac = k("I", { metaKey: true, shiftKey: true }), other = k("I", { ctrlKey: true, shiftKey: true });
+  expect([shortcutFor(mac, "mac", false, true), shortcutFor(other, "linux", false, true)]).toEqual([null, null]);
+  expect([shortcutFor(mac, "mac", false, false, true), shortcutFor(other, "win", false, false, true)]).toEqual(["sayIt", "sayIt"]);
+  expect(shortcutFor(k("i", { ctrlKey: true }), "linux", false, false, true)).toBeNull();
 });

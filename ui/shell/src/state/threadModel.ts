@@ -78,6 +78,8 @@ export const isBack = (ctx: AppContext, e: SbEntry) => ctx.back.has(keyOf(e));
 /** 0 the focused app, 1 another app on screen, 2 the rest: Stacks and Tabs sort by this first (stable within a rank). */
 export const appRank = (ctx: AppContext, appId: string): 0 | 1 | 2 => (appId === ctx.focusedAppId ? 0 : ctx.forward.has(appId) ? 1 : 2);
 const pileRank = (ctx: AppContext, p: Pile) => Math.min(...p.entries.map((e) => appRank(ctx, e.appId)));
+/** The focused app's own list (its notes, chats or sessions, never a group of tabs): the app in front is opened out (D127). */
+const ownPile = (ctx: AppContext, p: Pile) => p.entries.some((e) => e.appId === ctx.focusedAppId && e.kind !== "tab");
 const pileForward = (ctx: AppContext, p: Pile) => p.entries.some((e) => !isBack(ctx, e));
 
 /** The apps with a view on screen: the visible columns, the dock and the sidebar panel. */
@@ -273,7 +275,7 @@ export interface LensGroup {
   id: string;
   pile: Pile;
   color: string;
-  /** Holds the row on screen (or an active one): open until the person folds it. */
+  /** Holds the row on screen (or an active one), or is the focused app's own list: open until the person folds it. */
   active: boolean;
   forward: boolean;
   live: boolean;
@@ -285,7 +287,7 @@ export function buildLensStacks(entries: readonly SbEntry[], now: number, appNam
   const { piles, loose } = pilesOf(listed(entries, now), appName);
   const ranked = piles.map((pile, i) => ({ pile, i, rank: pileRank(ctx, pile) }));
   ranked.sort((a, b) => a.rank - b.rank || a.i - b.i);
-  const groups = ranked.map(({ pile }): LensGroup => ({ id: pile.id, pile, color: pile.color, active: pile.entries.some(isActive), forward: pileForward(ctx, pile), live: isLive(pile) }));
+  const groups = ranked.map(({ pile }): LensGroup => ({ id: pile.id, pile, color: pile.color, active: pile.entries.some(isActive) || ownPile(ctx, pile), forward: pileForward(ctx, pile), live: isLive(pile) }));
   return {
     groups,
     loose: [...loose].sort((a, b) => appRank(ctx, a.appId) - appRank(ctx, b.appId)),

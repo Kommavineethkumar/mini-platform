@@ -1,13 +1,15 @@
 // What the two inboxes do the same around their own lists (Labs): whose turn each conversation is on, what waits for the reader,
 // what is put aside and what came back, the undo of the last one, and the single keys. Each app keeps its own rows and focus.
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, useListMotion } from "@mini/kit";
 import type { Address, MailItem, Message } from "@mini/types";
 import { conversationTitle, previewText, whoText, type KindFilter, type Names } from "@mini/sdk/conversations";
 import { backWords, placeOf, type Aside } from "./aside";
 import { standingOf, type Standing, type Turn } from "./brief";
 import { AttentionTabs, KindMenu, NothingWaits, WAITING_SHOWN, WaitingFirst, askKey, turnWords, type Attention, type ChipKind, type Put, type Waiting } from "./Briefs";
 import { BotStanding, CouldActs, CouldTake, WithBots, keepFocus, type CouldRow } from "./BotLine";
+import { useArrived } from "./motion";
 import { useAsides } from "./useAsides";
 import { couldTake } from "./suggest";
 import type { Bots } from "./useBots";
@@ -21,6 +23,8 @@ export interface Triage<C extends MailItem> {
   waiting: Waiting[];
   /** Lines a bot could take, newest first. */
   could: CouldRow[];
+  /** When the reader last wrote there, as far as its last messages say. */
+  wroteAt: (id: string) => number;
   /** How many wait for someone else. */
   theirs: number;
   place: Put;
@@ -80,6 +84,7 @@ export function useTriage<C extends MailItem>({ on, convs, recents, names, me, s
   }, [last]);
   const turnOf = (id: string) => standings.get(id)?.turn ?? null;
   return {
+    wroteAt: (id) => (recents[id] ?? []).reduce((at, m) => (m.from === me ? Math.max(at, m.at) : at), 0),
     standings, turnOf, inside, away, waiting, could, place, setPlace,
     theirs: inside.filter((c) => turnOf(c.id) === "theirs").length,
     chipOf: (c) => {
@@ -123,6 +128,14 @@ export function TriageFirst({ t, convs, names, me, bots, onAsk, onOpen, onLine, 
   bots?: Bots; onLine?: (id: string, at: { message: string; line: { start: number } } | null, e: MouseEvent) => void;
 }) {
   const [no, setNo] = useState<string | null>(null);
+  // It takes the place of the conversation just done or put away, and a question that goes or comes back finds its place among the
+  // rest. Still until every conversation was read: the press that opened the Inbox is not one that changed it.
+  const box = useRef<HTMLDivElement>(null), read = useRef(false);
+  useArrived(box, !!t.undone);
+  const [rows] = useState<RefObject<HTMLElement | null>>(() => ({ get current() { return read.current ? box.current : null; } }));
+  useListMotion(rows, ["head", "more", "head:could", "head:bots", "foot", ...t.waiting.slice(0, WAITING_SHOWN).map((w) => w.c.id), ...t.could.map((r) => `could:${r.key}`), ...(bots?.open ?? []).map((x) => `bot:${x.key}`)],
+    { view: t.waiting.length ? "asked" : "nothing", layout: no ?? "" });
+  useLayoutEffect(() => { read.current = convs.every((c) => !c.head || t.standings.has(c.id)); });
   const plain = { t, convs, names, me, onAsk, onOpen, onTheirs };
   if (!bots || !onLine) return <FirstOf {...plain} />;
   // Only conversations still here; Board has the others' work.
@@ -137,11 +150,11 @@ export function TriageFirst({ t, convs, names, me, bots, onAsk, onOpen, onLine, 
   };
   const rest = <T,>(m: ReadonlyMap<string, T>) => [...m].filter(([key]) => !above.has(key)).map(([, x]) => x);
   return (
-    <div class="brief-firsts">
+    <div ref={box} class="brief-firsts">
       <FirstOf {...plain} bot={about} />
       <CouldTake rows={rest(could)} also={[...could.keys()].some((k) => above.has(k))} bots={bots} names={names} onNo={turnDown} onOpen={onLine} />
-      {no ? <p key={no} class="brief-could-foot" role="status" ref={keepFocus}>Not suggested again. <button type="button" class="brief-link" onClick={() => { bots.turnDown(no, false); setNo(null); }}>Undo</button> or <button type="button" class="brief-link" onClick={() => { bots.setSuggesting(false); setNo(null); }}>stop suggesting</button></p>
-        : could.size > 0 && bots.shared && <p class="brief-could-foot muted">What you give a bot becomes a task that everyone on the board can read.</p>}
+      {no ? <p key={no} data-flip-key="foot" class="brief-could-foot" role="status" ref={keepFocus}>Not suggested again. <button type="button" class="brief-link" onClick={() => { bots.turnDown(no, false); setNo(null); }}>Undo</button> or <button type="button" class="brief-link" onClick={() => { bots.setSuggesting(false); setNo(null); }}>stop suggesting</button></p>
+        : could.size > 0 && bots.shared && <p data-flip-key="foot" class="brief-could-foot muted">What you give a bot becomes a task that everyone on the board can read.</p>}
       <WithBots rows={rest(given)} onOpen={onLine} />
     </div>
   );

@@ -205,6 +205,18 @@ describe("Notebook", () => {
     }
   });
 
+  it("keeps a pinned page at the top of the list until it is unpinned", async () => {
+    const t = await open();
+    const titles = () => t.ui.qa('[aria-label="Page list"] [role="option"]').map((o) => o.textContent);
+    const before = titles(), last = before.at(-1)!;
+    await click(t.ui.byText('[role="option"]', last));
+    const more = async (name: string) => { await click(t.ui.q('article .sf-toolbar button[aria-label="More"]')); await click(menuItem(name)); await settle(); };
+    await more("Pin to the top");
+    expect(titles()).toEqual([`Pinned: ${last}`, ...before.slice(0, -1)]);
+    await more("Unpin page");
+    expect(titles()).toEqual(before);
+  });
+
   it("Linked from shows only when a page links here", async () => {
     const t = await open();
     await click(t.ui.byText("button", "New page"));

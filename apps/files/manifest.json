@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.5.0",
+  "version": "1.8.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -85,6 +85,7 @@
       }
     ]
   },
+  "intents": [{ "intent": "show.file", "title": "Show in Files", "view": "main" }],
   "widgets": [
     { "id": "recent-files", "title": "Recent files", "description": "Files opened in this workspace", "action": "files.widget.recent.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60, "placements": ["sidebar", "dashboard"], "preview": { "kind": "list", "title": "Recent files", "updatedAt": 1794400000000, "items": [{ "id": "readme", "title": "README.md", "subtitle": "Workspace file", "icon": "file", "time": 1794400000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "README.md" } } }] } },
     { "id": "checkpoints", "title": "Checkpoints", "description": "Recent file snapshots you can inspect and restore", "action": "files.widget.checkpoints.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60, "placements": ["sidebar", "dashboard"], "preview": { "kind": "list", "title": "Checkpoints", "updatedAt": 1794400000000, "items": [{ "id": "sample", "title": "README.md", "subtitle": "Before agent edit", "icon": "history", "time": 1794400000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true } } }] } }
@@ -150,6 +151,13 @@
       "type": "boolean",
       "title": "Labs: The whole folder tree",
       "description": "Adds “Show as a tree” to the More menu in Files. Folders then open in place with their own arrow, or with the right and left arrow keys, so you can see several at once, and the folders of the open file open for you. Kept for each workspace. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsShelf",
+      "type": "boolean",
+      "title": "Labs: Shared files",
+      "description": "In a team workspace, adds “Share with” to a file's More menu and “Shared files” to the folder's. Sharing puts a copy of that one file where everyone in the workspace can look at it, comment on it and save it; nothing is shared until you press “Share file”. Personal workspaces have no teammates, so nothing changes there. Off by default; also in Settings › Labs.",
       "default": false
     }
   ]

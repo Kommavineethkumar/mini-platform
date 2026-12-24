@@ -442,6 +442,16 @@ describe("Copy as Markdown link", () => {
     expect(ids(s, "i")).not.toContain("copyMarkdownLink");
   });
 
+  it("offers Read later on a web tab, and neither offers nor plans it for a private tab or an internal page", () => {
+    const s = menu();
+    expect(tabActions(tab(s, "a"), s)).toContainEqual({ id: "readLater", label: "Read later" });
+    expect(planCommand(s, "sidebar.action", { id: "a", action: "readLater" }, env)).toMatchObject({ actions: [], effects: [{ kind: "readLater", id: "a" }] });
+    for (const id of ["p", "i"]) {
+      expect(ids(s, id)).not.toContain("readLater");
+      expect(() => planCommand(s, "sidebar.action", { id, action: "readLater" }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
+    }
+  });
+
   it("is not offered for a web address the action would refuse for being too long, but is at the limit", () => {
     const base = "https://l.example/";
     const s = open(open(menu(), "l", { url: base + "x".repeat(2000 - base.length + 1) }), "k", { url: base + "x".repeat(2000 - base.length) });

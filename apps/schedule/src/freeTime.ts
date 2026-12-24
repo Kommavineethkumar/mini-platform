@@ -25,6 +25,10 @@ export function takesTimeOf(o: Occurrence, p: Person, me: Person): boolean {
   return [o.value.host, ...o.value.attendees].some((x) => samePerson(x, p));
 }
 
+const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
+/** "Tue, Feb 6". */
+export const dayLabel = (ts: number): string => dayFmt.format(ts);
+
 export const overlaps = (a: Span, b: Span): boolean => a.start < b.end && a.end > b.start;
 
 /** The quarter hour at or after an instant, on the clock. */

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.15.0",
+  "version": "1.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1611,7 +1611,7 @@
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent and open Board"
+      "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it"
     },
     {
       "id": "model",
@@ -1715,6 +1715,13 @@
       "default": false
     },
     {
+      "key": "labsConnections",
+      "type": "boolean",
+      "title": "Labs: How your notes connect",
+      "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Worked out on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsNoteTables",
       "type": "boolean",
       "title": "Labs: Tables that are easy to fill in",
@@ -1726,6 +1733,13 @@
       "type": "boolean",
       "title": "Labs: Ask your notes",
       "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTemplates",
+      "type": "boolean",
+      "title": "Labs: Your own templates",
+      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

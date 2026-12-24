@@ -216,3 +216,34 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .talk-send { gap: var(--sp-1) var(--sp-2); }
 @media (hover: none) { .talk-delete { opacity: 1; } .talk-hint { display: none; } }
 @media (forced-colors: active) { .talk-delete { opacity: 1; } .talk-thread { border-color: CanvasText; } }
+
+/* One of your own check-ins open for a change, in its own card (EditCheckin.tsx). */
+.entry-edit { margin-top: var(--sp-3); }
+/* What just happened to the form, with its one way back. */
+.kept-draft { margin: 0; font-size: var(--fs-sm); }
+/* A shared project's release checklist: each line's words, who signed it under them, and what you can do at the end of the row. */
+.signs { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); min-width: 0; }
+.signs p, .signs-own p { margin: 0; }
+.signs-list, .signs-removed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.signs .mini-linkbtn { white-space: normal; overflow-wrap: anywhere; }
+.signs-fold { align-self: flex-start; }
+.sign-line { align-items: flex-start; }
+.sign-words { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1 1 calc(200px * var(--text-scale)); min-width: 0; font-size: var(--fs-body); line-height: var(--lh); }
+.sign-title { color: var(--ink); overflow-wrap: anywhere; }
+.sign-said, .sign-open { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.sign-said { display: flex; align-items: baseline; gap: var(--sp-1); min-width: 0; color: var(--muted); }
+.sign-said > span { min-width: 0; }
+.sign-said > svg { flex: none; align-self: flex-start; margin-block-start: var(--sp-05); }
+.sign-said[data-say] { color: var(--ink2, var(--ink)); }
+.sign-said[data-say="signed"] > svg { color: var(--ok-ink); }
+.sign-said[data-say="not_ready"] > svg { color: var(--danger-ink); }
+.sign-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.sign-more { display: inline-flex; }
+.sign-write { display: flex; flex-direction: column; gap: var(--sp-2); flex: 1 1 100%; min-width: 0; }
+.sign-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); }
+.signs-removed { gap: var(--sp-1); font-size: var(--fs-sm); }
+.sign-gone { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); min-width: 0; }
+.signs-own { display: flex; flex-direction: column; gap: var(--sp-2); padding-block-start: var(--sp-3); border-block-start: 1px solid var(--hair); }
+@media (forced-colors: active) { .signs-own { border-color: CanvasText; } }
+/* The menu is the only way to rename or remove a line, so it shows at rest. */
+.signoff .sign-more .ib { opacity: 1; }

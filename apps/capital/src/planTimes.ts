@@ -43,6 +43,14 @@ function outside(hours: readonly Row[], keep: (date: string) => boolean): Row[] 
     .sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
 }
 
+/** A plan's "14:00" as this device writes a time ("2:00 PM"), like the Start time field above it. Anything else stays as it is. */
+export function clockWord(time: unknown): string {
+  const text = typeof time === "string" ? time : "";
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text);
+  if (!m) return text;
+  return new Date(2000, 0, 1, Number(m[1]), Number(m[2])).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00a0");
+}
+
 /** `dayWord` inside a sentence: "tomorrow", "Mon, Dec 28". */
 export function dayInWords(date: string, today: string): string {
   const word = dayWord(date, today);

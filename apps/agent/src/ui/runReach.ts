@@ -98,9 +98,12 @@ export function runReach(steps: readonly Step[], actions: readonly Info[] = []):
 
 const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
 
-/** The line under the big number: "3 reads · 1 write in Mini · 0 outside Mini", then only the other counts there are. */
+/** The line under the big number: "3 reads · 1 write in Mini". Only the counts there are, so a run that read says just that. */
 export function reachLine(t: ReachTally): string {
-  const parts = [n(t.read, "read"), `${n(t.mini, "write")} in Mini`, `${t.outside} outside Mini`];
+  const parts: string[] = [];
+  if (t.read) parts.push(n(t.read, "read"));
+  if (t.mini) parts.push(`${n(t.mini, "write")} in Mini`);
+  if (t.outside) parts.push(`${t.outside} outside Mini`);
   if (t.simulated) parts.push(`${t.simulated} simulated`);
   if (t.denied) parts.push(`${t.denied} not allowed`);
   if (t.failed) parts.push(`${t.failed} failed`);
@@ -110,11 +113,23 @@ export function reachLine(t: ReachTally): string {
   return parts.join(" · ");
 }
 
-export type Reversibility = { label: "Reversible" | "Not reversible" | "Can't tell"; kind: "ok" | "warn" | "neutral"; why: string };
+/** What an action does, for the line under its name on the run page, in place of the contract's word for it. */
+export function sideEffectWords(sideEffect: string): string {
+  switch (sideEffect) {
+    case "none": return "only reads";
+    case "local": return "makes changes in Mini";
+    case "external": return "acts outside Mini";
+    case "destructive": return "can delete";
+    default: return sideEffect;
+  }
+}
+
+export type Reversibility = { label: "Reversible" | "Nothing to undo" | "Not reversible" | "Can't tell"; kind: "ok" | "warn" | "neutral"; why: string };
 
 /**
  * Whether what the run did can be undone. Not reversible as soon as one write reached outside Mini (a sent mail stays
- * sent). Reversible when it changed nothing, or changed only things in Mini and kept a checkpoint of what it replaced.
+ * sent). Nothing to undo when it changed nothing. Reversible when it changed only things in Mini and kept a checkpoint of
+ * what it replaced.
  * Otherwise (a step that could not be classified, a failure whose effect is unknown, in-Mini writes without a checkpoint,
  * or a run still going) it cannot tell.
  */
@@ -125,7 +140,7 @@ export function runReversibility(run: Pick<Run, "status" | "checkpointId" | "dry
   if (t.unclassified > 0) return { label: "Can't tell", kind: "neutral", why: `${n(t.unclassified, "step")} could not be classified from the record.` };
   if (t.failedOutside > 0) return { label: "Can't tell", kind: "neutral", why: `${n(t.failedOutside, "step")} that reached for outside Mini failed; whether it took effect is not known.` };
   if (t.failedWrites > 0 && !run.checkpointId) return { label: "Can't tell", kind: "neutral", why: `${n(t.failedWrites, "write")} failed part-way, and no checkpoint was kept to put things back.` };
-  if (t.mini === 0 && t.failedWrites === 0) return { label: "Reversible", kind: "ok", why: run.dryRun || t.simulated ? "A dry run: nothing was changed." : "Nothing was changed." };
+  if (t.mini === 0 && t.failedWrites === 0) return { label: "Nothing to undo", kind: "neutral", why: run.dryRun || t.simulated ? "A dry run: nothing was changed." : "Nothing was changed." };
   if (!run.checkpointId) return { label: "Can't tell", kind: "neutral", why: "It changed things in Mini but kept no checkpoint." };
   return { label: "Reversible", kind: "ok", why: "Only things in Mini changed; the run's checkpoint keeps what they replaced." };
 }

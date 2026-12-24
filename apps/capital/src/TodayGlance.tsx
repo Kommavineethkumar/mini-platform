@@ -6,8 +6,8 @@ import "./today-glance.css";
 
 const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
 
-/** The hour in progress: what it is for, and how much of it is left, refreshed each minute. */
-export function NowCard({ hours }: { hours: Row[] }) {
+/** The time now, read again each minute. */
+export function useMinute(): number {
   const [now, setNow] = useState(Date.now());
   // No timer while the shell has this frame parked; showing it again reads the clock at once.
   useEffect(() => {
@@ -16,6 +16,12 @@ export function NowCard({ hours }: { hours: Row[] }) {
     const id = setInterval(tick, 60000);
     return () => clearInterval(id);
   }, []);
+  return now;
+}
+
+/** The hour in progress: what it is for, and how much of it is left, refreshed each minute. */
+export function NowCard({ hours }: { hours: Row[] }) {
+  const now = useMinute();
   const live = currentHour(hours, now);
   if (!live) return null;
   const left = `${minutes(live.remaining)} left`;

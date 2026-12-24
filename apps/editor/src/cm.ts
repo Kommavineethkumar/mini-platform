@@ -7,10 +7,15 @@ import { Compartment, EditorState, type Extension, Prec, type Text } from "@code
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
+import { guidesSlot } from "./guides/slot";
+import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
+import { editKeys } from "./keys/editKeys";
 import { matchCount } from "./matchCount";
+import { namesSlot } from "./names/namesField";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { rewindGhostExtension } from "./rewindGhostField";
+import { runSlot } from "./run/runField";
 
 export const langCompartment = new Compartment();
 /** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
@@ -96,7 +101,9 @@ const highlight = HighlightStyle.define([
   { tag: [t.punctuation, t.separator, t.bracket, t.operator], color: "var(--muted)" },
 ]);
 
-export interface EditorCallbacks {
+export interface EditorCallbacks extends IndentCallbacks {
+  /** Toggle comment was pressed in a language that has none. */
+  onNoComment?(): void;
   onChange(view: EditorView): void;
   /** Living seams: the document changed in the view, `edits` (in order) turning `from` into `to`. Called before `onChange`. */
   onEdits?(view: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text): void;
@@ -147,10 +154,10 @@ export function toggleTabOut(view: EditorView): boolean {
  * A text that is only read, beside the one being edited (Labs, twofiles/): the same look, find and go-to-line, and no edits.
  * It takes the focus, so it scrolls, selects and copies from the keyboard.
  */
-export function readExtensions(label: string, opts: { wrap?: boolean } = {}): Extension[] {
+export function readExtensions(label: string, opts: { wrap?: boolean; indent?: Extension } = {}): Extension[] {
   return [
     lineNumbers(), highlightSpecialChars(), foldGutter({ markerDOM: foldMarker }), drawSelection(), EditorState.allowMultipleSelections.of(true),
-    syntaxHighlighting(highlight), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount, EditorState.tabSize.of(2), theme,
+    syntaxHighlighting(highlight), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount, opts.indent ?? EditorState.tabSize.of(2), theme,
     EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: "0", "aria-label": label, "aria-readonly": "true" }),
     langCompartment.of([]), wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([{ key: "Mod-g", run: gotoLine, preventDefault: true }])),
@@ -174,19 +181,22 @@ const sideScrolled = ViewPlugin.define((view) => {
   return { destroy: () => { view.scrollDOM.removeEventListener("scroll", look); } };
 });
 
-/** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. */
-export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {}): Extension[] {
+/** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. `indent`: how this file is indented (indent/). */
+export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; indent?: Extension } = {}): Extension[] {
   return [
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ markerDOM: foldMarker }), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
-    EditorState.tabSize.of(2),
+    indentCompartment.of(opts.indent ?? indentExtension({ indent: { tabs: false, size: 2 }, lang: null })),
     theme, sideScrolled,
     EditorView.contentAttributes.of({ "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." }),
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
+    guidesSlot.of([]),
+    runSlot.of([]),
+    namesSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
@@ -196,7 +206,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
       { key: "Ctrl-m", mac: "Shift-Alt-m", run: (v) => { cb.onTabOut?.(toggleTabOut(v)); return true; }, preventDefault: true },
       { key: "Shift-Alt-f", run: () => { if (!cb.onFormat) return false; cb.onFormat(); return true; }, preventDefault: true },
     ])),
-    keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
+    keymap.of([...editKeys(cb), ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && cb.onEdits) {
         const edits: { at: number; removed: number; inserted: number }[] = [];
@@ -207,5 +217,6 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
       if (u.docChanged) cb.onChange(u.view);
       if (u.selectionSet || u.docChanged) cb.onSelection(u.view);
     }),
+    indentListener(cb),
   ];
 }

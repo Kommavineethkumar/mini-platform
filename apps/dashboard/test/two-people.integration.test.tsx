@@ -24,7 +24,7 @@ async function page(m: Mini) {
   const card = () => root.querySelector<HTMLElement>('[data-testid="team-today"]');
   const box = () => until("the box", () => card()?.querySelector<HTMLInputElement>(".tt-in"));
   return {
-    store, card, box,
+    store, card, box, root,
     text: () => card()?.textContent ?? "",
     rows: () => [...(card()?.querySelectorAll(".tt-line") ?? [])].map((x) => x.textContent ?? ""),
     async write(words: string) {
@@ -93,5 +93,73 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a line one person writes is on the othe
     const again = await page(await asha.mini(DASH)); pages.push(again);
     await until("Ben's line again", () => again.rows()[0]?.startsWith("BenInvoices"));
     expect((await again.box()).value).toBe("");
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("team links: one list on everyone's Dashboard, changed by two people at once and by nobody who may only look", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [DASH] });
+  const pages: { leave(): void }[] = [];
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH);
+    await m.kv.set("dashboard.v1", { v: 1, items: [{ id: "tl", ref: { t: "builtin", id: "team-links" }, size: "l" }], customs: {}, edited: true, seeded: [] });
+    const p = await page(m); pages.push(p);
+    const tile = () => p.root.querySelector<HTMLElement>('[data-kind="team-links"]');
+    const press = async (name: string) => (await until(name, () => [...p.root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled))).click();
+    const titles = () => [...(tile()?.querySelectorAll(".tl-t") ?? [])].map((x) => x.textContent).join(", ");
+    await until(`${who}'s tile`, () => tile()?.textContent?.match(/Keep the links|No team links yet/) || titles());
+    // The sheet loads on its own as well, so each writer opens it before the next page's modules take over.
+    if (who !== "Vic" && !titles()) { await press("Add a link"); await until("the sheet", () => p.root.textContent?.includes("sees and can change these links.")); }
+    return {
+      m, p, press, titles, text: () => p.root.textContent ?? "",
+      async add(url: string, title: string) {
+        const field = (n: string) => until(n, () => p.root.querySelector<HTMLInputElement>(`[name="${n}"]`));
+        for (const [n, v] of [["team-link-address", url], ["team-link-new-title", title]] as const) { const i = await field(n); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }
+        await new Promise((r) => setTimeout(r, 50));
+        (await field("team-link-address")).form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      },
+    };
+  };
+  try {
+    const a = await open("Asha"), b = await open("Ben"), v = await open("Vic");
+
+    // Both add at the same moment: both links are there, in one order for everyone.
+    await Promise.all([a.add("docs.example.com/rota", "Rota"), b.add("board.example.com", "Board")]);
+    await until("both links everywhere", () => [a, b, v].every((x) => x.titles().split(", ").length === 2));
+    expect(new Set([a.titles(), b.titles(), v.titles()]).size).toBe(1);
+    await until("who added it", () => b.text().includes("Added by Asha") && b.text().includes("Added by you"));
+
+    // Asha renames while Ben moves the same link: both stay, and it is still Asha's.
+    const [first = "", last = ""] = a.titles().split(", ");
+    await a.press(`Rename ${last}`);
+    const box = await until("the title box", () => a.p.root.querySelector<HTMLInputElement>('[name="team-link-title"]'));
+    box.value = "Renamed"; box.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    await Promise.all([b.press(`Move ${last} up`), Promise.resolve(box.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))]);
+    await until("the rename and the move", () => [a, b, v].every((x) => x.titles() === `Renamed, ${first}`));
+
+    // Ben removes it, Asha renames it while it is gone from his list, and his Undo brings back the link with her title.
+    const rooms = await a.m.collab.room<Record<string, unknown>>("team-links", { presenceMs: 0 });
+    const title = await until("the title", () => rooms.entries().find((e) => e.id.startsWith("title.")));
+    await b.press("Remove Renamed");
+    await until("it is gone for Vic", () => v.titles() === first);
+    await rooms.update(title.id, { title: "Named while gone", name: "Asha" });
+    await b.press("Undo removing Renamed");
+    await until("it is back with the later title", () => [a, b, v].every((x) => x.titles() === `Named while gone, ${first}`));
+    expect(b.text()).toContain("Put back by you");
+
+    // What must not be opened is not shown, whoever wrote it, and a viewer can write nothing.
+    await rooms.update("link.bad", { url: "javascript:alert(1)", title: "Bad", name: "Asha", pos: "1" });
+    await rooms.update("link.good", { url: "https://good.example.com/", title: "Good", name: "Asha", pos: "1" });
+    await until("the good one", () => v.titles().startsWith("Good"));
+    for (const x of [a, b, v]) expect(x.titles()).not.toContain("Bad");
+    expect(v.p.root.querySelector('[data-kind="team-links"] .tl-foot')).toBeNull();
+    const look = await v.m.collab.room("team-links", { presenceMs: 0 });
+    await expect(look.update("link.vic", { url: "https://example.com/", title: "Vic", name: "Vic", pos: "2" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+    expect(look.presence()).toEqual([]);
+
+    // Leaving and coming back finds the list.
+    a.p.leave();
+    const again = await open("Asha");
+    await until("the list again", () => again.titles().startsWith("Good, Named while gone"));
   } finally { for (const p of pages) p.leave(); await t.end(); }
 }, 90_000);

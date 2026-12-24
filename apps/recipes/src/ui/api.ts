@@ -26,7 +26,7 @@ import {
 const recipes = mini.typed<RecipesActions>();
 export const NOTES_APP = "dev.mini.notes";
 
-export interface ActionInfo { id: string; appId: string; appName?: string; title: string; description?: string; sideEffect: SideEffect; handler?: string; /** Its JSON schema. */ input?: unknown }
+export interface ActionInfo { id: string; appId: string; appName?: string; title: string; description?: string; sideEffect: SideEffect; handler?: string; /** Its JSON schema. */ input?: unknown; /** The schema of what it gives back. */ output?: unknown }
 
 /** Host view of a schedule (schedule/list). */
 export interface HostSchedule { id: string; nextAt: number | null; lastAt?: number | null; lastStatus?: string | null; lastError?: string | null; runs: number; describe: string; enabled: boolean; consecutiveFailures?: number; pausedReason?: string | null }

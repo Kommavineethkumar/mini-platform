@@ -79,7 +79,7 @@ export function watchCalm(store: Store, ws: string, record: CalmRecord, draw: (o
       if (aside.has(inst.id)) continue;
       const st = store.state(inst.id).value, before = tiles.get(inst.id);
       if (before !== undefined) next.set(inst.id, before);
-      if (st.status === "loading" && st.data === undefined) loading = true;
+      if (st.status === "loading" && st.data === undefined && !st.late) loading = true;
       if (st.status !== "ok" || st.host || typeof st.data !== "object" || st.data === null || store.takenText(inst, st)) continue;
       let d = known.get(st.data);
       if (d === undefined) { d = digestOf(inst.ref, st.data); known.set(st.data, d); }

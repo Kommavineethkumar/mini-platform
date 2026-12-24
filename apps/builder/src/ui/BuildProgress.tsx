@@ -95,11 +95,12 @@ export function BuildStage({ step, detail, plan, press }: { step?: BuildStep; de
   );
 }
 
-/** The stage with nothing to show yet and nothing running. `asked`: Builder is waiting for an answer in the chat first. */
-export function EmptyStage({ asked }: { asked?: boolean }) {
+/** The stage with nothing to show yet and nothing running. `asked`: Builder is waiting for an answer first. `docked`: the box to ask is under the app, not in a chat beside it. */
+export function EmptyStage({ asked, docked }: { asked?: boolean; docked?: boolean }) {
+  const where = docked ? "below" : "in the chat";
   return (
     <section class="bd-build" aria-label="Your app">
-      <Empty icon="window" title="Your app will show here" sub={asked ? "Builder has one question first. Answer it in the chat, or let Builder choose." : "Describe it in the chat. The first version appears in this space, ready to try."} />
+      <Empty icon="window" title="Your app will show here" sub={asked ? `Builder has one question first. Answer it ${where}, or let Builder choose.` : `Describe it ${where}. The first version appears in this space, ready to try.`} />
     </section>
   );
 }

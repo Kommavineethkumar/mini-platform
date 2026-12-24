@@ -81,7 +81,7 @@ function Crumb({ place, title, pop }: { place: Place; title?: string; pop: () =>
 // ---------------------------------------------------------------- form
 
 /** Up to three short fields sit in the head, beside the command's name; more, or long ones, are a form under it. */
-const inline = (fields: readonly Field[]): boolean => fields.length <= 3 && fields.every((f) => f.type !== "boolean" && f.type !== "json" && !f.multiline && !f.description);
+const inline = (fields: readonly Field[]): boolean => fields.length <= 3 && fields.every((f) => f.type !== "boolean" && f.type !== "json" && !f.multiline && !f.description && !f.format?.startsWith("mini-"));
 
 function FormPlace({ place, top, pop }: { place: Extract<Place, { kind: "form" }>; top: boolean; pop: () => void }) {
   const [values, setValues] = useState<FormValues>(place.values);
