@@ -76,10 +76,10 @@ function nameFor(rows: readonly Row[], at: number, before: string, period: strin
     const text = rows[i]?.text ?? "";
     // Above another price is another plan, unless it is the same one paid another way or its old price.
     if (/\d/.test(text) && amounts(text).length && i < at - 5) break;
-    if (nameLike(text) && text !== period) return tidy(text);
     // "Solo, yearly": the name of the plan and how it is paid.
     const alone = text.replace(PAID_TAIL, "");
     if (alone !== text && nameLike(alone)) return tidy(alone);
+    if (nameLike(text) && text !== period) return tidy(text);
   }
   return "";
 }
@@ -102,7 +102,9 @@ export function plansOn(page: ShopPage): PlanPrice[] {
   /** Said under a price "a month", before the next plan or price begins: it is paid by the year. */
   const billedByYear = (i: number): boolean => {
     for (let j = i + 1; j <= i + 4; j++) {
-      const text = rows[j]?.text ?? "";
+      const text = rows[j]?.text ?? "", alone = text.replace(PAID_TAIL, "");
+      // "Plus, billed yearly" is the next plan.
+      if (alone !== text && nameLike(alone)) return false;
       if (YEARLY_BILL.test(text)) return true;
       if (nameLike(text) || (/\d/.test(text) && amounts(text).length)) return false;
     }

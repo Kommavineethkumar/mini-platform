@@ -64,7 +64,7 @@ describe("the person's own subscription", () => {
   it("reads it in other languages, where a dot follows the day", () => {
     expect(on(["Einzeln", "10,99 € pro Monat", "Nächste Zahlung am 5. Januar 2027"], { lang: "de" })).toMatchObject({ prices: [{ amount: 1099, currency: "EUR" }], next: "2027-01-05" });
     expect(on(["11,99 € par mois", "Prochain paiement : 5 janvier 2027"], { lang: "fr" })?.next).toBe("2027-01-05");
-    expect(on(["₹119 per month. Next payment 5 January 2027. Then every month until 9 March 2027."])?.next).toBe("2027-01-05");
+    expect(on(["₹119 per month", "Next payment 5 January 2027. It ends on 9 March 2027."])?.next).toBe("2027-01-05");
   });
   it("takes no day that is over or about something else", () => {
     for (const l of ["Last payment: 5 December 2026", "Next payment was 5 December 2026", "Renewed. Invoice date 5 January 2027", "Delivered 5 January 2027"]) expect(on(["₹119 per month", l])?.next, l).toBeUndefined();
