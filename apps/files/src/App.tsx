@@ -21,6 +21,7 @@ import { tellMoved } from "./kinMoved";
 import { comparisonShown } from "./comparisonShown";
 import { checkpointNameShown } from "./checkpointName";
 import { MoreMenu, type MoreRow } from "./MoreMenu";
+import { runOnRows } from "./runOn";
 import { focusFell } from "./focus";
 import { useDraftKeep } from "./draftKeep";
 import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces";
@@ -1936,7 +1937,8 @@ export function App() {
     { key: "move-folder", label: "Move folder to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", path) },
     { key: "trash-folder", label: "Move folder to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(path) },
   ] : [];
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={[folderRows, tree.menu, sortRows, trashRows, bookmarkRows.slice(0, BOOKMARKS_SHOWN)]} extra={[...folderNote.rows, ...folderItemRows, ...bookmarkRows.slice(BOOKMARKS_SHOWN)]} /></>;
+  const runOnHost = { send: (req: Parameters<typeof mini.intents.send>[0]) => mini.intents.send(req), failed: (text: string) => mini.ui.toastError(text) };
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={[folderRows, tree.menu, sortRows, trashRows, bookmarkRows.slice(0, BOOKMARKS_SHOWN)]} extra={[...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...folderItemRows, ...bookmarkRows.slice(BOOKMARKS_SHOWN)]} /></>;
   const crumbs = <>{path && <IconButton icon="left" label="Go to parent folder" onClick={(e) => {
     // The button goes away at the workspace root; keep focus on the bar instead of dropping it to the page.
     const button = e.currentTarget as HTMLElement;
@@ -2056,6 +2058,7 @@ export function App() {
           { key: "rename-file", label: "Rename file", icon: "edit", disabled: savingFile || renamingFile.current, onSelect: renameFile },
           { key: "create-checkpoint", label: "Create checkpoint", icon: "history", disabled: checkpointCreating, onSelect: () => void createCheckpoint() },
           ...comparing.rows(selection),
+          ...runOnRows("file", selection, runOnHost),
         ], [
           { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(selection) },
           { key: "copy-file", label: "Copy to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", selection) },

@@ -1352,6 +1352,13 @@
       }
     }
   ],
+  "intents": [
+    {
+      "intent": "recipe.run",
+      "title": "Run a recipe on it",
+      "view": "main"
+    }
+  ],
   "provides": [
     {
       "id": "kept.items",
