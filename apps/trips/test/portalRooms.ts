@@ -61,7 +61,7 @@ export class Device {
   online = true;
   private readonly h: ReturnType<typeof fakeCollabHost>;
   private held: { of?: string; all: Record<string, unknown>[] } | null = null;
-  constructor(private readonly team: PortalTeam, readonly id: string, readonly name: string) {
+  constructor(team: PortalTeam, readonly id: string, readonly name: string) {
     this.h = fakeCollabHost(this.scope(), { kv: fakeKv(IDS.workspaceId), appId: "dev.mini.trips", request: async (method, path, body) => {
       await later();
       if (!this.online) throw new TypeError("no connection");

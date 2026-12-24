@@ -42,15 +42,16 @@ const idea = async (who: Open, trip: string, text: string) => (await who.full(tr
 
 /** Asha shares Lisbon, with the tram and the castle in it, and everyone has it on screen. */
 async function lisbon(from = "2030-09-12", to = "2030-09-15") {
-  t = await team({ people: ["Asha", "Ben", "Cleo"], apps: [APP] });
-  const [asha, ben, cleo] = [await open(t.of("Asha")), await open(t.of("Ben")), await open(t.of("Cleo"))];
-  const id: string = (await t.of("Asha").action("trips.add.v1", { name: "Lisbon", from, to })).trip.id;
-  const [tram, castle] = [(await t.of("Asha").action("trips.plan.add.v1", { trip: id, text: "Tram 28" })).item.id as string, (await t.of("Asha").action("trips.plan.add.v1", { trip: id, text: "Castle" })).item.id as string];
+  const all = await team({ people: ["Asha", "Ben", "Cleo"], apps: [APP] });
+  t = all;
+  const [asha, ben, cleo] = [await open(all.of("Asha")), await open(all.of("Ben")), await open(all.of("Cleo"))];
+  const id: string = (await all.of("Asha").action("trips.add.v1", { name: "Lisbon", from, to })).trip.id;
+  const [tram, castle] = [(await all.of("Asha").action("trips.plan.add.v1", { trip: id, text: "Tram 28" })).item.id as string, (await all.of("Asha").action("trips.plan.add.v1", { trip: id, text: "Castle" })).item.id as string];
   await until("the list", () => asha.trips.has("x").then((h) => h === false));
   await asha.trips.share(id, false);
-  for (const who of [ben, cleo]) { await until(`the trip with ${who.name}`, async () => (await t?.of(who.name).action("trips.list.v1", {})).trips.some((x: { id: string }) => x.id === id)); who.trips.show(id); await who.has(id, "Tram 28"); }
+  for (const who of [ben, cleo]) { await until(`the trip with ${who.name}`, async () => (await all.of(who.name).action("trips.list.v1", {})).trips.some((x: { id: string }) => x.id === id)); who.trips.show(id); await who.has(id, "Tram 28"); }
   asha.trips.show(id);
-  return { t, asha, ben, cleo, id, tram, castle };
+  return { t: all, asha, ben, cleo, id, tram, castle };
 }
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("what the others changed stays, whatever one of them did without a connection", async () => {
