@@ -75,6 +75,15 @@ export const setOrder = (d: Doc, ids: string[]): Doc => {
   for (const i of d.items) if (!ids.includes(i.id)) items.push(i);
   return touch(d, { items });
 };
+/** The order with this tile in the first place, or after the Greeting when that opens the dashboard. Null when it is there already. */
+export function toTop(items: readonly Instance[], id: string): string[] | null {
+  const first = items[0], at = first?.ref.t === "builtin" && first.ref.id === "greeting" && first.id !== id ? 1 : 0;
+  const from = items.findIndex((i) => i.id === id);
+  if (from <= at) return null;
+  const ids = items.map((i) => i.id).filter((x) => x !== id);
+  ids.splice(at, 0, id);
+  return ids;
+}
 export const setSize = (d: Doc, id: string, size: Size): Doc => touch(d, { items: d.items.map((i) => (i.id === id ? { ...i, size } : i)) });
 export const setInput = (d: Doc, id: string, input: Record<string, unknown> | undefined, title?: string): Doc =>
   touch(d, { items: d.items.map((i) => (i.id === id ? { ...i, input, ...(title !== undefined ? { title: title || undefined } : {}) } : i)) });
