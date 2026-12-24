@@ -39,7 +39,7 @@ export function inPlace(d: WidgetData | null | undefined): string[] {
 /** The card's line: "Tick off, add a task". Empty when the widget only shows. */
 export const inPlaceLine = (d: WidgetData | null | undefined): string => inPlace(d).map((s, i) => (i ? lower(s) : s)).join(", ");
 
-/** Whether the widget has a button or a box: the gallery's "With buttons" filter. */
+/** Whether the widget has a button or a box: the gallery's "Do things in the widget" filter. */
 export const actsInPlace = (w: Pick<GalleryWidget, "preview">): boolean => inPlace(w.preview).length > 0;
 
 /** Words people use for a widget that its title, app and description do not say. By widget key. */
@@ -57,6 +57,7 @@ const WORDS: Record<string, string> = {
   "dev.mini.capital/weekly-leverage": "time hours week progress",
   "dev.mini.checkin/latest": "team standup status update",
   "dev.mini.chores/due": "cleaning house home tasks family",
+  "dev.mini.cookbook/shopping": "food groceries supermarket",
   "dev.mini.cookbook/tonight": "food meal cooking recipe shopping groceries",
   "dev.mini.dashboard/activity": "history log",
   "dev.mini.editor/project": "code coding programming git",
@@ -70,6 +71,8 @@ const WORDS: Record<string, string> = {
   "dev.mini.moldable/recent": "notebook",
   "dev.mini.notes/recent": "write capture jot",
   "dev.mini.notes/todos": "todo to-do task checklist list",
+  "dev.mini.platform/reminders": "alarm remember todo to-do later birthday",
+  "dev.mini.platform/timers": "countdown stopwatch alarm clock cooking egg tea",
   "dev.mini.portal/approvals": "requests permission team",
   "dev.mini.portal/organisation": "company organization people team",
   "dev.mini.reader/continue": "book pdf read document",
@@ -88,6 +91,9 @@ const WORDS: Record<string, string> = {
   "dev.mini.voice/recent": "talk speak dictation history",
   "dev.mini.voice/status": "talk speak microphone dictation",
 };
+
+/** The plain words for one widget, by its key. */
+export const plainWordsFor = (key: string): string => WORDS[key] ?? "";
 
 /** Words that say nothing about which widget is meant ("my tasks", "a timer for work"). */
 const FILLER = new Set(["a", "an", "the", "my", "for", "of", "to", "and", "with", "widget", "widgets"]);

@@ -71,6 +71,9 @@ const FORMS: [name: string, sets: number, form: Form][] = [
   ["Ask about this cost", 4, (onClose) => <AskDialog desk={desk} group={group} entry={cost} onAsk={done} onClose={onClose} />],
 ];
 
+/** Each box draws the whole form afresh: about a second for the longest form alone, and several times that while other suites have the processor. */
+const EVERY_BOX_MS = 30_000;
+
 describe.each(FORMS)("%s", (_name, sets, form) => {
   it("closes at once on Escape while nothing was changed", async () => {
     const onClose = await show(form);
@@ -98,5 +101,5 @@ describe.each(FORMS)("%s", (_name, sets, form) => {
     }
     expect(silent).toEqual([]);
     expect(changed).toBe(sets);
-  });
+  }, EVERY_BOX_MS);
 });

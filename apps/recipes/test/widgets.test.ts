@@ -47,7 +47,7 @@ describe("Recipes: Next routines widget", () => {
 
   it("runs or pauses the next one from its buttons, and only the pause can be undone", () => {
     const w = nextRoutinesWidget([routine("r1", { schedule: { kind: "daily", at: "10:00" } }), routine("r2")], () => undefined, undefined, NOW);
-    expect(w.actions?.map((a) => [a.id, a.input, a.undo?.id])).toEqual([["recipes.routine.run.v1", { id: "r2" }, undefined], ["recipes.routine.pause.v1", { id: "r2" }, "recipes.routine.resume.v1"]]);
+    expect(w.actions?.map((a) => [a.id, a.input, a.undo?.id])).toEqual([["recipes.routine.run.v1", { id: "r2", since: NOW }, undefined], ["recipes.routine.pause.v1", { id: "r2" }, "recipes.routine.resume.v1"]]);
     expect([w.value, w.subtitle, w.glance?.text]).toEqual([2, "routines on", "Next: Today 09:00"]);
     const ids = new Set(manifest.actions.map((a) => a.id));
     for (const a of [...(w.actions ?? []), ...(w.items ?? []).flatMap((i) => i.action ?? [])]) { expect(ids.has(a.id)).toBe(true); expect(JSON.stringify([a.label, a.done])).not.toContain("Routine r"); }
