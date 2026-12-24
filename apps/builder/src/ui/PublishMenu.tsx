@@ -107,7 +107,8 @@ export function PublishMenu(p: PublishMenuProps) {
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
   // This app as Mini has it now, looked up each time the panel opens: the person may have removed it meanwhile.
-  const [have, setHave] = useState<InstalledApp | null>(null);
+  const [found, setHave] = useState<InstalledApp | null>(null);
+  const have = found?.id === p.draft.id ? found : null;
   const looked = useRef(0);
   const look = () => {
     const seq = ++looked.current;

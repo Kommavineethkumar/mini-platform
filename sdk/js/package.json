@@ -61,6 +61,10 @@
       "types": "./src/link.ts",
       "default": "./src/link.ts"
     },
+    "./openItems": {
+      "types": "./src/openItems.ts",
+      "default": "./src/openItems.ts"
+    },
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"

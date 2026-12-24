@@ -90,3 +90,17 @@ it("closing the app ends its work in the sidebar too", () => {
   expect(entries.value[0]?.state?.loading).toBe(false);
   expect(entries.value[0]?.subtitle).toBeUndefined();
 });
+
+it("closing a row asks its own hidden view, and shows that view when it has a question first", async () => {
+  const first = openView({ appId: "builder" }) as string;
+  const second = openView({ appId: "builder", newInstance: true, placement: "replace" }) as string;
+  sidebarEntries.value = [row("app:a", first), row("app:b", second)];
+  answer = () => ({ closed: false });
+  await sidebarCommand(kept(0), "close");
+  expect(asked).toEqual([{ to: first, name: "sidebar.close", args: { id: "app:a" } }]);
+  expect(front()?.id).toBe(first);
+  answer = () => ({ closed: true });
+  await sidebarCommand(kept(1), "close");
+  expect(asked.at(-1)?.to).toBe(second);
+  expect(front()?.id).toBe(first);
+});
