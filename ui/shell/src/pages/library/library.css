@@ -302,8 +302,9 @@
 .tp-btn { padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--tp-accent); color: var(--tp-on-accent); font-weight: var(--fw-semibold); }
 .tp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
 
-/* LIB-11: Installed › how often each app was opened (Mini's own local counters), with Remove… when it was not opened at all. */
-.lib-use { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); white-space: normal; }
+/* LIB-11: Installed › how often each app was opened (Mini's own local counters), with Remove… when it was not opened at all.
+   In a narrow pane the words go under the bar, with the whole column to themselves, instead of one or two words to a line beside it. */
+.lib-use { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); font-size: var(--fs-meta); white-space: normal; }
 .lib-use-bar { flex: none; width: var(--sp-12); height: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .lib-use-fill { display: block; height: 100%; background: var(--accent); }
 
