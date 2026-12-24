@@ -11,7 +11,7 @@ vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini:
   ui: { openView: m.openView, toastError: m.toastError },
 } }));
 import { CameFrom } from "../src/ui/CameFrom";
-import { OnTasks } from "../src/ui/OnTasks";
+import { OnTasks, useOnBoard } from "../src/ui/OnTasks";
 import { sentKey, wayKey } from "../src/board/send";
 import { finishedLines } from "../src/board/model";
 import { keepWay, readWays } from "../src/wayBack";
@@ -21,7 +21,8 @@ const task = (id: string, title: string, done = false) => ({ id, title, column: 
 const host = document.createElement("div"); document.body.append(host);
 const settle = async (n = 15) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
 const tick = vi.fn(async (_t: unknown, _d: boolean): Promise<string | null> => null);
-const draw = async (text = TEXT, may = true) => { await act(async () => { render(<OnTasks noteId="n_1" draft={text} tick={may ? tick : undefined} />, host); }); await settle(); };
+const Bar = ({ text, may }: { text: string; may: boolean }) => <OnTasks noteId="n_1" said={useOnBoard("n_1").said} draft={text} tick={may ? tick : undefined} />;
+const draw = async (text = TEXT, may = true) => { await act(async () => { render(<Bar text={text} may={may} />, host); }); await settle(); };
 const button = (words: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes(words));
 const press = async (words: string) => { expect(button(words)).toBeTruthy(); await act(async () => { button(words)?.click(); }); await settle(); };
 
