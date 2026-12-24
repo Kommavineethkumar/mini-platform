@@ -1,9 +1,12 @@
-// The Board's tasks for "Fit my tasks" (Labs): every task it has, finished ones too, and which are the person's own. Read when the
-// switch goes on, when Schedule comes back into view (a task may have been finished on the Board a moment ago) and now and then
-// while it is open. Nothing here changes a task.
+// The Board's tasks, for every part of Schedule that needs them ("Fit my tasks", what landed on planned time, time that is free
+// again, days away): every task it has, finished ones too, and which are the person's own. However many parts want them, there is one
+// read of them for each schedule: made when the first one asks, when Schedule comes back into view (a task may have been finished on
+// the Board a moment ago) and now and then while it is open, and each part gets every answer. It ends with the last part that needs it.
+// Nothing here changes a task.
+import { actionsHere, oneRead } from "@mini/kit";
 import { MiniApiError, mini } from "@mini/sdk";
 import { isTeamWorkspace } from "@mini/types/workspace";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { boardRows } from "./overlays";
 import { boardTasks, type BoardTask } from "./taskBlocks";
 
@@ -28,26 +31,26 @@ export function actionIds(listing: unknown): ReadonlySet<string> | null {
 /** Mini, or a rule, does not let Schedule ask. */
 export const refused = (e: unknown): boolean => e instanceof MiniApiError && (e.code === "capability_not_granted" || e.code === "capability_not_declared" || e.code === "denied_by_rule");
 
-/** `place`: which schedule is open; another one is another board. Null reads nothing. */
-export function useBoardTasks(place: string | null): BoardRead & { retry: () => void } {
-  const [read, setRead] = useState<BoardRead & { place: string | null }>({ ...NONE, place });
-  const turn = useRef(0);
-  const ask = useRef(() => {});
-  ask.current = () => {
-    if (place === null) return;
-    const mine = ++turn.current;
+interface Shared { users: Set<(read: BoardRead) => void>; read: BoardRead; ask: () => void; retry: () => void; stop: () => void }
+const shared = new Map<string, Shared>();
+
+function open(): Shared {
+  let turn = 0;
+  const tell = (next: BoardRead) => { it.read = next; for (const user of it.users) user(next); };
+  const ask = () => {
+    const mine = ++turn;
     // An answer that failed does not take away what was read a moment ago.
-    const settle = (next: BoardRead) => { if (mine === turn.current) setRead((was) => (next.state === "failed" && was.place === place && was.state === "ok" ? was : { ...next, place })); };
+    const settle = (next: BoardRead) => { if (mine === turn && !(next.state === "failed" && it.read.state === "ok")) tell(next); };
     const context = mini.context;
     void (async () => {
-      const ids = actionIds(await mini.cap("actions.invoke", "list", {}));
-      if (mine !== turn.current) return;
+      const ids = actionIds(await actionsHere(mini));
+      if (mine !== turn) return;
       const focus = !!ids?.has(FOCUS_ACTION);
       if (!ids?.has(TASKS_ACTION)) { settle({ ...NONE, state: ids ? "missing" : "failed", focus }); return; }
       const team = isTeamWorkspace(context);
       const [all, own] = await Promise.all([
-        mini.call<unknown>(TASKS_ACTION, { limit: MOST }),
-        team ? mini.call<unknown>(TASKS_ACTION, { assignee: "me", limit: MOST }) : null,
+        oneRead(mini, TASKS_ACTION, { limit: MOST }),
+        team ? oneRead(mini, TASKS_ACTION, { assignee: "me", limit: MOST }) : null,
       ]);
       const tasks = boardTasks(all, own);
       const count = boardRows(all)?.length ?? 0;
@@ -55,11 +58,30 @@ export function useBoardTasks(place: string | null): BoardRead & { retry: () => 
       settle(tasks ? { state: "ok", tasks, focus, whole: count > 0 && count < MOST, canChange } : { ...NONE, state: "failed", focus });
     })().catch((e) => settle({ ...NONE, state: refused(e) ? "denied" : "failed" }));
   };
+  const it: Shared = { users: new Set(), read: NONE, ask, retry: () => { if (it.read.state !== "ok") tell(NONE); ask(); }, stop: () => { turn++; } };
+  const timer = mini.activeInterval(ask, REFRESH_MS, { immediate: true, resume: "always" });
+  it.stop = () => { turn++; timer(); };
+  return it;
+}
+
+/** `place`: which schedule is open; another one is another board. Null reads nothing. */
+export function useBoardTasks(place: string | null): BoardRead & { retry: () => void } {
+  const [read, setRead] = useState<{ place: string | null; is: BoardRead }>({ place, is: NONE });
   useEffect(() => {
     if (place === null) return;
-    const stop = mini.activeInterval(() => ask.current(), REFRESH_MS, { immediate: true, resume: "always" });
-    return () => { turn.current++; stop(); };
+    const had = shared.get(place), it = had ?? open();
+    shared.set(place, it);
+    const hear = (is: BoardRead) => setRead({ place, is });
+    it.users.add(hear);
+    hear(it.read);
+    // Whoever joins later has the last answer at once, and one of now behind it (oneAsk: at the same moment that is the same request).
+    if (had) it.ask();
+    return () => {
+      it.users.delete(hear);
+      // Another part may join in the same breath, as when a switch goes on.
+      void Promise.resolve().then(() => { if (it.users.size === 0 && shared.get(place) === it) { shared.delete(place); it.stop(); } });
+    };
   }, [place]);
-  const shown = read.place === place && place !== null ? read : NONE;
-  return { state: shown.state, tasks: shown.tasks, focus: shown.focus, whole: shown.whole, canChange: !!shown.canChange, retry: () => { setRead({ ...NONE, place }); ask.current(); } };
+  const shown = place === null ? NONE : read.place === place && read.is !== NONE ? read.is : shared.get(place)?.read ?? NONE;
+  return { state: shown.state, tasks: shown.tasks, focus: shown.focus, whole: shown.whole, canChange: !!shown.canChange, retry: () => { if (place !== null) shared.get(place)?.retry(); } };
 }

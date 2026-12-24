@@ -10,6 +10,7 @@ import { jobsOf, jobWords } from "./jobs";
 import { platformPromptLines } from "./platform";
 import { EDIT_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
 import { TEAM_PLAN_TEXT, tablesOf } from "./records";
+import { workText } from "./worked";
 import { toolsOf } from "./tools";
 
 export { clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer };
@@ -133,7 +134,7 @@ export function appNow(html: string): string {
   const views = [...new Set([...html.matchAll(/<section\b[^>]*\bdata-tab="([^"<>]{1,40})"/gi)].map((m) => m[1] ?? ""))];
   if (views.length > 1) lines.push(`Views: ${views.join(", ")}`);
   for (const t of tablesOf(html)) {
-    const type = (f: (typeof t.fields)[number]) => `${f.name} ${f.type}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
+    const type = (f: (typeof t.fields)[number]) => `${f.name} ${f.works ? workText(f.works) : f.type}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
     lines.push(`Table ${t.name}: ${t.fields.map(type).join(", ")}`);
   }
   for (const t of toolsOf(html)) lines.push(`Tool ${t.id}: ${t.title} (${t.input.map((f) => f.name).join(", ") || "no input"}; ${t.does})`);

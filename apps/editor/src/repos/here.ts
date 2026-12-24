@@ -106,7 +106,7 @@ class RepoHere {
 export const repoHere = new RepoHere();
 
 const from = (dir: string, path: string): string => {
-  const p = path.replace(/^\.\//, ""), rel = p.startsWith(`${dir}/`) ? p.slice(dir.length + 1) : p;
+  const p = path.replace(/^\.\//, ""), rel = dir && p.startsWith(`${dir}/`) ? p.slice(dir.length + 1) : p;
   return /^[-:]/.test(rel) ? `./${rel}` : rel; // as `specOf` has it
 };
 const statusUnder = (dir: string, s: GitStatus): GitStatus => ({ ...s, files: s.files.map((f) => ({ ...f, path: join(dir, f.path), ...(f.origPath ? { origPath: join(dir, f.origPath) } : {}) })) });
@@ -148,7 +148,7 @@ async function branches(again = true): Promise<{ dir: string; branches: GitBranc
 }
 
 /** `mini.git` with every path from the workspace folder, for the repository here. */
-export const gitHere: Pick<Git, "status" | "diff" | "log" | "stage" | "unstage" | "discard" | "commit" | "push"> & { branches(): ReturnType<typeof branches> } = {
+export const gitHere: Pick<Git, "status" | "diff" | "log" | "stage" | "unstage" | "discard" | "commit" | "push"> & { branches(): ReturnType<typeof branches>; show(path: string, at: string | null, top: string): ReturnType<Git["show"]> } = {
   status: () => status(),
   branches: () => branches(),
   async diff(o: GitDiffOptions = {}) { const t = to(o), d = await mini.git.diff(t.o); return t.dir ? diffUnder(t.dir, d) : d; },
@@ -158,4 +158,6 @@ export const gitHere: Pick<Git, "status" | "diff" | "log" | "stage" | "unstage" 
   discard: (o) => mini.git.discard(to(o).o),
   commit: (o) => mini.git.commit(to(o).o),
   push: (o) => mini.git.push(o),
+  /** A file as it was in commit `at`, or as it is staged (null), in the repository whose folder is `top`, whichever is in front. */
+  show: (path, at, top) => mini.git.show({ ...(top ? { repo: toHostPath(top) } : {}), path: from(top, path), ...(at === null ? { index: true as const } : { rev: at }) }),
 };

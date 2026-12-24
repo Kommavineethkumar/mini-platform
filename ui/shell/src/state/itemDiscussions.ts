@@ -304,11 +304,19 @@ export function discussedIn({ account, org, note }: InboxItem): { scope: CollabS
   return undefined;
 }
 
+/** The message and its notification are written by the Portal within moments of each other. */
+const SAME_HAND_OVER_MS = 30_000;
+
 /** The words the inbox uses for a mention in a discussion: the item's name where the index of its workspace has it. */
 export const noteWords: NoteWords = {
   app: (id) => appById.value.get(id)?.manifest.name,
   item: (it) => discussedIn(it)?.entry.title,
   me: (account) => bareId(contexts.value?.accounts.find((a) => a.id === account)?.user.id) || undefined,
+  // The index keeps the last hand-over: a notification of an earlier one, by hand or not, is not told as this one.
+  via: (it) => {
+    const w = discussedIn(it)?.entry.with;
+    return w && Math.abs(w.at - it.note.createdAt) < SAME_HAND_OVER_MS ? w.via : undefined;
+  },
 };
 
 /** A reply given from the inbox, put in the index so everyone's counts have it. Where the index is not here, the next person to open the discussion puts it right. */

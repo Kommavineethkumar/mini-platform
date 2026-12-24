@@ -8,7 +8,7 @@ import { TAB_KEYS } from "../settings/tabsModel";
 
 /** True when `key` in `appId`'s settings is the switch of a lab registered in state/labs.ts. */
 export function isAppLabKey(appId: string, key: string, labs: readonly Lab[] = LABS): boolean {
-  return labs.some((l) => l.switch.kind === "app" && l.switch.app === appId && l.switch.key === key);
+  return labs.some((l) => l.switch.kind === "app" && l.switch.app === appId && (l.switch.key === key || !!l.was?.includes(key)));
 }
 
 /**
@@ -24,7 +24,9 @@ const OWNED_ELSEWHERE: Readonly<Record<string, ReadonlySet<string>>> = {
 const FOLDED: Readonly<Record<string, ReadonlySet<string>>> = {
   "dev.mini.browser": new Set(["blockThirdPartyCookies", "linkSafety", "askBeforeEngineSwitch", "pdfLinks", "updatesSummary", "updatesSummaryAt", "updatesQuiet", "updatesQuietFrom", "updatesQuietTo",
     // On for everyone since they came out of Labs: here for whoever wants one off.
-    "labsMarkup", "labsCollect", "labsDownloads", "labsGathered"]),
+    "labsMarkup", "labsCollect", "labsDownloads", "labsGathered",
+    // Its switch is on the Browser's Watched pages.
+    "labsLookAgain"]),
   "dev.mini.agent": new Set([
     "memoryNeverHosts", "memoryMaxSavesPerRun", "memoryEpisodeDays", "memoryKeptDays", "memoryFactDays",
     "memoryFading", "memoryDreamModel", "memoryOnePagerTokens", "memoryDigestWeeklyDays",

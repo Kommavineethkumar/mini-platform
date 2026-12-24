@@ -70,7 +70,7 @@ describe("the slide glide", () => {
       setSelection: noop, commit: () => false, zoom: { min: 0.1, max: 8 },
       commitConfirmed: async () => "not-started", skipStillPending: () => false,
       board: null, place: () => null, linkCopyTarget: () => null, boardOnDevice: async () => false, openBoard: noop, settle: noop, frameName: (id) => id,
-      toast: noop, say: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
+      toast: noop, say: noop, done: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
       removeSelection: noop, duplicateSelection: noop, reorderSelection: noop, zoomBy: noop, fit: noop, panels: [],
     };
     const nav = useNavigation(host);

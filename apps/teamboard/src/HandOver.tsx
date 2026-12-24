@@ -4,13 +4,14 @@
 //
 // Giving a task and sending the note are two writes. The task goes first, and only from the person it was with. If the note
 // then fails it stays here with "Send the note again", and nothing says that it was sent.
+import { useAway } from "./useAway";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Avatar, Button, Dialog, ErrorNote, Icon, Listbox, TextArea } from "@mini/kit";
 import { userAddress } from "@mini/types";
 import { giveBackBody, handoverBody, openAsk, remindedWords, takeBody } from "@mini/briefs/handover";
 import { namesById } from "./boardPeople";
-import { assignedUserId, assigneeName, boardDoneColumn, explain, isAssignedTo } from "./core";
+import { assignedUserId, assigneeName, boardDoneColumn, dayString, explain, isAssignedTo } from "./core";
 import type { BoardData, Comment, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { handOver } from "./room";
@@ -51,6 +52,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
 }) {
   const on = !data.board.personal;
   const { people } = data, canEdit = data.can.write;
+  const away = useAway(people, meId, dayString(new Date()), on && canEdit && task.column !== boardDoneColumn(data.board));
   const names = useMemo(() => namesById(people, meId), [people, meId]);
   const known = (id: string) => people.find((p) => p.id === id);
   const nameOf = (id: string) => known(id)?.name ?? comments?.find((c) => c.author.id === id)?.author.name ?? "A teammate";
@@ -145,7 +147,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
   const leave = () => { if (busy.current) return; if (written(formNow.current) && wordsIn(formNow.current) !== start.current && !asking) setAsking(true); else { setAsking(false); setForm(null); setError(null); } };
   const change = (part: Partial<Form>) => { if (formNow.current && !busy.current) setForm({ ...formNow.current, ...part }); };
 
-  const options = people.flatMap((p) => { const to = userAddress(p.id); return to && p.id !== meId && (p.id !== holder || p.id === form?.to) ? [{ value: p.id, label: names.get(p.id) ?? p.name }] : []; });
+  const options = people.flatMap((p) => { const to = userAddress(p.id); return to && p.id !== meId && (p.id !== holder || p.id === form?.to) ? [{ value: p.id, label: names.get(p.id) ?? p.name, ...(away.beside(p.id, task.due) ? { sub: away.beside(p.id, task.due) } : {}) }] : []; });
   const canHand = on && canEdit && !unsent && task.column !== boardDoneColumn(data.board) && options.length > 0;
   const first = picked && options.some((o) => o.value === picked) ? picked : "";
 
@@ -166,7 +168,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
       <div role="alert"><b class="ho-title">{isAssignedTo(task, unsent.to) ? `${unsent.name} has this task now, but your note was not sent.` : `Your note to ${unsent.name} was not sent, and somebody else has this task now.`}</b> <span class="muted">{unsent.error}</span></div>
       {unsent.lines.map((l) => <p key={l} class="ho-words">{l}</p>)}
       <div class="ho-acts">
-        {isAssignedTo(task, unsent.to) && <Button kind="primary" size="sm" disabled={sending} busy={sending} onClick={() => void again(unsent)}>{sending ? "Sending…" : "Send the note again"}</Button>}
+        {isAssignedTo(task, unsent.to) && <Button size="sm" disabled={sending} busy={sending} onClick={() => void again(unsent)}>{sending ? "Sending…" : "Send the note again"}</Button>}
         <Button size="sm" disabled={sending} onClick={() => { if (!busy.current) setUnsent(null); }}>Leave it out</Button>
       </div>
     </section>
@@ -175,7 +177,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
       <div class="ho-head"><Avatar name={giver ?? ""} size={22} /><b class="ho-title">{giver} asked for this back</b></div>
       {canEdit && known(s.giver) && <>
         <div class="ho-acts">
-          <Button kind="primary" size="sm" disabled={sending || locked} onClick={() => open({ mode: "back", to: s.giver, stands: "", next: "", why: "" })}>Give back</Button>
+          <Button size="sm" disabled={sending || locked} onClick={() => open({ mode: "back", to: s.giver, stands: "", next: "", why: "" })}>Give back</Button>
           <Button size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I still have this</Button>
         </div>
         <p class="ho-note">{giver} will be told your answer.</p>
@@ -190,7 +192,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
       {h?.know && <p class="ho-words"><span class="muted">Good to know</span> {h.know}</p>}
       {canEdit && <>
         <div class="ho-acts">
-          <Button kind="primary" size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I have this</Button>
+          <Button size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I have this</Button>
           {h && <Button size="sm" disabled={sending || locked} onClick={() => { if (!busy.current) onAsk(h.id); }}>Ask</Button>}
           {h && known(s.giver) && <Button size="sm" disabled={sending || locked} onClick={() => open({ mode: "back", to: s.giver, stands: "", next: "", why: "" })}>Give back</Button>}
         </div>
@@ -222,6 +224,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
             <TextArea label="Where it stands (optional)" rows={2} maxLength={LINE} placeholder="What is done so far" value={form.stands} disabled={sending} onInput={(v) => change({ stands: v })} />
             <TextArea label="What is next (optional)" rows={2} maxLength={LINE} placeholder="The first thing to do" value={form.next} disabled={sending} onInput={(v) => change({ next: v })} />
           </> : <TextArea label="Why (optional)" rows={2} maxLength={LINE} placeholder="What stands in the way" value={form.why} disabled={sending} onInput={(v) => change({ why: v })} />}
+          {to && form.mode === "over" && away.line(to.id, task.due) && <p class="ho-note">{away.line(to.id, task.due)}.</p>}
           {to && <p class="ho-note" role="status">{names.get(to.id) ?? to.name} will be told. Everyone on this board can read the note in the comments.</p>}
           {unsaved && <p class="ho-note">Your other changes to this task are not saved. They stay open here, and {to?.name ?? "others"} will not see them until you save.</p>}
           <ErrorNote error={form.mode === "back" && gone && !sending ? `${hasIt(base)} this task now, so there is nothing to give back.` : error} />

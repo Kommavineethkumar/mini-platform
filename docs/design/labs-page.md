@@ -40,6 +40,10 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   One to three short sentences, about 220 characters, 320 when it needs them (`labs.ui.test.ts`). A word worth finding that no longer fits
   goes in `ui/shell/src/state/labMoreWords.ts`.
 
+* A lab that took the place of older switches names their keys in `was` (Reader extras, Check your website). It reads on while any of
+  them is on, until the person moves it, and the app reads them the same way (`apps/browser/src/core/joinedSwitches.ts`). The new key
+  has no default in the manifest, and the old keys stay there so that what a person had set still counts.
+
 ## The switch for all of Labs
 
 * **All Labs features** is the first thing on the page (`pages/settings/LabsAll.tsx`, `state/labsAll.ts`). One press turns on every lab

@@ -18,6 +18,7 @@ import { forgetProjectTabs } from "./projectTabs";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
 import { forgetTrailSince, forgetTrailVisits, forgetTrails, noteTrailVisit, restoreTrail, type TrailTaken } from "./projectTrail";
 import { loadThumbs } from "./thumbs";
+import { joinSwitches } from "./core/joinedSwitches";
 
 export const instanceId = viewInstance;
 export const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -65,7 +66,6 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsXray === "boolean") s.labsXray = raw.labsXray;
   if (typeof raw.labsRewrite === "boolean") s.labsRewrite = raw.labsRewrite;
 
-  if (typeof raw.labsExtHole === "boolean") s.labsExtHole = raw.labsExtHole;
   if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
   if (typeof raw.labsPartCode === "boolean") s.labsPartCode = raw.labsPartCode;
   if (typeof raw.labsEditWords === "boolean") s.labsEditWords = raw.labsEditWords;
@@ -85,12 +85,14 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDarkPages === "boolean") s.labsDarkPages = raw.labsDarkPages;
   if (typeof raw.labsDetails === "boolean") s.labsDetails = raw.labsDetails;
   if (typeof raw.labsPageLinks === "boolean") s.labsPageLinks = raw.labsPageLinks;
+  if (typeof raw.labsPageOffers === "boolean") s.labsPageOffers = raw.labsPageOffers;
   if (typeof raw.labsTyped === "boolean") s.labsTyped = raw.labsTyped;
   if (typeof raw.labsPageWords === "boolean") s.labsPageWords = raw.labsPageWords;
   if (typeof raw.labsHideParts === "boolean") s.labsHideParts = raw.labsHideParts;
   if (typeof raw.labsVideoNotes === "boolean") s.labsVideoNotes = raw.labsVideoNotes;
   if (typeof raw.labsSameTab === "boolean") s.labsSameTab = raw.labsSameTab;
   if (typeof raw.labsWorkspaceHistory === "boolean") s.labsWorkspaceHistory = raw.labsWorkspaceHistory;
+  joinSwitches(raw, s);
   return s;
 }
 

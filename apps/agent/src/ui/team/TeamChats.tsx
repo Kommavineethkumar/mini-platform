@@ -1,6 +1,6 @@
 // Shared chats: the page with what the team shared, newest first, and the one that is picked beside it (narrow, one or the
 // other), and the dialog that shares or updates one. Both stand on one open room. docs/design/agent-shared-chats.md
-import { ago, Avatar, Banner, Button, Dialog, EmptyPanel, Field, Icon, IconButton, IconSwapButton, inShell, LinkButton, SettingRow, Spinner, Toggle, useListMotion } from "@mini/kit";
+import { ago, Avatar, Banner, Button, Dialog, EmptyPanel, Field, Icon, IconButton, IconSwapButton, inShell, LinkButton, SettingRow, Spinner, Toggle, useListMotion, Waiting } from "@mini/kit";
 import { NO_SHARED_INFO, type SharedInfo } from "@mini/types/sharedItem";
 import { Fragment } from "preact";
 import { memo } from "preact/compat";
@@ -15,6 +15,7 @@ import { copyText } from "../copy";
 import { messageBox } from "../keyFocus";
 import { Markdown } from "../markdown";
 import { quoteText } from "../MessageMenu";
+import { useActedSettle } from "../motion";
 import { AskPane, AskRow } from "./Asks";
 import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import { CatchUp } from "./CatchUp";
@@ -105,7 +106,10 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const pane = useRef<HTMLElement>(null);
   const jump = useRef<"pane" | "row">();
   const from = useRef<string>();
-  useListMotion(list, [...questions, ...above, ...below, ...within].map((r) => r.id));
+  useListMotion(list, [...questions, ...above, ...below, ...within].map((r) => r.id), { ready: known && asksKnown });
+  // Another one was picked: it settles beside the list, and narrow, where it takes the list's place, so does the list on the way back.
+  const side = useRef<HTMLDivElement>(null);
+  useActedSettle(narrow && pick === undefined ? side : pane, pick);
 
   // Mini shows who else reads this one, and keeps its discussion. Only what its owner shared is ever named here.
   const shared = c.mini.shared;
@@ -168,7 +172,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
             {state === "offline" && <Banner tone="warn" icon="cloudoff" role="status">You are offline. You can look at this list, and open or update chats when you are back online.</Banner>}
             {!some && !gone && !asked ? <EmptyPanel fill icon="users" title="Nothing shared yet" body={host.readOnly ? `Chats that people in ${host.team} share show up here.` : `Open one of your chats, then pick “Share with ${host.team}” in its More menu. You choose which messages go.`} action={host.readOnly ? undefined : { label: "Back to your chats", onClick: () => onOpenChat() }} />
               : <div class="tc-split">
-                {(!narrow || !detail) && <div class="tc-side">
+                {(!narrow || !detail) && <div ref={side} class="tc-side">
                   {(rows.length + asks.length >= SEARCH_FROM || query) && <search class="tc-find" onKeyDown={(e) => {
                     if (e.key === "ArrowDown") { const to = first(); if (to) { e.preventDefault(); to.focus(BY_KEY); } }
                     else if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); }
@@ -319,7 +323,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
       {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
       <div>
         <h2>{chat.title}</h2>
-        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? ` · updated ${when(chat.updatedAt, now)}` : ""} · {messages(chat.turns)}{chat.until ? ` · until ${endDay(chat.until, now)}` : ""}{top ? ` · kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
+        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? `\u00a0· updated ${when(chat.updatedAt, now)}` : ""}{"\u00a0· "}{messages(chat.turns)}{chat.until ? `\u00a0· until ${endDay(chat.until, now)}` : ""}{top ? `\u00a0· kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
       </div>
       {may && <IconButton icon="pin" pressed={!!top} active={!!top} label={`Keep at the top for ${host.team}`} title={top ? "Take it off the top" : `Keep at the top for everyone in ${host.team}`} disabled={!host.topLive} onClick={() => void keep()} />}
     </header>
@@ -357,7 +361,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
       {since !== undefined && <p class="tc-note"><Icon name="chat" size={13} /><span>{fewer(opened.copy.turns.length - since)} since you read it. <LinkButton size="sm" onClick={() => setJump((n) => n + 1)}>Show what's new</LinkButton></span></p>}
       <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} found={found} since={since} jump={jump} onAsk={mine ? undefined : about} />
     </>
-      : opened.kind === "reading" ? <div class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></div>
+      : opened.kind === "reading" ? <Waiting class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></Waiting>
         : <EmptyPanel size="compact" kind="error" title="This chat can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}
     {writing && <SuggestDialog host={host} chat={chat} onClose={() => setWriting(false)} onDone={() => { setWriting(false); try { c.mini.ui.toast(`${chat.by.name} can see your suggestion`); } catch { /* outside the shell */ } }} />}
     {asking && <Dialog title="Stop sharing this chat?" sub={chat.title} width={440} onClose={() => setAsking(false)}

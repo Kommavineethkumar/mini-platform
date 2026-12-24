@@ -12,6 +12,9 @@ vi.mock("./shell", async (orig) => ({ ...(await orig<typeof import("./shell")>()
 /** Where a press took the page: the words are looked for by passageOpen.ts, which has tests of its own. */
 const went = vi.fn(async (_tab: string, _quote: string) => "found");
 vi.mock("./passageOpen", () => ({ showPassage: went }));
+/** What was said over the page (pageNotice.ts), newest last. */
+const said = vi.hoisted(() => [] as { text: string; action?: { label: string; run(): void } }[]);
+vi.mock("./pageNotice", async (orig) => ({ ...(await orig<typeof import("./pageNotice")>()), sayOverPage: (text: string, action?: { label: string; run(): void }) => { said.push({ text, action }); } }));
 vi.mock("./mini", async (orig) => ({ ...(await orig<typeof import("./mini")>()), standalone: false }));
 
 import "./ui/TeamPageDialog";
@@ -768,7 +771,9 @@ describe("a takeaway", () => {
     const before = entries.size;
     // The offer stands a while: over another workspace it opens nothing.
     await toScope(personal);
-    await press("Add a takeaway…");
+    const offer = need(said.at(-1));
+    expect([offer.text, offer.action?.label]).toEqual(["Marked as read.", "Add a takeaway…"]);
+    await act(async () => { offer.action?.run(); await wait(); });
     expect(dialog()).toBeNull();
     await toScope(scopeOf());
     await open("k2", { url: "https://tides.example/tables" });

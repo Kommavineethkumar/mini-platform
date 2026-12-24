@@ -260,7 +260,7 @@ export function useConnections(
         onShowLeft={mine.left.length ? () => keep({ left: [] }) : undefined} openAt={(id, landing, place) => void openAt(id, landing, place)} onClose={close} />
     ),
     notice: (top || (now && behind.length > 0)) && (
-      <div ref={strip} class="links-notice" data-mini-region="links-notice" data-mini-region-label="Links notice">
+      <div ref={strip} class="links-notice mini-settle-sm" data-mini-region="links-notice" data-mini-region-label="Links notice">
         <p role="status">{top ? [top.words, top.problem].filter(Boolean).join(" ") : <>“{renamed?.old}” is now “{now?.title}”. {count(behind.length, "note")} {behind.length === 1 ? "links" : "link"} to the old title.</>}</p>
         {top ? (top.texts.length > 0 || top.made || top.left) && (
           <Button size="sm" title={shown ? `Undo (${formatShortcut("Mod+Z")})` : undefined} onClick={() => void undo()}>Undo</Button>

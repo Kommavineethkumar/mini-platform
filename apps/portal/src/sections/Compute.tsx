@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Pill, Section, Select, Stat, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { FitTable } from "../fitTable";
-import { Async, CopyButton, EmptyState, Note, Page, PageHead, confirmDialog, run, useBusy, useResource } from "../kitx";
+import { Async, confirmDialog, CopyButton, EmptyState, Failed, Note, Page, PageHead, run, useBusy, useResource } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { mini, toPortalError } from "../host";
@@ -278,9 +278,9 @@ function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, j
           ) : (
             <TextArea label="Test prompt" hint="A stand-in model answers, not a real one. Use it to check that jobs run." rows={3} value={draft.prompt} onInput={(v) => setDraft({ ...draft, prompt: v })} />
           )}
-          {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+          <Failed error={error} />
           {receiptNote && <p role="status">{receiptNote}</p>}
-          {pending.error && numeric && <div role="alert">{pending.error.message} <Button size="sm" onClick={() => void pending.reload()}>Check local storage again</Button></div>}
+          {pending.error && numeric && <Failed error={pending.error.message}><Button size="sm" onClick={() => void pending.reload()}>Check local storage again</Button></Failed>}
           {pending.data && <Button disabled={busy} onClick={check}>Check saved submission</Button>}
           {pending.data && pending.data.id === closableId && <Button disabled={busy} onClick={reviewClose}>Review closing submission</Button>}
           {pending.data?.v === 2 && pending.data.id === unconfirmedId && numeric && !review && (
@@ -370,7 +370,7 @@ function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; is
             <Field label="Running at once" value={g.maxConcurrent} onInput={(v) => setG({ ...g, maxConcurrent: v })} />
             <Field label="Waiting at most" value={g.maxQueued} onInput={(v) => setG({ ...g, maxQueued: v })} />
           </div>
-          {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+          <Failed error={error} />
           <div><Button disabled={busy} onClick={grant}>Save share</Button></div>
         </AddTo>
         {pool.runners.length > 0 && <FitTable label="Runners" rows={pool.runners} columns={[

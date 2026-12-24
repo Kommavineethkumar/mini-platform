@@ -20,7 +20,7 @@ const wv = {
 
 let desktopShell: boolean | null = null;
 vi.mock("./webview", () => ({ wv }));
-vi.mock("./mini", () => ({
+vi.mock("./mini", async () => ({
   standalone: false,
   isDesktopShell: () => desktopShell,
   isVisible: () => true,
@@ -42,7 +42,7 @@ vi.mock("./mini", () => ({
       delete: async (k: string) => { store.delete(k); },
       list: async () => [],
     },
-    ui: { toast: vi.fn(), openView: vi.fn() },
+    ui: { ...(await import("./test-support/said")).sayingUi, openView: vi.fn() },
     cap: vi.fn(async () => ({})),
   },
 }));
@@ -53,6 +53,7 @@ const R = await import("./engines/registry");
 const O = await import("./engines/offscreen");
 const L = await import("./live");
 import type { EngineInfo } from "./engines/model";
+import { said } from "./test-support/said";
 
 const sys: EngineInfo = { id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true };
 const chr: EngineInfo = { id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true };
@@ -514,8 +515,8 @@ describe("always open this site in …", () => {
     expect(P.pages.value.a?.askEngine).toBeUndefined();
     expect(store.get("browser.siteEngines")).toEqual({ "meet.example": chr.id });
     expect(store.get("browser.siteEnginesAlways")).toEqual({ "meet.example": chr.id });
-    const { toasts } = await import("./live");
-    expect(toasts.value.some((t) => t.text.includes("meet.example now always opens in Chromium, without asking"))).toBe(true);
+    const live = await import("./live");
+    expect(said(live).some((t) => t.text.includes("meet.example now always opens in Chromium, without asking"))).toBe(true);
     await open("b", "https://app.meet.example/other");
     await vi.waitFor(() => expect(created().some((c) => c.url === "https://app.meet.example/other")).toBe(true));
     expect(P.pages.value.b?.askEngine).toBeUndefined();
@@ -605,8 +606,8 @@ describe("transactional engine switching", () => {
     expect(tab("a").engine).not.toBe(chr.id);
     await P.navigate("a", "https://a.example/still-usable");
     expect(wv.navigate).toHaveBeenCalledWith(old, "https://a.example/still-usable");
-    const { toasts } = await import("./live");
-    expect(toasts.value.some((t) => t.action?.label === "Retry")).toBe(true);
+    const live = await import("./live");
+    expect(said(live).some((t) => t.action?.label === "Retry")).toBe(true);
   });
   it("never copies cookies out of a private store", async () => {
     useEngines("system"); await open("a", "https://a.example/", { private: true }); await P.ensurePage(tab("a"));

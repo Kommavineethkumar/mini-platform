@@ -1,7 +1,7 @@
 // What a text from another app says about a cost: what it was for, how much, in which currency and on which day. It fills in the form,
 // and nothing is kept until the person adds the cost. The text is anybody's: it is read as plain text, cut to size, and what is not in
 // it or can be read two ways is left empty. The words it knows are mostly English; signs and figures are read in any text. Pure.
-import { CURRENCIES } from "./currencies";
+import { CURRENCIES } from "@mini/types/currencies";
 import { addDays, dayCount, isDay, MONTHS } from "./days";
 import { WHAT_MAX } from "./group";
 import { digitsOf, MAX_MINOR, readAmount, toDecimal } from "./money";

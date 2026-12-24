@@ -1094,7 +1094,10 @@ pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Messag
         removed_at: None,
     };
     tx.message_insert(&m)?;
-    tx.conversation_mark_read(&conv.id, &from, m.seq)?;
+    // What a rule of the team wrote for them is not a sign that they were here: what they had not read stays unread.
+    if m.via.as_deref() != Some(crate::tasks::BY_RULE) || members.iter().any(|x| x.address == from && x.read_seq >= conv.head) {
+        tx.conversation_mark_read(&conv.id, &from, m.seq)?;
+    }
     if !outside.is_empty() {
         let org = match org_opt {
             Some(o) => o,

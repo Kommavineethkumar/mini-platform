@@ -170,6 +170,15 @@ describe("a dialog in a frame that may not move its own focus yet", () => {
     press();
     expect(at()?.id).toBe("two");
   });
+
+  it("asks for the place it starts at last, so the runtime sends the first key there and not to the panel", () => {
+    const asked: Element[] = [];
+    const blocked = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) { asked.push(this); });
+    draw(<Dialog title="T" onClose={() => {}} footer={<button type="button" id="cancel" class="btn">Cancel</button>}><input id="name" /></Dialog>);
+    blocked.mockRestore();
+    expect(asked.some((x) => x.matches(".mini-dialog"))).toBe(true);
+    expect(asked.at(-1)?.id).toBe("name");
+  });
 });
 
 describe("where focus lands when a dialog opens", () => {

@@ -44,8 +44,8 @@ export interface ReplaceHost {
   nameOf(path: string): string | undefined;
   /** The file is open with edits that are not saved. */
   unsaved(path: string): boolean;
-  /** `did.renamed`: said of it afterwards; each match then has its own words (`next`). */
-  run(jobs: ReplaceJob[], replacement: string, did?: { renamed?: boolean }): Promise<void>;
+  /** `did.renamed`: said of it afterwards; each match then has its own words (`next`). `turn`: what becomes of a file's text, when that is more than each match's own words. */
+  run(jobs: ReplaceJob[], replacement: string, did?: { renamed?: boolean; turn?(path: string, text: string): string }): Promise<void>;
   undo(): Promise<void>;
   stop(): void;
 }
@@ -54,13 +54,13 @@ interface Kept { path: string; name: string; n: number; before: string; after: s
 const base = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 const isGone = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "not_found";
 
-/** `replace` is undefined while the switch is off. `rename` is the same job for a new name across files (names/), with an Undo of its own. */
-export function useReplaceFiles(parts: EditorParts): { replace: ReplaceHost | undefined; rename: ReplaceHost } {
+/** `replace` is undefined while the switch is off. `rename` is the same job for a new name across files (names/), with an Undo of its own, and `lines` for whole lines that go (seevalue/). */
+export function useReplaceFiles(parts: EditorParts): { replace: ReplaceHost | undefined; rename: ReplaceHost; lines: ReplaceHost } {
   const on = useLabSwitch("labsReplaceFiles");
   const now = useRef(parts);
   now.current = parts;
-  const [replace, rename] = useMemo(() => [makeReplaceHost(() => now.current), makeReplaceHost(() => now.current)], []);
-  return { replace: on ? replace : undefined, rename };
+  const [replace, rename, lines] = useMemo(() => [makeReplaceHost(() => now.current), makeReplaceHost(() => now.current), makeReplaceHost(() => now.current)], []);
+  return { replace: on ? replace : undefined, rename, lines };
 }
 
 export function makeReplaceHost(ed: () => EditorParts): ReplaceHost {
@@ -172,7 +172,7 @@ export function makeReplaceHost(ed: () => EditorParts): ReplaceHost {
     unsaved: (path) => { const t = tabOf(path), b = ed().saved.current?.get(path), st = stateOf(path); return !!t && !!st && (!b || !st.doc.eq(b)); },
     async run(jobs, replacement, did = {}) {
       if (state.busy || !jobs.length || ed().folderTaken()) return;
-      const r = await all(false, jobs, (j) => j.matches.length, (j, seq) => one(j.path, j.matches.length, j.text, (text) => applyEdits(text, j.matches, replacement), seq));
+      const r = await all(false, jobs, (j) => j.matches.length, (j, seq) => one(j.path, j.matches.length, j.text, (text) => did.turn?.(j.path, text) ?? applyEdits(text, j.matches, replacement), seq));
       kept = r.done; keptSeq = r.seq;
       tell({ busy: null, end: { line: endLine(r.files, { ...did, removed: !replacement, stopped: r.stopped }), files: r.files, undo: false, canUndo: kept.length > 0 } });
     },

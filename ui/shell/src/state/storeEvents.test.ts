@@ -229,6 +229,16 @@ describe("host events in the shell store", () => {
     invoke.mockRestore();
   });
 
+  it("a reminder that ran out unread still knows what it opens", async () => {
+    const s = await import("./store"), { wentOff } = await import("./reminderWent");
+    s.toasts.value = []; wentOff.value = [];
+    const about = { app: "dev.mini.notes", params: { noteId: "n1" } };
+    s.handleEvent(ev("toast", { appId: "dev.mini.platform", text: "Reminder: Look at the venue list", view: { appId: "dev.mini.platform", params: { about } } }));
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(wentOff.value).toEqual([{ text: "Look at the venue list", at: expect.any(Number), about }]);
+    wentOff.value = []; s.toasts.value = [];
+  });
+
   it("a toast with tone error is drawn with the failure icon, and one without is not", async () => {
     const s = await import("./store");
     s.toasts.value = [];

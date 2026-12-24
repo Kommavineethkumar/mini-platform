@@ -9,7 +9,7 @@ import { createContext, type ComponentChildren, type JSX, type RefObject } from 
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
 import { runFoldsWork } from "../core/chat-mode";
-import type { FanoutChild, Mode, Run, Step } from "../core/types";
+import type { FanoutChild, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { ReceiptCard } from "./ReceiptCard";
 import { reviewOf } from "../core/receipt";
@@ -1480,7 +1480,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       )}
       {run.status === "interrupted" && (
         <div class="run-stopped">
-          <span>Interrupted. Resume from the last saved step?</span>
+          <span>Interrupted before it finished. It can go on from the last saved step.</span>
           <TranscriptRunRecovery c={c} run={run} />
         </div>
       )}
