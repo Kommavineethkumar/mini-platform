@@ -50,6 +50,9 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
     let remote = env.is_some();
     setup.engine_clipboard_off |= !desktop_services;
     let steps = setup.build_steps();
+    // Linux: the palette and the tray popover draw their own rounded card, so nothing is painted behind its corners.
+    #[cfg(target_os = "linux")]
+    let vibrant = vibrant || ([PALETTE_WINDOW, MENUBAR_WINDOW].contains(&window_id.as_str()) && crate::gtk_window::see_through());
     #[cfg(not(target_os = "macos"))]
     let _ = env;
     let size = Current::content_size(window);

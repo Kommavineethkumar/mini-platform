@@ -1209,6 +1209,14 @@ impl Native {
         self.windows.get(id).is_some_and(|w| on_screen(&w.window))
     }
 
+    /// Linux: the next window brought to the front carries `token`, which the desktop gave the launch that asked for it.
+    #[cfg(target_os = "linux")]
+    pub fn activate_with(&self, token: &str) {
+        if let Some(w) = self.win(MAIN_WINDOW) {
+            crate::gtk_window::activate_with(&w.window, token);
+        }
+    }
+
     /// Bring the main window to the front (a pop-out asked for something in it). A hidden main window is shown, and every
     /// shell learns that it is back.
     pub fn focus_main(&self) {

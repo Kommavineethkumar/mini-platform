@@ -37,6 +37,8 @@ impl Native {
 
     fn build_aux(&mut self, target: &EventLoopWindowTarget<UserEvent>, id: &str, url: String, title: &str, (w, h): (f64, f64), style: AuxStyle) -> Option<AuxWin> {
         let wb = crate::titlebar::floating_panel_builder(title, w, h);
+        #[cfg(target_os = "linux")]
+        let wb = tao::platform::unix::WindowBuilderExtUnix::with_skip_taskbar(wb, true);
         let window = match wb.build(target) {
             Ok(win) => Rc::new(win),
             Err(e) => {

@@ -2573,6 +2573,7 @@ dependencies = [
  "base64 0.22.1",
  "block2",
  "futures-util",
+ "gdkwayland-sys",
  "global-hotkey",
  "gtk",
  "javascriptcore-rs",

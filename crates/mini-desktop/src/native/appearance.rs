@@ -92,7 +92,15 @@ impl Native {
                 let _ = w.main.evaluate_script(&script);
             }
             self.apply_forced_glass(&id);
+            #[cfg(target_os = "linux")]
+            self.push_desktop_accent(&id);
         }
+    }
+
+    /// Tell window `id`'s shell the desktop's accent colour (Linux: WebKitGTK's own `AccentColor` is always the same blue).
+    #[cfg(target_os = "linux")]
+    pub fn push_desktop_accent(&self, id: &str) {
+        self.run_in_shell_of(id, &scripts::desktop_accent_script(crate::gtk_appearance::accent().as_deref()));
     }
 
     /// Bring window `id` in line with [`Native::set_forced_glass`] (macOS; nothing elsewhere).

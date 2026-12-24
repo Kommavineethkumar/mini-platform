@@ -1,3 +1,6 @@
+/* Linux: nothing is blurred behind the floating windows, so their card is solid, and nothing shows around its corners. */
+html.mini-linux:has(.palette.standalone), html.mini-linux:has(.palette.standalone) body { background: transparent; }
+html.mini-linux .palette.standalone { background: var(--sheet); }
 .palette.standalone {
   position: static;
   left: auto;

@@ -96,14 +96,17 @@ pub fn dress(window: &Window) {
     window.gtk_window().style_context().add_class(CLASS);
 }
 
-/// Dress a borderless floating panel: no taskbar, dock or pager entry, a dialog to the window manager (centred, on top,
+/// Dress a borderless floating panel (built with `with_skip_taskbar`, so no taskbar or pager entry): a dialog to the window manager (centred, on top,
 /// not tiled), and nothing drawn around the web view.
 pub fn dress_panel(window: &Window) {
     let w = window.gtk_window();
     w.style_context().add_class(PANEL_CLASS);
     w.set_type_hint(gtk::gdk::WindowTypeHint::Dialog);
-    w.set_skip_taskbar_hint(true);
-    w.set_skip_pager_hint(true);
+}
+
+/// Whether a see-through window is drawn as one: without a compositor (a bare X11 window manager) it would be black.
+pub fn see_through() -> bool {
+    gtk::gdk::Screen::default().is_some_and(|s| s.is_composited() && s.rgba_visual().is_some())
 }
 
 /// The window a panel belongs to while it shows: the desktop puts a dialog over its parent, which is the only say an app
@@ -132,10 +135,28 @@ pub fn pointer_work_area() -> Option<crate::window_state::MonitorRect> {
 
 /// Where a click on the tray icon was. Some panels report no place for it (0, 0); the pointer is on the icon then.
 pub fn tray_anchor(anchor: (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
-    if anchor.0 != 0.0 || anchor.1 != 0.0 {
+    let (x, y, w, h) = anchor;
+    if (x + w / 2.0).abs() > 0.5 || (y + h / 2.0).abs() > 0.5 {
         return anchor;
     }
     pointer().map_or(anchor, |(x, y)| (x, y, 0.0, 0.0))
+}
+
+/// Let the next `present` of `window` take the keyboard: `token` is what the desktop gave the launch that asked for it (an
+/// XDG activation token on Wayland, a startup id on X11). A desktop that wants one otherwise only flashes the window.
+pub fn activate_with(window: &Window, token: &str) {
+    use gtk::glib::translate::ToGlibPtr as _;
+    let w = window.gtk_window();
+    let display = w.display();
+    if display.backend().is_wayland() {
+        // SAFETY: the display is a live GdkWaylandDisplay (checked), and GDK copies the text.
+        unsafe {
+            let display: *mut gtk::gdk::ffi::GdkDisplay = display.to_glib_none().0;
+            gdk_wayland_sys::gdk_wayland_display_set_startup_notification_id(display.cast(), token.to_glib_none().0);
+        }
+    } else {
+        w.set_startup_id(token);
+    }
 }
 
 /// The size of the window's content in logical pixels: what `with_inner_size` takes and what the shell fills. tao's own

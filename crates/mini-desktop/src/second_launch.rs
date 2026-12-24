@@ -14,6 +14,8 @@ const ANSWER_WAIT: Duration = Duration::from_secs(2);
 
 /// Ask the Mini running on `profile` to show a window. `true` when it said yes (this launch should end).
 pub fn ask_running_to_open(profile: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    hand_over_activation(profile);
     ask(profile, "POST", OPEN, "")
 }
 
@@ -23,6 +25,40 @@ pub fn ask_running_to_open(profile: &Path) -> bool {
 pub fn ask_running_to_open_link(profile: &Path, link: &str) -> bool {
     let body = serde_json::json!({ "url": link }).to_string();
     ask(profile, "POST", LINK, &body) || ask_running_to_open(profile)
+}
+
+/// Linux: the file a second launch leaves its activation token in (`XDG_ACTIVATION_TOKEN`, or X11's `DESKTOP_STARTUP_ID`),
+/// so the running Mini may take the keyboard. It is good for one use, for a few seconds.
+#[cfg(target_os = "linux")]
+fn activation_file(profile: &Path) -> std::path::PathBuf {
+    profile.join("activation-token")
+}
+
+#[cfg(target_os = "linux")]
+fn hand_over_activation(profile: &Path) {
+    let token = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"].iter().find_map(|k| std::env::var(k).ok().filter(|v| is_activation_token(v)));
+    if let Some(token) = token {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(activation_file(profile));
+        if let Err(e) = file.and_then(|mut f| f.write_all(token.as_bytes())) {
+            tracing::debug!("could not hand over the activation token: {e}");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn is_activation_token(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 512 && v.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// The token a second launch left just now, removed as it is read; an old one is of no use.
+#[cfg(target_os = "linux")]
+pub fn take_activation(profile: &Path) -> Option<String> {
+    let path = activation_file(profile);
+    let fresh = std::fs::metadata(&path).ok()?.modified().ok()?.elapsed().is_ok_and(|age| age < Duration::from_secs(10));
+    let token = std::fs::read_to_string(&path).ok();
+    let _ = std::fs::remove_file(&path);
+    token.filter(|t| fresh && is_activation_token(t))
 }
 
 /// The link among the process arguments: the first argument, when it is a `mini:` address (`Exec=mini %u`,
@@ -117,6 +153,19 @@ mod tests {
         assert!(r.contains("\r\nContent-Type: application/json\r\n"));
         assert!(r.contains(&format!("\r\nContent-Length: {}\r\n", body.len())));
         assert!(r.ends_with(&format!("\r\n\r\n{body}")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_activation_token_is_used_once() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(take_activation(dir.path()), None);
+        std::fs::write(activation_file(dir.path()), "gnome-shell/Mini/1-0_TIME12").unwrap();
+        assert_eq!(take_activation(dir.path()).as_deref(), Some("gnome-shell/Mini/1-0_TIME12"));
+        assert_eq!(take_activation(dir.path()), None);
+        std::fs::write(activation_file(dir.path()), "two words").unwrap();
+        assert_eq!(take_activation(dir.path()), None);
+        assert!(!activation_file(dir.path()).exists());
     }
 
     #[test]

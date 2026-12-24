@@ -301,7 +301,7 @@ pub(crate) enum UserEvent {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Occlusion,
     /// macOS: an accessibility display option (Reduce Transparency, Increase Contrast) changed in System Settings, or
-    /// Low Power Mode went on or off.
+    /// Low Power Mode went on or off. Linux: the desktop's accent colour changed.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     DisplayOptions,
     /// A validated `mini://` link, to act on now (one that arrived during startup is held back until the shell can hear it).
@@ -918,6 +918,13 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         let mut exit = false;
         match event {
             Event::NewEvents(StartCause::Init) => {
+                #[cfg(target_os = "linux")]
+                {
+                    let proxy = proxy.clone();
+                    crate::gtk_appearance::on_accent_change(move || {
+                        let _ = proxy.send_event(UserEvent::DisplayOptions);
+                    });
+                }
                 if desktop_services {
                     menu.install(&proxy, &opts);
                 }
@@ -1178,6 +1185,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             native.push_full_screen(&win, true);
                             // ...and whether it is key: it may have loaded in a window shown without focus.
                             native.push_window_key_now(&win);
+                            #[cfg(target_os = "linux")]
+                            native.push_desktop_accent(&win);
                         }
                         // System-wide shortcuts belong to the main window's shell (the voice island lives there).
                         ShellIpc::Shortcut(_) if win != MAIN_WINDOW => tracing::debug!("a pop-out asked for a system-wide shortcut"),
@@ -1533,7 +1542,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             }
             Event::UserEvent(UserEvent::WorkspaceChanged(ws)) => native.set_pop_workspace(target, &ws, finisher.running.as_ref().is_some_and(|host| host.reopen_windows_and_tabs())),
             Event::UserEvent(UserEvent::MemoryPressure(level)) => native.release_hidden_aux_now(level),
-            Event::UserEvent(UserEvent::OpenRequest) => bgrt.open(&native, target),
+            Event::UserEvent(UserEvent::OpenRequest) => {
+                // The launcher's proof that the person asked: without it GNOME and KDE only flash the window or say it is ready.
+                #[cfg(target_os = "linux")]
+                if let Some(token) = crate::second_launch::take_activation(&profile) {
+                    native.activate_with(&token);
+                }
+                bgrt.open(&native, target);
+            }
             // macOS: the app was opened again (Spotlight, Launchpad, the Dock) while it had no window on screen.
             #[cfg(target_os = "macos")]
             Event::Reopen { has_visible_windows, .. } => {
