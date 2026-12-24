@@ -61,18 +61,24 @@ export interface Call { action: string; input: Record<string, unknown> }
 export class Moves {
   constructor(private lastId: () => string[]) {}
 
-  /** Call apps' actions side by side, loading the ones that are not offered yet. */
-  *all(calls: Call[]): Step<Shown[]> {
-    const names = calls.map((c) => sanitizeToolName(c.action));
+  /** Look up the actions that are not offered yet, all at once. */
+  *ready(actions: string[]): Step<Seen> {
     let seen: Seen = yield { tools: [] };
-    const missing = () => [...new Set(calls.map((c) => c.action))].filter((action) => !seen.offers(sanitizeToolName(action)));
+    const missing = () => [...new Set(actions)].filter((action) => !seen.offers(sanitizeToolName(action)));
     // Several things looked for at once, as the tool asks for; one that was not found is looked for alone.
     if (missing().length > 1 && seen.offers("find_tools")) seen = yield { tools: [{ name: "find_tools", input: { queries: missing().map((action) => wordsFor(action)) } }] };
     for (const action of missing()) {
       seen = yield* this.load(action, seen);
       if (!seen.offers(sanitizeToolName(action))) throw new Stuck(`${action} was not offered after looking for it`);
     }
-    seen = yield { tools: calls.map((c, i): ReplyTool => ({ name: names[i], input: c.input })) };
+    return seen;
+  }
+
+  /** Call apps' actions side by side, loading the ones that are not offered yet. */
+  *all(calls: Call[]): Step<Shown[]> {
+    const names = calls.map((c) => sanitizeToolName(c.action));
+    yield* this.ready(calls.map((c) => c.action));
+    const seen: Seen = yield { tools: calls.map((c, i): ReplyTool => ({ name: names[i], input: c.input })) };
     return this.lastId().map((id) => seen.result(id));
   }
 
@@ -91,6 +97,12 @@ export class Moves {
 
   *use(action: string, input: Record<string, unknown> = {}): Step<Shown> {
     return (yield* this.all([{ action, input }]))[0];
+  }
+
+  /** Many calls written as one script (`run_script`), with the actions it needs loaded first. */
+  *script(title: string, script: string, needs: string[]): Step<Shown> {
+    yield* this.ready(needs);
+    return (yield* this.raw({ name: "run_script", input: { title, script } }))[0];
   }
 
   /** Changes in one list, made all together or not at all; the ones that are not offered yet are loaded first. */

@@ -8,6 +8,7 @@ import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
 import { tellsPerson, type Watch, type WatchEvent } from "./core/types";
 import { get, readEvents, readWatches } from "./store";
 import { noticeText, type TellCtx } from "./tell";
+import { priceWords } from "./core/shop";
 
 export interface UpdatesCtx extends TellCtx { settings?: Record<string, unknown> }
 
@@ -23,6 +24,8 @@ export interface PageUpdate {
   title: string;
   ask: string;
   quote?: string;
+  /** Of a price or stock, what it is now in Mini's words: a page's line of prices has the crossed-out one too. */
+  now?: string;
   added?: string[];
   gone?: string[];
   at: number;
@@ -63,7 +66,7 @@ const was = (n: News): string => n.first.gone?.join("\n") || "";
 const nameOf = (w: Watch, e: WatchEvent): string => { const page = w.title || e.watch.title; return w.part ? `${w.part.name}, ${page}` : page; };
 const updateOf = ({ watch: w, last: e, times, seenAt }: News): PageUpdate => ({
   id: w.id, url: w.url, title: nameOf(w, e), ask: w.ask, at: e.at, seenAt, times, rightAway: w.tell === "notice", goesOn: w.status === "on" || w.status === "paused",
-  ...(e.quote ? { quote: e.quote } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
+  ...(e.quote ? { quote: e.quote } : {}), ...(w.rule.kind === "stock" ? { now: "It can be bought now" } : w.rule.kind === "price" && e.price ? { now: `It costs ${priceWords(e.price)} now` } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
 });
 const changeOf = (n: News): PageChange => ({
   watch: n.watch.id, title: nameOf(n.watch, n.last), url: n.watch.url, now: says(n), was: was(n), at: n.last.at, seenAt: n.seenAt,

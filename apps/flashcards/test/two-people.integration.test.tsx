@@ -177,7 +177,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
       if (n % 2) asha.phone.press(n < words.length ? "Next card" : "Finish"); else await asha.press("Next card");
     }
     await ben.says("You had 5 of 5"); await cy.says("You had 0 of 5"); await cy.says("uno back");
-    expect(all.map((p) => p.phone.pad())).toEqual([null, null, null]);
+    await until("nothing on anybody's phone", () => all.every((p) => p.phone.pad() === null));
     for (const p of all) await p.press("Done");
     const list = await ben.mini.collab.room("decks", { presenceMs: 0 }), deck = await until("the deck in the list", () => list.entries().find((e) => e.id.startsWith("d:"))?.id.slice(2));
     const room = await ben.mini.collab.room(`round-${deck}`, { presenceMs: 0 });

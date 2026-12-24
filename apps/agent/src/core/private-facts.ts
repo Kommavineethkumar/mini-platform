@@ -373,7 +373,7 @@ function readerOf(action: Pick<ActionInfo, "id" | "appName">, input: unknown): R
   if (action.id.startsWith("mcp.")) return { from: action.id.split(".")[1] ?? "an outside tool", words: /\b(?:e-?mails?|messages?|files?|documents?)\b/, own: false };
   const r = READERS.find(([re]) => re.test(action.id))?.[1];
   const file = path.split(/[\\/]/).filter(Boolean).pop();
-  return r && file ? { ...r, from: `the file ${file.replace(/[\u0000-\u001f“”"]/g, " ").slice(0, 40)}` } : r;
+  return r && file ? { ...r, from: `the file ${file.replace(/[\p{Cc}“”"]/gu, " ").slice(0, 40)}` } : r;
 }
 
 /** Changes that reach the web, a program or a model, and no person. */
