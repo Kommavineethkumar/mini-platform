@@ -224,7 +224,7 @@ pub fn page_to_front(page: &NSView) {
     let Some(parent) = (unsafe { page.superview() }) else { return };
     let views = parent.subviews();
     let current: Vec<*const NSView> = views.iter().map(|v| Retained::as_ptr(&v)).collect();
-    let Some(last) = views.iter().rposition(|v| is_page(&v)) else { return };
+    let Some(last) = views.iter().enumerate().filter(|(_, v)| is_page(v)).map(|(i, _)| i).last() else { return };
     let me: *const NSView = page;
     let Some(at) = current.iter().position(|&p| std::ptr::eq(p, me)).filter(|&at| at < last) else { return };
     let mut order = current;
