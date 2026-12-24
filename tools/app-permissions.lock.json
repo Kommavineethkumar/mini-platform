@@ -552,7 +552,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.58.0",
+    "version": "0.59.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
