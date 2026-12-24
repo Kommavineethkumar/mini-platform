@@ -39,7 +39,7 @@ what Mini will do (`means`).
 | `posts` | "when there are new posts", "new jobs", "a new episode" | The site's own feed, or the list of headlines on the page, against the posts that are known ([new-posts.md](new-posts.md)) |
 | `price` | "when it costs ₹1,000 or less", "when the price drops", "when it drops by 10%", "when the price changes" | The shop reader, with no model ([shop-prices.md](shop-prices.md)) |
 | `stock` | "when it’s back in stock", "when size M is back in stock" | The same |
-| `meaning` | everything else: "when tickets go on sale", and every sentence without quotes in another language than English | The person's model, only when the page is different from the last time it was asked |
+| `meaning` | everything else: "when tickets go on sale", and what the words of 16 more languages do not cover ([watch-languages.md](watch-languages.md)) | The person's model, only when the page is different from the last time it was asked |
 
 A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`, `details` and `posts`): then it goes on,
 and tells again when it was false in between, or when a new line makes it true again.
@@ -386,7 +386,7 @@ once before it takes this version.
 
 * A page behind a sign-in cannot be watched this way: it is read as a visitor sees it. Reading it in the person's own open tab, after a yes
   for the site, is a feature apart from this one: [watch-signed-in.md](watch-signed-in.md). Nothing in this file applies to it.
-* The sentences are read in English. In other languages words in quotes are not enough by themselves unless they stand alone; the rest is `meaning`.
+* Sentences are read in English and in the languages of [watch-languages.md](watch-languages.md), whose words no native speaker has checked yet.
 * The built-in engine on macOS and Windows does not hold downloads, so a page that starts one by itself while it is opened out of sight
   would put a file in Downloads.
 
