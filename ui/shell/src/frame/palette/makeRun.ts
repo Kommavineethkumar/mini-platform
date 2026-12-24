@@ -1,6 +1,7 @@
 // Makes what the launcher's "New" rows offer (make.ts), in the window that has the workspace, and shows it. The palette in that
 // window calls `runMake`; the floating one sends `{ kind: "make" }`, which commands.ts hands here. An app's own action makes the
 // thing, as the person, through the path every action of the launcher takes (paneRun.ts).
+import * as MINI from "@mini/types/appIds";
 import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { api } from "../../api/client";
@@ -18,7 +19,7 @@ import { runAction } from "../paneRun";
 import { sidebarCreate } from "../sidebar/commands";
 import { AGENT, BROWSER, CREATIVE, FILES, FILE_CREATE, FOLDER_CREATE, NOTES, NOTE_CREATE, SESSION_KINDS, SESSION_TITLE_MAX, TERMINAL, newPath, type MakePick } from "./make";
 
-const EDITOR = "dev.mini.editor";
+const EDITOR = MINI.editor;
 const on = (appId: string): boolean => appById.peek().get(appId)?.enabled === true;
 const show = (appId: string, params?: Record<string, unknown>): string | null => {
   let id: string | null = null;

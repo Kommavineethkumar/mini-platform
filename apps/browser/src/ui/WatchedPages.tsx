@@ -51,6 +51,7 @@ function actOf(w: ShownWatch, now: number, open: (w: ShownWatch) => void): Act {
   if (group === "over") return { label: "Watch again", icon: "refresh", run: () => keepWatch(w) };
   if (group === "paused") return { label: "Resume", icon: "play", run: () => pauseWatch(w, false) };
   if (group === "trouble") return fixOf(w, open) ?? { label: "Check now", icon: "refresh", run: () => checkNow(w) };
+  if (w.file?.held && !w.file.held.wait) return { label: "See why", icon: "info", run: () => askWatch({ url: w.url, watch: w }) };
   if (endsSoon(w, now)) return { label: "Keep watching", icon: "clock", run: () => keepWatch(w) };
   return { label: "Pause", icon: "pause", run: () => pauseWatch(w, true) };
 }
@@ -131,8 +132,8 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
       )}
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
-          {menuRow.rule.kind !== "answer" && <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>Edit…</MenuItem>}
-          <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>
+          {menuRow.rule.kind !== "answer" && <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>{menuRow.table ? "Table in Tables…" : "Edit…"}</MenuItem>}
+          {!menuRow.table && <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="bell" check={menuRow.tell === "notice"} onClick={pick(() => void setRightAway(menuRow, menuRow.tell !== "notice"))}>Tell me right away</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="refresh" onClick={pick(() => void act(menuRow, () => checkNow(menuRow)))}>Check now</MenuItem>}
           {menuRow.status === "on" && actOf(menuRow, now, onOpen).label !== "Pause" && <MenuItem icon="pause" onClick={pick(() => void act(menuRow, () => pauseWatch(menuRow, true)))}>Pause</MenuItem>}

@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType, RenderableProps } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { appWords } from "@mini/types/itemDiscussion";
 import type { ItemLink } from "@mini/types/itemLink";
-import { openLinked } from "../itemDiscussions";
+import { openLinked, useItemDiscussions } from "../itemDiscussions";
 import { linkAtEnd } from "../noticeLink";
 import { helpOffer, progressRead, remindedWords, requestNote } from "@mini/briefs/handover";
 import { mini } from "@mini/sdk";
@@ -113,13 +113,23 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
   useEffect(() => lookAtOffers(), []);
   const merged = useMemo(() => whatNeedsMe({ tasks: extra?.tasks ?? [], meId: s.me.user.id, today, notifications: rows.data ?? [], approvals: extra?.approvals, talks, offers, docs: docs.items, conversations: chats.data }),
     [extra?.tasks, extra?.approvals, rows.data, chats.data, s.me.user.id, today, talks.map((t) => `${t.id}:${t.head}:${t.count}`).join(), offers, docs.items]);
+  // The discussions the rows speak of, by the names of their items ("Budget for the quarter"), as Messages calls them.
+  const spokenOf = useMemo(() => {
+    const ids = new Set((rows.data ?? []).flatMap((r) => (r.kind === "message" ? [bare(r.conversationId)] : [])));
+    return (chats.data ?? []).filter((c) => ids.has(bare(c.id)));
+  }, [rows.data, chats.data]);
+  const { describe } = useItemDiscussions(s, spokenOf, null);
+  const itemOf = (r: OrgNotification): string | null => {
+    const about = r.kind === "message" ? spokenOf.find((c) => bare(c.id) === bare(r.conversationId)) : undefined;
+    return (about && describe(about)?.name) ?? null;
+  };
   // NTF-11: a mention that arrives while the inbox is open is announced once, with a way to open it. The rows waiting
   // when the inbox first loads are not announced.
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
     const list = rows.data;
     if (!list) return;
-    for (const item of newMentions(seen.current, list).slice(0, 3)) toast(mentionToast(item), "ok", { label: "Open", run: () => openRow(item) });
+    for (const item of newMentions(seen.current, list).slice(0, 3)) toast(mentionToast(item, itemOf(item)), "ok", { label: "Open", run: () => openRow(item) });
     seen.current = new Set(list.map((r) => r.id));
   }, [rows.data]);
   const marking = useRef(new Set<string>());
@@ -247,7 +257,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
     const linked = item.kind === "message" ? linkAtEnd(asRead(item).body) : null;
     const openLabel = linked ? `Open in ${appWords(linked.link.app)}` : item.kind === "message" ? "Open message" : opensTask ? "Open in Board" : "Open thread";
     const sender = item.kind === "message" && typeof words.who === "string" ? words.who.trim() : "";
-    const title = noticeTitle(item);
+    const title = noticeTitle(item, itemOf(item));
     const conversation = item.kind === "message" && typeof title === "string" ? title.trim() : "";
     const messageLabel = sender || conversation
       ? `${openLabel}${sender ? ` from ${sender}` : ""}${conversation ? ` in ${conversation}` : ""}`
