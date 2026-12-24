@@ -45,8 +45,8 @@ const open = async (name: string) => {
 const editor = () => { const el = root.querySelector<HTMLElement>(".cm-editor"); const v = el && EditorView.findFromDOM(el); if (!v) throw new Error("no editor is mounted"); return v; };
 const caret = async (line: number) => { await act(async () => { const v = editor(); v.dispatch({ selection: { anchor: v.state.doc.line(line).from } }); }); };
 const key = async (init: KeyboardEventInit, on: EventTarget = window) => { const e = new KeyboardEvent("keydown", { cancelable: true, bubbles: true, ...init }); await act(async () => { on.dispatchEvent(e); }); await settle(20); return e; };
-const commentKey = () => key({ code: "KeyC", key: "Ç", shiftKey: true, altKey: true });
-const f9 = (shiftKey = false) => key({ key: "F9", shiftKey });
+const commentKey = () => key({ code: "KeyN", key: "˜", shiftKey: true, altKey: true });
+const f7 = (shiftKey = false) => key({ key: "F7", shiftKey });
 const panel = () => root.querySelector<HTMLElement>(".ed-comments");
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 const button = (label: string, from: ParentNode = document) => [...from.querySelectorAll<HTMLButtonElement>("button")].find((b) => text(b) === label || b.getAttribute("aria-label") === label);
@@ -93,7 +93,7 @@ describe("where nobody could read a comment", () => {
     expect(root.querySelector(".cm-comments, .ed-comments, .ed-comments-count, .ed-cm-people")).toBeNull();
     expect((await more()).join()).not.toContain("omment");
     expect((await commentKey()).defaultPrevented).toBe(false);
-    expect((await f9()).defaultPrevented).toBe(false);
+    expect((await f7()).defaultPrevented).toBe(false);
   };
   it("shows nothing while the switch is off, and opens nothing", async () => {
     mocks.settings = {};
@@ -215,7 +215,7 @@ describe("with a teammate", () => {
     answered("w:ws-a", id, "One"); answered("w:ws-a", id, "Two"); await arrive();
     await until(() => expect(text(root.querySelector('.status .sr-only[role="status"]'))).toBe("2 new comments from Sam Reyes"));
     expect(count()).toBe("1 comment, 3 new");
-    await f9();
+    await f7();
     await until(() => expect(threads()[0]?.querySelectorAll(".ed-cm-said")).toHaveLength(3));
     expect([...(threads()[0]?.querySelectorAll(".ed-cm-tag") ?? [])]).toHaveLength(3);
     await until(() => expect(count()).toBe("1 comment"));
@@ -225,7 +225,7 @@ describe("with a teammate", () => {
     const id = wrote("w:ws-a", "plan.txt", 2, "Rename this?");
     await mount(); await open("plan.txt");
     await until(() => expect(marked()).toHaveLength(1));
-    await f9();
+    await f7();
     await until(() => expect(threads()[0]?.dataset.on).toBe("true"));
     expect(document.activeElement).toBe(threads()[0]?.querySelector(".ed-cm-head"));
     expect(root.querySelector(".cm-commented")?.textContent).toBe("beta line two");
@@ -245,7 +245,7 @@ describe("with a teammate", () => {
   it("lets a person change and delete their own words only", async () => {
     const id = wrote("w:ws-a", "plan.txt", 2, "Sam's words");
     answered("w:ws-a", id, "My words", ADA);
-    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(threads()[0]?.querySelectorAll(".ed-cm-said")).toHaveLength(2));
     const [his, my] = [...(threads()[0]?.querySelectorAll<HTMLElement>(".ed-cm-said") ?? [])];
     expect(button("Edit", his)).toBeUndefined();
@@ -258,19 +258,25 @@ describe("with a teammate", () => {
     await press([...document.querySelectorAll<HTMLElement>(".mini-dialog button")].find((b) => text(b) === "Delete"));
     await until(() => expect([...sharedOf("w:ws-a").entries.keys()]).toEqual([`t.${id}`]));
   });
-  it("goes from comment to comment with F9, and opens the pressed mark's", async () => {
+  it("goes from comment to comment with F7, and opens the pressed mark's", async () => {
     wrote("w:ws-a", "plan.txt", 1, "First"); wrote("w:ws-a", "plan.txt", 5, "Last");
     await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(2));
     const reading = () => text(threads().find((t) => t.dataset.on === "true")?.querySelector(".ed-cm-words"));
-    await caret(3); await f9(); await until(() => expect(reading()).toBe("Last"));
-    await f9(); expect(reading()).toBe("First");
-    await f9(true); expect(reading()).toBe("Last");
+    await caret(3); await f7(); await until(() => expect(reading()).toBe("Last"));
+    await f7(); expect(reading()).toBe("First");
+    await f7(true); expect(reading()).toBe("Last");
     // happy-dom lays nothing out, so every press is on the first line.
     await act(async () => { root.querySelector(".cm-comment")?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); }); await settle(20);
     expect(reading()).toBe("First");
     await key({ key: "Escape" }, document.activeElement ?? window);
     expect(panel()).toBeNull();
     root.querySelector<HTMLElement>(".cm-content")?.blur();
+  });
+  it("leaves Review and commit and Run and fix their keys", async () => {
+    wrote("w:ws-a", "plan.txt", 1, "First");
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1));
+    for (const taken of [{ code: "KeyC", key: "C", shiftKey: true, altKey: true }, { key: "F9" }, { key: "F9", shiftKey: true }, { key: "F8" }]) expect((await key(taken)).defaultPrevented).toBe(false);
+    expect(panel()).toBeNull();
   });
   it("moves a mark with its line, and lists a comment whose line is not here instead of marking another", async () => {
     wrote("w:ws-a", "plan.txt", 3, "On gamma"); wrote("w:ws-a", "plan.txt", 1, "On a line you lack", {}, "a line only Sam has\nbeta line two\n");
@@ -332,7 +338,7 @@ describe("when it cannot be as usual", () => {
   it("lets a guest read, with nothing to write with", async () => {
     prepare = (r) => { r.readOnly = true; };
     wrote("w:ws-a", "plan.txt", 2, "For all to read");
-    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(text(panel())).toContain("For all to read"));
     expect(text(panel())).toContain("You can read comments here, but not write them.");
     expect(panel()?.querySelector("textarea")).toBeNull();
@@ -354,7 +360,7 @@ describe("when it cannot be as usual", () => {
   });
   it("leaves nothing of one workspace in the next", async () => {
     wrote("w:ws-a", "plan.txt", 2, "In North"); wrote("w:ws-b", "plan.txt", 3, "In South");
-    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(text(panel())).toContain("In North"));
     const north = room();
     scope = scopeOf("workspace", "ws-b"); mocks.context.workspace = "ws-b";
@@ -363,7 +369,7 @@ describe("when it cannot be as usual", () => {
     await until(() => expect(room()).not.toBe(north));
     expect(north.status).toBe("closed");
     expect(text(root)).not.toContain("In North");
-    await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(text(panel())).toContain("In South"));
     expect(text(root)).not.toContain("In North");
     scope = scopeOf("personal", "ws-b");
@@ -378,7 +384,7 @@ describe("when it cannot be as usual", () => {
     s.set("t.zzzzzzzzzz", { t: "thread", v: 1, text: { html: "<img onerror=alert(1)>" } }, SAM.id);
     s.set("t.yyyyyyyyyy", { ...(s.entries.values().next().value?.value as object), text: "Forged", by: ADA }, "u-mallory");
     s.set("nonsense", 7, SAM.id);
-    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(text(panel())).toContain("A good one"));
     expect(threads()).toHaveLength(1);
     expect(root.querySelector(".ed-cm-file")).toBeNull();
@@ -399,7 +405,7 @@ describe("when it cannot be as usual", () => {
     for (let i = 0; i < 910; i++) { const id = wrote("w:ws-a", "other.txt", 1, "Old"); s.set(`s.${id}`, { t: "state", on: id, resolved: true, by: SAM, at: old }, SAM.id); }
     s.clock = Date.now();
     const fresh = wrote("w:ws-a", "plan.txt", 2, "Still open");
-    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(text(panel())).toContain("910 comments resolved over a month ago can be cleared."));
     await press(button("Clear old ones"));
     expect(s.entries.size).toBe(1_821);
@@ -409,7 +415,7 @@ describe("when it cannot be as usual", () => {
   it("shows what could not be shared, to try again or let go", async () => {
     prepare = (r) => { r.kept = [{ id: "r.aaaaaaaaaa.bbbbbbbbbb", op: "set", value: { t: "reply", on: "aaaaaaaaaa", text: "Held back", by: ADA, at: 1 }, code: "conflict", at: 1 }]; };
     wrote("w:ws-a", "plan.txt", 2, "Hello");
-    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(text(panel())).toContain("Held back"));
     await press(button("Let it go"));
     await until(() => expect(text(panel())).not.toContain("Held back"));
@@ -436,7 +442,7 @@ describe("suggesting a change", () => {
   /** Sam's suggestion for line 2 of plan.txt, open in the panel. */
   const suggested = async (suggest: string, over: Record<string, unknown> = {}) => {
     const id = wrote(W, "plan.txt", 2, "Shorter?", { suggest, ...over });
-    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(threads()[0]?.dataset.on).toBe("true"));
     return id;
   };
@@ -580,7 +586,7 @@ describe("suggesting a change", () => {
     const id = nextId(), a = capture(PLAN.split("\n"), 2, 2);
     sharedOf(W).set(`t.${id}`, { t: "thread", v: 1, path: "plan.txt", ...a, text: "Shorter?", suggest: "beta 2", by: SAM, at: sharedOf(W).clock }, SAM.id);
     disk["plan.txt"] = PLAN.replace("beta line two", "beta 2");
-    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(notes()).toEqual(["Your copy already has this change."]));
     expect(button("Apply")).toBeUndefined();
   });
@@ -588,7 +594,7 @@ describe("suggesting a change", () => {
     const id = wrote(W, "plan.txt", 2, "Suggested a change", { suggest: "beta 2", by: ADA }, PLAN, ADA);
     const { textHash } = await import("../src/undo");
     sharedOf(W).set(`a.${id}.bbbbbbbbbb`, { t: "applied", on: id, of: textHash("beta 2"), by: SAM, at: sharedOf(W).clock }, SAM.id);
-    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await press(await vi.waitFor(() => button("Edit", panel() ?? document.createElement("i")) ?? Promise.reject(new Error("no button"))));
     // The words that only stand in for it are not there to edit.
     expect(panel()?.querySelector<HTMLTextAreaElement>(".ed-cm-said textarea")?.value).toBe("");

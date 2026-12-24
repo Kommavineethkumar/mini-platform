@@ -11,7 +11,7 @@ export interface Comments {
   desk: Desk | null;
   open: boolean;
 }
-export const COMMENT_KEY = "Shift+Alt+C", NEXT_KEY = "F9", PREVIOUS_KEY = "Shift+F9";
+export const COMMENT_KEY = "Shift+Alt+N", NEXT_KEY = "F7", PREVIOUS_KEY = "Shift+F7";
 
 /** `front`: the file in front whose lines may have comments (no draft, no picture); `showing`: its text is on screen. */
 export function useComments(view: RefObject<EditorView>, front: string | null, showing: RefObject<boolean>, workspace: RefObject<string>, openFile: (path: string, at?: { line: number }) => Promise<unknown>): Comments {
@@ -57,7 +57,7 @@ export function useComments(view: RefObject<EditorView>, front: string | null, s
   const act = useCallback((e: KeyboardEvent) => {
     const d = desk.current;
     if (!d || d.snap.team === null || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || document.querySelector(".mini-dialog")) return;
-    const comment = e.code === "KeyC" && e.shiftKey && e.altKey, step = e.key === "F9" && !e.altKey;
+    const comment = e.code === "KeyN" && e.shiftKey && e.altKey, step = e.key === "F7" && !e.altKey;
     if ((!comment && !step) || !showing.current) return;
     e.preventDefault();
     e.stopPropagation();

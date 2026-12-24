@@ -4,9 +4,9 @@ Labs, off by default (`labsComments`, "Labs: Comments on a line"). Code: `apps/e
 
 ## What a person can do
 
-- **Comment on this line**: in More, on the bar that comes up for selected lines, or Shift+Alt+C. A small composer opens in the Comments panel. It shows the lines that will be sent and says who will see them. Ctrl+Enter (⌘Enter) posts. Escape puts it away and keeps the words until the Editor closes.
+- **Comment on this line**: in More, on the bar that comes up for selected lines, or Shift+Alt+N. A small composer opens in the Comments panel. It shows the lines that will be sent and says who will see them. Ctrl+Enter (⌘Enter) posts. Escape puts it away and keeps the words until the Editor closes.
 - **Suggest a change**: under the words while writing, or editing, a comment. The commented lines go into a small code box to change, or to empty, which means "delete them". Words are optional then. See below.
-- **Marks**: a line with open comments has a small speech bubble in the margin, filled while something in it is new. Press it, or F9 (Shift+F9 for the one before), to read, reply, Resolve or Reopen.
+- **Marks**: a line with open comments has a small speech bubble in the margin, filled while something in it is new. Press it, or F7 (Shift+F7 for the one before), to read, reply, Resolve or Reopen.
 - **Comments panel**: from More or the count in the status bar. It has the open and resolved comments of this file, those whose lines are not in this copy, and the other files that have comments.
 - **Who has the file open**: their marks stand by the file's name while the file has comments. Choosing a person goes to the line they are on.
 
