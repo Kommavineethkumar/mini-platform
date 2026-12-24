@@ -56,7 +56,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-undo-slot > .creative-undo { align-self: start; }
 /* A long page scrolled far down (a phone, Home's list) still shows the Undo for what was just removed: the notice stays
    at the top of the screen while it is offered. */
-.creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--ground); }
+.creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--cover); }
 /* The offline line has the same slot: its words are there from the first frame, and the board eases down for them. */
 .creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-offline-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
@@ -269,7 +269,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .work { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); }
 /* "Reconnecting" or "Back online" at the top of the board: over it, never pushing the lanes down (on a narrow screen the
    board makes room for it above the lane tabs instead, below), and it takes no presses. It fades with opacity only; the words say the state, so colour is never the only signal. */
-.creative-app .creative-reconnect { position: absolute; top: var(--sp-1); inset-inline: 0; z-index: 2; /* style-ok: local stacking, the pill sits over the top of the board */ width: fit-content; margin-inline: auto; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+.creative-app .creative-reconnect { position: absolute; top: var(--sp-1); inset-inline: 0; z-index: 2; /* style-ok: local stacking, the pill sits over the top of the board */ width: fit-content; margin-inline: auto; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
 .creative-app .creative-reconnect[data-shown="true"] { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .creative-app .creative-reconnect { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .creative-reconnect { transition: none; animation: none; }
@@ -419,7 +419,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    back in. The lane under the pointer draws a line where the card will go, gliding (transform only) if that moves. */
 .creative-app .card.dragging, .creative-app .card.dragging:hover { cursor: grabbing; border-style: dashed; background: transparent; box-shadow: none; transform: none; }
 .creative-app .card.dragging > * { opacity: .3; transition: opacity var(--dur-fast) var(--ease); }
-.creative-app .card.dragging.lifting { border-style: solid; background: var(--ground); box-shadow: var(--hover-shadow); transform: scale(1.02); opacity: .9; transition: none; }
+.creative-app .card.dragging.lifting { border-style: solid; background: var(--ground-solid); box-shadow: var(--hover-shadow); transform: scale(1.02); opacity: .9; transition: none; }
 .creative-app .card.dragging.lifting > * { opacity: 1; transition: none; }
 @keyframes creative-back { from { opacity: .9; transform: scale(1.02); } to { opacity: 1; transform: none; } }
 .creative-app .card.back { animation: creative-card-in var(--dur-enter) var(--ease, ease-out) backwards, creative-back var(--dur-layout) var(--ease, ease-out); }
