@@ -53,7 +53,7 @@ export function notificationsOf(body: unknown): NotificationsInfo {
   };
 }
 
-export const NOT_DESKTOP = "Native notifications belong to the Mini desktop app. This Mini runs without a window.";
+export const NOT_DESKTOP = "Works only in the Mini app. This Mini is open in a browser.";
 /** What a notification can hold, one plain sentence per line: the list behind "What a notification can say". */
 export const WHAT_IS_SENT: readonly string[] = [
   "A notification says which app it is from and a short line, such as \"1 approval waiting\".",
