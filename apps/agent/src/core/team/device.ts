@@ -1,5 +1,6 @@
 // What this device remembers about shared chats, in the Agent's own storage: which of the person's own chats is behind each one
 // they shared, which messages they left out, and which copies still have to be cleared away. None of it goes into a shared room.
+import { copyRoom } from "./shared";
 import type { ReadTo } from "./since";
 
 export interface DeviceKv {
@@ -34,7 +35,12 @@ export interface Device {
   change<K extends Kind>(kind: K, edit: (now: Record<string, Shapes[K]>) => void): Promise<void>;
   /** Forget what Mini kept of this room on the device. Reading a shared chat leaves no copy of it behind. */
   forget(room: string): Promise<void>;
+  /** The same for copies an earlier visit left, when Mini closed before they were gone. */
+  forgetOld(): Promise<void>;
 }
+
+/** Mini may still be putting down what it fetched when a room is closed, so what it kept is looked for again after this long. */
+const AGAIN_MS = [250, 1000, 4000];
 
 /** The notes for one workspace or project. */
 export function deviceFor(kv: DeviceKv, workspace: string | undefined, scopeKey: string): Device {
@@ -43,6 +49,10 @@ export function deviceFor(kv: DeviceKv, workspace: string | undefined, scopeKey:
   const read = async <K extends Kind>(kind: K): Promise<Record<string, Shapes[K]>> => {
     const saved = await kv.get(key(kind), workspace);
     return Object.fromEntries(isMap(saved) ? Object.entries(saved).filter(([, v]) => good[kind](v)) : []) as Record<string, Shapes[K]>;
+  };
+  const drop = async (prefix: string) => {
+    const keys = await kv.list(prefix, workspace);
+    for (let i = 0; i < keys.length; i += 16) await Promise.all(keys.slice(i, i + 16).map((k) => kv.delete(k, workspace)));
   };
   return {
     read,
@@ -57,10 +67,10 @@ export function deviceFor(kv: DeviceKv, workspace: string | undefined, scopeKey:
     },
     async forget(room) {
       // `t` holds what Mini fetched, `u` what it could not send.
-      for (const prefix of [`collab/v1/t/${scopeKey}/${room}/`, `collab/v1/u/${scopeKey}/${room}`]) {
-        const keys = await kv.list(prefix, workspace);
-        for (let i = 0; i < keys.length; i += 16) await Promise.all(keys.slice(i, i + 16).map((k) => kv.delete(k, workspace)));
-      }
+      const fetched = `collab/v1/t/${scopeKey}/${room}/`;
+      for (const prefix of [fetched, `collab/v1/u/${scopeKey}/${room}`]) await drop(prefix);
+      for (const ms of AGAIN_MS) setTimeout(() => void drop(fetched).catch(() => {}), ms);
     },
+    forgetOld: () => drop(`collab/v1/t/${scopeKey}/${copyRoom("")}`),
   };
 }

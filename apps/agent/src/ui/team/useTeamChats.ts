@@ -100,6 +100,8 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     void sweep(desk(visit.current.signal)).catch(() => {});
   }, [room, device, state === "live", readOnly]);
 
+  useEffect(() => { void device?.forgetOld().catch(() => {}); }, [device]);
+
   const tipsReady = !!tipRoom && tipLive.status === "live" && state === "live" && !readOnly, tipDesk = () => {
     if (!tipRoom) throw new ShareProblem(OFFLINE);
     return tipRoom as unknown as ListRoom;
