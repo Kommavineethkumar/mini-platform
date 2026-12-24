@@ -294,6 +294,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [keysOpen, setKeysOpen] = useState(false);
   // More › About this app.
   const [aboutOpen, setAboutOpen] = useState(false);
+  // It is about one app: opening another (a row in the sidebar, Start) closes it.
+  useEffect(() => { setAboutOpen(false); }, [draft.projectId, atStart]);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
   // from; a send that could not be used is said on Start instead. A hand-off from here that did not open says why.
   const [arrival, setArrival] = useState<(PromptArrival & { quiet?: true; trail?: TrailStop[] }) | null>(null);
