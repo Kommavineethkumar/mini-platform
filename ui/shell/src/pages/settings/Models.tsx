@@ -11,7 +11,7 @@ import { hasModel } from "../onboarding/logic";
 import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { PROVIDER_KINDS, ROUTING_TASKS, assistantSteps, assistantSub, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type AssistantStep, type ProviderForm, type ProviderKind } from "./modelsLogic";
+import { PROVIDER_KINDS, ROUTING_TASKS, assistantSteps, assistantSub, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, modelsText, hasSpeech, providerBody, validateProvider, type AssistantStep, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { plainReason } from "./assistantWords";
 import { AppMissing } from "./AppMissing";
 import { AcpRegistry } from "./AcpRegistry";
@@ -24,8 +24,6 @@ import { keyWhen, takesKey } from "./providerKey";
 import { QuotaMeters } from "./QuotaMeters";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
 
-/** The host marks its default provider with `true`; an older one names the default model. `true` alone drew an empty cell. */
-const defaultText = (d: unknown): string | undefined => (d === true ? "Yes" : typeof d === "string" && d ? d : undefined);
 
 export function Models(props: PageProps) {
   const providers = useLoad(() => api.providers(), []);
@@ -110,12 +108,11 @@ export function Models(props: PageProps) {
               <Table<ModelProvider> rows={providers.data ?? []}
                 empty={<SettingsNone icon="cpu" title="No model connected" sub="Use one provider, or several and choose which does what below." />}
                 columns={[
-                  { key: "p", title: "Provider", render: (p) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{kindLabel(p.kind)}</b> },
+                  { key: "p", title: "Provider", render: (p) => <span class="set-row-acts"><b style={{ fontWeight: "var(--fw-semibold)" }}>{kindLabel(p.kind)}</b>{p.default && (providers.data?.length ?? 0) > 1 && <Pill>Default</Pill>}</span> },
                   { key: "s", title: "Sign-in", render: (p) => p.kind === "ollama" ? <span>Local <span class="muted">{p.baseUrl?.replace(/^https?:\/\//, "")}</span></span>
                     : p.apiKeyItem ? <span>API key <Pill kind="ok" dot>Connected</Pill>{keyWhen(p, keys.data) && <span class="muted" data-key-when="" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{keyWhen(p, keys.data)}</span>}</span>
                     : <span>{p.baseUrl?.replace(/^https?:\/\//, "") ?? "No key"} {p.kind === "openai_compatible" ? <Pill>No key</Pill> : <Pill kind="warn">Key missing</Pill>}</span> },
-                  { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{p.models.join(", ")}</span> },
-                  { key: "d", title: "Default", render: (p) => defaultText(p.default) ?? <span class="muted">None</span> },
+                  { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{modelsText(p.models)}</span> },
                   { key: "x", title: "", align: "right", width: 150, render: (p) => <span class="set-row-acts">
                     {takesKey(p) && <Button size="sm" label={`${p.apiKeyItem ? "Change key" : "Add key"} for ${kindLabel(p.kind)}`} onClick={() => setKeying(p)}>{p.apiKeyItem ? "Change key" : "Add key"}</Button>}
                     <RowMenu label={`More for ${kindLabel(p.kind)}`} items={[{ text: "Remove", icon: "trash", danger: true, run: () => { rm.setError(undefined); setRemoving(p); } }]} />

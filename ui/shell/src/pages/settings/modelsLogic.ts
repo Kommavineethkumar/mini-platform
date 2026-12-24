@@ -69,6 +69,12 @@ export const ROUTING_TASKS: { key: string; title: string; sub: string }[] = [
   { key: "private", title: "Private tabs and vault", sub: "Can stay on this computer" },
 ];
 
+/** How many model names a provider's row spells out: one that lists dozens would fill the card. */
+const MODELS_NAMED = 3;
+/** A provider's models for its row: all of a few, else the first and how many more there are. */
+export const modelsText = (models: readonly string[]): string =>
+  models.length <= MODELS_NAMED + 1 ? models.join(", ") : `${models.slice(0, MODELS_NAMED).join(", ")} and ${models.length - MODELS_NAMED} more`;
+
 /** Model names across providers, each once. */
 export function modelOptions(providers: ModelProvider[]): { value: string; label: string }[] {
   const seen = new Set<string>();

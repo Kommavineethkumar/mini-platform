@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { HostError, api, type ModelProvider, type VaultItemMeta } from "../../api/client";
 import { must } from "../../testSupport";
 import { Models } from "./Models";
+import { modelsText } from "./modelsLogic";
 import { checkKey, keyWhen, saveKey, takesKey } from "./providerKey";
 
 const SECRET = "sk-new-secret";
@@ -18,6 +19,14 @@ const refused = () => new HostError(400, { code: "invalid_input", message: "The 
 const offline = () => new HostError(400, { code: "invalid_input", message: "Could not reach the provider's model catalog." });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("a provider's row", () => {
+  it("names a few models and counts the rest", () => {
+    expect(modelsText([])).toBe("");
+    expect(modelsText(["a", "b", "c", "d"])).toBe("a, b, c, d");
+    expect(modelsText(["a", "b", "c", "d", "e"])).toBe("a, b, c and 2 more");
+  });
+});
 
 describe("when a key was changed", () => {
   it("says the day it was added or last changed, and nothing it does not know", () => {
@@ -84,6 +93,7 @@ describe("Change key on the page", () => {
 
   it("offers Add key where there is none, nothing for a provider without keys, and says when one was changed", async () => {
     button("Add key for OpenAI-compatible");
+    expect([...root.querySelectorAll(".tbl tbody tr")].map((r) => r.querySelector("td")?.textContent)).toEqual(["AnthropicDefault", "OpenAI-compatible", "Ollama"]);
     expect([...root.querySelectorAll("button")].some((b) => /key for Ollama/.test(b.getAttribute("aria-label") ?? ""))).toBe(false);
     await vi.waitFor(() => expect(root.querySelector("[data-key-when]")?.textContent).toBe("Changed today"));
   });
