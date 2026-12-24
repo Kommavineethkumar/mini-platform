@@ -34,7 +34,9 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
 
   const rows = useMemo(() => g.entries.map((e) => {
     const title = e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what;
-    const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), e.addedBy ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
+    // Who wrote it down is worth a word only when it is not the one who paid.
+    const added = e.addedBy && !(e.paid?.length === 1 && e.paid[0]?.person === e.addedBy);
+    const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), added ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
     return { e, title, about, amount, words: plain([title, about, amount, e.value, e.note, ...(e.paid ?? []).map((p) => p.person), ...(e.shares ?? []).map((s) => s.person)].join(" ")) };
   }), [g, say]);
   const wanted = plain(query).split(/\s+/).filter(Boolean);

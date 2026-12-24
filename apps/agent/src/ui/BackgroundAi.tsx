@@ -120,7 +120,7 @@ export function BackgroundAi({ c, s }: { c: Controller; s: UiState }) {
           </div>
         </div>
       ) : null}
-      <div><Button size="sm" kind="ghost" onClick={preview}>Preview a digest</Button></div>
+      <div><Button size="sm" onClick={preview}>Preview a digest</Button></div>
       {b.preview ? <Preview p={b.preview} /> : null}
       {alert ? <div role="alert" class="muted">{alert}</div> : null}
     </section>

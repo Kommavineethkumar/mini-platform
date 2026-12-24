@@ -47,7 +47,8 @@ const theme = EditorView.theme({
   ".cm-selectionMatch": { backgroundColor: "var(--fill2)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "var(--fill2)", outline: "1px solid var(--hair2)" },
   ".cm-foldPlaceholder": { backgroundColor: "var(--fill2)", border: "none", color: "var(--muted)" },
-  ".cm-panels": { backgroundColor: "var(--wash)", color: "var(--ink)", fontFamily: "inherit" },
+  // Over the text and no higher: CodeMirror's own 300 drew the find bar and Go to line over Mini's dialogs.
+  ".cm-panels": { zIndex: "1", backgroundColor: "var(--wash)", color: "var(--ink)", fontFamily: "inherit" }, /* style-ok: inside the text's own pane, over its first line */
   ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--hair)" },
   ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--hair)" },
   ".cm-panel.cm-search": { padding: "var(--sp-2) var(--sp-10) var(--sp-2) var(--sp-25)", fontSize: "var(--fs-sm)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" },
@@ -71,7 +72,9 @@ const theme = EditorView.theme({
   // Go to line is a CodeMirror dialog: the same padding, type size and close button as the find bar.
   ".cm-panel.cm-dialog": { padding: "var(--sp-2) var(--sp-8) var(--sp-2) var(--sp-25)", fontSize: "var(--fs-sm)" },
   ".cm-panel.cm-dialog form": { display: "flex", alignItems: "center", gap: "var(--sp-15)" },
-  ".cm-panel.cm-dialog label": { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", color: "var(--muted)" },
+  ".cm-panel.cm-dialog label": { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", color: "var(--muted)", whiteSpace: "nowrap" },
+  // Room for a line number. As wide as it liked, it pushed Go under the close button in a narrow window.
+  ".cm-panel.cm-dialog .cm-textfield": { width: "12ch", minWidth: "0" },
   ".cm-panel.cm-dialog .cm-dialog-close": { top: "50%", right: "var(--sp-2)", transform: "translateY(-50%)" },
   // Found text is marked in the notice yellow: orange means the AI is acting. The current one is solid, so the blue of the
   // selection under it does not turn it grey.
