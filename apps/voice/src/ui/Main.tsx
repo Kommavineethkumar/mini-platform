@@ -20,7 +20,7 @@ import { MessageList, useMessages } from "./Messages";
 import { useHandoffs, type HandoffsView } from "./useHandoffs";
 import { useRecent } from "./useRecent";
 import { useChats } from "./useChats";
-import { useWordFixes } from "./useWordFixes";
+import { useTeamWords, useWordFixes } from "./useWordFixes";
 import { WordFixSettings } from "./WordFixList";
 import { useVoice, type VoiceView } from "./useVoice";
 import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
@@ -553,12 +553,12 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   const sc = v.state.shortcut;
   // A choice of one is not a choice; the row still shows when a card asked for it ("Choose input device").
   const showDevice = inputs.length > 1 || cfg.inputDevice !== "" || focus === "device";
-  const fixes = useWordFixes();
+  const fixes = useWordFixes(), words = useTeamWords();
   const speaking = !!tts && (cfg.speakReplies || cfg.speakProvider !== "");
   const autoOpen = focus === "device"
     || focus === "packs" || (looked && providers.length === 0 && !!packs && installable(packs))
     || installing || !!packs?.items.some((p) => p.state === "failed") || !!packErr
-    || !!fixes?.list.length || FOLDED.some((k) => cfg[k] !== DEFAULTS[k]);
+    || !!fixes?.list.length || !!words?.list.length || FOLDED.some((k) => cfg[k] !== DEFAULTS[k]);
   const [moreOpen, setMoreOpen] = useState(autoOpen);
   useEffect(() => { if (autoOpen) setMoreOpen(true); }, [autoOpen]);
   // Opened for one setting (a card's button): bring it into view and put the keyboard on its control, once, as soon as it is shown
@@ -601,7 +601,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
               <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
             </div>
           )}
-          {fixes && <WordFixSettings fixes={fixes} />}
+          {fixes && <WordFixSettings fixes={fixes} team={words} />}
           {speaking && (
             <>
               <h3 class="packs-h vgroup-h">Speaking</h3>

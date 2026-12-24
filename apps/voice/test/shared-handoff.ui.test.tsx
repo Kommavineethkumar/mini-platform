@@ -113,9 +113,11 @@ it("waits while the person records, and never hides that", async () => {
 it("asks before it leaves a section with words half written in it", async () => {
   const kim = await teammate(); await kim.share("k1", CONTENT);
   await show(scopeOf("Sam"));
-  const box = document.createElement("textarea"); box.value = "Email Priya"; root.querySelector(".vbody")?.append(box);
+  await press("Voice settings"); await press("More voice options");
+  const box = root.querySelector<HTMLInputElement>('[aria-label="When Voice hears"]'); if (!box) throw new Error(said());
+  await act(() => { box.value = "Pria"; box.dispatchEvent(new Event("input", { bubbles: true })); });
   await askFor(KEY);
-  expect(root.querySelector(".vbody textarea")).not.toBeNull(); expect(said()).toContain("A handoff is waiting. Opening it clears what you are writing here.");
+  expect(box.isConnected).toBe(true); expect(box.value).toBe("Pria"); expect(said()).toContain("A handoff is waiting. Opening it clears what you are writing here.");
   await press("Open the handoff");
   expect(said()).toContain("Who owns the rota?"); expect(said()).not.toContain("A handoff is waiting");
 });

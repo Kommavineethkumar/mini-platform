@@ -5,6 +5,7 @@ import { frameHidden, onFrameHidden } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { HandoffContent, TeamHandoff } from "../core/teamHandoff";
 import type { HandoffTeam, TeamStatus } from "../session/handoffTeam";
+import { teamOf } from "../session/teamOf";
 
 export interface HandoffsView {
   /** none: a person's own workspace, where none of this is shown. */
@@ -29,17 +30,22 @@ export interface HandoffsView {
 /** The time of the newest handoff at the last look, for each workspace. Kept on this device only, so no one else is told what was opened. */
 const seenKey = (scope: string) => `voice.handoffs.seen:${encodeURIComponent(scope)}`;
 
-/** The team this frame is in, as one string that changes when the room has to be opened again; "" in a person's own workspace. */
-function teamOf(): string {
-  try {
-    const s = mini.collab.scope();
-    return s.kind === "personal" || !s.self ? "" : `${s.key} ${s.self.id}`;
-  } catch { return ""; }
+/** The team Voice is in (`teamOf`), and how often its room had to be opened again: when Voice went somewhere else, and on `retry`. */
+export function useTeamHere(): { where: string; again: number; retry: () => void } {
+  const [where, setWhere] = useState(() => teamOf(mini));
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let was = where;
+    // A room closes itself as soon as Voice leaves its workspace, so it is opened again even when the person is straight back.
+    const moved = () => { const next = teamOf(mini); if (next === was) return; was = next; mini.shared?.show(null); setWhere(next); setAgain((n) => n + 1); };
+    moved();
+    try { return mini.collab.onScope(moved); } catch { return undefined; }
+  }, []);
+  return { where, again, retry: useCallback(() => setAgain((n) => n + 1), []) };
 }
 
 export function useHandoffs(): HandoffsView {
-  const [where, setWhere] = useState(teamOf);
-  const [again, setAgain] = useState(0);
+  const { where, again, retry } = useTeamHere();
   const [team, setTeam] = useState<HandoffTeam | null>(null);
   const [failed, setFailed] = useState(false);
   const [seen, setSeen] = useState<number | null>(null);
@@ -47,14 +53,6 @@ export function useHandoffs(): HandoffsView {
   const [turn, setTurn] = useState(0);
   const [answers] = useState<HandoffsView["answers"]>(() => new Map());
   const returned = useRef<HandoffContent[]>([]);
-
-  useEffect(() => {
-    let was = where;
-    // A room closes itself as soon as Voice leaves its workspace, so it is opened again even when the person is straight back.
-    const moved = () => { const next = teamOf(); if (next === was) return; was = next; mini.shared?.show(null); setWhere(next); setAgain((n) => n + 1); };
-    moved();
-    try { return mini.collab.onScope(moved); } catch { return undefined; }
-  }, []);
 
   useEffect(() => {
     if (!where) return;
@@ -91,7 +89,6 @@ export function useHandoffs(): HandoffsView {
     setSeen(n.newest);
     void mini.kv.set(seenKey(n.team.key), n.newest).catch(() => { /* the mark comes back next time */ });
   }, []);
-  const retry = useCallback(() => setAgain((n) => n + 1), []);
   return { phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), seen, fresh, look, retry, answers, returned: returned.current };
 }
 

@@ -14,7 +14,7 @@ import { CLOSING_WARN_MS } from "./core/liveBits";
 import { acknowledgement, echoesSpoken, isNonSpeech, StepNarration, type Spoken } from "./core/narration";
 import { CALL_ANSWER_MS, CALL_SAY, CALL_STILL_MS, hungUpNote, MAIN_AGENT, MISSES_BEFORE_TAP, pickUpLine, RING_MAX_MS, type CallWith } from "./core/call";
 import type { AskResult } from "./core/ownCalls";
-import { applyFixes, type WordFix } from "./core/wordFixes";
+import { applyAllFixes, type WordFix } from "./core/wordFixes";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import type { Clip, Meter, Recording } from "./platform/recorder";
@@ -45,6 +45,8 @@ export interface Platform {
   ask?(prompt: string, conversationId: string, mustExist: boolean): Promise<{ status?: string; text?: string }>;
   /** The words the person said Voice gets wrong, with what to write instead (core/wordFixes.ts). */
   wordFixes?(): Promise<WordFix[]>;
+  /** The ones a team shares and this person did not turn off (core/teamWords.ts). */
+  teamWords?(): Promise<WordFix[]>;
   /** One run. `card`: also its card (the plan's step titles and the current one), for per-step narration (VOI-04). */
   getRun?(id: string, o?: { card?: boolean }): Promise<{ status: string; text?: string; card?: unknown }>;
   /** Stop a headless run nobody waits for any more (`agent.run.cancel.v1`). */
@@ -631,15 +633,20 @@ export class VoiceController {
     if ((this.p.settings().noiseGate && echoesSpoken(text, this.spoken, now)) || echoesSpoken(text, this.spoken.filter((e) => e.fromApp), now)) { if (this.missed()) return; this.dispatch({ type: "ready" }); this.level = 0; return; }
     this.misses = 0;
     this.heardAt = now;
-    const fixed = this.p.wordFixes ? await this.withFixes(text, this.p.wordFixes()) : text;
+    const fixed = this.p.wordFixes || this.p.teamWords ? await this.withFixes(text) : text;
     if (mine !== this.session) return;
     await this.send(fixed, mine);
   }
 
-  /** What was heard with the person's own corrections made; as it was heard when they cannot be read. */
-  private async withFixes(text: string, read: Promise<WordFix[]>): Promise<string> {
-    const none: WordFix[] = [];
-    return applyFixes(text, await Promise.race([read.catch(() => none), this.p.sleep(FIXES_WAIT_MS).then(() => none)]));
+  /**
+   * What was heard with the person's own corrections made, and then the team's; as it was heard when they cannot be read. The command
+   * bar runs a plan on words alone ("do it"), so while it listens a teammate's fix has no part in them.
+   */
+  private async withFixes(text: string): Promise<string> {
+    const late = this.p.sleep(FIXES_WAIT_MS).then((): WordFix[] => []);
+    const read = (list?: () => Promise<WordFix[]>) => (list ? Promise.race([list().catch((): WordFix[] => []), late]) : []);
+    const [own, team] = await Promise.all([read(this.p.wordFixes), read(this.p.teamWords)]);
+    return applyAllFixes(text, own, this.sayIt ? [] : team);
   }
 
   /** Send words on: to the command bar, to the voice message they are for, or to the Agent. */
