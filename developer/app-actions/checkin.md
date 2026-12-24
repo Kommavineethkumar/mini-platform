@@ -14,7 +14,6 @@ Agree on check-in days and on questions of your team’s own, share project chec
 | [Change one of my check-ins](#change-one-of-my-check-ins) | In the person’s own workspace only. | Changes |
 | [Bring back a deleted check-in](#bring-back-a-deleted-check-in) | In the person’s own workspace only. | Changes |
 | [Pause or resume a weekly project check](#pause-or-resume-a-weekly-project-check) | Pauses a weekly project check, or resumes it. | Changes |
-| [Remind on a check-in day](#remind-on-a-check-in-day) | For Mini itself: runs on the timer a person turned on. | Changes |
 | [Post a check-in](#post-a-check-in) | Posts a check-in. | Sends |
 | [Run a weekly project check](#run-a-weekly-project-check) | Runs a weekly project check now for this week, or again for a week that failed. | Sends |
 | [Approve a weekly check’s digest](#approve-a-weekly-checks-digest) | Only the person who owns the check can do this, in Check-ins; an agent is refused. | Sends |
@@ -234,32 +233,6 @@ const out = await ctx.invoke("checkin.check.pause.v1", { checkId: "<its id>", pa
 | `paused` (needed) | boolean | true to pause it, false to resume it. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
-
-## Remind on a check-in day
-
-`checkin.days.remind.v1`
-
-For Mini itself: runs on the timer a person turned on. For a project's check-in days it shows one line in Mini half an hour before, unless they have checked in, said Not today or are away by their own Schedule. In a personal workspace it shows one line at the time they chose, unless they have checked in that day. Called any other way it does nothing.
-
-**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
-
-```js
-const out = await ctx.invoke("checkin.days.remind.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `who` | string | At most 200 characters. |
-| `zone` | string | At most 64 characters. |
-| `place` | string | At most 200 characters. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `shown` | boolean |  |
 
 ## Post a check-in
 

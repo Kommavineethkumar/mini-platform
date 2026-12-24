@@ -44,6 +44,7 @@
 /* The list in Comments. */
 .ed .ed-lk-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ed .ed-lk-item[aria-current="true"] { background: var(--sel); }
+@media (forced-colors: active) { .ed .ed-lk-item[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .ed .ed-lk-top { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
 .ed .ed-lk-top .ed-lk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed .ed-lk-ver { flex: none; color: var(--muted); font-size: var(--fs-meta); }

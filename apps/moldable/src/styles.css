@@ -149,7 +149,7 @@
 @media (forced-colors: active) { .mo-cellbar-track { border: var(--bw) solid CanvasText; } .mo-cellbar-fill { background: CanvasText; } }
 .mo-sort { all: unset; cursor: default; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; gap: var(--sp-1); }
 .mo-sort:hover, th[aria-sort] .mo-sort { color: var(--ink); }
-.mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .mo-code { margin: 0; padding: var(--sp-15) 0; font: var(--fs-sm)/var(--lh-loose) var(--mono); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); overflow: auto; counter-reset: ln; }
 .mo-line { display: block; padding-right: var(--sp-25); white-space: pre; }
 .mo-line[aria-current] { background: var(--danger-wash); }
@@ -163,6 +163,7 @@
   .mo-tabs [role="tab"][aria-selected="true"], .mo-row[aria-selected="true"], .mo-row[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
   .mo-line[aria-current] { outline: 1px solid CanvasText; outline-offset: -1px; }
   .mo-split { background: CanvasText; }
+  .mo-editor, .mo-coach, .mo-result, .mo-debugger, .mo-error { border: 1px solid CanvasText; }
 }
 
 /* charts */

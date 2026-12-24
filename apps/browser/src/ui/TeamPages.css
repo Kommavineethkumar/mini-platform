@@ -88,6 +88,7 @@
 .tn-finds .ti, .tn-tabs .ti { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tn-finds .ho, .tn-tabs .ho { flex: 0 9 auto; min-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .tn-tabs .tg-lnk[aria-pressed="true"] { background: var(--sel); }
+@media (forced-colors: active) { .tn-tabs .tg-lnk[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* A page before it is watched for the team (TeamWatchDialog.tsx): what anybody sees there, or why it can not be. */
 .tw-seen { overflow-wrap: anywhere; }
 .tw-seen:empty { display: none; }
