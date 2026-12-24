@@ -214,7 +214,7 @@ describe("the Bots page with bots", () => {
     expect(card?.querySelector(".mini-bot")?.hasAttribute("data-plain")).toBe(false);
     expect(card?.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h")).toBe(String(botLook(scout).hue));
     expect(card?.querySelector(".bots-card-byline")?.textContent).toBe("Finds things out");
-    expect(card?.querySelector(".bots-card-status")?.textContent).toBe("No runs yet");
+    expect(card?.querySelector(".bots-card-status")?.textContent).toBe("New");
     expect(card?.querySelector(".bots-card-said")?.textContent).toBe("Two releases shipped today.");
     const relay = all(".bots-card").find((x) => x.querySelector(".bots-card-name")?.textContent === "Relay");
     expect(relay?.querySelector(".bots-card-byline")?.textContent).toBe("Escalations");
