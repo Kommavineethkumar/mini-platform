@@ -51,10 +51,10 @@ it("keeps a file's Windows line endings when it is saved on Windows", async () =
 it("closes a tab with a middle click on Windows, and not on a Mac", async () => {
   for (const [platform, left] of [["MacIntel", 1], ["Win32", 0]] as const) {
     await open(platform);
-    const tab = root.querySelector<HTMLElement>('.tabs [role="tab"]')!;
+    const tab = root.querySelector<HTMLElement>('.tabs li.tab:not([aria-hidden])')!;
     await act(async () => { tab.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 })); });
     await flush();
-    expect(root.querySelectorAll('.tabs [role="tab"]').length, platform).toBe(left);
+    expect(root.querySelectorAll('.tabs li.tab:not([aria-hidden])').length, platform).toBe(left);
     if (left) { act(() => render(null, root)); root.remove(); }
   }
 });
@@ -85,7 +85,7 @@ it("opens a file handed over by its full Windows path, as Terminal's links and t
   root = document.createElement("div"); document.body.appendChild(root);
   try {
     await act(async () => { render(<App />, root); }); await flush();
-    await vi.waitFor(() => expect(root.querySelector('.tabs [role="tab"]')?.getAttribute("title")).toBe("src/a.txt"));
+    await vi.waitFor(() => expect(root.querySelector('.tabs li.tab:not([aria-hidden])')?.getAttribute("title")).toBe("src/a.txt"));
     expect(root.textContent).not.toContain("not a drive path");
   } finally { view.params = undefined; mocks.stat.mockReset(); }
 });
