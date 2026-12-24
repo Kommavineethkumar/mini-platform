@@ -243,7 +243,8 @@ export function LibraryPage(props: PageProps) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  useSettleSm(panel, tab === "apps" ? `apps|${streetMode}` : tab);
+  // A chip, a scope or another order puts other cards in the same places, so the panel settles for those too; a search never moves it.
+  useSettleSm(panel, tab === "installed" ? tab : [tab, streetMode, kind, scope, sort].join("|"));
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
   useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
@@ -586,8 +587,8 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check again</Button>
           </div>
         )}
-        {/* Another tab (or the street/list view) replaces the panel below the bar: it settles into place. The search box and the
-            kind chips narrow it without moving it (no settle while typing). */}
+        {/* Another tab (or the street/list view) replaces the panel below the bar: it settles into place. So do a kind
+            chip, a scope and another order; the search box narrows it without moving it. */}
         {tab === "apps" && !filtersActive && recentEntries.length > 0 && (
           <section class="lib-recent" aria-labelledby="lib-recent-h">
             <h3 id="lib-recent-h" class="lib-recent-h muted">Recently viewed</h3>

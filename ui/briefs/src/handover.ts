@@ -1,0 +1,85 @@
+/**
+ * How a task passes between two people, kept as ordinary comments on the task. Board and Portal write and read the same few
+ * lines, so a hand-over made in one is answered in the other, and anybody reading the comments sees plain sentences.
+ * Pure: no host, no clock. Only who wrote a comment is trusted, never what it says about somebody else.
+ */
+
+/** The part of a task comment read here; Board's `Comment` and Portal's fit it as they are. */
+export interface HandoverComment {
+  id: string;
+  author: { id: string; name: string };
+  /** Set when a bot wrote it for the author: a bot does not hand over or take work in a person's name. */
+  from?: string | null;
+  body: string;
+  createdAt: number;
+  thread?: { parentId?: string | null } | null;
+}
+
+export interface Handover {
+  id: string;
+  /** Who gave it. */
+  by: { id: string; name: string };
+  to: string;
+  /** Where it stands, in the giver's words. */
+  stands: string;
+  /** What comes next, in the giver's words. */
+  next: string;
+  at: number;
+}
+export type HandoverAnswer = "waiting" | "taken" | "returned";
+export interface HandoverState { handover?: Handover; answer: HandoverAnswer; answeredAt?: number; /** Why it came back. */ why?: string }
+
+const GAVE = /^Handed over to @\{(?:user:)?([^{}:\s]+)\}\.?$/;
+const STANDS = "Where it stands: ", NEXT = "What is next: ";
+const TOOK = /^I have this\.(?:\s|$)/;
+const BACK = /^Giving this back\.(?:\s|$)/;
+const FINISHED = /^Finished\.(?:\s|$)/;
+
+const mention = (id: string) => `@{${id}}`;
+/** One line of what a person typed: a line break would read as the next field. */
+const line = (text: string) => text.replace(/\s+/g, " ").trim();
+const rest = (body: string) => body.split("\n").slice(1).join("\n").trim();
+
+export function handoverBody(to: string, words: { stands?: string; next?: string }): string {
+  const stands = line(words.stands ?? ""), next = line(words.next ?? "");
+  return [`Handed over to ${mention(to)}.`, stands && STANDS + stands, next && NEXT + next].filter(Boolean).join("\n");
+}
+export const takeBody = (giver?: string) => giver ? `I have this. ${mention(giver)}` : "I have this.";
+export const giveBackBody = (giver: string, why = "") => [`Giving this back. ${mention(giver)}`, line(why)].filter(Boolean).join("\n");
+/** What was done, told to the people who wait on it. */
+export const finishedBody = (tell: readonly string[], what = "") =>
+  [["Finished.", ...new Set(tell)].map((id, i) => i ? mention(id) : id).join(" "), what.trim()].filter(Boolean).join("\n");
+
+export function handoverOf(c: HandoverComment): Handover | undefined {
+  if (c.from) return undefined;
+  const [first, ...more] = c.body.split("\n");
+  const to = GAVE.exec(first.trim())?.[1];
+  if (!to || to === c.author.id) return undefined;
+  const say = (label: string) => more.find(l => l.startsWith(label))?.slice(label.length).trim() ?? "";
+  return { id: c.id, by: c.author, to, stands: say(STANDS), next: say(NEXT), at: c.createdAt };
+}
+/** Is this comment's text a hand-over note? For a list that has the text but not who wrote it. */
+export const isHandoverNote = (body: string): boolean => GAVE.test(body.split("\n")[0].trim());
+/** The words of a "Finished" note, or undefined when the comment is not one. */
+export const finishedNote = (c: HandoverComment): string | undefined => !c.from && FINISHED.test(c.body) ? rest(c.body) : undefined;
+
+/**
+ * Where the newest hand-over stands, for the person who holds the task now. Without a written hand-over (the task was only
+ * assigned), `taken` still says that its holder answered "I have this".
+ */
+export function handoverState(comments: readonly HandoverComment[], holder: string | undefined): HandoverState {
+  const byTime = [...comments].sort((a, b) => a.createdAt - b.createdAt);
+  let handover: Handover | undefined, start = 0;
+  byTime.forEach((c, i) => { const h = handoverOf(c); if (h) { handover = h; start = i + 1; } });
+  const after = byTime.slice(start).filter(c => !c.from);
+  if (handover) {
+    const to = handover.to;
+    const back = after.filter(c => c.author.id === to && BACK.test(c.body)).at(-1);
+    if (back && holder !== to) return { handover, answer: "returned", answeredAt: back.createdAt, ...(rest(back.body) ? { why: rest(back.body) } : {}) };
+    // Somebody passed it on without a note: the old hand-over says nothing about the person who holds it now.
+    if (holder !== to) { handover = undefined; }
+  }
+  const took = holder ? after.filter(c => c.author.id === holder && (TOOK.test(c.body) || BACK.test(c.body))).at(-1) : undefined;
+  const taken = took && TOOK.test(took.body);
+  return { ...(handover ? { handover } : {}), answer: taken ? "taken" : "waiting", ...(taken ? { answeredAt: took.createdAt } : {}) };
+}
