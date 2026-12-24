@@ -1,6 +1,7 @@
 // The bar over a table: which file, Find, Save when there is something to save, and More. Sheets of a workbook have a row of their
 // own under it. Budgets are docs/dev/SIMPLE_FIRST.md's: about six controls, five tabs, ten menu rows.
 import { BusyButton, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, Tabs } from "@mini/kit";
+import { MAKE_APP_LABEL } from "@mini/sdk";
 import type { RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { Bringing } from "./Bring";
@@ -16,6 +17,8 @@ export interface BarProps {
   desk: Desk; file: OpenFile; unsaved: number; canSave: boolean;
   words: string; onWords: (words: string) => void; finding: boolean; onFinding: (on: boolean) => void; findRef: RefObject<HTMLInputElement>;
   onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onTidy: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void; onBring: (what: Bringing) => void;
+  /** Hands the table to Builder. Left out while that is not offered. */
+  onMakeApp?: () => void;
 }
 
 export function Bar(p: BarProps) {
@@ -70,7 +73,7 @@ function FileButton({ desk, file, onHome, onNew, unsaved }: BarProps) {
 }
 
 const MORE_W = 272;
-function MoreMenu({ desk, file, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo, onBring }: BarProps) {
+function MoreMenu({ desk, file, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo, onMakeApp, onBring }: BarProps) {
   const [at, setAt] = useState<At>();
   const close = () => setAt(undefined), rows = (desk.view(file)?.shown.rows ?? 0) > 0, ready = file.status === "ready";
   const pick = (go: () => void) => () => { close(); go(); };
@@ -87,12 +90,15 @@ function MoreMenu({ desk, file, unsaved, onTidy, onCopy, onClose, onHome, onUndo
       {ready && rows && <MenuItem icon="beside" onClick={pick(() => onBring("compare"))}>Compare with another table…</MenuItem>}
       {ready && rows && <MenuSep />}
       {ready && !file.made && <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>}
+      {onMakeApp && <MenuItem icon="puzzle" onClick={pick(onMakeApp)}>{MAKE_APP_LABEL}</MenuItem>}
       <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>
       <MenuItem icon="x" onClick={pick(() => onClose(file))}>{file.made ? "Close table" : "Close file"}</MenuItem>
     </Popover>}
   </>;
 }
 
+/** What a sheet's tab says. */
+export const sheetName = (sheets: readonly { readonly name: string }[], i: number): string => sheets[i]?.name || `Sheet ${i + 1}`;
 /** Tabs that are always in sight; the rest wait under More, and the one in front is always one of these. */
 const TABS = 5;
 export function SheetTabs({ file, onSheet }: { file: OpenFile; onSheet: (i: number) => void }) {
@@ -103,7 +109,7 @@ export function SheetTabs({ file, onSheet }: { file: OpenFile; onSheet: (i: numb
   const every = sheets.map((_, i) => i), first = every.slice(0, TABS);
   const shown = first.includes(file.sheet) ? first : [...first.slice(0, TABS - 1), file.sheet];
   const rest = every.filter((i) => !shown.includes(i));
-  const name = (i: number) => sheets[i]?.name || `Sheet ${i + 1}`;
+  const name = (i: number) => sheetName(sheets, i);
   return (
     <div class="sheets">
       <Tabs key={shown.join()} label="Sheets" value={String(file.sheet)} onChange={(v) => onSheet(Number(v))} items={shown.map((i) => ({ value: String(i), label: <span class="sheet-name" title={name(i)}>{name(i)}</span> }))} />

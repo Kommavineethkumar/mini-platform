@@ -89,7 +89,7 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
   }
   private count(g: Goal): Goal { return g.tasks ? counted(g, this.tasks.look(g.tasks)) : g; }
   /** The goals as the room has them: one that counts itself is where somebody left it by hand. */
-  private byHand(): Goal[] {
+  byHand(): Goal[] {
     const rows = this.rows.value;
     if (this.reading.from !== rows) this.reading = { from: rows, goals: goalsNow(rows ?? []) };
     return this.reading.goals;
