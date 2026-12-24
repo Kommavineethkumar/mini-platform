@@ -603,9 +603,12 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* One line for each thing: the title gives way last, and the whole of it is in its tooltip. */
 .work-list .work-t, .work-thing .work-t, .work-row .work-t { display: flex; align-items: baseline; gap: var(--sp-15); white-space: nowrap; }
 .work-list .work-t > *, .work-thing .work-t > *, .work-row .work-t > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.work-list .work-t > .work-meta:not(.work-when), .work-row .work-t > .work-meta { min-width: 8ch; } /* "Schedule" whole, not "Sche…" */
 .work-meta { flex-shrink: 3; color: var(--muted); font-size: var(--fs-sm); }
 /* When a meeting is matters as much as its name, so neither is cut first. */
 .work-meta.work-when { flex-shrink: 1; font-variant-numeric: tabular-nums; }
+/* On a phone the app's own icon says which app it is, and the title has the room. */
+@media (max-width: 480px) { .work-list .work-t > .work-meta:not(.work-when) { display: none; } }
 .work-add { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .work-thing { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
 .work-hint { margin: 0; font-size: var(--fs-sm); }
