@@ -116,12 +116,13 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
       <DateField label="Target date (optional)" value={draft.targetDate} onInput={(targetDate) => edit({ targetDate })} disabled={locked} hint={(bring && row && dateWords(bring, draft, row.name)) || undefined} />
       {sources.length > 0 && <Select label="Start from" value={from} options={[{ value: "", label: "Nothing" }, ...sources.map((p) => ({ value: p.id, label: p.label }))]} onChange={pick} disabled={locked} />}
       {row && (!bring ? (read.error ? <ErrorState error={read.error} onRetry={() => void read.reload()} read /> : <LoadingRows rows={2} />) : <>
-        {parts.length > 0 ? <fieldset class="portal-fieldset" disabled={locked}>
-          <legend class="lbl">Bring along</legend>
+        {parts.length > 0 ? <div role="group" aria-label="Bring along">
+          {/* Not a fieldset: WebKit first draws one here a line too tall, and "Start project" moved away as it was pressed. */}
+          <span class="lbl" aria-hidden="true">Bring along</span>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", overflowWrap: "anywhere" }}>
             {parts.map((p) => <Checkbox key={p.key} checked={draft[p.key]} disabled={locked} onChange={(on) => edit({ [p.key]: on })} label={p.label} sub={p.sub} />)}
           </div>
-        </fieldset> : <p class="muted" style={{ margin: 0 }}>{row.name} has nothing to bring along yet.</p>}
+        </div> : <p class="muted" style={{ margin: 0 }}>{row.name} has nothing to bring along yet.</p>}
         <div class="hint">People, comments and shared items stay behind.{held && ` ${held}`}</div>
         {elsewhere && brings && <p style={{ margin: 0 }}>Everyone in {place.name} can see what you bring along.</p>}
       </>)}
