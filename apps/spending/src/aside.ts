@@ -5,11 +5,17 @@ export const ASIDE_TEXT = "Some of your earlier entries or categories could not 
 
 type Cap = <T>(cap: string, op: string, args: unknown) => Promise<T>;
 
+/** Which key a copy was made of, and when: "aside:month:2026-12:1766563200000". */
+export const madeOf = (key: string): { from: string; at: number } => { const end = key.lastIndexOf(":"); return { from: key.slice(ASIDE.length, end), at: Number(key.slice(end + 1)) || 0 }; };
+export async function asideKeys(cap: Cap): Promise<string[]> {
+  return (await cap<{ keys?: string[] }>("storage.kv", "list", { prefix: ASIDE })).keys ?? [];
+}
+
 /** Whether something was put aside that the person was not told of yet. From now on they were. */
-export async function newlyAside(cap: Cap): Promise<boolean> {
-  const { keys = [] } = await cap<{ keys?: string[] }>("storage.kv", "list", { prefix: ASIDE });
+export async function newlyAside(cap: Cap, given?: readonly string[]): Promise<boolean> {
+  const keys = given ?? await asideKeys(cap);
   if (!keys.length) return false;
-  const newest = Math.max(...keys.map((k) => Number(k.slice(k.lastIndexOf(":") + 1)) || 0));
+  const newest = Math.max(...keys.map((k) => madeOf(k).at));
   const { value } = await cap<{ value?: unknown }>("storage.kv", "get", { key: TOLD });
   if (typeof value === "number" && value >= newest) return false;
   await cap("storage.kv", "set", { key: TOLD, value: newest });

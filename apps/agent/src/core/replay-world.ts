@@ -166,7 +166,7 @@ const DIFF_OPTS = { contextLines: 2, maxChars: 6_000 };
 const lines = (n: number, what: string) => `${n} ${n === 1 ? "line" : "lines"} ${what}`;
 
 function read(store: ReadOnlyStore, ref: string | undefined, cache?: WorldCache): Promise<string | undefined> {
-  if (!ref || !ref.startsWith("snap:")) return Promise.resolve(undefined);
+  if (!ref?.startsWith("snap:")) return Promise.resolve(undefined);
   const hit = cache?.get(ref);
   if (hit) return hit;
   const p = Promise.resolve()

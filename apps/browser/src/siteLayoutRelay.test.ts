@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { LayoutEditFromApp } from "@mini/types/layoutEdit";
 import { PageEditRelay } from "./siteLayoutRelay";
 import { slotName, stopScript } from "./siteLayout";
+import { runScript } from "./core/testScript";
 
 const setURL = (u: string) => (window as unknown as { happyDOM: { setURL(u: string): void } }).happyDOM.setURL(u);
 /** The desktop's eval, in this test's document (happy-dom stands in for the page's main world). */
-const evalPage = async (s: string) => (0, eval)(`(\n${s}\n)`);
+const evalPage = async (s: string) => runScript(`(\n${s}\n)`);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => { for (let i = 0; i < 10; i++) await tick(); };
 

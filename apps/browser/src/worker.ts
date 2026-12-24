@@ -28,7 +28,7 @@ import { carriesSignIn } from "@mini/types/pageAddress";
 import { readClosed } from "./core/closed";
 import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
 import { recentPagesWidget, tabsWidget } from "./widgets";
-import { pagesScreen, tabsScreen } from "./launcherScreen";
+import { pagesScreen, tabsScreen, teamScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 import { listPageChecks } from "./pagecheck/workerList";
 import { teamAnswer } from "./core/teamAnswer";
@@ -619,8 +619,10 @@ export default {
    * person and Notes, over highlights, the notes on them and the saved copies of Read later.
    */
   /** The pages of the team in front, from the copy this device keeps of what the team shares. Nothing here says which pages anybody has open. */
-  async "browser.team.pages.v1"(_input: unknown, ctx: Ctx) {
-    return teamAnswer(await readTeamCopy(ctx, TEAM_PAGES_ROOM, teamRoomProblem), Date.now());
+  async "browser.team.pages.v1"(input: { screen?: unknown } | undefined, ctx: Ctx) {
+    const now = Date.now(), answer = teamAnswer(await readTeamCopy(ctx, TEAM_PAGES_ROOM, teamRoomProblem), now);
+    // In Mini's launcher the person steps into the list. An agent gets the answer, with its word that teammates wrote it.
+    return input?.screen === true && seesPrivateBookmarks(ctx) ? teamScreen(answer, now) : answer;
   },
 
   /**
