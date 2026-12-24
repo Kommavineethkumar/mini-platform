@@ -60,6 +60,27 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); paletteOpen.value = false; apps.value = []; contexts.value = null as never; protection.value = null; localStorage.clear(); Object.assign(window, { ipc: undefined, __MINI__: undefined }); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+describe("a thing named without @", () => {
+  it("is offered under the first way to ask, and goes along only when it is added", async () => {
+    await open();
+    await type("summarise budget plan");
+    const at = rows().indexOf("Add “Budget plan” to your question");
+    expect(rows()[at - 1]).toMatch(/^Ask the agent/);
+    expect(rows()[at + 1]).toBe("Answer here");
+    expect(root.querySelector('.pal-root [role="option"][aria-selected="true"] .a')?.textContent).not.toContain("Add");
+    const row = must([...root.querySelectorAll<HTMLElement>('.pal-root [role="option"]')][at], "row");
+    await act(async () => { row.click(); }); await flush(20);
+    expect(field().value).toBe("summarise @Budget plan ");
+    expect(chips()).toEqual(["Budget plan"]);
+    expect(openView).not.toHaveBeenCalled();
+  });
+  it("is not offered for a name that nothing has", async () => {
+    await open();
+    await type("summarise budget pla");
+    expect(rows().filter((r) => r?.startsWith("Add “"))).toEqual([]);
+  });
+});
+
 it("a bookmark goes with a question as its address", async () => {
   await open();
   await type("Is it cheaper than @rail"); await key("Enter"); await key("Enter");
