@@ -58,24 +58,28 @@ says it so that it is noticed.
 
 | Mini | How it moves | Then |
 | --- | --- | --- |
-| starts to work | the eyes part into three dots, and a second layer of petals comes out from behind the flower and turns there, one and a half times round in 12 s. The flower and the face stay as they are | the petals turn on by one every 5 s (macOS); they rest (Windows) |
+| works | the logo's own petals turn behind its face, once round in 8 s. In the one-colour icon (macOS) they turn paler than the face as they set off | after about a minute the petals turn on by one every 4 s (macOS); after two rounds they rest (Windows) |
 | needs you | it hops, and the dot pops out | still, with the dot |
 | needs you, high risk | it hops twice, with the larger dot | still, with the larger dot |
-| is done | the dots draw together into eyes, it nods and blinks once | still |
+| is done | it nods and blinks once | still |
 | is paused | the eyes close and it turns pale | still |
 | opens its window | it gives, as the drop leaves it | still |
 | has nothing to do | nothing | still |
 
 A change starts from where the icon is, so two in a row do not jump.
 
-**The petals behind** (asked for on December 24: "rotate the petals on the background of it, the underneath layer"; before, the flower itself
-turned and its dots rippled, which at this size read as an unsteady outline). They are paler than the flower in the one-colour icon and a
-deeper orange in the coloured ones, with a clear line between, so the two layers stay apart at 18 points. The flower makes room for them,
-except that its three dots keep their size and place. They belong to the motion: an icon that may not move shows the three dots alone.
+**At work it is the logo, and its petals turn** (December 24, after two versions the owner's side turned down: "the three dots is the one I
+don't like in the working version, and let's keep the motion as clear and near to the original logo"). The mark is two layers, the face
+over the petals, and only the lower one turns. So any frame, taken by itself, is the Mini logo with its petals a little further round: no dots
+in place of the eyes, no second ring, no other size. The logo's petals are lighter than its face, and one colour cannot say that. So a
+working Mini's petals are at 0.7 of their strength there (`WORKING_PETALS`), and the face stands out from them; chosen by the owner's side
+from a film of both. At rest the mark is solid, as in the file. A still picture says the same: on macOS a working Mini has the paler petals
+where nothing may move, too. A coloured icon that may not move (Linux, Windows after its two rounds) is the plain logo, and the window's own
+line says that something is at work.
 
 **A still icon costs nothing.** There is no timer that runs all the time: `TrayMotion::next` says when the next picture is due, and says
 nothing while the icon rests, so the event loop sleeps as before. A picture is drawn about 30 times a second for a change (about a second),
-15 times a second for the first 12 s, and then 21 pictures every 5 seconds: under five a second for work that goes on for an hour
+20 times a second for the first minute of work, and then 28 pictures every 4 seconds: under eight a second for work that goes on for an hour
 (a test holds it to that). It stops with reduced motion, in Low Power Mode and under battery saver.
 
 **Each system as far as it goes** (`tray_motion::Moves`):
@@ -84,8 +88,8 @@ nothing while the icon rests, so the event loop sleeps as before. A picture is d
   the icon can be seen is not used to stop it: `occlusionState` of a status item's window no longer tells on macOS 27 (Apple Developer
   Forums, thread 836113). That is why the motion has an end of its own.
 - **Windows: brief.** `Shell_NotifyIcon` changes the picture as easily, but Microsoft's guidance is not to use long-running animations in
-  the notification area to show continuous activity; brief ones for a change are fine. So the icon moves for a change and for the first
-  turn, and rests after that.
+  the notification area to show continuous activity; brief ones for a change are fine. So the icon moves for a change and for two
+  rounds of its petals, and rests after that.
 - **Linux: still.** Every picture goes to the panel over D-Bus, and GNOME Shell has an open report that it keeps every icon picture an
   app sends (gitlab.gnome.org, gnome-shell 4944). The still pictures say the same there.
 
