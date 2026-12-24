@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // One key to the newest notification's button and back (frame/toastKey.ts), so an Undo can be pressed before it goes: from the page,
 // an app's frame and a native web page, and the notification waits while the keyboard is on it.
+import { Dialog } from "@mini/kit";
+import { signal } from "@preact/signals";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -117,6 +119,39 @@ it("waits for a dialog on its way out, and says so when one stays or there is no
   await settle(1100);
   expect(at()?.id).toBe("field");
   expect(politeText.value).toBe("Close what is open first, then go to the notification.");
+});
+
+it("goes to a notification drawn over an open dialog, and back into that dialog", async () => {
+  const closed = vi.fn(), box = document.createElement("div");
+  document.body.append(box);
+  const rules = signal(["Rule one", "Rule two"]);
+  const Rules = () => h(Dialog, { title: "Team rules", onClose: closed, children: rules.value.map((r) => h("button", { key: r, type: "button" }, r)) });
+  await act(async () => { render(h(Rules, {}), box); });
+  await settle();
+  const one = must([...box.ownerDocument.querySelectorAll<HTMLElement>(".mini-dialog button")].find((b) => b.textContent === "Rule one"));
+  one.focus();
+  await act(async () => { toast("Rule added", { action: "Undo", onAction: () => { rules.value = ["Rule two"]; } }); });
+  await press();
+  expect(at()?.textContent).toBe("Undo");
+  // Escape is for the notification: it goes, the dialog stays, and the keyboard is where it was.
+  const key = (k: string, shiftKey = false) => act(async () => { at()?.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true })); });
+  await key("Escape");
+  await settle(200);
+  expect([toasts.value.length, closed.mock.calls.length, at()?.textContent]).toEqual([0, 0, "Rule one"]);
+  // Undo takes the button away that the keyboard came from: it stays in the dialog.
+  await act(async () => { toast("Rule added", { action: "Undo", onAction: () => { rules.value = ["Rule two"]; } }); });
+  await press();
+  await act(async () => { at()?.click(); });
+  await settle(200);
+  expect(at()?.textContent).toBe("Rule two");
+  // Tab from its last button goes back into the dialog, not to the page behind.
+  await act(async () => { toast("Rule added", { action: "Undo", onAction: () => {} }); });
+  await press();
+  must(at()?.closest(".mini-toast")?.querySelector<HTMLElement>("button.tx")).focus();
+  await key("Tab");
+  expect(!!at()?.closest(".mini-dialog")).toBe(true);
+  act(() => { render(null, box); });
+  box.remove();
 });
 
 it("the button names the key, and follows it when it is moved in Settings", async () => {

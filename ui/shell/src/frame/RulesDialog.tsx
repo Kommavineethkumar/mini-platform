@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, ListRow, Segmented, Select, Skeleton, Toggle, agoInline } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { RULES_MAX, forNobody, isStanding, missingIn, ruleWords, startsByDay, startsWithTask, stepsFor, undoable, withNames, type Rule, type RuleWords, type Run, type When } from "@mini/types/teamRules";
+import { SaidWhenSettled } from "../pages/common/said";
 import { openItemOf } from "../state/itemDiscussions";
 import { EACH, appChoices, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eachOf, eventDay, firstDay, hourChoices, ideas, stillChoices, labelChoices, labelsOf, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, typedLabel, typedQuestion, typedText, typedTitle, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
 import { placesNear } from "../state/ruleElsewhere";
@@ -79,6 +80,7 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
   if (taking && read) return <RulesTake scope={scope} place={read.place} have={read.rules} onBack={() => { go.current = ".rules-from"; setTaking(false); }} onClose={closeRules} onTaken={again} />;
   if (form && read) {
     const all = choices(read.place, form.was), made = ruleOf(form.draft, all), here = made && found?.what === JSON.stringify(made) ? found.tasks : [], changed = !sameDraft(form.draft, form.from);
+    const inWords = made ? `${ruleWords(withNames(made, all))}.` : "Fill in what is missing, and the rule stands here in words.";
     return (
       <Dialog class="rules" title={form.was ? "Change this rule" : `A rule for ${place}`} width={600} typed={changed} onClose={busy ? undefined : closeRules} footer={<>
         <Button onClick={back} disabled={busy}>Back</Button>
@@ -86,7 +88,9 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
       </>}>
         <div ref={box}>
           <Form board={board} draft={form.draft} place={all} busy={busy} me={scope.self?.id ?? ""} onChange={(draft) => { setForm({ ...form, draft }); setError(undefined); if (startOf(draft) !== startOf(form.draft)) setToo(false); }} />
-          <p class="rules-says" role="status">{made ? `${ruleWords(withNames(made, all))}.` : "Fill in what is missing, and the rule stands here in words."}</p>
+          <p class="rules-says">{inWords}</p>
+          {/* Heard once a name is typed, not again for each of its letters. */}
+          <SaidWhenSettled text={inWords} />
           {made && !read.off && form.was?.on !== false && <Already scope={scope} rule={made} was={form.was} board={board} place={all} runs={read.runs} busy={busy} found={here} on={too} onFound={setFound} onChange={setToo} />}
           {form.was && <Button class="rules-out" size="sm" kind="ghost" icon="trash" disabled={busy} onClick={() => void act(() => dropRule(scope, form.was as Rule), "Rule taken out. What it did stays", FIRST)}>Take this rule out</Button>}
         </div>

@@ -72,6 +72,12 @@ describe("a published note", () => {
     expect(button("Publish changes")?.disabled).toBe(false);
     await press("Take down");
     expect(sdk.invokeOrWait).not.toHaveBeenCalled();
+    // The keyboard stands on "Keep it", and Escape keeps the page and the dialog.
+    expect(document.activeElement?.textContent).toBe("Keep it");
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(button("Take down")).toBeTruthy();
+    expect(sdk.invokeOrWait).not.toHaveBeenCalled();
+    await press("Take down");
     await press("Take it down for everyone");
     expect(sdk.invokeOrWait).toHaveBeenCalledWith("portal.page.takeDown.v1", { pageId: "snap_1" }, expect.anything());
     expect(sdk.store.size).toBe(0);
