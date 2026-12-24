@@ -20,6 +20,7 @@ import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
 import { openAnswer } from "../state/inboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
+import { InboxAccess } from "./InboxAccess";
 import { InboxAnswer, InboxPicks, InboxSaid, answerState, answerable, saysWhoSees } from "./InboxAnswer";
 import { MoreButton, MoreChoices, closeMore, toggleMore } from "./InboxMore";
 import { MutedGroup } from "./InboxMuted";
@@ -276,6 +277,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         <div class="inbox-title" title={v.title}>{listed(v.title)}</div>
                         <InboxSaid it={v.item} said={v.said} fresh={v.unread} />
                         <InboxPicks it={v.item} who={v.who} fresh={v.unread} says={says.has(v.item.key)} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
+                        <InboxAccess it={v.item} fresh={v.unread} />
                         <div class="inbox-foot">
                           <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.due && <><span class={v.due.late ? "inbox-late" : undefined}>{v.due.words}</span> · </>}{v.where} · {inboxBack.value.has(v.id) ? "back from snooze" : v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
                           <InboxAnswer it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
