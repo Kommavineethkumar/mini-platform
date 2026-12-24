@@ -82,7 +82,7 @@ describe("key table", () => {
 
 // Every command, named here so a new one cannot be left out of the table: the type check fails until it is listed.
 const EVERY_COMMAND: Record<CommandId, true> = {
-  next: true, prev: true, first: true, last: true, gotoPage: true, toggleView: true, cycleMode: true, toggleHdr: true,
+  next: true, prev: true, first: true, last: true, gotoPage: true, goBack: true, toggleView: true, cycleMode: true, toggleHdr: true,
   sizeUp: true, sizeDown: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, present: true, lineHeight: true,
   toggleSidebar: true, find: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true,
 };
@@ -105,6 +105,19 @@ describe("presenting key (Task 18)", () => {
   it("is written for a screen reader and the toolbar", () => {
     expect(ariaKeys("present")).toBe("Shift+P");
     expect(BINDINGS.find((b) => b.id === "present")).toMatchObject({ label: "Present", group: "View", view: "page" });
+  });
+});
+
+describe("back to where you were (Alt+Left)", () => {
+  const left = (m: Partial<KeyLike> = {}) => k("ArrowLeft", m);
+  it("is Alt+Left alone; plain Left still turns the page, and Mini's own Alt+Shift+Left is left to Mini", () => {
+    expect(matchKey(left({ altKey: true }), ctx)).toBe("goBack");
+    expect(matchKey(left(), ctx)).toBe("prev");
+    expect(matchKey(left({ altKey: true, shiftKey: true }), ctx)).toBeNull();
+    expect(matchKey(left({ altKey: true, ctrlKey: true }), ctx)).toBeNull();
+  });
+  it("is not live while typing, presenting, or with no PDF open", () => {
+    for (const c of [{ typing: true }, { presenting: true }, { ready: false }]) expect(matchKey(left({ altKey: true }), { ...ctx, ...c }), JSON.stringify(c)).toBeNull();
   });
 });
 

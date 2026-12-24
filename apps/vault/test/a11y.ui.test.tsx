@@ -46,6 +46,8 @@ it("asks before a delete and says when it is done", async () => {
   await press(button("Delete"));
   expect(said()).toBe("Delete Work permanently? Choose Confirm delete or Cancel.");
   await press(button("Confirm delete"));
+  expect(said()).toBe("Work is about to be deleted. Choose Undo to keep it.");
+  await press(button("Delete now"));
   expect(said()).toBe("Work deleted.");
 });
 

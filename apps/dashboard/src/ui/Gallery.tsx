@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, EmptyPanel, Field, Icon, Segmented } from "@mini/kit";
-import { BUILTINS } from "../core/builtins";
+import { NotYet } from "../core/firstAnswer";
+import { builtinSpec, builtinsFor } from "../core/builtins";
 import { cellsFor } from "../core/grid";
 import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
 import { normalizeWidgetData } from "../core/data";
@@ -26,11 +27,11 @@ const onDashboard = (w: WidgetDecl) => !w.placements || w.placements.includes("d
 function stillOffered(store: Store, { ref }: Entry): boolean {
   if (ref.t === "app") return store.decls.value.some((w) => w.appId === ref.app && w.id === ref.widget && onDashboard(w));
   if (ref.t === "action") return store.pinnable.value.some((a) => a.appId === ref.app && a.id === ref.action);
-  return true;
+  return ref.t !== "builtin" || !builtinSpec(ref.id)?.team || store.orgWorkspace();
 }
 
 export function entriesOf(store: Store): Entry[] {
-  const builtins: Entry[] = BUILTINS.map((b) => ({ key: `b:${b.id}`, ref: { t: "builtin", id: b.id }, title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", builtinIcon: b.icon, sizes: b.sizes, defaultSize: b.defaultSize, schema: b.schema }));
+  const builtins: Entry[] = builtinsFor(store.orgWorkspace()).map((b) => ({ key: `b:${b.id}`, ref: { t: "builtin", id: b.id }, title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", builtinIcon: b.icon, sizes: b.sizes, defaultSize: b.defaultSize, schema: b.schema }));
   const apps: Entry[] = store.decls.value.filter(onDashboard).map((w) => ({ key: `a:${w.appId}:${w.id}`, ref: { t: "app", app: w.appId, widget: w.id }, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, iconUrl: store.host.appIconUrl(w.appId), sizes: w.sizes, defaultSize: w.defaultSize, schema: w.input, decl: w }));
   // Pinned actions (AK8): any action that does something, as a tile with one button.
   const pins: Entry[] = store.pinnable.value.map((a) => ({
@@ -55,7 +56,7 @@ export function usePreview(store: Store, entry: Entry | undefined, input: Record
         // A pinned action has no data and is never run for a preview.
         const data = entry.ref.t === "builtin" ? await store.loadBuiltin(entry.ref.id) : entry.ref.t === "action" ? null : await store.readApp(entry.decl!, input);
         if (my === seq.current) setSt({ status: "ok", data, at: Date.now() });
-      } catch (e) { if (my === seq.current) setSt({ status: "error", error: asDashError(e).message }); }
+      } catch (e) { if (my === seq.current) setSt(e instanceof NotYet ? { status: "loading", late: e.message } : { status: "error", error: asDashError(e).message }); }
     })();
     return () => { seq.current++; };
   }, [sig]);
@@ -97,7 +98,8 @@ const GALLERY_APPS = 10;
 export function Gallery() {
   const store = useStore();
   useEffect(() => { void store.loadPinnable(); }, []);
-  const all = useMemo(() => entriesOf(store), [store.decls.value, store.pinnable.value]);
+  const team = store.orgWorkspace();
+  const all = useMemo(() => entriesOf(store), [store.decls.value, store.pinnable.value, team]);
   const [q, setQ] = useState("");
   const [app, setApp] = useState<string>("*");
   const [picked, setPicked] = useState<Entry>();
@@ -128,7 +130,7 @@ export function Gallery() {
     // A pinned action keeps its input on the tile; a widget keeps its settings on the instance.
     if (sel.ref.t === "action") store.add({ ref: input && Object.keys(input).length ? { ...sel.ref, input } : sel.ref, size });
     else store.add({ ref: sel.ref, size, ...(input && Object.keys(input).length ? { input } : {}) });
-    store.say(`${sel.title} added to your dashboard.`);
+    store.did(`${sel.title} added to your dashboard.`);
     modal.value = null;
   };
   useEffect(() => { if (!sel && shown.length) choose(shown[0]); }, []);

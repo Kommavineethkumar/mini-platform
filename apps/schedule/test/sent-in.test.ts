@@ -4,7 +4,7 @@ import { draftOf, eventOf, newDraft } from "../src/form";
 import { parseIcs, planImport, toIcs } from "../src/ics";
 import { eventProblem, shiftSeries, skipDay, type ScheduleEvent } from "../src/model";
 import { ORIGINS_MAX, appName, appsHere, opensWith, readBack, readOrigin, readOrigins, withOrigin } from "../src/origin";
-import { DONE_MAX, findWhen, handoffKey, readDone, readEventRef, readSent, sentDraft, whenSaid, withDone } from "../src/sentIn";
+import { DONE_MAX, findWhen, handoffKey, readDone, readSent, sentDraft, whenSaid, withDone } from "../src/sentIn";
 
 // Thursday 24 December 2026, 10:07.
 const now = new Date(2026, 11, 24, 10, 7).getTime();
@@ -209,13 +209,7 @@ describe("where an event came from, on the event", () => {
   });
 });
 
-describe("one event to open, and hand-offs already dealt with", () => {
-  it("reads an event's id and a real day", () => {
-    expect(readEventRef({ event: "e1", day: "2026-12-28" })).toEqual({ event: "e1", day: "2026-12-28" });
-    expect(readEventRef({ event: "e1", day: "2026-02-31" })).toEqual({ event: "e1" });
-    for (const bad of [null, {}, { event: "" }, { event: 3 }, { event: "a b" }, { event: "x".repeat(201) }]) expect(readEventRef(bad)).toBeNull();
-  });
-
+describe("hand-offs already dealt with", () => {
   it("knows a hand-off by its pane and what it held", () => {
     const a = handoffKey("i1", { intent: "share.text", data: { text: "a" } });
     expect(a).toBe(handoffKey("i1", { intent: "share.text", data: { text: "a" } }));

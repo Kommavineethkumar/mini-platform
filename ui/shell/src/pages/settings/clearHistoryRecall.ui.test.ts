@@ -9,6 +9,7 @@ import { api } from "../../api/client";
 import { ClearHistory } from "./Privacy";
 import { RECALL_KEY } from "../../state/layoutRecall";
 import { __resetRecallForTests } from "../../state/layoutRecallStore";
+import { noteOpened, openedList } from "../../state/openedLately";
 import { BROWSED_CLEAR_NOTE } from "../../state/recallBrowsingCleared";
 import { BROWSER_APP, labRecall } from "../../state/labs";
 
@@ -70,4 +71,14 @@ it("leaves the layout history alone when the host refused the clear", async () =
   await click(button("Delete history")[0]);
   await click(button("Delete history").at(-1));
   expect(storedUrls()).toEqual([URL1]);
+});
+
+it("takes the pages opened from the launcher out of its list too, and leaves the notes", async () => {
+  vi.spyOn(api, "clearBrowsingHistory").mockResolvedValue({ cleared: 1 });
+  noteOpened({ id: `history:${BROWSER_APP}:${URL1}`, kind: "history", title: "Timetable", appId: BROWSER_APP, url: URL1 }, "a");
+  noteOpened({ id: "note:dev.mini.notes:1", kind: "note", title: "Trip", appId: "dev.mini.notes", ref: "1" }, "a");
+  act(() => render(h(ClearHistory, {}), root));
+  await click(button("Delete history")[0]);
+  await click(button("Delete history").at(-1));
+  expect(openedList.value.map((o) => o.title)).toEqual(["Trip"]);
 });

@@ -11,6 +11,8 @@ export interface ImportDialogProps {
   plan: ImportPlan;
   /** Kept as Only me events (a shared schedule), or in a schedule that is this person's alone already. */
   onlyMe: boolean;
+  /** Others in this shared schedule see when this person is busy with their Only me events (busy.ts). */
+  othersSeeBusy?: boolean;
   /** Writes `plan.add` and closes; it reports what happened itself. */
   onImport: () => Promise<void>;
   onClose: () => void;
@@ -19,7 +21,7 @@ export interface ImportDialogProps {
 /** How many skipped events are listed by name. */
 const LISTED = 20;
 
-export function ImportDialog({ fileName, read, plan, onlyMe, onImport, onClose }: ImportDialogProps) {
+export function ImportDialog({ fileName, read, plan, onlyMe, othersSeeBusy, onImport, onClose }: ImportDialogProps) {
   const [busy, setBusy] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const n = plan.add.length;
@@ -44,7 +46,7 @@ export function ImportDialog({ fileName, read, plan, onlyMe, onImport, onClose }
         <p>{n === 0
           ? read.events.length === 0 && read.skipped.length === 0 ? "This file has no events." : "There is nothing new to add from this file."
           : onlyMe
-            ? `${eventsSaid(n)} can be added as Only me events. They stay on this device. To share one, open it and choose Everyone here.`
+            ? `${eventsSaid(n)} can be added as Only me events. They stay on this device${othersSeeBusy ? "; others here see only when you are busy" : ""}. To share one, open it and choose Everyone here.`
             : `${eventsSaid(n)} can be added to your schedule on this device.`}</p>
         {plan.same > 0 && <p>{plan.same === 1 ? "1 is" : `${plan.same} are`} already in your schedule and will be left as {plan.same === 1 ? "it is" : "they are"}.</p>}
         {plan.changed.length > 0 && <p>{plan.changed.length === 1 ? "1 is" : `${plan.changed.length} are`} already in your schedule and {plan.changed.length === 1 ? "differs" : "differ"} from the file. Nothing is overwritten: {plan.changed.length === 1 ? "it stays as it is" : "they stay as they are"} here.</p>}

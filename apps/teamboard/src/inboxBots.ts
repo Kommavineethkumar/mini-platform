@@ -27,6 +27,9 @@ export function boardDesk(ctx: Ctx, meId: string): BotDesk {
     give: async ({ title, notes, bot }) => (await api.createTask({ title, notes, assignee: bot.address, assigneeLabel: bot.name })).id,
     look,
     ...(org ? {
+      // Only what the person wrote themselves: someone else's task for their bot is not work they gave.
+      made: async () => (await api.orgTasks({ assignee: "mybots", limit: 50 }))
+        .flatMap((t) => (t.assignee && t.createdBy.id === meId && !t.via ? [{ task: t.id, bot: t.assignee as Address, title: t.title, notes: t.notes, at: t.createdAt }] : [])),
       again: async (id: string, notes: string, from: "done" | "failed") => {
         await api.updateTask(id, { notes });
         await viewClient(ctx.account ?? "").request("POST", `/tasks/${encodeURIComponent(id)}/work`, { from, to: "queued", host: "inbox" });

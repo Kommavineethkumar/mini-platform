@@ -143,6 +143,12 @@ body {
 }
 .dial.paused .dial-caption { color: var(--warn-ink); }
 
+/* What is next on the schedule, under Start or under a running timer (NextEventView.tsx), and the task of a finished block (TaskAfterBlock.tsx). */
+.event-line, .task-after { display: grid; justify-items: center; gap: var(--sp-15); width: 100%; max-width: 320px; }
+.event-line p, .task-after p, .handed { margin: 0; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.event-line .sec-btn { min-height: var(--hit-sm); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.task-after p[role="alert"] { color: var(--danger-ink); }
+
 /* Compact task input */
 .intention {
   width: 100%;
@@ -194,7 +200,7 @@ body {
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
-.duration:hover { color: var(--ink); }
+.duration:hover:not(:disabled) { color: var(--ink); }
 /* "More durations" sits in the row as one more segment. */
 .durations .mini-ib { height: max(26px, var(--hit-sm)); width: max(26px, var(--hit-sm)); }
 .duration[aria-pressed="true"] {
@@ -224,16 +230,19 @@ body {
   background: var(--fill2);
   box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
 }
-.sec-btn:hover { background: var(--hover); }
+.sec-btn:hover:not(:disabled) { background: var(--sel-strong); }
+.sec-btn:active:not(:disabled) { background: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
+.sec-btn:disabled, .duration:disabled { opacity: var(--op-disabled); }
 .sec-btn.quiet {
   background: transparent;
   box-shadow: none;
   color: var(--muted);
 }
-.sec-btn.quiet:hover {
+.sec-btn.quiet:hover:not(:disabled) {
   background: var(--hover);
   color: var(--ink);
 }
+.sec-btn.quiet:active:not(:disabled) { background: var(--press); }
 
 .actions {
   display: flex;
@@ -375,6 +384,60 @@ body {
   .week .today .week-bar i { background: Highlight; }
 }
 
+/* In focus now: who else is in a block, and the choice to be on the list (InFocusView.tsx). As wide as the setup fields. */
+.focus > .in-focus { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); max-width: 320px; font-size: var(--fs-sm); color: var(--muted); }
+.in-focus h2 {
+  margin: 0;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.in-focus ul { margin: 0; padding: 0; list-style: none; }
+.in-focus-now { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.in-focus li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); min-height: var(--hit-sm); padding-block: var(--sp-05); }
+.in-focus-line { flex: 1 1 110px; min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-tight); }
+.in-focus-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); margin-inline-start: auto; }
+.in-focus-who { font-size: var(--fs-body); color: var(--ink2); }
+.in-focus-until { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.in-focus li .chip { flex: none; }
+.in-focus > .mini-linkbtn { justify-self: start; }
+.in-focus-share { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-05) var(--sp-3); }
+.in-focus-share label { color: var(--ink2); cursor: pointer; }
+.in-focus-share p { grid-column: 1 / -1; margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; text-wrap: pretty; }
+.in-focus-note { margin: 0; overflow-wrap: anywhere; }
+
+/* While a block of one's own runs: the heading and who is there on one line. */
+.in-focus.calm .in-focus-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
+.in-focus.calm .open .in-focus-list { flex-basis: 100%; }
+.in-focus.calm .in-focus-list > * { min-height: 0; }
+.in-focus.calm .in-focus-line { flex: 0 1 auto; }
+.in-focus.calm .in-focus-who { font-size: inherit; color: inherit; }
+
+/* Leave a note: the box under a line, the notes that wait, and the ones that came (FocusNotesView.tsx). */
+.note-line, .note-text { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.note-text { font-size: var(--fs-body); line-height: var(--lh-tight); color: var(--ink2); }
+.note-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.in-focus li.in-focus-box { display: block; padding-block: var(--sp-1) var(--sp-2); }
+.note-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--fs-meta); }
+.note-for { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.note-for select { flex: 1; min-width: 0; }
+.note-field { gap: var(--sp-2); }
+.note-spare { flex: none; font-variant-numeric: tabular-nums; }
+.note-problem { color: var(--danger-ink); }
+.notes-left { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); }
+.notes-left h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.in-focus li.note-left { display: grid; justify-content: stretch; justify-items: start; gap: var(--sp-05); }
+.focus > .notes-for-me { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); max-width: 320px; font-size: var(--fs-sm); color: var(--muted); }
+.notes-for-me h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.notes-got { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.note-from { font-weight: var(--fw-medium); color: var(--ink2); }
+.note-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) :is(.in-focus:not(.calm) li, .notes-for-me) { animation: mini-fade var(--dur-base) var(--ease); }
+}
+
 .recent {
   display: grid;
   gap: var(--sp-15);
@@ -424,7 +487,7 @@ body {
   background: var(--danger-wash);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-ink) 25%, transparent);
 }
-.custom-error + .sec-btn { margin-top: var(--sp-2); }
+:is(.error, .custom-error) + .sec-btn { margin-top: var(--sp-2); }
 
 .stage-card:focus-visible, .cta:focus-visible, .sec-btn:focus-visible, .duration:focus-visible, summary:focus-visible, .custom-row input:focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -470,10 +533,6 @@ body {
   .stage-card.dry-mark { outline-color: Highlight; }
 }
 
-/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
-@media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .sec-btn:hover { background: var(--sel-strong); }
-}
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 
 .recent-count {
@@ -586,3 +645,17 @@ body {
 .ends-off { visibility: hidden; }
 .stage-card .face-choice { margin-top: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }
+
+/* A block cancelled a moment ago, and the way back to it (CancelledBlock.tsx). */
+.cancelled-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-2); width: 100%; max-width: 320px; }
+.cancelled-say { min-width: 0; max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+.cancelled-t { font-weight: var(--fw-medium); color: var(--ink2); }
+
+/* The saved lengths under the preset fields, each with a way to take it off (PresetList.tsx). */
+.presets { margin-top: var(--sp-3); text-align: start; font-size: var(--fs-sm); }
+.presets ul { margin: 0; padding: 0; list-style: none; }
+.presets li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
+.presets li + li { border-top: 1px solid var(--hair); }
+.preset-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.preset-m { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.preset-undo { margin: var(--sp-2) 0 0; color: var(--muted); overflow-wrap: anywhere; }

@@ -1,8 +1,8 @@
-// An event on its way out: the words it is sent as, the way back, and the note written about it (sendOut.ts).
+// An event on its way out: the words it is sent as, and the way back (sendOut.ts).
 import { describe, expect, it } from "vitest";
 import type { ScheduleEvent, Stored } from "../src/model";
-import { readEventRef } from "../src/sentIn";
-import { NOTES_MAX, eventBack, eventText, noteAbout, noteKey, notesAreNear, occurrenceOn, readNoteIds, whenWords, withNoteId } from "../src/sendOut";
+import { occurrenceAt, readEventAt } from "../src/openAt";
+import { eventBack, eventText, onDay, whenWords } from "../src/sendOut";
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
 const base: ScheduleEvent = { title: "Launch review", kind: "review", start: at(28, 10), end: at(28, 11), host: { id: "u1", name: "Rico" }, attendees: [{ id: "u2", name: "Asha" }] };
@@ -21,37 +21,24 @@ describe("an event as words", () => {
     expect(whenWords({ start: at(28, 22), end: at(29, 0) }, false)).not.toContain("ends");
   });
 
-  it("a note about it starts with its name and when it is", () => {
-    expect(noteAbout(base, false)).toBe("Launch review\nMonday, December 28, 2026, 10:00 – 11:00\n\n");
+  it("a series is told as the day that was opened, and a day it is not on as it is written", () => {
+    const series: ScheduleEvent = { ...base, repeat: "weekly" };
+    expect(onDay(series, "2027-01-04").start).toBe(new Date(2027, 0, 4, 10).getTime());
+    expect(onDay(series, "2027-01-05")).toBe(series);
+    expect(onDay(base, "2030-01-01")).toBe(base);
   });
 });
 
 describe("the way back", () => {
   it("is ids only, and Schedule reads what it sends", () => {
-    expect(eventBack("e1")).toEqual({ view: "main", params: { event: "e1" } });
-    expect(readEventRef(eventBack("e1", "2026-12-28").params)).toEqual({ event: "e1", day: "2026-12-28" });
+    const back = eventBack("e1", "2026-12-28");
+    expect(back).toEqual({ view: "main", params: { eventId: "e1", day: "2026-12-28" } });
+    expect(readEventAt(back.params)).toEqual({ eventId: "e1", day: "2026-12-28" });
   });
 
-  it("finds the day of a series that was named, else the next time, and a single event whenever it was", () => {
-    const series = stored({ ...base, repeat: "weekly" });
-    expect(occurrenceOn(series, "2027-01-04", at(24, 9))?.day).toBe("2027-01-04");
-    expect(occurrenceOn(series, "2027-01-05", at(24, 9))).toBeNull();
-    expect(occurrenceOn(series, undefined, at(29, 9))?.day).toBe("2027-01-04");
-    expect(occurrenceOn(stored({ ...base, repeat: "weekly", count: 1 }), undefined, new Date(2027, 5, 1).getTime())?.day).toBe("2026-12-28");
-    expect(occurrenceOn(stored(base), "2030-01-01", at(24, 9))?.day).toBe("2026-12-28");
-  });
-});
-
-describe("notes about it", () => {
-  it("are offered in sight from half an hour before, and after", () => {
-    expect([at(28, 9, 29), at(28, 9, 30), at(28, 10, 30), at(30, 9)].map((t) => notesAreNear(base, t))).toEqual([false, true, true, true]);
-  });
-
-  it("are remembered per time of the event, and anything else that was stored is dropped", () => {
-    const key = noteKey("e1", "2026-12-28");
-    expect(readNoteIds([[key, "n_1"], ["x"], 4, ["a", 5], null])).toEqual([[key, "n_1"]]);
-    expect(readNoteIds({})).toEqual([]);
-    expect(withNoteId([[key, "n_1"]], key, "n_2")).toEqual([[key, "n_2"]]);
-    expect(withNoteId(Array.from({ length: NOTES_MAX }, (_, i) => [`k${i}`, "n"] as [string, string]), key, "n_1")).toHaveLength(NOTES_MAX);
+  it("finds a single event on the day it was moved to, and a series only on a day it is on", () => {
+    expect(occurrenceAt([stored(base)], { eventId: "e1", day: "2026-12-01" })).toMatchObject({ dayStart: at(28, 0), occurrence: { day: "2026-12-28" } });
+    expect(occurrenceAt([stored({ ...base, repeat: "weekly" })], { eventId: "e1", day: "2026-12-29" })?.occurrence).toBeUndefined();
+    expect(occurrenceAt([], { eventId: "e1", day: "2026-12-28" })?.occurrence).toBeUndefined();
   });
 });

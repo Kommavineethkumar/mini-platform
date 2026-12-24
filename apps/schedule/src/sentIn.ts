@@ -189,17 +189,6 @@ export function sentDraft(s: Sent, o: { base: Draft; now: number; weekStart: Wee
   };
 }
 
-// ------------------------------------------------------------------ opening one event
-
-/** `{ event, day? }` in view params: the event to open, and which day of a series. */
-export interface EventRef { event: string; day?: string }
-
-export function readEventRef(params: unknown): EventRef | null {
-  if (!isRecord(params) || typeof params.event !== "string" || !/^[\x21-\x7e]{1,200}$/.test(params.event)) return null;
-  const day = typeof params.day === "string" && dayFromKey(params.day) !== null ? params.day : undefined;
-  return { event: params.event, ...(day ? { day } : {}) };
-}
-
 /**
  * View params come back when Mini or this frame reloads, and what they asked for may be done with. One hand-off to one pane is
  * known by the pane and a short sum of the params, so it is offered again only while nobody has dealt with it.

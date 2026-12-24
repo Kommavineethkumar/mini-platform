@@ -6,6 +6,8 @@
 // written 600 ms after the last change, by the window with the focus. Other windows follow with the `storage` event. The project a
 // window is in lives in `sessionStorage`, so two windows can be in different ones. Turning the lab off hides all of it and
 // changes nothing that is saved. A file from a newer Mini, or one that does not read, is never written over.
+import type { ProjectEnv } from "@mini/types/projectEnv";
+import { ENV_APPS } from "./projectEnv";
 import { batch, computed, effect, signal } from "@preact/signals";
 import { announce } from "./announce";
 import { audienceContext } from "./audience";
@@ -13,7 +15,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { labProjects } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addItems, addProject, addRows, briefOf, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, MAX_PROJECTS, newProjectId, nextColor,
+  addItems, addProject, addRows, briefOf, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor,
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
@@ -62,6 +64,13 @@ export const teamProjects = computed<TeamProject[]>(() => {
 export const projects = computed<Project[]>(() => (labProjects.value ? listProjects(projectsState.value, teamProjects.value) : []));
 /** The project this window is in, or null. */
 export const currentProject = computed<Project | null>(() => projects.value.find((p) => p.id === currentId.value) ?? null);
+/** The place for what is in no project: kept as the window's project under a name no project has. */
+const LOOSE = "loose";
+/** This window shows what is in no project. */
+export const inLoose = computed(() => labProjects.value && !projectsLocked.value && currentId.value === LOOSE);
+/** What the sidebar lists that is in no project. Empty with the lab off. */
+export const looseRows = computed<SbEntry[]>(() => (labProjects.value && !projectsLocked.value ? looseOf(projects.value, entries.value) : []));
+export function enterLoose() { if (!labProjects.peek()) return; setCurrent(LOOSE); announce("Showing what is not in a project"); }
 /** Nobody else may be looking: names of things that are not open can be shown, and the names of open ones noted. */
 export const onlyYou = computed(() => { const a = audienceContext.value; return !a.locked && !a.presenting && glanceAudience.value === "you"; });
 /** When this window came into the project, and what was listed then: anything opened after is offered to it. */
@@ -151,30 +160,36 @@ effect(() => {
 
 // ---------------------------------------------------------------- things made from inside a project
 
-interface Making { project: string; appId: string; before: ReadonlySet<string>; until: number; row?: string }
+interface Making { project: string; appId: string; before: ReadonlySet<string>; until: number; row?: string; seen?: boolean }
 let making: Making[] = [];
-/** The next thing `appId` lists goes in the project: the person pressed New tab or New note inside it. Call it before the app is asked. */
-export function expectMade(project: string, appId: string) {
-  making = [...making.filter((m) => m.appId !== appId), { project, appId, before: new Set(entries.peek().filter((e) => e.appId === appId).map(keyOf)), until: Date.now() + MADE_MS }];
+/**
+ * The next thing `appId` lists goes in the project: the person pressed New tab or New note inside it. Call it before the app is asked.
+ * With `id`, that very thing, once the app answered with it.
+ */
+export function expectMade(project: string, appId: string, id?: string) {
+  making = [...making.filter((m) => m.appId !== appId), { project, appId, before: new Set(entries.peek().filter((e) => e.appId === appId).map(keyOf)), until: Date.now() + MADE_MS, ...(id ? { row: keyOf({ appId, id }) } : {}) }];
+  if (id) takeMade(entries.peek()); // it may be listed already
 }
-effect(() => {
-  if (!labProjects.value) return; // with the lab off nothing here reads the sidebar, not even at start
-  const rows = entries.value;
+function takeMade(rows: readonly SbEntry[]) {
   if (!making.length) return;
   const now = Date.now();
   const left: Making[] = [];
   for (const m of making) {
     if (now > m.until) continue;
     const row = rows.find((e) => e.appId === m.appId && (m.row ? keyOf(e) === m.row : !m.before.has(keyOf(e)) && e.kind !== "run"));
-    if (!row) { if (!m.row) left.push(m); continue; } // it went away again
+    if (!row) { if (!m.seen) left.push(m); continue; } // seen and gone: it was closed again
     if (row.private || row.redacted) continue;
     // A new tab has no page yet: wait for the one the person goes to.
-    if (!canHold(row)) { left.push({ ...m, row: keyOf(row) }); continue; }
+    if (!canHold(row)) { left.push({ ...m, row: keyOf(row), seen: true }); continue; }
     const s = projectsState.peek();
     const r = addRows(s, m.project, [row], now);
     if (r.added.length) commit(r.state);
   }
   making = left;
+}
+effect(() => {
+  if (!labProjects.value) return; // with the lab off nothing here reads the sidebar, not even at start
+  takeMade(entries.value);
 });
 
 // ---------------------------------------------------------------- actions
@@ -276,6 +291,22 @@ export function editProject(id: string, patch: Parameters<typeof updateProject>[
   const target = own(id);
   return !!target && commit(updateProject(projectsState.peek(), target, patch));
 }
+/** The environment sheet: which project's, what it starts with when that is not what is saved, and whether the Agent proposed it. */
+export const envSheet = signal<{ id: string; at: number; env?: ProjectEnv; fromAgent?: boolean } | null>(null);
+let opened = 0;
+export function openEnvSheet(id: string, env?: ProjectEnv, fromAgent = false) { envSheet.value = { id, at: ++opened, ...(env ? { env } : {}), ...(fromAgent ? { fromAgent } : {}) }; }
+/** Keep what the person saved. The first time, the apps this kind of work leans on go into the project too, the ones that are installed. */
+export function saveEnvironment(id: string, env: ProjectEnv): boolean {
+  const target = own(id), had = target ? find(target)?.env : undefined;
+  if (!target) return false;
+  let next = updateProject(projectsState.peek(), target, { env });
+  if (!had) for (const a of ENV_APPS[env.kind]) if (appById.peek().get(a)?.enabled && !next.projects.find((p) => p.id === target)?.apps.includes(a)) next = toggleApp(next, target, a);
+  if (projectsLocked.peek()) return commit(next); // says why
+  commit(next);
+  announce("Environment saved");
+  return true;
+}
+export const skipEnvironment = (id: string) => { editProject(id, { envAsked: true }); };
 export function toggleProjectApp(id: string, appId: string) {
   const target = own(id);
   if (!target) return;

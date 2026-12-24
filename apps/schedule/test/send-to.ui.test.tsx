@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // "Send to…" across the whole app: what another app sends opens the New event form filled in, an event made from it leads back
-// there, and an event can be sent on or written about.
+// there, and an event can be sent on.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(awa
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
 import { App } from "../src/App";
 import type { ScheduleEvent } from "../src/model";
+import { eventBack } from "../src/sendOut";
 
 // Thursday 24 December 2026.
 const on = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
@@ -27,7 +28,8 @@ const saved = () => lab.shared.update.mock.calls.map((c) => c[1] as ScheduleEven
 const pressEvent = (title: string) => click(root.querySelector<HTMLElement>(`.ev-body[aria-label^="${title},"]`), title);
 const menuRow = async (text: string) => { await press("More", need(dialog(), "the dialog")); await click(need(buttons().find((b) => b.getAttribute("role") === "menuitem" && b.textContent === text), text), text); };
 
-beforeEach(() => { setUp(on(24, 9, 5)); lab.apps = [NOTES]; });
+const toast = vi.fn();
+beforeEach(() => { setUp(on(24, 9, 5)); lab.apps = [NOTES]; toast.mockReset(); lab.toast = toast; });
 afterEach(tearDown);
 
 it("opens the form filled in, says what was read, and saves only on Create event", async () => {
@@ -81,30 +83,30 @@ it("an Only me event keeps it on itself", async () => {
 
 it("closing saves nothing, and the same params after a reload do not open it again", async () => {
   await start();
-  await handOver(shared, true);
+  await handOver(shared, { initial: true });
   await press("Cancel");
   expect(dialog()).toBeNull();
   expect(lab.shared.update).not.toHaveBeenCalled();
   expect(lab.mine.update).not.toHaveBeenCalled();
   await act(() => render(null, root));
   await start();
-  await handOver(shared, true);
+  await handOver(shared, { initial: true });
   expect(dialog()).toBeNull();
   // Sent again on purpose, or into another pane, it opens.
   await handOver(shared);
   expect(dialog()).not.toBeNull();
   await press("Cancel");
   lab.instance = "pane-2";
-  await handOver(shared, true);
+  await handOver(shared, { initial: true });
   expect(dialog()).not.toBeNull();
 });
 
 it("a reload while the form is still open brings it back", async () => {
   await start();
-  await handOver(shared, true);
+  await handOver(shared, { initial: true });
   await act(() => render(null, root));
   await start();
-  await handOver(shared, true);
+  await handOver(shared, { initial: true });
   expect(field("Title").value).toBe("Launch plan");
 });
 
@@ -131,7 +133,7 @@ it("waits for the form that is open, and says so once", async () => {
   await type("Title", "Mine");
   await handOver(shared);
   expect(field("Title").value).toBe("Mine");
-  expect(lab.toast.mock.calls).toEqual([["“Launch plan” opens here once you close this."]]);
+  expect(toast.mock.calls).toEqual([["“Launch plan” opens here once you close this."]]);
   await press("Cancel");
   // Changed words in a shared form are asked about first.
   if (button("Discard draft")) await press("Discard draft");
@@ -185,60 +187,47 @@ it("sends an event on, with the way back to it and nobody's name", async () => {
   await menuRow("Send to…");
   expect(lab.send).toHaveBeenCalledOnce();
   const req = lab.send.mock.calls[0]?.[0] as { data: { text: string } };
-  expect(req).toMatchObject({ intent: "share.text", choose: true, data: { title: "Launch review", back: { view: "main", params: { event: "e1", day: "2026-12-28" } } } });
+  expect(req).toMatchObject({ intent: "share.text", choose: true, data: { title: "Launch review", back: { view: "main", params: { eventId: "e1", day: "2026-12-28" } } } });
   expect(req.data.text).toMatch(/^Monday, December 28, 2026, .*\nRepeats every week\n\nBring the list$/);
   expect(req.data.text).not.toContain("Asha");
   // The dialog is still there: sending changed nothing.
   expect(dialog()).not.toBeNull();
 });
 
-it("opens one event from the view's own params, on its day, and says when it is not here", async () => {
+it("the way back opens the event again, a single one also on the day it was moved to", async () => {
+  const feb = (h: number) => new Date(2027, 1, 2, h).getTime();
   lab.shared.rows = [row("e1", { title: "Launch review", start: on(14, 10), end: on(14, 11), repeat: "weekly" })];
-  lab.mine.rows = [row("p1", { title: "Dentist", start: new Date(2027, 1, 2, 9).getTime(), end: new Date(2027, 1, 2, 10).getTime() })];
+  lab.mine.rows = [row("p1", { title: "Dentist", start: feb(9), end: feb(10) })];
   await start();
-  await handOver({ event: "e1", day: "2027-01-04" });
+  await handOver(eventBack("e1", "2027-01-04").params);
   expect(field("Title").value).toBe("Launch review");
   expect(root.querySelector("h1.range")?.textContent).toMatch(/Jan 3/);
   await press("Cancel");
-  await handOver({ event: "p1" });
+  await handOver(eventBack("p1", "2027-01-05").params);
   expect(field("Title").value).toBe("Dentist");
-  await press("Cancel");
-  await handOver({ event: "gone" });
-  expect(dialog()).toBeNull();
-  expect(root.textContent).toContain("That event is not on this schedule.");
+  expect(root.querySelector("h1.range")?.textContent).toMatch(/Jan 31/);
 });
 
-it("writes notes about an event once, then opens the same ones", async () => {
-  lab.shared.rows = [row("e1", { title: "Launch review", start: on(24, 8), end: on(24, 9), host: me }), row("e2", { title: "Later", start: on(26, 8), end: on(26, 9) })];
-  const notes = new Map<string, string>();
-  lab.call.mockImplementation(async (action, input) => {
-    const i = input as { id: string; text: string };
-    if (action === "notes.create.v1") { notes.set("n_9", i.text); return { id: "n_9" }; }
-    if (action === "notes.get.v1") { if (!notes.has(i.id)) throw new Error("gone"); return { note: { id: i.id } }; }
-    return {};
-  });
+it("one date of a series, changed by itself, still leads back, and says nothing of it to the others", async () => {
+  lab.shared.rows = [row("e1", { title: "Launch review", start: on(14, 10), end: on(14, 11), host: me, repeat: "weekly" })];
+  lab.kv.set("schedule.origins.v1", [["e1", { app: "dev.mini.notes", title: "Launch plan", back }]]);
   await start();
+  await press("Next week");
   await pressEvent("Launch review");
-  // It is over: the button is in sight, and not twice.
-  await click(buttons(need(dialog(), "the dialog")).find((b) => b.textContent?.trim() === "Write notes about it"), "Write notes");
-  await vi.waitFor(() => expect(lab.openView).toHaveBeenCalledTimes(1));
-  expect(lab.openView).toHaveBeenLastCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n_9", mode: "write" } });
-  expect(notes.get("n_9")).toMatch(/^Launch review\nThursday, December 24, 2026, .*\n\n$/);
-  await click(buttons(need(dialog(), "the dialog")).find((b) => b.textContent?.trim() === "Write notes about it"), "Write notes again");
-  await vi.waitFor(() => expect(lab.openView).toHaveBeenCalledTimes(2));
-  expect(lab.call.mock.calls.filter(([a]) => a === "notes.create.v1")).toHaveLength(1);
-  await press("Cancel");
-  // Days ahead it is in the menu.
-  await pressEvent("Later");
-  expect(buttons(need(dialog(), "the dialog")).some((b) => b.textContent?.trim() === "Write notes about it")).toBe(false);
-  await menuRow("Write notes about it");
-  await vi.waitFor(() => expect(lab.openView).toHaveBeenCalledTimes(3));
+  await press("Only Mon, Dec 28");
+  await type("Title", "Launch day");
+  await press("Save");
+  expect(JSON.stringify(saved())).not.toMatch(/n_1|dev\.mini\.notes/);
+  await pressEvent("Launch day");
+  expect(origin()?.textContent).toBe("From Notes: Launch plan");
 });
 
-it("offers no notes where Notes is not here", async () => {
-  lab.apps = [];
-  lab.shared.rows = [row("e1", { title: "Launch review", start: on(24, 8), end: on(24, 9) })];
+it("a deleted event that is brought back still says where it came from", async () => {
+  lab.shared.rows = [row("e1", { title: "Launch review", start: on(24, 14), end: on(24, 15), host: me })];
+  lab.kv.set("schedule.origins.v1", [["e1", { app: "dev.mini.notes", title: "Launch plan", back }]]);
   await start();
   await pressEvent("Launch review");
-  expect(document.body.textContent).not.toContain("Write notes about it");
+  await press("Delete");
+  await press("Delete", need(document.querySelector(".mini-dialog"), "the question"));
+  expect(lab.kv.get("schedule.origins.v1")).toHaveLength(1);
 });

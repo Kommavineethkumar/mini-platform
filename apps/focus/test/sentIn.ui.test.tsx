@@ -19,7 +19,7 @@ const type = async (text: string) => { await act(async () => { input().value = t
 const line = () => root.querySelector<HTMLElement>(".from-open");
 const back = { view: "main", params: { noteId: "n_1" } };
 const shared = { intent: "share.text", from: "dev.mini.notes", data: { title: "Launch plan", text: "Ship it", back } };
-const handOver = async (p: Record<string, unknown> = shared, initial = false) => { await act(async () => { await host.handOver(p, initial); }); await flush(); };
+const handOver = async (p: Record<string, unknown> = shared, initial = false) => { await act(async () => { await host.hand(p, { initial, resume: false }); }); await flush(); };
 
 beforeEach(() => { host.reset(); host.state.apps = [{ id: "dev.mini.notes", name: "Notes", enabled: true }]; host.state.actor = { kind: "app", appId: "dev.mini.focus" }; root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); });

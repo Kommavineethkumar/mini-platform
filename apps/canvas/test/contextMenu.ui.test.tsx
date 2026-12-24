@@ -116,9 +116,9 @@ describe("the rows", () => {
   it("stay within ten, and name what they act on", () => {
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false }, acts))).toEqual(["Edit text", "Cut", "Copy", "Paste here", "Duplicate", "Bring to front", "Send to back", "Copy link to selection", "Delete"]);
     // "More…" is the tenth.
-    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false }, acts))).toEqual(["Change shape…", "Put in a new frame", "Zoom to selection"]);
-    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false }, acts))).toEqual(["Put in a new frame", "Remove frame, keep shapes", "Zoom to selection"]);
-    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [L], readOnly: false }, acts))).toEqual(["Zoom to selection"]);
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Change shape…", "Put in a new frame", "Zoom to selection"]);
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Put in a new frame", "Remove frame, keep shapes", "Zoom to selection"]);
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [L], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Zoom to selection"]);
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false }, acts))).toEqual(expect.arrayContaining(["Name this frame", "Copy link to this frame"]));
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [L], readOnly: false }, acts))[0]).toBe("Edit label");
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false }, acts))[0]).toBe("Cut");
@@ -142,6 +142,18 @@ describe("the rows", () => {
 
 describe("a right-click on the board", () => {
   afterEach(closeMenus);
+
+  it("sends the shape one step backward, behind More…, and Shift+] brings it forward again", async () => {
+    await mount();
+    const front = async () => { const all = await shapes(); return (all.get("me1:2")?.parent.pos ?? "") > (all.get("me1:1")?.parent.pos ?? "") || all.get("me1:2")?.parent.pos === all.get("me1:1")?.parent.pos; };
+    expect(await front()).toBe(true);
+    await rightClick(250, 50);
+    await choose("Selected shapes", "More…");
+    await choose("Selected shapes", "Send backward");
+    expect(await front()).toBe(false);
+    await key("}", { shiftKey: true });
+    expect(await front()).toBe(true);
+  });
 
   it("picks the shape under the pointer and acts on it", async () => {
     await mount();

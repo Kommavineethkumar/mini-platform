@@ -37,6 +37,18 @@ describe("focus keeper", () => {
     expect(document.activeElement).toBe(byId("pane-a"));
   });
 
+  it("shows a pane's ring to someone using the keyboard, and not after a click", async () => {
+    const lose = async (e: Event) => { shell.querySelector(".topband")?.replaceChildren(el('<button id="gone">Gone</button>')); byId("gone").focus(); document.dispatchEvent(e); byId("gone").remove(); await settle(); };
+    await lose(new Event("pointerdown"));
+    expect(document.activeElement).toBe(byId("pane-a"));
+    expect(byId("pane-a").hasAttribute("data-quiet-focus")).toBe(true);
+    byId("ws").focus();
+    expect(byId("pane-a").hasAttribute("data-quiet-focus")).toBe(false);
+    await lose(new KeyboardEvent("keydown", { key: "w", metaKey: true }));
+    expect(document.activeElement).toBe(byId("pane-a"));
+    expect(byId("pane-a").hasAttribute("data-quiet-focus")).toBe(false);
+  });
+
   it("a pane is focusable only while it holds focus", async () => {
     expect(byId("pane-a").hasAttribute("tabindex")).toBe(false);
     byId("hide").focus();

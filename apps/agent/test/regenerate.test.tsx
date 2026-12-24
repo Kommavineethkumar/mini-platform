@@ -270,14 +270,16 @@ describe("Regenerate in the answer's ⋯ menu", () => {
     await click(menuRow("Regenerate"));
     await idle(c);
     expect(document.querySelector('[role="menu"]')).toBeNull();
-    expect(root.textContent).toContain("Second try.");
-    expect(root.textContent).not.toContain("First try.");
+    // What the chat shows: the line a screen reader was told last ("The agent answered: Second try.") stays in its hidden region.
+    const shown = () => { const copy = root.cloneNode(true) as HTMLElement; copy.querySelectorAll('[role="status"], [aria-live]').forEach((n) => { n.remove(); }); return copy.textContent; };
+    expect(shown()).toContain("Second try.");
+    expect(shown()).not.toContain("First try.");
     const versions = root.querySelector('[role="group"][aria-label="Version 2 of 2 of this message"]');
     expect(versions?.querySelector(".num")?.textContent).toBe("2/2");
     await click(versions?.querySelector('[aria-label="Previous version"]'));
     await idle(c);
-    expect(root.textContent).toContain("First try.");
-    expect(root.textContent).not.toContain("Second try.");
+    expect(shown()).toContain("First try.");
+    expect(shown()).not.toContain("Second try.");
     expect(root.querySelector('[role="group"][aria-label="Version 1 of 2 of this message"]')).not.toBeNull();
   });
 

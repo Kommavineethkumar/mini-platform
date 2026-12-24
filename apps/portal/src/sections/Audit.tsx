@@ -5,8 +5,8 @@ import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloa
 import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
 import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
-import { bare, fmtTime, hourlyBuckets } from "../util";
-import { auditAbout, auditWords, whenWords, type AuditNames } from "../adminWords";
+import { bare, fmtTime, hourlyBuckets, plural } from "../util";
+import { auditAbout, auditPackage, auditWords, byDay, dayWords, timeWords, type AuditNames } from "../adminWords";
 import { AUDIT_GROUPS, auditGroup, auditGroupCounts, matchesAction, serverAction, serverTarget, type AuditGroup } from "../auditFilter";
 import { usePackageNames } from "./common";
 import type { AuditRow } from "../types";
@@ -68,7 +68,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   };
   const current = !settling && !res.loading && !res.error && res.data !== undefined;
   const loaded = res.data ?? [];
-  const appName = usePackageNames(loaded.flatMap((r) => typeof r.detail?.packageId === "string" && r.targetKind === "listing" ? [r.detail.packageId] : []));
+  const appName = usePackageNames(loaded.map(auditPackage));
   // The portal records people, workspaces and projects by id alone; the session knows their names.
   const known: AuditNames = (kind, id) => {
     if (!id) return "";
@@ -130,7 +130,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
           <Button icon="download" disabled={!current || !rows.length || exporting} onClick={exportCsv} title={shownOnly ? "Saves the events shown" : `Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button></>} />
       <div class="portal-toolbar" role="search" aria-label="Filter activity">
         <Select ariaLabel="Who" width={150} value={actor} options={actorOptions} onChange={changeFilter(setActor)} />
-        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action" />
+        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action" page />
         <SearchBox value={target} onInput={changeFilter(setTarget)} placeholder="Filter by name or email" />
         <Select ariaLabel="Time range" width={140} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
       </div>
@@ -151,13 +151,17 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
           : rows.length === 0 ? <EmptyState icon="filter" title="No events match" sub={`None of the ${loaded.length.toLocaleString()} events loaded mention “${[dAction, dTarget].map((t) => t.trim()).filter(Boolean).join("” and “")}”.`} action={clearButton} /> : (
           <div class="portal-table portal-audit">
           <div class="muted adm-table-note" aria-live="polite"><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
-          <Table label="Audit events" rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
-            { key: "t", title: "Time", width: 130, render: (r) => <span class="num muted" title={fmtTime(r.at)}>{whenWords(r.at)}</span> },
+          {byDay(rows).map((d, i) => <section key={d.day} class="adm-day" aria-label={dayWords(d.day)}>
+          <h2 class="adm-day-head">{dayWords(d.day)} <span class="num muted">{plural(d.rows.length, "event")}</span></h2>
+          {/* The first table names the columns; the others line up under it and keep theirs for a screen reader. */}
+          <div class={i ? "adm-day-more" : undefined}><Table label={`Audit events, ${dayWords(d.day)}`} rows={d.rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
+            { key: "t", title: "Time", width: 130, render: (r) => <span class="num muted" title={fmtTime(r.at)}>{timeWords(r.at)}</span> },
             { key: "a", title: "Who", width: 190, render: (r) => r.actorKind === "user" && r.actorUserId ? <Who name={r.actor?.name ?? s.nameOf(r.actorUserId)} size={22} /> : <Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{r.actorKind === "agent" ? "Agent" : "System"}</Pill> },
             { key: "d", title: "Did", render: (r) => <span title={r.action}>{auditWords(r.action)}</span> },
             { key: "w", title: "What", render: (r) => <span class="muted" title={`${about(r)} · ${targetText(r)}`}>{about(r)}</span> },
             { key: "o", title: <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Details</span>, width: 44, render: (r) => <IconButton icon="right" label={`Details of ${auditWords(r.action)} at ${fmtTime(r.at)}`} onClick={(e) => { e.stopPropagation(); setOpen(r); }} /> },
-          ]} />
+          ]} /></div>
+          </section>)}
           </div>
         )}
       </Async>
