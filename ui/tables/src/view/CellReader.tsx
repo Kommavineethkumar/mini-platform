@@ -4,12 +4,12 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { showNumber } from "../ask";
 import type { Sheet } from "../types";
+import { many } from "./words";
 
 /** More of one cell than this is not put on the page. */
 const READ_MAX = 20_000;
 /** More chosen cells than this are counted, not added up. */
 const SUM_MAX = 300_000;
-const many = (n: number, one: string): string => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
 
 function chosenSums(sheet: Sheet, rows: readonly number[], r: { v1: number; v2: number; c1: number; c2: number }): { label: string; shown: string }[] {
   const col = sheet.columns[r.c1];
@@ -28,7 +28,7 @@ export function CellReader({ sheet, rows, at, range, open, formula, onOpen }: {
   const row = at ? rows[at.v] ?? 0 : 0, col = at ? sheet.columns[at.c] : undefined, text = at && !range ? sheet.text(row, at.c) : "";
   const sums = useMemo(() => (range ? chosenSums(sheet, rows, range) : []), [sheet, rows, range?.v1, range?.v2, range?.c1, range?.c2]);
   useLayoutEffect(() => { const el = line.current; setCut(!!el && (el.scrollWidth > el.clientWidth + 1 || /[\r\n]/.test(text))); }, [text, open]);
-  if (!at) return <div class="tb-foot"><span class="tb-foot-in"><span class="tb-foot-dim">{many(rows.length, "row")}{rows.length < sheet.rows ? ` of ${sheet.rows.toLocaleString()}` : ""}</span></span></div>;
+  if (!at) return <div class="tb-foot"><span class="tb-foot-in"><span class="tb-foot-dim">{many(rows.length, "row")}{rows.length < sheet.rows ? ` of ${sheet.rows.toLocaleString("en-US")}` : ""}</span></span></div>;
   if (range) return (
     <div class="tb-foot"><span class="tb-foot-in">
       <span class="tb-foot-dim">{range.c1 === range.c2 ? many(range.v2 - range.v1 + 1, "cell") : `${many(range.v2 - range.v1 + 1, "row")} by ${many(range.c2 - range.c1 + 1, "column")}`}</span>

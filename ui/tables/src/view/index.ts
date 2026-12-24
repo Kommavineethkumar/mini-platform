@@ -1,1 +1,6 @@
-export {};
+// What a table, a question and its answer look like: props in, callbacks out, and no call to the platform.
+export { AnswerView, type AnswerViewProps } from "./AnswerView";
+export { AskBox, type AskBoxProps } from "./AskBox";
+export { ColumnMenu, type ColumnMenuProps } from "./ColumnMenu";
+export { Grid, type GridCell, type GridHandle, type GridProps } from "./Grid";
+export { Sentence, type SentenceProps } from "./Sentence";

@@ -43,12 +43,14 @@ interface Held { sig: readonly unknown[]; node: VNode }
 
 /** Rows drawn beyond each edge, and how far a scroll goes before the drawn rows are worked out again. */
 const OVER = 8, STEP = 4;
+/** Room under the last row, for scroll bars that lie over the table. */
+const END = 12;
 /** Copying more than this would hold the page still for seconds. */
 const COPY_MAX = 400_000;
 const FORMULA = "This cell is worked out by a formula in the file.";
 
 /** Kept: making one for every row drawn took longer than drawing the row. */
-const whole = new Intl.NumberFormat();
+const digits = new Intl.NumberFormat("en-US");
 
 const same = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 const formulaAt = (sheet: Sheet | FileSheet, row: number, col: number): string | null => ("formula" in sheet && sheet.formulas && row < sheet.rows ? sheet.formula(row, col) : null);
@@ -82,7 +84,7 @@ function Row({ id, sheet, row, v, cols, pin, before, edges, top, on, sel, lit, p
   };
   return (
     <>
-      <span class="tb-num" role="rowheader" aria-colindex={1}>{lit && <span class="tb-lit" aria-hidden="true" />}{whole.format(row + 1)}{lit && <span class="sr-only">, in the answer</span>}</span>
+      <span class="tb-num" role="rowheader" aria-colindex={1}>{lit && <span class="tb-lit" aria-hidden="true" />}{digits.format(row + 1)}{lit && <span class="sr-only">, in the answer</span>}</span>
       {pin && cell(0)}
       <span role="presentation" class="tb-gap" style={{ width: before }} />
       {cols.map(cell)}
@@ -118,14 +120,14 @@ export function Grid(props: GridProps) {
   const shape = `${name}\u0001${sheet.columns.map((c) => `${c.name}\u0002${c.kind}`).join("\u0001")}`;
   const lastShape = useRef(shape);
   if (lastShape.current !== shape) { lastShape.current = shape; hand.current = []; at.current = anchor.current = { v: 0, c: 0 }; touched.current = false; typing.current = null; }
-  // Not for every new cell: columns that move while someone types are worse than a cell that is cut.
-  const want = useMemo(() => { const pen = penFor(root.current), some = sampleRows(sheet.rows); return sheet.columns.map((_, c) => wantWidth(sheet, c, pen, some)); }, [shape, box.current.row]);
+  // Once more when it is on the page, for only then is its font known. Not for every new cell: columns that move while someone types are worse than a cell that is cut.
+  const want = useMemo(() => { const pen = penFor(root.current), some = sampleRows(sheet.rows); return sheet.columns.map((_, c) => wantWidth(sheet, c, pen, some)); }, [shape, box.current.row, box.current.w > 0]);
   const handed = hand.current.join();
   const edges = useMemo(() => edgesOf(fitWidths(want, hand.current, Math.max(0, box.current.w - gut - 2))), [want, handed, box.current.w, gut]);
   const wide = edges[nCols] ?? 0, first = edges[1] ?? 0;
   const pin = box.current.w >= 560 && nCols > 2 && first <= box.current.w * 0.34 && wide + gut > box.current.w;
 
-  const real = HEAD + count * rowH + (onAddRow ? rowH + 2 : 0);
+  const real = HEAD + count * rowH + (onAddRow ? rowH + 2 : 0) + END;
   const legal = (p: Place): Place => ({ v: clamp(p.v, -1, Math.max(-1, now.current.rows.length - 1)), c: clamp(p.c, 0, Math.max(0, nCols - 1)) });
   const range = () => { const a = anchor.current, b = at.current; return { v1: Math.max(0, Math.min(a.v, b.v)), v2: Math.max(a.v, b.v), c1: Math.min(a.c, b.c), c2: Math.max(a.c, b.c) }; };
 
@@ -142,8 +144,8 @@ export function Grid(props: GridProps) {
     if (!el || !h) return;
     const top = tall.current.top + tall.current.off;
     if (p.v >= 0) {
-      const y = p.v * rowH, out = y < top || y + rowH + HEAD > top + h;
-      if (out) scrollTo(middle ? y - (h - HEAD) / 2 + rowH / 2 : y < top ? y : y + rowH + HEAD - h);
+      const y = p.v * rowH, out = y < top || y + rowH + HEAD + END > top + h;
+      if (out) scrollTo(middle ? y - (h - HEAD) / 2 + rowH / 2 : y < top ? y : y + rowH + HEAD + END - h);
     }
     if (!w || (pin && p.c === 0)) return;
     const x = edges[p.c] ?? 0, cw = (edges[p.c + 1] ?? 0) - x, under = pin ? first : 0;
@@ -231,12 +233,15 @@ export function Grid(props: GridProps) {
   const addRow = () => { if (!now.current.onAddRow) return; endEdit(true); adding.current = true; now.current.onAddRow(); };
 
   // ------------------------------------------------------------------ the page around it: size, scrolling, what the app changed
+  const keepIn = useRef(() => {}); keepIn.current = () => reveal(at.current);
   const measure = useCallback(() => {
     const el = root.current;
     if (!el) return;
     const next = { w: el.clientWidth, h: el.clientHeight, row: Math.round(probe.current?.offsetHeight || 28), left: el.scrollLeft }, was = box.current;
     if (next.w === was.w && next.h === was.h && next.row === was.row) return;
     box.current = next;
+    // The reader opened under the table, or the pane got smaller: the cell the person is on stays in sight.
+    if (touched.current && next.h < was.h && document.activeElement && el.contains(document.activeElement)) keepIn.current();
     paint(0);
   }, []);
   useLayoutEffect(() => {
@@ -319,7 +324,7 @@ export function Grid(props: GridProps) {
     if (e.target !== root.current) return;
     const p = at.current, end = count - 1, last = nCols - 1, page = Math.max(1, Math.floor((box.current.h - HEAD) / rowH) - 1);
     const hold = () => { e.preventDefault(); leaving.current = false; };
-    if (k !== "Tab" && k !== "Enter" && k !== "Shift") run.current = null;
+    if (k.startsWith("Arrow") || k.startsWith("Page") || k === "Home" || k === "End" || k === "Escape") run.current = null;
     if (k === "Tab" && !mod && !e.altKey) {
       // While a table is being filled in, Tab goes from cell to cell. From the last one, after Escape, and in a table that is only read, it leaves.
       const next = step(p, e.shiftKey);
