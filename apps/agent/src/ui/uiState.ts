@@ -502,8 +502,10 @@ export interface UiState {
    * still on `to` with `items` items (no message sent, no other switch).
    */
   replayPeekBack?: { convId: string; from: string; fromLabel: string; to: string; toLabel: string; items: number; n: number };
-  /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
+  /** The list of the open chat's messages to go back to, and the points the person saved, is shown (ui/Checkpoints.tsx). */
   checkpointsOpen?: boolean;
+  /** Going back to before this message is being asked about (ui/GoBack.tsx); nothing has changed yet. */
+  goBack?: { convId: string; itemId: string; /** The saved point it was picked from. */ label?: string };
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];

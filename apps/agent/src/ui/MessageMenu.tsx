@@ -419,6 +419,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                   <span class="s">Ask again for a new answer. This one is kept.</span>
                 </button>
               )}
+              {what === "message" && typeof c.askGoBack === "function" && (
+                <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" disabled={!!forkBlocked} title={forkBlocked} onClick={() => { close(); c.askGoBack(itemId); }}>
+                  <span class="l"><Icon name="history" size={14} />Go back to before this…</span>
+                  <span class="s">{forkBlocked ?? "Undo what the agent changed from here on"}</span>
+                </button>
+              )}
               <button type="button" role="menuitem" class="mrow" disabled={!!forkBlocked} title={forkBlocked} onClick={() => setOpen({ anchor: open.anchor, kind: "fork" })}>
                 <span class="l"><Icon name="split" size={14} />Fork from here</span>
                 <span class="s">{forkBlocked ?? `New chat with the history up to this ${what}`}</span>

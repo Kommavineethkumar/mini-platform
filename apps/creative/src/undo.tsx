@@ -96,8 +96,16 @@ export function useUndo<T>(room: Room<T> | null) {
 /** Whether a key press belongs to a field, which has an undo of its own for what is typed in it. */
 const inField = (at: EventTarget | null): boolean => at instanceof HTMLElement && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName));
 
+interface UndoProps { text: string; said?: boolean; open?: Removed<unknown>["open"]; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }
+
+/** The notice in a slot that opens to its height, so the screen below eases down to make room rather than jumping, and closes
+ *  again as the notice fades when it is put away. A second removal only changes the words in place. */
+export function UndoNotice(props: UndoProps) {
+  return <NoticeSlot class="creative-undo-slot"><UndoBanner {...props} /></NoticeSlot>;
+}
+
 /** The notice itself: the words, an Undo button and a way to put it away. While it shows, Ctrl+Z (Command+Z on a Mac) is its Undo. */
-export function UndoNotice({ text, onUndo, onDismiss, hold, said = false, open }: { text: string; said?: boolean; open?: Removed<unknown>["open"]; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }) {
+export function UndoBanner({ text, onUndo, onDismiss, hold, said = false, open }: UndoProps) {
   const undoNow = useRef(onUndo);
   undoNow.current = onUndo;
   useEffect(() => {
@@ -111,10 +119,7 @@ export function UndoNotice({ text, onUndo, onDismiss, hold, said = false, open }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  // In a slot that opens to the notice's height, so the screen below eases down to make room rather than jumping, and
-  // closes again as the notice fades when it is put away. A second removal only changes the words in place.
   return (
-    <NoticeSlot class="creative-undo-slot">
     <Banner class="creative-notice creative-undo" tone="info" toneLabel="" role={said ? "note" : "status"} dismissLabel="Dismiss"
       onDismiss={onDismiss} action={<>
         {open && <Button size="sm" kind="ghost" label={open.label} onClick={open.run}>Open</Button>}
@@ -126,17 +131,19 @@ export function UndoNotice({ text, onUndo, onDismiss, hold, said = false, open }
       }}>
       {text}
     </Banner>
-    </NoticeSlot>
   );
 }
 
 /**
  * A notice's place at the top of a screen. It opens to the notice's height as the notice settles in (styles.css), and
  * when the notice goes, a still picture of it fades while the place closes (slide.ts closeNotice). The words are in the
- * document from the first frame, so they are read out and found at once.
+ * document from the first frame, so they are read out and found at once. `inPlace`: it takes the place of a line of the same
+ * height that was there already, so there is nothing to open.
  */
-export function NoticeSlot({ class: cls, children }: { class: string; children: ComponentChildren }) {
+export function NoticeSlot({ class: cls, inPlace = false, children }: { class: string; inPlace?: boolean; children: ComponentChildren }) {
   const at = useRef<HTMLDivElement>(null);
+  // As it came in: one that is there already never opens again.
+  const [still] = useState(inPlace);
   useLayoutEffect(() => () => { closeNotice(at.current); }, []);
-  return <div ref={at} class={`creative-notice-slot ${cls}`}>{children}</div>;
+  return <div ref={at} class={`creative-notice-slot ${cls}${still ? " in-place" : ""}`}>{children}</div>;
 }

@@ -103,6 +103,10 @@
 /* The panel under a tab or a switch (moves.tsx, Panel): a column with the gap of the page or sheet around it. */
 .portal-view { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 .portal-tablerows { min-width: 0; }
+/* The first cell of a table in a narrow pane: the name, and under it what the other columns said. */
+.portal-cell { min-width: 0; padding: var(--sp-15) 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.portal-cell > b { display: block; font-weight: var(--fw-semibold); }
+.portal-cell > .muted { display: block; font-size: var(--fs-meta); }
 .portal-reveal { display: contents; }
 /* A count that may pop when it changes needs a box to scale. */
 .portal-count { display: inline-block; }
@@ -911,6 +915,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .portal-policy-delta > li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); overflow-wrap: anywhere; }
 .portal-policy-delta-what { flex: 0 1 240px; font-weight: var(--fw-medium); }
 .portal-policy-delta-how { flex: 1 1 200px; min-width: 0; }
+.portal-policy-delta-was { display: block; }
 .portal-policy-pick { display: none; }
 .portal-policy-pick select { width: 100%; }
 @container (max-width: 640px) {

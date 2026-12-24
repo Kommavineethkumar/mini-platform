@@ -11,7 +11,7 @@ import type { Room } from "../src/rooms";
 import { EDIT_PASSED, LABEL_PASSED, listKept, MOVE_PASSED, Session } from "../src/Session";
 import { RENAMED, RENAME_PASSED, UNDO_MS } from "../src/undo";
 
-const fx = vi.hoisted(() => ({ room: undefined as unknown }));
+const fx = vi.hoisted(() => ({ room: undefined as unknown, phase: "idle" }));
 
 vi.mock("@mini/sdk", async original => {
   const sdk = await original<typeof import("@mini/sdk")>();
@@ -29,7 +29,7 @@ vi.mock("@mini/sdk", async original => {
     },
     liveSession: () => ({
       snapshot: () => ({
-        state: null, phase: "idle", people: [], hands: [], bursts: [],
+        state: null, phase: fx.phase, people: [], hands: [], bursts: [],
         me: { id: "me", name: "Rico", hand: false, host: false },
         hostHere: false, canStart: true, canControl: false, canTakeOver: false,
       }),
@@ -632,10 +632,12 @@ describe("the notice going away", () => {
     await flush();
   };
   beforeEach(() => {
+    // Ended: before the start, the "not started" line takes the place back and nothing closes (session-start-section.test.tsx).
+    fx.phase = "ended";
     document.documentElement.setAttribute("data-motion", "full");
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(box);
   });
-  afterEach(() => { vi.restoreAllMocks(); document.documentElement.removeAttribute("data-motion"); });
+  afterEach(() => { fx.phase = "idle"; vi.restoreAllMocks(); document.documentElement.removeAttribute("data-motion"); });
 
   it("leaves a still picture that fades as its slot closes when it is dismissed, and the keyboard goes to a card", async () => {
     await open([card("c1", "Hack week"), card("c2", "Customer day")]);
