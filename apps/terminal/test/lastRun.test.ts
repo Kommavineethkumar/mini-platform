@@ -11,6 +11,7 @@ it("says how the last command ended, when, and after how long", () => {
   expect(said(cmd())).toBe("failed yesterday TIME, after 12s");
   expect(said(cmd({ exit: 0 }))).toBe("finished yesterday TIME, after 12s");
   expect(said(cmd({ exit: 130 }))).toBe("was stopped yesterday TIME, after 12s");
+  expect(said(cmd({ startedAt: yesterday - 300 }))).toBe("failed yesterday TIME");
   expect(said(cmd({ running: true, endedAt: null, exit: null }))).toBe("was still running when the shell stopped. It began yesterday TIME");
 });
 it("keeps the words only when past commands may be kept, and never a password", () => {

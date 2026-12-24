@@ -7,9 +7,8 @@ import { putCommand } from "./setupsLab";
 export function EndedRun({ run }: { run: LastRun }) {
   const words = runWords(run, Date.now());
   return (
-    <span class="endrun" title={run.command ? `${run.command} ${words}` : undefined}>
-      {run.command ? <span class="endrun-cmd">{run.command}</span> : <>The last command&#32;</>}
-      <span class="endrun-how">{words}</span>
+    <span class="endrun" title={run.command}>
+      The last command {words}{run.command && <>: <span class="endrun-cmd">{run.command}</span></>}
     </span>
   );
 }

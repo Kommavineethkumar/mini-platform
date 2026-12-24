@@ -30,7 +30,7 @@ import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { type RecentFile, RecentStore } from "./recent";
-import { LastPlaces, spotNow, spotOf, topOf } from "./lastPlaces";
+import { askMark, LastPlaces, spotNow, spotOf, topOf } from "./lastPlaces";
 import { WelcomeFiles } from "./WelcomeFiles";
 import { copyText } from "./clipboard";
 import type { FindMemory } from "./findMemory";
@@ -370,11 +370,11 @@ export function App() {
   /** The files the person opens, per workspace, for the "Recent files" widget (recent.ts). Best effort: never fails an open. */
   const recentFiles = useMemo(() => new RecentStore(mini.kv), []);
   /** Where the person was in each file (lastPlaces.ts), and the first line in sight of the open ones that are not in front. */
-  const tops = useRef(new Map<string, { line: number; off: number }>());
+  const tops = useRef(new Map<string, { line: number; /** Exactly there again, while the text is still this one. */ exact?: { doc: Text; effect: ReturnType<EditorView["scrollSnapshot"]> } }>());
   const lastPlaces = useMemo(() => new LastPlaces(mini.kv, (path) => {
     const st = stateOf(path), v = view.current;
     if (!st || !tabsRef.current.some((t) => t.path === path)) return null;
-    return spotOf(path, st.doc, st.selection.main.head, ((v && activeRef.current === path ? topOf(v) : undefined) ?? tops.current.get(path))?.line);
+    return spotOf(path, st.doc, st.selection.main.head, (v && activeRef.current === path ? topOf(v) : undefined) ?? tops.current.get(path)?.line);
   }, () => !takenRef.current.includes(STORAGE_CAP)), []);
   /** The newest few recent files, for the welcome screen while no tab is open; tagged with the workspace they were read for. */
   const [recentShown, setRecentShown] = useState<{ ws: string; files: RecentFile[] } | null>(null);
@@ -471,7 +471,7 @@ export function App() {
     if (!p || !v || !states.current.has(p)) return;
     states.current.set(p, v.state);
     const top = topOf(v);
-    if (top) tops.current.set(p, top);
+    if (top) tops.current.set(p, { line: top, exact: { doc: v.state.doc, effect: v.scrollSnapshot() } });
     lastPlaces.settle(p);
   };
 
@@ -524,7 +524,7 @@ export function App() {
       // Back at the place it was scrolled to, and not wherever the file shown before it was.
       if (!at?.line) {
         const top = tops.current.get(path), { doc, selection } = v.state;
-        v.dispatch({ effects: top ? core.EditorView.scrollIntoView(doc.line(Math.min(top.line, doc.lines)).from, { y: "start", yMargin: -top.off })
+        v.dispatch({ effects: top?.exact?.doc.eq(doc) ? top.exact.effect : top ? core.EditorView.scrollIntoView(doc.line(Math.min(top.line, doc.lines)).from, { y: "start", yMargin: 0 })
           : core.EditorView.scrollIntoView(selection.main.head, { y: "center" }) });
       }
       if (at?.line) {
@@ -664,7 +664,7 @@ export function App() {
     if (last) {
       const spot = spotNow(last, s.doc), l = s.doc.line(spot.line);
       s = s.update({ selection: { anchor: Math.min(l.to, l.from + spot.column - 1) } }).state;
-      if (spot.top) tops.current.set(path, { line: spot.top, off: 0 });
+      if (spot.top) tops.current.set(path, { line: spot.top });
     }
     const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
     const dirty = !s.doc.eq(disk);
@@ -801,8 +801,9 @@ export function App() {
   }, [activate, loadTabRecord, openTabs, revealInTree]);
 
   /** Where you left off in the code (Labs, ./leftoff): after a break, where the person stopped, once. */
+  const launched = useRef<Promise<boolean>>(Promise.resolve(false));
   const leftOff = useLeftOff({
-    places: lastPlaces, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken, docOf: (p) => stateOf(p)?.doc,
+    places: lastPlaces, launched: () => launched.current, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken, docOf: (p) => stateOf(p)?.doc,
     go: async (path, line) => {
       await openFile(path);
       const doc = stateOf(path)?.doc;
@@ -2052,7 +2053,17 @@ export function App() {
     const draft = !!(launch as { draft?: unknown } | null | undefined)?.draft;
     if (draft) act.current.openParams(launch);
     const tabsBack = loadDir("").then(() => act.current.restoreTabs(draft)).catch(() => {});
-    void tabsBack.then(() => { if (!draft) act.current.openParams(launch); }).finally(() => void act.current.refreshPlaces());
+    // Mini keeps what a view was opened for and says it again after a restart. The Editor went there then; now the person goes
+    // back to where they were in the file since (lastPlaces.ts), unless tabs do not come back at all.
+    const instance = () => { try { return mini.view.instance; } catch { return undefined; } }, mark = askMark(instance(), launch);
+    launched.current = tabsBack.then(async () => {
+      if (draft) return true;
+      if (mark && mini.settings?.["general.reopenWindowsAndTabs"] !== false && await lastPlaces.askedBefore(mark)) return false;
+      lastPlaces.asksFor(mark);
+      act.current.openParams(launch);
+      return !!mark;
+    });
+    void launched.current.finally(() => void act.current.refreshPlaces());
     // Nothing is looked at while hidden; showing the app again catches up on everything missed.
     let hidden = false;
     // Open files are always probed on show (a change made while parked must show); the folder listings only when it was parked long enough for them to have moved.
@@ -2126,7 +2137,11 @@ export function App() {
     const offCmd = mini.on("command", (c) => {
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_RENAME) void act.current.undoRename();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === BRING_BACK && dropped.current !== null) void act.current.reopenClosed(dropped.current);
-      if (c.name === "view.params") act.current.openParams((c.args as { params?: unknown } | undefined)?.params ?? c.args);
+      if (c.name === "view.params") {
+        const params = (c.args as { params?: unknown } | undefined)?.params ?? c.args;
+        lastPlaces.asksFor(askMark(instance(), params));
+        act.current.openParams(params);
+      }
     });
     const offOpen = mini.handle("editor.open.v1", async (input: { path: string; line?: number; column?: number; review?: unknown }) => {
       if (input.review !== undefined) return act.current.showReview(input.review);

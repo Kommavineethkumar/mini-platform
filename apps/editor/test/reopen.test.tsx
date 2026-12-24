@@ -10,6 +10,7 @@ import { sessionKey } from "../src/session";
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), cap: vi.fn() }));
 const handlers = vi.hoisted(() => new Map<string, () => Promise<{ saved: boolean }>>());
 const ctx = vi.hoisted(() => ({ workspace: "ws-a" }));
+const viewNow = vi.hoisted(() => ({} as { instance?: string; params?: unknown }));
 const settings = vi.hoisted(() => ({} as Record<string, boolean>));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
 // The host kv: one map that outlives unmount/mount, and refuses a call whose expectedWorkspace is not the current one (as the host does).
@@ -25,7 +26,7 @@ const kvHost = vi.hoisted(() => {
 });
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  settings, fs: mocks, cap: mocks.cap, kv: kvHost, context: ctx, view: {}, ui: { setTitle: () => {}, toast: () => {} },
+  settings, fs: mocks, cap: mocks.cap, kv: kvHost, context: ctx, view: viewNow, ui: { setTitle: () => {}, toast: () => {} },
   handle: (name: string, cb: () => Promise<{ saved: boolean }>) => { handlers.set(name, cb); return () => { handlers.delete(name); }; },
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
@@ -49,6 +50,7 @@ const mount = async () => { root = document.createElement("div"); document.body.
 const unmount = () => { act(() => render(null, root)); root.remove(); listeners.clear(); };
 
 beforeEach(async () => {
+  delete viewNow.instance; delete viewNow.params;
   delete settings["general.reopenWindowsAndTabs"];
   localStorage.clear(); listeners.clear(); vi.clearAllMocks(); ctx.workspace = "ws-a"; kvHost.data.clear(); kvHost.fail = false;
   disk = { "a.txt": "a\n", "b.txt": "line1\nline2\nline3\nline4\n", "c.txt": "c\n" };
@@ -341,4 +343,22 @@ it("finds the line again when the file changed while it was closed", async () =>
   await mount();
   await vi.waitFor(() => expect(view().state.doc.toString()).toBe(disk["a.txt"]));
   expect(cursorLine()).toBe(23);
+});
+
+it("a view Mini opens again with the line it was once asked for goes to where the person was since, a new ask to its line", async () => {
+  disk["a.txt"] = long(40);
+  viewNow.instance = "p1";
+  unmount();
+  viewNow.params = { path: "a.txt", line: 7 };
+  await mount();
+  await vi.waitFor(() => expect(cursorLine()).toBe(7));
+  await act(async () => { const v = view(); v.dispatch({ selection: { anchor: v.state.doc.line(30).from } }); }); await flush();
+  unmount(); await mount();
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe(disk["a.txt"]));
+  await flush();
+  expect(cursorLine()).toBe(30);
+  unmount();
+  viewNow.params = { path: "a.txt", line: 9 };
+  await mount();
+  await vi.waitFor(() => expect(cursorLine()).toBe(9));
 });

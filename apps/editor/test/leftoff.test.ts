@@ -33,11 +33,11 @@ it("names three files a line and counts the rest; a deleted one is not a press",
 
 const PATCH = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-x\n+y\ndiff --git a/.env b/.env\n--- a/.env\n+++ b/.env\n@@ -1 +1 @@\n-K=1\n+K=TOPSECRET\n";
 it("asks the Agent with where things stood and the changes, never of a file with secrets", () => {
-  const l: LeftOff = { edit: { path: "a.ts", line: 7, at: at(23, 18), part: "in total" }, git: { branch: "main", files: [file(".env", { secret: true }), file("a.ts")] }, drafts: [".env", "b.ts"], pins: [] };
+  const l: LeftOff = { edit: { path: "a.ts", line: 7, at: at(23, 18), part: { word: "in", name: "total" } }, git: { branch: "main", files: [file(".env", { secret: true }), file("a.ts")] }, drafts: [".env", "b.ts"], pins: [] };
   const ask = catchUpAsk(l, PATCH, at(24, 9)), all = JSON.stringify(ask);
   expect(ask.data.prompt).toMatch(new RegExp(`^${CATCH_UP.replace(".", "\\.")} 1 changed file is not attached, because it may hold passwords or keys\\.$`));
   expect(ask.data.attachments).toHaveLength(2);
-  expect(ask.data.attachments[0]?.text).toMatch(/Branch: main\nLast edited: a\.ts, line 7, in total \(yesterday .*\)\nChanged since the last commit: 2 files\n- a\.ts \(changed, 1 added, 0 removed\)\n- 1 more not named here\nEdits not saved yet: b\.ts/);
+  expect(ask.data.attachments[0]?.text).toMatch(/Branch: main\nLast edited: a\.ts, line 7, in `total` \(yesterday .*\)\nChanged since the last commit: 2 files\n- a\.ts \(changed, 1 added, 0 removed\)\n- 1 more not named here\nEdits not saved yet: b\.ts/);
   expect(all).not.toMatch(/TOPSECRET|\.env/);
   expect(whereNote({ ...none, edit: { path: ".env", line: 2, at: 1 } }, 2)).toBe("");
   expect(catchUpAsk({ ...none, drafts: ["b.ts"] }, "", 1).data).toMatchObject({ prompt: CATCH_UP, attachments: [{ title: "Where I left off" }] });
@@ -45,9 +45,9 @@ it("asks the Agent with where things stood and the changes, never of a file with
 
 it("names the function or heading a line is in, and says near when it is only close", async () => {
   const ts = "export function total(a: number) {\n  const b = a;\n  return b;\n}\n\nconsole.log(1);\n";
-  expect(await partHere("a.ts", ts, 3)).toBe("in total");
-  expect(await partHere("a.ts", ts, 1)).toBe("in total");
-  expect(await partHere("a.ts", ts, 6)).toBe("near total");
-  expect(await partHere("a.md", "# Top\n\ntext\n\n## Install it\n\nrun\n", 7)).toBe("under “Install it”");
+  expect(await partHere("a.ts", ts, 3)).toEqual({ word: "in", name: "total" });
+  expect(await partHere("a.ts", ts, 1)).toEqual({ word: "in", name: "total" });
+  expect(await partHere("a.ts", ts, 6)).toEqual({ word: "near", name: "total" });
+  expect(await partHere("a.md", "# Top\n\ntext\n\n## Install it\n\nrun\n", 7)).toEqual({ word: "under", name: "Install it" });
   expect(await partHere("a.txt", "plain", 1)).toBeUndefined();
 });

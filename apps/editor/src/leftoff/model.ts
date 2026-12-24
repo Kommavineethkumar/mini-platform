@@ -5,7 +5,7 @@ import { maySecret } from "../gitchanges/secrets";
 import { basename } from "../paths";
 
 export interface LeftOff {
-  edit?: { path: string; line: number; at: number; /** "in total", "under “Install”": the part of the file that line is in. */ part?: string };
+  edit?: { path: string; line: number; at: number; /** The part of the file that line is in: in `total`, under `Install`. */ part?: { word: "in" | "near" | "under"; name: string } };
   git?: { branch: string | null; files: ChangedFile[] };
   /** Files with edits that are not saved, kept as drafts. */
   drafts: string[];
@@ -60,7 +60,7 @@ const MAX_NAMED = 60;
 export function whereNote(l: LeftOff, now: number): string {
   const open = (paths: readonly string[]) => paths.filter((p) => !maySecret(p)), out: string[] = [];
   if (l.git?.branch) out.push(`Branch: ${l.git.branch}`);
-  if (l.edit && !maySecret(l.edit.path)) out.push(`Last edited: ${l.edit.path}, line ${l.edit.line}${l.edit.part ? `, ${l.edit.part}` : ""} (${whenWords(l.edit.at, now)})`);
+  if (l.edit && !maySecret(l.edit.path)) out.push(`Last edited: ${l.edit.path}, line ${l.edit.line}${l.edit.part ? `, ${l.edit.part.word} \`${l.edit.part.name}\`` : ""} (${whenWords(l.edit.at, now)})`);
   if (l.git) {
     const files = reviewable(l.git.files), left = l.git.files.length - Math.min(files.length, MAX_NAMED);
     out.push(`Changed since the last commit: ${filesLabel(l.git.files.length)}`);

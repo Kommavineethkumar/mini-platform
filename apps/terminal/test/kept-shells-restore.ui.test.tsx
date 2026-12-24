@@ -97,7 +97,7 @@ it("with past commands kept, it names the command and puts it at a new prompt, n
   fixture.layout = gone; fixture.sessions = [];
   document.body.append(root);
   await act(async () => { render(<App />, root); });
-  await vi.waitFor(() => expect(root.textContent).toMatch(/npm test.*failed yesterday/));
+  await vi.waitFor(() => expect(root.textContent).toMatch(/The last command failed yesterday .*, after 12s: npm test/));
   await act(async () => { button("Put it back at the prompt")!.click(); });
   await vi.waitFor(() => expect(fixture.pasted).toEqual(["npm test"]), { timeout: 5_000 });
   expect(fixture.spawn).toHaveBeenCalledTimes(1);

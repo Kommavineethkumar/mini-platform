@@ -70,5 +70,5 @@ export function runWords(run: LastRun, now: number): string {
   const when = whenWords(run.at, now);
   if (run.running) return `was still running when the shell stopped. It began ${when}`;
   const how = run.exit === 0 ? "finished" : run.exit === null || run.exit === 130 ? "was stopped" : "failed";
-  return `${how} ${when}${run.took !== undefined ? `, after ${took(run.took)}` : ""}`;
+  return `${how} ${when}${run.took !== undefined && run.took >= 1000 ? `, after ${took(run.took)}` : ""}`;
 }

@@ -21,6 +21,8 @@ export interface Kept {
   edit?: LastEdit;
   /** When "Where you left off" (Labs, ./leftoff) was last shown. */
   told?: number;
+  /** The files Editor views were opened for (`askMark`), newest first: Mini keeps that with a view and says it again after a restart. */
+  asked?: string[];
 }
 
 export const PLACES_PREFIX = "editor.lastplaces.v1:";
@@ -31,11 +33,18 @@ export const PLACES_WRITE_DELAY_MS = 900;
 export const NEAR_LINES = 400;
 /** Of a line only this much counts, so one very long line does not slow typing. */
 const HASHED = 400;
+const MAX_ASKED = 12;
 const TRIES = 4, WAIT_MS = 300;
 
 export const placesKey = (workspace: string): string => `${PLACES_PREFIX}${encodeURIComponent(workspace)}`;
 
 // ------------------------------------------------------------------ plain data
+
+/** A view asked to open a file (at a line): the same view and the same ask read the same. Undefined for a view opened for no file. */
+export function askMark(instance: string | undefined, params: unknown): string | undefined {
+  const p = params as { path?: unknown; line?: unknown; column?: unknown } | null | undefined;
+  return typeof p?.path === "string" && p.path ? lineHash(`${instance ?? ""} ${p.path} ${p.line ?? ""} ${p.column ?? ""}`) : undefined;
+}
 
 /** A short hash (FNV-1a) of a line without the space around it, or undefined for one too short to tell from others. */
 export function lineHash(text: string): string | undefined {
@@ -62,7 +71,8 @@ export function readKeptPlaces(raw: unknown): Kept {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const edit = readPlace(v.edit), told = time(v.told);
   if (edit) delete (edit as LastPlace).top;
-  return { files: newest(Array.isArray(v.files) ? v.files.flatMap((f) => readPlace(f) ?? []) : []), ...(edit ? { edit } : {}), ...(told ? { told } : {}) };
+  const asked = Array.isArray(v.asked) ? v.asked.filter((a): a is string => typeof a === "string" && a.length <= 8).slice(0, MAX_ASKED) : [];
+  return { ...(asked.length ? { asked } : {}), files: newest(Array.isArray(v.files) ? v.files.flatMap((f) => readPlace(f) ?? []) : []), ...(edit ? { edit } : {}), ...(told ? { told } : {}) };
 }
 
 function newest(files: readonly LastPlace[]): LastPlace[] {
@@ -75,7 +85,8 @@ const later = <T extends { at: number }>(a: T | undefined, b: T | undefined): T 
 /** Both together: the newer place of each file, the newer edit. */
 export function together(a: Kept, b: Kept): Kept {
   const edit = later(a.edit, b.edit), told = Math.max(a.told ?? 0, b.told ?? 0);
-  return { files: newest([...a.files, ...b.files]), ...(edit ? { edit } : {}), ...(told ? { told } : {}) };
+  const asked = [...new Set([...(b.asked ?? []), ...(a.asked ?? [])])].slice(0, MAX_ASKED);
+  return { ...(asked.length ? { asked } : {}), files: newest([...a.files, ...b.files]), ...(edit ? { edit } : {}), ...(told ? { told } : {}) };
 }
 
 /** After `from` became `to`: the file's place, or those of the files in the folder, go with it. */
@@ -111,12 +122,12 @@ export function spotOf(path: string, doc: Text, head: number, top?: number): Spo
   return { line: l.number, column: head - l.from + 1, ...(top ? { top } : {}), ...(hash ? { hash } : {}) };
 }
 
-/** The first line in sight, and how much of it (in pixels) is above the edge. Undefined while the text is not on screen. */
-export function topOf(view: { scrollDOM: { scrollTop: number; clientHeight: number }; documentPadding: { top: number }; lineBlockAtHeight(h: number): { from: number; top: number }; state: { doc: Text } }): { line: number; off: number } | undefined {
+/** The first line in sight. Undefined while the text is not on screen. */
+export function topOf(view: { scrollDOM: { scrollTop: number; clientHeight: number }; documentPadding: { top: number }; lineBlockAtHeight(h: number): { from: number }; state: { doc: Text } }): number | undefined {
   const { scrollTop, clientHeight } = view.scrollDOM, at = scrollTop - view.documentPadding.top;
   if (!clientHeight) return undefined;
-  if (at <= 0) return { line: 1, off: 0 };
-  try { const block = view.lineBlockAtHeight(at + 1); return { line: view.state.doc.lineAt(block.from).number, off: Math.max(0, at - block.top) }; } catch { return undefined; }
+  if (at <= 0) return 1;
+  try { return view.state.doc.lineAt(view.lineBlockAtHeight(at + 1).from).number; } catch { return undefined; }
 }
 
 // ------------------------------------------------------------------ kept
@@ -147,7 +158,7 @@ export class LastPlaces {
   /** `look`: where the person is in an open file, right now. `may`: false while the Editor's storage is taken back (accessTaken.ts). */
   constructor(private kv: RecentKv | null, private look: Look, private may: () => boolean, opts: LastPlacesOptions = {}) {
     this.delay = opts.delayMs ?? PLACES_WRITE_DELAY_MS;
-    this.now = opts.now ?? Date.now;
+    this.now = opts.now ?? (() => Date.now());
     this.log = opts.log ?? ((msg, err) => console.warn(`[editor] ${msg}`, err));
   }
 
@@ -212,6 +223,18 @@ export class LastPlaces {
     this.settle();
     this.kept = keptMoved(this.kept, from, to);
     this.moves.push([from, to]);
+    this.dirty = true;
+    this.later();
+  }
+
+  /** Whether the view had already opened the file it is asked for, before it was closed or Mini quit. */
+  async askedBefore(mark: string | undefined): Promise<boolean> {
+    await this.ready;
+    return !!mark && !!this.kept.asked?.includes(mark);
+  }
+  asksFor(mark: string | undefined): void {
+    if (!mark || this.kept.asked?.[0] === mark) return;
+    this.kept = { ...this.kept, asked: [mark, ...(this.kept.asked ?? []).filter((m) => m !== mark)].slice(0, MAX_ASKED) };
     this.dirty = true;
     this.later();
   }

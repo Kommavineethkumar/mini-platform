@@ -21,6 +21,8 @@ export interface LeftOffDeps {
   workspace(): string;
   /** Counts up when the tabs of a workspace are back; 0 before that. */
   restored: number;
+  /** Whether this view was opened for a file, or for a text from another app: then it has something to do already. */
+  launched(): Promise<boolean>;
   /** The folder, or the Editor's own storage, is taken back (accessTaken.ts). */
   taken: boolean;
   docOf(path: string): Text | undefined;
@@ -64,12 +66,13 @@ export function useLeftOff(d: LeftOffDeps) {
     setFound({ ws, about });
   }, [places]);
 
-  // Once the tabs are back. A view opened for a file, or for a text from another app, has something to do already.
+  // Once the tabs are back.
+  const first = useRef(true);
   useEffect(() => {
     if (!restored || !on) return;
-    const p = mini.view?.params as { path?: unknown; draft?: unknown } | null | undefined;
-    if (p?.path || p?.draft) return;
-    void look(places.facts.before);
+    const opening = first.current;
+    first.current = false;
+    void (opening ? now.current.launched().catch(() => false) : Promise.resolve(false)).then((busy) => { if (!busy) void look(places.facts.before); });
   }, [restored, on, look, places]);
   // The Editor often stays open for days: coming back to it after a break counts as opening it.
   useEffect(() => {
@@ -100,8 +103,8 @@ export function useLeftOff(d: LeftOffDeps) {
       setAsking(true);
       try {
         const patch = about.git?.files.length ? (await mini.git.diff({ base: "HEAD", includeUntracked: true, paths: reviewPaths(about.git.files) })).patch ?? "" : "";
-        await mini.intents.send(catchUpAsk(about, patch, Date.now())); // what went wrong there, Mini has said itself
-        close();
+        const r = await mini.intents.send(catchUpAsk(about, patch, Date.now())); // what went wrong there, Mini has said itself
+        if (r?.ok) close();
       } catch (e) { mini.ui.toastError(`Could not hand this to the Agent. ${explain(e)}`); }
       finally { setAsking(false); }
     },

@@ -17,7 +17,7 @@ export function LeftOffCard({ left, corner, allChanges }: { left: LeftOffNow; co
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); left.close(); } }}>
       <div class="leftoff-head"><h3 id={id}>Where you left off</h3><IconButton icon="x" size={14} label="Close" onClick={left.close} /></div>
       <dl>
-        {edit && <><dt>Last edit</dt><dd title={edit.path}><b>{basename(edit.path)}</b>, line {edit.line}{edit.part && `, ${edit.part}`} <span class="leftoff-when">{whenWords(edit.at, Date.now())}</span></dd></>}
+        {edit && <><dt>Last edit</dt><dd title={edit.path}><b>{basename(edit.path)}</b>, line {edit.line}{edit.part && <>, {edit.part.word} {edit.part.word === "under" ? <>“{edit.part.name}”</> : <code>{edit.part.name}</code>}</>} <span class="leftoff-when">{whenWords(edit.at, Date.now())}</span></dd></>}
         {fileRows(about).map((r) => (
           <Line key={r.key} label={r.label}>
             {r.lead && <>{r.lead}: </>}
