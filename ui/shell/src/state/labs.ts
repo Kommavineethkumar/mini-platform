@@ -314,7 +314,6 @@ export type LabId =
   | "termsexplained"
   | "pagebeside"
   | "copytable"
-  | "pdfreferences"
   | "pdfreviewmarks"
   | "teammarks"
   | "jsonview"
@@ -468,7 +467,8 @@ export type LabId =
   | "tablemath"
   | "pdfechoes"
   | "learnwords"
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp" | "eventtasks"
+  | "hourtargets";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -2672,6 +2672,13 @@ export const LABS: readonly Lab[] = [
     sentence: "What came of your meetings in the last two weeks, as one list to read: what was decided and who does what next. It marks what is new since you last looked, and the meetings you could not come to.",
     where: "Schedule, More, \"Catch up on meetings…\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsCatchUp" },
+  },
+  {
+    id: "eventtasks",
+    name: "Meetings on Board tasks",
+    sentence: "Add an event to a task on the Board. The task lists the meeting with when it is next, and says so when it comes after the due date; the event says which tasks it is on. An Only me event in a team stays off the Board.",
+    where: "Schedule, an open event: \"Add to a task…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsEventTasks" },
   },
   {
     id: "todos",
