@@ -2,7 +2,7 @@
 // opens. Pure. Everything that arrives is untrusted: only the fields named here are read, each is cut to a length, and nothing is
 // saved by reading it. The form opens filled in and the person presses Create event.
 import { ORIGIN_LIMITS, appId, cutTo, isRecord, oneLine, plainText, readBack, webAddress, type Origin } from "./origin";
-import { DAY_MINUTES, LIMITS, MINUTE, atMinute, clock, dayFromKey, isJoinLink, minuteOfDay, rangeLabel, startOfDay, type WeekStart } from "./model";
+import { DAY_MINUTES, LIMITS, MINUTE, atMinute, dayFromKey, isJoinLink, minuteOfDay, startOfDay, type WeekStart } from "./model";
 import { minuteOfInput, type Draft } from "./form";
 import { daySaid, readLine, typedDraft, type Typed } from "./typeEvent";
 
@@ -18,6 +18,8 @@ export interface Sent {
   text: string;
   url: string | null;
   when: When | null;
+  /** It came as words (`share.text`): its title may be that of the whole note they stand in, and not of what happens then. */
+  words: boolean;
   origin: Origin | null;
 }
 
@@ -50,13 +52,15 @@ export function readSent(params: unknown): Sent | null {
   const data = isRecord(params.data) ? params.data : {};
   const event = params.intent === "create.event";
   const url = webAddress(data.url);
-  const text = plainText(event ? data.notes : params.intent === "share.url" ? data.excerpt : data.text, MAX_TEXT).trim();
+  const words = params.intent === "share.text";
+  const sent = plainText(event ? data.notes : words ? data.text : data.excerpt, MAX_TEXT).trim();
+  const text = words ? sent.split("\n").map(unmarked).join("\n") : sent;
   const title = oneLine(data.title, LIMITS.title);
   if (!title && !text && !url) return null;
   const app = appId(params.from), back = readBack(data.back);
   const named = title || firstLine(text)?.words || hostOf(url) || "";
   return {
-    title, text, url, when: event ? whenOf(data.start, data.end) : null,
+    title, text, url, words, when: event ? whenOf(data.start, data.end) : null,
     origin: app && named ? { app, title: cutTo(named, ORIGIN_LIMITS.title), ...(back ? { back } : {}), ...(url ? { url } : {}) } : null,
   };
 }
@@ -68,6 +72,9 @@ const hostOf = (url: string | null): string => { try { return url ? new URL(url)
 /** A line as a person would say it: without the marks Markdown puts before it or round a part of it. */
 const bare = (line: string): string => line
   .replace(/^\s*(?:(?:#{1,6}|>|[-*+•]|\d{1,3}[.)])\s+)+(?:\[[ xX]\]\s+)?/, "").replace(/(\*\*|__|`)(\S(?:.*?\S)?)\1/g, "$2").replace(/\s+/g, " ").trim();
+/** The same for a whole line that is kept: an event's notes are plain text, so a heading loses its marks and a to-do is a list item. */
+const unmarked = (line: string): string => line.slice(0, 2000)
+  .replace(/^(\s*)#{1,6}\s+/, "$1").replace(/^(\s*[-*+•])\s+\[[ xX]\](?=\s)/, "$1").replace(/(\*\*|__)(\S(?:.*?\S)?)\1/g, "$2") + line.slice(2000);
 /** "When: Mon 28 Dec" and the like say something about the event; they do not name it. */
 const LABEL = /^(?:when|dates?|times?|where|place|location|starts?|ends?|day)\s*(?::|$)/i;
 const ONLY_ADDRESS = /^<?https?:\/\/\S+>?$/i;
@@ -142,14 +149,25 @@ export function findWhen(text: string, now: number, weekStart: WeekStart): Found
   return day ?? time;
 }
 
-/** "Read from the text: Mon, Dec 28, 10:00." and what the person should still look at. */
-export function whenSaid(f: Found, now: number, hour12: boolean): string {
-  const { day, start, length } = f.typed;
+/** "Tue, Dec 29, read from “Call with Priya Tue 10am”." and what the person should still look at. The hours are in the form. */
+export function whenSaid(f: Found, now: number): string {
+  const { day, start } = f.typed;
   if (day === null) return "";
-  // An ordinary day tells a clock time: the real one may be a day on which clocks change.
-  const at = (minute: number) => new Date(2001, 0, 1, 0, minute).getTime();
-  const time = start === null ? "" : `, ${length !== null ? rangeLabel(at(start), at(start + length), hour12) : clock(at(start), hour12)}`;
-  return `Read from the text: ${daySaid(day, now)}${time}.${start === null ? " No time was found, so check the hours." : f.zone ? ` It names a time zone (${f.zone}), so check the hours.` : ""}`;
+  return `${daySaid(day, now)}, read from “${cutTo(f.from, 90)}”.${start === null ? " No time was found, so check the hours." : f.zone ? ` It names a time zone (${f.zone}), so check the hours.` : ""}`;
+}
+
+/** Ends as a sentence that goes on ("The review is Monday"), or starts as one about something else ("We moved it to Monday"). */
+const GOES_ON = /\b(?:a|an|the|and|or|but|is|are|was|be|by|on|in|at|to|of|for|from|with|about|before|after|until|due|till|as)$/i;
+const ABOUT_IT = /^(?:i|we|you|he|she|it|they|this|that|there|so|then|and|but|or)\b/i;
+/**
+ * What the line the time was read from says happens then: "Call with Priya Tue 10am about the hall" is a call with Priya, whatever
+ * the note it stands in is called. Null for a line that is no name by itself, so the title that was sent stays.
+ */
+function saidThen(f: Found | null): string | null {
+  if (!f?.typed.dayNamed || f.typed.start === null || f.typed.repeat !== "none") return null;
+  const name = f.typed.title.replace(/[\s,;:.–—-]+$/, "").replace(/^[\s,;:–—-]+/, "");
+  const words = name.split(" ").length;
+  return words >= 2 && words <= 10 && name.length <= 70 && /\p{L}{2}/u.test(name) && !/https?:/i.test(name) && !LABEL.test(name) && !GOES_ON.test(name) && !ABOUT_IT.test(name) ? name : null;
 }
 
 // ------------------------------------------------------------------ the form
@@ -162,9 +180,15 @@ const callIn = (text: string): string | null => [...text.matchAll(/https:\/\/[^\
 export interface SentDraft { draft: Draft; /** What was read from the words, or empty. */ said: string; /** The length was said, so nothing may shorten it. */ exact: boolean }
 
 /** The New event form for what was sent. `base` is the form a plain New event opens with: what was not said comes from it. */
-export function sentDraft(s: Sent, o: { base: Draft; now: number; weekStart: WeekStart; hour12: boolean }): SentDraft {
+export function sentDraft(s: Sent, o: { base: Draft; now: number; weekStart: WeekStart }): SentDraft {
   const found = s.when ? null : findWhen(s.title ? `${s.title}\n${s.text}` : s.text, o.now, o.weekStart);
   let title = s.title, notes = s.text;
+  if (title) {
+    if (s.words) title = saidThen(found) ?? title;
+    // A note often begins with its own title, which the form shows already.
+    const first = firstLine(notes);
+    if (first && first.words.toLowerCase() === s.title.toLowerCase()) notes = notes.split("\n").filter((_, i) => i !== first.at).join("\n");
+  }
   if (!title) {
     const first = firstLine(s.text);
     if (first) {
@@ -184,7 +208,7 @@ export function sentDraft(s: Sent, o: { base: Draft; now: number; weekStart: Wee
   const typed: Typed = { title, day: when.day, dayNamed: when.day !== null, start: when.start, length: when.length, ends: false, people: [], repeat: "none", every: 1, until: "", notes: [] };
   return {
     draft: { ...typedDraft(o.base, typed), notes, link, ...(s.origin ? { from: s.origin } : {}) },
-    said: found ? whenSaid(found, o.now, o.hour12) : "",
+    said: found ? whenSaid(found, o.now) : "",
     exact: when.length !== null,
   };
 }

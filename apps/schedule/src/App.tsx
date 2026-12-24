@@ -72,8 +72,10 @@ type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
 type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string } };
-/** What another app sent, until the New event form can show it. */
-type Arrival = { key: string; sent: Sent };
+/** What another app sent, until the New event form can show it: one form at a time, in the order they came. */
+interface Arrival { key: string; sent: Sent }
+/** More than this many at once are not looked at one by one. */
+const ARRIVALS_MAX = 10;
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
 type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
@@ -832,7 +834,7 @@ export function App() {
   }, [planAsk, room, rs.status, rs.readOnly, privateRoom, ps.readOnly, privateRecovery, open]);
   // "Add to Schedule" (sentIn.ts): another app sent words, a page or an event, and the New event form opens filled in. View params
   // come back when a window is restored, so one that was dealt with (the form was closed or saved) is remembered and left alone.
-  const [arrival, setArrival] = useState<Arrival | null>(null);
+  const [arrivals, setArrivals] = useState<Arrival[]>([]);
   useEffect(() => {
     try {
       return mini.onViewParams(async (p, h) => {
@@ -843,7 +845,7 @@ export function App() {
           const done = await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY }).then((r) => readDone(r?.value), (): string[] => []);
           if (done.includes(key)) return;
         }
-        setArrival({ key, sent });
+        setArrivals((list) => [...list, { key, sent }].slice(-ARRIVALS_MAX));
       });
     } catch { return undefined; }
   }, []);
@@ -852,11 +854,11 @@ export function App() {
       .then((r) => mini.cap("storage.kv", "set", { key: DONE_KEY, value: withDone(readDone(r?.value), key) }))
       .catch(() => { /* not remembered: a reload shows it once more, and nothing is saved by that */ });
   };
-  const toldWaiting = useRef<Arrival>();
+  const toldWaiting = useRef(new WeakSet<Arrival>());
   const arrive = useRef<(() => void) | null>(null);
   arrive.current = null;
   const waiting = !!(open || importReview || sharing);
-  useEffect(() => { if (arrival) arrive.current?.(); }, [arrival, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
+  useEffect(() => { if (arrivals.length) arrive.current?.(); }, [arrivals, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
 
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
     <ErrorNote error={openFailure.message} />
@@ -971,23 +973,26 @@ export function App() {
   // change puts it). One form at a time: with another open, it waits for that one to close.
   const privateSettled = scope.kind === "personal" || (privateRoom ? ps.status !== "loading" : privateRecovery !== null && privateRecovery !== "loading");
   arrive.current = () => {
+    const arrival = arrivals[0];
     if (!arrival || rs.status === "loading") return;
+    const taken = () => setArrivals((list) => list.filter((a) => a !== arrival));
     if (waiting) {
-      if (toldWaiting.current === arrival) return;
-      toldWaiting.current = arrival;
-      toast(`“${arrival.sent.title || arrival.sent.origin?.title || "What you sent"}” opens here once you close this.`);
+      for (const a of arrivals) if (!toldWaiting.current.has(a)) {
+        toldWaiting.current.add(a);
+        toast(`“${a.sent.title || a.sent.origin?.title || "What you sent"}” opens here once you close this.`);
+      }
       return;
     }
     if (!canCreate) {
       if (!privateSettled) return;
-      setArrival(null);
+      taken();
       settleArrival(arrival.key);
       setNotice("Your role cannot add events to this schedule, so nothing was added.");
       return;
     }
     const t = Date.now();
-    const filled = sentDraft(arrival.sent, { base: newDraft(t, undefined, defaultVisibility), now: t, weekStart, hour12 });
-    setArrival(null);
+    const filled = sentDraft(arrival.sent, { base: newDraft(t, undefined, defaultVisibility), now: t, weekStart });
+    taken();
     setNotice(null);
     // The week behind the form is the one the event would land in.
     setAnchor(dayFromKey(filled.draft.date) ?? startOfDay(t));

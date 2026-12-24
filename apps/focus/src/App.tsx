@@ -737,7 +737,7 @@ export function App() {
         {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>}
         {breaks.includes(LONG_BREAK_MIN) && <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>}
       </div>}
-    {completed && blockFrom && !from && <FromLine origin={blockFrom} onProblem={setError} />}
+    {completed && blockFrom && !from && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
     {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
     {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     {taskLink.finished && <TaskAfterBlock key={taskLink.finished.startedAt} link={taskLink.finished} disabled={starting} />}
@@ -775,7 +775,7 @@ export function App() {
     {active ? <section ref={(el) => { card.current = el; stage.current = el; }} onFocusIn={e => { had.current = e.target as HTMLElement; }} class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" aria-describedby="focus-left" aria-keyshortcuts="Space" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
       <div class="intent-row">
         <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
-        {blockFrom && <FromLine origin={blockFrom} onProblem={setError} />}
+        {blockFrom && <FromLine origin={blockFrom} beside={state.session?.title ?? ""} onProblem={setError} />}
       </div>
       <TimerDial
         paused={paused}
@@ -819,7 +819,7 @@ export function App() {
           }}
           onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (e.repeat) return; if (planning) addToPlan(); else start(); } }} />
       </label>}
-      {composing && from && <FromLine origin={from} onProblem={setError} onRemove={() => { forget(); intentionInput.current?.focus(); }} />}
+      {composing && from && <FromLine origin={from} beside={title} onProblem={setError} onRemove={() => { forget(); intentionInput.current?.focus(); }} />}
       {composing && presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
       {planning
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>

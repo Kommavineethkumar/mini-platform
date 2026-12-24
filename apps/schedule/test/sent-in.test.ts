@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { draftOf, eventOf, newDraft } from "../src/form";
 import { parseIcs, planImport, toIcs } from "../src/ics";
 import { eventProblem, shiftSeries, skipDay, type ScheduleEvent } from "../src/model";
-import { ORIGINS_MAX, appName, appsHere, opensWith, readBack, readOrigin, readOrigins, withOrigin } from "../src/origin";
+import { ORIGINS_MAX, appName, appsHere, opensWith, readOrigin, readOrigins, withOrigin } from "../src/origin";
 import { DONE_MAX, findWhen, handoffKey, readDone, readSent, sentDraft, whenSaid, withDone } from "../src/sentIn";
 
 // Thursday 24 December 2026, 10:07.
@@ -12,7 +12,7 @@ const host = { id: "u1", name: "Rico" };
 const send = (intent: string, data: unknown, from: unknown = "dev.mini.notes") => {
   const s = readSent({ intent, data, from });
   if (!s) throw new Error("not read");
-  return { ...sentDraft(s, { base: newDraft(now), now, weekStart: 1, hour12: false }), sent: s };
+  return { ...sentDraft(s, { base: newDraft(now), now, weekStart: 1 }), sent: s };
 };
 const when = (text: string) => {
   const f = findWhen(text, now, 1);
@@ -50,10 +50,10 @@ describe("a day and a time in words", () => {
   });
 
   it("says what was understood, and what is still to be checked", () => {
-    const said = (text: string) => { const f = findWhen(text, now, 1); return f ? whenSaid(f, now, false) : ""; };
-    expect(said("Mon 28 Dec, 10:00")).toMatch(/^Read from the text: Mon, .*28.*, 10:00\.$/);
+    const said = (text: string) => { const f = findWhen(text, now, 1); return f ? whenSaid(f, now) : ""; };
+    expect(said("Mon 28 Dec, 10:00")).toMatch(/^Mon, .*28.*, read from “Mon 28 Dec, 10:00”\.$/);
     expect(said("Mon 28 Dec")).toMatch(/28.*\. No time was found, so check the hours\.$/);
-    expect(said("Mon 28 Dec, 3pm PST")).toMatch(/15:00\. It names a time zone \(PST\), so check the hours\.$/);
+    expect(said("Mon 28 Dec, 3pm PST")).toMatch(/3pm PST”\. It names a time zone \(PST\), so check the hours\.$/);
   });
 
   it("stays quick on a very long or awkward text", () => {
@@ -66,13 +66,24 @@ describe("a day and a time in words", () => {
 describe("the form that opens", () => {
   it("shared words: the first line is the title, the rest the notes, the time from the words", () => {
     const { draft, said } = send("share.text", { text: "# Launch plan\n\nMon 28 Dec, 10:00-11:00\n- [ ] Book the room", back: { view: "main", params: { noteId: "n_1" } } });
-    expect(draft).toMatchObject({ title: "Launch plan", notes: "Mon 28 Dec, 10:00-11:00\n- [ ] Book the room", date: "2026-12-28", start: "10:00", end: "11:00", link: "", repeat: "none", people: "", live: false, visibility: "everyone" });
-    expect(said).toContain("Read from the text:");
+    expect(draft).toMatchObject({ title: "Launch plan", notes: "Mon 28 Dec, 10:00-11:00\n- Book the room", date: "2026-12-28", start: "10:00", end: "11:00", link: "", repeat: "none", people: "", live: false, visibility: "everyone" });
+    expect(said).toContain("read from “Mon 28 Dec, 10:00-11:00”");
     expect(draft.from).toEqual({ app: "dev.mini.notes", title: "Launch plan", back: { view: "main", params: { noteId: "n_1" } } });
   });
 
   it("a title is kept as it was sent, and all the words stay in the notes", () => {
     expect(send("share.text", { title: "Launch plan", text: "Ship it.\nThen rest." }).draft).toMatchObject({ title: "Launch plan", notes: "Ship it.\nThen rest." });
+  });
+
+  it("a note's title gives way to the line that says what happens then, and the notes are plain and do not repeat it", () => {
+    const hall = send("share.text", { title: "Village hall", text: "# Village hall\nCall with **Priya** Tue 10am about the hall\n- [ ] Ask about the deposit\n  - [x] Projector" });
+    expect(hall.draft).toMatchObject({ title: "Call with Priya about the hall", date: "2026-12-29", start: "10:00", notes: "Call with Priya Tue 10am about the hall\n- Ask about the deposit\n  - Projector", from: { title: "Village hall" } });
+    expect(hall.said).toBe("Tue, Dec 29, read from “Call with Priya Tue 10am about the hall”.");
+    const titled = (text: string) => send("share.text", { title: "Launch plan", text }).draft.title;
+    for (const text of ["Mon 28 Dec, 10:00-11:00", "When: Mon 28 Dec 10:00", "The review is Monday at 10am", "We moved it to Mon 28 Dec 10:00", "Launch Mon 28 Dec 10:00", "Dinner with Sam Mon 28 Dec", "Standup with Asha every Monday at 10am"]) expect(titled(text)).toBe("Launch plan");
+    // A page and an event are called what their sender calls them.
+    expect(send("share.url", { url: "https://example.com/a", title: "Launch week", excerpt: "Doors with Priya Tue 10am" }).draft.title).toBe("Launch week");
+    expect(send("create.event", { title: "Launch review", notes: "Call with Priya Tue 10am" }).draft.title).toBe("Launch review");
   });
 
   it("one line with a time in it gives a title without the time", () => {
@@ -148,11 +159,10 @@ describe("hostile or odd input", () => {
     expect(readSent({ intent: "share.text", from: "../../x", data: { text: "a plan" } })?.origin).toBeNull();
   });
 
-  it("a way back is a view name and at most 4 KB of plain params", () => {
-    expect(readBack({ view: "main", params: { id: "n_1" }, extra: 1 })).toEqual({ view: "main", params: { id: "n_1" } });
-    expect(readBack({ view: "main" })).toEqual({ view: "main", params: {} });
-    const loop: Record<string, unknown> = {}; loop.me = loop;
-    for (const bad of [null, "main", { view: "" }, { view: "a b" }, { view: "../x" }, { view: "main", params: [] }, { view: "main", params: { x: "é".repeat(2100) } }, { view: "main", params: loop }]) expect(readBack(bad)).toBeNull();
+  it("a way back that is not one is left out", () => {
+    const origin = (back: unknown) => readSent({ intent: "share.text", from: "dev.mini.notes", data: { text: "a plan", back } })?.origin;
+    expect(origin({ view: "main", params: { id: "n_1" }, extra: 1 })).toEqual({ app: "dev.mini.notes", title: "a plan", back: { view: "main", params: { id: "n_1" } } });
+    for (const bad of [null, "main", { view: "" }, { view: "main" }, { view: "main", params: [] }, { view: "main", params: { x: "é".repeat(2100) } }]) expect(origin(bad)).toEqual({ app: "dev.mini.notes", title: "a plan" });
   });
 
   it("an address with a name and password in it is left out", () => {

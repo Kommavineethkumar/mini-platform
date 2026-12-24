@@ -38,8 +38,12 @@ it("opens the form filled in, says what was read, and saves only on Create event
   expect(field("Title").value).toBe("Launch plan");
   expect([field("Date").value, field("Starts").value, field("Ends").value]).toEqual(["2026-12-28", "10:00", "11:00"]);
   expect(field("Notes").value).toBe("Mon 28 Dec, 10:00-11:00\nBook the room");
-  expect(dialog()?.textContent).toMatch(/Read from the text: Mon, Dec 28, /);
+  expect(dialog()?.textContent).toMatch(/Mon, Dec 28, read from “Mon 28 Dec, 10:00-11:00”/);
+  // The title above says the rest.
+  expect(origin()?.textContent).toBe("From Notes");
+  await type("Title", "Launch day");
   expect(origin()?.textContent).toBe("From Notes: Launch plan");
+  await type("Title", "Launch plan");
   expect(dialog()?.textContent).toContain("Only you see this line.");
   expect(document.activeElement).toBe(field("Title"));
   expect(saved()).toEqual([]);
@@ -57,7 +61,7 @@ it("a team's event never says where it came from: this device remembers it, thro
   await start();
   await press("Next week");
   await pressEvent("Launch plan");
-  expect(origin()?.textContent).toBe("From Notes: Launch plan");
+  expect(origin()?.textContent).toBe("From Notes");
   await type("Title", "Launch day");
   await press("Save");
   expect(JSON.stringify(saved())).not.toMatch(/n_1|dev\.mini\.notes/);
@@ -114,7 +118,7 @@ it("what was read is no longer said once the time is changed", async () => {
   await start();
   await handOver(shared);
   await type("Starts", "12:00");
-  expect(dialog()?.textContent).not.toContain("Read from the text");
+  expect(dialog()?.textContent).not.toContain("read from");
 });
 
 it("the line can be left out", async () => {
@@ -138,6 +142,18 @@ it("waits for the form that is open, and says so once", async () => {
   // Changed words in a shared form are asked about first.
   if (button("Discard draft")) await press("Discard draft");
   expect(field("Title").value).toBe("Launch plan");
+});
+
+it("several things sent while a form is open each get their turn", async () => {
+  await start();
+  await handOver(shared);
+  for (const title of ["Second", "Third"]) await handOver({ ...shared, data: { title, text: "Ship it" } });
+  expect(field("Title").value).toBe("Launch plan");
+  expect(toast.mock.calls.map(([text]) => text)).toEqual(["Second", "Third"].map((t) => `“${t}” opens here once you close this.`));
+  await press("Create event");
+  expect(field("Title").value).toBe("Second");
+  await press("Create event");
+  expect(field("Title").value).toBe("Third");
 });
 
 it("a viewer of the schedule gets it as an Only me event", async () => {

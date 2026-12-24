@@ -28,7 +28,7 @@ it("fills in the intention, puts focus on Start, and starts nothing by itself", 
   await mount();
   await handOver();
   expect(input().value).toBe("Launch plan");
-  expect(line()?.textContent).toBe("From Notes: Launch plan");
+  expect(line()?.textContent).toBe("From Notes");
   expect(document.activeElement?.textContent).toMatch(/^Start \d+m focus$/);
   expect(host.callsTo("focus.session.start.v1")).toEqual([]);
 });
@@ -37,14 +37,14 @@ it("while the block runs, after a reload, and when it ends, one line opens the t
   await mount();
   await handOver(shared, true);
   await press("Start");
-  expect(line()?.textContent).toBe("From Notes: Launch plan");
+  expect(line()?.textContent).toBe("From Notes");
   await press("From Notes");
   expect(host.state.opened).toEqual([{ app: "dev.mini.notes", view: "main", params: { noteId: "n_1" } }]);
   await reload();
   // The view's params came back with the reload: the block is on, so nothing is waiting for the next one.
   await handOver(shared, true);
   expect(root.querySelector("h2.intent")?.textContent).toBe("Launch plan");
-  expect(line()?.textContent).toBe("From Notes: Launch plan");
+  expect(line()?.textContent).toBe("From Notes");
   expect(root.textContent).not.toContain("ready for your next block");
   await press("Finish early");
   expect(root.querySelectorAll(".from-open")).toHaveLength(1);
@@ -65,7 +65,7 @@ it("a reload before Start brings it back, and one that was cleared stays cleared
   await handOver(shared, true);
   expect(input().value).toBe("Launch plan");
   await type("Launch plan, part 1");
-  expect(line()).not.toBeNull();
+  expect(line()?.textContent).toBe("From Notes: Launch plan");
   await type("");
   expect(line()).toBeNull();
   await reload();
@@ -93,14 +93,14 @@ it("while another block runs it waits for the next one and says so", async () =>
   expect(root.textContent).toContain("“Launch plan” is ready for your next block.");
   await press("Finish early");
   expect(input().value).toBe("Launch plan");
-  expect(line()?.textContent).toBe("From Notes: Launch plan");
+  expect(line()?.textContent).toBe("From Notes");
 });
 
 it("an app that is not here is named and not opened, and a page opens as a page", async () => {
   await mount();
   await handOver({ ...shared, from: "com.acme.planner" });
   expect(line()?.tagName).toBe("SPAN");
-  expect(line()?.textContent).toBe("From Planner: Launch plan");
+  expect(line()?.textContent).toBe("From Planner");
   await handOver({ intent: "share.url", from: "dev.mini.browser", data: { url: "https://example.com/launch", title: "Launch week" } });
   await press("From Browser");
   expect(host.state.sent).toEqual([{ intent: "open.url", data: { url: "https://example.com/launch" } }]);

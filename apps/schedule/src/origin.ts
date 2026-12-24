@@ -44,13 +44,12 @@ export function webAddress(v: unknown): string | null {
 
 export const appId = (v: unknown): string | null => (typeof v === "string" && /^[a-z0-9][a-z0-9._-]{0,99}$/i.test(v) ? v : null);
 
-/** `back` as it may be kept: a plain view name and plain JSON params of at most 4 KB. Null for anything else. */
+/** `back` as it may be kept: the rules of the SDK's `parseIntentBack`, which the worker, where the form's code is too, does not carry. */
 export function readBack(v: unknown): Back | null {
-  if (!isRecord(v) || typeof v.view !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(v.view)) return null;
-  if (v.params !== undefined && !isRecord(v.params)) return null;
+  if (!isRecord(v) || typeof v.view !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(v.view) || !isRecord(v.params)) return null;
   try {
-    const text = JSON.stringify(v.params ?? {});
-    return new TextEncoder().encode(text).length <= ORIGIN_LIMITS.back ? { view: v.view, params: JSON.parse(text) as Record<string, unknown> } : null;
+    const text = JSON.stringify({ view: v.view, params: v.params });
+    return new TextEncoder().encode(text).length <= ORIGIN_LIMITS.back ? (JSON.parse(text) as Back) : null;
   } catch { return null; }
 }
 

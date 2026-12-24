@@ -474,7 +474,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
           <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} name="schedule-title" />
           {/* After the title, so the title keeps the first focus. */}
-          {draft.from && <OriginLine origin={draft.from} apps={apps} shared={!audience.startsWith("Only")} onOpen={(o) => onOpenOrigin?.(o)}
+          {draft.from && <OriginLine origin={draft.from} apps={apps} beside={draft.title} shared={!audience.startsWith("Only")} onOpen={(o) => onOpenOrigin?.(o)}
             onRemove={readOnly ? undefined : () => { patch({ from: undefined }); form.current?.querySelector("input")?.focus(); }} />}
           <div class="kind-row">
             <span class="lbl" id="schedule-kind">Kind</span>
