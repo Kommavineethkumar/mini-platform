@@ -264,6 +264,8 @@ b, strong { font-weight: var(--fw-semibold); }
 .br-dialog-from[data-auth-open] .br-dialog-from-ic { color: inherit; }
 /* Lines about where a sign-in goes stand clear of each other and of the first field. */
 .br-dialog-from[data-auth-from], .br-dialog-from[data-auth-open] { margin-bottom: var(--sp-2); }
+/* The sign-in dialog's spoken line is there before it has words, so they are read out; empty, it takes no row (and no gap) in the dialog. */
+.br-dialog-status:empty { position: absolute; }
 .br-dialog-from[data-known="no"] { background: none; padding: 0; color: var(--muted); }
 /* Round twenty-nine: the page is held while the request waits; one quiet line under where it asked from says so. */
 .ask-held { margin-top: var(--sp-1); font-size: var(--fs-sm); }
