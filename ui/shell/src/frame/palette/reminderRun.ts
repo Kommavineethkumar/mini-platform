@@ -3,7 +3,7 @@
 import { api, explain } from "../../api/client";
 import { clockSaid, startOfDay } from "../../state/quickAdd";
 import { takesBack } from "../../state/launcherUndo";
-import { REMINDER_REMOVE, REMINDER_SET, timerName } from "../../state/reminderTimersModel";
+import { REMINDER_REMOVE, REMINDER_RESTORE, REMINDER_SET, timerName } from "../../state/reminderTimersModel";
 import { dealtWith, waitsAgain } from "../../state/reminderWent";
 import { toast } from "../../state/store";
 import { setInput, type Reminder } from "../../pages/reminders/logic";
@@ -36,7 +36,8 @@ export async function runReminder(job: ReminderJob): Promise<void> {
       const r = job.reminder, out = await call(REMINDER_REMOVE, { id: r.id });
       if (out.removed === false) { toast("It is no longer set.", { icon: "info" }); return; }
       const said = / timer is up$/.test(r.text) ? "Timer cancelled" : "Reminder taken off";
-      if (setInput(r)) offer(said, () => putBack(r), / timer is up$/.test(r.text) ? { line: `Cancelled ${quoted(r.text)}`, done: "The timer runs again." } : { line: `Took off the reminder ${quoted(r.text)}`, done: "The reminder is set again." }); else toast(said, { icon: "check" });
+      const undo = out.undo as { action?: unknown; input?: Record<string, unknown> } | undefined, kept = undo?.action === REMINDER_RESTORE ? undo.input : undefined;
+      if (kept || setInput(r)) offer(said, () => (kept ? call(REMINDER_RESTORE, kept) : putBack(r)), / timer is up$/.test(r.text) ? { line: `Cancelled ${quoted(r.text)}`, done: "The timer runs again." } : { line: `Took off the reminder ${quoted(r.text)}`, done: "The reminder is set again." }); else toast(said, { icon: "check" });
       return;
     }
     const out = await call(REMINDER_SET, job.input), at = typeof out.nextAt === "number" && typeof job.input.at === "string" ? out.nextAt : null, now = Date.now();

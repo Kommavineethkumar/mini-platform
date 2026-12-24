@@ -2316,7 +2316,7 @@ export function handleEvent(ev: MiniEvent) {
         const shown = toast(text, { icon: "bell", ...(about ? { second: { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } } : {}), private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
           api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about) }).catch((e) => failToast(e));
         } });
-        noteWentOff(reminded, shown, toasts);
+        noteWentOff(reminded, shown, toasts, Date.now(), dismissToast);
         break;
       }
       toast(text, {

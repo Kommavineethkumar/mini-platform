@@ -100,6 +100,8 @@ Read together on 2026-12-24 with an ordinary week of data (`tools/e2e/widgets-ev
 | `keepintouch/coming` | `storage.kv` | kv: people's names, dates and rhythm; never phone, email or address | every row `private: true`; the glance has no names |
 | `belongings/coming` | `storage.kv` | kv: the list of things, never a photo | nothing marked, so all of it is redacted |
 | `trips/next` | `storage.kv` | kv: the list of trips and the next one | nothing marked, so all of it is redacted; the glance is a number of days |
+| `platform/reminders` | `schedule`, `storage.kv` | the host's rows for this app's reminders, kv `reminder:*` and `reminders-came` (what has come and nobody has marked as done, at most 20, half a day) | every row `private: true`; the glance is a count or how long until the next |
+| `platform/timers` | `schedule`, `storage.kv` | the same, of the timers only, and kv `stopwatch` | every named row `private: true`, the stopwatch has no words; the glance is a time left |
 | `sharedcosts/balances` | `storage.kv` | kv: one summary per group | nothing marked, so all of it is redacted; the glance is a count, never an amount |
 
 Every `needs` is a subset of the app's own capabilities; no capability was added to any app. The Editor and Voice `recent` widgets (2026-12-16) also use capabilities those apps already declared.

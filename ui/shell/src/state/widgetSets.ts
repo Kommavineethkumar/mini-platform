@@ -9,8 +9,8 @@ export interface WidgetSet { id: string; title: string; sub: string; /** `appId/
 export const SETS_FIRST = 3;
 
 export const WIDGET_SETS: readonly WidgetSet[] = [
-  { id: "day", title: "Plan my day", sub: "What is next, what is left to do, and a timer to do it with.",
-    widgets: ["dev.mini.schedule/next", "dev.mini.teamboard/my-open", "dev.mini.notes/todos", "dev.mini.focus/active"] },
+  { id: "day", title: "Plan my day", sub: "What is next, what to remember, what is left to do, and a timer to do it with.",
+    widgets: ["dev.mini.schedule/next", "dev.mini.platform/reminders", "dev.mini.teamboard/my-open", "dev.mini.notes/todos", "dev.mini.focus/active"] },
   { id: "team", title: "Work with a team", sub: "What is due, how it is going, what waits for a yes.",
     widgets: ["dev.mini.teamboard/due-soon", "dev.mini.checkin/latest", "dev.mini.portal/approvals", "dev.mini.schedule/next"] },
   { id: "home", title: "Home and habits", sub: "Tonight's dinner, chores, bills and the habits you keep.",

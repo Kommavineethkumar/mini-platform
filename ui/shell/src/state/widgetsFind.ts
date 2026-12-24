@@ -70,6 +70,8 @@ const WORDS: Record<string, string> = {
   "dev.mini.moldable/recent": "notebook",
   "dev.mini.notes/recent": "write capture jot",
   "dev.mini.notes/todos": "todo to-do task checklist list",
+  "dev.mini.platform/reminders": "alarm remember todo to-do later birthday",
+  "dev.mini.platform/timers": "countdown stopwatch alarm clock cooking egg tea",
   "dev.mini.portal/approvals": "requests permission team",
   "dev.mini.portal/organisation": "company organization people team",
   "dev.mini.reader/continue": "book pdf read document",

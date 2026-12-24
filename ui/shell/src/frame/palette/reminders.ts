@@ -32,10 +32,10 @@ export function readRemindersAsk(typed: string): RemindersAsk | null {
   const m = BY_NAME.exec(line);
   return m ? { list: m[2] ? "timers" : "all", words: m[3] ?? "" } : { list: null, words: line };
 }
-const isTimer = (r: Reminder, now: number): boolean => counting(r, now) || (!r.repeat && /\btimer\b/i.test(r.text));
+const isTimer = (r: Reminder, now: number): boolean => counting(r, now) || r.timer !== undefined || (!r.repeat && /\btimer\b/i.test(r.text));
 export function findReminders(all: readonly Reminder[], ask: RemindersAsk, now: number): Reminder[] {
   // One whose time has just passed is being shown: it is no longer one that is set.
-  return all.filter((r) => (r.repeat || (r.at !== null && r.at > now)) && (ask.list !== "timers" || isTimer(r, now)) && (!ask.words || matches(ask.words, timerName(r.text)))).slice(0, ask.list ? LIST_ROWS : FOUND_ROWS);
+  return all.filter((r) => (r.repeat || r.leftMs !== undefined || (r.at !== null && r.at > now)) && (ask.list !== "timers" || isTimer(r, now)) && (!ask.words || matches(ask.words, timerName(r.text)))).slice(0, ask.list ? LIST_ROWS : FOUND_ROWS);
 }
 
 // ---------------------------------------------------------------- words
@@ -45,6 +45,8 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const momentSaid = (at: number, now: number): string => `${dayName(startOfDay(at), now, true)} at ${clockSaid(at)}`;
 /** When it comes: "4 min left", "Tomorrow at 9:00 AM", "Every 2 hours, next today at 2:30 PM". */
 export function reminderWhen(r: Reminder, now: number): string {
+  if (r.leftMs !== undefined) return `Paused, ${Math.ceil(r.leftMs / MINUTE)} min left`;
+  if (r.repeat && r.movedFrom !== undefined && r.at !== null) return `${repeatSaid(r, r.movedFrom, clockSaid) ?? r.repeat}, next ${momentSaid(r.at, now)}`;
   if (r.repeat) return repeatSaid(r, r.at, clockSaid) ?? [r.repeat, r.at !== null && r.at > now ? `next ${momentSaid(r.at, now)}` : ""].filter(Boolean).join(", ");
   if (r.at === null || r.at <= now) return "Any moment now";
   return counting(r, now) ? `${Math.ceil((r.at - now) / MINUTE)} min left` : capital(momentSaid(r.at, now));

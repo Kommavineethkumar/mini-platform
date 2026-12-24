@@ -7901,6 +7901,10 @@
         "type": "object",
         "properties": {}
       },
+      "needs": [
+        "schedule",
+        "storage.kv"
+      ],
       "placements": [
         "sidebar",
         "menubar",
@@ -7999,6 +8003,10 @@
         "type": "object",
         "properties": {}
       },
+      "needs": [
+        "schedule",
+        "storage.kv"
+      ],
       "placements": [
         "sidebar",
         "menubar",

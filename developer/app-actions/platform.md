@@ -11,7 +11,7 @@ Lets your agents use what Mini itself can do: read a web address, run a program,
 | [Read recent commits](#read-recent-commits) | The most recent commits of the workspace's git repository, newest first: all of them, or only those since a day or by one author. | Reads |
 | [List AI models](#list-ai-models) | The AI models the person has set up in Mini, and which one is the default. | Reads |
 | [Read recent activity](#read-recent-activity) | The most recent entries of Mini's activity log: who did what, in which app, with what result. | Reads |
-| [List reminders](#list-reminders) | The reminders set with platform.reminder.set.v1, with when each next shows. | Reads |
+| [List reminders](#list-reminders) | The reminders and timers that are set, with when each next shows; came: those that have shown and that nobody has marked as done yet; and the stopwatch. | Reads |
 | [What the team keeps and discusses](#what-the-team-keeps-and-discusses) | Lists the items of the team workspace or project the person is in: what is on the team shelf (who kept it and why), what is being discussed (how many messages, who wrote last, whether it is resolved), what was decided about it and what was handed over to whom. | Reads |
 | [What the team has on one item](#what-the-team-has-on-one-item) | Answers what the team has on one item: its name, whether it is on the team shelf and why, whom it is with, what was decided about it, what people last did to it, the newest messages in its discussion and who has it open now. | Reads |
 | [Who is on the team, and who is here now](#who-is-on-the-team-and-who-is-here-now) | The people of the workspace or project the person is in, who of them has Mini open there now, and the app and item each has open, as far as they show it, and what each says of themselves (status), like "Back on Monday", also while they are away, with who covers for them. | Reads |
@@ -34,6 +34,13 @@ Lets your agents use what Mini itself can do: read a web address, run a program,
 | [Add a city to the World clock](#add-a-city-to-the-world-clock) | Puts a city on the World clock widget, by its name or its time zone. | Changes |
 | [Take a city off the World clock](#take-a-city-off-the-world-clock) | Takes one city off the World clock widget, by its time zone. | Changes |
 | [Remove a reminder](#remove-a-reminder) | Stops one reminder, by its id. | Changes |
+| [Add a reminder from a typed line](#add-a-reminder-from-a-typed-line) | What the Reminders widget's box sends: the words, and the time that was read out of them. | Changes |
+| [Finish a reminder](#finish-a-reminder) | Marks one as done. | Changes |
+| [Put a reminder off](#put-a-reminder-off) | Moves only this one time of a reminder: an hour from now, this evening, tomorrow morning, or on to its next time when it repeats. | Changes |
+| [Put a reminder back](#put-a-reminder-back) | Undo for the reminder and timer actions: puts back what one of them answered in undo. | Changes |
+| [Start a timer](#start-a-timer) | Starts a timer of so many minutes from now, with a name or without. | Changes |
+| [Pause a timer or give it more time](#pause-a-timer-or-give-it-more-time) | Changes one timer that platform.reminder.list.v1 lists: pause, resume, add minutes, or start it again. | Changes |
+| [Start, pause or stop the stopwatch](#start-pause-or-stop-the-stopwatch) | There is one stopwatch, which counts up in the island. | Changes |
 | [Fetch a web address](#fetch-a-web-address) | Makes one HTTP request and returns the status, headers and text. | Sends |
 | [Add packages to a project](#add-packages-to-a-project) | Downloads a project's packages from npm: the ones its package.json lists, plus any you name. | Sends |
 | [Get Node.js or Python for projects](#get-nodejs-or-python-for-projects) | Downloads Node.js (up to 59 MB, from nodejs.org) or Python (up to 32 MB, from the python-build-standalone project on GitHub) into Mini's own folder, once. | Sends |
@@ -190,7 +197,7 @@ const out = await ctx.invoke("platform.activity.recent.v1", {});
 
 `platform.reminder.list.v1`
 
-The reminders set with platform.reminder.set.v1, with when each next shows.
+The reminders and timers that are set, with when each next shows; came: those that have shown and that nobody has marked as done yet; and the stopwatch.
 
 **Changes nothing. Nobody is asked.**
 
@@ -221,6 +228,21 @@ It takes nothing.
 | `reminders[].about.params` | object |  |
 | `reminders[].about.url` | string |  |
 | `reminders[].about.workspace` | string |  |
+| `reminders[].movedFrom` | number | This one time was moved: when it would have come. |
+| `reminders[].timer` | integer | A timer of this many minutes. |
+| `reminders[].leftMs` | number | What is left of a timer that is paused. |
+| `came` | list of objects |  |
+| `came[].id` | string |  |
+| `came[].text` | string |  |
+| `came[].at` | number |  |
+| `came[].timer` | number |  |
+| `came[].about` | object |  |
+| `stopwatch` | object |  |
+| `stopwatch.on` | boolean |  |
+| `stopwatch.from` | number or null |  |
+| `stopwatch.kept` | number |  |
+| `stopwatch.laps` | list of numbers |  |
+| `stopwatch.set` | number |  |
 
 ## What the team keeps and discusses
 
@@ -1282,6 +1304,7 @@ const out = await ctx.invoke("platform.reminder.set.v1", { text: "Call the plumb
 | `text` (needed) | string | What the reminder says. At most 300 characters. |
 | `at` | string | The date and time with its offset from UTC, such as "2026-03-14T17:00+05:30", within a year. The reminder is gone after it has shown, unless it repeats. At most 35 characters. |
 | `inMinutes` | integer | Counted from now, such as 10 for a timer. In place of at. 1 to 1440. |
+| `timer` | integer | It is a timer: it stands with the timers, can be paused, and runs from now, or until at. 1 to 1440. |
 | `every` | string | A number and m, h or d, such as "30m" or "2h". At most 6 characters. |
 | `daily` | string | A time in 24-hour form, such as "09:00". At most 5 characters. |
 | `days` | list of integers | With daily: only on these days of the week, 0 (Sunday) to 6 (Saturday). [1,2,3,4,5] is every weekday. Leave out for every day. At most 7. |
@@ -1316,6 +1339,9 @@ const out = await ctx.invoke("platform.reminder.set.v1", { text: "Call the plumb
 | `about.params` | object |  |
 | `about.url` | string |  |
 | `about.workspace` | string |  |
+| `movedFrom` | number |  |
+| `timer` | integer |  |
+| `leftMs` | number |  |
 
 ## Add a city to the World clock
 
@@ -1336,6 +1362,7 @@ const out = await ctx.invoke("platform.clock.add.v1", { city: "…" });
 | `city` (needed) | string | A city ("Tokyo"), a short zone ("PST") or a time zone ("Europe/Paris"). At most 80 characters. |
 | `label` | string | The name to show, when it is not the city's own. At most 40 characters. |
 | `first` | boolean | Put it at the top. |
+| `at` | integer | Its place in the list, 0 for the top. At least 0. |
 
 **What comes back**
 
@@ -1395,6 +1422,263 @@ const out = await ctx.invoke("platform.reminder.remove.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `removed` | boolean |  |
+| `undo` | object | The action that takes it back. |
+
+## Add a reminder from a typed line
+
+`platform.reminder.add.v1`
+
+What the Reminders widget's box sends: the words, and the time that was read out of them. To set a reminder yourself use platform.reminder.set.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("platform.reminder.add.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | At most 300 characters. |
+| `when` | object | The first time (at, with its offset from UTC) and how it repeats: minutes for a timer, every, daily with days, or repeats with day. |
+| `when.at` | string | At most 35 characters. |
+| `when.timeZone` | string | At most 64 characters. |
+| `when.minutes` | integer | 1 to 1440. |
+| `when.every` | string | At most 6 characters. |
+| `when.daily` | string | At most 5 characters. |
+| `when.days` | list of integers |  |
+| `when.repeats` | "month", "year" |  |
+| `when.day` | integer | 1 to 31. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `text` | string |  |
+| `when` | string |  |
+| `nextAt` | number or null |  |
+| `every` | string |  |
+| `daily` | string |  |
+| `days` | list of integers |  |
+| `repeats` | string |  |
+| `day` | integer |  |
+| `timeZone` | string |  |
+| `about` | object |  |
+| `about.app` | string |  |
+| `about.view` | string |  |
+| `about.params` | object |  |
+| `about.url` | string |  |
+| `about.workspace` | string |  |
+| `movedFrom` | number |  |
+| `timer` | integer |  |
+| `leftMs` | number |  |
+| `undo` | object | The action that takes it back. |
+
+## Finish a reminder
+
+`platform.reminder.done.v1`
+
+Marks one as done. One that has shown stops waiting, a one-time reminder is taken off, and one that repeats goes on to its next time, which is answered.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("platform.reminder.done.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | At most 40 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `done` | boolean |  |
+| `next` | object | When it comes next, unix ms. |
+| `next.at` | number |  |
+| `undo` | object or null | The action that takes it back. |
+
+## Put a reminder off
+
+`platform.reminder.move.v1`
+
+Moves only this one time of a reminder: an hour from now, this evening, tomorrow morning, or on to its next time when it repeats. The times after it stay as they are.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("platform.reminder.move.v1", { id: "<its id>", to: "hour" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | At most 40 characters. |
+| `to` (needed) | "hour", "evening", "morning", "next" | hour: an hour from now; evening: the next 6 PM; morning: tomorrow at 9 AM; next: skip this one. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `next` | object | When it comes next, unix ms. |
+| `next.at` | number |  |
+| `undo` | object | The action that takes it back. |
+
+## Put a reminder back
+
+`platform.reminder.restore.v1`
+
+Undo for the reminder and timer actions: puts back what one of them answered in undo. Not for making a reminder.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("platform.reminder.restore.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | At most 40 characters. |
+| `kept` | object or null |  |
+| `came` | object or null |  |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `restored` | boolean |  |
+
+## Start a timer
+
+`platform.timer.start.v1`
+
+Starts a timer of so many minutes from now, with a name or without. Several can run at once. It counts down in the island and in the Timers widget, and says when its time is up.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("platform.timer.start.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name` | string | At most 80 characters. |
+| `minutes` | integer | 1 to 1440. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `text` | string |  |
+| `when` | string |  |
+| `nextAt` | number or null |  |
+| `every` | string |  |
+| `daily` | string |  |
+| `days` | list of integers |  |
+| `repeats` | string |  |
+| `day` | integer |  |
+| `timeZone` | string |  |
+| `about` | object |  |
+| `about.app` | string |  |
+| `about.view` | string |  |
+| `about.params` | object |  |
+| `about.url` | string |  |
+| `about.workspace` | string |  |
+| `movedFrom` | number |  |
+| `timer` | integer |  |
+| `leftMs` | number |  |
+| `undo` | object | The action that takes it back. |
+| `stopwatch` | object |  |
+| `stopwatch.on` | boolean |  |
+| `stopwatch.from` | number or null |  |
+| `stopwatch.kept` | number |  |
+| `stopwatch.laps` | list of numbers |  |
+| `stopwatch.set` | number |  |
+
+## Pause a timer or give it more time
+
+`platform.timer.change.v1`
+
+Changes one timer that platform.reminder.list.v1 lists: pause, resume, add minutes, or start it again. platform.reminder.remove.v1 stops it.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("platform.timer.change.v1", { id: "<its id>", do: "pause" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | At most 40 characters. |
+| `do` (needed) | "pause", "resume", "add", "again" |  |
+| `minutes` | integer | With add. One minute without it. 1 to 1440. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `text` | string |  |
+| `when` | string |  |
+| `nextAt` | number or null |  |
+| `every` | string |  |
+| `daily` | string |  |
+| `days` | list of integers |  |
+| `repeats` | string |  |
+| `day` | integer |  |
+| `timeZone` | string |  |
+| `about` | object |  |
+| `about.app` | string |  |
+| `about.view` | string |  |
+| `about.params` | object |  |
+| `about.url` | string |  |
+| `about.workspace` | string |  |
+| `movedFrom` | number |  |
+| `timer` | integer |  |
+| `leftMs` | number |  |
+| `undo` | object | The action that takes it back. |
+
+## Start, pause or stop the stopwatch
+
+`platform.stopwatch.set.v1`
+
+There is one stopwatch, which counts up in the island. start also goes on after a pause; lap keeps the time so far; stop ends it.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("platform.stopwatch.set.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `do` | "start", "pause", "lap", "stop" |  |
+| `state` | object | Mini's own window sends its copy of the stopwatch here. The newer one counts. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `from` | number or null |  |
+| `kept` | number |  |
+| `laps` | list of numbers |  |
+| `set` | number |  |
 
 ## Fetch a web address
 

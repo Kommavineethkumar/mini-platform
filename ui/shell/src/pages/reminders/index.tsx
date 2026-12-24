@@ -1,7 +1,7 @@
 // Reminders: every reminder and timer Mini keeps, soonest first, with a field that takes a plain sentence. A row counts down in its
 // last hour. Taking one off can be undone; changing one keeps its id, so its timer moves with it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, IconButton, PageHead, Select } from "@mini/kit";
+import { Button, Empty, Icon, IconButton, PageHead, Select, wgAgo } from "@mini/kit";
 import { formatRemaining } from "@mini/sdk/activities";
 import { dayKept, readDays, repeatSaid, wallAt } from "@mini/types/reminderDays";
 import { api, explain } from "../../api/client";
@@ -10,14 +10,14 @@ import { openAbout } from "../../state/reminderOpen";
 import { eventTaps, toast } from "../../state/store";
 import { dateOrder } from "../../state/quickAdd";
 import { dateValue, parsePick, timeValue } from "../../state/snoozePick";
-import { REMINDERS_APP, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, remindersChanged, timerName } from "../../state/reminderTimersModel";
+import { REMINDERS_APP, REMINDER_DONE, REMINDER_LIST, REMINDER_RESTORE, REMINDER_REMOVE, REMINDER_SET, remindersChanged, timerName } from "../../state/reminderTimersModel";
 import { useApps } from "../common/data";
 import { plural } from "../common/format";
 import { useLoad, useNow, useRowMotion } from "../common/hooks";
 import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
-import { EVERY, EXAMPLES, counting, groupOf, grouped, previewOf, readReminders, readTyped, setInput, type Reminder } from "./logic";
+import { EVERY, EXAMPLES, counting, groupOf, grouped, previewOf, readCame, readReminders, readTyped, setInput, type Reminder } from "./logic";
 import "./reminders.css";
 
 const call = async (action: string, input: Record<string, unknown>): Promise<unknown> => {
@@ -41,8 +41,8 @@ export function RemindersPage(props: PageProps) {
 
 /** `at`: the reminder this page was opened at, from the launcher; `asked`: when, so the same one can be asked for again. */
 function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
-  const list = useLoad(() => call(REMINDER_LIST, {}).then(readReminders), [], { cacheKey: "reminders" });
-  const all = list.data ?? [];
+  const list = useLoad(() => call(REMINDER_LIST, {}).then((out) => ({ all: readReminders(out), came: readCame(out) })), [], { cacheKey: "reminders2" });
+  const all = list.data?.all ?? [], came = list.data?.came ?? [];
   const ticking = all.some((r) => counting(r, Date.now()));
   // Only what draws the page again: the clock itself is read each time, so a reminder that just came near starts on the right second.
   useNow(ticking ? 1_000 : 30_000);
@@ -72,14 +72,28 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
   const [editing, setEditing] = useState<string | null>(null);
   const take = async (r: Reminder) => {
     try {
-      await call(REMINDER_REMOVE, { id: r.id });
+      const out = await call(REMINDER_REMOVE, { id: r.id });
       void list.reload();
-      const back = setInput(r);
+      const kept = undone(out), back = setInput(r);
+      if (kept) { toast("Reminder taken off", { icon: "check", action: "Undo", undo: true, private: true, onAction: kept }); return; }
       if (!back) { toast("Reminder taken off", { icon: "check" }); return; }
       toast("Reminder taken off", { icon: "check", action: "Undo", undo: true, private: true, onAction: () => {
         if (!r.repeat && r.at !== null && r.at <= Date.now()) toast("Its time has passed.", { icon: "info" });
         else void call(REMINDER_SET, back).then(() => list.reload(), failed);
       } });
+    } catch (e) { failed(e); }
+  };
+
+  /** What an action answered to take it back, run as it is. */
+  const undone = (out: unknown): (() => void) | null => {
+    const back = (out as { undo?: { action?: unknown; input?: Record<string, unknown> } | null } | null)?.undo;
+    return back?.action === REMINDER_RESTORE && back.input ? () => void call(REMINDER_RESTORE, back.input ?? {}).then(() => list.reload(), failed) : null;
+  };
+  const finish = async (r: Reminder) => {
+    try {
+      const back = undone(await call(REMINDER_DONE, { id: r.id }));
+      void list.reload();
+      toast("Marked as done", { icon: "check", private: true, ...(back ? { action: "Undo", undo: true, onAction: back } : {}) });
     } catch (e) { failed(e); }
   };
 
@@ -108,9 +122,26 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
 
         {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load your reminders" safe="Nothing was changed. They still come at their time." />
           : !list.data ? <Loading rows={3} />
-          : all.length === 0 ? <Empty icon="bell" title="No reminders" sub="Try one of these, then change the words."
+          : all.length + came.length === 0 ? <Empty icon="bell" title="No reminders" sub="Try one of these, then change the words."
               action={<div class="rem-examples">{EXAMPLES.map((x) => <Button key={x} size="sm" onClick={() => { setTyped(x); field.current?.focus(); }}>{x}</Button>)}</div>} />
           : <div ref={rows} class="rem-groups">
+              {came.length > 0 && (
+                <section aria-label="Waiting for you">
+                  <h2 class="cap">Waiting for you</h2>
+                  <ul class="rem-list">
+                    {came.map((r) => (
+                      <li key={r.id} data-row={`came:${r.id}`} class="rem-row">
+                        <span class="rem-icon"><Icon name="bell" size={15} /></span>
+                        <span class="rem-text"><span class="rem-name">{timerName(r.text)}</span><span class="muted rem-when">{wgAgo(r.at ?? now, now)}</span></span>
+                        <span class="rem-acts" data-stay="">
+                          {r.about && <IconButton icon="right" label={`Open what ${timerName(r.text)} is about`} title="Open it" onClick={() => openAbout(r.about!)} />}
+                          <Button size="sm" label={`Done: ${timerName(r.text)}`} onClick={() => void finish(r)}>Done</Button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               {groups.map((g) => (
                 <section key={g.name} aria-label={g.name}>
                   <h2 class="cap">{g.name}</h2>
@@ -141,8 +172,8 @@ const nextSaid = (at: number, now: number): string => {
 function Row({ r, now, onEdit, onTake }: { r: Reminder; now: number; onEdit: () => void; onTake: () => void }) {
   const live = counting(r, now), name = timerName(r.text);
   // Daily in the host's words or the reminder's own; one on chosen days also says which comes next.
-  const said = r.repeat && r.at ? repeatSaid({ ...r, daily: r.daily ?? /^Daily at (\d\S*)/.exec(r.repeat)?.[1] }, r.at, timeSaid) : null;
-  const when = said && r.at ? `${said}${r.days ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
+  const said = r.repeat && r.at ? repeatSaid({ ...r, daily: r.daily ?? /^Daily at (\d\S*)/.exec(r.repeat)?.[1] }, r.movedFrom ?? r.at, timeSaid) : null;
+  const when = r.leftMs !== undefined ? `Paused, ${formatRemaining(r.leftMs)} left` : said && r.movedFrom && r.at ? `${said}, next ${nextSaid(r.at, now)}` : said && r.at ? `${said}${r.days ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
     : r.at === null || r.at <= now ? "Any moment now" : groupOf(r, now) === "Later" ? `${daySaid(r.at, now)}, ${timeSaid(r.at)}` : timeSaid(r.at);
   return <>
     <span class="rem-icon" data-live={live ? "" : undefined}><Icon name={r.repeat ? "refresh" : live ? "clock" : "bell"} size={15} /></span>
