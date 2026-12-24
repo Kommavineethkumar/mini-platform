@@ -71,7 +71,7 @@ talked" and no widget of days, and Keep in touch knows nothing of People. What j
   same person when the whole name is the same, whatever the case and accents. With several of that name the birthday tells; when
   it does not, or when the only one has another birthday, the strip says so and offers only Open.
   - *There:* "Last talked 5 December. Say hello every month.", with "We talked today" and "Open".
-  - *Not there:* one button, "Keep in touch with Asha Rao", beside a line that says what goes: the name, the birthday and the
+  - *Not there:* one button, "Add them", beside a line that says what goes: the name, the birthday and the
     other days on the card, and that the Agent can read Keep in touch. A phone number, an email, an address, what is written
     under About and tags never go. A card that has only an email or a number for a name is not offered.
   - *Not readable:* it says so with "Try again", and never that the person is not there.

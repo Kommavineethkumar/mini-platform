@@ -18,7 +18,7 @@ const asha = (more: Partial<Contact> = {}) => person("Asha Rao", {
 const open = async (a = asha(), o: Parameters<typeof mount>[2] = {}) => { await mount(App, [a, person("Zoe Park")], { left: { person: a.id, top: 0 }, ...o }); await flush(); return a; };
 const section = () => root.querySelector('[data-app="keepintouch"]');
 const line = () => section()?.querySelector("p")?.textContent;
-const ADD = "Keep in touch with Asha Rao", BRING = "Bring in from Keep in touch…";
+const ADD = "Add them", BRING = "Bring in from Keep in touch…";
 const changes = () => ["person.add", "talked"].flatMap((a) => kit.asked(a));
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 10) }); kit = keepInTouch(); store.other = kit.run; });

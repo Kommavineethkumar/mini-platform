@@ -9,10 +9,6 @@ import { addThere, forgetInTouch, loadInTouch, openThere, talkedToday, wasHere }
 import type { Contact } from "../types";
 import { dayOf } from "./days";
 import { useWhileShown } from "./useWhileShown";
-import { firstWord } from "./words";
-
-/** A longer name gives way to its first word on a button. */
-const NAME_FITS = 24;
 
 /** "Last talked 5 December. Say hello every month." */
 export function talkWords(w: InTouch, today: string): string {
@@ -60,7 +56,7 @@ export function KeepInTouchSection({ contact: c, today, onSay }: KeepInTouchProp
     </>;
   } else if (found.at === "none") {
     line = sentWords(sentFor(c, today));
-    acts = <Button size="sm" disabled={busy} onClick={() => void add()}>Keep in touch with <bdi>{c.name.length > NAME_FITS ? firstWord(c.name) : c.name}</bdi></Button>;
+    acts = <Button size="sm" disabled={busy} onClick={() => void add()}>Add them</Button>;
   } else if (found.at === "unsure") {
     line = found.why === "birthday" ? <><bdi>{c.name}</bdi> is there with another birthday, so it may be someone else.</> : "Several people there have this name, so it is not clear who is meant.";
     acts = <Button size="sm" kind="ghost" onClick={() => openThere()}>Open</Button>;
