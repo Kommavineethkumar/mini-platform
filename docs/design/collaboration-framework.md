@@ -313,6 +313,8 @@ Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, 
 - **A step that says something else is another step.** It gets a new id when its author changes it, so an old tick never vouches for new words or a new command.
 - **Each person's app clears that person's own marks** that no longer count, with their next tick. Nobody else's are touched.
 - **A command in a list is text.** It goes to the reader's own prompt when they press for it, as one line, and never runs by that. What a terminal prints is not part of a runbook and is not read for it.
+- **It can start from what was done.** "Make a runbook from commands…" lists what this terminal ran, newest first and from memory only. The latest stretch of work starts ticked, without what failed, what only looked around (`ls`, `cd`, `git status`) and earlier runs of the same command. The ticked ones become the steps of a draft in the same dialog, in the order they ran, with the words left to write. Nothing leaves the device before that dialog's Share, and its check for secrets is the only one.
+- **What changed** says "shared a runbook", "changed the runbook", "ticked off the last step" and "started it over", never which step.
 
 ### Suggesting a command
 
@@ -333,10 +335,12 @@ Added 2026-12-24 with Terminal 1.23 (`apps/terminal/src/suggest.ts`, `Suggestion
 Added 2026-12-24 (`apps/recipes/src/teamRuns.ts`, `ui/Runners.tsx`). Someone whose routine runs a shared recipe can say so, so that three people do not send the team the same weekly summary. The rules hold for any line in which a person says what they keep doing for the team.
 
 - **The entry.** `runs~<shared recipe>~<person>` in the room `recipe-library`: `{ v: 1, kind: "runs", by, when }`. It counts only when the Portal's `by` is the person its id ends with. `when` is the sentence the person saw before it went ("Every Monday at 9:00 AM (India Standard Time)"), with all their routines for that recipe in one. The routine's name, inputs, runs and ids do not go, nor the name of a recipe it runs after. An older Recipes leaves the entry out as something it does not know.
-- **Where it shows.** On the shared recipe, "Who runs this", with the newest result that person shared from it (a `result~` entry whose `from` is the recipe's key). Beside the times of a new routine for it, where it stops nobody.
+- **Where it shows.** On the shared recipe, "Who runs this", above the results shared from it (below). Beside the times of a new routine for it, where it stops nobody.
 - **It does not follow the routine.** A routine runs on one computer and can change with no window open, and nothing goes to the team without a press. So the dialog says that the line stays as it is, and Recipes compares it with the routines whenever it shows them: a line that no longer fits is offered under Routines and on the shared recipe ("Tell the team the new time…", "Tell the team you stopped") until it is pressed. This also covers a routine that was paused after failures, by an agent or with its recipe.
 - **Another computer of the same person** has no such routine, and that is not a change. Which lines were told from here is kept on the device (`team-runs:`), and only those are offered under Routines.
 - **Stopping deletes the entry.** Nothing says that somebody used to run it. A line whose recipe is no longer shared is shown nowhere, and its writer's app clears it with that person's next suggestion, answer or line.
+- **Its newest result is offered, never sent.** Since Recipes 1.21.0 (`teamReady.ts`, `ui/Ready.tsx`), when a routine told to the team from this computer has finished, the Shared tab and the shared recipe say so to the person who runs it: "The result from this morning is ready to share." "Share result…" opens the dialog that shows what goes; "Not this one" puts it away. Only the newest one of each recipe, and none of a run that failed. Runs stay in the routine's own history. One mark for each shared recipe is kept on the device (`team-dealt:`): the time of the run last shared or put away.
+- **Results are a series.** A `result~` entry's `from` is the shared recipe's key, so the recipe lists what was shared from it, newest first, whoever shared it: three in sight, the rest behind one press. An open result has "Earlier" and "Later".
 
 ### Something said to the team
 
@@ -347,6 +351,9 @@ Added 2026-12-24 with Voice 2.11.0 (`apps/voice/src/core/teamSay.ts`, `session/s
 - **`to` is a name somebody typed**, for "For you" on the screen of whoever has that name. It hides nothing: everyone there can read the message, and the dialog says so.
 - **At most 20 for each person.** Sending one more takes that person's oldest away, which the dialog says first, by name. Only the writer takes a message back, with its answers.
 - **What was heard stays on the device.** Nobody is told. A message is new for seven days, so someone who joins is not asked to listen to all there was.
+- **"Listen to what is new"** (`core/listenNew.ts`, `ui/useListen.ts`, `ui/Listening.tsx`, 2.14.0) goes through what this person has neither heard nor opened: messages for them, the other messages, then handoffs, each told in a few sentences (who, the title, the summary, the open questions, the tasks nobody has taken). It starts on a press, has Pause, Next and Stop, and stops when a talk with Mini begins. Only what was heard to its end counts as heard. A question that was read can be answered by speaking; the words go on "Share answer".
+- **What is said is teammates' text**, cleaned as on the screen and bounded, with addresses said by their site and code and long ids only mentioned. It goes to the voice (a provider's, where the person chose one, which the screen says) and nowhere else: the session gets an id, so the Agent and Recent see none of it.
+- **What changed** says "sent a message", "answered a message", "shared a handoff", "answered a question", "took a task" and "finished a task". A message is named "A message to the team" there, since its usual name is its first words and would stay after it was taken back.
 - **Answers are entries**, as in a handoff: an app can name an item for Mini's discussion but cannot post to it. The open message is named with `mini.shared.show`, so its discussion, who has it open and handing it on work as everywhere.
 
 ### What comes of a discussion
@@ -402,7 +409,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
 - **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar. Portal shows a project's own on the project's Home, together with what the portal knows of its tasks; it reads the room with `@mini/types/teamActivity`, as the shell does.
-- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas, Belongings, Bills and Terminal's suggested commands call `did`; for other apps only Mini's own three show.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas, Belongings, Bills, Recipes, Terminal, Voice and Moldable call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 

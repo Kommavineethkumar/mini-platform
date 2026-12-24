@@ -1,7 +1,6 @@
 // Taking back the last delete, move or resize. What was there before is kept only in this view's memory, with the room it was
 // in and the version the change left behind: an undo writes only over exactly that version, so it never undoes someone else's
 // change, and an event that is already back is left alone.
-import { isWholeDays } from "./wholeDays";
 import { clock, dayKey, rangeLabel, type ScheduleEvent, type Span } from "./model";
 import { daysOf, isWholeDays, lastDayOf } from "./wholeDays";
 
