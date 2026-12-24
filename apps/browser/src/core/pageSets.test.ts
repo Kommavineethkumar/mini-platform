@@ -1,7 +1,7 @@
 // Sets of pages that open by themselves: the time, what is left alone, what a computer that slept does, and what is kept.
 import { afterEach, describe, expect, it } from "vitest";
 import { WEEKDAYS } from "@mini/types/reminderDays";
-import { SET_LEAD_MS, SET_PAGES_MAX, openedJustNow, opensAt, pagesToPick, readyWords, setLoads, setTimes, setsDue } from "./pageSets";
+import { SET_LEAD_MS, SET_PAGES_MAX, beingReadied, openedJustNow, opensAt, pagesToPick, readyWords, setLoads, setTimes, setsDue } from "./pageSets";
 import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./tabs";
 import type { PageSet, Tab, TabsState } from "./types";
 
@@ -233,4 +233,12 @@ describe("setting one up and keeping it", () => {
     expect(readyWords([SET, { ...SET, id: "g2" }, { ...SET, id: "g3" }])).toBe("Morning and 2 more sets of pages are ready");
     expect(readyWords([])).toBe("");
   });
+});
+
+it("tells the tabs that wait for the time of their set from a snooze of the person's own", () => {
+  const own = tab("own", "https://own.example/", { snoozedUntil: NINE });
+  const s = wake(base([front, own]), PREP);
+  expect(s.tabs.filter((t) => beingReadied(s, t)).map((t) => t.id)).toEqual(["a", "b"]);
+  const later = wake(s, NINE);
+  expect(later.tabs.some((t) => beingReadied(later, t))).toBe(false);
 });

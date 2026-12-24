@@ -85,7 +85,7 @@ export function startPageSets(): () => void {
     const rows = !ready.value ? [] : setsWaiting(s).filter((set) => !gone.has(newsKey(set))).map((set) => {
       const n = setTabs(s, set).length;
       return {
-        id: set.id, kind: "back" as const, url: set.pages[0]!.url, title: setName(set), what: n === 1 ? "1 page is ready" : `${n} pages are ready`, at: set.opened!.at,
+        id: set.id, kind: "back" as const, url: set.pages[0]?.url ?? "", title: setName(set), what: n === 1 ? "1 page is ready" : `${n} pages are ready`, at: set.opened?.at ?? 0,
         open: () => showSet(set.id), dismiss: () => { cleared.value = new Set([...cleared.peek(), newsKey(set)]); },
       };
     });
