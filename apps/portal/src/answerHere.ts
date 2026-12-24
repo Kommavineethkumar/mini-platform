@@ -14,6 +14,9 @@ export type TaskRead = Read<OrgTask & { notes?: string; approvedBy?: string | nu
 export function answersApi(request: PortalRequest, normTask: (r: unknown) => OrgTask) {
   return {
     ...taskAnswers<TaskRead["task"]>(request, normTask),
+    /** Changes the due date only while it is still `from`: the Portal refuses with a conflict when a teammate changed it. */
+    setDue: async (id: string, due: string, from: string | null): Promise<TaskRead["task"]> =>
+      normTask((await request("PATCH", taskPath(id), { due, base: { due: from } }) as { task?: unknown } | null)?.task),
     decide: async (id: string, verdict: Verdict, input: { note?: string; expectedUpdatedAt: number }): Promise<TaskRead["task"]> =>
       normTask((await request("POST", `${taskPath(id)}/${verdict === "approved" ? "approve" : "reject"}`, input) as { task?: unknown } | null)?.task),
   };

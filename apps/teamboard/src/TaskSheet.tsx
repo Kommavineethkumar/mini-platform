@@ -33,6 +33,7 @@ import { usePlanTime } from "./PlanTime";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { useHandOver } from "./HandOver";
+import { HowGoing } from "./HowGoing";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
 import { NewBelow, NewLine, useNewLine, type NewComments } from "./NewComments";
 import { ViaPill } from "./ViaPill";
@@ -943,7 +944,8 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:el.id===COMMENT_BOX?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {linked}
-          {hand.top}
+          <HowGoing api={api} task={task} data={data} comments={comments} meId={meId} locked={saving || !!discard || hand.open} top={hand.top} unsent={hand.unsent}
+            onSaid={() => { onCommented(task.id); setCommentRefresh((n) => n + 1); }} onTask={onSaved} />
           <FinishedNote task={task} data={data} comments={comments} />
           <ReadyNote task={task} data={data} comments={comments} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}

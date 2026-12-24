@@ -1,5 +1,5 @@
 // Answers in the rows of Home's "Needs you", so a person answers where they see it: reply to a mention, say "I have this" to
-// whoever handed them a task or ask them something, and approve a task or send it back (TaskApproval.tsx). Each row draws at most
+// whoever handed them a task or ask them something, say how it is going (SayHow.tsx), and approve a task or send it back (TaskApproval.tsx). Each row draws at most
 // one main and one quiet button beside its own Open, and only for somebody who may write or decide there.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
@@ -7,6 +7,7 @@ import { Button } from "@mini/kit";
 import { canWrite } from "@mini/sdk/conversations";
 import { addressParts, userAddress, type OrgNotification } from "@mini/types";
 import { clip } from "@mini/briefs/answer";
+import { asksHow } from "@mini/briefs/handover";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
 import { useResource } from "../kitx";
@@ -17,10 +18,11 @@ import { handed, handedWords, mayDecideTask, mayWriteMessages, mayWriteTasks, me
 import { begin, checkAnswer, finish, sendAnswer, setAnswer, takeTask, useAnswer, type Answer } from "@mini/briefs/answer-store";
 import { Actions, Done, SayBox, answerKey, busy, holds, meOf, useFollow, useKeep, type Draw } from "./answerParts";
 import { commentPorts, namesOf } from "./answerPorts";
+import { SayHow } from "./SayHow";
 import { TaskApproval } from "./TaskApproval";
 
 type Notice = Extract<NeedItem, { type: "notice" }>;
-interface RowProps {
+export interface RowProps {
   it: Notice;
   /** The list's own way to mark the row read, with the words for when that fails. */
   mark: (id: string, failure: string, also?: readonly string[]) => boolean;
@@ -38,6 +40,7 @@ interface RowProps {
 export function AnswerHere(p: RowProps): ComponentChildren {
   const s = useSession(), n = p.it.notice, me = meOf(s);
   const mine = n.kind === "task_assigned" && addressParts(n.assignee)?.kind === "user";
+  if (n.kind === "task" && asksHow(n.body) === bare(s.me.user.id) && mayWriteTasks(me, n.workspaceId, n.projectId)) return <SayHow {...p} n={n} s={s} />;
   if (n.kind === "task" && mayWriteTasks(me, n.workspaceId, n.projectId)) return <CommentReply {...p} n={n} s={s} />;
   if (n.kind === "message" && mayWriteMessages(me, n.workspaceId, n.projectId)) return <MessageReply {...p} n={n} s={s} />;
   if (n.kind === "task_assigned" && mine && mayWriteTasks(me, n.workspaceId, n.projectId)) return <HandedToMe {...p} n={n} s={s} />;
@@ -48,7 +51,7 @@ export function AnswerHere(p: RowProps): ComponentChildren {
 }
 
 /** An answered row is read: once, also when the answer came through while the row was not on screen. */
-function useMarkRead({ it, mark }: Pick<RowProps, "it" | "mark">, a: Answer, failure: string) {
+export function useMarkRead({ it, mark }: Pick<RowProps, "it" | "mark">, a: Answer, failure: string) {
   const marked = useRef("");
   const { id, readAt } = it.notice;
   useEffect(() => {

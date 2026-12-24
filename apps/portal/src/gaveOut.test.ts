@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { finishedBody, handoverBody, takeBody } from "@mini/briefs/handover";
-import { askBody, changedWords, gaveOut, gaveWords, groupOf, inGroups, isQuiet, mayAsk, saidOf, type GaveRow } from "./gaveOut";
+import { changedWords, gaveOut, gaveWords, groupOf, inGroups, mayAsk, saidOf, type GaveRow } from "./gaveOut";
 import type { MeWorkspace, OrgTask } from "./types";
 
 const now = new Date(2026, 11, 24, 12).getTime(), DAY = 86_400_000;
@@ -44,8 +44,8 @@ describe("which tasks were given out", () => {
 });
 
 describe("what the comments say", () => {
-  const words = (row: GaveRow, ...comments: ReturnType<typeof says>[]) => saidOf(row, comments, "me", now).words;
-  it("claims nothing before the comments are read", () => expect(saidOf(only(), undefined, "me", now).words).toBe(""));
+  const words = (row: GaveRow, ...comments: ReturnType<typeof says>[]) => saidOf(row, comments, "me");
+  it("claims nothing before the comments are read", () => expect(saidOf(only(), undefined, "me")).toBe(""));
   it("says who answered, and that nobody did only while the work has not begun", () => {
     expect(words(only(), says("me", handoverBody("ben", {}), 2))).toBe("No answer yet");
     expect(words(only(), says("me", handoverBody("ben", {}), 2), says("ben", takeBody("me"), 1))).toBe("Ben has this");
@@ -58,27 +58,9 @@ describe("what the comments say", () => {
     // Another person cannot say it for the one who has the task, and neither can a bot.
     expect(words(row, says("cara", finishedBody([], "Not mine"), 1), says("ben", finishedBody([], "Bot"), 1, "bot:ben/scout"))).toBe("");
   });
-  it("follows a question to its answer", () => {
-    const row = only({ columnName: "Doing", updatedAt: now - 9 * DAY }), asked = says("me", askBody("ben", " How  is it\ngoing? "), 2);
-    expect(asked.body).toBe("@{ben} How is it going?");
-    expect(words(row, asked)).toBe("You asked 2 days ago. No answer yet");
-    expect(words(row, asked, says("ben", "Nearly there", 1))).toBe("Ben answered yesterday: Nearly there");
-    expect(words(row, asked, says("ben", takeBody("me"), 1))).toBe("Ben has this");
-    // The task moved after the question: that may be the answer, so nothing is said to be missing.
-    expect(words(only({ columnName: "Doing", updatedAt: now - DAY }), asked)).toBe("");
-  });
 });
 
 describe("asking", () => {
-  it("is offered after three days without a change or a word", () => {
-    const quiet = (row: GaveRow, ...c: ReturnType<typeof says>[]) => isQuiet(row, saidOf(row, c, "me", now), now);
-    const old = only({ updatedAt: now - 5 * DAY });
-    expect(quiet(old)).toBe(true);
-    expect(quiet(only({ updatedAt: now - 2 * DAY }))).toBe(false);
-    expect(quiet(old, says("me", askBody("ben", "Hi"), 1))).toBe(false);
-    expect(quiet(old, says("me", askBody("ben", "Hi"), 4))).toBe(true);
-    expect(quiet(only({ done: true, updatedAt: now - 5 * DAY }))).toBe(false);
-  });
   it("is only for people who may write on the task, and to a person on this portal", () => {
     const at = (ws: string, project = ""): MeWorkspace[] => [{ id: "acct/ws_1", name: "Eng", role: ws, projects: [{ id: "acct/p1", name: "Launch", role: project }] }];
     const may = (w: MeWorkspace[], role = "member", row = only()) => mayAsk(row, w, role);
