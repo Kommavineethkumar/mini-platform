@@ -397,6 +397,7 @@ export function App() {
   /** "Where the week went" (Labs): its dialog is open. */
   const [wentOpen, setWentOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
+  const [makingTasks, setMakingTasks] = useState(false);
   /** "Everyone's day" (Labs): Day has a column for each person. */
   const [together, setTogether] = useState(false);
   /** The panel that goes to a date is open. */
@@ -2284,7 +2285,24 @@ export function App() {
     if (!at || !editing || at.end > now) return null;
     const over: Meeting = { event: editing.id, day: open?.mode === "edit" ? open.day : "", start: at.start, end: at.end };
     const o = leftOver(editing, over), when = dayLabel(at.start);
+    // One step has its own button beside it; more go to the Board with one press, in their order.
+    const todo = o.left.steps.filter((s) => !s.task && !s.done);
+    const makeAll = async () => {
+      if (makingTasks) return;
+      setMakingTasks(true);
+      try {
+        let made = 0, why = "";
+        for (const s of todo) {
+          const r = await talk.makeTask(s, { title: editing.value.title, when }).catch((e: unknown) => ({ is: "refused" as const, why: explain(e) }));
+          if (r.is === "refused") { why = r.why; break; }
+          if (r.is === "made") made++;
+        }
+        const said = made > 0 ? `${made === 1 ? "1 next step is" : `${made} next steps are`} on the Board.` : "";
+        toast([said, why].filter(Boolean).join(" ") || "Someone else was first: they are on the Board already.", !!why);
+      } finally { setMakingTasks(false); }
+    };
     return <AfterMeeting
+      tasks={todo.length > 1 && talk.board && !talk.readOnly ? { count: todo.length, make: () => void makeAll(), busy: makingTasks } : undefined}
       onFollowUp={!canCreate ? undefined : () => planFollowUp(editing, over)}
       onSend={!hasSomething(o) ? undefined : () => {
         mini.intents.send({ intent: "share.text", choose: true, data: { title: editing.value.title, text: summaryText({ title: editing.value.title, when, points: o.points, left: o.left, over: true }), back: eventBack(editing.id, over.day) } })
@@ -2317,7 +2335,7 @@ export function App() {
     // Time blocked out for oneself is no meeting, unless there is something to go through.
     if (alone && points.length === 0) return null;
     const people = [me, o.value.host, ...o.value.attendees].map((p) => ({ id: p.id, name: cut(p.name, NAME_MAX) })).filter((p, i, all) => p.name && !p.id.startsWith("name:") && all.findIndex((q) => q.id === p.id) === i);
-    return <DuringCard key={`${o.id}`} title={o.value.title} meeting={meeting} during={duringOf({ points, left: talk.left(meeting), end: o.value.end, now })} talk={talk} people={people} onOpenEvent={() => openOccurrence(o)} />;
+    return <DuringCard key={`${o.id}`} title={o.value.title} meeting={meeting} points={points} during={duringOf({ points, left: talk.left(meeting), end: o.value.end, now })} talk={talk} people={people} onOpenEvent={() => openOccurrence(o)} />;
   };
   const readyOf = (o: Occurrence) => {
     if (o.id !== readyNow?.id || hiddenReady.has(`${o.private} ${o.id}`)) return null;
