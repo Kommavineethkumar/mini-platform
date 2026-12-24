@@ -1902,7 +1902,7 @@
     {
       "id": "notes.page.links.v1",
       "title": "Pages your notes link to",
-      "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
+      "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. In a team workspace or project also the team's notes, as this device last had them. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
       "input": {
         "type": "object",
         "properties": {},

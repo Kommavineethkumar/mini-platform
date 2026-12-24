@@ -16,6 +16,9 @@ import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/lib
 import { studyKey } from "./study/model";
 import { parseKeptItemInput, parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptDetail, type KeptItemInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 import type { CiteDetails } from "@mini/sdk/cite";
+import { homeKey } from "./home/home";
+import { pdfPageLinks } from "./pageLinks";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
@@ -30,6 +33,7 @@ export type ReaderActions = {
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
   "reader.kept.item.v1": { input: KeptItemInput | undefined; output: KeptDetail };
   "reader.cite.details.v1": { input: { paths: string[] }; output: { documents: { path: string; details: CiteDetails }[] } };
+  "reader.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
 };
 
 const kv = {
@@ -250,6 +254,13 @@ export default defineWorker<ReaderActions>({
       if (details) documents.push({ path, details });
     }
     return { documents };
+  },
+
+  /** `page.links` v1 (pageLinks.ts): the PDFs that came from a web page, for the Browser acting for the person and nobody else. */
+  async "reader.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    const home = await kv.get<unknown>(ctx, homeKey(ctx.context.workspace));
+    return home ? pdfPageLinks(home, await library(ctx, MAX_RECENT), docKey) : { items: [] };
   },
 
   async "reader.widget.continue.v1"(input, ctx) {

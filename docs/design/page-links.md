@@ -54,6 +54,26 @@ The Browser finds the action in Mini's list of actions, and reads the answer wit
 It opens a thing in the app it asked, never in an app the answer names. The limits are in `PAGE_LINKS_LIMITS`: 1,000 things,
 40 pages for one thing, 5,000 pages in all. Past that, the most recently changed stay.
 
+## Which things answer
+
+| App | What is counted | Kept from |
+|---|---|---|
+| Notes | the person's notes; in a team workspace or project also the team's | the copy of the team's notes on this device, without opening their room |
+| Board, Schedule, Canvas, Cookbook, Recipes | tasks, events, boards, recipes | what each app reads for its own list |
+| Agent | the person's chats: an address they typed, a page they attached, a page a run read | the chats themselves |
+| Reader | PDFs downloaded from the web, by the address they came from | the Reader's record of where a PDF is from |
+
+**The Agent** keeps no list of the pages in a chat, and a worker keeps nothing between calls, so it reads the chats: at most 150, for
+at most 2.5 seconds. Chats that hold an address, by the index Mini keeps for search, come first, and the newest first among them. Left
+out: archived and deleted chats, a bot's, mail and task chats, a chat filed under another project than the one in front, and a whole
+chat when any run in it used a private tab, ran Incognito, is walled in a Room or can no longer be checked (`shareRefusal`, the rule
+for `@chat`). A page a run only found in a search or saw as a link is not counted (`apps/agent/src/core/page-links.ts`).
+
+**Not here, and why.** The Portal's documents: finding the link entries takes 6 to 40 requests to the portal for one answer, and the
+app keeps none of them on this device. It needs one read at the portal that answers all link entries at once. The Terminal: a
+session keeps no address, an address in a saved command can carry a key, and no link opens a saved command. A session saved as a
+note is in Notes and counts there.
+
 ## What stays out
 
 - **Private tabs** and **the Agent's tabs**: no look and no chip. With only private tabs open, no app is asked.
