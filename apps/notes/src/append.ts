@@ -5,9 +5,9 @@ import { MAX_TEXT, scanLines, titleSpan } from "./core";
 import { plainTitle } from "./outline/headings";
 
 export type AppendAt = "end" | "top";
-export interface AppendInput { id?: string; title?: string; text: string; heading?: string; at?: AppendAt; replace?: boolean; expectedWorkspace?: string }
+export interface AppendInput { id?: string; title?: string; text: string; heading?: string; at?: AppendAt; replace?: boolean; once?: boolean; expectedWorkspace?: string }
 /** What an append was asked for, checked. Exactly one of `id` and `title` is set (the worker checks the id's own shape). */
-export interface AppendAsk { id?: unknown; title?: string; text: string; heading?: string; at: AppendAt; replace?: true }
+export interface AppendAsk { id?: unknown; title?: string; text: string; heading?: string; at: AppendAt; replace?: true; once?: true }
 
 /** A title or a heading longer than this is a paragraph sent to the wrong field. */
 export const NAME_MAX = 200;
@@ -49,7 +49,15 @@ export function appendAsk(input: unknown): AppendAsk {
   const heading = nameOf(i.heading, "heading");
   if (i.replace !== undefined && i.replace !== null && typeof i.replace !== "boolean") throw new Error('"replace" must be true or false');
   if (i.replace === true && heading === undefined) throw new Error('"replace" needs a "heading": it takes the place of what is under it, never of a whole note');
-  return { ...(byId ? { id: i.id } : {}), ...(title !== undefined ? { title } : {}), text: i.text, ...(heading !== undefined ? { heading } : {}), at: i.at === "top" ? "top" : "end", ...(i.replace === true ? { replace: true as const } : {}) };
+  if (i.once !== undefined && i.once !== null && typeof i.once !== "boolean") throw new Error('"once" must be true or false');
+  if (i.once === true && i.replace === true) throw new Error('"once" adds and "replace" does not, so give one of them');
+  return { ...(byId ? { id: i.id } : {}), ...(title !== undefined ? { title } : {}), text: i.text, ...(heading !== undefined ? { heading } : {}), at: i.at === "top" ? "top" : "end", ...(i.replace === true ? { replace: true as const } : {}), ...(i.once === true ? { once: true as const } : {}) };
+}
+
+/** `once`: the text without the lines the note has already, so a call that is made again (its answer got lost) adds nothing twice. */
+export function notYetIn(markdown: string, text: string): string {
+  const there = new Set(markdown.split(/\r\n|\r|\n/).map((l) => l.trimEnd()));
+  return text.split(/\r\n|\r|\n/).filter((l) => blank(l) || !there.has(l.trimEnd())).join("\n");
 }
 
 const blank = (l: string | undefined): boolean => !l?.trim();

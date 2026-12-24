@@ -60,7 +60,7 @@ afterEach(() => { act(() => { inboxOpen.value = false; render(null, root); }); r
 
 it("shows what was said, and sends a reply that names whoever said it", async () => {
   await show(said("n1", "@{user:u} is 3 PM fine?", 10));
-  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("is 3 PM fine?");
+  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("Is 3 PM fine?");
   act(() => must(button(row("n1"), "Reply")).click());
   await settle();
   const field = must(row("n1").querySelector("textarea"));
@@ -90,7 +90,7 @@ it("shows what was said around it once Reply is pressed, and only then", async (
   expect(row("n1").querySelector(".inbox-said")).toBeNull();
   await press(must(row("n1").querySelector("textarea")), "Escape");
   expect(row("n1").querySelector(".inbox-talk")).toBeNull();
-  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("is 3 PM fine?");
+  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("Is 3 PM fine?");
 });
 
 it("writing in a row is only writing: letters, arrows and presses in the box do nothing else, and Shift+Enter is a new line", async () => {

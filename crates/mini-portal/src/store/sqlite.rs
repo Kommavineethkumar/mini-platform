@@ -1559,6 +1559,8 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     Migration { name: "message_changes", hooks: &[message_change_columns], sql: "SELECT 1;" },
     // Messages kept at the top of their conversation (docs/design/collaboration-framework.md § Kept at the top).
     Migration { name: "message_pins", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_pins(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, by_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY(conversation_id, message_id)) WITHOUT ROWID;" },
+    // What somebody asked their teammates to look at, for the inbox's "Waiting on others" (`org_notifications_look`).
+    Migration { name: "looks_asked", hooks: &[notifications_shape], sql: "SELECT 1;" },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
@@ -1873,6 +1875,8 @@ const ASKED_BACK: &str = "Can I have this back?";
 const WANTED: [&str; 2] = [ASKED_BACK, "Sent back."];
 /// The note that asks somebody to look at work that stays with the person who did it.
 const TO_REVIEW: [&str; 1] = ["Ready for review."];
+/// SQL for a notification of a "Ready for review.": the index `org_notifications_look` is of these.
+const LOOK_ASKED: &str = "state IS NULL AND instr(body, 'Ready for review.') = 1";
 /// SQL for a comment's notification whose text starts with one of `firsts` and names the person it is for.
 fn note_to_reader(firsts: &[&str]) -> String {
     let any = firsts.iter().flat_map(|f| ["@{", "@{user:"].map(|at| format!("instr(body, '{f} {at}' || recipient_id || '}}') = 1"))).collect::<Vec<_>>().join(" OR ");
@@ -1928,6 +1932,7 @@ fn notifications_shape(c: &Connection) -> MiniResult<()> {
         "CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
          CREATE INDEX IF NOT EXISTS org_notifications_task ON org_notifications(task_id);
          CREATE INDEX IF NOT EXISTS org_notifications_conversation ON org_notifications(conversation_id);
+         CREATE INDEX IF NOT EXISTS org_notifications_look ON org_notifications(org_id,sender_id,created_at DESC) WHERE {LOOK_ASKED};
          DELETE FROM org_notifications AS o WHERE {ONE_PER_TASK} AND EXISTS
            (SELECT 1 FROM org_notifications n WHERE n.kind = o.kind AND n.task_id = o.task_id AND n.recipient_id = o.recipient_id
               AND (n.created_at > o.created_at OR (n.created_at = o.created_at AND n.rowid > o.rowid)));
@@ -5701,6 +5706,23 @@ impl SqliteTx<'_> {
             "SELECT created_at FROM org_notifications WHERE kind = 'task_assigned' AND task_id = ?1 AND recipient_id = ?2",
             params![task_id, holder],
             |r| r.get(0),
+        )
+    }
+    /// Tasks of `org` that `user` asked a teammate to look at and that waits for their word: the task, who was asked and when, newest first.
+    /// `answers` is how a comment starts that is one. A task that is done was settled, so it is not here.
+    pub fn looks_asked(&mut self, org: &str, user: &str, answers: &[&str], limit: usize) -> MiniResult<Vec<(String, String, i64)>> {
+        let answered = answers.iter().map(|a| format!("instr(c.body, '{a}') = 1")).collect::<Vec<_>>().join(" OR ");
+        self.many(
+            &format!(
+                "SELECT task_id, recipient_id, MAX(created_at) AS asked FROM org_notifications AS n \
+                 WHERE org_id = ?1 AND sender_id = ?2 AND {LOOK_ASKED} AND {} \
+                 AND EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = n.org_id AND m.user_id = n.recipient_id) \
+                 AND NOT EXISTS (SELECT 1 FROM task_comments c WHERE c.task_id = n.task_id AND c.author_id = n.recipient_id AND c.from_address IS NULL AND c.created_at >= n.created_at AND ({answered})) \
+                 GROUP BY task_id, recipient_id ORDER BY asked DESC, task_id LIMIT ?3",
+                note_to_reader(&TO_REVIEW)
+            ),
+            params![org, user, limit as i64],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
     }
     /// The newest `limit` comments of a task from `since` on, oldest first.

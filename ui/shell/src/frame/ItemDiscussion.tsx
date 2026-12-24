@@ -12,7 +12,7 @@ import { api } from "../api/client";
 import { itemLinkParts } from "@mini/types/itemLink";
 import { announce } from "../state/announce";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, yoursIn, type DiscussionSheet } from "../state/itemDiscussions";
-import { listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, resolvedWords } from "../state/itemDiscussionsLogic";
+import { doneWords, listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, resolvedWords } from "../state/itemDiscussionsLogic";
 import { parseQuestion } from "../state/itemQuestionLogic";
 import { askDraft, followPicks, keepAsk } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
@@ -25,6 +25,7 @@ import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
 import { CommentMenu, DecidedRows, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
 import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
+import { LookOnly } from "./LookOnly";
 import { useMentions, usePeople } from "./MentionList";
 import { StatusHint } from "./StatusHint";
 import { TellMe } from "./TellMe";
@@ -127,6 +128,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
     <>
       <Head titleId={titleId} title={title} sub={app} back={s.back ? () => { discussionSheet.value = { mode: "list", scope: item.scope }; } : undefined}>
         {entry?.with && <div class="idisc-with"><Icon name="users" size={13} /><span>{withWords(entry.with, me)}</span></div>}
+        {entry && doneWords(entry, me) && <div class="idisc-with"><Icon name="check" size={13} /><span>{doneWords(entry, me)}</span></div>}
         {entry?.resolved && <div class="idisc-with"><Icon name="check" size={13} /><span>{resolvedWords(entry.resolved, me)}</span></div>}
         <div class="idisc-acts" ref={handButton}>
           {canWrite && !hand && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(false); setHand(true); }}>Hand to a teammate…</Button>}
@@ -143,7 +145,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
       {t?.status === "ready" && (t.canWrite
         ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand t={t} item={item} onDone={closeHand} />
           : asking ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={() => { toComment.current = false; setAsking(false); }} /> : <Composer key={ref} t={t} item={item} still={toComment.current} put={put} onAsk={() => setAsking(true)} />
-        : <p class="idisc-foot idisc-quiet">You can read this discussion but not write in it.</p>)}
+        : <LookOnly scope={item.scope} item={title} class="idisc-foot">You can read this discussion but not write in it.</LookOnly>)}
     </>
   );
 }

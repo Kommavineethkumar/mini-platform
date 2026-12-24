@@ -36,11 +36,14 @@ export function nextCheck(w: Pick<Watch, "every" | "at">, now: number, power?: P
 
 /**
  * After a failed one: sooner than usual at first, since most failures pass, then further and further apart, up to a day (or the
- * watch's own pace when that is slower). `retryAfter` (ms) is what the site asked for.
+ * watch's own pace when that is slower). `retryAfter` (ms) is what the site asked for. One that will not pass by itself is looked at
+ * once more, to be sure (`n`: times in a row for this same reason), and then once a day.
  */
-export function nextAfterFail(w: Pick<Watch, "every" | "at">, fails: number, p: ProblemCode, now: number, retryAfter = 0): number {
+export function nextAfterFail(w: Pick<Watch, "every" | "at">, fails: number, p: ProblemCode, now: number, retryAfter = 0, n = fails): number {
   const usual = w.every * MINUTE;
-  const wait = lasting(p) ? Math.max(usual, DAY) : p === "slow_down" ? Math.max(usual, HOUR) * 2 ** Math.min(fails - 1, 4)
+  if (p === "no_connection") return now + 15 * MINUTE;
+  if (p === "blocked") return now + HOUR; // asks the policy, not the site
+  const wait = lasting(p) ? (n < 2 ? (p === "human_check" ? HOUR : 20 * MINUTE) : Math.max(usual, DAY)) : p === "slow_down" ? Math.max(usual, HOUR) * 2 ** Math.min(fails - 1, 4)
     : fails <= 2 ? Math.min(usual, fails * 20 * MINUTE) : usual * 2 ** Math.min(fails - 2, 6);
   return now + Math.max(Math.min(wait, Math.max(DAY, usual)), Math.min(retryAfter, 7 * DAY));
 }

@@ -47,7 +47,7 @@ describe("labs", () => {
     expect(labOn(undefined, true)).toBe(true);
     expect(labOn("false", true)).toBe(true);
     expect(labOn(false, true)).toBe(false);
-    const dflt = { kin: true, point: true, pointlive: false, makeapp: false, paper: false, customs: false, touch: true, bar: true, baranswers: false, premended: true, recall: false, seams: false, gravity: true, tide: true, tidesnooze: false, tideline: false, copycall: false, hyper: false, cairn: false, journal: false, receipt: true, pair: false, talkpoint: false, mise: false, moving: false, tape: false, wipe: false, leash: false, desktop: false, backdrop: false, a11ypreview: true, seasons: false, glance: false, glide: false, agentids: false, reel: false, quiet: false, zoomout: false, rim: false, rehearse: false, fifteen: false, intenttile: false, kind: false, cables: false, nextthing: false, door: false, dashwrite: false, materials: false, focusdim: false, lanes: false, deskhour: false, sayit: false, grow: false, recdo: false, surface: false, fork: false, tabletrooms: false, sayland: false, chromeond: false, remotehand: false, circleit: false, baton: false, desktab: false, commons: false, pointertail: false, cuesheet: false, drift: false, attention: false, islandcc: false, runcard: false, phonetoday: false, street: false, phoneshell: false, libblocked: false, addonperf: false, enginesites: false, closedtabs: false, sitecards: false, librollback: false, typedfields: false, wentto: false, sendplace: false, molt: false, unfold: false, projects: false, otherschedules: false, tilt: false, fledge: false, tabcards: false, winpicture: false, siteswait: false, widgetglance: false, keepwidget: false };
+    const dflt = { kin: true, point: true, pointlive: false, makeapp: false, paper: false, customs: false, touch: true, bar: true, baranswers: false, premended: true, recall: false, seams: false, gravity: true, tide: true, tidesnooze: false, tideline: false, copycall: false, hyper: false, cairn: false, journal: false, receipt: true, pair: false, talkpoint: false, mise: false, moving: false, tape: false, wipe: false, leash: false, desktop: false, backdrop: false, a11ypreview: true, seasons: false, glance: false, glide: false, agentids: false, reel: false, quiet: false, zoomout: false, rim: false, rehearse: false, fifteen: false, intenttile: false, kind: false, cables: false, nextthing: false, door: false, dashwrite: false, materials: false, focusdim: false, lanes: false, deskhour: false, sayit: false, grow: false, recdo: false, surface: false, fork: false, tabletrooms: false, sayland: false, chromeond: false, remotehand: false, circleit: false, baton: false, desktab: false, commons: false, pointertail: false, cuesheet: false, drift: false, attention: false, islandcc: false, runcard: false, phonetoday: false, street: false, phoneshell: false, libblocked: false, addonperf: false, enginesites: false, closedtabs: false, sitecards: false, pieces: false, librollback: false, typedfields: false, wentto: false, sendplace: false, molt: false, unfold: false, projects: false, projectevents: false, pagesacross: false, otherschedules: false, tilt: false, fledge: false, tabcards: false, winpicture: false, siteswait: false, widgetglance: false, keepwidget: false, acrossday: false, keptonhome: false };
     expect(coreLabsFrom(undefined)).toEqual(dflt);
     expect(coreLabsFrom({})).toEqual(dflt);
   });
@@ -194,6 +194,25 @@ describe("labs", () => {
     expect(SECTION_KEYWORDS.labs).toContain("Widgets at a glance");
     expect(ROW_IDS.labs?.["widgets at a glance"]).toBe(labRowId("widgetglance"));
     expect(ROW_IDS.labs?.["all widgets"]).toBe(labRowId("widgetglance"));
+  });
+
+  it("Keep things on Home is a core switch, off by default, and found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "keptonhome");
+    expect(lab).toMatchObject({ name: "Keep things on Home", switch: { kind: "core", key: "labs.keptOnHome" } });
+    expect(lab?.defaultOn).toBeUndefined();
+    expect(coreLabsFrom({ "labs.keptOnHome": true }).keptonhome).toBe(true);
+    expect(ROW_IDS.labs?.["keep things on home"]).toBe(labRowId("keptonhome"));
+    expect(ROW_IDS.labs?.["keep on home"]).toBe(labRowId("keptonhome"));
+  });
+
+  it("Today across your workspaces is a core switch, off by default, and found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "acrossday");
+    expect(lab).toMatchObject({ name: "Today across your workspaces", switch: { kind: "core", key: "labs.acrossDay" } });
+    expect(lab?.defaultOn).toBeUndefined();
+    expect(coreLabsFrom({ "labs.acrossDay": true }).acrossday).toBe(true);
+    expect(SECTION_KEYWORDS.labs).toContain("Today across your workspaces");
+    expect(ROW_IDS.labs?.["today across your workspaces"]).toBe(labRowId("acrossday"));
+    expect(ROW_IDS.labs?.["events in all my workspaces"]).toBe(labRowId("acrossday"));
   });
 
   it("Keep a widget on screen is a core switch, off by default, and found in Settings", () => {
@@ -376,6 +395,16 @@ describe("labs", () => {
     expect(ROW_IDS.labs?.["live cards for websites"]).toBe(labRowId("sitecards"));
   });
 
+  it("Live pieces of websites is a core switch, off by default, and found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "pieces");
+    expect(lab).toMatchObject({ name: "Live pieces of websites", switch: { kind: "core", key: "labs.pieces" } });
+    expect(lab?.defaultOn).toBeUndefined();
+    expect(coreLabsFrom({ "labs.pieces": true }).pieces).toBe(true);
+    expect(coreLabsFrom({}).pieces).toBe(false);
+    expect(SECTION_KEYWORDS.labs).toContain("Live pieces of websites");
+    expect(ROW_IDS.labs?.["live pieces of websites"]).toBe(labRowId("pieces"));
+  });
+
   it("Make an app from this is a core switch, off by default, in Builder's group, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "makeapp");
     if (!lab) throw new Error("no makeapp lab");
@@ -397,6 +426,22 @@ describe("labs", () => {
     for (const w of ["Your events from other workspaces", "Other schedules"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("otherschedules"));
+    }
+  });
+
+  it("Events in projects is a core switch beside Projects, off by default, needs it, and says who is not told", () => {
+    const lab = LABS.find((l) => l.id === "projectevents");
+    if (!lab) throw new Error("no projectevents lab");
+    expect(lab).toMatchObject({ name: "Events in projects", switch: { kind: "core", key: "labs.projectEvents" }, place: "sidebar", alsoNeeds: "projects" });
+    expect(lab.defaultOn).toBeUndefined();
+    expect(LABS[LABS.indexOf(lab) - 1]?.id).toBe("projects");
+    expect(coreLabsFrom({ "labs.projectEvents": true }).projectevents).toBe(true);
+    expect(labWaitsOn(lab, { projectevents: true, projects: false })?.name).toBe("Projects");
+    for (const said of ["It stays on this device", "nobody else sees", "the Agent is not told", "It needs Projects to be on"]) expect(lab.sentence).toContain(said);
+    expect(lab.sentence.length).toBeLessThanOrEqual(320);
+    for (const w of ["Events in projects", "Add an event to a project"]) {
+      expect(SECTION_KEYWORDS.labs).toContain(w);
+      expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("projectevents"));
     }
   });
 
@@ -490,8 +535,30 @@ describe("labs", () => {
     expect(coreLabsFrom({ labs: { customs: true } })).toMatchObject({ kin: true, customs: true, paper: false });
   });
 
+  it("Pages across workspaces is a core switch, off by default, and found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "pagesacross");
+    expect(lab).toMatchObject({ name: "Pages across workspaces", switch: { kind: "core", key: "labs.pagesacross" }, place: "sidebar" });
+    expect(lab?.defaultOn).toBeUndefined();
+    expect(coreLabsFrom({ "labs.pagesacross": true }).pagesacross).toBe(true);
+    expect(SECTION_KEYWORDS.labs).toContain("Pages across workspaces");
+    expect(ROW_IDS.labs?.["move tabs to another workspace"]).toBe(labRowId("pagesacross"));
+  });
+
+  it("History by workspace lives in the Browser, off by default, says who cannot read it, and is found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "workspacehistory");
+    if (!lab) throw new Error("no workspacehistory lab");
+    expect(lab).toMatchObject({ name: "History by workspace", switch: { kind: "app", app: BROWSER_APP, key: "labsWorkspaceHistory" } });
+    expect(lab.defaultOn).toBeUndefined();
+    expect(lab.sentence).toContain("No Agent or other app can read which workspace a page was opened in");
+    expect(labNeeds(lab, new Set())).toBe("Browser");
+    for (const w of ["History by workspace", "Pages from this workspace"]) {
+      expect(SECTION_KEYWORDS.labs).toContain(w);
+      expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("workspacehistory"));
+    }
+  });
+
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "wentto", "sendplace", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "helperstory", "annotate", "wipe", "review", "diagram", "boardtalk", "flow", "lantern", "ports", "loops", "tallies", "gaps", "sprout", "turn", "borrow", "cursorchat", "laser", "edgemarks", "follow", "spotlight", "rollcall", "framehop", "mapfaces", "cheer", "peek", "boardtimer", "measure", "focusframe", "dotvote", "tidyup", "boardfind", "listnotes", "speakernotes", "boardtime", "boardthings", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "nocode", "firstlook", "agentids", "reel", "zoom", "readerzoom", "study", "studyreview", "pdfchanges", "keyfacts", "termsexplained", "pagebeside", "copytable", "pdfreferences", "readaloud", "formblanks", "chaptertime", "pdfreviewmarks", "teammarks", "phonepresent", "passon", "readto", "learnwords", "pdfechoes", "tablemath", "papertag", "keepdates", "reviewthrough", "cutout", "fillsign", "coverpdf", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "livedoor", "invite", "faces", "teamspace", "sessionlooks", "lightup", "draw", "catchmeup", "undotogether", "catchup", "activity", "hostnotes", "pins", "reactions", "livenotify", "pointers", "stacks", "creativesound", "creativeprofile", "stickers", "marks", "actionitems", "steady", "present", "round", "welcome", "warmups", "reveal", "play", "occasions", "overdays", "helper", "hostplan", "followhost", "givefloor", "namesoff", "templates", "holdmove", "launchcard", "lanelife", "thumbreach", "lobby", "crmotion", "together", "sorttogether", "wrapupcreative", "kudos", "tactile", "buildalong", "boardmap", "mediacards", "remix", "asks", "huddle", "breakout", "rewind", "park", "agree", "coins", "calmroom", "decide", "cardlinks", "tipscreative", "games", "pour", "pourcreative", "creativecommands", "pourbuilder", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "copilot", "capitalwords", "plandayhours", "fillhours", "hourtargets", "river", "wrapup", "lookcloser", "calmboard", "dayparts", "leftoff", "blockersstay", "healthweeks", "roundup", "whosin", "sayitshort", "whatholds", "saidanddone", "nexttotasks", "walkboard", "whohasroom", "quietcards", "sinceyou", "tasksfromlist", "columnroom", "severaltasks", "dueahead", "plantoday", "taskseverywhere", "inboxbrief", "walkcheckin", "herealready", "comesround", "messagesbrief", "focustasks", "parkthought", "besthours", "nextstep", "blockplan", "quietdial", "siteswait", "plannednext", "focusgoal", "findtime", "holdfocus", "secondclock", "typeevent", "dayload", "endearly", "sharefree", "everyonesday", "notetodos", "newsshort", "fittasks", "otherschedules", "repeatweek", "appdates", "datetime", "datedone", "weekwent", "workhours", "bring", "getready", "earliertimes", "afterwards", "during", "nextSteps", "findSaid", "catchUp", "eventtasks", "todos", "todaynote", "quickinsert", "outline", "findnote", "relatednotes", "noteconnections", "followup", "notetables", "tableask", "asknotes", "notetemplates", "keptlists", "notepictures", "picknotes", "tidytags", "noteparts", "noteformat", "livemarks", "bringback", "movewords", "notecards", "gothrough", "printnote", "teamnote", "reword", "notecomments", "notereads", "filepreviews", "filetables", "pickseveral", "filespace", "comparefiles", "foldernote", "filenames", "filetree", "filesgit", "sharedfiles", "clearcopies", "askfolder", "editpicture", "morekinds", "filefinder", "fileflags", "foldersetup", "newhere", "foldercheckpoint", "picturesready", "zipfiles", "cleanpapers", "lookphotos", "pdfpages", "filestory", "filestable", "smallpdf", "grid", "parts", "bothviews", "filechanges", "gitchanges", "codeleftoff", "branchwork", "runerrors", "twofiles", "fileproblems", "replacefiles", "jsonview", "logview", "database", "filelines", "linecomments", "edittogether", "codeguides", "commitfiles", "runandfix", "findnames", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "routineweek", "rundetail", "recipefile", "stepfails", "recipeideas", "recipeshere", "pagewatch", "recipewhen", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "practice", "pagechecks", "pagecalls", "testrows", "testcompare", "testwatch", "testagent", "comparepages", "pagelinks", "cookienotices", "darkpages", "filldetails", "pagemarkup", "pageguide", "collectpage", "islandcc", "widgetglance", "keepwidget", "runcard", "phonetoday", "street", "phoneshell", "termdrop", "cmdlist", "openerrors", "afterfail", "stickycmd", "localsite", "outputfilter", "coversecrets", "termsetups", "sessionnote", "scripts", "repeatrun", "termsay", "libblocked", "addonperf", "enginesites", "genui", "comparesources", "rapid", "pointat", "compare", "words", "look", "ideas", "another", "carryapp", "apppics", "appnotes", "otherways", "versions", "askabout", "appsends", "appopens", "appsources", "apprealpreview", "allsizes", "lineup", "wherechanged", "watchwork", "plansteps", "timesplit", "planactual", "costsplit", "awayrecap", "spendpace", "liveboard", "outsideboards", "boardkits", "projects", "closedtabs", "player", "sitecards", "makeapp", "translate", "stepnarrate", "librollback", "typedfields", "molt", "framerefused", "droplet", "fanout", "fanoutcreative", "liveahead", "elsewhere", "take", "togetherbuilder", "winpicture", "heard", "livewindow", "livewindownotes", "fledge", "tilt", "unfold", "tabcards", "trailcanvas", "trailcreative", "trailbuilder"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "wentto", "sendplace", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "helperstory", "annotate", "wipe", "review", "diagram", "boardtalk", "flow", "lantern", "ports", "loops", "tallies", "gaps", "sprout", "turn", "borrow", "cursorchat", "laser", "edgemarks", "follow", "spotlight", "rollcall", "framehop", "mapfaces", "cheer", "peek", "boardtimer", "measure", "focusframe", "dotvote", "tidyup", "boardfind", "listnotes", "outandback", "speakernotes", "boardtime", "boardthings", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "nocode", "firstlook", "agentids", "reel", "zoom", "readerzoom", "study", "studyreview", "pdfchanges", "keyfacts", "termsexplained", "pagebeside", "copytable", "pdfreferences", "readaloud", "formblanks", "chaptertime", "pdfreviewmarks", "teammarks", "phonepresent", "passon", "readto", "learnwords", "pdfechoes", "tablemath", "papertag", "keepdates", "reviewthrough", "cutout", "fillsign", "coverpdf", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "livedoor", "invite", "faces", "teamspace", "sessionlooks", "lightup", "draw", "catchmeup", "undotogether", "catchup", "activity", "hostnotes", "pins", "reactions", "livenotify", "pointers", "stacks", "creativesound", "creativeprofile", "stickers", "marks", "actionitems", "steady", "present", "round", "welcome", "warmups", "reveal", "play", "occasions", "overdays", "helper", "hostplan", "followhost", "givefloor", "namesoff", "templates", "holdmove", "launchcard", "lanelife", "thumbreach", "lobby", "crmotion", "together", "sorttogether", "wrapupcreative", "kudos", "tactile", "buildalong", "boardmap", "mediacards", "remix", "asks", "huddle", "breakout", "rewind", "park", "agree", "coins", "calmroom", "decide", "cardlinks", "tipscreative", "games", "pour", "pourcreative", "creativecommands", "pourbuilder", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "copilot", "capitalwords", "plandayhours", "fillhours", "hourtargets", "river", "wrapup", "lookcloser", "calmboard", "dayparts", "leftoff", "blockersstay", "healthweeks", "roundup", "whosin", "sayitshort", "whatholds", "saidanddone", "nexttotasks", "walkboard", "whohasroom", "quietcards", "sinceyou", "tasksfromlist", "columnroom", "severaltasks", "dueahead", "plantoday", "taskseverywhere", "inboxbrief", "walkcheckin", "herealready", "comesround", "messagesbrief", "focustasks", "parkthought", "besthours", "nextstep", "blockplan", "quietdial", "siteswait", "plannednext", "focusgoal", "findtime", "holdfocus", "secondclock", "typeevent", "dayload", "endearly", "sharefree", "everyonesday", "notetodos", "newsshort", "fittasks", "otherschedules", "repeatweek", "appdates", "datetime", "datedone", "weekwent", "workhours", "bring", "getready", "earliertimes", "afterwards", "during", "nextSteps", "findSaid", "catchUp", "eventtasks", "pointSets", "todos", "todaynote", "quickinsert", "outline", "findnote", "relatednotes", "noteconnections", "followup", "notetables", "tableask", "asknotes", "notetemplates", "keptlists", "notepictures", "picknotes", "tidytags", "noteparts", "noteformat", "livemarks", "bringback", "movewords", "notecards", "gothrough", "printnote", "teamnote", "reword", "notecomments", "notereads", "todowho", "filepreviews", "filetables", "pickseveral", "filespace", "comparefiles", "foldernote", "filenames", "filetree", "filesgit", "sharedfiles", "clearcopies", "askfolder", "editpicture", "morekinds", "filefinder", "fileflags", "foldersetup", "newhere", "foldercheckpoint", "picturesready", "zipfiles", "cleanpapers", "lookphotos", "pdfpages", "filestory", "filestable", "smallpdf", "grid", "parts", "bothviews", "filechanges", "gitchanges", "codeleftoff", "branchwork", "runerrors", "twofiles", "fileproblems", "codehelp", "replacefiles", "jsonview", "logview", "database", "filelines", "linecomments", "edittogether", "codeguides", "commitfiles", "runandfix", "findnames", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "routineweek", "rundetail", "recipefile", "stepfails", "recipeideas", "recipeshere", "pagewatch", "recipewhen", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "practice", "pagechecks", "pagecalls", "testrows", "testcompare", "testwatch", "testpretend", "testagent", "comparepages", "pagelinks", "sametab", "cookienotices", "darkpages", "filldetails", "workspacehistory", "pagemarkup", "pageguide", "collectpage", "islandcc", "widgetglance", "acrossday", "keptonhome", "keepwidget", "runcard", "phonetoday", "street", "phoneshell", "termdrop", "cmdlist", "openerrors", "afterfail", "stickycmd", "localsite", "outputfilter", "coversecrets", "termsetups", "sessionnote", "scripts", "repeatrun", "termsay", "libblocked", "addonperf", "enginesites", "genui", "comparesources", "rapid", "pointat", "compare", "words", "look", "ideas", "another", "carryapp", "apppics", "appnotes", "otherways", "versions", "askabout", "appsends", "appopens", "appsources", "apprealpreview", "allsizes", "lineup", "wherechanged", "watchwork", "plansteps", "timesplit", "planactual", "costsplit", "awayrecap", "spendpace", "liveboard", "outsideboards", "boardkits", "projects", "projectevents", "pagesacross", "closedtabs", "player", "sitecards", "pieces", "makeapp", "translate", "stepnarrate", "librollback", "typedfields", "molt", "framerefused", "droplet", "fanout", "fanoutcreative", "liveahead", "elsewhere", "take", "togetherbuilder", "winpicture", "heard", "livewindow", "livewindownotes", "fledge", "tilt", "unfold", "tabcards", "trailcanvas", "trailcreative", "trailbuilder"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
     expect(new Set(LABS.map((l) => l.id)).size).toBe(LABS.length);
@@ -572,6 +639,17 @@ describe("labs", () => {
     for (const w of ["What links to this page", "Backlinks"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("pagelinks"));
+    }
+  });
+  it("A link goes to the page you already have open lives in the Browser, off by default, and found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "sametab");
+    if (!lab) throw new Error("no sametab lab");
+    expect(lab).toMatchObject({ name: "A link goes to the page you already have open", switch: { kind: "app", app: BROWSER_APP, key: "labsSameTab" } });
+    expect(lab.defaultOn).toBeUndefined();
+    expect(labNeeds(lab, new Set())).toBe("Browser");
+    for (const w of ["A link goes to the page you already have open", "Duplicate tabs from links"]) {
+      expect(SECTION_KEYWORDS.labs).toContain(w);
+      expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("sametab"));
     }
   });
 
