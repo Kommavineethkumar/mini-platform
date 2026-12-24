@@ -2390,7 +2390,8 @@
       "refreshSec": 60,
       "placements": [
         "sidebar",
-        "topbar"
+        "topbar",
+        "dashboard"
       ],
       "privacy": "private",
       "options": [
@@ -2404,7 +2405,8 @@
               "label": "None yet"
             }
           ],
-          "from": "recipes.widget.recipes.v1"
+          "from": "recipes.widget.recipes.v1",
+          "title": true
         }
       ],
       "preview": {

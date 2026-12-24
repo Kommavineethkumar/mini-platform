@@ -2231,9 +2231,10 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   /** What "Choose what it shows…" offers for that widget. */
   async "recipes.widget.recipes.v1"(input, ctx) {
-    const [recipes, recent] = await Promise.all([allRecipes(ctx), kv.get<RunRecord[]>(ctx, KEY.recent)]);
-    const choices = recipeChoices(recipes, recent ?? [], typeof input?.recipe === "string" ? input.recipe : undefined).slice(0, 100);
-    return { choices, ...(choices.length ? {} : { none: "Make a recipe in Recipes, or take a ready-made one, and you can run it from here." }) };
+    const [recipes, recent] = await Promise.all([allRecipes(ctx), kv.get<RunRecord[]>(ctx, KEY.recent)]), find = typeof input?.find === "string" ? input.find : "";
+    const choices = recipeChoices(recipes, recent ?? [], typeof input?.recipe === "string" ? input.recipe : undefined, find);
+    if (find) return { choices: choices.slice(0, 100) };
+    return { choices: choices.slice(0, 100), ...(choices.length > 100 ? { more: true } : {}), ...(choices.length ? {} : { none: "Make a recipe in Recipes, or take a ready-made one, and you can run it from here." }) };
   },
 
   async "recipes.launcher.recipes.v1"(input, ctx) {

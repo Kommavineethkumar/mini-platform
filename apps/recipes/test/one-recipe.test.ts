@@ -13,9 +13,11 @@ const run = (over: Partial<RunRecord> = {}): RunRecord => ({ id: "x", recipeId: 
 const card = (over: Partial<Parameters<typeof oneRecipeWidget>[0]> = {}) => { const w = oneRecipeWidget({ recipe: recipe(), asked: true, runs: [], marks: [], ...over }, NOW); expect(checkWidgetData(w)).toBeNull(); expect((w.glance?.text ?? "").length).toBeLessThanOrEqual(24); return w; };
 
 describe("the card of one recipe", () => {
-  it("has its name and one Run button, and says nothing private in the glance", () => {
+  it("is called by its recipe, says its name once, has one Run button, and says nothing private in the glance", () => {
     const w = card();
-    expect([w.chosen, w.items?.[0]?.title, w.items?.[0]?.private, w.glance?.text]).toEqual([{ text: "Tidy up" }, "Tidy up", true, "Not run yet"]);
+    expect([w.chosen, w.items?.map((i) => [i.title, i.private]), w.glance?.text]).toEqual([{ text: "Tidy up" }, [["Moves old files", true]], "Not run yet"]);
+    expect(manifest.widgets.find((x) => x.id === "run")?.options?.map((o) => (o as { title?: boolean }).title)).toEqual([true]);
+    expect(card({ recipe: recipe({ description: "" }) }).items?.[0]?.title).toBe("Ready to run");
     expect(w.actions).toEqual([{ id: "recipes.run.v1", label: "Run", icon: "play", input: { id: "tidy" } }]);
   });
 
@@ -35,7 +37,7 @@ describe("the card of one recipe", () => {
     expect(w.actions).toEqual([{ id: "recipes.run.stop.v1", label: "Stop", icon: "stop", input: { runId: "run_1" }, done: "Stopping after this step" }]);
     expect([w.items?.length, w.glance?.text]).toEqual([1, "Running"]);
     const s = card({ marks: [mark], stopping: new Map([["run_1", NOW]]) });
-    expect([s.actions, s.items?.[0]?.subtitle]).toEqual([undefined, "Stops after this step"]);
+    expect([s.actions, s.items?.[0]?.title]).toEqual([undefined, "Stops after this step"]);
     // One that was cut off never says it ended: a while after Stop, it can be run again.
     expect(card({ marks: [mark], stopping: new Map([["run_1", NOW - 3 * 60_000]]) }).actions?.[0]?.label).toBe("Run");
     // A mark left behind by a Mini that was closed is no run.
@@ -64,6 +66,7 @@ describe("the card of one recipe", () => {
   it("offers the ones run lately first, and says which open their page", () => {
     const list = [recipe({ id: "b", title: "Ready", builtin: true }), recipe({ id: "p", title: "Ready, asks", builtin: true, prompt: "x" }), recipe({ id: "m", title: "Mine" }), recipe({ id: "l", title: "Lately", builtin: true })];
     expect(recipeChoices(list, [run({ recipeId: "l" })]).map((c) => c.label)).toEqual(["Lately", "Mine", "Ready", "Ready, asks"]);
+    expect(recipeChoices(list, [], undefined, "ready").map((c) => c.label)).toEqual(["Ready", "Ready, asks"]);
     expect(recipeChoices(list, [], "p")[0]).toEqual({ value: "p", label: "Ready, asks", hint: "Goes on with the Agent" });
   });
 
@@ -99,6 +102,11 @@ describe("the worker", () => {
     await worker["recipes.run.stop.v1"]({ runId: "run_99999" }, f.ctx);
     expect((await read()).glance?.text).toBe("Stopping");
     expect((await worker["recipes.widget.run.v1"]({ recipe: "nope" }, f.ctx)).chosen?.gone).toBe("recipe");
-    expect((await worker["recipes.widget.recipes.v1"]({}, f.ctx)).choices.length).toBeGreaterThan(3);
+    const all = await worker["recipes.widget.recipes.v1"]({}, f.ctx);
+    expect([all.choices.length > 3, all.more]).toEqual([true, undefined]);
+    expect((await worker["recipes.widget.recipes.v1"]({ find: "tidy up" }, f.ctx)).choices.map((c) => c.value)).toEqual(["tidy"]);
+    for (let i = 0; i < 100; i++) await set(`${KEY.recipe}r${i}`, recipe({ id: `r${i}`, title: `Mine ${i}` }));
+    const many = await worker["recipes.widget.recipes.v1"]({}, f.ctx);
+    expect([many.choices.length, many.more]).toEqual([100, true]);
   });
 });

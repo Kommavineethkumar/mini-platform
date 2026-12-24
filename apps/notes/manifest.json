@@ -3046,7 +3046,8 @@
       "refreshSec": 120,
       "placements": [
         "sidebar",
-        "topbar"
+        "topbar",
+        "dashboard"
       ],
       "privacy": "private",
       "options": [
@@ -3060,7 +3061,8 @@
               "label": "None yet"
             }
           ],
-          "from": "notes.widget.notes.v1"
+          "from": "notes.widget.notes.v1",
+          "title": true
         }
       ],
       "preview": {
