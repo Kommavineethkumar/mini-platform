@@ -15,7 +15,7 @@ import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, wo
 import { River } from "./RiverView";
 import { FindTime } from "./FindTimeView";
 import { HoldFocusLine } from "./HoldFocusLine";
-import { PlanDay } from "./PlanDay";
+import { PlanDay } from "./PlanDayLine";
 import { PlannedNow } from "./PlannedNow";
 import type { PlanItem } from "./planRecord";
 import { focusIsHere } from "./planSources";
@@ -267,7 +267,7 @@ export function App() {
   const noteTodosRef = useRef(labs.noteTodos);
   noteTodosRef.current = labs.noteTodos;
   const asked = (s: (typeof OVERLAY_SOURCES)[number]) => shownRef.current[s] && (s !== "notes" || noteTodosRef.current);
-  // "Plan today in one pass" (Labs, PlanDay.tsx): the blocks it added, how often it was asked for, and whether its line is up.
+  // "Plan today in one pass" (Labs, PlanDayLine.tsx): the blocks it added, how often it was asked for, and whether its line is up.
   const plan = usePlanBook(labs.planDay);
   const [planAsked, setPlanAsked] = useState(0);
   const [planLine, setPlanLine] = useState(false);

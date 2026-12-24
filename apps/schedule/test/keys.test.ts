@@ -14,6 +14,12 @@ it("jumps to search on / when nothing is being typed", () => {
   expect(shortcutFor(key("x"))).toBeNull();
 });
 
+it("asks for the plan of the day on P, never while something is typed", () => {
+  expect(shortcutFor(key("p"))).toBe("plan");
+  expect(shortcutFor(key("p", { ctrlKey: true }))).toBeNull();
+  expect(shortcutFor(key("p", { target: inside("input") }))).toBeNull();
+});
+
 it("steps with the arrows only when focus rests on the page, and goes to today on T", () => {
   expect(shortcutFor(key("t"))).toBe("today");
   expect(shortcutFor(key("ArrowLeft"))).toBe("previous");

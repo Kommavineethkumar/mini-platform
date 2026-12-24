@@ -26,7 +26,17 @@ export class FakeRoom {
     return row;
   });
   remove = vi.fn(async (id: string) => { this.rows = this.rows.filter((r) => r.id !== id); this.tell(); });
-  batch = vi.fn(async () => {});
+  /** Create or change only at the version named, all or nothing, as the room checks a batch before it sends it. */
+  batch = vi.fn(async (ops: ({ op: "set"; id: string; value: unknown; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number })[], o?: { onApplied?: (i: number, seq: number) => void }) => {
+    if (ops.some((x) => x.ifSeq !== undefined && x.ifSeq !== (this.get(x.id)?.seq ?? 0))) throw new Error("Someone else changed this.");
+    ops.forEach((x, i) => {
+      this.rows = this.rows.filter((r) => r.id !== x.id);
+      const seq = ++this.seq;
+      if (x.op === "set") this.rows = [...this.rows, { id: x.id, value: x.value, seq }];
+      o?.onApplied?.(i, seq);
+    });
+    this.tell();
+  });
   subscribe = () => () => {};
   close = () => {};
 }
@@ -50,8 +60,9 @@ export const lab = {
   privateError: undefined as Error | undefined,
   kv: new Map<string, unknown>(),
   kvFails: false,
-  cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
+  cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown; replacement?: { value?: unknown } }): Promise<unknown> => {
     if (lab.kvFails) throw new Error("storage is off");
+    if (op === "compareExchange") { lab.kv.set(input.key, input.replacement?.value); return { swapped: true }; }
     if (op === "set") { lab.kv.set(input.key, input.value); return {}; }
     return { value: lab.kv.get(input.key) };
   }),

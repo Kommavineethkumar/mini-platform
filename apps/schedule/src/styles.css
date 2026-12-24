@@ -552,6 +552,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .planned-now li .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .planned-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); }
 .planned-said { color: var(--muted); font-size: var(--fs-sm); }
+/* Empty, it stays in the page so that what appears in it is announced, and takes no room. */
+.planned-said:empty { margin-right: calc(-1 * var(--sp-15)); }
 /* A narrow pane: the day lies above the things, as wide as the pane, and stays in sight while they scroll. */
 @media (max-width: 640px) {
   .plan-body:has(> .plan-side) { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }

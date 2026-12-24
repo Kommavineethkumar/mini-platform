@@ -1,5 +1,5 @@
 // "Plan today in one pass" (Labs, `labsPlanDay`, off by default): the person's open things for a day, laid into the time that is
-// really free on it. Pure: planSources.ts asks the apps, PlanDayDialog.tsx draws and PlanDay.tsx writes.
+// really free on it. Pure: planSources.ts asks the apps, PlanDayDialog.tsx draws and PlanDayLine.tsx writes.
 //
 // The things are the person's own Board tasks (past their date, due that day, or under way) and the dated to-dos in their notes.
 // The free time is the working day the Agenda and the other Labs use (8 AM to 6 PM), less what they host or are on, their Only

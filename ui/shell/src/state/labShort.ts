@@ -323,6 +323,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
+  planday: "Your tasks and to-dos for today, laid between your meetings in one press.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

@@ -81,10 +81,12 @@ export function PlanDayDialog(p: PlanDayDialogProps) {
     waited.current = false;
     if (document.activeElement?.closest(".plan-dialog")) list.current?.querySelector<HTMLElement>("input")?.focus({ preventScroll: true });
   }, [loaded]);
-  const change = (next: Layout, key: string, act: string) => { setTold(null); back.current = { key, act }; setMine(next); };
+  // Ticked again at once, a thing goes back to where it was.
+  const off = useRef<{ key: string; was: Layout } | null>(null);
+  const change = (next: Layout, key: string, act: string) => { setTold(null); off.current = null; back.current = { key, act }; setMine(next); };
   const tick = (t: Thing, yes: boolean) => {
-    if (!yes) { change(without(layout, t.key), t.key, "tick"); return; }
-    const next = withThing(have, layout, rooms, t.key);
+    if (!yes) { change(without(layout, t.key), t.key, "tick"); off.current = { key: t.key, was: layout }; return; }
+    const next = off.current?.key === t.key ? off.current.was : withThing(have, layout, rooms, t.key);
     if (next) {
       const [was, is] = [layout.minutes[t.key] ?? t.minutes, next.minutes[t.key] ?? t.minutes];
       change(next, t.key, "tick");

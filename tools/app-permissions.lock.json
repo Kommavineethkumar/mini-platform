@@ -109,7 +109,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.4.0",
+    "version": "0.5.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -175,7 +175,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -334,7 +334,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -344,7 +344,7 @@
     }
   },
   "dev.mini.sysmon": {
-    "version": "1.1.1",
+    "version": "1.2.0",
     "permissions": {
       "host.metrics": {
         "manage": true
@@ -382,7 +382,7 @@
     "permissions": {}
   },
   "dev.mini.vault": {
-    "version": "1.2.0",
+    "version": "1.3.0",
     "permissions": {
       "vault": {}
     }
