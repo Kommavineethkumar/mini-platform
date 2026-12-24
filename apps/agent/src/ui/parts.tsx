@@ -7,6 +7,7 @@ import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
+import { runFoldsWork } from "../core/chat-mode";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
@@ -928,7 +929,9 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   const zoomLevel = useZoomLevel();
   useEffect(() => setChosen(undefined), [zoomLevel]);
   // Folded by choice (the look's Tool steps): a step that waits on the person still opens the block, so a request is never hidden.
-  const folded = useLook().steps === "folded" && !steps.some((s) => s.status === "waiting");
+  // Or by the mode the run was sent in: Chat and Vibe start on the one live line (core/chat-mode.ts); a bot's runs keep the look.
+  const quiet = !c.state?.conv?.bot && runFoldsWork(run);
+  const folded = (useLook().steps === "folded" || quiet) && !steps.some((s) => s.status === "waiting");
   const ended = run.status === "done" || run.status === "error" || run.status === "stopped" || run.status === "interrupted";
   const attention = steps.some((s) => s.status === "waiting" || !!s.customs);
   const open = compact || (chosen ?? (zoomLevel === "full" && !folded && (!ended || attention)));

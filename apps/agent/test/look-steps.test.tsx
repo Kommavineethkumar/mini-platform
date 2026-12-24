@@ -47,6 +47,30 @@ describe("the look's Tool steps choice", () => {
   });
 });
 
+describe("the mode a run was sent in", () => {
+  const showRun = async (run: Partial<Run>, steps: Step[], ctl: unknown = c) => {
+    await act(() => render(<StepsBlock steps={steps} run={{ id: "run_1", steps, status: "running", ...run } as unknown as Run} c={ctl as never} />, root));
+    return root.querySelector<HTMLButtonElement>(".steps-toggle") as HTMLButtonElement;
+  };
+  const going = [step(), step({ id: "s2", title: "Read the calendar", status: "running" })];
+
+  it("starts Chat and Vibe on one live line, and Work with its steps in sight", async () => {
+    for (const mode of ["read", "full"] as const) {
+      const toggle = await showRun({ mode }, going);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(toggle.querySelector(".steps-now")?.textContent).toContain("Read the calendar");
+      render(null, root);
+    }
+    expect((await showRun({ mode: "ask" }, going)).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("never folds away a step that waits on the person, nor a bot's run by its own setting", async () => {
+    expect((await showRun({ mode: "full" }, [step(), step({ id: "s2", title: "Delete the folder", status: "waiting" })])).getAttribute("aria-expanded")).toBe("true");
+    render(null, root);
+    expect((await showRun({ mode: "read" }, going, { state: { runs: {}, conv: { bot: true } }, mini: { ui: { openView() {} } } })).getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
 describe("a finished run's steps", () => {
   it("fold to their head once the run ended, and a click opens them", async () => {
     const toggle = await show([step(), step({ id: "s2", title: "File the reply", status: "error", error: "The folder is gone." })], "done");

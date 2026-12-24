@@ -3,6 +3,7 @@
 // most setups need neither (docs/dev/SIMPLE_FIRST.md). Loaded on first use, with the app picker bots already have.
 import { Button, Empty, ErrorNote, Pill, Sheet, textPx, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { CHAT_MODE_INFO, chatModeOf } from "../core/chat-mode";
 import { SETUP_LIMITS, readLimit, type Setup } from "../core/setups";
 import { modelKey } from "../core/tools";
 import { availableBotScopes } from "./bot";
@@ -15,11 +16,13 @@ import { EFFORT_INFO } from "./effort";
 export function setupWords(x: Setup, s: Pick<UiState, "models" | "actions">): string {
   const model = x.model && s.models.find((m) => modelKey(m) === x.model);
   const families = new Map(availableBotScopes(s.actions, x.apps ?? []).map((f) => [f.id, f.label]));
+  // Chat, Work or Vibe where the two settings add up to one, as the Mode button says it.
+  const preset = x.mode && chatModeOf(x.interactionMode, x.mode);
   return [
     x.model ? (model ? modelLabel(model) : `${displayModelName(x.model.split("::").pop() ?? x.model)} (not available now)`) : "",
     x.effort ? `${EFFORT_INFO[x.effort].label} effort` : "",
-    x.interactionMode ? IMODE_INFO[x.interactionMode].label : "",
-    x.mode ? MODE_INFO[x.mode].label : "",
+    preset ? CHAT_MODE_INFO[preset].label : x.interactionMode ? IMODE_INFO[x.interactionMode].label : "",
+    !preset && x.mode ? MODE_INFO[x.mode].label : "",
     x.research ? "Research" : "",
     x.maxSteps ? `up to ${x.maxSteps} steps` : "",
     x.costBudgetUsd ? `up to $${x.costBudgetUsd}` : "",

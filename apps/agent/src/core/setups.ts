@@ -86,12 +86,11 @@ export function setupOf(conv: Pick<Conversation, "bot" | "setup"> | undefined, o
 
 /**
  * A run's options with the setup's limits in them. Its apps are applied where the chat's allowlist is (`scopeAllowed`).
- * A run whose mode was not picked on screen in this chat (a queued message, a schedule, Remote) never asks less than the setup
- * does, and a bot that answers in the chat keeps its own step limit when that is lower.
+ * A run whose mode the person did not pick for this chat (a schedule, Remote) never asks less than the setup does, and a bot that answers in the chat keeps its own step limit when that is lower.
  */
 export function withSetup<T extends RunOptions>(opts: T, setup: Setup | undefined): T {
   if (!setup) return opts;
-  const mode = setup.mode && !opts.modeOnScreen ? stricterMode(opts.mode, setup.mode) : opts.mode;
+  const mode = setup.mode && !opts.modePicked ? stricterMode(opts.mode, setup.mode) : opts.mode;
   if (setup.maxSteps === undefined && setup.costBudgetUsd === undefined && mode === opts.mode) return opts;
   return { ...opts, mode, ...(setup.maxSteps !== undefined ? { maxSteps: Math.min(setup.maxSteps, opts.roleSpec?.maxSteps || setup.maxSteps) } : {}), ...(setup.costBudgetUsd !== undefined ? { costBudgetUsd: setup.costBudgetUsd } : {}) };
 }
