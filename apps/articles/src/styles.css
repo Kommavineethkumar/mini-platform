@@ -243,8 +243,8 @@ body { overflow: hidden; }
 .pane > .scroll { position: relative; }
 /* Where the engine cannot paint over text itself: boxes over it, pale enough to read through. */
 .found-boxes { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; pointer-events: none; }
-.found-boxes > i { position: absolute; background: color-mix(in srgb, var(--warn) 20%, transparent); }
-.found-boxes > i.here { background: color-mix(in srgb, var(--warn) 46%, transparent); }
+.found { position: absolute; background: color-mix(in srgb, var(--warn) 20%, transparent); }
+.found-here { background: color-mix(in srgb, var(--warn) 46%, transparent); }
 ::highlight(article-found) { background-color: color-mix(in srgb, var(--warn) 20%, transparent); }
 ::highlight(article-found-here) { background-color: color-mix(in srgb, var(--warn) 46%, transparent); }
 @media (forced-colors: active) {

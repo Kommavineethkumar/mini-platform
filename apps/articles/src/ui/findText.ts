@@ -101,7 +101,7 @@ export class Marks {
     const from = this.layer.getBoundingClientRect();
     const box = (r: Range, here: boolean) => [...(r.getClientRects?.() ?? [])].map((at) => {
       const b = document.createElement("i");
-      if (here) b.className = "here";
+      b.className = here ? "found found-here" : "found";
       Object.assign(b.style, { left: `${at.left - from.left}px`, top: `${at.top - from.top}px`, width: `${at.width}px`, height: `${at.height}px` });
       return b;
     });

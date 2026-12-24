@@ -19,6 +19,7 @@ const params = query.get("params");
 export const fake = makeFake(data, { wait: 40, picture: bitmap, ...(params ? { params: JSON.parse(params) } : {}) });
 if (scene === "offline") for (const a of ["articles.refresh.v1", "articles.picture.fetch.v1", "articles.page.fetch.v1"]) fake.fail.set(a, Object.assign(new Error("There is no connection."), { code: "network_error" }));
 
+export { sourceUrl } from "../../../sdk/js/src/source";
 export const mini = fake.mini;
 export const isMiniError = (e: unknown): e is Error & { code: string } => e instanceof Error && "code" in e;
 export class MiniApiError extends Error { constructor(readonly code: string, message: string) { super(message); } }

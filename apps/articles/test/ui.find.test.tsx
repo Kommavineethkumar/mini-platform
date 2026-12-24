@@ -9,7 +9,7 @@ afterEach(() => { stop(); vi.unstubAllGlobals(); painted.clear(); });
 
 /** The engine's own marks, as far as the view uses them. */
 const painted = new Map<string, Range[]>();
-const canPaint = () => { vi.stubGlobal("Highlight", class { constructor(...r: Range[]) { return r as never; } }); vi.stubGlobal("CSS", { escape: CSS.escape.bind(CSS), highlights: painted }); };
+const canPaint = () => { vi.stubGlobal("Highlight", function (...r: Range[]) { return r; }); vi.stubGlobal("CSS", { escape: CSS.escape.bind(CSS), highlights: painted }); };
 const mod = async (k: string, shiftKey = false, on: Element = document.activeElement ?? document.body) => { const e = new KeyboardEvent("keydown", { key: k, ctrlKey: true, shiftKey, bubbles: true, cancelable: true }); await act(async () => { on.dispatchEvent(e); }); await settle(); return e; };
 const enter = async (shiftKey = false) => { await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey, bubbles: true, cancelable: true })); }); await settle(); };
 const field = () => must(document.querySelector<HTMLInputElement>(".find input"), "the bar");

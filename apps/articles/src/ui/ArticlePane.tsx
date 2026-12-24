@@ -11,6 +11,7 @@ import { FindBar, useFinding } from "./FindBar";
 import { Sun } from "./marks";
 import { MoreMenu } from "./Menu";
 import { growTitle, type From } from "./motion";
+import { useOrigin } from "./origin";
 import type { Reading } from "./params";
 import { ArticleSkeleton } from "./Skeletons";
 import type { State, Store } from "./store";
@@ -64,6 +65,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const page = reading.kind === "page" ? state.saved.find((p) => p.id === reading.id) ?? got?.page : post?.savedId ? state.saved.find((p) => p.id === post.savedId) ?? got?.page : undefined;
   const site = post && state.sites.find((s) => s.id === post.siteId);
   const name = post?.title ?? page?.title ?? "", url = post?.url ?? page?.url ?? "";
+  useOrigin({ url, title: name }, scroller);
   const words = got?.page?.words ?? post?.words ?? page?.words ?? 0;
   const savedHere = got?.pageId, isSaved = !!page && !page.auto;
 
