@@ -3,18 +3,19 @@
 // stepping aside). What it draws has been through the shared redaction function at the person's own level, as on the sidebar: while
 // Presenting it shows what the sidebar would, with nothing to press, and while Mini is locked there is no chip and so no card.
 import { useEffect } from "preact/hooks";
-import { AppIcon, Icon, IconButton, Popover, useCountdown, WidgetStateLine } from "@mini/kit";
+import { Icon, IconButton, Popover, useCountdown, WidgetStateLine } from "@mini/kit";
 import type { WidgetData, WidgetOpen } from "@mini/types";
-import { api } from "../api/client";
+import { WidgetIcon } from "./widgetIcon";
 import { appById } from "../state/store";
 import { recordWidgetUse } from "../state/usage";
 import { audienceFilter } from "../state/widgetAudience";
 import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { isKept, keepOffered, keepToggle } from "../state/keptWidgets";
 import { fixWidget, widgetLine } from "../state/widgetLine";
-import { titleWithChoice } from "../state/widgetOptions";
+import { placeOf, titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, widgetStates } from "../state/widgets";
 import { instanceKey, type SidebarWidget } from "../state/widgetsModel";
+import { ChoiceName } from "./ChoiceName";
 import { useSaid } from "./useSaid";
 import "./topbarActions.css";
 import { RedactedView, WidgetView } from "./WidgetView";
@@ -55,7 +56,6 @@ export function PeekBody({ w, onClose, beside }: { w: SidebarWidget; onClose: ()
   }, []);
   if (!app || !def) return null;
 
-  const title = titleWithChoice(w, def.title);
   const name = app.manifest.name;
   const f = live ? audienceFilter(live, def.privacy, "sidebar") : null;
   const full = f?.level === "full" ? f.data as unknown as WidgetData | undefined : undefined;
@@ -68,8 +68,8 @@ export function PeekBody({ w, onClose, beside }: { w: SidebarWidget; onClose: ()
   return (
     <div class="tb-peek" data-testid="topbar-peek" data-widget={`${w.app}/${w.widget}`}>
       {(!beside || words) && <div class="tb-peek-h">
-        {!beside && <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />}
-        {!beside && <h2 class="tb-peek-t">{title}</h2>}
+        {!beside && <WidgetIcon app={w.app} widget={w.widget} size={16} />}
+        {!beside && <h2 class="tb-peek-t"><ChoiceName w={w} title={def.title} place={placeOf(w)} onOpen={onClose} /></h2>}
         {words && <span class="tb-peek-s">{words}</span>}
         {!beside && keepOffered.value && <span class="tb-peek-k"><IconButton icon="pin" size={14} label="Keep on screen" pressed={isKept(w)} onClick={() => { onClose(); keepToggle(w); }} /></span>}
       </div>}

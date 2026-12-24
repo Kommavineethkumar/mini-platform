@@ -98,6 +98,11 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .ways-in { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
 .ways { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .ways .by { font-size: var(--fs-sm); margin-inline-start: var(--sp-1); }
+/* The web page the card is from. A long title is cut, its site stays. */
+.page-link { max-width: 100%; }
+.page-name { display: inline-flex; min-width: 0; white-space: pre; }
+.page-name .words { overflow: hidden; text-overflow: ellipsis; }
+.asked-card .page-link { justify-self: start; }
 /* Somebody asks if the card is still right: said under the answer, before how to remember it. */
 .check { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
 .check .do { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
@@ -105,11 +110,9 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .asked-card { display: grid; gap: var(--sp-1); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
 /* The deck has a card for what is being written. */
 .twins { display: grid; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
-.twins > p { font-size: var(--fs-sm); color: var(--muted); }
-.twins li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-3); }
-.twins li + li { padding-top: var(--sp-1); }
-.twins li .muted { font-size: var(--fs-sm); }
-.twins li > div { min-width: 0; }
+.twins-title, .twin-by { font-size: var(--fs-sm); color: var(--muted); }
+.twin { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); }
+.twin + .twin { padding-top: var(--sp-1); }
 /* What a card said before, and the cards that were taken out. */
 .before { display: grid; gap: var(--sp-1); }
 .before h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }

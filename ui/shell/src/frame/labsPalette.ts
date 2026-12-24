@@ -19,7 +19,7 @@ const labNames = () => (names ??= LABS.map((lab) => {
 export function labPaletteItems(query: string): PaletteItem[] {
   const q = query.trim().toLowerCase();
   if (q.length < 3) return [];
-  const words = q.split(/\s+/);
+  const words = q.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const here = boot.value.state === "ready" || apps.value.length ? new Set(apps.value.filter((a) => a.enabled !== false).map((a) => a.id)) : null;
   const hits = labNames().flatMap(({ lab, name, starts }) => {
     // Every typed word starts a word of the name or of its other names: a match in the middle of a word is noise in the bar.

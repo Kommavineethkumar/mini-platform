@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { write as writeActions } from "../../build-actions-list.mjs";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -26,4 +27,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const next = withVersions(html, JSON.parse(readFileSync(join(site, "../../packages/catalog.json"), "utf8")));
   if (next !== html) writeFileSync(page, next);
   console.log(next === html ? "The homepage already shows the catalog's versions." : "The homepage now shows the catalog's versions.");
+  // The developer pages that list each app's actions are written with every version too.
+  const pages = writeActions();
+  if (pages.length) console.log(`${pages.length} pages of the list of actions were written again.`);
 }

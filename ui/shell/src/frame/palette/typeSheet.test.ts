@@ -20,15 +20,15 @@ const ACTIONS = readdirSync(APPS).flatMap((dir): ActionInfo[] => {
 const MORNING = new Date(2026, 11, 24, 9, 5).getTime();
 // Morning, evening, the last evening of a month: "at 5pm" and "tomorrow" have to work whenever the sheet is opened.
 const TIMES = [new Date(MORNING), new Date(2026, 11, 31, 23, 50), new Date(2027, 2, 14, 17, 0)].map((d) => d.getTime());
-const at = (now: number, over: Partial<SheetContext> = {}): SheetContext => ({ actions: ACTIONS, now, agent: true, open: true, standalone: false, ...over });
+const at = (now: number, over: Partial<SheetContext> = {}): SheetContext => ({ actions: ACTIONS, now, agent: true, open: true, team: true, standalone: false, ...over });
 
 describe("the examples", () => {
   it.each(EXAMPLES.map((e) => [e.text, e] as const))("“%s” is understood with the bundled apps", (_t, e) => {
     for (const now of TIMES) expect(e.works(e.text, at(now))).toBe(true);
   });
-  it("are about ten, each with one short plain line, and stand together by group", () => {
+  it("are about a dozen, each with one short plain line, and stand together by group", () => {
     expect(EXAMPLES.length).toBeGreaterThanOrEqual(9);
-    expect(EXAMPLES.length).toBeLessThanOrEqual(11);
+    expect(EXAMPLES.length).toBeLessThanOrEqual(12);
     expect(new Set(EXAMPLES.map((e) => e.id)).size).toBe(EXAMPLES.length);
     for (const e of EXAMPLES) { expect(e.says.length).toBeLessThanOrEqual(95); expect(e.says).toMatch(/^[A-Z].*\.$/); expect(e.says).not.toMatch(/[!–—]/); }
   });
@@ -41,7 +41,7 @@ describe("the examples", () => {
   });
   it("leave out what this Mini cannot do: no app for it, nothing open, no agent, the floating launcher", () => {
     const ids = (c: SheetContext) => examplesNow(c).map((e) => e.id);
-    expect(ids(at(MORNING, { actions: [], agent: false, open: false }))).toEqual(["setting", "sum", "case", "send"]);
+    expect(ids(at(MORNING, { actions: [], agent: false, open: false, team: false }))).toEqual(["setting", "sum", "case", "send"]);
     expect(ids(at(MORNING, { standalone: true }))).not.toEqual(expect.arrayContaining(["open"]));
     expect(ids(at(MORNING, { standalone: true }))).not.toContain("send");
   });

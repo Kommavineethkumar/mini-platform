@@ -10,8 +10,12 @@
 // large for one), checks the version once more, and only then asks the host to write. Every refusal before that last step
 // leaves the file untouched. The host's own write (crates/mini-caps fs.rs "write") refuses with a code (forbidden, not_found,
 // invalid_input, capability_*) before it opens the file, and a read-only disk refuses the open itself, so those are untouched
-// too. A disk that fills during the write fails after the open truncated the file, so it may be incomplete, and the card says
-// so. A lost connection, a timeout or an error Files cannot place claims nothing about the disk.
+// too. A lost connection, a timeout or an error Files cannot place claims nothing about the disk.
+//
+// A full disk. The host writes the new version to a hidden file beside the old one and swaps it in, so the old one is still
+// whole (crates/mini-caps fs/replace.rs). A few files cannot be swapped (one with a second name, one in a folder that takes no
+// new files): those are written in place and put back when that fails, which can fail too. The error does not say which of the
+// two it was, so App.tsx reads the file again after the failure (`disk`), and only what it found is said.
 //
 // The checkpoint. When the card cannot vouch for the disk, it says Files has a checkpoint of the file as it was opened only
 // when App.tsx has just read the checkpoints and found one for this path with exactly the opened version's hash.
@@ -36,6 +40,8 @@ export interface FilesSaveFailureInput {
   error: unknown;
   /** Whether App.tsx found a checkpoint of this file with exactly the version the person opened. */
   checkpoint: boolean;
+  /** What App.tsx found when it read the file again after the failure: the version the person opened, or not that (or no answer). Absent: not looked yet. */
+  disk?: "same" | "unsure";
 }
 
 export interface FilesSaveFailureCard {
@@ -109,12 +115,13 @@ export function filesDiskUntouched(kind: FilesSaveFailureKind, error: unknown): 
 }
 
 /** The three-part card for a failed save of `name` in Files. */
-export function filesSaveFailureCard({ name, error, checkpoint }: FilesSaveFailureInput): FilesSaveFailureCard {
+export function filesSaveFailureCard({ name, error, checkpoint, disk }: FilesSaveFailureInput): FilesSaveFailureCard {
   const kind = filesSaveFailureKind(error);
   const untouched = filesDiskUntouched(kind, error);
   const open = "Your edits are still open here.";
   const safe = untouched
     ? `${open} Files did not write anything to ${name}.`
+    : kind === "full" && disk === "same" ? `${open} The version of ${name} you opened is still on the disk.`
     : checkpoint ? `${open} Files has a checkpoint of ${name} as you opened it, under Checkpoints.` : open;
   const title = `Files could not save ${name}`;
   const details = messageOf(error) || "No details were given.";
@@ -137,8 +144,10 @@ export function filesSaveFailureCard({ name, error, checkpoint }: FilesSaveFailu
       return card(`${name} is no longer a regular file, so Files cannot write to it.`,
         "Copy your edits, then paste them into a new file.", "copyText");
     case "full":
-      return card(`The disk is full. Files could not finish saving ${name}, and the file on disk may now be incomplete.`,
-        "Compare with disk before deciding how to recover. Your draft stays open.", "compare");
+      return disk === "unsure"
+        ? card(`The disk is full. Files could not finish saving ${name}, and the file on disk may now be incomplete.`,
+          "Compare with disk before deciding how to recover. Your draft stays open.", "compare")
+        : card(`The disk is full, so Files could not save ${name}.`, "Free some space on this disk, then press Try again.", "retry");
     case "readonly":
       return card(`The operating system did not let Mini write to ${name}. The file or its folder may be read-only.`,
         "Save a copy under another name, or make the file writable and save again.", "copy");

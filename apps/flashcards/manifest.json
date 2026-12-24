@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.20.0",
+  "version": "0.22.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -746,7 +746,10 @@
         "kind": "text",
         "template": "Adds the card “{front}” to the deck {deck}"
       },
-      "handler": "worker"
+      "handler": "worker",
+      "card": {
+        "kind": "other"
+      }
     },
     {
       "id": "flashcards.cards.suggest.v1",
@@ -3939,6 +3942,7 @@
           "text": "12 cards",
           "icon": "layers"
         },
+        "days": {"text": "38 more reviews in the next 6 days, most on Monday", "from": "2026-12-24", "bars": [12, 8, 3, 5, 14, 2, 6], "today": 0},
         "items": [
           {
             "id": "1",

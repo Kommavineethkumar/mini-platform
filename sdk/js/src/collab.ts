@@ -386,6 +386,22 @@ function kvDocStore(kv: Kv, prefix: string, ws: string) {
       try { await kv.setMany({ ...Object.fromEntries(recs.map((r) => [`${prefix}/${r.ns}/${r.key}`, r.rec])), [`${prefix}/meta`]: m }, ws); return true; }
       catch (e) { if (!isUnknownOp(e)) throw e; noMany = true; return false; }
     },
+    /** Rows, in as few writes as the host takes (a slice is stored whole or not at all), then where the room is up to. Throws when any of it was not stored. */
+    async putAll(recs: { ns: "e" | "a"; key: string; rec: unknown }[], m?: Record<string, unknown>): Promise<void> {
+      if (kv.setMany && !noMany && recs.length > 1) {
+        for (let at = 0; at < recs.length;) {
+          const slice: Record<string, unknown> = {};
+          for (let size = 0, n = 0; at < recs.length && n < 250 && size < 256_000; n++, at++) {
+            const r = recs[at]!;
+            slice[`${prefix}/${r.ns}/${r.key}`] = r.rec;
+            size += JSON.stringify(r.rec)?.length ?? 0;
+          }
+          try { await kv.setMany(slice, ws); }
+          catch (e) { if (!isUnknownOp(e)) throw e; noMany = true; return this.putAll(recs, m); }
+        }
+      } else await Promise.all(recs.map((r) => this.put(r.ns, r.key, r.rec)));
+      if (m) await this.setMeta(m);
+    },
     drop: (ns: "e" | "a", key: string) => kv.delete(`${prefix}/${ns}/${key}`, ws),
     setMeta: (m: Record<string, unknown>) => kv.set(`${prefix}/meta`, m, ws),
   };
@@ -703,8 +719,12 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   const persisting = new Map<string, { result?: CollabSendResult }>();
   const completed = new Map<Draft, boolean>();
   let head = 0, cacheHead = 0, retries = 0;
+  /** The stored copy has every row through `seq`, read in one run of the portal (`restoreEpoch`), so an open need not write them again. */
+  let cachedWhole: { seq: number; epoch: number } | undefined;
   // The cursor covers every change through this seq. A receipt or inline event can observe a higher head across a gap.
   let covered = 0, snapshotVersion = 0;
+  /** The run of the portal (`restoreEpoch`) the document in hand was read in. */
+  let epochRead: number | undefined;
   let resetPending = false;
   let catchingUp: Promise<void> | null = null, catchUpRequested = false, loaded = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -720,6 +740,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (removed === true) removeAccess(false);
     if (isRecord(meta) && num(meta.head)) cacheHead = meta.head;
     if (isRecord(meta) && typeof meta.roomGeneration === "string") roomGeneration = meta.roomGeneration;
+    if (isRecord(meta) && isRecord(meta.whole) && num(meta.whole.seq) && num(meta.whole.epoch)) cachedWhole = { seq: meta.whole.seq, epoch: meta.whole.epoch };
   })());
   let saving: Promise<unknown> = Promise.resolve();
   /** This room's own acknowledged writes within `RESEND_WINDOW`, loaded on first use. */
@@ -758,31 +779,44 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   // A failed disk write leaves recovery owed. Do not turn the next reload into a tight retry loop.
   let storageBlocked = false;
   let savingCache: Promise<unknown> = Promise.resolve();
-  function cacheDoc(doc: CollabDoc<unknown, unknown>, rollback = false, changed = false) {
-    if (rollback) cachedSeq.clear();
-    const writes: (() => Promise<unknown>)[] = [];
+  function cacheDoc(doc: CollabDoc<unknown, unknown>, rollback = false, changed = false, whole?: number) {
+    if (rollback || (whole !== undefined && cachedWhole && cachedWhole.epoch !== whole)) cachedSeq.clear();
+    // Only a copy of this very room, from this run of the portal: after a restore or a deletion the same numbers name other rows.
+    const known = whole !== undefined && !rollback && !changed && cachedWhole?.epoch === whole ? cachedWhole.seq : 0;
+    const recs: { ns: "e" | "a"; key: string; rec: { seq: number } }[] = [];
     for (const ns of ["e", "a"] as const) {
-      const rows = ns === "e" ? doc.entries : doc.arrangement;
-      for (const [id, row] of Object.entries(rows)) {
+      for (const [id, row] of Object.entries(ns === "e" ? doc.entries : doc.arrangement)) {
         const key = `${ns}:${id}`;
         if (row.seq <= (cachedSeq.get(key) ?? 0)) continue;
         cachedSeq.set(key, row.seq);
-        writes.push(() => store.put(ns, id, row));
+        if (row.seq > known) recs.push({ ns, key: id, rec: row });
       }
     }
-    if (rollback || changed || doc.head > cacheHead) {
-      cacheHead = doc.head;
-      const meta = { v: 1, head: doc.head, ...(roomGeneration ? { roomGeneration } : {}) };
-      writes.push(() => store.setMeta(meta));
-    }
-    if (!writes.length && !rollback) return;
+    if (rollback || changed) cachedWhole = undefined;
+    const next = whole === undefined ? undefined : { seq: doc.head, epoch: whole };
+    const moved = rollback || changed || doc.head > cacheHead || (next !== undefined && (next.seq !== cachedWhole?.seq || next.epoch !== cachedWhole.epoch));
+    cacheHead = rollback || changed ? doc.head : Math.max(cacheHead, doc.head);
+    if (!recs.length && !moved) return;
+    const generation = roomGeneration, at = cacheHead;
     savingCache = savingCache.then(async () => {
       if (rollback) {
         const old = (await store.load(room)).doc;
-        for (const id of Object.keys(old.entries)) if (!Object.hasOwn(doc.entries, id)) writes.push(() => store.drop("e", id));
-        for (const key of Object.keys(old.arrangement)) if (!Object.hasOwn(doc.arrangement, key)) writes.push(() => store.drop("a", key));
+        const gone = (["e", "a"] as const).flatMap((ns) => {
+          const was = ns === "e" ? old.entries : old.arrangement, is = ns === "e" ? doc.entries : doc.arrangement;
+          return Object.keys(was).filter((id) => !Object.hasOwn(is, id)).map((id) => store.drop(ns, id));
+        });
+        await Promise.allSettled(gone);
       }
-      await Promise.allSettled(writes.map((write) => write()));
+      const meta = (whole: typeof cachedWhole) => ({ v: 1, head: at, ...(generation ? { roomGeneration: generation } : {}), ...(whole ? { whole } : {}) });
+      try {
+        await store.putAll(recs, moved ? meta(next ?? cachedWhole) : undefined);
+        if (next && generation === roomGeneration) cachedWhole = next;
+      } catch {
+        // A row that was not stored is written again with the next whole read.
+        cachedWhole = undefined;
+        for (const r of recs) cachedSeq.delete(`${r.ns}:${r.key}`);
+        if (moved) await store.setMeta(meta(undefined));
+      }
     }).catch(() => {});
   }
 
@@ -988,11 +1022,21 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
           if (flushTimer) return;
         }
         if (!online && !closed && !accessRemoved) {
-          await request("GET", `${base}${qs({ since: covered })}`);
+          const since = covered, version = snapshotVersion;
+          const r = await request<Record<string, unknown>>("GET", `${base}${qs({ since })}`);
           if (closed || accessRemoved) return;
           online = true; retries = 0;
+          // Usually this answer is all that was missed. The room is read again whole when it may be another one: deleted and
+          // made anew, restored from a backup, or a portal or host that cannot say.
+          const missed = since > 0 && version === snapshotVersion && !restorePending && !resetPending && Array.isArray(r?.ops) && !differentGeneration(r) &&
+            num(r.head) && r.head >= head && epochRead !== undefined && r.restoreEpoch === epochRead ? r.ops.filter(validOp) : null;
+          if (missed) {
+            applyDelta(missed, since, r.head);
+            loadedGeneration = typeof r.roomGeneration === "string" && r.roomGeneration.trim() ? r.roomGeneration : undefined;
+            if (missed.length) emit({ k: "ops", head: r.head as number, session: "", ops: missed, origin: "remote" });
+          }
           emit({ k: "status", status: "live" });
-          await resynced();
+          if (!missed) await resynced();
         }
       } catch (e) {
         if (accessRemoved) return;
@@ -1241,6 +1285,25 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (d.restored === true || (e as Record<string, unknown>).restored === true) restorePending = true;
     if (online) void resynced(); else void sync();
   });
+  // The network or the portal is back: look now, also in a hidden view (its unsent changes go out), not when the back-off ends.
+  const backAgain = () => {
+    if (online || closed || accessRemoved) return;
+    retries = 0;
+    if (timer) { clearTimeout(timer); timer = null; }
+    void sync();
+  };
+  // The host's live feed of this org stopped or came back. Stopped may be only the feed, so the portal is asked: a room that
+  // looks live while nothing can reach it is the worst of the two.
+  sub("portal.feed", (e) => {
+    const d = isRecord(e.data) ? e.data : (e as Record<string, unknown>);
+    if (d.account !== scope.account || typeof d.orgId !== "string" || !sameId(d.orgId, scope.orgId)) return;
+    if (d.open === true) backAgain(); else if (visible) void catchUp(true);
+  });
+  const network = globalThis as Partial<Pick<Window, "addEventListener" | "removeEventListener">>;
+  if (network.addEventListener) {
+    network.addEventListener("online", backAgain);
+    offs.push(() => network.removeEventListener?.("online", backAgain));
+  }
   const offLocal = host.onLocal?.((m) => {
     if (closed || accessRemoved || m.room !== room || m.scopeKey !== scope.key) return;
     const receipt = m.payload;
@@ -1328,7 +1391,8 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
           covered = doc.head;
           snapshotVersion++;
           head = rollback ? doc.head : Math.max(head, doc.head);
-          cacheDoc(doc, rollback, changed);
+          epochRead = num(r.restoreEpoch) ? r.restoreEpoch : undefined;
+          cacheDoc(doc, rollback, changed, epochRead);
         } else if (ops) applyDelta(ops, since, r.head);
         else if (num(r?.head)) head = Math.max(head, r.head);
         if (recheckingAccess) {
@@ -1452,7 +1516,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     setVisible(v) {
       visible = v;
       if (!v && timer) { clearTimeout(timer); timer = null; }
-      if (v && !online) void sync();
+      if (v) backAgain();
     },
     close() {
       if (closed) return;
@@ -1715,8 +1779,16 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   // ---- status, throttled to 2/s towards the shell pill
   let lastStatusPost = -Infinity;
   let statusTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Changes kept on this device until the portal takes them. One on its way right now is not one: a count that blinks says nothing. */
+  const waiting = () => {
+    let n = 0;
+    if (scope.kind !== "personal") for (const op of pending.values()) if (durableDrafts.has(op)) n++;
+    return n;
+  };
+  let saidWaiting = 0;
+  const tellWaiting = () => { if (!closed && waiting() !== saidWaiting) postStatus(); };
   // The shell already hides its collaboration pill for a closed room.
-  const statusPayload = () => ({ room: name, status: status === "access-removed" ? "closed" : status, readOnly: !roomCaps().canWrite, peers: [...peers.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, hue: p.hue, ...(p.editing ? { editing: p.editing } : {}) })) });
+  const statusPayload = () => ({ room: name, status: status === "access-removed" ? "closed" : status, readOnly: !roomCaps().canWrite, ...((saidWaiting = waiting()) ? { waiting: saidWaiting } : {}), peers: [...peers.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, hue: p.hue, ...(p.editing ? { editing: p.editing } : {}) })) });
   function postStatus() {
     if (preview || !host.post) return;
     const wait = lastStatusPost + 500 - Date.now();
@@ -1874,6 +1946,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       refresh(touched, "remote");
     }
     setStatus(r.offline ? "offline" : "live");
+    tellWaiting();
   }
 
   let reloading: Promise<void> | null = null;
@@ -1970,6 +2043,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     });
     if (num(res.head) && res.head > doc.head) doc.head = res.head;
     refresh(stale, "remote");
+    tellWaiting();
     return errors;
   }
 

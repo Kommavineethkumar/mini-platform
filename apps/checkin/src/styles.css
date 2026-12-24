@@ -167,7 +167,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 /* The words take the room they need; the three choices drop under them in a narrow pane. */
 .leftoff-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-15) var(--sp-3); padding: var(--sp-2) 0; }
 .leftoff-row .lab-text { flex: 1 1 220px; }
-.leftoff-choices { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.leftoff-choices { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 @media (forced-colors: active) { .lab-card { border: 1px solid CanvasText; box-shadow: none; } .lab-list > li + li { border-color: CanvasText; } }
 /* Blockers that stay: each row is one button that goes to its check-in; that check-in wears an outline until focus leaves it. */
 .standing-row { width: calc(100% + 2 * var(--sp-2)); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; font-size: var(--fs-body); text-align: start; overflow-wrap: anywhere; transition: background-color var(--dur-fast) var(--ease); }

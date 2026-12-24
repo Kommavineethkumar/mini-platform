@@ -413,6 +413,45 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha brings what last time left and add
   }
 }, 90_000);
 
+it.skipIf(!process.env.MINI_E2E_BINARY)("what last week left Ben to do is at this week's time for Asha, her press marks it done where he wrote it, and Vic can only read", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  const pages: { end: () => void }[] = [];
+  const show = async (mini: unknown) => { const p = await page(mini); pages.push(p); await until("the event", () => p.label()); await p.open(); return p; };
+  const list = () => [...document.querySelectorAll<HTMLElement>(".talk-steps")].find((x) => x.querySelector("h4")?.textContent?.startsWith("Still open"));
+  const words = () => [...(list()?.querySelectorAll(".talk-step-words") ?? [])].map((x) => x.textContent?.replace(/\s+/g, " ")).join();
+  try {
+    const [asha, ben, vic] = ["Asha", "Ben", "Vic"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>];
+    const [ma, mb, mv] = [await asha.mini(APP), await ben.mini(APP), await vic.mini(APP)];
+    const HOUR = 3_600_000, start = new Date(Date.now() - 7 * 24 * HOUR).setHours(22, 0, 0, 0), b = { id: ben.id, name: "Ben" };
+    const event: ScheduleEvent = { title: "Planning", kind: "meeting", start, end: start + 3 * HOUR, repeat: "weekly", host: { id: asha.id, name: "Asha" }, attendees: [b] };
+    await (await ma.collab.room<ScheduleEvent>("schedule")).update("plan", event);
+    const forBen = await mb.collab.room<Record<string, unknown>>("schedule-talk"), at = { event: "plan", start, of: start, name: "Ben", who: b };
+    const [first, second] = [`s~11111111-0000-0000-0000-000000000000~${ben.id}`, `s~22222222-0000-0000-0000-000000000000~${ben.id}`];
+    await forBen.update(first, { ...at, text: "Book the room", at: 1 });
+    await forBen.update(second, { ...at, text: "Ask the printers", at: 2 });
+
+    const v = await show(mv);
+    await until("both in Vic's page", () => words() === "Book the room · Ben,Ask the printers · Ben");
+    expect(list()?.querySelectorAll("button")).toHaveLength(0);
+    await v.close();
+
+    const a = await show(ma);
+    await until("both in Asha's page", () => words() === "Book the room · Ben,Ask the printers · Ben");
+    need(list()?.querySelector<HTMLElement>('button[aria-haspopup="menu"]'), "More").click();
+    (await until("It is done", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent === "It is done"))).click();
+    await until("one left", () => words() === "Ask the printers · Ben");
+    await a.close();
+    // His words are as he wrote them, and his own page has one left too.
+    expect(forBen.get(first)?.value).toMatchObject({ text: "Book the room", start });
+    await show(mb);
+    await until("one left in Ben's page", () => words() === "Ask the printers · You");
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 90_000);
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does what, Asha sees it live and makes it a task for him, and Vic can only read", async () => {
   const BOARD = "dev.mini.teamboard", HOUR = 3_600_000;
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP, BOARD], project: "Launch" });

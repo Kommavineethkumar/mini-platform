@@ -1,5 +1,7 @@
+import { type BroughtFile, useBrought } from "@mini/bring";
 import { Button, Dialog, ErrorNote, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { startWithOf } from "@mini/sdk/startWith";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { AddView, type Draft, EMPTY_DRAFT } from "./AddView";
@@ -14,6 +16,7 @@ import { focusTry, isExample } from "./FirstDeck";
 import { ImportDialog } from "./ImportDialog";
 import { useSettled } from "./motion";
 import { ReviewView } from "./ReviewView";
+import { KeepPage, type ToKeep } from "./PageView";
 import { readSent, type Sent } from "./sent";
 import { RoundView } from "./RoundView";
 import { OwnRounds, OwnRoundView } from "./OwnRound";
@@ -58,7 +61,7 @@ export function App() {
   const [limit, setLimit] = useState(() => perDay(mini.settings));
   const [askingLimit, setAskingLimit] = useState(false);
   /** A file coming in or going out; `deck`: the one that is open. */
-  const [files, setFiles] = useState<{ way: "import" | "export"; deck?: string } | null>(null);
+  const [files, setFiles] = useState<{ way: "import" | "export"; deck?: string; brought?: BroughtFile[] } | null>(null);
   /** The deck the person was just in, or "" after another screen: the list of decks puts the focus there. Null when the app opens. */
   const [lastDeck, setLastDeck] = useState<string | null>(null);
   const draft = useRef<Draft>(EMPTY_DRAFT);
@@ -67,8 +70,16 @@ export function App() {
   /** Cards that wait to be checked, by their source. */
   const [waiting, setWaiting] = useState<Waiting[]>([]);
   const near = useNear(), [settingTime, setSettingTime] = useState(false);
+  /** Pages of cards just added, until the cards are in the shared deck. */
+  const [keeping, setKeeping] = useState<ToKeep[]>([]);
   /** "Start something" elsewhere in Mini asked for the first step. With decks here there is nothing to start. */
   const [startAsked, setStartAsked] = useState(false);
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => {
+    // Which cards are here already is part of the preview, and something half done stays.
+    if (!library) return false;
+    if (files?.way === "export" || askingLimit || sent) return "Finish or close what is open in Flashcards first.";
+    setFiles({ way: "import", brought });
+  });
   const asked = useRef(0);
   const workspace = useRef(mini.context?.workspace);
 
@@ -115,7 +126,7 @@ export function App() {
         // Another workspace has its own decks: nothing of the last one stays on screen.
         workspace.current = c.workspace;
         draft.current = EMPTY_DRAFT;
-        setLibrary(null); setWaiting([]); setLastDeck(null); setToasts([]); setSent(null); go({ at: "decks" }); void refresh();
+        setLibrary(null); setLastDeck(null); setToasts([]); setSent(null); setKeeping([]); setWaiting([]); go({ at: "decks" }); void refresh();
       }),
       mini.on("visibility", (visible) => { if (visible) soon(); }),
       mini.on("settings", (s) => { setLimit(perDay(s)); soon(); }),
@@ -228,7 +239,7 @@ export function App() {
   const halfWritten = [draft.current.front, draft.current.back, draft.current.list].some((s) => s.trim() && s !== draft.current.sent);
   const take = (given: Sent) => {
     const deck = usual(), list = "list" in given;
-    draft.current = { ...EMPTY_DRAFT, deck, ...(list ? { list: given.list, sent: given.list } : { back: given.back, sent: given.back }) };
+    draft.current = { ...EMPTY_DRAFT, deck, ...(list ? { list: given.list, sent: given.list } : { back: given.back, sent: given.back, page: given.page }) };
     setSent(null);
     go({ at: "add", deck, how: list ? "list" : "one", turn: ++ids });
   };
@@ -237,6 +248,7 @@ export function App() {
   return (
     <main class="flashcards mini-root">
       {team?.following.map((f) => <Follow key={`${f.place} ${f.deck.id} ${f.deck.team?.id}`} {...f} />)}
+      {team && keeping.map((k) => <KeepPage key={k.cards.join()} keep={k} deck={library?.decks.find((d) => d.id === k.deck)} stamp={stamp} team={team} tell={tell} onDone={() => setKeeping((all) => all.filter((x) => x !== k))} />)}
       {error && <div class="column"><ErrorNote error={error} /></div>}
       <div ref={screen}>
       {page.at === "decks" && (
@@ -262,6 +274,7 @@ export function App() {
         <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} team={team} tell={tell} forAll={forAll} refresh={refresh} onReview={page.first && page.deck ? () => review(page.deck) : undefined}
           onHow={(how) => setPage({ ...page, how })} onDeck={(deck) => setPage({ ...page, deck })}
           onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
+          onKeep={(k) => setKeeping((all) => [...all, k])}
           onListAdded={(r, left) => {
             go({ at: "deck", id: r.deck.id });
             tell(`Added ${counted(r.added, "card")} to ${r.deck.name}.${r.skipped ? ` ${counted(r.skipped, "card")} left out: already there.` : ""}${left ? ` ${counted(left, "line")} could not be read and ${left === 1 ? "is" : "are"} still under Paste a list.` : ""}`, () => takeBack(r.undo));
@@ -272,7 +285,7 @@ export function App() {
           onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>
-      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
+      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} brought={files.brought} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
       {files?.way === "export" && <ExportDialog decks={library?.decks ?? []} deck={files.deck} tell={tell} onClose={() => setFiles(null)} />}
       {settingTime && <SetTime ready={library?.ready ?? 0} near={near} tell={tell} onReview={() => { setSettingTime(false); review(); }} onSet={() => {}} onClose={() => setSettingTime(false)} />}
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {

@@ -45,9 +45,12 @@ function Write({ scope }: { scope: CollabScope }) {
     setFailed(false);
     readSteps(scope).then((r) => {
       if (!live.current) return;
-      const steps = r.list?.steps ?? [blank(), blank(), blank()], first = r.missing.find((m) => m.id === addFirst.peek());
+      const steps = r.list?.steps.length ? r.list.steps : [blank(), blank(), blank()], first = r.missing.find((m) => m.id === addFirst.peek());
       addFirst.value = null; setRead(r);
-      if (first && steps.length < STEPS_MAX) { const s = { ...blank(), text: first.text }; setSteps([...steps, s]); setTaken({ [s.id]: first.id }); setFocus(s.id); } else setSteps(steps);
+      if (first && steps.length < STEPS_MAX) { const s = { ...blank(), text: first.text }; setSteps([...steps, s]); setTaken({ [s.id]: first.id }); setFocus(s.id); return; }
+      setSteps(steps);
+      // The Close or Try again that had the keyboard is gone once the list is here: it goes to the first step, as in Who to ask.
+      if (may) setFocus(steps[0].id);
     }, () => { if (live.current) setFailed(true); });
     void loadShelf(scope);
   }, [turn]);

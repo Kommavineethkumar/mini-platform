@@ -98,6 +98,10 @@ export interface TeamDecks {
 /** Shared decks this window is taking out of the workspace: their going is no news to the person. */
 const stopping = new Set<string>();
 const same = (a: Listed | undefined, b: Listed) => !!a && a.name === b.name && a.cards === b.cards && a.from === b.from && a.who === b.who;
+/** Two people may change one entry at the same moment: the later one reads what the first one left, and writes on top of that. */
+async function again<T>(write: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) try { return await write(); } catch (e) { if (tries > 3 || (e as { collabCode?: unknown } | null)?.collabCode !== "collab_conflict") throw e; await new Promise((go) => setTimeout(go, 200 * tries)); }
+}
 const isCard = (e: CollabEntry<Value>): e is CollabEntry<TeamCard> => e.id !== HEAD;
 
 /** A room for one thing to do in it, once it has answered. */
@@ -132,7 +136,7 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
   /** Takes a deck off the list. One that stays there by mistake is taken off by whoever finds that it is gone. */
   const unlist = async (id: string) => { for (const e of [listEntry(id), liveEntry(id), planEntry(id), byEntry(id), askedEntry(id), openEntry(id), ownEntry(id)]) if (index?.get(e)) await index.remove(e).catch(() => {}); };
   /** Puts something about a deck beside it on the list, or takes it off. Answers with what was there. */
-  const set = async (entry: string, id: string, name: string, value: { at: number } | { day: number; known?: Knower[] } | { asked: number } | { open: number } | null) => {
+  const set = async (entry: string, id: string, name: string, value: { at: number } | { asked: number } | { open: number } | null) => {
     if (index?.status !== "live") throw new Error(`${place} cannot be reached right now. Try again in a moment.`);
     const was = index.get(entry)?.value;
     await (value === null ? index.remove(entry) : index.update(entry, { name: index.get(listEntry(id))?.value.name ?? name, from: me ?? "", who, ...value }));
@@ -164,21 +168,29 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
     dayFor: (id) => { const by = rs.entries.find((e) => e.id === byEntry(id))?.value as KnowBy | undefined; return by && by.day >= dayOf(Date.now()) ? by : undefined; },
     setDay: async (id, name, day) => {
       // Who knows it still does when the day moves. A day that is over took that with it.
-      const put = async (to: number | null, known: Knower[] = []) => (await set(byEntry(id), id, name, to === null ? null : { day: to, ...(known.length ? { known } : {}) })) as KnowBy | undefined;
-      const now = index?.get(byEntry(id))?.value as KnowBy | undefined, was = await put(day, now && now.day >= dayOf(Date.now()) ? now.known : []);
+      const put = (make: (now: KnowBy | undefined) => { day: number; known?: Knower[] } | null) => again(async () => {
+        if (index?.status !== "live") throw new Error(`${place} cannot be reached right now. Try again in a moment.`);
+        const entry = byEntry(id), e = index.get(entry), now = e?.value as KnowBy | undefined, next = make(now), ifSeq = e?.seq ?? 0;
+        if (next) await index.update(entry, { name: index.get(listEntry(id))?.value.name ?? name, from: me ?? "", who, day: next.day, ...(next.known?.length ? { known: next.known } : {}) }, { ifSeq }); else if (e) await index.remove(entry, { ifSeq });
+        return now;
+      });
+      const was = await put((now) => (day === null ? null : { day, ...(now && now.day >= dayOf(Date.now()) ? { known: now.known } : {}) }));
       if (day !== null) did(id, "set a day to know it by");
-      return async () => { await put(was?.day ?? null, was?.known); };
+      // Who said since that they know it still does, and a day that a teammate set since stays.
+      return async () => { await put((now) => {
+        if ((now?.day ?? null) !== day) throw new Error("The day was changed since, so it stays.");
+        return was ? { day: was.day, known: now ? now.known : was.known } : null;
+      }); };
     },
     knowIt: async (id, on) => {
       const entry = byEntry(id);
-      for (let tries = 0; ; tries++) {
+      await again(async () => {
         const e = index?.get(entry), by = e?.value as KnowBy | undefined;
         if (index?.status !== "live" || !me) throw new Error(`${place} cannot be reached right now. Try again in a moment.`);
         if (!e || !by) throw new Error("That day was taken back.");
         const { known: were = [], ...rest } = by, others = were.filter((k) => k.from !== me), known = on ? [...others, { from: me, who }].slice(-KNOWERS_MAX) : others;
-        // Two people may say so at the same moment: the later one is written over what the first one left.
-        try { await index.update(entry, { ...rest, ...(known.length ? { known } : {}) }, { ifSeq: e.seq }); break; } catch (e) { if (tries >= 3) throw e; await new Promise((go) => setTimeout(go, 200 * (tries + 1))); }
-      }
+        await index.update(entry, { ...rest, ...(known.length ? { known } : {}) }, { ifSeq: e.seq });
+      });
       if (on) did(id, "learned it");
     },
     askedOf: (id) => (rs.entries.find((e) => e.id === askedEntry(id))?.value as Asked | undefined)?.asked ?? 0,

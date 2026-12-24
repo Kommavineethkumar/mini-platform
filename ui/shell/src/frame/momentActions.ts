@@ -5,7 +5,7 @@ import { hintMemory } from "../state/firstHints";
 import { HINT_IDS, HINTS, hintLine, type HintId } from "../state/firstHintsModel";
 import { labQuiet } from "../state/labSignals";
 import { launcherApps, launcher, pinInSight, pinnedNow } from "../state/launcher";
-import { momentKnown, momentMemory } from "../state/moments";
+import { momentKnown, momentMemory, tickWidget } from "../state/moments";
 import { momentWords, unusedApps, type Moment, type MomentId } from "../state/momentsModel";
 import { closeOpenApps, goToLastApp, openRows, showApp } from "../state/openApps";
 import { dnd, dndEnds, setDnd } from "../state/proactive";
@@ -17,6 +17,7 @@ import { keyFor, shortcutOs } from "../state/shortcuts";
 import { openOnStage } from "../state/stageMode";
 import { appById, layout, maxPanes, openViewUndoable, setMode, toast } from "../state/store";
 import { columnSlots } from "../state/layout";
+import { addAllToSidebar, removeAllFromSidebar } from "../state/widgets";
 import { runCommandSoon } from "./commandsLoader";
 import { setLayoutsOpen } from "./sidebar/PinnedLayouts";
 
@@ -46,6 +47,11 @@ function saveThese(): void {
   toast(`Saved “${s.name}”. Press it in the sidebar to bring these panes back.`, { icon: "check", action: "Undo", undo: true, onAction: () => { deleteSavedLayout(s.id); } });
 }
 
+function addTickWidget(app: string, w: Moment["widget"]): void {
+  const ids = w ? addAllToSidebar([{ app, widget: w.id, size: "m" }]) : [];
+  if (w && ids.length) toast(`${w.title} is in the sidebar. Open it there to tick things off.`, { icon: "check", action: "Undo", undo: true, onAction: () => removeAllFromSidebar(ids) });
+}
+
 /** Do what the button of `m` says. */
 export function runMoment(m: Moment): void {
   const [a = "", b = ""] = m.apps;
@@ -56,6 +62,7 @@ export function runMoment(m: Moment): void {
     case "pin": pinInSight([a]); return;
     case "lastApp": goToLastApp(); return;
     case "arrangement": saveThese(); return;
+    case "widget": addTickWidget(a, m.widget); return;
     case "closeUnused": closeOpenApps(m.apps);
   }
 }
@@ -111,6 +118,10 @@ function momentRow(id: MomentId): Omit<TipRow, "id" | "seen"> {
       return chord ? { ...row, keys: chordKeys(chord, shortcutOs), spokenKeys: spokenChord(chord, shortcutOs) } : { ...row, text: "Go back to the app you were in." };
     }
     case "arrangement": return { text: "Save the panes you have open to bring them back in one press.", keys: [], spokenKeys: "", action: { label: "Open the layout menu", run: () => runCommandSoon("saveLayout") } };
+    case "widget": {
+      const app = [...openRows.value].sort((x, y) => y.at - x.at).find((r) => tickWidget(r.appId))?.appId, widget = tickWidget(app ?? null);
+      return app && widget ? act({ id, apps: [app], widget }) : bare("Tick things off in the sidebar, without opening the app.", "Open an app with tasks first");
+    }
     case "closeUnused": {
       const apps = unusedApps({ now: Date.now(), open: openRows.value.map((r) => ({ appId: r.appId, at: r.at, held: r.shown || r.calls || r.working })) });
       return apps.length ? act({ id, apps, open: openRows.value.length }, { label: apps.length === 1 ? "Close it" : `Close those ${apps.length}` }) : bare("Close the open apps you have not used for a day.", "Nothing to close now");
@@ -118,7 +129,7 @@ function momentRow(id: MomentId): Omit<TipRow, "id" | "seen"> {
   }
 }
 
-const LISTED: readonly MomentId[] = ["beside", "lastApp", "pin", "arrangement", "quiet", "closeUnused"];
+const LISTED: readonly MomentId[] = ["beside", "lastApp", "pin", "widget", "arrangement", "quiet", "closeUnused"];
 /** A list is easy to take in up to about this many rows (docs/dev/SIMPLE_FIRST.md). */
 const ROWS = 6;
 /**

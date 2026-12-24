@@ -56,7 +56,8 @@ describe("who may call", () => {
     expect(await refusedBy(id, { kind: "agent", runId: "run_1", appId: "dev.mini.agent" })).toBe(NO_AGENTS);
     expect(await refusedBy(id, { kind: "agent", runId: "run_1", appId: "dev.mini.articles" })).toBe(NO_AGENTS);
     expect(await refusedBy(id, { kind: "external", agentId: "a", name: "Helper" })).toBe(NO_AGENTS);
-    expect(await refusedBy(id, { kind: "app", appId: "dev.mini.recipes" })).toBe(NOT_THIS_APP);
+    // Recipes has three small ones of its own, behind the person's switch: recipes.test.ts.
+    if (!id.startsWith("articles.recipes.")) expect(await refusedBy(id, { kind: "app", appId: "dev.mini.recipes" })).toBe(NOT_THIS_APP);
     expect(await refusedBy(id, BROWSER)).toBe(FROM_BROWSER.includes(id) ? null : NOT_THIS_APP);
   });
   it("a refusal touches nothing", async () => {

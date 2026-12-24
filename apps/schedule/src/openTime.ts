@@ -69,12 +69,12 @@ export function openTimesFor(events: Stored[], input: unknown, now: number, me: 
 
 // ------------------------------------------------------------------ who the person is on a shared schedule
 // The worker is told the workspace and not the person, so Schedule's screen keeps who they are in each shared schedule it
-// opens: their id and name there, on this device.
+// opens: their id and name there, on this device, and whether their role there only looks.
 
 /** `scopeKey` is the shared schedule's own key, which the worker works out from the workspace it runs in. */
 export const personKey = (scopeKey: string): string => `schedule.person.v1/${scopeKey}`;
 
-export function readPerson(v: unknown): Person | null {
-  const p = typeof v === "object" && v !== null ? v as { id?: unknown; name?: unknown } : {};
-  return typeof p.id === "string" && p.id.length > 0 && p.id.length <= 200 && typeof p.name === "string" ? { id: p.id, name: p.name } : null;
+export function readPerson(v: unknown): (Person & { viewer?: true }) | null {
+  const p = typeof v === "object" && v !== null ? v as { id?: unknown; name?: unknown; viewer?: unknown } : {};
+  return typeof p.id === "string" && p.id.length > 0 && p.id.length <= 200 && typeof p.name === "string" ? { id: p.id, name: p.name, ...(p.viewer === true ? { viewer: true as const } : {}) } : null;
 }

@@ -23,7 +23,7 @@ export function WhenSwitch({ value, onChange, hand }: { value: WhenKind | "hand"
 
 /** Said under the event that was picked, so a second one right after the first is no surprise. */
 export function BurstLine({ event, cooldown }: { event: string; cooldown: string }) {
-  const words = event ? burstWords(Number(cooldown) || 0) : "";
+  const words = event ? burstWords(Number(cooldown) || 0, event) : "";
   return words ? <div class="rc-sub">{words}</div> : null;
 }
 

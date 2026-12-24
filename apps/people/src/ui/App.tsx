@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { startWithOf } from "@mini/sdk/startWith";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, openedFrom, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { call, explain } from "../client";
 import { anyoneThere, readEveryone } from "../keepintouch-client";
 import { coming } from "../core/days";
@@ -197,11 +197,11 @@ export function App() {
   const shown = showing ? all.find((c) => c.id === showing) : undefined;
 
   // ---- moving about
-  const cameFrom = useRef<HTMLElement | null>(null);
+  const cameFrom = useRef<ReturnType<typeof openedFrom> | null>(null);
   const open = (to: Place) => {
     picks.end();
     setShowing(null);
-    if (now.current.place.at === "none" || now.current.place.at === "person") cameFrom.current = document.activeElement as HTMLElement | null;
+    if (now.current.place.at === "none" || now.current.place.at === "person") cameFrom.current = openedFrom();
     setPlace(to);
   };
   const openPerson = (id: string) => {
@@ -219,9 +219,9 @@ export function App() {
     setPlace(stay ? { at: "person", id } : { at: "none" });
     if (!stay && was === "person") { left.current = { ...left.current, person: null }; keepLeftAt(left.current); }
     requestAnimationFrame(() => {
-      const from = cameFrom.current;
+      const from = was === "person" ? null : cameFrom.current?.(root.current);
       cameFrom.current = null;
-      if (was !== "person" && from?.isConnected && from !== document.body) from.focus();
+      if (from) from.focus();
       else if (now.current.people.length) list.current?.focus(id ?? undefined);
       else root.current?.querySelector<HTMLElement>("button")?.focus();
     });

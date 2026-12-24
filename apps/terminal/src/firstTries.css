@@ -14,7 +14,7 @@
 .first-tries-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .first-tries-head p { margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .first-tries-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); /* style-ok: the widest label */ gap: var(--sp-2); margin-top: var(--sp-1); }
-.first-tries .btn { height: auto; min-height: var(--ctl-h); padding: var(--sp-15) var(--sp-3); justify-content: flex-start; text-align: start; white-space: normal; }
+.first-tries .btn { height: auto; min-height: var(--hit); padding: var(--sp-15) var(--sp-3); justify-content: flex-start; text-align: start; white-space: normal; }
 .first-try { display: grid; gap: var(--sp-05); min-width: 0; }
 .first-try code { padding: 0; background: transparent; font: var(--fs-meta)/var(--lh) var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 /* No room under the prompt: the terminal comes first. */

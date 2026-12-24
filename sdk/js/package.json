@@ -18,7 +18,6 @@
     "@mini/types": "workspace:*"
   },
   "devDependencies": {
-    "@preact/preset-vite": "2.10.6",
     "@types/node": "^26.6.6",
     "@types/ws": "^8.18.2",
     "fflate": "^0.8.3",
@@ -97,6 +96,10 @@
       "types": "./src/startWith.ts",
       "default": "./src/startWith.ts"
     },
+    "./workspaceFolder": {
+      "types": "./src/workspaceFolder.ts",
+      "default": "./src/workspaceFolder.ts"
+    },
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
@@ -165,6 +168,10 @@
       "types": "./src/codingSite.ts",
       "default": "./src/codingSite.ts"
     },
+    "./agent-changes": {
+      "types": "./src/agentChanges.ts",
+      "default": "./src/agentChanges.ts"
+    },
     "./coding-checks": {
       "types": "./src/codingChecks.ts",
       "default": "./src/codingChecks.ts"
@@ -219,6 +226,14 @@
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
     },
+    "./readingNote": {
+      "types": "./src/readingNote.ts",
+      "default": "./src/readingNote.ts"
+    },
+    "./selection": {
+      "types": "./src/selection.ts",
+      "default": "./src/selection.ts"
+    },
     "./source": {
       "types": "./src/source.ts",
       "default": "./src/source.ts"
@@ -238,7 +253,6 @@
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",
   "peerDependencies": {
-    "@preact/preset-vite": "^2",
     "vite": "^7"
   }
 }

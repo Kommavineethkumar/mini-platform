@@ -4,7 +4,7 @@ import type { Rotation } from "../src/core";
 import type { PdfDocument } from "../src/pdf";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { clearPrint, pagesFor, parseRange, PRINT_CHECK_MS, PRINT_DPI, PRINT_WARN_PAGES, printPages } from "../src/view/print";
+import { clearPrint, pagesFor, parsePages, parseRange, PRINT_CHECK_MS, PRINT_DPI, PRINT_WARN_PAGES, printPages } from "../src/view/print";
 
 describe("parseRange", () => {
   const r = (t: string, pages = 10) => parseRange(t, pages);
@@ -31,6 +31,19 @@ describe("parseRange", () => {
     expect(r("1", 0)).toBeNull();
     expect(r("1-1", 0)).toBeNull();
     expect(r("0", 0)).toBeNull();
+  });
+});
+
+describe("parsePages", () => {
+  it("reads pages and ranges with commas between them, each page once and in order", () => {
+    expect(parsePages("9, 1, 3-5, 4", 10)).toEqual([1, 3, 4, 5, 9]);
+    expect(parsePages("٣، ٥-٦", 10)).toEqual([3, 5, 6]);
+    expect(parsePages("2；", 10)).toBeNull();
+  });
+  it("takes a comma still waiting for its page, and refuses a part that names none", () => {
+    expect(parsePages("1, 3,", 10)).toEqual([1, 3]);
+    for (const t of ["", ",", "1,,3", "1, 11", "1, x", "3-1, 4"]) expect(parsePages(t, 10)).toBeNull();
+    expect(parsePages("1", 0)).toBeNull();
   });
 });
 
