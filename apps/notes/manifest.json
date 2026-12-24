@@ -2556,7 +2556,7 @@
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
+      "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, open the page or PDF a quote came from when you press it, and open Recipes with a note to run one on it or start its checklist again each week. Add to a task sends Board the note's title and a link back to it"
     },
     {
       "id": "model",

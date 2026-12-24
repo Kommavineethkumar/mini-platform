@@ -28,7 +28,7 @@ export function whenArgs(f: ScheduleForm): OfferWhen {
 }
 
 /** What the new-routine sheet starts with, before the person changes or saves it. */
-export interface RoutineStart { label?: string; schedule?: ScheduleForm; event?: string; eventInputs?: Record<string, string>; /** The recipe to run after, from "Then do…" here; never from a link. */ after?: AfterRef }
+export interface RoutineStart { label?: string; schedule?: ScheduleForm; event?: string; eventInputs?: Record<string, string>; /** The recipe to run after, from "Then do…" here; never from a link. */ after?: AfterRef; /** Open the routine that does this already, if there is one (onlyOne.ts). */ onlyOne?: true }
 
 const KINDS: readonly ScheduleForm["kind"][] = ["minutes", "hours", "daily", "weekdays", "days", "cron"];
 function scheduleOf(v: unknown): ScheduleForm | undefined {
@@ -45,7 +45,7 @@ export function readRoutineStart(raw: unknown): RoutineStart | undefined {
   const o = rec(raw), label = line(o.label, LABEL_MAX), schedule = scheduleOf(o.schedule);
   const event = typeof o.event === "string" && o.event !== FINISHED && knownEvent(o.event) ? o.event : undefined;
   const fill = Object.fromEntries(Object.entries(rec(o.eventInputs)).filter((e): e is [string, string] => typeof e[1] === "string"));
-  return { ...(label ? { label } : {}), ...(schedule ? { schedule } : {}), ...(event ? { event, eventInputs: fill } : {}) };
+  return { ...(label ? { label } : {}), ...(schedule ? { schedule } : {}), ...(event ? { event, eventInputs: fill } : {}), ...(o.onlyOne === true ? { onlyOne: true } : {}) };
 }
 
 /** `params.inputs` as the sheets may use them: text only. */
