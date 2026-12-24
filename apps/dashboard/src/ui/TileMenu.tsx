@@ -37,9 +37,12 @@ export async function sendOn(store: Store, s: TileSend): Promise<void> {
   catch (e) { store.say(`Couldn't send that: ${asDashError(e).message}`, "warn"); }
 }
 
+/** What to call a tile in words others may read: a pinned one is only Note or Page while its title must not show. */
+const nameOf = (store: Store, inst: Instance): string => (isPin(inst.ref) && !pinShown() ? store.titleOf({ id: inst.id, ref: inst.ref, size: inst.size }) : store.titleOf(inst));
+
 /** Take a tile off, with a way back in the notice. */
 function takeOff(store: Store, inst: Instance): void {
-  const index = store.doc.value?.items.findIndex((i) => i.id === inst.id) ?? 0, custom = store.custom(inst), title = store.titleOf(inst);
+  const index = store.doc.value?.items.findIndex((i) => i.id === inst.id) ?? 0, custom = store.custom(inst), title = nameOf(store, inst);
   store.remove(inst.id);
   store.say(`${title} removed.`);
   store.toastAction.value = { label: "Undo", run: () => { if (store.restore(inst, index, custom)) store.say(`${title} is back.`); } };
@@ -53,7 +56,7 @@ export function TileMenu({ store }: { store: Store }) {
   const send = sendable(store, inst), canEdit = !store.fixed.value;
   const left = Math.max(8, Math.min(m.x, window.innerWidth - TILE_MENU_WIDTH - 8));
   return (
-    <Popover x={left} y={m.y} width={TILE_MENU_WIDTH} label={`More for ${store.titleOf(inst)}`} onClose={close}>
+    <Popover x={left} y={m.y} width={TILE_MENU_WIDTH} label={`More for ${nameOf(store, inst)}`} onClose={close}>
       {send && <MenuItem icon="send" onClick={() => { close(); void sendOn(store, send); }}>Send to…</MenuItem>}
       {send && canEdit && <MenuSep />}
       {canEdit && <MenuItem icon="edit" onClick={() => { close(); editSignal.value = { id: inst.id, x: left, y: m.y }; }}>Edit widget…</MenuItem>}

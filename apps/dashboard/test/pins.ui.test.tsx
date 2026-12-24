@@ -138,7 +138,9 @@ describe("what lands", () => {
     await settle();
     const t = tile("note");
     for (const secret of ["Shopping", "milk", "1 of 3"]) { expect(t.textContent).not.toContain(secret); expect(t.getAttribute("aria-label")).not.toContain(secret); }
-    expect(button("More for Note")).toBeDefined();
+    await press("More for Note");
+    expect(document.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("More for Note");
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent)).toEqual(["Edit widget…", "Remove"]); // nothing goes out either
     store.dispose();
   });
 });

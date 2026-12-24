@@ -226,7 +226,7 @@ describe("Layouts dialog", () => {
     expect(text(/^Layouts/)).toBeUndefined();
     await act(() => press(/^More$/));
     await act(() => press(/^Layouts…$/));
-    await vi.waitFor(() => { expect(document.body.textContent).toContain("Command Center: the Today briefing"); });
+    await vi.waitFor(() => { expect(document.body.textContent).toContain("Command Center: the Today briefing"); }, { timeout: 8000 }); // the dialogs are a chunk of their own, loaded on first use
     expect(text(/^Use the Today layout$/)).toBeTruthy();
     await act(() => { text(/^Use the Minimal layout$/)!.click(); });
     expect(modal.value).toBeNull();
