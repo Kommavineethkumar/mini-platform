@@ -810,6 +810,24 @@ see it. Off, or without a Schedule that has all four actions: no row, no mark, a
 
 The script that drives both ends together on the real host is `tools/e2e/canvas-plan-time.e2e.mjs`.
 
+**An event for everyone.** On the own board of a workspace or project the same panel has "Make an event for everyone…" (`teamTimes.ts`).
+Schedule's New event form opens filled in, and nothing is saved until Create event there. The event keeps where it came from as a
+link with ids: `from: { app: "dev.mini.canvas", title: "Canvas", back: { view: "main", params: { go, ws, prj? } }, everyone: true }`. This is
+the one way back that a shared event holds. `sharedOrigin` (`apps/schedule/src/origin.ts`) checks it field by field when it is written and
+each time it is read: one shape, on the own board of the very place whose schedule it is, and no other key. `ws` is stored without the
+account id a computer puts in front of it, and is given back with the reader's own. Everyone on the board has the mark, with the people
+icon; the board keeps nothing of it. A frame made for a meeting ("Open its board") has its event already, so it is offered none.
+A teammate's Schedule reads its own copy of the shared schedule, so a mark is as new as that copy.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/teamTimes.ts` `teamForm` | "Make an event for everyone…" in the panel, "Make an event for everyone" in the command menu; only for someone who may write on the board | view params `{ intent: "create.event", from, at, data: { title, notes?, start?, end?, everyone: true, back: { view, params: { go, ws, prj? } } } }`; `notes` the rest of the shape's words, or a frame's as a list of at most 1200 characters | Schedule's form, for the person to look over; then everyone on that schedule, as the form says | who wrote the words, their sources, the rest of the board. A role that cannot add events there gets one sentence and nothing is saved | `apps/canvas/test/teamTimes.test.ts`, `planTime.ui.test.tsx`; `apps/schedule/test/send-to.ui.test.tsx` |
+| `apps/schedule/src/fromApp.ts` `eventsFromApp` (`schedule.from.list.v1`) | Canvas asks when the team's board opens, when the person comes back and after a press; never on a timer | asked with `{}`; the answer is `{ events: [{ back, eventId, day, start, end, past? }], incomplete? }`, 200 at most, to come within a year or over for less than a week | the app the events came from, by the actor the host states | title, notes, people, and every Only me event. Refused before anything is read: the person, an agent (also one working through that app), a guest, any call with a task | `apps/schedule/test/from-app.test.ts` |
+| `apps/canvas/src/teamTimes.ts` `openEvent` | a press on the mark, "Open its event in Schedule" | view params `{ eventId, day }` | Schedule | everything else | `planTime.ui.test.tsx` |
+| `apps/schedule/src/App.tsx` `openOrigin` | "From Canvas" in the event's dialog, for everyone who sees the event | view params `{ go, ws, prj? }`, followed by Canvas as any link | Canvas | the event | `send-to.ui.test.tsx` |
+
+Two people at two computers go through all of it in `tools/e2e/canvas-team-event.e2e.mjs`.
+
 ## Focus, Schedule and Board
 
 Focus reads today's schedule so that a block ends before the next event, and can mark the Board task a block came from as done.
@@ -867,7 +885,8 @@ Start. `focus.start` from another app may carry `back`. View params come back wh
 remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.
 
 **The way back** ("From Notes: Launch plan") is `{ app, title, back?, url? }`. On an event only the person sees it is kept on the event (`from`);
-for an event others see it stays on this device beside it (`schedule.origins.v1`), since a link to a private note must not reach the team. It is
+for an event others see it stays on this device beside it (`schedule.origins.v1`), since a link to a private note must not reach the team
+(a shape on that team's own Canvas board is the one exception: "An event for everyone" above). It is
 never in a calendar file, nor in what `schedule.events.list.v1` answers. Focus keeps it beside its last 60 blocks (`focus.from`, by each block's start)
 and tells only its own screen, never another app or an agent that asks for the timer or its history. "Again" on a recent block brings it back.
 An event planned as a follow-up keeps the first one the same way ("Follow-up to Design review, Thu, Dec 24").
