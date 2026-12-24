@@ -13,8 +13,8 @@ describe("manifest and worker agree", () => {
     // The team's messages: only to tell a teammate named in a comment (comment-notices.ui.test.tsx).
     // Other apps' actions: the three `kept.items` reads (developer/kept-items.md), and, by exact id, running a recipe or
     // notebook note in its engine app, which only the view's Run and Stop buttons call (runs.worker.test.ts), adding a note's to-dos to Board (boardSend.test.ts), publishing a note as a page (orgPage.test.ts),
-    // keeping and reading a note's pictures with Files (pictures.ui.test.tsx), and asking which Board tasks a note is on (onTasks.ui.test.tsx).
-    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["*.kept.list.v1", "*.kept.about.v1", "*.kept.item.v1",
+    // keeping and reading a note's pictures with Files (pictures.ui.test.tsx), asking Reader how the PDFs of a note are cited (references.test.ts), and asking which Board tasks a note is on (onTasks.ui.test.tsx).
+    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["*.kept.list.v1", "*.kept.about.v1", "*.kept.item.v1", "reader.cite.details.v1",
       "recipes.note.run.v1", "recipes.note.stop.v1", "recipes.note.runs.v1", "moldable.notebook.run.v1", "moldable.notebook.stop.v1", "moldable.notebook.runs.v1",
       "recipes.note.schedule.v1", "teamboard.tasks.list.v1", "teamboard.project.people.v1", "teamboard.fields.list.v1", "teamboard.task.create.v1", "portal.page.publish.v1", "portal.page.takeDown.v1", "files.picture.keep.v1", "files.picture.read.v1", "teamboard.work.tasks.v1"] });
     expect((manifest as { consumes?: unknown }).consumes).toEqual([{ id: "kept.items", range: "^1.0.0", optional: true }, { id: "work.glance.creative", range: "^1.0.0", optional: true }]);
