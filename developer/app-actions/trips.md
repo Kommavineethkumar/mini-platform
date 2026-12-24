@@ -10,6 +10,7 @@ The plan, the bookings and the packing list of each trip, together in one place.
 | [Open a trip](#open-a-trip) | Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), its packing list, and what to do before it (“todo”); for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who does what before it, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. | Reads |
 | [Read the next trip](#read-the-next-trip) | Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. | Reads |
 | [List saved packing lists](#list-saved-packing-lists) | Lists the packing lists the person saved as their own, and earlier trips whose packing list can be used again. | Reads |
+| [Name trips for a link](#name-trips-for-a-link) | For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. | Reads |
 | [Export a trip](#export-a-trip) | Returns one trip as a file: ics for a calendar, with everything that has a day, which trips.import.v1 reads back; or md, a text with the plan, ideas, bookings and packing list. | Reads |
 | [Check a calendar file before importing](#check-a-calendar-file-before-importing) | Says what importing a calendar file (.ics) from an airline, a hotel, a travel planner or a calendar would add to a trip, what is already there and what is left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
@@ -347,6 +348,37 @@ It takes nothing.
 | `trips[].name` | string |  |
 | `trips[].dates` | string |  |
 | `trips[].count` | integer |  |
+
+## Name trips for a link
+
+`trips.linked.items.v1`
+
+For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. Never a booking, a place or a note, and never a trip that a team shares. Only Mini's own linking asks this. To find out more, use trips.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("trips.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Export a trip
 

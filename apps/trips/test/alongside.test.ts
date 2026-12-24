@@ -188,6 +188,15 @@ describe("when the person changes it themselves", () => {
     await host.run(worker, past.undo.action, past.undo.input);
     expect(calendar.days).toEqual(["Goa 2027-05-14..2027-05-18"]);
   });
+  it("are found from another time zone too, and where the clock changes in between", async () => {
+    const trip = { ...GOA, id: (await onCalendar()).id }, [id, held] = [...calendar.held][0] ?? [], was = held?.value;
+    if (!id || !held || !was) throw new Error("no event");
+    // Put there in India and looked at from Lisbon, from New York, and across the night that is an hour short.
+    for (const [from, to] of [[-4.5, -4.5], [-9.5, -9.5], [0, -1], [0, 1]] as const) {
+      calendar.held.set(id, { ...held, value: { ...was, start: was.start + from * 3_600_000, end: was.end + to * 3_600_000 } });
+      expect(await standing(there, trip, "2027-05-05"), `${from}`).toBe("same");
+    }
+  });
   it("take the name that a shared trip has now, and can only go once it has no days", async () => {
     const trip = { ...GOA, id: (await onCalendar()).id };
     expect(await standing(there, trip, "2027-05-05")).toBe("same");

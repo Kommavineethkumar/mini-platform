@@ -18,6 +18,7 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | [See the foods to leave out](#see-the-foods-to-leave-out) | Returns the foods the person said to leave out, like peanuts. | Reads |
 | [See what is always at home](#see-what-is-always-at-home) | Returns the basics the person always has, like salt. | Reads |
 | [Pages your dishes came from](#pages-your-dishes-came-from) | For the Browser's count of what links to the page in front: the dishes that were saved from a web page, and which page. | Reads |
+| [Name dishes for a link](#name-dishes-for-a-link) | For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. | Reads |
 | [Add a dish](#add-a-dish) | Keeps a new dish. | Changes |
 | [Change a dish](#change-a-dish) | Changes the fields given and leaves the others. | Changes |
 | [Delete a dish](#delete-a-dish) | Deletes a dish. | Changes |
@@ -445,6 +446,37 @@ It takes nothing.
 | --- | --- | --- |
 | `items` | list of objects |  |
 | `more` | boolean |  |
+
+## Name dishes for a link
+
+`cookbook.linked.items.v1`
+
+For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. Never one of the team's. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("cookbook.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Add a dish
 
