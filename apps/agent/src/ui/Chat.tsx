@@ -5,6 +5,7 @@ import { UseAnswer } from "./answerBack";
 import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
 import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useAutoChunk, useListMotion, useScrollEdges, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
+import type { ComponentChild } from "preact";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
 import { runMayShare, runWasPrivate } from "../core/run-card";
@@ -33,6 +34,7 @@ import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
 import { AnswerNext } from "./AnswerNext";
 import { MessageMenu } from "./MessageMenu";
+import { keepSteps } from "./keepSteps";
 import { makeRoutine } from "./routineFromChat";
 import { justSent, useSentMotion, useThreadSettle } from "./motion";
 import { DeleteConfirm } from "./DeleteConfirm";
@@ -78,6 +80,7 @@ import { chatOnTask, mayGoOnTask } from "./toTask";
 import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
 import { TeamDoor, useChatShown, useShares, useTeamDoor } from "./team/door";
 import { guideCovers } from "../core/team/guide";
+import { reachesOf } from "../core/team/reach";
 import { kindRefusal } from "../core/team/shared";
 
 // The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
@@ -104,6 +107,7 @@ const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
 const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
 const LazyBeacon = lazyModule(() => import("./team/Beacon").then((m) => m.Beacon));
 const LazyAnswerLine = lazyModule(() => import("./team/AnswerLine").then((m) => m.AnswerLine));
+const LazyReachLine = lazyModule(() => import("./team/ReachLine").then((m) => m.ReachLine));
 const LazyTipLine = lazyModule(() => import("./team/TipLine").then((m) => m.TipLine));
 const LazyTeamGuide = lazyModule(() => import("./team/TeamGuide").then((m) => m.TeamGuide));
 const LazyGuideLine = lazyModule(() => import("./team/GuideLine").then((m) => m.GuideLine));
@@ -1114,6 +1118,13 @@ export function Chat({ c }: { c: Controller }) {
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   const shares = useShares(c, team, convId);
+  const said = s.conv?.items, reaches = useMemo(() => said ? reachesOf(said, shares.sent) : [], [said, shares.sent]);
+  /** A message with the line under it up to which the team can read this chat. Beside it, not round it, so the message stays as it is. */
+  const withReach = (id: string, message: ComponentChild): ComponentChild[] => {
+    const { door } = team;
+    if (!message || !door || !convId || scrubbing || replay !== undefined) return [message];
+    return [message, ...reaches.filter((r) => r.after === id).map((r) => <LazyReachLine key={`reach-${r.share}`} c={c} door={door} reach={r} chatId={convId} />)];
+  };
   useChatShown(c, team, convId, () => setPage("chat"));
   // The two panels off the top bar share one corner: another chat starts with neither open. A side question typed and not
   // asked is there again when its own chat is.
@@ -1394,7 +1405,7 @@ export function Chat({ c }: { c: Controller }) {
                 </div>
               )}
               {conv.brought && mounted.has(0) && <BroughtThread key={`brought-${conv.id}`} b={conv.brought} />}
-              {conv.items.map((it, i) => !mounted.has(i) ? (mounted.gap?.from !== i ? null : (
+              {conv.items.flatMap((it, i) => withReach(it.id, !mounted.has(i) ? (mounted.gap?.from !== i ? null : (
                 <div class="ag-earlier" key="between" ref={gapEl}>
                   <AutoChunkSentinel key={mountKey} enabled root={scroll.current} rootMargin="320px 0px" onReach={loadBetween} />
                   <Button size="sm" kind="ghost" onClick={loadBetween}>{mounted.gap.to - mounted.gap.from === 1 ? "Show the message in between" : `Show the ${mounted.gap.to - mounted.gap.from} messages in between`}</Button>
@@ -1414,7 +1425,7 @@ export function Chat({ c }: { c: Controller }) {
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
                       ...(i === conv.items.length - 1 && !conv.mailOf && !scrubbing ? { next: (r: Run, reply: string) => <AnswerNext c={c} run={r} reply={reply} chat={conv} itemId={it.id} sources={keptSources(r, runWasPrivate)} /> } : {}),
                     } : {})}
-                    {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
+                    {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} keepSteps={() => keepSteps(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
                       {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} />}
@@ -1424,7 +1435,7 @@ export function Chat({ c }: { c: Controller }) {
                   <Skeleton key={it.id} width="50%" />
                 ) : (
                   <div key={it.id} data-item={it.id} {...later(i)}><UnreadReply c={c} id={it.runId} /></div>
-                ),
+                )),
               )}
               {conv.bot && !scrubbing && replay === undefined && <LookThread c={c} s={s} conv={conv} locked={noModels || !!s.failedSend || !!s.sessions[conv.id]?.running} />}
               {conv.bot && !scrubbing && replay === undefined && <LookOffer key={`offer-${conv.id}`} c={c} s={s} conv={conv} onChange={() => setLooksOf(conv.id)} />}

@@ -48,6 +48,8 @@ import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
+import { FIRST_TRIES_KEY } from "./firstTries";
+import { useFirstTries } from "./useFirstTries";
 import { useSessionNote, type SessionNote } from "./sessionNoteLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare, type TeamShareApp } from "./teamShare";
@@ -288,6 +290,11 @@ export function App() {
   const [tabStop, setTabStop] = useState<string | null>(null);
   /** The same for the Sessions list: the row the arrows went to, or none (then it is the one in front). */
   const [rowStop, setRowStop] = useState<string | null>(null);
+  /** A few things to try in someone's first terminal, gone after the first command. */
+  const tries = useFirstTries({
+    os: OS, read: () => mini.kv.get(FIRST_TRIES_KEY), save: (state) => { void kvSet(FIRST_TRIES_KEY, state); },
+    insert: (command) => activeLive()?.insert(command), erase: (n) => activeLive()?.term.input("\x7f".repeat(n)),
+  });
   /** The key of the tab the next arrange gives the keyboard back to, or "" for wherever it is, instead of the terminal. */
   const keepKeys = useRef<string | null>(null);
   const focusTab = (key: string | null | undefined) => tabStripRef.current?.querySelector<HTMLElement>(`[data-tab-key="${key}"]`)?.focus();
@@ -456,6 +463,7 @@ export function App() {
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
     onInput: (data, id) => {
+      tries.typed(data);
       agentChanges.current?.input(data, id);
       repeat.current?.input(data, id);
       const t = tabOf(tabsRef.current, id);
@@ -474,7 +482,7 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id) => { tries.ran(); repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
       lastRuns.current?.ended(id);
       servers.current?.ended(id, exitCode);
@@ -1432,6 +1440,7 @@ export function App() {
       }
       if (prof.ok) setProfiles(readProfiles(prof.raw));
       setProfilesState(prof.ok ? "ready" : "unavailable");
+      void initialList.list.then((l) => { if (!dead) void tries.begin(!!saved || l.length > 0 || prof.ok && !!prof.raw); }, () => {});
       ready = true;
       await update(initialList);
     })();
@@ -1977,6 +1986,7 @@ export function App() {
             {scriptsLab.picker}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
             {say.panel}
+            {tries.strip && activeId && tab && panes(tab.layout).length === 1 && !ended.has(activeId) && !active?.agent && !chatPanes.has(activeId) && !find.open && !histOpen && !snipOpen && !scriptsLab.open && tries.strip}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
             {sessions !== null && tab && [...rects(onScreen(tab))].filter(([id]) => ended.has(id)).map(([id, r]) => (

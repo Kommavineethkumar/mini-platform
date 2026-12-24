@@ -1,5 +1,5 @@
 // Bringing in recipes from files: choose them, see which dishes would be added and what is left out and why, then one button.
-import { BringFiles, BringPreview, type BroughtFile, LastImport, refusalWords } from "@mini/bring";
+import { BringFiles, BringPreview, type BroughtFile, LastImport, refusalWords, useGiven } from "@mini/bring";
 import { BusyButton, Button, Dialog, ErrorNote } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { call, type Desk, words } from "./api";
@@ -25,7 +25,7 @@ function partsOf(all: readonly Recipe[]): Recipe[][] {
   return out;
 }
 
-export function ImportDialog({ dishes, desk, onClose }: { dishes: DishRow[]; desk: Desk; onClose: () => void }) {
+export function ImportDialog({ dishes, brought, desk, onClose }: { dishes: DishRow[]; /** Files chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; desk: Desk; onClose: () => void }) {
   const [file, setFile] = useState<{ names: string[]; read: RecipesRead } | null>(null), [reading, setReading] = useState(false);
   const [last, setLast] = useState<Last>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const readLast = (): void => { call("cookbook.import.last.v1", {}).then((r) => setLast(r.last), () => { /* the line is only an offer */ }); };
@@ -39,6 +39,7 @@ export function ImportDialog({ dishes, desk, onClose }: { dishes: DishRow[]; des
     try { setFile({ names: files.map((f) => f.file.name), read: await openRecipes(files) }); } catch (e) { setError(refusalWords(e)); }
     setReading(false);
   }
+  useGiven(brought, (given) => { if (!busy) void choose(given); });
   async function run(): Promise<void> {
     if (!file || !plan || busy) return;
     setBusy(true); setError("");

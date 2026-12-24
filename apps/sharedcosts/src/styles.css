@@ -11,8 +11,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .waiting { display: grid; gap: var(--sp-4); }
 /* A group is read in a few frames: grey bars for that long would only blink. */
 .waiting { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-slow) backwards; }
-.starters { justify-content: center; }
-.starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
+/* Before there is a group: one cost, and who owes whom under it. */
+.first-cost { box-sizing: border-box; width: min(440px, 100%); margin-inline: auto; text-align: start; }
+.first-says { display: grid; gap: var(--sp-1); min-height: calc(var(--fs-title) * 1.5); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); text-align: center; }
+.first-says ul { list-style: none; }
+.first-says .problem { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.first-acts { display: flex; justify-content: center; }
+.first-more { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
 .figure { white-space: nowrap; }
 .reveal { display: contents; }
 
@@ -120,6 +125,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .comes-to > p:empty { display: none; }
 /* The answer to what is typed: always in sight, above the buttons. */
 .sentence { flex: 1 0 100%; min-height: calc(var(--fs-body) * var(--lh)); font-size: var(--fs-body); font-weight: var(--fw-medium); text-wrap: pretty; }
+/* Beside the buttons where only Cancel and the main one stand there: no empty line above them before anything is typed. */
+.sentence:not(:has(~ .to-start)) { flex: 1 1 180px; align-self: center; min-height: 0; }
 .sentence[data-problem], .problem { color: var(--danger-ink); }
 .mini-dialog .to-start { margin-inline-end: auto; }
 .add-person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--hair-0); }
