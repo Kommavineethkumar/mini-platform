@@ -1,4 +1,4 @@
-//! Prompt 33 check of the built-in engine (macOS WebKit): a personal profile and two project profiles against a local
+//! Prompt 33 check of the built-in engine (macOS WebKit, WebKitGTK): a personal profile and two project profiles against a local
 //! test site, in a real window. Run it twice, like closing and reopening Mini:
 //!
 //! ```text
@@ -8,7 +8,8 @@
 //! ```
 //!
 //! WebKit keeps identified data stores per program, so this example's stores are its own (under the example's name),
-//! never those of an installed Mini. `MINI_PROFILES_HOME` is the Mini profile folder (default: a temporary one).
+//! never those of an installed Mini. WebKitGTK keeps them in the Mini profile folder, so on Linux both runs need the same
+//! `MINI_PROFILES_HOME`. `MINI_PROFILES_HOME` is the Mini profile folder (default: a temporary one).
 //! Prints `PROFILES <check> -> ok|FAILED` lines and `PROFILES RESULT OK|FAIL`.
 
 use mini_contract::{Actor, CapCall, CapOutput, Context};
