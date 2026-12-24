@@ -103,7 +103,7 @@ describe("Settings › Labs, the Agent's labs", () => {
     expect(api.saveSettings).toHaveBeenLastCalledWith(AGENT_APP, { [key]: true });
     expect(api.saveCoreSettings).not.toHaveBeenCalled();
     expect(toggle(id).getAttribute("aria-checked")).toBe("true");
-    expect(toast).toHaveBeenLastCalledWith(`${lab(id).name} is on. Look in ${lab(id).where}.`);
+    expect(toast).toHaveBeenLastCalledWith(`${lab(id).name} is on. Look in ${lab(id).where}.`, { label: "Open Agent", run: expect.any(Function) });
 
     await act(async () => { toggle(id).click(); });
     await flush();
