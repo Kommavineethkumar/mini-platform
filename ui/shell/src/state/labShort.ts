@@ -43,6 +43,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pagecalls: "Find the call that failed, and see what one press on a page sends.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
+  pagelinks: "See which of your notes, tasks and events link to the page you are on.",
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
   darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",

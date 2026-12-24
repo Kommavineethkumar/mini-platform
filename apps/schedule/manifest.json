@@ -986,6 +986,26 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.page.links.v1",
+      "title": "Pages your events link to",
+      "description": "For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. Only me events are left out unless Chat may read them. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "type": "object" } },
+          "more": { "type": "boolean" }
+        },
+        "required": ["items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.dates.day.v1",
       "title": "Dates from your apps, for the launcher",
       "description": "The days that the apps picked under Dates from your apps know, such as a trip, a bill or a chore, for the launcher's answer about a day or a week. Answered only to the person; every other app and every assistant is refused. Empty while that Labs switch is off or no app is picked.",

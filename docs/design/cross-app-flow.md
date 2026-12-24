@@ -149,6 +149,8 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 "Copy with source", "Copy link to this passage", "Copy table" and the Highlights rail's copies put the page's title and cleaned address on the
 clipboard. That is the person's own copy, not a hand-off, so a private tab offers it too.
 
+"What links to this page" (Labs, [page links](page-links.md)) has no row because nothing is sent: the Browser asks each app for all the pages its
+things name, with a call that carries no address or title, and compares on this computer.
 ### A how-to guide as a task
 
 "Add as a task…" is in the guide editor's "More ways to keep it" menu. It opens a dialog with all that would go: the title, the page, the
