@@ -2,6 +2,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { restoreProblem, stateBefore, undoCancel, undoExtend, undoPause, undoRestore, undoResume, undoStart } from "./undo";
 import { focusScreen } from "./launcherScreen";
 import { extendProblem, MORE_MIN } from "./moreTime";
+import { blockOrigin, isRecord, readOrigin } from "./sentIn";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
@@ -22,6 +23,20 @@ async function set(c: WorkerCtx, key: string, value: unknown, i: Input) {
   if (i.expectedWorkspace === undefined) return c.cap("storage.kv", "set", {key,value});
   try { return await c.cap("storage.kv", "setGuarded", {key,value,expectedWorkspace:i.expectedWorkspace}); }
   catch (e) { if (!(e instanceof Error) || !/Unknown capability op storage\.kv\/setGuarded/i.test(e.message)) throw e; guard(i,c); return c.cap("storage.kv", "set", {key,value}); }
+}
+// Where the block on the timer came from ("Focus on this", sentIn.ts), beside the session and by its start, which no other block
+// has: a session is read by other apps and agents, and what the person was sent from is only for Focus's own screen.
+const SELF = "dev.mini.focus", FROM_KEY = "focus.from";
+async function keepOrigin(c: WorkerCtx, i: Input, s: Session) {
+ const origin = blockOrigin({ from: i.from, back: i.back, title: s.title }, c.actor, SELF);
+ // The block has started: a line that could not be kept is never in its way.
+ if (origin) await set(c, FROM_KEY, { startedAt: s.startedAt, origin }, i).catch(() => {});
+}
+async function withOrigin<T extends { session?: Session | undefined }>(c: WorkerCtx, answer: T) {
+ const own = c.actor?.kind === "user" || (c.actor?.kind === "app" && c.actor.appId === SELF);
+ const kept = own && answer.session ? await get<unknown>(c, FROM_KEY).catch(() => undefined) : undefined;
+ const from = isRecord(kept) && kept.startedAt === answer.session?.startedAt ? readOrigin(kept.origin) : null;
+ return from ? { ...answer, from } : answer;
 }
 function remaining(s: Session) { return Math.max(0, s.status === "paused" ? s.remainingMs ?? 0 : Date.parse(s.endsAt) - Date.now()); }
 const ALARM_ID = "focus.session.end";
@@ -227,8 +242,8 @@ async function replaceSession(c: WorkerCtx, i: Input, expected: Session | undefi
 }
 
 export default defineWorker<Actions>({
- async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<15 || minutes>180) throw new Error("Minutes must be between 15 and 180"); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...(typeof i.linkedTaskId === "string" && i.linkedTaskId ? {linkedTaskId:i.linkedTaskId}:{}), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active"}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session, undo: undoStart(session, c.context.workspace)}; },
- async "focus.session.status.v1"(_i,c) { return status(c); },
+ async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<15 || minutes>180) throw new Error("Minutes must be between 15 and 180"); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...(typeof i.linkedTaskId === "string" && i.linkedTaskId ? {linkedTaskId:i.linkedTaskId}:{}), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active"}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await keepOrigin(c,i,session); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session, undo: undoStart(session, c.context.workspace)}; },
+ async "focus.session.status.v1"(_i,c) { return withOrigin(c, await status(c)); },
  async "focus.session.pause.v1"(i,c) { return update(i,c,"pause"); },
  async "focus.session.resume.v1"(i,c) { return update(i,c,"resume"); },
  async "focus.session.complete.v1"(i,c) { return update(i,c,"complete"); },

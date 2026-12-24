@@ -66,6 +66,17 @@ body {
   white-space: nowrap;
 }
 
+/* The block's name and, under it, what it came from. */
+.intent-row { display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); max-width: 100%; min-width: 0; }
+/* "From Notes: Launch plan" (FromLine.tsx): one quiet line, a press when it can be opened again. */
+.from-line { display: flex; align-items: center; justify-content: center; max-width: min(100%, 340px); min-width: 0; }
+.intention + .from-line { margin-top: calc(-1 * var(--sp-2)); }
+.from-open { min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.from-open.still { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.from-open .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.from-open svg { flex: none; }
+.from-off { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-15); }
+
 /* Architectural 204px SVG ring */
 .dial {
   position: relative;

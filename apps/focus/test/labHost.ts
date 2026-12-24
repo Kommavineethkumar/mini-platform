@@ -21,8 +21,14 @@ export function createLabHost() {
     calls: [] as { name: string; input: Args }[],
     invokes: [] as Args[],
     opened: [] as unknown[],
+    /** The pane the view is in, the apps the host lists, what was handed to other apps, and who asks for an action. */
+    instance: "pane-1",
+    apps: [] as unknown[],
+    sent: [] as unknown[],
+    actor: { kind: "user" } as { kind: string; appId?: string },
   };
   const ticks = new Set<() => void>();
+  const onParams = new Set<(p: Args, h: { initial: boolean }) => unknown>();
   const store = (ws = state.context.workspace) => {
     const s = stores.get(ws) ?? new Map<string, unknown>();
     stores.set(ws, s);
@@ -68,12 +74,16 @@ export function createLabHost() {
       return () => { set.delete(fn); };
     },
     ui: { setTitle: () => {}, openView: (o: unknown) => { state.opened.push(o); } },
-    actions: { did: () => true },
+    actions: { did: (name: string, input: Args) => { state.calls.push({ name: `did ${name}`, input }); return true; } },
+    get view() { return { instance: state.instance }; },
+    request: async () => state.apps,
+    intents: { send: async (req: unknown) => { state.sent.push(req); return { ok: true, handler: null }; } },
+    onViewParams: (fn: (p: Args, h: { initial: boolean }) => unknown) => { onParams.add(fn); return () => { onParams.delete(fn); }; },
     cap,
     call: async (name: string, input: Args = {}): Promise<unknown> => {
       state.calls.push({ name, input });
       const own = (worker as unknown as Record<string, (i: Args, c: WorkerCtx) => Promise<unknown>>)[name];
-      if (own) return structuredClone(await own(input, { actor: { kind: "user" }, context: { ...state.context }, settings: {}, log: () => {}, invoke: async () => ({}), cap } as unknown as WorkerCtx));
+      if (own) return structuredClone(await own(input, { actor: state.actor, context: { ...state.context }, settings: {}, log: () => {}, invoke: async () => ({}), cap } as unknown as WorkerCtx));
       const other = state.actions.get(name);
       if (!other) throw new Error(`No app provides ${name}.`);
       return other(input);
@@ -83,6 +93,8 @@ export function createLabHost() {
     mini, state, store, emit,
     onInvoke: (fn: (args: Args) => unknown) => { invoke = fn; },
     callsTo: (name: string) => state.calls.filter((c) => c.name === name),
+    /** Another app hands something over: view params, as the shell delivers them (`initial`: opened, or restored, with them). */
+    handOver: (params: Args, initial = false) => Promise.all([...onParams].map((fn) => fn(params, { initial }))),
     /** Run what `activeInterval` holds once, as if each one's time had come. */
     tick: () => { for (const fn of [...ticks]) fn(); },
     ticking: () => ticks.size,
@@ -90,8 +102,8 @@ export function createLabHost() {
     setLab: (key: string, on: boolean) => { state.settings = { ...state.settings, [key]: on }; emit("settings", state.settings); },
     setContext: (context: Context) => { state.context = context; emit("context", context); },
     reset: () => {
-      stores.clear(); listeners.clear(); ticks.clear(); invoke = () => ({ status: "ok", output: {} });
-      Object.assign(state, { context: { workspace: "local:one" }, settings: {}, actions: new Map(), listing: undefined, failKeys: undefined, calls: [], invokes: [], opened: [] });
+      stores.clear(); listeners.clear(); ticks.clear(); onParams.clear(); invoke = () => ({ status: "ok", output: {} });
+      Object.assign(state, { context: { workspace: "local:one" }, settings: {}, actions: new Map(), listing: undefined, failKeys: undefined, calls: [], invokes: [], opened: [], instance: "pane-1", apps: [], sent: [], actor: { kind: "user" } });
     },
   };
 }

@@ -541,8 +541,19 @@
         "minutes": "$.minutes",
         "linkedHourId": "$.linkedHourId",
         "category": "$.category",
+        "back": "$.back",
         "expectedWorkspace": "$.expectedWorkspace"
       }
+    },
+    {
+      "intent": "share.text",
+      "title": "Focus on this",
+      "view": "main"
+    },
+    {
+      "intent": "share.url",
+      "title": "Focus on this",
+      "view": "main"
     }
   ],
   "widgets": [
