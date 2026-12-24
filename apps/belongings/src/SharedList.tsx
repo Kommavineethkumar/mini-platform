@@ -113,7 +113,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
     const { key, want: { id, what }, got } = w, own = id === me.id;
     return <li key={key} data-flip-key={key}>
       <ListRow size="lg" wrap title={what} sub={wantText(w, me, today)} lead={<span class="bl-thumb" data-out="" aria-hidden="true"><Icon name="search" /></span>}
-        actions={can && <span data-col="act">{!own ? <Button size="sm" haspopup="dialog" label={`I have one: ${what}`} onClick={() => onHaveOne(w)}>I have one</Button> : got && <Button size="sm" label={`Show ${got.item.name}`} onClick={(e) => onOpen(got, keyboard(e))}>Show it</Button>}
+        actions={can && <span class="bl-want" data-col="act">{!own ? <Button size="sm" haspopup="dialog" label={`I have one: ${what}`} onClick={() => onHaveOne(w)}>I have one</Button> : got && <Button size="sm" label={`Show ${got.item.name}`} onClick={(e) => onOpen(got, keyboard(e))}>Show it</Button>}
           {own && <IconButton icon="x" label={`I no longer need it: ${what}`} onClick={() => onEndWant(w)} />}</span>} />
     </li>;
   };
