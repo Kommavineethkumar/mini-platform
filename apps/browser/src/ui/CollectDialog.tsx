@@ -45,13 +45,7 @@ function Sheet({ what }: { what: Collecting }) {
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
   // The collection is the question, whatever stands above it: Enter adds, typing finds or names one.
   const body = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const go = () => body.current?.querySelector("input")?.focus({ preventScroll: true });
-    go();
-    // The menu this came from is the shell's, and the page behind is a window of its own: either can take the keyboard back a moment later.
-    const again = [80, 300].map((ms) => setTimeout(() => { if (!document.hasFocus()) go(); }, ms));
-    return () => again.forEach(clearTimeout);
-  }, []);
+  useEffect(() => { body.current?.querySelector("input")?.focus({ preventScroll: true }); }, []);
   const open = useRef(true);
   useEffect(() => () => { open.current = false; }, []);
   const add = async () => {
