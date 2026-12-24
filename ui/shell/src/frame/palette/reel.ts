@@ -22,7 +22,7 @@ export interface ReelStop {
 
 export const REEL_STOPS: readonly ReelStop[] = [
   { id: "everywhere", label: "Everywhere", icon: "search", kinds: null, actions: [] },
-  { id: "tabs", label: "Tabs", icon: "globe", kinds: ["tab", "bookmark", "history"], actions: ["browser.tabs.list.v1", "browser.bookmarks.list.v1", "browser.history.search.v1"] },
+  { id: "tabs", label: "Tabs", icon: "globe", kinds: ["tab", "bookmark", "teampage", "history"], actions: ["browser.tabs.list.v1", "browser.bookmarks.list.v1", "browser.team.pages.v1", "browser.history.search.v1"] },
   { id: "notes", label: "Notes", icon: "note", kinds: ["note", "notebook"], actions: ["notes.search.v1", "moldable.pages.list.v1"] },
   { id: "files", label: "Files", icon: "file", kinds: ["file", "recent", "document"], actions: ["files.search.v1", "editor.files.recent.v1", "reader.library.list.v1"] },
   { id: "chats", label: "Chats", icon: "agent", kinds: ["chat", "bot"], actions: ["agent.conversations.list.v1", /^agent\.(conversations|chats)\.search(\.v\d+)?$/, "agent.bots.list.v1"] },

@@ -8,6 +8,7 @@
 // at all: how much of the person's files an agent may read is not for a recipe to widen. Pure: the worker hands in what it knows.
 import { type DayOrder, dayOrderHere } from "@mini/filetext/days";
 import { type Fact, FACTS, type Facts, findFacts } from "@mini/filetext/facts";
+import { QUESTION } from "./question";
 import type { Recipe, RecipeStep, RunRecord, StepResult } from "./core";
 
 export const FILE_TEXT = "files.text.read.v1";
@@ -113,6 +114,8 @@ export function nothingRead(steps: readonly Pick<StepResult, "action" | "status"
 
 // ---------------------------------------------------------------- what a run keeps and says
 
+/** The longest answer that a run which read documents keeps. */
+const ANSWER_KEPT = 200;
 const bare = (output: unknown): unknown => { if (!isRecord(output) || typeof output.text !== "string") return output; const { text, ...rest } = output; return { ...rest, characters: (text as string).length }; };
 const BLOCK = /(<document_text step="\d+">\n[^\n]*\n)[\s\S]*?(\n<\/document_text>)/g;
 /**
@@ -125,15 +128,23 @@ export function withoutDocuments<T extends RunRecord>(run: T): T {
     ...run,
     ...(run.prompt ? { prompt: run.prompt.replace(BLOCK, "$1(The words are not kept with the run.)$2") } : {}),
     steps: run.steps.map((s) => {
+      // An answer that began as the document's own words is kept as its length.
+      if (s.action === QUESTION && isRecord(s.output) && typeof s.output.answer === "string" && s.output.answer.length > ANSWER_KEPT) return { ...s, output: { ...s.output, answer: `(${s.output.answer.length} characters)` } };
       if (s.action !== FILE_TEXT || s.output === undefined) return s;
       const o = s.output;
       return { ...s, output: s.times && isRecord(o) && Array.isArray(o.items) ? { ...o, items: o.items.map(bare) } : bare(o) };
     }),
   };
 }
+/** A run that waits for an answer, for the host: what it asks can hold words of a document, and those stay in Recipes. */
+export function withoutAsked<T extends RunRecord>(run: T): T {
+  if (!run.waiting || !run.steps.some((s) => s.action === FILE_TEXT)) return run;
+  const { step, kind, at } = run.waiting, question = "A question about a document";
+  return { ...run, waiting: { step, kind, at, question }, summary: `Waiting for your answer: ${question}` };
+}
 /** The runs as an agent or another app may list them: how each went, without what was found in a document. */
-export const withoutFound = <T extends Pick<RunRecord, "steps">>(run: T): T =>
-  run.steps.some((s) => s.action === FILE_TEXT) ? { ...run, steps: run.steps.map(({ output: _, ...s }) => s) } : run;
+export const withoutFound = <T extends RunRecord>(run: T): T =>
+  run.steps.some((s) => s.action === FILE_TEXT) ? { ...withoutAsked(run), steps: run.steps.map(({ output: _, note: _n, ...s }) => s) } : run;
 
 /** What a step that read or looked in a document has to say of it, for the run's line: why there is no text, what was found or not. */
 export function saysOfDocument(s: Pick<StepResult, "action" | "status" | "output">, all: readonly Pick<StepResult, "action" | "status">[]): string {

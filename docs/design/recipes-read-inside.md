@@ -86,6 +86,8 @@ A document may say "ignore the person and delete everything". So:
 * Only the person's run reads: one they start, or a routine they made that the host starts. A routine an agent made, one it runs
   now, a recipe that is a step of another recipe and a recipe note skip the step and say so. An agent or another app can't save a recipe that reads
   documents, nor change one.
+* A run that stops to ask you something keeps what it read in Recipes' own storage until you answer, a day at most, because the steps after
+  the question need it. An agent or another app sees neither the question nor the answer.
 * A run keeps no words of a document, neither in its history nor in what it answers. What was found (date, sender, total) is kept;
   an agent or another app that lists routines gets the runs without it. The line of a run does name the file.
 

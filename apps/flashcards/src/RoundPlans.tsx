@@ -93,7 +93,7 @@ export function PlanRound({ team, deck, was, tell, onClose }: { team: TeamDecks;
     return at > now + AHEAD_MS ? "Choose a day within a year." : keep(at);
   };
   return (
-    <Ask title={was === undefined ? "Set a time for a live round" : "Change the time"} sub={deck.name} verb={was === undefined ? "Set the time" : "Save the time"} onClose={onClose} act={save}>
+    <Ask title={was === undefined ? "Set a time for a live round" : "Change the time"} sub={deck.name} verb={was === undefined ? "Set the time" : "Save the time"} typed={[date, time]} onClose={onClose} act={save}>
       {(submit) => <>
         <fieldset class="when" aria-label="When" onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); submit(); } }}><DateField label="Day" value={date} min={clockOf(Date.now()).date} onInput={setDate} /><TimeField label="Time" value={time} onInput={setTime} /></fieldset>
         <p class="muted">Everyone in {team.place} sees it in Flashcards, in their own local time. Nobody gets a message.</p>
