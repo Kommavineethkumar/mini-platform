@@ -4,7 +4,7 @@
 // Portal has no list by who assigned a task, so this reads the organisation's tasks and keeps the reader's. That is a bigger read
 // than My tasks itself: it is made when the panel opens, when it is refreshed or shown again, and at most twice a minute as tasks
 // change, never on My tasks' own timer.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Badge, Button, Icon } from "@mini/kit";
 import { userAddress } from "@mini/types";
@@ -83,13 +83,17 @@ export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
   useEffect(() => { if (asked) read.current.load(); }, [asked]);
   useLiveSync({ enabled: true, scope: { account: ctx.account, orgId: bare(ctx.org) }, onChange: () => read.current.soon() });
 
+  // "Show more" goes with what it did: the keyboard goes on to the first task it showed.
+  const box = useRef<HTMLDetailsElement>(null);
+  const shownMore = useRef(false);
+  useLayoutEffect(() => { if (!all || !shownMore.current) return; shownMore.current = false; box.current?.querySelectorAll<HTMLElement>("button.mine")[SHOWN]?.focus(); }, [all]);
   const list = useMemo(() => (all || tasks.length <= SHOWN + 1 ? tasks : tasks.slice(0, SHOWN)), [tasks, all]);
   const said = useSaid(api, meId && `${ctx.account} ${meId}`, list, open, asked);
   const may = useMayWrite(ctx, list, open);
   // A failed first read says nothing: the reader did not ask for this list, and My tasks above says when Portal is out of reach.
   if (!tasks.length) return null;
   return (
-    <details class="set-disc handed" open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now === open) return; setOpen(now); keepOpen(now); }}>
+    <details ref={box} class="set-disc handed" open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now === open) return; setOpen(now); keepOpen(now); }}>
       <summary>Handed to others<Badge>{tasks.length}</Badge></summary>
       {error && <p class="tb-pad muted" role="status">Could not refresh this list, so it may be out of date. {error}</p>}
       {list.map((t) => {
@@ -109,7 +113,7 @@ export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
           </div>
         );
       })}
-      {list.length < tasks.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show {tasks.length - list.length} more</Button>}
+      {list.length < tasks.length && <Button size="sm" kind="ghost" onClick={() => { shownMore.current = true; setAll(true); }}>Show {tasks.length - list.length} more</Button>}
     </details>
   );
 }

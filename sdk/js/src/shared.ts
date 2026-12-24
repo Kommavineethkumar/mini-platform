@@ -9,16 +9,20 @@
 // The first two are all an app has to do. Name only what the rest of the workspace can open too: the title is seen by all of them.
 // A key that arrives in `onOpen` was sent by a teammate, so look it up as you would anything typed by somebody else.
 import {
-  NO_SHARED_INFO, parseDid, parseSharedInfo, parseSharedItem, parseSharedKey,
-  type SharedAsk, type SharedInfo, type SharedItem,
+  NO_SHARED_INFO, parseDid, parseSharedInfo, parseSharedKey, parseShownItem,
+  type SharedAsk, type SharedInfo, type ShownItem,
 } from "@mini/types/sharedItem";
 import type { Context } from "@mini/types";
 
-export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type SharedInfo, type SharedItem } from "@mini/types/sharedItem";
+export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type SharedInfo, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
 
 export interface MiniShared {
-  /** This view shows `item` now, or no shared item (`null`). Safe to call on every render: it is sent only when it changed. */
-  show(item: SharedItem | null): void;
+  /**
+   * This view shows `item` now, or no shared item (`null`). Safe to call on every render: it is sent only when it changed.
+   * With `discussion: false` teammates see who has it open and can go there, and Mini offers no discussion or hand-over of its
+   * own: for an app that already has one place to talk about the whole item.
+   */
+  show(item: ShownItem | null): void;
   /**
    * Show the item `key` names: called when the view was opened for it and on every later hand-off. It may be gone, or not be the
    * person's to see; say so in the app then. Returns the stop function.
@@ -64,7 +68,7 @@ export interface SharedRuntime {
 }
 
 export function makeShared(host: SharedHost): SharedRuntime {
-  let item: SharedItem | null = null;
+  let item: ShownItem | null = null;
   let sent = "null";
   let info: SharedInfo = NO_SHARED_INFO;
   let waiting: string | null = null;
@@ -87,7 +91,7 @@ export function makeShared(host: SharedHost): SharedRuntime {
   return {
     api: {
       show(next) {
-        const clean = next === null ? null : parseSharedItem(next);
+        const clean = next === null ? null : parseShownItem(next);
         if (next !== null && !clean) console.warn("[mini] shared.show: left out (needs a key of 1 to 120 characters and a title)");
         // Until Mini answers for the new item, what it said about the last one does not hold.
         if (clean?.key !== item?.key) setInfo(NO_SHARED_INFO);
