@@ -319,6 +319,31 @@ describe("the list", () => {
   });
 });
 
+describe("bringing in a file", () => {
+  it("starts on the empty screen, adds a list, and takes it back from the window later", async () => {
+    const choose = async (content: string) => {
+      const input = document.querySelector<HTMLInputElement>("input[type=file]");
+      Object.defineProperty(input, "files", { configurable: true, value: [new File([content], "list.csv")] });
+      await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+      await settle(20);
+    };
+    const words = () => (document.body.textContent ?? "").replace(/\s+/g, " ");
+    await mount();
+    await press("Import it");
+    await choose("Task,Days,Last done\nVacuum,7,2026-12-20\nMop,sometimes,\n");
+    expect(words()).toContain("1 chore to add.");
+    expect(words()).toContain("1 row does not say how often in words Chores knows.");
+    await press("Add 1 chore");
+    expect(words()).toContain("Added 1 chore from list.csv.");
+    expect(words()).toContain("Vacuum");
+    await press("More"); await press("Import chores");
+    expect(words()).toContain("Last import: 1 chore from list.csv");
+    await press("Take them back");
+    expect(words()).toContain("Took back 1 chore from list.csv.");
+    expect(words()).toContain("When did I last do that?");
+  });
+});
+
 describe("the morning reminder", () => {
   const toggle = () => act(async () => { dialog()?.querySelector<HTMLElement>('[role="switch"]')?.click(); });
   beforeEach(async () => { await run("chores.add.v1", { name: "Wash the car", rhythm: "1 month" }); });

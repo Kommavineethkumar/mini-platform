@@ -19,6 +19,7 @@ vi.mock("@mini/sdk", async (original) => {
     on: () => () => {}, activities: { onOpen: () => () => {} }, cap: async () => [], invoke: async () => ({ status: "denied" }), activeInterval: () => () => {},
     ui: { setTitle: () => {}, toast: () => {}, toastError: () => {}, openView: () => {} }, context: { workspace: "acct/ws_team" }, view: null,
     shared: {
+      did: () => {},
       show: (item: unknown) => { if (JSON.stringify(item) !== JSON.stringify(frame.shown.at(-1) ?? null)) frame.shown.push(item); },
       onOpen: (f: (key: string) => unknown) => { frame.openers.add(f); if (frame.waiting) { const k = frame.waiting; frame.waiting = ""; f(k); } return () => { frame.openers.delete(f); }; },
     },
