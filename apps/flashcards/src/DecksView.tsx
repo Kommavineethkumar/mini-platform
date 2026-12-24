@@ -63,7 +63,7 @@ export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, o
       <ul class="rows decks" ref={list} aria-label="Decks">
         {library.decks.map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={about(d)} data-deck={d.id} onClick={() => onOpen(d.id)}
+            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<>{about(d)}{!d.ready && d.next && <span class="narrow">{`. Next: ${d.next}`}</span>}</>} data-deck={d.id} onClick={() => onOpen(d.id)}
               meta={d.ready ? undefined : d.next ? capital(d.next) : undefined}
               actions={d.ready ? <Button size="sm" label={`Review ${counted(d.ready, "card")} in ${d.name}`} onClick={() => onReview(d.id)}>{`Review ${grouped(d.ready)}`}</Button> : undefined} />
           </li>

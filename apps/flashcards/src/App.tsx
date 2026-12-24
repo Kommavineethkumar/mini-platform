@@ -22,8 +22,8 @@ type Page =
   | { at: "deck"; id: string }
   /** `deck`: where the cards go; "" makes a new one. `from`: the deck to go back to. `turn`: goes up with every text another app hands over. */
   | { at: "add"; deck: string; how: "one" | "list"; from?: string; turn?: number }
-  /** `deck`: only this one. `sitting` tells one review from the next. */
-  | { at: "review"; deck?: string; from?: string; sitting: number };
+  /** `deck`: only this one. `all`: every card of it, due or not. `sitting` tells one review from the next. */
+  | { at: "review"; deck?: string; from?: string; all?: boolean; sitting: number };
 
 let ids = 0;
 
@@ -60,7 +60,7 @@ export function App() {
     window.scrollTo?.(0, 0);
   }, []);
   const toDecks = (from?: string) => { setLastDeck(from ?? ""); go({ at: "decks" }); void refresh(); };
-  const review = useCallback((deck?: string, from?: string) => go({ at: "review", deck, from, sitting: ++ids }), [go]);
+  const review = useCallback((deck?: string, from?: string, all?: boolean) => go({ at: "review", deck, from, all, sitting: ++ids }), [go]);
 
   const tell: Tell = useCallback((text, undo) => {
     const id = ++ids;
@@ -151,20 +151,20 @@ export function App() {
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
-          onReview={() => review(page.id, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
+          onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onAdd={(how) => add(page.id, how, page.id)} />
       )}
       {page.at === "add" && (
         <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} refresh={refresh}
           onHow={(how) => setPage({ ...page, how })} onDeck={(deck) => setPage({ ...page, deck })}
           onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
-          onListAdded={(r) => {
+          onListAdded={(r, left) => {
             go({ at: "deck", id: r.deck.id });
-            tell(`Added ${counted(r.added, "card")} to ${r.deck.name}.${r.skipped ? ` ${counted(r.skipped, "card")} left out: already there.` : ""}`, () => takeBack(r.undo));
+            tell(`Added ${counted(r.added, "card")} to ${r.deck.name}.${r.skipped ? ` ${counted(r.skipped, "card")} left out: already there.` : ""}${left ? ` ${counted(left, "line")} could not be read and ${left === 1 ? "is" : "are"} still under Paste a list.` : ""}`, () => takeBack(r.undo));
           }} />
       )}
       {page.at === "review" && (
-        <ReviewView key={page.sitting} deck={page.deck} library={library} tell={tell} refresh={refresh}
-          onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from)} />
+        <ReviewView key={page.sitting} deck={page.deck} all={page.all} library={library} tell={tell} refresh={refresh}
+          onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
