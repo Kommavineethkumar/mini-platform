@@ -39,7 +39,7 @@ describe("submission status filter", () => {
     expect(root.textContent).not.toContain("App a");
   });
   it("filters every request by what came of it, without the fold for closed ones", async () => {
-    const session = { org: { id: "org/one", name: "Org", workspaces: [] }, role: "member", isOperator: false, me: { user: { id: "u1" } }, account: "a" } as unknown as Session;
+    const session = { org: { id: "org/one", name: "Org", workspaces: [] }, role: "member", isOperator: false, me: { user: { id: "u1" } }, account: "a", nav: { section: "requests", params: {} } } as unknown as Session;
     document.body.append(root);
     act(() => render(h(SessionProvider, { session }, h(MyRequests, {})), root));
     const chips = () => [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Status"] button')];
