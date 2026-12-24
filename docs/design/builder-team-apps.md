@@ -24,10 +24,13 @@ It is there where Builder is open in a workspace or project, and nothing about i
    comment then says which one it is about. Pressing that part's name in a comment lights it up in the app.
 4. The maker sees one line on the working screen, "There is a new comment on this app from your team", and **Read** opens them.
    **Change this** puts the comment in the box to read and send, as any other ask; **Mark as done** ticks it off for everyone.
+   When more than one is open, **Change all 3** puts them in the box as one list, to shorten before it is sent.
    **Reply** answers it: the answer stands under the comment, for the maker and for the team. On a teammate's first screen, an app says
    "1 new reply" when someone answered them, and "new version" when the maker showed another one since they last opened it.
 5. **Show version 5** gives the team the version on screen, with a word on what is new in it. That starts with what the maker asked
-   for since the version that the team has, and is theirs to change or empty before anything is sent. A teammate who has the older one open is told and presses **Show it**, so
+   for since the version that the team has, and is theirs to change or empty before anything is sent. Under it are the open comments,
+   with a tick at those that were asked for in their own words. Once the version is shown, the ticked ones read "done in version 5" to
+   everyone. A teammate who has the older one open is told and presses **Show it**, so
    the app does not change under their hands. A comment keeps the number of the version that it was written on.
 6. **Looks good** and **Needs changes** are a teammate's answer to the version they see. Each person has one; pressing it again takes
    it back. The maker sees who said what in the same window and as one line where they publish, "Ben wants changes in this version".
@@ -75,6 +78,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | Start's list, the teammate's screen, the maker's window | `src/ui/TeamShelf.tsx`, `TeamAppView.tsx`, `TeamDialog.tsx` |
 | A copy of one's own, and what it started from | `src/core/teamCopy.ts`, `teamBase.ts` |
 | Two people's changes in one page | `src/core/teamMerge.ts` |
+| The ask that comments make, and which of them a version answers | `src/core/teamTodo.ts` |
 | Suggesting that copy back, and using it | `src/core/teamSuggest.ts`, `src/ui/TeamSuggested.tsx` |
 
 - One room, `team-apps`, has a card for each app, the comments, the answers, the maker's ticks and what is asked for. A
