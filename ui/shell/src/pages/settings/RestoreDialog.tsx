@@ -85,10 +85,12 @@ export function RestoreDialog({ onClose, onDone, given }: { /** A file chosen in
 
 /** One workspace or two: every Mini starts with one called Personal, and the backup's can come into the one that is here. */
 function Place({ place, busy, onChoose }: { place: NonNullable<RestorePreview["place"]>; busy: boolean; onChoose: (into: RestoreInto) => void }) {
+  // On a Mini in use the host only finds "here" best when this backup went there before.
+  const again = place.best === "here" && !place.untouched;
   return (
     <div role="radiogroup" aria-labelledby="mini-restore-place" style={{ ...column, gap: "var(--sp-2)" }}>
       <b id="mini-restore-place" style={{ fontSize: "var(--fs-body)" }}>Where it goes</b>
-      <Radio name="mini-restore-place" checked={place.into === "here"} onChange={() => { if (!busy) onChoose("here"); }} label={`Into ${place.to}, the workspace you are in`} sub={place.untouched ? "Best on a new Mini: it looks like your old one." : "It joins what is there already."} />
+      <Radio name="mini-restore-place" checked={place.into === "here"} onChange={() => { if (!busy) onChoose("here"); }} label={`Into ${place.to}, ${again ? "where this backup went before" : "the workspace you are in"}`} sub={place.untouched ? "Best on a new Mini: it looks like your old one." : "It joins what is there already."} />
       <Radio name="mini-restore-place" checked={place.into === "own"} onChange={() => { if (!busy) onChoose("own"); }} label="Into a workspace of its own" sub="You switch between the two at the top of the sidebar." />
     </div>
   );

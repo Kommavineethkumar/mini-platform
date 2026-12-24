@@ -83,12 +83,14 @@ const FILL = [
   ["articles.words.add.v1", { kind: "watched", text: "gardening" }],
   ["agent.bot.create.v1", { title: "Weekly tidy", role: "Tidies notes", instructions: "Suggest which notes to merge.", mode: "read" }],
   ["browser.bookmark.add.v1", { url: "https://example.com/garden", title: "Garden" }],
-  ["recipes.save.v1", { recipe: { title: "Friday list", steps: [{ label: "Notes", action: "notes.list.v1", input: {} }] } }],
+  ["recipes.save.v1", { recipe: { title: "Friday list", actions: ["notes.list.v1"], steps: [{ label: "Notes", action: "notes.list.v1", input: {} }] } }],
   ["creative.idea.add.v1", { text: "A lamp from a jam jar" }],
 ];
 const SETTINGS = { "appearance": "dark", "appearance.accent": "violet", "appearance.density": "compact", "sidebar.layout": "one", "palette.quicklinks": [{ title: "Dictionary", url: "https://example.com/?q={query}" }] };
-/** Read by the check of the settings, not as an app's list. */
+/** How busy the computer is. */
 const NOT_ASKED = new Set(["dev.mini.sysmon"]);
+/** What is in the workspace's folder: the person's own files, which are not in a backup. The picture is looked for on the disk. */
+const FOLDER = new Set(["files.list.v1", "files.large.v1"]);
 
 const manifests = async (h) => (await h.need("GET", "/api/v1/apps")).map((a) => a.manifest ?? a);
 /** Everything the apps answer when asked for what they have: each action that only reads and needs no input. */
@@ -97,15 +99,15 @@ async function lists(h) {
   for (const m of await manifests(h)) {
     if (NOT_ASKED.has(m.id)) continue;
     for (const a of m.actions ?? []) {
-      if (a.sideEffect !== "none" || (a.input ?? a.inputSchema)?.required?.length || a.handler !== "worker") continue;
+      if (a.sideEffect !== "none" || (a.input ?? a.inputSchema)?.required?.length || a.handler !== "worker" || FOLDER.has(a.id)) continue;
       const r = await h.act(a.id);
       out.set(a.id, r.ok ? r.output : { refused: String(r.why) });
     }
   }
   return out;
 }
-/** The same for both: ids of the workspace, and how long ago something was. */
-const plain = (v, ws) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x)).replaceAll(ws.replace("local:", ""), "THIS");
+/** What is the same thing on both: without the time now and the time a file was written, and with one name for the workspace. */
+const plain = (v, ws) => JSON.stringify(v, (k, x) => k === "now" || k === "mtime" || k === "modifiedAt" ? undefined : (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x)).replaceAll(ws.replace("local:", ""), "THIS");
 const active = async (h) => (await h.need("GET", "/api/v1/contexts")).active.workspace;
 
 const problems = [];

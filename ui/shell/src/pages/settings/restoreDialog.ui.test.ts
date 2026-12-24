@@ -142,7 +142,7 @@ describe("the restore", () => {
     await tick("Into Personal"); await settle();
     await click("Restore");
     expect(restore).toHaveBeenCalledWith(btoa("abc"), { passphrase: "the phrase I chose" }, { into: "here" });
-    expect(all()).toContain("It is in Personal, the workspace you are in.");
+    expect(all()).toContain("It is in the workspace Personal.");
   });
   it("names the apps that are not here and adds them with one review, never by itself", async () => {
     const missingApps = [{ id: "dev.mini.bills", name: "Bills", from: "mini", add: true }, { id: "dev.x.y", name: "Chess", from: "file", add: false }] as const;
