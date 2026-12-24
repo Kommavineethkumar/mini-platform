@@ -2956,7 +2956,7 @@
       "key": "labsPictures",
       "type": "boolean",
       "title": "Labs: Pictures in notes",
-      "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
+      "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures come along when you import notes from another app. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
