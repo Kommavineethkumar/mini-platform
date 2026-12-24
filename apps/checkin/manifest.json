@@ -287,7 +287,7 @@
     {
       "id": "checkin.days.remind.v1",
       "title": "Remind on a check-in day",
-      "description": "Runs on the timer a person turned on for a project's check-in days: half an hour before, it shows one line in Mini unless they have checked in or said Not today. Called any other way it does nothing.",
+      "description": "Runs on the timer a person turned on. For a project's check-in days it shows one line in Mini half an hour before, unless they have checked in or said Not today. In a personal workspace it shows one line at the time they chose, unless they have checked in that day. Called any other way it does nothing.",
       "input": {
         "type": "object",
         "properties": {

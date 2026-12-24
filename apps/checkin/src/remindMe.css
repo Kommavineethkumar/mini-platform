@@ -1,0 +1,3 @@
+/* Remind me to check in (OwnReminder.tsx): it stands close under its heading, and its form keeps its distance from the first card. */
+.own-remind p { margin: 0; }
+.own-remind:has(> .days-edit) { padding-block-end: var(--sp-3); }

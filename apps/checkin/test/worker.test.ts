@@ -4,6 +4,7 @@ import worker from "../src/worker";
 import manifest from "../manifest.json";
 import { awayId, type DaysValue } from "../src/checkinDays";
 import { REMIND, reminderId, setReminder } from "../src/dayReminder";
+import { OWN_WORDS, setOwn } from "../src/remindMe";
 import { answerId, askId } from "../src/askHelp";
 import { clearedId, helpId, wayKey } from "../src/openBlockers";
 function context(store = new Map<string, unknown>()) {
@@ -115,6 +116,37 @@ describe("release readiness of a shared project in the widget", () => {
     const own = ["checkin:acct:portal%2Fws1:p1:signoffs:m1", [{ id: "x", title: "Mine", reviewedAt: 1 }]] as const;
     expect(await subtitle([own])).toBe("Tasks complete. Check the sign-offs");
     expect(await subtitle([own, META, LINE, signed("u1"), [`${at}/access-removed`, true]])).toBe("Tasks complete. Check the sign-offs");
+  });
+});
+describe("the reminder of somebody on their own", () => {
+  const here = { workspace: "local:one" }, plan = { days: [1, 2, 3, 4, 5], time: "17:00", zone: "UTC" }, AT = Date.parse("2026-12-24T17:00:05Z");
+  afterEach(() => { vi.useRealTimers(); });
+  const run = async (o: { now?: number; posted?: number; actor?: string; on?: boolean } = {}) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(o.now ?? AT);
+    const shown: unknown[] = [];
+    let timers: Record<string, unknown>[] = [];
+    const cap = async (name: string, op: string, args: unknown): Promise<unknown> => {
+      const a = args as { id: string; daily: string; days: number[] };
+      if (name !== "schedule") return { value: o.posted ? [{ id: "a", createdAt: o.posted, health: "on_track", body: "x", author: { name: "You" } }] : undefined };
+      if (op === "list") return { schedules: timers };
+      timers = timers.filter(t => t.id !== a.id);
+      if (op === "set") timers.push({ ...a, spec: { at: a.daily, days: a.days } });
+      return {};
+    };
+    if (o.on !== false) await setOwn(cap, here, plan, AT - 1e6);
+    const invoke = async (action: string, i: unknown) => { shown.push([action, i]); return { shown: true }; };
+    await worker[REMIND]({ who: "me", zone: "UTC" }, { ...context().ctx, actor: { kind: o.actor ?? "app" }, context: here, cap, invoke } as unknown as WorkerCtx);
+    return { shown, timers };
+  };
+  it("shows one line at the time they chose, and stays set", async () => {
+    const r = await run();
+    expect(r.shown).toEqual([["platform.notify.v1", { text: OWN_WORDS }]]);
+    expect(r.timers).toMatchObject([{ daily: "17:00", days: plan.days }]);
+  });
+  it("is quiet on a day they have checked in, on another day, when it was turned off, and for anyone who calls it", async () => {
+    for (const o of [{ posted: AT - 3_600_000 }, { now: AT + 2 * 86_400_000 }, { on: false }, { actor: "agent" }, { actor: "user" }]) expect((await run(o)).shown, JSON.stringify(o)).toEqual([]);
+    expect((await run({ posted: AT - 86_400_000 })).shown).toHaveLength(1);
   });
 });
 describe("a person's own reminder on a check-in day", () => {
