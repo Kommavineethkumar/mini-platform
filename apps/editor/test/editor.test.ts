@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import { rankFiles, fuzzy } from "../src/fuzzy";
-import { basename, dirname, extname, join, langOf, looksBinary, relPath, toHostPath, WORKSPACE } from "../src/paths";
+import { basename, dirname, extname, join, langOf, looksBinary, relPath, toHostPath } from "../src/paths";
 import { isNoWorkspace } from "../src/files";
 import worker from "../src/worker";
 

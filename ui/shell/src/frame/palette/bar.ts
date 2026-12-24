@@ -52,15 +52,16 @@ export function barPlacement(pane: BarPaneRect | null | undefined, win: { w: num
   return { centre: Math.round(centre), top: Math.round(top), width: Math.round(width), tail: Math.round(tail) };
 }
 
-/** Is this palette row one of `appId`'s own commands: a manifest action, or a quick action run by that app. */
+/** Is this palette row one of `appId`'s own commands: one of its launcher commands, a manifest action, or a quick action run by that app. */
 export function isOwnItem(item: PaletteItem, appId: string): boolean {
+  if (item.kind === "launch") { const data = item.data as { from?: string; appId?: string } | undefined; return data?.from === "app" && data.appId === appId; }
   if (item.kind === "action") return (item.data as ActionInfo | undefined)?.appId === appId;
   if (item.kind === "verb") return (item.data as { action?: ActionInfo } | undefined)?.action?.appId === appId;
   return false;
 }
 
 /** Kinds scored on the palette's one scale (`scoreItem`), so their scores can be compared with the app's own. */
-const SCORED: ReadonlySet<PaletteKind> = new Set<PaletteKind>(["action", "app", "view", "setting", "clipboard", "tiling", "sysapp", "system"]);
+const SCORED: ReadonlySet<PaletteKind> = new Set<PaletteKind>(["launch", "action", "app", "view", "setting", "clipboard", "tiling", "sysapp", "system"]);
 /** Kinds that always lead the list (the calculation, quicklinks): the app's section goes after them. */
 const LEADING: ReadonlySet<PaletteKind> = new Set<PaletteKind>(["calc", "quicklink"]);
 
@@ -93,7 +94,9 @@ export function leadWithApp(groups: PaletteGroup[], opts: { appId: string; title
     if (!mine.length) return groups;
     const best = Math.max(...mine.map((m) => m.s));
     if (best < bestOther) return groups;
-    lead = mine.sort((a, b) => b.s - a.s || a.idx - b.idx).map((m) => m.item);
+    // A command the app wrote for the launcher goes before its bare action of the same score: it asks for what it needs.
+    const later = (it: PaletteItem) => (it.kind === "launch" ? 0 : 1);
+    lead = mine.sort((a, b) => b.s - a.s || later(a.item) - later(b.item) || a.idx - b.idx).map((m) => m.item);
     const ids = new Set(lead.map((i) => i.id));
     rest = groups.map((g) => ({ ...g, items: g.items.filter((i) => !ids.has(i.id)) })).filter((g) => g.items.length > 0);
   }

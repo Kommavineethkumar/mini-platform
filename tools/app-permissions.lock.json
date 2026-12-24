@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.27.0",
+    "version": "1.28.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.23.0",
+    "version": "1.24.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -67,7 +67,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.4.0",
+    "version": "1.5.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -100,7 +100,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.2.1",
+    "version": "0.3.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -115,6 +115,12 @@
       "portal.api": {},
       "schedule": {},
       "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.chores": {
+    "version": "0.1.0",
+    "permissions": {
       "storage.kv": {}
     }
   },
@@ -180,6 +186,12 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.flashcards": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.focus": {
     "version": "0.9.0",
     "permissions": {
@@ -187,6 +199,12 @@
       "notify": {},
       "schedule": {},
       "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.habits": {
+    "version": "0.1.0",
+    "permissions": {
       "storage.kv": {}
     }
   },
@@ -350,6 +368,12 @@
       "notify": {},
       "schedule": {},
       "shell.views": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.spending": {
+    "version": "0.1.0",
+    "permissions": {
       "storage.kv": {}
     }
   },
