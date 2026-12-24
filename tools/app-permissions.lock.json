@@ -186,7 +186,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.29.0",
+    "version": "0.30.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -195,7 +195,11 @@
           "teamboard.work.tasks.v1",
           "teamboard.tasks.list.v1",
           "teamboard.project.people.v1",
-          "teamboard.task.create.v1"
+          "teamboard.task.create.v1",
+          "notes.list.v1",
+          "notes.search.v1",
+          "browser.tabs.list.v1",
+          "browser.bookmarks.list.v1"
         ]
       },
       "device.microphone": {},

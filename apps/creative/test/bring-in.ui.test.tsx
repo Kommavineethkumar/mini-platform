@@ -60,7 +60,7 @@ async function open(entries: Entry<Item>[] = []) {
 }
 const key = async (k: string, on: Element = document.activeElement ?? document.body) => { await act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
 const bring = async () => { await key("b", document.body); };
-const sheet = () => document.body.querySelector<HTMLElement>(".creative-bring");
+const sheet = () => document.body.querySelector<HTMLElement>(".creative-bring-in");
 const button = (name: string, within: ParentNode | null = sheet()) => [...(within?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
 const press = async (name: string, within?: ParentNode) => { const b = button(name, within ?? sheet()); if (!b) throw new Error(`No ${name}`); await act(async () => { b.click(); }); await settle(); };
 const rows = () => [...(sheet()?.querySelectorAll<HTMLElement>(".bring-list li") ?? [])];

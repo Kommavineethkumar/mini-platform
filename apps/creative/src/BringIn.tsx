@@ -17,8 +17,7 @@ import {
 } from "./bringIn";
 import { cardSourceKey } from "./cardSource";
 import type { CardsSent } from "./cardsSent";
-import { BOARD_APP, inPlace, taskPlace, tasksOf } from "./cardTasks";
-import type { Entry, Item } from "./model";
+import { BOARD_APP, inPlace, taskPlace, tasksOf, type TaskEntry } from "./cardTasks";
 import type { CardSources } from "./SourceChip";
 import { KEYS } from "./shortcuts";
 import "./addToSession.css";
@@ -136,7 +135,7 @@ export function BringIn({ lanes, lane: from, has, shared, where, host, onAdd, on
   const withPages = going.some((g) => g.card.source.ref?.kind === "page") || active?.id === "pages";
   return (
     // Who will see the cards is said at the top, where no window is too short for it.
-    <Dialog title={BRING_TITLE} sub={shared && !nothing ? seenByAll(withPages) : BRING_SUB} class="creative-offer creative-add creative-bring" width={560} onClose={onClose}
+    <Dialog title={BRING_TITLE} sub={shared && !nothing ? seenByAll(withPages) : BRING_SUB} class="creative-offer creative-add creative-bring-in" width={560} onClose={onClose}
       // The first Escape in a search clears it (below). The dialog keeps this as it was when it opened, so it looks at the field itself.
       canEscape={() => { const f = field(); return !f?.value || document.activeElement !== f; }}
       footer={<>
@@ -201,7 +200,7 @@ export interface UseBringIn {
   room: { scope: CollabScope } | null;
   /** This person can write on the board now. */
   can: boolean;
-  entries: readonly Entry<Item>[]; sources: CardSources;
+  entries: readonly TaskEntry[]; sources: CardSources;
   /** The lanes this person may put a card in. */
   lanes: readonly { value: string; label: string }[];
   lanesRef: RefObject<HTMLElement>;
