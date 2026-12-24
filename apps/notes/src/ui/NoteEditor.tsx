@@ -2,7 +2,7 @@
 // labs' strips, History, the text (write / split / preview), backlinks and the status bar. It holds no state of its own:
 // App.tsx owns the note, the save queue and the refs, and hands them down as `NoteEditorProps` (the editor only remembers
 // which note it last showed, so another note settles into place).
-import type { mini } from "@mini/sdk";
+import type { SourceRef, mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
@@ -29,6 +29,8 @@ import { useOutline } from "../outline/useOutline";
 import { wordsLine } from "../readingTime";
 import { RelatedNotes } from "../related/RelatedNotes";
 import { useFollowUp } from "../followup/useFollowUp";
+import { SourceBar } from "../sources/SourceBar";
+import { useSourcesPanel } from "../sources/useSourcesPanel";
 import { TableBar } from "../tables/TableBar";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
@@ -71,6 +73,8 @@ export interface NoteEditorProps {
   onInput: (text: string) => void; setDraft: (text: string) => void; setFocused: (focused: boolean) => void; flush: () => Promise<boolean>;
   toggleTask: (line: number, checked: boolean) => void; followLink: (title: string) => void; pickTag: (tag: string) => void; hasNote: (title: string) => boolean;
   openWebLink: (url: string) => boolean; openLinkInWrite: (e: MouseEvent) => void;
+  /** Open where a quote came from (sources/): the Browser at the passage, the Reader at the page. */
+  openCited: (source: SourceRef) => void;
   backlinks: { id: string; title: string }[]; openNote: (id: string) => Promise<boolean>;
   failCard: NoteSaveFailureCard | null; announce: Announce; save: SaveState; saveErr: string | null; checkSavedNote?: () => void; wordsCount: number;
   /** Replay (Agent labs): a take-back drawn over the open note (rewindLook.ts), and how to put it away. */
@@ -113,7 +117,7 @@ export function NoteEditor({
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, copy, files,
   surface, baton, history, actionItems, handOff, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { historyOpen, previewing, toggleHistory } = history;
   const editing = sel.kind !== "none";
@@ -153,6 +157,7 @@ export function NoteEditor({
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
+  const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, previewing: !!previewing, onInput, onOpen: openCited });
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
@@ -198,8 +203,9 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} />
+                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onSources={cited.start} />
               {followUp.sheet}
+              {cited.sheet}
             </div>
           </div>
           {dayStrip}
@@ -246,9 +252,10 @@ export function NoteEditor({
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showWrite && quickInsert && <QuickInsert taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
               {showWrite && noteTables && <TableBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
+              {showWrite && <SourceBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} onOpen={openCited} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
+                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
                 </div>
               )}
               <OutlineColumn outline={outline} />
