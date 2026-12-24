@@ -43,8 +43,8 @@
 .ask-source:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ask-source.current { background: var(--c-row-sel-c, var(--sel)); }
 .ask-source.lit { background: var(--agent-wash); }
-.ask-source.faded .ask-open { opacity: .62; }
-.ask-source.faded .ask-open:is(:hover, :focus-visible) { opacity: 1; }
+.ask-source.faded .ask-open:not(:hover, :focus-visible) :is(.ask-file strong, .ask-words, .ask-words mark) { color: var(--muted); }
+.ask-source.faded .ask-open:not(:hover, :focus-visible) .ask-words mark { background: none; }
 
 /* The answer, with its sources in the line. */
 .ask-body .ask-q { padding: var(--sp-05) 0 var(--sp-2); color: var(--ink); font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; }

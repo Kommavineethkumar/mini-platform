@@ -1,0 +1,236 @@
+// @vitest-environment happy-dom
+// What the team pays for in the real view, over the real worker and a team room in memory.
+import { createTestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { spendingBeside } from "./neighbour";
+import { fakeSchedule } from "./schedule";
+import { createTeam } from "./teamRoom";
+
+type Listener = (v: unknown) => void;
+const shell = vi.hoisted(() => ({
+  call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), collab: undefined as unknown, listeners: new Map<string, Set<Listener>>(),
+  cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), shown: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
+}));
+vi.mock("@mini/sdk", () => {
+  const call = (action: string, input: unknown) => shell.call(action, input);
+  return { mini: {
+    app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: { params: {} }, ui: { setTitle: () => {}, selectionFrom: () => () => {} }, typed: () => ({ call }), call, request: async () => [],
+    settings: {}, updateSettings: async () => ({}), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
+    activeInterval: () => () => {}, get collab() { return shell.collab; },
+    shared: { show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+  } };
+});
+import { App } from "../src/App";
+
+const team = createTeam();
+let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement;
+const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const plain = (s: string | null | undefined) => (s ?? "").replace(/\u00a0/g, " ").trim();
+const nameOf = (e: Element) => plain(e.getAttribute("aria-label") ?? e.textContent);
+const buttons = () => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem],[role=tab]")];
+function button(name: string): HTMLElement {
+  const all = buttons(), hit = all.filter((b) => nameOf(b) === name).pop() ?? all.find((b) => nameOf(b).startsWith(name));
+  if (!hit) throw new Error(`No “${name}” among ${all.map(nameOf).join(" | ")}`);
+  return hit;
+}
+const has = (name: string) => buttons().some((b) => nameOf(b) === name);
+const does = async (work: () => void) => { await act(async () => { work(); }); await settle(); };
+const press = (name: string) => { const b = button(name); return does(() => { b.focus(); b.click(); }); };
+async function type(label: string, value: string) {
+  const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label) || i.getAttribute("aria-label") === label);
+  if (!el) throw new Error(`No field “${label}”`);
+  await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
+}
+const text = () => plain(document.body.textContent);
+const group = (title: string) => plain([...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === title)?.textContent);
+const values = () => team.values() as Record<string, Record<string, unknown>>;
+async function mount(scope = team.scope()) { team.state.scope = scope; await act(async () => { render(<App />, root); }); await settle(); }
+
+const asha = { id: "u1", name: "Asha" }, me = { id: "me", name: "Ben" };
+const hosting = { kind: "sub", name: "Hosting", amount: 1800000, currency: "INR", every: 1, unit: "year", start: "2027-01-10", owner: me }, mail = { ...hosting, name: "Mailbox", amount: 49900, unit: "month", start: "2026-12-30", owner: asha };
+
+beforeEach(async () => {
+  const schedule = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: schedule.caps, actions: spendingBeside().actions });
+  restore = host.clock.install();
+  shell.call = (action, input) => host.run(worker, action, input);
+  shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
+  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0;
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  await host.run(worker, "bills.currency.set.v1", { currency: "INR" });
+  root = document.body.appendChild(document.createElement("div"));
+});
+afterEach(async () => { await act(async () => { render(null, root); }); document.body.replaceChildren(); team.reset(); restore(); vi.unstubAllGlobals(); });
+
+it("shows nothing of teams in a personal workspace", async () => {
+  await mount(team.scope("owner", "personal"));
+  expect(document.querySelector("[role=tab]")).toBeNull();
+  expect(text()).toContain("See your bills before they are due");
+});
+
+describe("putting one on the team's list", () => {
+  it("adds one that is nobody's own bill, also when the person has none", async () => {
+    await mount();
+    await press("Studio");
+    expect(text()).toContain("What does Studio pay for?");
+    await press("Add a subscription");
+    await press("Add it");
+    expect(text()).toContain("Give it a name");
+    await type("Name", "Design tool");
+    await type("Amount (₹)", "4,500");
+    await type("Renews next", "2027-01-05");
+    await press("Add it");
+    expect(Object.values(values())).toEqual([{ kind: "sub", name: "Design tool", amount: 450000, currency: "INR", every: 1, unit: "month", start: "2027-01-05", owner: me }]);
+    expect(group("Running")).toContain("Design tool");
+    expect(text()).toContain("₹54,000 a year");
+  });
+  it("shares a bill of one's own with only what the form shows, and takes it back", async () => {
+    await host.run(worker, "bills.add.v1", { name: "Figma", amount: 1200, howOften: "1 month", next: "2027-01-02", paidWith: "Visa 4242", note: "On my own card", cancelDaysBefore: 3 });
+    await mount();
+    await press("Figma");
+    await press("More for Figma");
+    await press("Share with Studio…");
+    expect(text()).toContain("How you pay it, your past payments and your note stay with you.");
+    await press("Share it");
+    const [[key, value]] = Object.entries(values()) as [[string, object]];
+    expect(value).toEqual({ kind: "sub", name: "Figma", amount: 120000, currency: "INR", every: 1, unit: "month", start: "2027-01-02", cancelDays: 3, owner: me });
+    // A person's own bill is no item that others can open.
+    expect(shell.shown.at(-1)).toBeNull();
+    await press("Open");
+    expect(shell.shown.at(-1)).toEqual({ key, title: "Figma" });
+    await press("More for Figma");
+    await press("Take it off Studio's list");
+    expect(values()).toEqual({});
+    expect(shell.shown.at(-1)).toBeNull();
+    await press("Undo");
+    expect(Object.keys(values())).toEqual([key]);
+  });
+});
+
+describe("before it renews", () => {
+  it("asks the person who looks after it, and keeps it for this once", async () => {
+    team.put("u1", "s:1", hosting); team.put("u1", "s:2", mail);
+    await mount();
+    expect(nameOf(button("Studio"))).toBe("Studio1 for you");
+    await press("Studio");
+    expect(group("Decide soon")).toContain("Keep or cancel Hosting");
+    expect(group("Running")).toContain("Asha looks after it");
+    await press("Keep Hosting");
+    expect(values()["s:1"]?.plan).toEqual({ say: "keep", for: "2027-01-10", name: "Ben" });
+    expect(group("Decide soon")).toBe("");
+    expect(text()).toContain("Studio keeps Hosting");
+    await press("Undo");
+    expect(values()["s:1"]?.plan).toBeUndefined();
+  });
+  it("plans to cancel it, and says when that is done", async () => {
+    team.put("me", "s:1", hosting);
+    await mount();
+    await press("Studio");
+    await press("Plan to cancel Hosting");
+    expect(group("To be cancelled")).toContain("Cancel Hosting by");
+    expect(text()).toContain("Bills cancels nothing itself.");
+    await press("Hosting is cancelled");
+    expect(values()["s:1"]).toEqual({ ...hosting, over: "2026-12-24" });
+    expect(text()).toContain("Cancelled (1)");
+    expect(text()).toContain("Studio no longer pays ₹18,000 a year");
+  });
+  it("takes a second decision while the first is still on its way", async () => {
+    team.put("me", "s:1", hosting);
+    await mount();
+    await press("Studio");
+    await act(async () => { button("Plan to cancel Hosting").click(); });
+    await act(async () => { button("Hosting is cancelled").click(); });
+    await settle();
+    expect(text()).not.toContain("Someone changed this first.");
+    expect(values()["s:1"]).toEqual({ ...hosting, over: "2026-12-24" });
+  });
+  it("keeps it after all, without asking about the same renewal again", async () => {
+    team.put("me", "s:1", { ...hosting, plan: { say: "cancel", for: "2027-01-10", name: "Asha" } });
+    await mount();
+    await press("Studio");
+    await press("Cancel Hosting by");
+    await press("Keep it after all");
+    expect(values()["s:1"]?.plan).toEqual({ say: "keep", for: "2027-01-10", name: "Ben" });
+    expect(group("Running")).toContain("Hosting");
+  });
+  it("leaves the decision with the person who looks after it, who may be asked to hand it over", async () => {
+    team.put("u1", "s:1", { ...hosting, owner: asha });
+    await mount();
+    await press("Studio");
+    expect(has("Keep Hosting")).toBe(false);
+    await press("Keep or cancel Hosting");
+    expect(text()).toContain("Asha decides. Say below whether you use it.");
+    await press("I use it");
+    expect(values()["u:1~me"]).toEqual({ kind: "use", name: "Ben", uses: true });
+    expect(button("I use it").getAttribute("aria-pressed")).toBe("true");
+    await press("I use it");
+    expect(values()["u:1~me"]).toBeUndefined();
+    await press("More for Hosting");
+    await press("Look after it myself");
+    expect(values()["s:1"]?.owner).toEqual(me);
+    expect(has("Keep it")).toBe(true);
+  });
+});
+
+describe("when it cannot be changed", () => {
+  it("lets a viewer read, and says why there is nothing to press", async () => {
+    team.put("u1", "s:1", hosting);
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    expect(text()).toContain("Changing it needs edit access to the workspace.");
+    expect(has("Add a subscription")).toBe(false);
+    await press("Keep or cancel Hosting");
+    for (const no of ["I use it", "Keep it", "More for Hosting"]) expect(has(no)).toBe(false);
+  });
+  it("shows the last list while offline", async () => {
+    team.put("u1", "s:1", hosting);
+    await mount();
+    await press("Studio");
+    await does(() => team.setStatus("offline"));
+    expect(text()).toContain("nothing can be changed just now");
+    expect(has("Keep Hosting")).toBe(false);
+    expect(group("Decide soon")).toContain("Hosting");
+  });
+  it("overwrites nothing that someone changed first", async () => {
+    team.put("u1", "s:1", hosting);
+    await mount();
+    await press("Studio");
+    team.state.refuse = "collab_conflict";
+    await press("Keep Hosting");
+    expect(text()).toContain("Someone changed this first.");
+    expect(values()["s:1"]).toEqual(hosting);
+  });
+  it("keeps what was typed when someone decided about it meanwhile", async () => {
+    team.put("u1", "s:1", hosting);
+    await mount();
+    await press("Studio");
+    await press("Keep or cancel Hosting");
+    await press("More for Hosting");
+    await press("Change what Studio sees…");
+    await type("Name", "Web hosting");
+    await does(() => { team.put("u1", "s:1", { ...hosting, plan: { say: "keep", for: "2027-01-10", name: "Asha" } }); });
+    await press("Save changes");
+    expect(values()["s:1"]).toEqual({ ...hosting, name: "Web hosting", plan: { say: "keep", for: "2027-01-10", name: "Asha" } });
+  });
+});
+
+describe("a teammate's link", () => {
+  it("opens the subscription, or says why not", async () => {
+    team.put("u1", "s:1", hosting);
+    await mount();
+    await does(() => shell.open?.("s:1"));
+    expect(text()).toContain("Everyone in Studio sees this page.");
+    await does(() => shell.open?.("s:9"));
+    expect(text()).toContain("That subscription is no longer on the team's list.");
+  });
+  it("says that it belongs to a team when there is none", async () => {
+    await mount(team.scope("owner", "personal"));
+    await does(() => shell.open?.("s:1"));
+    expect(text()).toContain("Switch to that workspace");
+  });
+});
