@@ -142,6 +142,9 @@ import "./palette/reel.css";
 import "./palette/quickAdd.css";
 import "./picker/picker.css";
 
+/** For the names of its rows elsewhere (pages/settings/launcherTitles.ts). */
+export { SETTINGS } from "./palette/settingRows";
+
 /** The most hints the foot shows beside Return, Actions and Esc. */
 const FOOT_TIPS = 2;
 

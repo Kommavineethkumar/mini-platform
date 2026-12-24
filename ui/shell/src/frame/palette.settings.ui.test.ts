@@ -83,6 +83,24 @@ describe("a setting in the launcher", () => {
     expect(titles()).not.toContain("Toggle light or dark theme");
   });
 
+  it("stands in for the lab's own way to flip the theme, unless the person gave that one an alias", async () => {
+    labWipe.value = true;
+    await open("wipe to dark theme");
+    expect(titles()[0]).toBe("Dark mode");
+    expect(titles()).not.toContain("Wipe to dark theme");
+    act(() => { launcherSettings.value = { ...NO_LAUNCHER_SETTINGS, aliases: { "command:theme.wipe": "wp" } }; });
+    await type("wp");
+    expect(words(chosen())[0]).toBe("Wipe to dark theme");
+  });
+
+  it("has its name in Settings when it is pinned", async () => {
+    const { useLauncherTitles } = await import("../pages/settings/launcherTitles");
+    let names: ReadonlyMap<string, string> = new Map();
+    const Names = () => { names = useLauncherTitles(); return null; };
+    act(() => render(h(Names, {}), root)); await settle(80);
+    expect(names.get("command:setting.dnd")).toBe("Do Not Disturb");
+  });
+
   it("opens a short list for a choice, with the value now chosen first, and goes back to the row", async () => {
     await open("text size");
     expect(words(chosen())).toEqual(["Text size", "Default"]);
