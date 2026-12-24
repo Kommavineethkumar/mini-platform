@@ -34,6 +34,7 @@ import { isRecordRoutine, noteOwnChange, takesRecord } from "./recordWork";
 import { EVENT_KEY, type SentEvent, eventStarts, isFresh, takeEvent, waitingEvent } from "./eventStart";
 import { DOWNLOAD_EVENT, FILE_EVENT, FINISHED, MEETING_EVENT, PAGE_EVENT, RECORD, eventCooldown, fillFor, isOutside, knownEvent, needsEvent, startsItself } from "./events";
 import { DAY_MS, HELD_KEY, HELD_MS, OWN_KEY, PAGE_LIMIT, actedOn, pageFits, pageKey, readPageChange, readWatch } from "./pageChange";
+import { tickedIn, wordsFor } from "./pageWords";
 import {
   BOT_TRIGGER,
   BUILTIN,
@@ -717,9 +718,10 @@ async function offerPage(ctx: WorkerCtx, routine: Routine, watchId: string, sent
   const may = await claimStart(ctx, routine, watchId);
   if (may !== "yes") return leave(may);
   if (!(await waiting.mayStart(ctx, routine, { ...PAGE_LIMIT, key: pageKey("", routine.id, watchId) }))) return leave("paused");
-  const did = await startForEvent(ctx, routine.id, sent);
+  const did = (await routineWaits(store(ctx), routine.id, Date.now(), () => findRecipe(ctx, routine.recipeId))) ? "busy" : await startForEvent(ctx, routine.id, sent);
   if (did !== "busy") return did;
-  // Several pages are looked at one after the other, so another one often changed while a run is going: it waits for its turn.
+  // Several pages are looked at one after the other, so another one often changed while a run is going, or waits for the person: it
+  // waits for its turn. Of one page that changed twice meanwhile, the later news is kept.
   await kv.set(ctx, pageKey(HELD_KEY, routine.id, watchId), sent);
   return "started";
 }
@@ -735,15 +737,29 @@ async function nextFor(ctx: WorkerCtx, routine: Routine | null): Promise<SentEve
   return next;
 }
 
+/** The change of a page that has waited longest for this routine, taken away; the ones that waited too long are only said. */
+async function nextPage(ctx: WorkerCtx, routine: Routine): Promise<SentEvent | undefined> {
+  const all = await Promise.all((await kv.keys(ctx, pageKey(HELD_KEY, routine.id))).map(async (key) => ({ key, sent: await kv.get<SentEvent>(ctx, key) })));
+  for (const { key, sent } of all.sort((a, b) => (a.sent?.at ?? 0) - (b.sent?.at ?? 0))) {
+    await kv.del(ctx, key);
+    const change = readPageChange(sent?.payload);
+    if (!sent || !change || !pageFits(routine, change)) continue;
+    if (within(sent.at, Date.now(), HELD_MS)) return { ...sent, payload: { ...change, ...wordsFor(routine, sent.payload) } }; // what is ticked may be less by now
+    await noteMissed(ctx, routine.id, "busy", happenedOf(sent).facts);
+  }
+  return undefined;
+}
+
 /** Start a routine for the first thing that waits, when no run of it is going or waits. */
 async function goOnWith(ctx: WorkerCtx, id: string): Promise<void> {
   const routine = await kv.get<Routine>(ctx, KEY.routine + id);
   if (!routine) { await kv.del(ctx, KEY.next + id); return; }
   if (!routine.enabled || isPaused(await pauseAll(ctx), Date.now()) || await routineWaits(store(ctx), id, Date.now(), () => findRecipe(ctx, routine.recipeId))) return;
-  const next = await nextFor(ctx, routine);
+  const page = routine.triggerOnEvent === PAGE_EVENT, next = page ? await nextPage(ctx, routine) : await nextFor(ctx, routine);
   if (!next) return;
   const did = await startForEvent(ctx, id, { ...next, at: Date.now() }).catch((e: unknown) => { ctx.log("event held", errText(e)); return "busy" as const; });
-  if (did === "busy") await changeKv<SentEvent[]>(ctx, KEY.next + id, (list) => [next, ...(list ?? [])]);
+  if (did === "busy" && page) await kv.set(ctx, pageKey(HELD_KEY, id, readPageChange(next.payload)?.watchId), next);
+  else if (did === "busy") await changeKv<SentEvent[]>(ctx, KEY.next + id, (list) => [next, ...(list ?? [])]);
 }
 
 /** After a run something started: the ones that came meanwhile, one after the other, while there is time. */
@@ -765,18 +781,16 @@ const NEXT_RUN_MS = 120_000;
  * time left for stays for the next one; what waited too long is only said in the history.
  */
 async function fireHeld(ctx: WorkerCtx, id: string): Promise<void> {
-  for (let keys = await kv.keys(ctx, pageKey(HELD_KEY, id)); keys.length; keys = await kv.keys(ctx, pageKey(HELD_KEY, id))) {
-    for (const key of keys) {
-      if (ctx.deadlineAt !== undefined && Date.now() + LAST_FILE_MS > ctx.deadlineAt) return;
-      const sent = await kv.get<SentEvent>(ctx, key);
-      await kv.del(ctx, key);
-      if (!sent || typeof sent.at !== "number") continue;
-      const routine = await kv.get<Routine>(ctx, KEY.routine + id), event = happenedOf(sent), change = readPageChange(sent.payload);
-      if (!routine || !change || routine.triggerOnEvent !== PAGE_EVENT || !pageFits(routine, change)) continue;
-      if (!routine.enabled) { if (routine.pausedReason) await noteMissed(ctx, id, "paused", event.facts); continue; }
-      if (!within(sent.at, Date.now(), HELD_MS)) { await noteMissed(ctx, id, "busy", event.facts); continue; }
-      await fireRoutine(ctx, id, { event, by: sent.by });
-    }
+  while (ctx.deadlineAt === undefined || Date.now() + LAST_FILE_MS <= ctx.deadlineAt) {
+    const routine = await kv.get<Routine>(ctx, KEY.routine + id);
+    if (!routine || routine.triggerOnEvent !== PAGE_EVENT) return;
+    // Its last run waits for the person: the next one comes after their answer (goOnWith).
+    if (await routineWaits(store(ctx), id, Date.now(), () => findRecipe(ctx, routine.recipeId))) return;
+    const sent = await nextPage(ctx, routine);
+    if (!sent) return;
+    const event = happenedOf(sent);
+    if (routine.enabled) await fireRoutine(ctx, id, { event, by: sent.by });
+    else if (routine.pausedReason) await noteMissed(ctx, id, "paused", event.facts);
   }
 }
 
@@ -2307,7 +2321,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     // A recipe's own step reaches here as Recipes: it never starts a routine, so routines cannot start each other in a circle.
     // A known event counts only from the app it is about (or the person, or an agent they allow).
     if (!eventStarts(event, ctx.actor)) return { records, started: 0 };
-    // Of a page change only which page it was is kept: what the page says never comes along (pageChange.ts).
+    // Of a page change only which page it was is kept (pageChange.ts), and what it said for a routine it is ticked for (pageWords.ts).
     const page = event === PAGE_EVENT ? readPageChange(input.payload) : undefined;
     if (page === null) throw Object.assign(new Error("payload: a page change needs a watchId and the page's web address."), { code: "invalid_input" });
     const payload = page ? { ...page } : input.payload ?? {};
@@ -2332,7 +2346,7 @@ export default withWholeText(defineWorker<RecipesActions>({
         continue;
       }
       // what the event carried is its sender's, quoted; an app's or an agent's event is their firing, not the person's
-      const sent: SentEvent = { event, payload, from, by, at: Date.now() };
+      const sent: SentEvent = { event, payload: page ? { ...page, ...wordsFor(routine, input.payload) } : payload, from, by, at: Date.now() };
       const did = page ? await offerPage(ctx, routine, page.watchId, sent) : await offerEvent(ctx, routine, sent);
       if (did === "started") started += 1;
       else if (did === "busy") busy += 1;
@@ -2344,8 +2358,11 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   /** What some routine that is on waits for, so an app can keep to itself what nobody asked to be told. */
   async "recipes.events.wanted.v1"(_input, ctx) {
-    const names = (await listRoutinesOnly(ctx)).flatMap((r) => (r.enabled ? [r.when?.on === "download" ? DOWNLOAD_EVENT : r.triggerOnEvent] : []));
-    return { events: [...new Set(names.filter((n): n is string => !!n))].sort() };
+    const on = (await listRoutinesOnly(ctx)).filter((r) => r.enabled), names = on.map((r) => (r.when?.on === "download" ? DOWNLOAD_EVENT : r.triggerOnEvent));
+    // Of which watched pages a routine uses what they say: the Browser sends the words of those, and of no other.
+    const browser = !ctx.task && ctx.actor.kind === "app" && ctx.actor.appId === "dev.mini.browser";
+    const pages = browser ? on.filter((r) => r.triggerOnEvent === PAGE_EVENT && Object.keys(tickedIn(PAGE_EVENT, r.eventInputs ?? {})).length).map((r) => r.watch?.id ?? "*") : [];
+    return { events: [...new Set(names.filter((n): n is string => !!n))].sort(), ...(pages.length ? { pageWords: [...new Set(pages)].sort() } : {}) };
   },
 
   /**
@@ -2500,6 +2517,7 @@ export default withWholeText(defineWorker<RecipesActions>({
       const fill = fillFor(trigger, recipe.inputs, input.eventInputs);
       const unfit = Object.keys(input.eventInputs ?? {}).find((n) => fill[n] === undefined);
       if (unfit !== undefined) throw Object.assign(new Error(`eventInputs: "${unfit}" cannot be taken from ${trigger || "an event (give triggerOnEvent)"}.`), { code: "invalid_input" });
+      if (Object.keys(tickedIn(trigger, fill)).length && editorFor(ctx) !== "you") throw Object.assign(new Error("eventInputs: only the person can let a recipe use what a web page says. Offer it with recipes.offer.v1: they tick it in the sheet that opens."), { code: "forbidden" });
       const command = commandProblem(trigger, recipe, fill);
       if (command) throw new Error(command);
       const values = resolveInputs({ ...recipe, inputs: recipe.inputs.map((i) => (fill[i.name] ? { ...i, required: false } : i)) }, input.inputs ?? {});
