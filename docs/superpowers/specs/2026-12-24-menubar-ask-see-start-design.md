@@ -17,7 +17,7 @@ Three views of one window.
   A recent Agent chat under Pick up where you left off goes on here too (`agent.conversations.read.v1` with `turns`); one that has to stay in the Agent, such as a bot's, opens there. A message written while Mini works is held and sent when the answer is in.
   **Send now** (or Cmd/Ctrl+Enter) hands a held message to the run at once: what was written stays above it, and the run answers it. An answer shows as it is written (D132).
   With bots, the name on top is a button: Mini, or a bot that can answer now (`agent.bots.list.v1`, read when the window opens). A bot is written to in its own chat, and the window shows what was said since it was picked.
-- **Control panel.** Switches first (Pause work, Do Not Disturb, Presenting), then Chat, New app, New note, Talk, Search, Background tasks and the pinned actions. The window opens on home or on the panel, whichever was used last (my call).
+- **Control panel.** Switches first (Pause work, Do Not Disturb, Presenting), then Chat, New app, New note, Talk, Search, Background tasks and the pinned actions, then what waits and what is at work, then the apps pinned to the sidebar (nine at most) and All apps. The window opens on home or on the panel, whichever was used last (my call).
 
 The next event, the focus timer and my tasks each have a row under status while there is something to say (D123).
 
