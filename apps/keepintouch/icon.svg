@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Keep in touch</title>
+<g>
+<path d="M36 5H48A12 12 0 0 1 60 17V37.5A2.5 2.5 0 0 1 55.7 39.2L50 33.5H36A12 12 0 0 1 24 21.5V17A12 12 0 0 1 36 5Z" fill="#952F92"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="keepintouch-body-2" gradientUnits="userSpaceOnUse" x1="19" y1="15" x2="35" y2="61">
+    <stop offset="0" stop-color="#FFB8F7"/>
+    <stop offset="0.53" stop-color="#EB74DF"/>
+    <stop offset="1" stop-color="#C535B6"/>
+  </linearGradient>
+</defs>
+<path d="M18 14H38A14 14 0 0 1 52 28V36A14 14 0 0 1 38 50H23L12.3 59.3A2.6 2.6 0 0 1 8 57.3V45.8A14 14 0 0 1 4 36V28A14 14 0 0 1 18 14Z" fill="url(#keepintouch-body-2)"/>
+</g>
+<g>
+<path d="M28 42.5C22 38.5 17.5 35 17.5 29.8A5.7 5.7 0 0 1 28 26.9A5.7 5.7 0 0 1 38.5 29.8C38.5 35 34 38.5 28 42.5Z" fill="#FFFFFF"/>
+</g>
+</svg>
