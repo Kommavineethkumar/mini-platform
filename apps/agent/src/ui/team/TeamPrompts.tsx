@@ -25,6 +25,13 @@ export function TeamPrompts({ c, scope, start, onUse, onClose }: { c: Controller
   const list = useRef<HTMLUListElement>(null);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
+  // The question takes the place of the buttons, so the keyboard goes to its safe answer, and back to where it was afterwards.
+  const asked = useRef<string>();
+  useEffect(() => {
+    const id = asking ?? asked.current;
+    if (id !== undefined) [...(list.current?.querySelectorAll<HTMLElement>(`[data-flip-key="${id}"] .tc-acts button`) ?? [])].pop()?.focus();
+    asked.current = asking;
+  }, [asking]);
   const q = query.trim().toLowerCase();
   const shown = q ? desk.prompts.filter((p) => `${p.name}\n${p.text}\n${p.by.name}`.toLowerCase().includes(q)) : desk.prompts;
   useListMotion(list, shown.map((p) => p.id));

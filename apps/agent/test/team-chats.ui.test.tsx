@@ -386,6 +386,10 @@ describe("team prompts", () => {
     await until(() => button("Remove Friday update", dialog()));
     expect(button("Change Friday update", dialog())).toBeUndefined();
     await press("Remove Friday update", dialog());
+    expect(document.activeElement?.textContent).toBe("Keep it");
+    await press("Keep it", dialog());
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Remove Friday update");
+    await press("Remove Friday update", dialog());
     expect(prompts()).toHaveLength(1);
     await press("Remove for everyone", dialog());
     await until(() => prompts().length === 0);
