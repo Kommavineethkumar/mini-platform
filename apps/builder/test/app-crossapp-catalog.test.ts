@@ -36,7 +36,7 @@ const ASKS: { ask: string; first?: string[]; also?: string[] }[] = [
   { ask: "to-do items from my notes grouped by note", first: ["notes.todos.open.v1", "notes.list.v1"] },
   { ask: "A day plan with my events and tasks", first: ["schedule.events.list.v1", "teamboard.tasks.list.v1"] },
   { ask: "A weekly review", first: ["schedule.events.list.v1", "teamboard.tasks.list.v1"], also: ["notes.list.v1", "teamboard.report.v1"] },
-  { ask: "A weekly review of what I finished and what is coming", first: ["teamboard.report.v1", "schedule.events.list.v1"], also: ["notes.list.v1", "teamboard.tasks.list.v1"] },
+  { ask: "A weekly review of what I finished and what is coming", first: ["teamboard.report.v1", "schedule.events.list.v1"], also: ["notes.todos.ticked.v1", "teamboard.tasks.list.v1"] },
   { ask: "my overdue tasks", first: ["teamboard.tasks.list.v1"] },
   { ask: "A kanban wall for the TV", first: ["teamboard.tasks.list.v1"] },
   { ask: "a kiosk clock showing my next meeting", first: ["schedule.events.list.v1"] },
