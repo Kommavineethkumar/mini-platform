@@ -8,6 +8,7 @@
 //    a note (startPublisher.ts) and this hands it back, each card at most three hours old (`START_MAX_AGE_MS`). Recent activity is
 //    the exception: it is built here from `activity.read` each time. With nothing fresh to hand over after the person has used the
 //    Dashboard, `stale: true` lets the new tab page say so.
+//  - dashboard.team.list.v1: the team part of the Dashboard for Chat, from this device's last known copies. Read-only.
 //  - dashboard.layout.apply.v1: a shared layout's Dashboard part the person chose to apply (the shell's layout picker); it
 //    replaces the widgets the next time the Dashboard opens.
 import { defineWorker } from "@mini/sdk/worker";
@@ -18,6 +19,7 @@ import { dashboardPartOf } from "./core/layoutPart";
 import { START_KEY, activityCard, answerStart, startLimit, type StartAnswer, type StartLayout } from "./core/startWidgets";
 import { linksFound } from "./core/linksFound";
 import type { LauncherAnswer } from "@mini/types";
+import { TEAM_KEYS, teamForAgent, type TeamAnswer } from "./core/teamForAgent";
 import type { DashboardPart } from "@mini/types/layoutBundle";
 import type { WidgetData } from "./core/types";
 
@@ -29,6 +31,7 @@ export type Actions = {
   "dashboard.widgets.list.v1": { input: Record<string, never>; output: { widgets: { id: string; title: string; size: string; source: string }[]; layout?: DashboardPart; customsLeftOut?: number } };
   "dashboard.launcher.links.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "dashboard.widgets.read.v1": { input: { limit?: number } | undefined; output: StartAnswer };
+  "dashboard.team.list.v1": { input: Record<string, never> | undefined; output: TeamAnswer };
   "dashboard.layout.apply.v1": { input: { name?: string; items: unknown[] }; output: { queued: boolean; id?: string; note?: string } };
 };
 
@@ -98,6 +101,12 @@ export default defineWorker<Actions>({
       }
     }
     return answerStart(note, limit, now, layout);
+  },
+
+  // A worker cannot open the team's rooms: what it reads is what the open Dashboard last saw, and the answer says how old that is.
+  async "dashboard.team.list.v1"(_input, ctx) {
+    const read = async (key: string) => [key, (await ctx.cap<{ value?: unknown } | undefined>("storage.kv", "get", { key }))?.value] as const;
+    return teamForAgent(Object.fromEntries(await Promise.all(TEAM_KEYS.map(read))), Date.now());
   },
 
   async "dashboard.layout.apply.v1"(input, ctx) {
