@@ -498,7 +498,7 @@ impl Native {
     /// Open the menu bar window, or close it when it is open: a click on the icon, its system-wide key, or the shell's command.
     pub fn toggle_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
         let left = self.menubar_state.left.take().map(|at| at.elapsed());
-        let (shown, focused) = self.menubar.as_ref().map_or((false, false), |m| (m.shown, m.window.is_focused()));
+        let (shown, focused) = self.menubar.as_ref().map_or((false, false), |m| (m.shown, Current::window_active(&m.window)));
         match menubar_press(shown, self.menubar_state.kept, focused, left) {
             // A kept window closes for now and comes back where it was; its own close button puts it back on the icon.
             MenubarPress::Close => self.close_menubar(),
