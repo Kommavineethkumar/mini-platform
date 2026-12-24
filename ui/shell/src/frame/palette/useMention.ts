@@ -5,11 +5,11 @@ import type { RefObject } from "preact";
 import type { ActionInfo, Context } from "@mini/types";
 import { api } from "../../api/client";
 import { currentHits, searchWorkspace, type CrossHit } from "../../state/crossSearch";
-import { dispatchPalettePayload } from "../../state/desktopBridge";
+import { handOver as dispatchPalettePayload } from "./floating";
 import { hitOf, openedIn, openedList } from "../../state/openedLately";
 import type { PaletteItem } from "../../state/rank";
 import type { PaletteGroup } from "./bar";
-import { ASK_ID, MENTIONS_MAX, MENTION_KINDS, MENTION_LETTERS, askRow, heldIn, labelFor, nameOf, offerRow, offered, offeredOf, putIn, spansOf, takeOff, takeOut, tokenAt, type Edit, type Mention } from "./mention";
+import { ASK_ID, MENTIONS_MAX, MENTION_KINDS, MENTION_LETTERS, askRow, heldIn, labelFor, mentionAll, mentionAllSaid, nameOf, offerRow, offered, offeredOf, putIn, spansOf, takeOff, takeOut, tokenAt, type Edit, type Mention } from "./mention";
 import { namesIn, placeSuggested, suggestRow, suggestedAt, thingNamed } from "./namedThing";
 import { mentionPayload, openWith, readMentions } from "./mentionRun";
 
@@ -115,6 +115,16 @@ export function useMention(o: MentionOptions) {
     o.say(`Added ${label.slice(1)} to your question.`);
     return true;
   };
+  /** Several picked things into a new question, in place of the words they were found by. False when none of them can go. */
+  const addAll = (hits: readonly CrossHit[], notice: (text: string) => void): boolean => {
+    const r = mentionAll(hits, o.actions), left = mentionAllSaid(r);
+    if (!r.held.length) return false;
+    setPicked(r.held);
+    write({ text: r.text, caret: r.text.length });
+    o.say(`${r.held.length} ${r.held.length === 1 ? "thing is" : "things are"} in your question. Type what you want to know.`);
+    if (left) notice(left);
+    return true;
+  };
   const off = (m: Mention) => { const text = takeOff(o.q, m, picked); write({ text, caret: text.length }); o.say(`Took ${nameOf(m)} off your question.`); };
 
   /** Ask the Agent with what is in the question. False when nothing is, so the plain ask goes on. The launcher stays, with the
@@ -137,7 +147,7 @@ export function useMention(o: MentionOptions) {
   };
 
   return {
-    held, off, add, ask,
+    held, off, add, addAll, ask,
     /** What the launcher shows is about "@" now: things to add, or the ways to ask with what was added. */
     on: offering || held.length > 0,
     offering,

@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.81.0",
+    "version": "1.82.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -225,7 +225,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.32.0",
+    "version": "1.33.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -266,7 +266,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.26.1",
+    "version": "1.27.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -325,7 +325,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.16.0",
+    "version": "0.16.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -437,7 +437,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.41.0",
+    "version": "1.41.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -609,7 +609,7 @@
     }
   },
   "dev.mini.spending": {
-    "version": "0.6.0",
+    "version": "0.6.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -758,7 +758,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.20.0",
+    "version": "2.21.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
