@@ -61,6 +61,7 @@ import { aloudFrom, chapterHere, type AloudChapter } from "./voiceHandoff";
 import { FieldLight } from "./labs/FieldLight";
 import { useReaderLabs } from "./labs/useReaderLabs";
 import { usePaperTag } from "./paper/usePaperTag";
+import { useCover } from "./cover/useCover";
 import { readable, useFill } from "./fill/useFill";
 import { answerSelection, SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { passageRequest } from "./sendTo";
@@ -309,7 +310,10 @@ export function App() {
   // Fill in and sign (Labs: the Reader's `labsFillSign`; fill/): a form is filled in on its pages, whatever view is kept.
   const fill = useFill({ session, pages: pagesHandle, say: (t) => say(t), tell: (t) => mini.ui.toast(t), problem: setNotice, focusPage: () => scroller.current?.focus({ preventScroll: true }),
     busy: !!notice || findOpen || !!presented }, s);
-  const view = fill.on ? "page" : effectiveView(prefs.view, width, isScan(s));
+  // Cover details in a PDF (Labs: `labsCoverPdf`; cover/).
+  const cover = useCover({ session, pages: pagesHandle, say: (t) => say(t), problem: setNotice, focusPage: () => scroller.current?.focus({ preventScroll: true }), narrow: width > 0 && width <= 760,
+    makeWay: () => { if (findOpen) closeFind(); study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); if (labs.panel) labs.close(); } }, s);
+  const view = fill.on || cover.on ? "page" : effectiveView(prefs.view, width, isScan(s));
   const reading = effectiveMode(prefs.mode, miniTheme);
   const model = s.model;
   /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
@@ -645,7 +649,7 @@ export function App() {
     selectionText,
     gotoBlock: (id: string) => { blockTarget.current = id; return true; },
     leaving: (page: number) => jump.leave(page),
-    view: () => (fill.isOn() ? "page" as const : effectiveView(prefsRef.current.view, widthRef.current, isScan(session.state))),
+    view: () => (fill.isOn() || cover.isOn() ? "page" as const : effectiveView(prefsRef.current.view, widthRef.current, isScan(session.state))),
     mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
     reviewComments: async (ask: { from?: unknown; limit?: unknown }) => {
       const { commentsForAgent, nothingForAgent } = await import("./tasks/model");
@@ -1860,8 +1864,8 @@ export function App() {
       return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
     }
     if (s.status !== "ready" || !session.doc) return null;
-    const pageView = viewOf(readable(fill.on, width, prefs), { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
-    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={presenting ? undefined : fill.over ?? withStop(labs.on.tables || labs.blanks.lit ? overPage : undefined, sitting?.stop)} forms={fill.on && !presenting} overDrawn={withEchoes(echoes, aloud.over(overPages))} handle={setPagesHandle} />;
+    const pageView = viewOf(readable(fill.on || cover.on, width, prefs), { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={presenting ? undefined : cover.over ?? fill.over ?? withStop(labs.on.tables || labs.blanks.lit ? overPage : undefined, sitting?.stop)} forms={fill.on && !presenting} overDrawn={withEchoes(echoes, aloud.over(overPages))} handle={setPagesHandle} />;
     if (!presenting || !presented) return scrollerEl;
     const current = () => layers.current.presenting && presented.visit === presentVisit.current
       && session.state.status === "ready" && presented.generation === session.state.generation && ui.current.view() === "page";
@@ -1954,7 +1958,8 @@ export function App() {
           {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
           <button type="button" role="menuitem" disabled={!model && !s.textless} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           {projectPath && <button type="button" role="menuitem" onClick={askProject}><Icon name="folder" size={14} />{ADD_TO_PROJECT}</button>}
-          {fill.row(() => setPopover(""))}
+          {!cover.on && fill.row(() => setPopover(""))}
+          {!fill.on && cover.row(() => setPopover(""))}
           {aloud.on && !recall.round && <AloudRow s={s} selection={notesHasSelection} onStart={() => { setPopover(""); aloud.start(notesHasSelection); }} onProblem={(t) => { setPopover(""); setNotice(t); }} />}
           {study.lab && <button type="button" role="menuitem" onClick={() => {
             setPopover("");
@@ -2069,7 +2074,8 @@ export function App() {
         onLoadFailed={() => { labs.close(); setNotice("Couldn’t open this panel. Your PDF is still open."); }} />}
       {!presenting && labs.tables.shown && <TableDialog api={labs} table={labs.tables.shown} name={s.name} label={pageLabels?.[labs.tables.shown.page - 1] || String(labs.tables.shown.page)} tell={(t) => mini.ui.toast(t)} onClose={labs.tables.close}
         onLoadFailed={() => { labs.tables.close(); setNotice("Couldn’t open this table. Your PDF is still open."); }} />}
-      {ready && !presenting && fill.layer}
+      {ready && !presenting && !cover.on && fill.layer}
+      {ready && !presenting && cover.layer(study.open || !!visibleReviewTools || !!labs.panel)}
       {ready && !presenting && termIndex && <TermLayer api={labs} index={termIndex} stage={scroller} root={rootRef} />}
       {ready && !presenting && recall.round && <RecallBar api={recall} />}
       {ready && !presenting && <FollowStrip follow={follow} />}

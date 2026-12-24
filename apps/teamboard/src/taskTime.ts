@@ -10,7 +10,7 @@ import { bare, inOrganisation, type Ctx, type Task } from "./core";
 import { dayWord, planForm, planInput, slotWords, startClock, type Length, type PlanFor, type Slot } from "@mini/kit/src/planTimeModel";
 
 export {
-  ADD_EVENT, LENGTHS, LENGTH_LABEL, OFFERED, OPEN_TIME, PLANNED, SCHEDULE_APP, UNDO_EVENT, canPlan, eventTitle, offerOf, openDay, readLength, readPlanned, readTimes, slotWords,
+  ADD_EVENT, LENGTHS, LENGTH_LABEL, OFFERED, OPEN_TIME, PLANNED, SCHEDULE_APP, UNDO_EVENT, canPlan, clockWords, dayWord, eventTitle, localeHour12, offerOf, openDay, readLength, readPlanned, readTimes, slotOf, slotWords,
   type Length, type Offer, type PlannedSlot, type Slot,
 } from "@mini/kit/src/planTimeModel";
 
