@@ -81,6 +81,8 @@ describe("bringing them in", () => {
     const foot = a.root.querySelector('[data-lane="actions"] .card-foot');
     expect(foot?.querySelector(".by")?.textContent).toBe("Ben");
     expect(foot?.querySelector(".from-last")?.textContent).toBe(`From ${lastDay(THEN)}`);
+    // Its day says where it is from: no "New" beside it.
+    expect(a.root.querySelector(".new-mark")).toBeNull();
     expect(a.said()).toBe(`3 actions from ${lastDay(THEN)} brought in.`);
     expect(board.ids()).toHaveLength(4);
     expect(["a", "b", "c", "n"].map((id) => (old?.value(id) as Card | undefined)?.taken?.session)).toEqual(["new", "new", "new", undefined]);
