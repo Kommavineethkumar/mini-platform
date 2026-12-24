@@ -28,6 +28,8 @@ pub enum NativeCmd {
     /// `setBlocked` (BRW-20): third-party hosts the page may not load from; empty lifts the block.
     SetBlocked { id: String, hosts: Vec<String> },
     SetVisible { id: String, visible: bool },
+    /// Put this page above the other pages of its window. Order otherwise follows when each was opened.
+    Front { id: String },
     Back { id: String },
     Forward { id: String },
     Reload { id: String },
@@ -309,8 +311,11 @@ impl Core {
                 self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetBounds { id: id.clone(), bounds, radius }).await?;
                 Ok(json!({}))
             }
-            Op::Show { id } => {
+            Op::Show { id, front } => {
                 self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetVisible { id: id.clone(), visible: true }).await?;
+                if front {
+                    self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Front { id: id.clone() }).await?;
+                }
                 Ok(json!({}))
             }
             Op::Hide { id } => {
@@ -583,6 +588,7 @@ mod tests {
                     NativeCmd::UpdateInspectorTitle { page_id, title } => format!("inspector-title {page_id} {title}"),
                     NativeCmd::SetBounds { id, bounds, radius } => format!("bounds {id} {},{},{},{} r{radius}", bounds.x, bounds.y, bounds.w, bounds.h),
                     NativeCmd::SetVisible { id, visible } => format!("visible {id} {visible}"),
+                    NativeCmd::Front { id } => format!("front {id}"),
                     NativeCmd::Back { id } => format!("back {id}"),
                     NativeCmd::Forward { id } => format!("forward {id}"),
                     NativeCmd::Reload { id } => format!("reload {id}"),

@@ -53,6 +53,9 @@ function OnePiece({ piece }: { piece: Piece }) {
   );
 }
 
+/** The height one of `n` pieces in the sidebar may have in a window this tall: together they leave the larger half to the rest of it. */
+export const sideMost = (h: number, n: number): number => h ? Math.min(280, Math.max(48, Math.floor((h * 0.45) / Math.max(1, n)) - 30)) : 180;
+
 function SidePieces() {
   const list = piecesInSide(pieces.value), box = useRef<HTMLDivElement>(null);
   // The shell gives this view the height it takes.
@@ -72,7 +75,7 @@ function SidePieces() {
           <header class="pc-head"><span class="pc-name" title={siteOf(p.url) ?? ""}>{p.name}</span>
             <IconButton icon="more" size={13} label={`${p.name} options`} haspopup="menu" onClick={(e) => void menu(p, (e.currentTarget as HTMLElement).getBoundingClientRect())} />
           </header>
-          <PieceSpot piece={p} most={list.length > 1 ? 180 : 280} area={area} open={(u) => openUrl(p, u)} say={(t) => mini.ui.toast(t)} />
+          <PieceSpot piece={p} most={sideMost(windowRoom.value?.h ?? 0, list.length)} area={area} open={(u) => openUrl(p, u)} say={(t) => mini.ui.toast(t)} />
         </section>
       ))}
     </div>
