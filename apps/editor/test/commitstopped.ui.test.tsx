@@ -142,7 +142,7 @@ it("a check of the message: its rules in words, and the keyboard in the message"
   await says("The check of the commit message stopped this one, so nothing was committed.");
   await soon(() => expect(document.activeElement).toBe(box()));
   expect([...root.querySelectorAll(".gc-rules li")].map((l) => l.textContent)).toEqual(["subject may not be empty", "type may not be empty"]);
-  expect(document.getElementById(box()?.getAttribute("aria-describedby") ?? "")?.textContent).toContain("type may not be empty");
+  expect((box()?.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ")).toContain("type may not be empty");
   expect([btn("Ask the Agent"), box()?.value]).toEqual([undefined, "Count the cart"]);
   await write("feat: count the cart"); await goCommit();
   await says("Committed 1 file to main.");

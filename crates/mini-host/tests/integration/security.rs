@@ -1706,7 +1706,7 @@ async fn platform_tools_reach_git_only_inside_the_workspace_and_no_files_outside
     assert_eq!(st, 200, "{r}");
     assert!(r["files"].as_array().is_some_and(|f| f.iter().any(|f| f["path"] == "notes.txt")), "{r}");
     for repo in [outside.to_str().unwrap(), "/", "..", "../outside", "linked", "${home}"] {
-        for op in ["status", "log", "diff", "commit", "show", "commitInfo", "blame", "conflicts", "mergeState", "switchBranch", "stash", "fetch", "pull", "pushBranch", "resolve", "mergeAbort", "mergeContinue"] {
+        for op in ["status", "log", "diff", "commit", "show", "commitInfo", "blame", "conflicts", "mergeState", "switchBranch", "stash", "fetch", "pull", "pushBranch", "resolve", "mergeAbort", "mergeContinue", "amend", "uncommit", "commitExactly"] {
             let (st, e) = t.post(&format!("/api/v1/cap/host.git/{op}"), &app, json!({ "repo": repo, "message": "x", "all": true, "path": "secret.txt", "rev": "HEAD", "branch": "x", "action": "list" })).await;
             assert_eq!((st, code(&e)), (403, "forbidden"), "{op} in {repo:?}: {e}");
             assert!(!e.to_string().contains("secret.txt"), "{op} in {repo:?} read outside the workspace: {e}");

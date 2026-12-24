@@ -290,6 +290,46 @@ export interface GitMergeState {
 /** `done: false`: it went on and stopped at the next conflict, described by `state`. */
 export interface GitMergeContinued { done: boolean; sha: string | null; state: GitMergeState }
 
+export interface GitAmendOptions {
+  repo?: string;
+  /** The full id of the last commit as it was seen. Another one by now is left alone. */
+  head: string;
+  /** Default: the message it has. */
+  message?: string;
+  /** Files to add to it, as they are on disk. */
+  paths?: string[];
+  /** Add everything that is staged instead of `paths`. With neither, only the message changes. */
+  staged?: boolean;
+  /** Check whether it could be done, and change nothing. */
+  dryRun?: boolean;
+}
+/** The commit with its whole message, and the id it had before (git keeps that one for a while). */
+export interface GitAmended { commit: GitCommit & { message: string }; was: string }
+export interface GitUncommitOptions { repo?: string; head: string; dryRun?: boolean }
+/** The commit that was taken back, or with `dryRun` would be, with its whole message. */
+export interface GitUncommitted extends GitStatus { uncommitted: GitCommit & { message: string } }
+
+/** One file of `commitExactly`: whole as it is on disk (or gone, when it is gone there), or only some of its hunks. A renamed file is two, its old path and its new one. */
+export interface GitExactFile {
+  path: string;
+  /** The heads of the hunks that go in, as `diff({ base: "HEAD", paths: [path] })` has them, with that answer's `patchHash`. */
+  hunks?: string[];
+  patchHash?: string;
+  /** Out of git, while the file stays on disk. */
+  untrack?: boolean;
+}
+export interface GitExactOptions {
+  repo?: string;
+  message: string;
+  /** The full id of the last commit as it was seen; left out only before the first one. */
+  head?: string | null;
+  files: GitExactFile[];
+  /** Add them to the last commit instead, under the same conditions as `amend`. */
+  amend?: boolean;
+}
+/** `settled: false`: the commit is made, but another git command kept the index, so its files still have their old versions there. `unstage` them. */
+export interface GitExactCommit { commit: GitCommit & { message: string }; was: string | null; settled: boolean }
+
 /** The versions of a conflicted file. A side of kind `missing` deleted it or never had it. */
 export interface GitConflict {
   path: string;
@@ -311,6 +351,7 @@ export type GitErrorReason =
   | "would_overwrite" | "in_progress" | "unresolved" | "branch_exists" | "in_other_worktree" | "commits_not_on_branch" | "no_commits"
   | "detached" | "no_upstream" | "upstream_gone" | "diverged" | "no_remote" | "which_remote" | "behind" | "refused_by_remote"
   | "not_conflicted" | "markers_left" | "nothing_in_progress" | "nothing_to_commit" | "unsupported"
+  | "already_sent" | "head_moved" | "merge_commit" | "patch_stale" | "staged_apart"
   // upstream_error
   | "sign_in_needed" | "unknown_host_key" | "offline" | "repository_not_found" | "remote_failed"
   // forbidden

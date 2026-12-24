@@ -51,7 +51,7 @@ async function inWords(path: string, p: PathPatch, name?: string): Promise<Omit<
 
 /** `front`: the file in front, when it is a text file of the folder. `files`: the open ones with the time they were last read or saved. `commit`: Review and commit. */
 export function useGitChanges({ front, files: open, taken, other, commit, onShow }: { commit: RefObject<CommitView>; front: string | null; files: readonly { path: string; mtime: number }[]; taken: boolean; other: boolean; onShow(): void }) {
-  const lab = useLabSwitch("labsGitChanges"), fed = useLabSwitch("labsCommit");
+  const lab = useLabSwitch("labsGitChanges", "labsCommit"), fed = useLabSwitch("labsCommit");
   /** Both switches: one list, the one the commit is made from, and one place that asks git. */
   const one = lab && fed, oneRef = useRef(one), fedRef = useRef(fed);
   oneRef.current = one; fedRef.current = fed;

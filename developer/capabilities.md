@@ -124,6 +124,13 @@ Every call takes `repo` (a folder in the repository; default: the first root). R
 
 **A merge that stopped.** `mergeState` says whether a `merge`, `rebase`, `cherryPick` or `revert` is in progress, on which branch, what is coming in, names for the two sides and the files left to settle. `conflicts` (`path`) gives the `base`, `ours` and `theirs` versions in the shape of `show`, and the lines of the file that still are markers. `resolve` (`path`) marks the file settled as it is on disk, or as deleted if it is gone, and refuses with `markers_left` while markers are in it, unless `force: true`. `mergeContinue` (`message`, for a merge only) finishes, or answers `done: false` with the next conflict of a rebase. `mergeAbort` goes back to before it started and loses what was settled so far.
 
+**The last commit, while it is only here** (`mode: "rw"`). Both take `head`, the full id of the last commit as it was seen, and refuse with `head_moved` when there is another one by now, with `already_sent` (and `on`) once a remote has it, and while a merge or rebase is in progress. `dryRun: true` only checks.
+
+- `amend` (`message`, and `paths` or `staged: true`) adds the named files as they are on disk, or everything staged, and answers with the new commit and `was`, the id it had. With neither only the message changes, and what is staged stays staged.
+- `uncommit` moves the branch back by one commit. The files are not touched and what the commit held stays staged; `uncommitted` has its whole message. A merge is refused (`merge_commit`).
+
+**A commit of exactly what was picked** (`mode: "rw"`). `commitExactly` takes `message`, `head` (the full id of the last commit as it was seen; left out only before the first one) and `files`: each a `path` that goes in as it is on disk, or with `hunks`, the heads of the hunks that go in, and the `patchHash` of the same `diff({ base: "HEAD", paths: [path] })`. `untrack: true` takes a file out of git and leaves it on disk; a renamed file is two entries, its old path and its new one. The commit is put together in an index of its own, so what is staged is never moved out of the way: stopped at any point, the repository is as it was or has the whole commit. The hooks run as with `git commit --only`. What else is staged stays staged, also in the same file. It refuses, with nothing changed, with `patch_stale` (and `path`) when a file moved since, `staged_apart` when what is staged of a file can't be told apart from what goes in, and `head_moved`. `amend: true` adds to the last commit instead, under the conditions above.
+
 ```ts
 const { ranges, commits } = await mini.git.blame({ path: "src/app.ts", text: draft });
 await mini.git.switchBranch({ branch: "fix-login" }).catch((e) => {

@@ -1,16 +1,17 @@
 // Labs: Say what you want done and What went wrong: what the two panels share. The panel's place in its pane, the box a command is
 // shown in, and the model the person chose.
 import { mini } from "@mini/sdk";
-import { Button, Icon, IconButton, Select } from "@mini/kit";
+import { Button, Icon, IconButton } from "@mini/kit";
+import { type Model as SharedModel, type ModelHost, NoModel as SharedNoModel, useAsk as useSharedAsk, useModel as useSharedModel } from "@mini/kit/src/askModelParts";
 import type { ComponentChildren, JSX } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { riskOf } from "../copilot";
 import type { Rect } from "../layout";
 import { copyToClipboard, type LiveSession } from "../live";
 import { maskedText } from "../secretCover";
 import type { Snippet } from "../profiles";
 import type { OsKind } from "../settings";
-import { ASK_KEY, askFailed, chooseModel, modelKey, readAgreed, wholeText, type Agreed, type Choice, type Place, type Request, type TextModel } from "./ask";
+import { ASK_KEY, ASK_KINDS, type Place } from "./ask";
 import type { ShellFamily } from "./find";
 import { spotFor, type Spot } from "./place";
 
@@ -118,96 +119,15 @@ export function PaneNote({ pane, note }: { pane: Pane; note: string | null }) {
 
 // ------------------------------------------------------------------ the model
 
-export type ModelNow = Choice | { kind: "loading" } | { kind: "error"; why: string };
-
-export interface Model {
-  now: ModelNow;
-  agreed: Agreed;
-  /** Remember what was said yes to. */
-  agree(what: "say" | "explain", model?: TextModel): void;
-  pick(model: TextModel): void;
-  again(): void;
-}
-
-export function useModel(): Model {
-  const [now, setNow] = useState<ModelNow>({ kind: "loading" });
-  const [agreed, setAgreed] = useState<Agreed>({ say: false, explain: false });
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    let live = true;
-    void Promise.all([mini.model.catalog(), mini.kv.get<unknown>(ASK_KEY).catch(() => undefined)]).then(
-      ([catalog, kept]) => { if (!live) return; const a = readAgreed(kept); setAgreed(a); setNow(chooseModel(catalog, a.model)); },
-      (e: unknown) => { if (live) setNow({ kind: "error", why: askFailed(e, "Your model") }); },
-    );
-    return () => { live = false; };
-  }, [round]);
-  return {
-    now, agreed,
-    agree: (what, model) => {
-      const next: Agreed = { ...agreed, [what]: true, ...(model ? { model: modelKey(model) } : {}) };
-      setAgreed(next);
-      if (model) setNow({ kind: "ready", model, others: [] });
-      // Not kept (no storage): it is asked again the next time.
-      void mini.kv.set(ASK_KEY, next).catch(() => {});
-    },
-    pick: (model) => setNow((n) => (n.kind === "ready" ? { ...n, model } : n)),
-    again: () => { setNow({ kind: "loading" }); setRound((n) => n + 1); },
-  };
-}
-
-/** What stands in the model's place when none can answer, or null when one can. The rest of the panel works without it. */
-export function NoModel({ model, does }: { model: Model; does: string }) {
-  const { now } = model;
-  if (now.kind === "ready" || now.kind === "loading") return null;
-  const words = now.kind === "none" ? `Choose a model in Settings › Models, and it can ${does}.`
-    : now.kind === "agents" ? `Your models are coding agents, which can run commands by themselves, so Terminal does not ask them. Add another one in Settings › Models, and it can ${does}.`
-    : now.kind === "old" ? "Asking a model from here needs a newer Mini. Everything else on this panel works." : now.why;
-  return (
-    <div class="say-none">
-      <p>{words}</p>
-      {now.kind === "error" ? <Button size="sm" onClick={(e: MouseEvent) => {
-        // The button goes while it looks: the keyboard stays in the panel, on its field or its heading.
-        (e.currentTarget as HTMLElement | null)?.closest(".say-in")?.querySelector<HTMLElement>(".say-field input, .say-head h2")?.focus({ preventScroll: true });
-        model.again();
-      }}>Try again</Button> : now.kind !== "old" && <Button size="sm" onClick={openModels}>Open Settings › Models</Button>}
-    </div>
-  );
-}
-
-/** The one question before something is sent for the first time: what goes, to whom, and what does not. */
-export function Consent(p: { model: Model; ready: Extract<Choice, { kind: "ready" }>; children: ComponentChildren; onYes(): void; onNo(): void }) {
-  const { model, others } = p.ready;
-  const yes = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { yes.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }); }, []);
-  return (
-    <div class="say-ask" role="group" aria-label="Before the first time">
-      <h3>Before the first time</h3>
-      {p.children}
-      {others.length > 1 && <Select ariaLabel="Model" value={modelKey(model)} options={others.map((m) => ({ value: modelKey(m), label: m.name }))} onChange={(k) => { const m = others.find((x) => modelKey(x) === k); if (m) p.model.pick(m); }} />}
-      <div class="say-row" ref={yes}>
-        <Button size="sm" kind="primary" onClick={p.onYes}>{`Send to ${model.name}`}</Button>
-        <Button size="sm" onClick={p.onNo}>Not now</Button>
-      </div>
-    </div>
-  );
-}
-
-/** One question at a time to the model. Cancel, a new question and closing the panel drop the request, and the host stops the answer. */
-export function useAsk(): { ask(model: TextModel, r: Request, maxTokens: number): Promise<string | null>; cancel(): void } {
-  const now = useRef<AbortController | null>(null);
-  const cancel = useCallback(() => { now.current?.abort(); now.current = null; }, []);
-  useEffect(() => cancel, [cancel]);
-  const ask = useCallback(async (model: TextModel, r: Request, maxTokens: number) => {
-    cancel();
-    const mine = new AbortController();
-    now.current = mine;
-    try {
-      const text = await wholeText(mini.model.complete({ provider: model.provider, model: model.id, tools: [], textOnly: true, maxTokens, system: r.system, messages: [{ role: "user", content: r.content }] }, { signal: mine.signal }));
-      return now.current === mine ? text : null;
-    } catch (e) {
-      if (now.current !== mine) return null; // cancelled, or the panel is gone
-      throw e;
-    } finally { if (now.current === mine) now.current = null; }
-  }, [cancel]);
-  return { ask, cancel };
-}
+const host: ModelHost = {
+  app: "Terminal", catalog: () => mini.model.catalog(), complete: (req, opts) => mini.model.complete(req, opts),
+  load: () => mini.kv.get<unknown>(ASK_KEY), save: (v) => mini.kv.set(ASK_KEY, v), openModels,
+};
+/** The model the person chose, and one question at a time to it (ui/kit/src/askModelParts.tsx). */
+export type Model = SharedModel<(typeof ASK_KINDS)[number]>;
+export const useModel = (): Model => useSharedModel(host, ASK_KINDS);
+export const useAsk = () => useSharedAsk(host);
+export const NoModel = ({ model, does }: { model: Model; does: string }) => <SharedNoModel model={model} host={host} does={does} rest="Everything else on this panel works."
+  // The keyboard stays in the panel, on its field or its heading.
+  onAgain={(button) => button.closest(".say-in")?.querySelector<HTMLElement>(".say-field input, .say-head h2")?.focus({ preventScroll: true })} />;
+export { Consent } from "@mini/kit/src/askModelParts";

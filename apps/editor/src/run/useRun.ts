@@ -49,6 +49,10 @@ export interface Run {
   setPanel(open: boolean): void;
   pick(what: Runnable): void;
   again(): void;
+  /** Loads what a run needs, and runs nothing. */
+  ready(): Promise<Desk | null>;
+  /** Run it, and leave it to the caller to show how it went. */
+  check(what: Runnable): void;
   goTo(error: RunError): Promise<void>;
   askFix(error: RunError): Promise<void>;
   /** A file was saved. */
@@ -146,6 +150,7 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
       closePicker: () => { setPicker(false); now.current.view.current?.focus(); },
       setPanel: (open: boolean) => { shut.current = !open; setPanelState(open); if (!open) now.current.view.current?.focus(); },
       pick: (what: Runnable) => { shut.current = false; api.closePicker(); void load().then((d) => d?.run(what)); },
+      check: (what: Runnable) => { shut.current = true; setPanelState(false); void load().then((d) => d?.run(what)); },
       again: () => { shut.current = false; void load().then((d) => { if (d && live.current && !d.again()) api.openPicker(); }); },
       goTo: async (error: RunError) => {
         if (!deskRef.current?.state().result?.found.files.some((f) => f.inside && f.errors.includes(error))) return;
@@ -227,7 +232,7 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
 
   return {
     on, desk, picker: on && picker, panel: on && panel && !!desk, said,
-    openPicker: make.openPicker, closePicker: make.closePicker, setPanel: make.setPanel, pick: make.pick, again: make.again, goTo: make.goTo, askFix: make.askFix,
+    openPicker: make.openPicker, closePicker: make.closePicker, setPanel: make.setPanel, pick: make.pick, again: make.again, ready: make.load, check: make.check, goTo: make.goTo, askFix: make.askFix,
     saved: () => { deskRef.current?.saved(); }, noTerminal,
     openLibrary: () => { mini.ui.openView(libraryTargetFor(TERMINAL, Date.now())); },
   };

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { GitStatusFile } from "@mini/types";
 import { branchWord, buttonWord, changesOf, countWord, doingOf, firstChange, foldersOf, forgetTicks, heldBy, lineAt, marksOf, newRows, NO_TICKS, noteOf, planOf, remoteOf, rowsOf, setTicks, suggested, ticked, tidyMessage, withCounts } from "../src/commit/model";
-import { commitTrouble, plainTrouble, sendTrouble, shutOut } from "../src/commit/trouble";
+import { commitTrouble, plainTrouble, sendTrouble, fixTrouble, getTrouble, shutOut } from "../src/commit/trouble";
 
 /** As `host.git status` answers one: the two letters and the path. */
 const f = (xy: string, path: string, origPath?: string): GitStatusFile => {
@@ -80,7 +80,7 @@ it("reads git's folder: what is under way, a merge's message, and where the bran
   expect(remoteOf(config("https://github.com/a/b"))).toBe("github");
   expect(remoteOf(config("https://gitlab.com/a/b"))).toBe("other");
   expect(remoteOf(config("https://github.com/a/b", "\tpushurl = /srv/b.git\n"))).toBe("other");
-  expect(remoteOf('[remote "upstream"]\n\turl = https://github.com/a/b\n')).toBe("none");
+  expect(remoteOf('[remote "upstream"]\n\turl = https://github.com/a/b\n')).toBe("github");
 });
 
 it("marks files and the folders they are in, and picks the folders worth following", () => {
@@ -143,11 +143,17 @@ describe("refusals, in plain words", () => {
   });
   it("a hook's long words say that they are only the start", () => expect(commitTrouble(git("x".repeat(4000))).text).toContain("The start of what it said"));
   it("sending: the other side is ahead, no sign-in, no place, a hook, offline; never a password in an address", () => {
-    expect(sendTrouble(git("To github.com:a/b\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs")).commands).toEqual(["git pull"]);
+    expect(sendTrouble(git("To github.com:a/b\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs")).kind).toBe("ahead");
     expect(sendTrouble(git("fatal: could not read Username for 'https://github.com': terminal prompts disabled", 128)).kind).toBe("sign-in");
     expect(sendTrouble(git("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", 128)).kind).toBe("sign-in");
     expect(sendTrouble(git("error: No such remote 'origin'", 2)).kind).toBe("no-remote");
-    expect(sendTrouble(e("invalid_input", "Create PR requires a GitHub origin remote")).text).toContain("only to GitHub");
+    const why = (reason: string, over: object = {}) => Object.assign(new Error("x"), { code: "conflict", detail: { reason, ...over } });
+    expect(sendTrouble(why("behind")).kind).toBe("ahead");
+    expect(sendTrouble(why("sign_in_needed"), "store").text).toContain("Store did not let you in");
+    expect(sendTrouble(why("refused_by_remote", { stderr: "pre-receive hook declined" })).text).toContain("may be protected");
+    expect(getTrouble(why("diverged", { ahead: 1, behind: 2, upstream: "store/main" }))).toMatchObject({ kind: "split", text: expect.stringContaining("you made 1 commit here while 2 other commits arrived on store/main") });
+    expect(getTrouble(why("would_overwrite", { files: ["src/a.ts"] })).text).toContain("also change a.ts");
+    expect([fixTrouble(why("already_sent", { on: "store/main" })), fixTrouble(new Error("host.git has no operation uncommit."))]).toEqual(["It is already on store/main, so others may have it.", ""]);
     expect(sendTrouble(git("tests failed: 2\nerror: failed to push some refs to 'github.com:a/b'"))).toMatchObject({ kind: "hook", output: "tests failed: 2" });
     const off = sendTrouble(git("fatal: unable to access 'https://me:s3cret@github.com/a/b/': Could not resolve host: github.com", 128));
     expect(off.kind).toBe("offline");

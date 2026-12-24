@@ -1,6 +1,9 @@
 // Review and commit (Labs, `labsCommit`): what git says about the folder, in the words and choices the Editor shows. Pure.
 import { type GitDiffFile, type GitStatus, type GitStatusFile, parsePatch } from "@mini/types";
 import type { DiffRow } from "../diff";
+import type { ChangedFile } from "../gitchanges/model";
+import { maySecret } from "../gitchanges/secrets";
+import { type Part, partsOf, type Picks } from "./parts";
 
 export type Kind = "changed" | "new" | "deleted" | "renamed" | "conflict" | "repo";
 
@@ -22,6 +25,8 @@ export interface Change {
   added?: number;
   removed?: number;
   binary?: boolean;
+  /** Partly staged, and what is staged is made of whole parts: those, as the choice it starts with. */
+  picked?: Picks;
 }
 
 /** What git is in the middle of, read from the names in the `.git` folder. */
@@ -79,31 +84,47 @@ export function withCounts(changes: readonly Change[], stat: readonly GitDiffFil
 // ------------------------------------------------------------------ what goes into the commit
 
 /** The person's own choices, kept by path so a refresh does not undo them. */
-export interface Ticks { off: ReadonlySet<string>; on: ReadonlySet<string> }
-export const NO_TICKS: Ticks = { off: new Set(), on: new Set() };
+export interface Ticks { off: ReadonlySet<string>; on: ReadonlySet<string>; /** Files of which only parts go in. */ parts: ReadonlyMap<string, Picks> }
+export const NO_TICKS: Ticks = { off: new Set(), on: new Set(), parts: new Map() };
 
 /** Whether the choice is the person's: not for a conflict, and not for what a merge already brought in. */
 export const tickable = (c: Change, doing: Doing): boolean => c.kind !== "conflict" && c.kind !== "repo" && !locked(c, doing);
 /** Part of the merge (or the picked commit) being finished: git takes all of it or none. */
 export const locked = (c: Change, doing: Doing): boolean => (doing === "merge" || doing === "cherry-pick" || doing === "revert") && c.staged !== "no" && c.kind !== "conflict";
 
-/** Ticked unless the person said no. A partly staged file starts unticked: ticking it would commit more than was staged. */
-export function ticked(c: Change, t: Ticks, doing: Doing = null): boolean {
-  if (locked(c, doing)) return true;
-  if (!tickable(c, doing) || t.off.has(c.path)) return false;
-  return c.staged !== "part" || t.on.has(c.path);
+/**
+ * What of a file goes in. All of it unless the person said otherwise. A partly staged file starts with the parts that are staged,
+ * or with nothing when those can't be told apart: ticking it would commit more than was staged.
+ */
+export function choiceOf(c: Change, t: Ticks, doing: Doing = null): "all" | "none" | Picks {
+  if (locked(c, doing)) return "all";
+  if (!tickable(c, doing) || t.off.has(c.path)) return "none";
+  const own = doing ? undefined : t.parts.get(c.path);
+  if (own) return own;
+  if (t.on.has(c.path) || c.staged !== "part") return "all";
+  return (!doing && c.picked) || "none";
 }
+/** Some of it goes in. */
+export const ticked = (c: Change, t: Ticks, doing: Doing = null): boolean => choiceOf(c, t, doing) !== "none";
+/** The parts of it that go in, when it is not all of them. */
+export const halfOf = (c: Change, t: Ticks, doing: Doing = null): Picks | undefined => { const x = choiceOf(c, t, doing); return typeof x === "string" ? undefined : x; };
 
 export function setTicks(t: Ticks, changes: readonly Change[], yes: boolean): Ticks {
-  const off = new Set(t.off), on = new Set(t.on);
-  for (const { path } of changes) { if (yes) { off.delete(path); on.add(path); } else { off.add(path); on.delete(path); } }
-  return { off, on };
+  const off = new Set(t.off), on = new Set(t.on), parts = new Map(t.parts);
+  for (const { path } of changes) { parts.delete(path); if (yes) { off.delete(path); on.add(path); } else { off.add(path); on.delete(path); } }
+  return { off, on, parts };
+}
+/** The person's choice inside a file: with every part in or out it is the file's own tick again. */
+export function setParts(t: Ticks, c: Change, picks: Picks): Ticks {
+  if (!picks.off.length || picks.off.length >= picks.parts.length) return setTicks(t, [c], !picks.off.length);
+  const next = setTicks(t, [c], true);
+  return { ...next, parts: new Map(next.parts).set(c.path, picks) };
 }
 
 /** Committed: a later change of the same file is a new choice. */
 export function forgetTicks(t: Ticks, changes: readonly Change[]): Ticks {
   const gone = new Set(changes.map((c) => c.path)), keep = (set: ReadonlySet<string>) => new Set([...set].filter((p) => !gone.has(p)));
-  return { off: keep(t.off), on: keep(t.on) };
+  return { off: keep(t.off), on: keep(t.on), parts: new Map([...t.parts].filter(([p]) => !gone.has(p))) };
 }
 
 export interface Plan {
@@ -133,17 +154,23 @@ export function doingOf(names: Iterable<string>): Doing {
 export const suggested = (text: string): string => text.split(/\r\n?|\n/).filter((l) => !l.startsWith("#")).join("\n").trim();
 
 export type Remote = "none" | "github" | "other";
-/** Where the branch would be sent, from the text of `.git/config`: Mini's host sends only to a GitHub `origin`. */
-export function remoteOf(config: string): Remote {
-  let here = false, url = "", push = "";
+/** Every place in the text of `.git/config` that commits can go to, with the address they are sent to. */
+function remotesOf(config: string): Map<string, string> {
+  let here: string | null = null;
+  const to = new Map<string, { url?: string; pushurl?: string }>();
   for (const line of config.split(/\r\n?|\n/)) {
     const section = /^\s*\[(.*?)\]/.exec(line)?.[1];
-    if (section !== undefined) { here = /^remote\s+"origin"$/.test(section.trim()); continue; }
-    const m = here ? /^\s*(url|pushurl)\s*=\s*(.*?)\s*$/i.exec(line) : null;
-    if (m?.[1] && m[2]) { if (m[1].toLowerCase() === "url") url ||= m[2]; else push ||= m[2]; }
+    if (section !== undefined) { here = /^remote\s+"(.*)"$/.exec(section.trim())?.[1] ?? null; continue; }
+    const m = here === null ? null : /^\s*(url|pushurl)\s*=\s*(.*?)\s*$/i.exec(line);
+    if (here !== null && m?.[1] && m[2]) { const at = to.get(here) ?? {}, k = m[1].toLowerCase() === "url" ? "url" : "pushurl"; at[k] ??= m[2].replace(/^"|"$/g, ""); to.set(here, at); }
   }
-  const to = (push || url).replace(/^"|"$/g, "");
-  return !to ? "none" : /^(https:\/\/github\.com\/|git@github\.com:)[^/]+\/[^/]+$/.test(to) ? "github" : "other";
+  return new Map([...to].flatMap(([name, one]) => { const url = one.pushurl ?? one.url; return url ? [[name, url]] : []; }));
+}
+export const urlOf = (config: string, remote: string): string | undefined => remotesOf(config).get(remote);
+/** Whether there is a place to send commits to, and whether it is GitHub. `origin` counts first, as for git. */
+export function remoteOf(config: string): Remote {
+  const to = remotesOf(config), url = to.get("origin") ?? [...to.values()][0];
+  return !url ? "none" : /^(https:\/\/github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])[^/]+\/[^/]+$/.test(url) ? "github" : "other";
 }
 
 // ------------------------------------------------------------------ words
@@ -159,6 +186,7 @@ export function noteOf(c: Change, doing: Doing, on: boolean): string {
   if (c.kind === "repo") return "A repository of its own, so it stays out of this one.";
   if (locked(c, doing)) return doing === "merge" ? "Part of the merge, so it goes in." : "Part of the commit being applied, so it goes in.";
   if (c.untracks) return on ? "Staged as removed. Ticked, it stays, as it is on disk." : "Staged as removed, but still in the folder. Tick it to keep it.";
+  if (c.staged === "part" && c.picked) return on ? "" : "Partly staged, and stays so.";
   if (c.staged === "part") return on ? "Partly staged. Ticked, the whole file goes in, as it is on disk." : "Partly staged, and stays so. Tick it to commit the whole file.";
   return c.staged === "all" && !on ? "Stays staged." : "";
 }
@@ -175,12 +203,15 @@ export function countWord(changes: readonly Change[], doing: Doing, total = chan
   return total ? `${n} changed` : "";
 }
 
-/** What the one button says: never less than what it does. */
-export function buttonWord(n: number, unsaved: number, doing: Doing): string {
-  const end = doing === "merge" ? "finish the merge" : `commit ${filesWord(n)}`;
+/** "3 files", "3 files, 1 in part", "part of 1 file". */
+export const goingWord = (n: number, half: number): string => (!half ? filesWord(n) : half === n ? `part of ${filesWord(n)}` : `${filesWord(n)}, ${half.toLocaleString("en-US")} in part`);
+/** What the one button says: never less than what it does. `half`: files that go in in part. `fixing`: into the commit that is there already. */
+export function buttonWord(n: number, unsaved: number, doing: Doing, half = 0, fixing = false): string {
+  if (fixing && !n) return "Change its message";
+  const end = doing === "merge" ? "finish the merge" : `${fixing ? "add" : "commit"} ${goingWord(n, half)}`;
   if (unsaved) return `Save and ${end}`;
   if (doing === "merge") return "Finish the merge";
-  return n ? `Commit ${filesWord(n)}` : "Commit";
+  return n ? `${end.charAt(0).toUpperCase()}${end.slice(1)}` : "Commit";
 }
 
 /** Why there can be no commit now, or empty when there can. */
@@ -190,6 +221,18 @@ export function heldBy(changes: readonly Change[], n: number, doing: Doing): str
   if (doing === "rebase") return "A rebase is in progress. Finish it in Terminal with git rebase --continue.";
   if (!n && doing !== "merge") return changes.length ? "Tick the files that go into this commit." : "";
   return "";
+}
+
+/** Longer first lines are cut in most lists of commits. */
+export const FIRST_LINE = 72;
+/** How long the first line is, when that is longer than most lists show; 0 otherwise. */
+export function longFirstLine(text: string): number { const n = Array.from(tidyMessage(text).split("\n", 1)[0] ?? "").length; return n > FIRST_LINE ? n : 0; }
+
+/** What stands between this branch and the one it follows, or null when they are the same or it follows none. */
+export type Apart = { kind: "send" | "get"; n: number } | { kind: "split"; ahead: number; behind: number };
+export function apartOf(s: { upstream: string | null; ahead: number; behind: number }): Apart | null {
+  if (!s.upstream || (!s.ahead && !s.behind)) return null;
+  return s.ahead && s.behind ? { kind: "split", ahead: s.ahead, behind: s.behind } : s.ahead ? { kind: "send", n: s.ahead } : { kind: "get", n: s.behind };
 }
 
 /** The message as git keeps it: no empty lines around it, no spaces at line ends. */
@@ -220,17 +263,22 @@ export function foldersOf(changes: readonly Change[], most = MOST_FOLDERS): stri
 
 // ------------------------------------------------------------------ one file's change, as the Editor's diff draws it
 
-export interface FileDiff { rows: DiffRow[]; note?: string; /** Not text, so there are no lines to show. */ binary?: boolean }
+export interface FileDiff {
+  rows: DiffRow[]; note?: string; /** Not text, so there are no lines to show. */ binary?: boolean;
+  /** The parts of the change, when it has more than one and they can be taken one by one. Then a gap row, perhaps of 0 lines, stands before each. */
+  parts?: Part[];
+}
 
-/** A patch of one file (as `host.git` answers it) as rows, with the unchanged lines between its parts folded. */
-export function rowsOf(patch: string, truncated = false): FileDiff {
-  const files = parsePatch(patch), f = files[0];
+/** A patch of one file (as `host.git` answers it) as rows, with the unchanged lines between its parts folded. `path`: when its parts may be picked. */
+export function rowsOf(patch: string, truncated = false, path?: string): FileDiff {
+  const files = parsePatch(patch), f = files[0], found = path === undefined ? null : partsOf(patch, path, truncated), parts = found && found.length > 1 ? found : undefined;
   // A file replaced by one of another kind comes as two patches, a removal and an addition.
   const rows: DiffRow[] = [];
   let last = 0;
   for (const h of files.flatMap((x) => x.hunks)) {
     const skipped = h.oldStart - last - 1;
     if (last > 0 ? skipped > 0 : h.oldStart > 1) rows.push({ kind: "gap", count: last > 0 ? skipped : h.oldStart - 1 });
+    else if (parts) rows.push({ kind: "gap", count: 0 });
     for (const l of h.lines) {
       if (l.kind === "add") rows.push({ kind: "add", b: l.new, text: l.text });
       else if (l.kind === "del") { rows.push({ kind: "del", a: l.old, text: l.text }); last = l.old ?? last; }
@@ -243,7 +291,7 @@ export function rowsOf(patch: string, truncated = false): FileDiff {
   }
   const side = (kind: "add" | "del") => rows.flatMap((r) => (r.kind === kind ? [r.text] : [])).join("\n");
   const note = truncated ? "Only the start of this change is shown: it is very long." : side("add") === side("del") ? "Only the line endings, or the end of the file, changed." : undefined;
-  return note ? { rows, note } : { rows };
+  return { rows, ...(note ? { note } : {}), ...(parts ? { parts } : {}) };
 }
 
 /** A new file: every line added. */
@@ -264,3 +312,8 @@ export function lineAt(rows: readonly DiffRow[], at: number): number {
 
 /** The first row that differs. */
 export const firstChange = (rows: readonly DiffRow[]): number => Math.max(0, rows.findIndex((r) => r.kind === "add" || r.kind === "del"));
+
+/** The changes in the words of the list the Agent is handed files from (../gitchanges/model.ts), with which of them may hold secrets. */
+export const asChanged = (changes: readonly Change[]): ChangedFile[] => changes.map((c) => ({
+  path: c.path, kind: c.kind === "repo" ? "folder" : c.kind, ...(c.from ? { from: c.from } : {}), secret: maySecret(c.path) || (!!c.from && maySecret(c.from)),
+}));

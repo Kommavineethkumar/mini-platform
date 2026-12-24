@@ -10,7 +10,9 @@
 //! `worktrees`, `worktreeAdd`, `worktreeRemove`, `stage`, `unstage`, `discard`, `commit`, `log`; a file's past in
 //! [`history`] (`show`, `commitInfo`, `blame`); moving between branches and putting changes aside in [`branches`]
 //! (`switchBranch`, `stash`); other computers in [`remote`] (`fetch`, `pull`, `pushBranch`); and a merge that stopped in
-//! [`merging`] (`conflicts`, `resolve`, `mergeState`, `mergeAbort`, `mergeContinue`). Writes need `mode: "rw"` in the grant.
+//! [`merging`] (`conflicts`, `resolve`, `mergeState`, `mergeAbort`, `mergeContinue`); the last commit, while it is only here,
+//! in [`amending`] (`amend`, `uncommit`); and a commit of exactly the files and parts that are named in [`exact`]
+//! (`commitExactly`). Writes need `mode: "rw"` in the grant.
 //!
 //! `worktreeAdd` can also seed the new worktree from the main checkout: `share` links git-ignored folders into it and
 //! `copy` copies git-ignored files. Only literal relative paths are taken, only paths git ignores, and nothing the branch
@@ -25,12 +27,18 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod amending;
 mod branches;
+mod exact;
 mod history;
 mod merging;
 mod remote;
 #[cfg(test)]
+mod amending_tests;
+#[cfg(test)]
 mod branches_tests;
+#[cfg(test)]
+mod exact_tests;
 #[cfg(test)]
 mod history_tests;
 #[cfg(test)]
@@ -745,10 +753,22 @@ fn op_stage_hunk(repo: &Repo, args: &Value, reverse: bool) -> MiniResult<Value> 
     let diff = op_diff(repo, &json!({"paths": [path], "staged": reverse, "includeUntracked": !reverse}))?;
     if diff["truncated"] == true { return Err(MiniError::invalid("Cannot stage a truncated patch")); }
     if diff["patchHash"].as_str() != Some(arg_str(args, "patchHash")?) { return Err(MiniError::invalid("Patch is stale; refresh before staging")); }
+    if let Some(old) = diff["files"][0]["oldPath"].as_str() { pathspecs(repo, &json!({"paths": [old]}))?; }
+    let selected = pick_hunks(&diff, &[arg_str(args, "hunkHeader")?.to_string()], reverse)?;
+    let mut cmd = vec![s("apply"), s("--cached"), s("--whitespace=nowarn")];
+    if reverse { cmd.push(s("-R")); }
+    let out = run_git_input(&repo.top, &cmd, Some(selected.into_bytes()))?;
+    if out.code != Some(0) { return Err(MiniError::invalid(out.stderr)); }
+    op_status(repo)
+}
+
+/// The patch of one text file (`diff` as [`op_diff`] answers it) with only the hunks that `heads` names, in its own order.
+/// `reverse`: to be taken out again. `git apply` looks for a hunk first where its head says it ends up, so the heads are put
+/// right for the hunks that stay out: in a file with repeated lines it would else find another place that reads the same.
+fn pick_hunks(diff: &Value, heads: &[String], reverse: bool) -> MiniResult<String> {
     if let Some(files) = diff["files"].as_array() {
         if files.len() != 1 { return Err(MiniError::invalid("Hunk staging requires exactly one changed file")); }
         for file in files {
-            if let Some(old) = file["oldPath"].as_str() { pathspecs(repo, &json!({"paths": [old]}))?; }
             if file["binary"] == true { return Err(MiniError::invalid("Cannot stage a binary patch")); }
         }
     }
@@ -757,15 +777,27 @@ fn op_stage_hunk(repo: &Repo, args: &Value, reverse: bool) -> MiniResult<Value> 
     let lines: Vec<&str> = patch.split_inclusive('\n').collect();
     let starts: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.starts_with("@@ ")).map(|(i, _)| i).collect();
     let first = *starts.first().ok_or_else(|| MiniError::invalid("No text hunk; rename-only patches cannot be staged"))?;
-    let header = arg_str(args, "hunkHeader")?;
-    let n = starts.iter().position(|i| lines[*i].trim_end_matches('\n') == header).ok_or_else(|| MiniError::invalid("Hunk no longer exists"))?;
-    let end = starts.get(n + 1).copied().unwrap_or(lines.len());
-    let selected = lines[..first].concat() + &lines[starts[n]..end].concat();
-    let mut cmd = vec![s("apply"), s("--cached"), s("--whitespace=nowarn")];
-    if reverse { cmd.push(s("-R")); }
-    let out = run_git_input(&repo.top, &cmd, Some(selected.into_bytes()))?;
-    if out.code != Some(0) { return Err(MiniError::invalid(out.stderr)); }
-    op_status(repo)
+    let mut out = lines[..first].concat();
+    let (mut left, mut skipped) = (heads.len(), 0i64);
+    for (n, at) in starts.iter().enumerate() {
+        let [a, an, b, bn] = hunk_numbers(lines[*at]).ok_or_else(|| MiniError::internal("a patch of git's could not be read"))?;
+        if !heads.iter().any(|h| h == lines[*at].trim_end_matches('\n')) { skipped += bn - an; continue; }
+        let (a, b) = if reverse { (a + skipped, b) } else { (a, b - skipped) };
+        out.push_str(&format!("@@ -{a},{an} +{b},{bn} @@\n"));
+        out.push_str(&lines[*at + 1..starts.get(n + 1).copied().unwrap_or(lines.len())].concat());
+        left = left.saturating_sub(1);
+    }
+    if left > 0 { return Err(MiniError::invalid("Hunk no longer exists")); }
+    Ok(out)
+}
+
+/// `@@ -a,an +b,bn @@`; a count that is not written is 1.
+fn hunk_numbers(head: &str) -> Option<[i64; 4]> {
+    let mut words = head.strip_prefix("@@ -")?.split(' ');
+    let side = |w: &str| -> Option<(i64, i64)> { let (a, n) = w.split_once(',').unwrap_or((w, "1")); Some((a.parse().ok()?, n.parse().ok()?)) };
+    let (a, an) = side(words.next()?)?;
+    let (b, bn) = side(words.next()?.strip_prefix('+')?)?;
+    Some([a, an, b, bn])
 }
 
 fn op_push(repo: &Repo) -> MiniResult<Value> {
@@ -1200,7 +1232,8 @@ impl Capability for GitCap {
     }
     fn ops(&self) -> &'static [&'static str] {
         &["status", "diff", "branches", "worktrees", "worktreeAdd", "worktreeRemove", "merge", "stage", "unstage", "discard", "commit", "log", "stageHunk", "unstageHunk", "push",
-            "show", "commitInfo", "blame", "switchBranch", "stash", "fetch", "pull", "pushBranch", "conflicts", "resolve", "mergeState", "mergeAbort", "mergeContinue"]
+            "show", "commitInfo", "blame", "switchBranch", "stash", "fetch", "pull", "pushBranch", "conflicts", "resolve", "mergeState", "mergeAbort", "mergeContinue",
+            "amend", "uncommit", "commitExactly"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
@@ -1249,6 +1282,9 @@ impl Capability for GitCap {
                     "mergeState" => Ok(merging::merge_state(&repo)?.to_json()),
                     "mergeAbort" => merging::op_abort(&repo),
                     "mergeContinue" => merging::op_continue(&repo, &call.args),
+                    "amend" => amending::op_amend(&repo, &call.args),
+                    "uncommit" => amending::op_uncommit(&repo, &call.args),
+                    "commitExactly" => exact::op_commit_exactly(&repo, &call.args),
                     other => Err(unknown_op("host.git", other)),
                 }
             })

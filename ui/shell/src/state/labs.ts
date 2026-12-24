@@ -2823,9 +2823,10 @@ export const LABS: readonly Lab[] = [
   {
     id: "gitchanges",
     name: "Changes since your last commit",
-    sentence: "For a folder kept in git: lists the files that changed since your last commit, each opened at its first change. Tick what looks fine, write notes for the Agent, or send it all the changes to review. You can also put back text from an older commit. It only reads git.",
-    get where() { return `Editor: ${formatShortcut("Shift+Alt+G")}, or More: "Changed files"`; },
+    sentence: "For a folder kept in git: marks in the margin and Diff compare with your last commit. Look at the changed files one after another, tick what looks fine and write notes for the Agent. You can also put back text from an older commit. On its own it only reads git; it comes with Review and commit, and shares its list.",
+    get where() { return `Editor: ${formatShortcut("Shift+Alt+G")}, marks in the margin, and Diff: "Last commit"`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsGitChanges" },
+    comesWith: "commitfiles",
   },
   {
     id: "codeleftoff",
@@ -2914,7 +2915,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "commitfiles",
     name: "Review and commit",
-    sentence: "In a git repository, the status bar shows the branch and how many files changed. Press it to read each change, tick what goes in, write a message and commit. You can put a file back as it was, with Undo. Commits go to GitHub only when you press Send.",
+    sentence: "In a git repository, the status bar shows the branch and how many files changed. Press it to read each change, tick the files or single changes that go in, and commit; put a change back, or fix a commit you have not sent. Your project's test can run first, and after Send one press opens the page for a pull request.",
     where: "Editor status bar: \"main, 3 changed\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsCommit" },
   },

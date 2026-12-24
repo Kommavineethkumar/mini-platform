@@ -9,7 +9,7 @@ import { toHostPath, WORKSPACE } from "../src/paths";
 
 interface Res { code?: string; message?: string; detail?: unknown }
 const mocks = vi.hoisted(() => ({
-  toast: vi.fn(), openView: vi.fn(), settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), kept: new Map<string, unknown>(), context: { workspace: "ws-one" },
+  toast: vi.fn(), openView: vi.fn(), intent: vi.fn(async (_: unknown) => ({})), settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), kept: new Map<string, unknown>(), context: { workspace: "ws-one" },
   watched: new Map<string, (c: unknown[]) => void>(), params: undefined as unknown,
   calls: [] as { op: string; o: Record<string, unknown> }[], fail: new Map<string, unknown>(), held: new Map<string, Promise<void>>(),
 }));
@@ -46,7 +46,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     stage: git("stage", () => status()), unstage: git("unstage", (o) => { extra = extra.filter((e) => !o.paths?.includes(e.path)); return status(); }),
     commit: git("commit", (o) => { for (const p of o.paths ?? Object.keys(disk)) { if (p in disk) head[p] = disk[p] ?? ""; else delete head[p]; } extra = []; repo.ahead = repo.upstream ? repo.ahead + 1 : 0; return { short: "f00ba12" }; }),
     discard: git("discard", (o) => { for (const p of o.paths ?? []) { disk[p] = head[p] ?? ""; mtimes.set(p, ++clock); } return status(); }),
-    push: git("push", () => { repo.ahead = 0; return {}; }),
+    pushBranch: git("pushBranch", () => { repo.ahead = 0; return { remote: "origin", branch: repo.branch, upstream: repo.upstream }; }), fetch: git("fetch", () => status()),
   },
   fs: {
     stat: async (p: string) => { const r = rel(p); if (!r) return { kind: "dir", size: 0, mtime: 1 }; if (!(r in disk)) throw gone(); return { kind: "file", exists: true, size: disk[r]?.length, mtime: mtimes.get(r) ?? 1 }; },
@@ -57,7 +57,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     watch: async (p: string, fn: (c: unknown[]) => void) => { mocks.watched.set(p, fn); return () => { mocks.watched.delete(p); }; },
   },
   cap: async (_c: string, op: string, o: { path: string; content: string }) => { if (op === "create") disk[rel(o.path)] = o.content; return {}; },
-  context: mocks.context, handle: () => () => {}, get view() { return { params: mocks.params }; }, ui: { setTitle: () => {}, toast: mocks.toast, openView: mocks.openView }, intents: { send: async () => ({}) },
+  context: mocks.context, handle: () => () => {}, get view() { return { params: mocks.params }; }, ui: { setTitle: () => {}, toast: mocks.toast, openView: mocks.openView }, intents: { send: mocks.intent },
   get settings() { return mocks.settings; },
   on: (name: string, fn: (v: unknown) => void) => { const set = mocks.heard.get(name) ?? new Set(); mocks.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
   kv: { get: async (k: string) => mocks.kept.get(k), set: async (k: string, v: unknown) => { mocks.kept.set(k, v); }, delete: async (k: string) => { mocks.kept.delete(k); }, list: async () => [] },
@@ -92,7 +92,7 @@ beforeEach(() => {
   extra = []; repo = { branch: "main", head: "abc1234def", upstream: null, ahead: 0, behind: 0 }; dotGit = { HEAD: "ref", config: "" };
   mocks.settings = { labsCommit: true }; mocks.params = undefined; mocks.context.workspace = "ws-one";
   for (const m of [mocks.heard, mocks.kept, mocks.watched, mocks.fail, mocks.held]) m.clear();
-  mocks.calls.length = 0; mocks.toast.mockClear(); mocks.openView.mockClear();
+  mocks.calls.length = 0; mocks.toast.mockClear(); mocks.openView.mockClear(); mocks.intent.mockClear();
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   root = document.createElement("div"); document.body.append(root);
 });
@@ -156,7 +156,7 @@ it("commits exactly the ticked files, a new one is told to git first, and what i
   expect(ops("commit")).toEqual([{ repo: "/w", message: "Say it louder", paths: ["a.ts", "new.md"] }]);
   expect(root.querySelector<HTMLTextAreaElement>(".gc-msg")?.value).toBe("");
   expect(row("b.ts")?.getAttribute("aria-checked")).toBe("false");
-  expect(ops("push")).toEqual([]);
+  expect(ops("pushBranch")).toEqual([]);
 });
 
 it("keyboard: arrows walk the files, Space ticks, Enter reads the change, Escape puts the view away", async () => {
@@ -268,14 +268,26 @@ it("sending is only ever its own press, and a refusal is said in words", async (
   repo.upstream = "origin/main"; repo.ahead = 2; dotGit.config = '[remote "origin"]\n\turl = git@github.com:a/b.git\n';
   await mount(); await chipSays("main"); await open();
   await vi.waitFor(() => expect(btn("Send 2 commits")).toBeTruthy());
-  mocks.fail.set("push", refusal({ code: "conflict", detail: { stderr: " ! [rejected] main -> main (non-fast-forward)\n", code: 1 } }));
+  mocks.fail.set("pushBranch", refusal({ code: "conflict", detail: { stderr: " ! [rejected] main -> main (non-fast-forward)\n", code: 1 } }));
   await press(btn("Send 2 commits"));
-  await answer("Someone sent commits to this branch that you don't have yet.");
+  await answer("Someone sent commits to this branch that you don't have yet, so nothing was sent.");
   mocks.fail.clear();
   await press(btn("Send 2 commits"));
   await answer("Sent 2 commits to GitHub.");
-  expect(ops("push")).toEqual([{ repo: "/w" }, { repo: "/w" }]);
+  expect(ops("pushBranch")).toEqual([{ repo: "/w" }, { repo: "/w" }]);
   expect(btn("Send")).toBeUndefined();
+  expect(btn("Open a")).toBeUndefined(); // the main branch is what others are compared with
+});
+
+it("another branch that was sent can be offered on the web: its page opens in Mini, and nothing is made there", async () => {
+  repo = { ...repo, branch: "honey", upstream: "origin/honey", ahead: 1 }; dotGit.config = '[remote "origin"]\n\turl = git@github.com:a/b.git\n';
+  await mount(); await chipSays("honey"); await open();
+  await vi.waitFor(() => expect(btn("Send 1 commit")).toBeTruthy());
+  expect(btn("Open a pull request")).toBeUndefined();
+  await press(btn("Send 1 commit"));
+  await answer("Sent 1 commit to GitHub.");
+  await press(btn("Open a pull request"));
+  expect(mocks.intent.mock.calls).toEqual([[{ intent: "open.url", data: { url: "https://github.com/a/b/compare/honey?expand=1" } }]]);
 });
 
 it("another workspace while a commit is being made: it names its own repository, and nothing of it shows here", async () => {

@@ -12,7 +12,8 @@ import type { NoTerminal, Run } from "./useRun";
 
 type Loaded = { list: Runnable[]; last: Runnable | null; none: NoTerminal | null; error?: string };
 
-export function RunPicker({ run, desk, held, onLibrary }: { run: Run; desk: Desk | null; held?: string; onLibrary(): void }) {
+/** `label`: what it is picked for, when that is not only to run it. */
+export function RunPicker({ run, desk, held, label = "Run a command", onLibrary }: { run: Run; desk: Desk | null; held?: string; label?: string; onLibrary(): void }) {
   const [q, setQ] = useState(""), [i, setI] = useState(0), [got, setGot] = useState<Loaded | null>(null);
   const root = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), composing = useRef(false), done = useRef(false);
   const id = useId();
@@ -56,8 +57,8 @@ export function RunPicker({ run, desk, held, onLibrary }: { run: Run; desk: Desk
 
   return <>
     <div class="qo-scrim" onClick={run.closePicker} />
-    <div ref={root} class="qo run-pick" role="dialog" aria-label="Run a command" onKeyDown={key}>
-      <div class="qo-in"><Icon name="play" size={12} /><input ref={input} role="combobox" aria-expanded={!none} aria-controls={id} aria-activedescendant={at >= 0 ? `${id}-${at}` : undefined} aria-label="Run a command" placeholder="Pick a command, or type your own" value={q} spellcheck={false} autocomplete="off" autocapitalize="off"
+    <div ref={root} class="qo run-pick" role="dialog" aria-label={label} onKeyDown={key}>
+      <div class="qo-in"><Icon name="play" size={12} /><input ref={input} role="combobox" aria-expanded={!none} aria-controls={id} aria-activedescendant={at >= 0 ? `${id}-${at}` : undefined} aria-label={label} placeholder={label === "Run a command" ? "Pick a command, or type your own" : `${label}: pick a command, or type your own`} value={q} spellcheck={false} autocomplete="off" autocapitalize="off"
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onInput={(e) => { setQ(e.currentTarget.value); setI(0); early.current = false; }} /></div>
       {none ? <EmptyPanel size="compact" icon="term" title={none.line} action={none.library ? { label: "Open Library", onClick: held ? onLibrary : run.openLibrary } : undefined} /> : (
         <div ref={list} class="qo-list" id={id} role="listbox" aria-label="Commands">
