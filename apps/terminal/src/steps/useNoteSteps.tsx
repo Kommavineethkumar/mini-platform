@@ -6,8 +6,10 @@ import { mini } from "@mini/sdk";
 import { MenuItem } from "@mini/kit";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { putAtPrompt } from "../commandLabs";
 import type { LiveSession } from "../live";
 import type { TermSettings } from "../settings";
+import { atPrompt } from "../setupsLab";
 import type { StepsRun } from "./stepsRun";
 
 type Code = { StepsRun: typeof StepsRun } & typeof import("./StepsPanel");
@@ -100,7 +102,7 @@ export function useNoteSteps(d: NoteStepsDeps): NoteSteps {
     } catch { mini.ui.toastError("Could not open the steps. Try again."); return; }
     if (!now.current.settings().labsNoteSteps) return;
     run.current ??= new code.current.StepsRun(() => ({
-      ...now.current,
+      ...now.current, putAtPrompt, atPrompt,
       front: () => {
         const id = now.current.activeId, session = id ? now.current.live(id) : undefined;
         return id && session && !session.ended ? { id, session, ...(now.current.view(id) ?? { agent: false, fg: false }) } : undefined;

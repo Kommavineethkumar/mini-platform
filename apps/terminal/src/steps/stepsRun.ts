@@ -4,10 +4,8 @@
 // (lastCommand.ts), so what ran is compared with what was put there (progress.ts `sameRun`) before it counts.
 import { mini } from "@mini/sdk";
 import { STEPS_MAX, fillStep, stepsOf, type NoteStep, type StepValues } from "@mini/kit/src/noteSteps";
-import { putAtPrompt } from "../commandLabs";
 import type { LiveSession } from "../live";
 import { eraseKeys } from "../seams";
-import { PROMPT_WAIT_MS, atPrompt } from "../setupsLab";
 import { RUNS_HEADING, runEntry } from "./noteRuns";
 import { KEPT_KEY, begin, carry, ended, goOn, keep, pick, put, readKept, restore, sameRun, skip, started, tally, tick, unput, withKept, type KeptNote, type Progress, type Tally } from "./progress";
 
@@ -15,6 +13,8 @@ export const NOTES_APP = "dev.mini.notes";
 /** As many as `notes.list.v1` gives. */
 const NOTES_MOST = 500;
 const LOOK_MS = 60;
+/** How long a new shell gets to show its prompt. */
+const PROMPT_WAIT_MS = 10_000;
 
 export interface StepsDeps {
   /** The pane with the keyboard; undefined when there is none, or its shell ended. */
@@ -25,6 +25,9 @@ export interface StepsDeps {
   showTerminal(id: string): void;
   /** Open a session in a new tab. */
   start(cwd: string): Promise<string | null>;
+  /** The app's own ways to a prompt (commandLabs.tsx, setupsLab.tsx). Handed over, so this lazy part does not bring their styles along again. */
+  putAtPrompt: typeof import("../commandLabs").putAtPrompt;
+  atPrompt: typeof import("../setupsLab").atPrompt;
   /** The person took the shells back: the banner says why nothing happened. True when they did. */
   held(): boolean;
 }
@@ -243,7 +246,7 @@ export class StepsRun {
     if (mine && s.typedNow === mine) { if (mine === asked) return id; s.seamKeys(eraseKeys(mine)); }
     else if (now.typed) return no("Something is typed at the prompt already. Clear it, then press again");
     // One line goes to this shell alone, also in a tab where typing goes to every pane.
-    const there = asked.includes("\n") ? await putAtPrompt(s, asked, d.broadcasting(), () => {}) : s.seamPaste(asked);
+    const there = asked.includes("\n") ? await d.putAtPrompt(s, asked, d.broadcasting(), () => {}) : s.seamPaste(asked);
     return there ? id : asked.includes("\n") ? null : no("The shell did not take it. Nothing was put at the prompt");
   }
   private async inNewTab(asked: string, cwd: string): Promise<string | null> {
@@ -254,9 +257,9 @@ export class StepsRun {
       await new Promise((r) => setTimeout(r, 100));
       const s = d.live(id);
       if (!s || s.ended || s.typedNow) break; // the person began a line of their own
-      ready = atPrompt(s) ? ready + 1 : 0;
+      ready = d.atPrompt(s) ? ready + 1 : 0;
       if (ready < 2) continue; // the mark comes just before the prompt is drawn
-      if (asked.includes("\n") ? await putAtPrompt(s, asked, false, () => {}) : s.seamPaste(asked)) return id;
+      if (asked.includes("\n") ? await d.putAtPrompt(s, asked, false, () => {}) : s.seamPaste(asked)) return id;
       break;
     }
     if (!this.closed) mini.ui.toast("The new terminal was not ready, so nothing was put at its prompt");
