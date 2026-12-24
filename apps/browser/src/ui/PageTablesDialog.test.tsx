@@ -176,3 +176,19 @@ it("is offered on web pages the person has open, private ones too, and never in 
   expect(canTakeTables({ url: URL_A }, page, { features: { page: { evalReturnsValues: false } } } as never)).toBe(false);
   expect(canTakeTables(null, undefined, undefined)).toBe(false);
 });
+
+it("Try again keeps the keyboard in the panel while it reads, and on the next button there is", async () => {
+  let answered = (_v: unknown) => {};
+  evalIn.mockReset().mockRejectedValue(new Error("no"));
+  await open();
+  expect(text()).toContain("Mini couldn't read this page");
+  const again = button("Try again");
+  again.focus();
+  evalIn.mockImplementation(() => new Promise((done) => { answered = done; }));
+  await press("Try again");
+  expect(text()).toContain("Reading the tables on this page");
+  expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+  await act(async () => { answered(answer()); });
+  await settle();
+  expect(document.activeElement).toBe(button("Look again"));
+});

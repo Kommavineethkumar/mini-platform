@@ -5,7 +5,7 @@
 // site's room is used. One entry can be removed, and everything for the site can be cleared after a confirmation. It reads again
 // whenever an agent writes (useAgentStorage.ts). A private tab or a page that is not on the web gets a plain note instead, since
 // agents keep nothing there. Values are the agent's own and are shown only here, to the person.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, useListMotion } from "@mini/kit";
 import { AGENT_STORAGE_SITE_MAX, clearSiteStorage, removeSiteEntry } from "../agentStorage";
 import {
@@ -15,6 +15,7 @@ import {
 import { sizeWords } from "../core/xray";
 import { quietToast } from "../live";
 import { useOcclusion } from "../tabActions";
+import { focusLeaves, useFocusBack } from "./focusFell";
 import { useAgentStorage } from "./useAgentStorage";
 import { ListFilterField } from "./ListFilterField";
 import { AGENT_FILTER_FROM, agentFilterCount, matchesAgentRow } from "./agentStorageFilter";
@@ -40,9 +41,17 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
   const count = store ? entryCount(store) : 0;
   const searchable = count >= AGENT_FILTER_FROM;
   const rows = store ? rowsOf(store).filter((r) => !searchable || matchesAgentRow(r, query)) : [];
-  const list = useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLUListElement>(null), end = useRef<HTMLSpanElement>(null);
+  // Every button is off while a change runs, and then a row goes, or all of them: the keyboard goes on to the next row, else to Close.
+  useFocusBack(busy);
+  const [over, goOn] = useState<{ at: number }>();
+  useLayoutEffect(() => {
+    if (!over || !focusLeaves()) return;
+    const left = list.current?.querySelectorAll("button");
+    (left?.[Math.min(over.at, left.length - 1)] ?? end.current?.querySelector("button"))?.focus({ preventScroll: true });
+  }, [over]);
   useListMotion(list, rows.map((r) => r.id), { view: query });
-  const change = async (work: () => Promise<unknown>, done: string) => {
+  const change = async (work: () => Promise<unknown>, done: string, at = 0) => {
     if (busy) return;
     setBusy(true);
     setProblem(undefined);
@@ -55,6 +64,7 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
     } finally {
       setBusy(false);
       await reload();
+      goOn({ at });
     }
   };
   const footer = site.kind === "site" && confirming
@@ -64,7 +74,7 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
     </>
     : <>
       {site.kind === "site" && count > 0 && <Button kind="ghost" disabled={busy} onClick={() => setConfirming(true)}>Clear all for {site.host}…</Button>}
-      <Button kind="primary" onClick={onClose}>Close</Button>
+      <span ref={end} style={{ display: "contents" }}><Button kind="primary" onClick={onClose}>Close</Button></span>
     </>;
   return (
     <Dialog title="Agent storage" sub={site.kind === "site" ? `Notes agents saved for ${site.host}` : "Notes agents save for a site"} width={520} onClose={onClose} footer={footer}
@@ -73,7 +83,7 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
       {site.kind === "not-web" && <div class="muted">{AGENT_NOT_WEB_NOTE}</div>}
       {site.kind === "site" && !store && (failed
         ? <div role="alert" style={{ color: "var(--danger-ink)" }}>
-          {AGENT_READ_FAILED} <Button size="sm" kind="ghost" onClick={() => void reload()}>Try again</Button>
+          {AGENT_READ_FAILED} <Button size="sm" kind="ghost" onClick={() => void reload().then(() => goOn({ at: 0 }))}>Try again</Button>
         </div>
         : <div class="muted" role="status">Looking…</div>)}
       {site.kind === "site" && store && (
@@ -93,7 +103,7 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
           {searchable && rows.length === 0 && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Nothing saved matches “{query.trim()}”.</div>}
           {rows.length > 0 && (
             <ul ref={list} aria-label={`Saved by agents for ${site.host}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-              {rows.map((r) => (
+              {rows.map((r, i) => (
                 <li key={r.id} data-flip-key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
                   <span style={{ minWidth: 0, flex: 1 }}>
                     <span style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{r.key}</span>
@@ -101,7 +111,7 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
                     <div class="muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.preview}>{r.preview}</div>
                   </span>
                   <Button size="sm" kind="ghost" disabled={busy} label={`Remove ${r.key}${r.scope === "page" ? ` for ${r.path}` : ""}`}
-                    onClick={() => void change(() => removeSiteEntry(site.origin, r.scope, r.path, r.key), "Removed")}>Remove</Button>
+                    onClick={() => void change(() => removeSiteEntry(site.origin, r.scope, r.path, r.key), "Removed", i)}>Remove</Button>
                 </li>
               ))}
             </ul>
