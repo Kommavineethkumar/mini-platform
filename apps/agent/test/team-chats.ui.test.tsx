@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASKS_ROOM } from "../src/core/team/asks";
+import { GUIDE_ID, GUIDE_ROOM, type Guide } from "../src/core/team/guide";
 import { PROMPTS_ROOM, type TeamPrompt } from "../src/core/team/prompts";
 import { CHATS_ROOM, type SharedChat } from "../src/core/team/shared";
 import type { Conversation, ConvItem, Run } from "../src/core/types";
@@ -651,5 +652,91 @@ describe("shared chats", () => {
     rows[0]?.focus();
     await act(() => { rows[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(rows[1]);
+  });
+});
+
+describe("team guidelines", () => {
+  const words = () => (team.held(GUIDE_ROOM)[0]?.value as Guide | undefined)?.text;
+  const theirs = async (who: Person) => await who.kv.get("teamguide/ws_1/-") as Guide | undefined;
+  const line = () => document.querySelector<HTMLElement>('[aria-label="Team guidelines changed"]');
+  const use = () => dialog()?.querySelector<HTMLButtonElement>("[role=switch]");
+  const write = async (text: string) => { await until(() => dialog()?.querySelector("textarea")); await type(dialog()?.querySelector("textarea") as never, text); };
+
+  it("are followed by the one who wrote them, and by a teammate only once they turn them on", async () => {
+    const amy = team.person("usr_amy", "Amy"), page = await agent(amy);
+    await pickMore("Team guidelines");
+    await until(() => button("Write guidelines", dialog()));
+    await press("Write guidelines", dialog());
+    await write("Write dates as 24 December.\nKeep it short.");
+    await until(() => button("Share guidelines", dialog())?.disabled === false);
+    await press("Share guidelines", dialog());
+    await until(() => use()?.getAttribute("aria-checked") === "true");
+    expect(page.toast).toHaveBeenCalledWith("Shared guidelines with Design");
+    expect((await theirs(amy))?.text).toBe("Write dates as 24 December.\nKeep it short.");
+    await page.hide();
+
+    const who = team.person("usr_ben", "Ben"), ben = await agent(who, PLAN, RUNS);
+    expect(who.opened).toEqual([]);
+    await pickMore("Team guidelines");
+    await until(() => dialog()?.textContent?.includes("Keep it short."));
+    expect(use()?.getAttribute("aria-checked")).toBe("false");
+    expect(await theirs(who)).toBeUndefined();
+    await act(async () => { use()?.click(); });
+    await until(() => use()?.getAttribute("aria-checked") === "true");
+    expect((await theirs(who))?.text).toBe(words());
+    await press("Close", dialog());
+
+    // Amy changes them. Ben's agent goes by what he read until he has seen the new ones.
+    team.put(GUIDE_ROOM, GUIDE_ID, { v: 1, by: { id: "usr_amy", name: "Amy" }, at: Date.now(), text: "Write dates as 24 December.\nKeep it under 100 words." }, "usr_amy");
+    await until(() => line()?.textContent?.includes("Amy changed the team guidelines"));
+    expect((await theirs(who))?.text).toContain("Keep it short.");
+    await press("See what changed", line());
+    await until(() => dialog()?.querySelector("ins")?.textContent === "Keep it under 100 words." && dialog()?.querySelector("del")?.textContent === "Keep it short.");
+    await press("Use the new ones", dialog());
+    await until(async () => !dialog()?.querySelector("ins"));
+    expect((await theirs(who))?.text).toContain("under 100 words");
+    await press("Close", dialog());
+    expect(line()).toBeNull();
+    await pickMore("Team guidelines");
+    await until(() => use());
+    await act(async () => { use()?.click(); });
+    await until(() => use()?.getAttribute("aria-checked") === "false");
+    expect(await theirs(who)).toBeUndefined();
+    await ben.hide();
+  });
+
+  it("say when a teammate got there first, and keep what both wrote in sight", async () => {
+    const amy = team.person("usr_amy", "Amy");
+    team.put(GUIDE_ROOM, GUIDE_ID, { v: 1, by: { id: "usr_amy", name: "Amy" }, at: AT, text: "One" }, "usr_amy");
+    await agent(amy);
+    await pickMore("Team guidelines");
+    await until(() => button("Change…", dialog())?.disabled === false);
+    await press("Change…", dialog());
+    await write("One and mine");
+    team.put(GUIDE_ROOM, GUIDE_ID, { v: 1, by: { id: "usr_ben", name: "Ben" }, at: Date.now(), text: "One and Ben's" }, "usr_ben");
+    await until(() => dialog()?.textContent?.includes("Ben changed these while you were writing"));
+    expect(button("Save changes", dialog())?.disabled).toBe(true);
+    expect(dialog()?.querySelector("ins")?.textContent).toBe("One and Ben's");
+    expect(dialog()?.querySelector("textarea")?.value).toBe("One and mine");
+    await press("Go on with mine", dialog());
+    await press("Save changes", dialog());
+    await until(() => words() === "One and mine");
+    // Nobody turned them on, so this changed nothing for anyone's agent.
+    expect(await theirs(amy)).toBeUndefined();
+    await press("Remove…", dialog());
+    await press("Remove for everyone", dialog());
+    await until(() => dialog()?.textContent?.includes("No team guidelines yet"));
+    expect(words()).toBeUndefined();
+  });
+
+  it("can be read and turned on by someone who may only look, and changed by them never", async () => {
+    team.put(GUIDE_ROOM, GUIDE_ID, { v: 1, by: { id: "usr_amy", name: "Amy" }, at: AT, text: "One" }, "usr_amy");
+    await agent(team.person("usr_vic", "Vic", "viewer"));
+    await pickMore("Team guidelines");
+    await until(() => use());
+    expect(button("Change…", dialog())).toBeUndefined();
+    expect(button("Remove…", dialog())).toBeUndefined();
+    await act(async () => { use()?.click(); });
+    await until(() => use()?.getAttribute("aria-checked") === "true");
   });
 });
