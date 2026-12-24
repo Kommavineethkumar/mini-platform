@@ -34,7 +34,7 @@ html, body, #app { height: 100%; }
 .ts-set + .ts-set { margin-top: var(--sp-2); }
 .ts-set-head { display: flex; align-items: center; gap: var(--sp-05); min-height: var(--hit); }
 .ts-set-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-align: left; }
-.ts-set-name .ic, .ts-set-name svg { color: var(--faint); flex: none; }
+.ts-set-name .ic, .ts-set-name svg { color: var(--muted); flex: none; }
 .ts-set-name:hover { background: var(--hover); }
 .ts-set-said { display: block; margin: 0 0 var(--sp-1) var(--sp-6); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-meta); color: var(--muted); text-align: left; }
 .ts-set-said[data-tone="bad"] { color: var(--danger-ink); }
@@ -284,7 +284,7 @@ html:is([data-motion="reduced"], [data-motion="off"]) .ts-run :is(.ts-tape i, .t
 
 /* ---- other ways to run (Labs) */
 .ts-ways { display: flex; flex-wrap: wrap; gap: var(--sp-05); margin: calc(-1 * var(--sp-2)) 0 0 calc(-1 * var(--sp-3)); }
-.ts-ways svg { flex: none; color: var(--faint); }
+.ts-ways svg { flex: none; color: var(--muted); }
 .ts-by-itself { margin-top: var(--sp-05); }
 .ts-tape[data-many] > span:first-child { gap: 1px; }
 .ts-tape[data-many] i { min-width: 0; border-radius: 0; }

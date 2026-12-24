@@ -38,7 +38,7 @@ export function Checks({ m, req, outcome, fresh, onFresh }: { m: Tests; req: Req
           <h3>Kept for the next requests</h3>
           <ul>{req.keeps.map((k) => {
             const v = m.state.kept[k.name], now = v?.from === req.id ? v.value : undefined, hide = secretName(k.name) || k.path.some((p) => typeof p === "string" && secretName(p));
-            return <li key={k.id}><Icon name="tag" size={13} /><span><code>{`{{${k.name}}}`}</code><span class="muted">{now === undefined ? ` from ${sayPlace(k.path)}` : hide ? " is kept" : <> is <b title={now}>{now.length > 40 ? `${now.slice(0, 40)}…` : now}</b></>}</span></span><IconButton icon="x" size={13} label={`Stop keeping ${k.name}`} onClick={() => m.change(req.id, (r) => ({ ...r, keeps: r.keeps.filter((x) => x.id !== k.id) }))} /></li>;
+            return <li key={k.id}><Icon name="tag" size={14} /><span><code>{`{{${k.name}}}`}</code><span class="muted">{now === undefined ? ` from ${sayPlace(k.path)}` : hide ? " is kept" : <> is <b title={now}>{now.length > 40 ? `${now.slice(0, 40)}…` : now}</b></>}</span></span><IconButton icon="x" size={14} label={`Stop keeping ${k.name}`} onClick={() => m.change(req.id, (r) => ({ ...r, keeps: r.keeps.filter((x) => x.id !== k.id) }))} /></li>;
           })}</ul>
         </div>
       )}

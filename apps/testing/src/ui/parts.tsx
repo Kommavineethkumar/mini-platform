@@ -7,9 +7,9 @@ export type Tone = "ok" | "bad" | "none" | "busy" | "skip";
 const GLYPH = { ok: "check", bad: "x", skip: "minus", none: "" } as const;
 /** How something went, as a shape and not only a colour. The words stand beside it, so it is silent. */
 export function Mark({ tone, size = 16 }: { tone: Tone; size?: number }) {
-  if (tone === "busy") return <span class="ts-mark" style={{ width: size, height: size }} aria-hidden="true"><Spinner size={size - 3} color="var(--progress)" /></span>;
+  if (tone === "busy") return <span class="ts-mark" style={{ width: size, height: size }} aria-hidden="true"><Spinner size={size - 4} color="var(--progress)" /></span>;
   const icon = GLYPH[tone];
-  return <span class="ts-mark" data-tone={tone} style={{ width: size, height: size }} aria-hidden="true">{icon && <Icon name={icon} size={Math.round(size * 0.66)} stroke={2.6} />}</span>;
+  return <span class="ts-mark" data-tone={tone} style={{ width: size, height: size }} aria-hidden="true">{icon && <Icon name={icon} size={2 * Math.round(size * 0.35)} stroke={2.6} />}</span>;
 }
 
 /** Width of an element, followed. Starts from the window so the first paint is already the right shape. */

@@ -18,7 +18,7 @@ export function PageView({ m, req, page, outcome, narrow }: { m: Tests; req: Req
       <header class="ts-head">
         <input class="ts-title" value={req.name} placeholder="Page check" aria-label="Name" spellcheck={false} onInput={(e) => m.change(req.id, (r) => ({ ...r, name: e.currentTarget.value.slice(0, 120) }))} onKeyDown={(e) => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) e.currentTarget.blur(); }} />
         <More label="More for this page check">{(close) => <>
-          <MenuItem icon="popout" onClick={() => { close(); m.host.show("browser"); }}>Open the Browser</MenuItem>
+          <MenuItem icon="globe" onClick={() => { close(); m.host.show("browser"); }}>Open the Browser</MenuItem>
           <MenuItem icon="copy" onClick={() => { close(); m.duplicate(req.id); }}>Duplicate</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={() => { close(); m.remove(req.id); }}>Take out of this collection</MenuItem>
@@ -63,7 +63,7 @@ function NotRun({ m, why }: { m: Tests; why: string }) {
         <Mark tone="skip" size={28} />
         <h2>Not run</h2>
         <p>{why.charAt(0).toUpperCase() + why.slice(1)}. {off ? "Turn on Page checks in Labs, then run it again." : "Nothing on the page was done."}</p>
-        <Button icon="popout" onClick={() => m.host.show(off ? "labs" : "browser")}>{off ? "Open Labs" : "Open the Browser"}</Button>
+        <Button icon={off ? "gear" : "globe"} onClick={() => m.host.show(off ? "labs" : "browser")}>{off ? "Open Labs" : "Open the Browser"}</Button>
       </div>
     </section>
   );
@@ -81,12 +81,12 @@ function PageResult({ m, outcome, said, steps }: { m: Tests; outcome: Outcome; s
         {outcome.ms !== undefined && <span class="ts-fact num">{sayMs(outcome.ms)}</span>}
         {ok && n > 0 && <span class="ts-fact">{n === 1 ? "1 step" : `${n} steps`}</span>}
         <span class="ts-gap" />
-        <Button icon="popout" onClick={() => m.host.show("browser")}>Show in Browser</Button>
+        <Button icon="globe" onClick={() => m.host.show("browser")}>Show in Browser</Button>
       </header>
       {outcome.kept.length > 0 && (
         <section class="ts-checks ts-keeps" aria-label="Kept values">
           <h2>Kept for the next requests</h2>
-          <ul>{outcome.kept.map((k) => <li key={k.name}><Icon name="tag" size={13} /><span><code>{`{{${k.name}}}`}</code> <span class="muted">is</span> <b title={secretName(k.name) ? undefined : k.value}>{secretName(k.name) ? "kept" : k.value.slice(0, 60)}</b></span><IconButton icon="copy" size={13} label={`Copy {{${k.name}}} to write in a request`} onClick={() => void m.host.copy(`{{${k.name}}}`).then(() => m.say("Copied"), () => {})} /></li>)}</ul>
+          <ul>{outcome.kept.map((k) => <li key={k.name}><Icon name="tag" size={14} /><span><code>{`{{${k.name}}}`}</code> <span class="muted">is</span> <b title={secretName(k.name) ? undefined : k.value}>{secretName(k.name) ? "kept" : k.value.slice(0, 60)}</b></span><IconButton icon="copy" size={14} label={`Copy {{${k.name}}} to write in a request`} onClick={() => void m.host.copy(`{{${k.name}}}`).then(() => m.say("Copied"), () => {})} /></li>)}</ul>
         </section>
       )}
       <div class="ts-came">

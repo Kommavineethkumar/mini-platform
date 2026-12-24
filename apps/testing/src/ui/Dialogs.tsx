@@ -56,7 +56,7 @@ export function PagePicker({ m, to, onDone, onClose }: { m: Tests; to?: string; 
   const pages = m.state.pages ?? [];
   return (
     <Dialog title="Add a page check" sub="Recorded in the Browser. It runs there, in its turn, when you run this collection." width={460} onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
-      {pages.length ? <ul class="ts-keys">{pages.map((p) => <li key={p.id}><button type="button" onClick={() => { m.addPage(p, to); onDone(); }}><Icon name="globe" size={15} /><span><strong>{p.name}</strong><span>{sayPage({ check: p.id, host: p.host, steps: p.steps, blanks: [] })}{p.last ? `, ${p.last.ok ? "passed" : "failed"} last time` : ""}</span></span></button></li>)}</ul>
+      {pages.length ? <ul class="ts-keys">{pages.map((p) => <li key={p.id}><button type="button" onClick={() => { m.addPage(p, to); onDone(); }}><Icon name="globe" size={16} /><span><strong>{p.name}</strong><span>{sayPage({ check: p.id, host: p.host, steps: p.steps, blanks: [] })}{p.last ? `, ${p.last.ok ? "passed" : "failed"} last time` : ""}</span></span></button></li>)}</ul>
         : <p class="ts-hint">The Browser has no page checks to add any more.</p>}
     </Dialog>
   );

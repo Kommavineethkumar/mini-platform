@@ -69,7 +69,7 @@ function Step({ r, tone, o, f, onOpen }: { r: Req; tone: Tone; o?: Outcome; f?: 
         <span class="ts-step-name ell" title={labelOf(r)}>{labelOf(r)}</span>
         {r.page && <span class="ts-step-page ell"><Icon name="globe" size={12} />{sayPage(r.page)}</span>}
         <span class="ts-step-facts num">{status !== undefined && <span>{status} {statusWords(status)}</span>}{ms !== undefined && <span>{sayMs(ms)}</span>}<span class="ts-step-word">{words}</span></span>
-        <Icon name="right" size={13} />
+        <Icon name="right" size={14} />
       </button>
       {bad.length > 0 ? <ul class="ts-step-bad">{bad.map((b, i) => <li key={i}>{b.says}{b.got && <span>{b.got}</span>}</li>)}</ul> : o?.why && <p class="ts-step-bad">{o.why.charAt(0).toUpperCase() + o.why.slice(1)}</p>}
     </li>
