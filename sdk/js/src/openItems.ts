@@ -173,7 +173,7 @@ export function openItems(host: OpenItemsHost, o: OpenItemsOptions): OpenItems {
       drop(key);
       return { closed: true };
     }),
-    ...(o.create ? [(sidebar.on as (c: string, fn: () => unknown) => () => void)("create", async () => {
+    ...(o.create ? [sidebar.on("create", async () => {
       if (taken()) return { another: o.createParams ?? {} };
       await o.create?.();
       return { ok: true };
