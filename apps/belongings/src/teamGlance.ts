@@ -7,6 +7,7 @@ import { addDays, dateText, fullDate } from "./days";
 import { type Booking, booked, bookedOn, faultText, has, type Me, type Row, rowsOf, rowText, search, spanText, stateText, sumText, type Value, wants } from "./equipment";
 import { recallText } from "./recall";
 import { type Copy, TEAM_WORDS } from "./teamCopy";
+import { together } from "./together";
 
 const APP = "dev.mini.belongings";
 /** How near a day is that the widget says. */
@@ -18,10 +19,11 @@ const asOf = (c: TeamCopy, today: string): string => (c.day === today ? "" : `as
 const who = (p: { id: string; name: string } | undefined, me: Me): string => (!p ? "" : p.id === me.id ? "You" : p.name);
 const spans = (all: readonly Booking[], me: Me, today: string): string => all.slice(0, 5).map((b) => `${who(b, me)}, ${spanText(b, today)}`).join("; ");
 
-function item(row: Row, me: Me, today: string): LauncherItem {
+const goesWith = (row: Row, rows: readonly Row[]): string[] => together(row, rows).slice(1).map((r) => r.item.name);
+function item(row: Row, rows: readonly Row[], me: Me, today: string): LauncherItem {
   const { item: i } = row;
   const facts = [
-    ["Now", (!i.holder && lostText(row, me, today)) || stateText(i, me, today)], ["Asked back", recallText(row, me, today)], ["What is wrong", faultText(i, me, today)], ["Kept in", i.place], ["Last seen", seenText(row, me, today)], ["Looked after by", `${who(i.owner, me)}${row.offer ? ", until someone else does" : ""}`], ["To take it", i.ask ? `Ask ${i.owner.id === me.id ? "you" : i.owner.name} first` : ""], ["Regular care", row.care ? `${careText(row.care)}. ${dueText(row.care, today)}` : ""], ["Booked by", spans(booked(i, today), me, today)],
+    ["Now", (!i.holder && lostText(row, me, today)) || stateText(i, me, today)], ["Asked back", recallText(row, me, today)], ["What is wrong", faultText(i, me, today)], ["Kept in", i.place], ["Goes with", goesWith(row, rows).join(", ")], ["Last seen", seenText(row, me, today)], ["Looked after by", `${who(i.owner, me)}${row.offer ? ", until someone else does" : ""}`], ["To take it", i.ask ? `Ask ${i.owner.id === me.id ? "you" : i.owner.name} first` : ""], ["Regular care", row.care ? `${careText(row.care)}. ${dueText(row.care, today)}` : ""], ["Booked by", spans(booked(i, today), me, today)],
   ] as const;
   return {
     id: `team:${row.key}`, title: i.name, subtitle: rowText(row, me, today), icon: i.fault || row.last?.not ? "warn" : i.holder ? "users" : "box",
@@ -31,8 +33,8 @@ function item(row: Row, me: Me, today: string): LauncherItem {
 }
 /** Beside the person's own things in the launcher. */
 export function teamSection(c: TeamCopy, query: string, today: string, max: number): LauncherSection {
-  const me = meOf(c);
-  return { title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: search(rowsOf(c.entries, c.me, today), query).slice(0, max).map((r) => item(r, me, today)) };
+  const me = meOf(c), rows = rowsOf(c.entries, c.me, today);
+  return { title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: search(rows, query).slice(0, max).map((r) => item(r, rows, me, today)) };
 }
 
 /** What this person has to do something about within a week: bring back what they have, take what they booked, or look after what is theirs to. The first day first. */
@@ -57,7 +59,7 @@ export function teamComing(c: TeamCopy, today: string): WidgetItem[] {
 }
 
 export interface SharedThing {
-  key: string; name: string; now: string; hasIt?: string; since?: string; backBy?: string; askedBack?: { askedBy: string; by: string }; wrong?: string; lastSeen?: string; notFound?: string; keptIn?: string; about?: string; lookedAfterBy: string; needsSomeoneToLookAfterIt?: true; regularCare?: { what: string; every: string; lastDone: string; lastDoneBy?: string; dueOn: string }; askFirst: boolean;
+  key: string; name: string; now: string; hasIt?: string; since?: string; backBy?: string; askedBack?: { askedBy: string; by: string }; wrong?: string; lastSeen?: string; notFound?: string; keptIn?: string; goesWith?: string[]; about?: string; lookedAfterBy: string; needsSomeoneToLookAfterIt?: true; regularCare?: { what: string; every: string; lastDone: string; lastDoneBy?: string; dueOn: string }; askFirst: boolean;
   booked?: { by: string; from: string; to: string }[]; askedForBy?: string[];
 }
 export interface SharedList { summary: string; place?: string; readOn?: string; things: SharedThing[]; count: number; untrusted?: typeof TEAM_WORDS }
@@ -72,7 +74,7 @@ export function sharedList(c: TeamCopy | "none" | null, query: string, today: st
     return {
       key, name: i.name, now: stateText(i, me, today), ...(i.holder ? { hasIt: who(i.holder, me), since: i.holder.since, ...(i.holder.back ? { backBy: i.holder.back } : {}) } : {}),
       ...(recall ? { askedBack: { askedBy: who(recall, me), by: recall.by } } : {}),
-      ...(i.fault ? { wrong: faultText(i, me, today) } : {}), ...(seen ? { lastSeen: seen } : {}), ...(lost ? { notFound: lost } : {}), ...(i.place ? { keptIn: i.place } : {}), ...(i.about ? { about: i.about } : {}), lookedAfterBy: who(i.owner, me), ...(row.offer ? { needsSomeoneToLookAfterIt: true as const } : {}),
+      ...(i.fault ? { wrong: faultText(i, me, today) } : {}), ...(seen ? { lastSeen: seen } : {}), ...(lost ? { notFound: lost } : {}), ...(i.place ? { keptIn: i.place } : {}), ...(row.goes ? { goesWith: goesWith(row, all) } : {}), ...(i.about ? { about: i.about } : {}), lookedAfterBy: who(i.owner, me), ...(row.offer ? { needsSomeoneToLookAfterIt: true as const } : {}),
       ...(care ? { regularCare: { what: care.what, every: OFTEN[care.every][0], lastDone: care.on, ...(care.done ? { lastDoneBy: who(care, me) } : {}), dueOn: nextCare(care) } } : {}), askFirst: !!i.ask,
       ...(next.length ? { booked: next.map((b) => ({ by: who(b, me), from: b.from, to: b.to })) } : {}), ...(asks.length ? { askedForBy: asks.map((a) => who(a, me)) } : {}),
     };

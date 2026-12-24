@@ -11,8 +11,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .waiting { display: grid; gap: var(--sp-4); }
 /* A group is read in a few frames: grey bars for that long would only blink. */
 .waiting { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-slow) backwards; }
-.starters { justify-content: center; }
-.starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
+/* Before there is a group: one cost, and who owes whom under it. */
+.first-cost { box-sizing: border-box; width: min(440px, 100%); margin-inline: auto; text-align: start; }
+.first-says { display: grid; gap: var(--sp-1); min-height: calc(var(--fs-title) * 1.5); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); text-align: center; }
+.first-says ul { list-style: none; }
+.first-says .problem { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.first-acts { display: flex; justify-content: center; }
+.first-more { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
 .figure { white-space: nowrap; }
 .reveal { display: contents; }
 
@@ -76,6 +81,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .balance-text { overflow-wrap: anywhere; }
 .balance-text b { font-weight: var(--fw-medium); }
 /* Two sides of one line: to the right is money to get back, to the left money owed. */
+/* How much of the budget is spent; the words under it say the same. */
+.budget { display: block; height: 6px; margin-top: var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.budget > span { display: block; width: calc(100% * var(--part)); min-width: 2px; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur) var(--ease); }
+.budget > [data-over] { background: var(--warn); }
 .scale { position: relative; height: 8px; border-radius: var(--r-pill); background: linear-gradient(to right, transparent calc(50% - .5px), var(--ctl-line) 0 calc(50% + .5px), transparent 0), var(--fill2); overflow: hidden; }
 .scale > span { position: absolute; inset-block: 0; width: calc(50% * var(--part)); min-width: 2px; }
 .scale > [data-side="back"] { inset-inline-start: 50%; background: var(--ok-fill); }
@@ -116,6 +125,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .comes-to > p:empty { display: none; }
 /* The answer to what is typed: always in sight, above the buttons. */
 .sentence { flex: 1 0 100%; min-height: calc(var(--fs-body) * var(--lh)); font-size: var(--fs-body); font-weight: var(--fw-medium); text-wrap: pretty; }
+/* Beside the buttons where only Cancel and the main one stand there: no empty line above them before anything is typed. */
+.sentence:not(:has(~ .to-start)) { flex: 1 1 180px; align-self: center; min-height: 0; }
 .sentence[data-problem], .problem { color: var(--danger-ink); }
 .mini-dialog .to-start { margin-inline-end: auto; }
 .add-person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--hair-0); }
@@ -140,6 +151,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .explain tfoot :is(td, th) { border-top-color: var(--hair3); font-weight: var(--fw-semibold); }
 
 @media (forced-colors: active) {
-  .scale { border: 1px solid CanvasText; }
-  .scale > span { background: CanvasText; forced-color-adjust: none; }
+  .scale, .budget { border: 1px solid CanvasText; }
+  .scale > span, .budget > span { background: CanvasText; forced-color-adjust: none; }
 }

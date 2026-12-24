@@ -56,7 +56,7 @@ function Said({ scope, back }: { scope: CollabScope; back: Back }) {
     <section class="cover" aria-labelledby={title}>
       <div class="cover-top">
         <Avatar name={back.by.name} size={28} />
-        <div class="cover-head"><h2 id={title}>{back.by.name} covered for you</h2><p>Written {ago(back.at)}</p></div>
+        <div class="cover-head"><h2 id={title}>{back.by.name} covered for you</h2><p>Written {ago(back.at)}{back.via && ` via ${back.via}`}</p></div>
       </div>
       <p class="cover-words">{markWords(back.words, wordsIn(scope), openWord)}</p>
       <div class="cover-acts">
@@ -92,7 +92,7 @@ function Cover({ a }: { a: Covering }) {
         </ul>
       )}
       {open ? <Write a={a} onDone={() => setOpen(false)} /> : <>
-        {a.said && <div class="cover-words"><small>For {a.name} when they are back</small>{a.said.words}</div>}
+        {a.said && <div class="cover-words"><small>For {a.name} when they are back{a.said.via && `, written via ${a.said.via}`}</small>{a.said.words}</div>}
         <div class="cover-acts">
           {a.due.length > SHOWN && <Button size="sm" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${a.due.length}`}</Button>}
           <Button size="sm" onClick={() => setOpen(true)}>{a.said ? "Add to your note…" : `Note something for ${a.name}…`}</Button>

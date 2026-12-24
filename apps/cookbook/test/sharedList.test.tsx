@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { gotKey, lineKey } from "../src/shared";
+import { getsKey, gotKey, lineKey } from "../src/shared";
 import worker from "../src/worker";
 import { createTeam } from "./teamRoom";
 
@@ -187,6 +187,61 @@ describe("shopping together", () => {
     await press("Add");
     expect(text()).toContain("Someone else just changed this. Look at it again, then try once more.");
     expect((find("Add something to buy") as HTMLInputElement).value).toBe("milk");
+  });
+});
+
+describe("who gets what", () => {
+  const more = (name: string): Promise<void> => press(`What ${name} is for, and changes`);
+  it("is said for one thing, seen by all, and left to others again", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(lineKey("a2"), thing("Limes", { at: 2, group: "other" }));
+    await open(); await more("Leeks"); await press("I’ll get it");
+    expect(items()).toEqual(["Leeks, You get it", "Limes"]);
+    expect(text()).toContain("You get 1 of them");
+    expect(text()).toContain("Everyone in Flat 4 sees that you get Leeks.");
+    expect(team.all("shopping").at(-1)).toMatchObject({ id: getsKey("a1"), by: "me1" });
+    expect(nameOf(document.activeElement as Element)).toBe("Leave it to others");
+    await press("Leave it to others");
+    expect(items()).toEqual(["Leeks", "Limes"]);
+    expect(h.did.mock.calls.map(([w]) => w)).toEqual(["said what they get", "left something to others"]);
+  });
+  it("is said for all of a group that nobody gets yet, and Undo takes only that back", async () => {
+    for (const [n, name] of ["Leeks", "Limes", "Onions"].entries()) await put(lineKey(`a${n}`), thing(name, { at: n + 1 }));
+    await put(getsKey("a0"), { name: "Asha" });
+    await open(); await press("I’ll get the other 2");
+    expect(items()).toEqual(["Leeks, Asha gets it", "Limes, You get it", "Onions, You get it"]);
+    expect(nameOf(document.activeElement as Element)).toContain("Leave these to others");
+    await press("Undo");
+    expect(items()).toEqual(["Leeks, Asha gets it", "Limes", "Onions"]);
+  });
+  it("can be taken over from someone, without a way to put their word back", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(getsKey("a1"), { name: "Asha" });
+    await open(); await more("Leeks"); await press("I’ll get it instead");
+    expect(items()).toEqual(["Leeks, You get it"]);
+    expect(has("Undo")).toBe(false);
+  });
+  it("goes when the thing is got or taken off", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(getsKey("a1"), { name: "Asha" });
+    await open(); await press("Leeks");
+    expect(items()).toEqual(["x Leeks, You got it"]);
+    await more("Leeks");
+    expect(has("I’ll get it")).toBe(false);
+    await press("Clear ticked");
+    expect(ids()).toEqual([]);
+  });
+  it("is not offered on one's own list, nor to someone who may only look", async () => {
+    await run("cookbook.shopping.add.v1", { text: "2 leeks, onions" });
+    await open("Yours");
+    expect(controls().some((e) => nameOf(e).startsWith("I’ll get"))).toBe(false);
+    await more("Leeks");
+    expect(has("I’ll get it")).toBe(false);
+  });
+  it("says so when someone took the thing off in the meantime", async () => {
+    await put(lineKey("a1"), thing("Leeks"));
+    await open(); await more("Leeks");
+    const button = find("I’ll get it");
+    await act(async () => { team.drop("shopping", lineKey("a1")); button.click(); }); await settle();
+    expect(text()).toContain("That is not on the shopping list any more.");
+    expect(ids()).toEqual([]);
   });
 });
 
