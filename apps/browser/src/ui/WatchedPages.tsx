@@ -15,6 +15,9 @@ import { Found, Popup, SiteTile, anchorBelow } from "./common";
 import { focusFell } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress } from "./Pages";
+import { signedWatches } from "../signedWatch";
+import { openSigned } from "../signedWatchRun";
+import { SignedRows, foundIn } from "./SignedWatch";
 import { VisitedChanges } from "./VisitedChanges";
 import { WatchHistory } from "./WatchHistory";
 import { WatchLog } from "./WatchLog";
@@ -65,6 +68,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   const [search, setSearch] = useState("");
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
   const rows = useMemo(() => inOrder(all.filter((w) => { const text = words.length ? bookmarkSearchText(`${w.title} ${w.url} ${w.ask} ${wants(w)}`) : ""; return words.every((x) => text.includes(x)); })), [all, words]);
+  const signedFound = signedWatches.value.some((w) => foundIn(w, words));
   const [allOver, setAllOver] = useState(false);
   const groups = GROUPS.map((g) => ({ ...g, rows: rows.filter((w) => groupOf(w) === g.id) })).filter((g) => g.rows.length);
   const on = all.filter((w) => w.status === "on"), paused = all.filter((w) => w.status === "paused"), over = all.filter((w) => groupOf(w) === "over");
@@ -112,13 +116,13 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   return (
     <div class="int"><div ref={page} class="int-in rl-page wp-page" data-testid="watched-pages">
       <PageHead icon="eye" title={<span ref={heading} tabIndex={-1}>{WATCHED_LABEL}</span>} count={on.length || undefined}
-        right={<span class="wp-head">{all.length > 0 && add}<IconButton icon="more" label="More for all pages" haspopup="menu" expanded={!!menu && menu.id === null}
+        right={<span class="wp-head">{(all.length > 0 || signedWatches.value.length > 0) && add}<IconButton icon="more" label="More for all pages" haspopup="menu" expanded={!!menu && menu.id === null}
           onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu({ id: null, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} /></span>} />
       {noticesOutside.value === false && on.length > 0 && <Banner tone="info" action={<Button size="sm" onClick={openNoticeSettings}>Turn on notifications</Button>}>Notifications are off, so Mini tells you only inside its own window.</Banner>}
       {slow && <p role="status">Loading your watched pages…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t load your watched pages.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadWatched(); }}>Try again</Button></div>}
-      {(all.length > WATCHED_SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search watched pages" placeholder="Search watched pages" count={words.length ? `${rows.length} found` : undefined} /></div>}
-      {status === "ready" && !rows.length && (words.length
+      {(all.length + signedWatches.value.length > WATCHED_SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search watched pages" placeholder="Search watched pages" count={words.length ? `${rows.length + signedWatches.value.filter((w) => foundIn(w, words)).length} found` : undefined} /></div>}
+      {status === "ready" && !rows.length && !signedFound && (words.length
         ? <Empty icon="search" title="No matching pages" sub="Try fewer words." action={<Button size="sm" onClick={() => { setSearch(""); requestAnimationFrame(() => { if (focusFell()) (page.current?.querySelector<HTMLElement>(".rl-tools input") ?? heading.current)?.focus(); }); }}>Show all pages</Button>} />
         : <Empty icon="eye" title="No watched pages yet" sub="Tell Mini what to look for on a page. It checks for you and tells you when it happens." action={add} />)}
       {menu && !menuRow && menu.id === null && (
@@ -160,6 +164,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
             </section>
           );
         })}
+        <SignedRows words={words} onOpen={(w) => void openSigned(w).catch((e) => mini.ui.toastError((e as Error).message))} />
         {!words.length && <VisitedChanges />}
       </div>
     </div></div>

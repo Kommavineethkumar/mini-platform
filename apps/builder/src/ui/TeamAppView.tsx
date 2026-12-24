@@ -127,7 +127,8 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
     void team.page(twoOf, true).then((page) => { if (!gone) setGot({ app: { ...twoOf, ...second }, page }); }, () => { if (!gone) setSaid(`Version ${second.number} didn't arrive. Open this app again to compare the two.`); });
     return () => { gone = true; };
   }, [appKey, second?.version]);
-  const prefer = (version: string) => { if (twoOf && canSay && !busy) void run("say", () => team.pick(twoOf, picks.some((p) => p.mine && p.version === version) ? null : version)); };
+  const liked = (version: string) => picks.some((p) => p.mine && p.version === version);
+  const prefer = (version: string) => { if (twoOf && canSay && !busy) void run("say", () => team.pick(twoOf, liked(version) ? null : version)); };
   useEffect(() => {
     if (!target) { setShown(null); setSide("theirs"); return; }
     let gone = false;
@@ -228,7 +229,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
           <aside class="bd-team-side" aria-label="What people say">
             {(app.question || second) && (
               <p class="bd-team-question">
-                <b>{of ? (app.mine ? "You changed" : `${app.by} changed`) : app.mine ? "You asked" : `${app.by} asks`}</b> {app.question}
+                <b>{of ? (app.mine ? "You wrote" : `${app.by} wrote`) : app.mine ? "You asked" : `${app.by} asks`}</b> {app.question}
                 {second && <span {...(app.question ? { class: "bd-team-which" } : {})}>Which do you prefer, version {twoOf?.number} or version {second.number}?</span>}
               </p>
             )}
@@ -257,7 +258,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
             {team.canWrite() && !app.mine && (
               // biome-ignore lint/a11y/useSemanticElements: two buttons that answer one question; a fieldset is for form fields
               <div class="bd-team-answer" role="group" aria-label={second ? "Which do you prefer?" : "What do you think of this version?"}>
-                {second && twoOf ? [twoOf, second].map((v) => <Button key={v.version} size="sm" icon="check" pressed={picks.some((p) => p.mine && p.version === v.version)} disabled={!canSay} onClick={() => prefer(v.version)}>I prefer version {v.number}</Button>) : <>
+                {second && twoOf ? [twoOf, second].map((v) => <Button key={v.version} size="sm" {...(liked(v.version) ? { icon: "check" as const } : {})} pressed={liked(v.version)} disabled={!canSay} onClick={() => prefer(v.version)}>I prefer version {v.number}</Button>) : <>
                 <Button size="sm" icon="check" pressed={mine?.good === true} disabled={!canSay} onClick={() => answer(true)}>Looks good</Button>
                 <Button size="sm" icon="edit" pressed={mine?.good === false} disabled={!canSay} onClick={() => answer(false)}>Needs changes</Button></>}
               </div>

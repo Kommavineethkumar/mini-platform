@@ -51,6 +51,8 @@ hour at most, and may miss some." A real feed always wins: it is looked for firs
   person's reader opening one page that they chose, as a bookmark would, and nothing is passed on. A site that refuses us (403, 429) is
   left alone longer each time.
 * **What it cannot do.** Posts that only a page's script draws, release notes that are all on one page, and dates without a year.
+* Only to know that a site has something new, beside the other pages a person watches, the Browser's Watch this page does it with these same readers
+  ([new-posts.md](new-posts.md)).
 * The Browser offers "Follow this site" only on a page that names a feed. For other sites, Add is the way.
 
 ## Videos and podcasts

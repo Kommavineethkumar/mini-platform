@@ -44,12 +44,19 @@ const site = http.createServer((q, r) => {
   if (path === "/login") return html(200, page("Sign in", '<h1>Sign in</h1><form><input name="user"><input type="password" name="p"><button>Sign in</button></form>'), { "set-cookie": "sid=1" });
   // A page its own script fills, a moment after it loads.
   if (path === "/app") return html(200, `<!doctype html><title>Tickets</title><div id="root"></div><script>setTimeout(()=>{document.getElementById("root").innerHTML=${JSON.stringify(state.app ?? `<h1>Tickets</h1>${long}<p>Not on sale</p>`)}},600)</script>`);
+  // One whose script leaves for a server on the person's own network, by itself or in a frame.
+  if (path === "/leaves") return html(200, `<!doctype html><title>Leaving</title><div id="root"></div><script>location.href="http://127.0.0.1:${router.address().port}/admin"</script>`);
+  if (path === "/frames") return html(200, `<!doctype html><title>Tickets</title><div id="root"></div><script>setTimeout(()=>{document.getElementById("root").innerHTML=${JSON.stringify(`<h1>Tickets</h1>${long}<p>Not on sale</p>`)}+'<iframe src="http://127.0.0.1:${router.address().port}/frame"></iframe>'},300)</script>`);
   if (path === "/human") return html(403, "<!doctype html><title>One moment</title><script>window._cf_chl_opt = {}</script><p>Please wait</p>");
   if (path === "/hang") return q.socket.destroy();
   if (path === "/old" && state.sent) return html(302, "", { location: state.sent });
   if (path === "/file") { r.writeHead(200, { "content-type": "application/zip" }); return r.end("PK"); }
   return state[path] ? html(200, state[path]) : html(404, "no such page");
 });
+// Something on the person's own network. No page may bring Mini to ask it for anything.
+const knocks = [];
+const router = http.createServer((q, r) => { knocks.push(q.url); r.writeHead(200, { "content-type": "text/html" }); r.end(page("Router", `${long}<p>Admin password: hunter2</p>`)); });
+
 // ------------------------------------------------------------------ a stand-in for the person's AI service
 const prompts = [];
 let says = () => ({ answer: "no", line: null });
@@ -93,6 +100,7 @@ const toasts = () => shell.filter((m) => m.type === "toast");
 try {
   await new Promise((r) => site.listen(Number(port), ip, r));
   await new Promise((r) => model.listen(0, "127.0.0.1", r));
+  await new Promise((r) => router.listen(0, "127.0.0.1", r));
   await start();
   const put = await api("POST", "/apps/install", { source: { kind: "file", path: resolve("packages/.local", `${APP}.minipkg`) } });
   if (put.body.status === "review") await api("POST", "/apps/install/confirm", { reviewId: put.body.review.id, grants: put.body.review.capabilities.map((c) => c.id) });
@@ -187,6 +195,15 @@ try {
     assert.equal(c.result, "match", JSON.stringify(c));
     assert.ok(asked.filter((a) => a.path === "/app").every((a) => !a.cookie), "no sign-in goes along");
   });
+  if (WINDOW) await check("a page's own script cannot bring Mini to the person's network, by itself or in a frame: nothing there is asked", async () => {
+    const r = await call("create", { url: `${SITE}/leaves`, ask: 'when it says "Admin"' });
+    assert.equal(r.check.problem, "not_public", JSON.stringify(r));
+    const f = await call("create", { url: `${SITE}/frames`, ask: 'when it says "On sale now"' });
+    assert.equal(f.check.result === "failed", false, JSON.stringify(f)); assert.equal(f.watch.via, "page", JSON.stringify(f.watch));
+    await sleep(500);
+    assert.deepEqual(knocks, []);
+    for (const w of [r, f]) await call("remove", { id: w.watch.id });
+  });
   await check("one part of a page is followed through a redesign, and a missing one is a problem, not a change", async () => {
     const news = (n) => `<section><h2>News</h2>${long}<p>Story number ${n} is wholly new today.</p></section>`;
     state["/rates"] = page("Rates", `${news(1)}<h2>Exchange rate</h2><div class="rate"><span>One dollar:</span> <b class="v">84.91</b></div>`);
@@ -254,7 +271,7 @@ try {
   const errors = out.split("\n").filter((l) => /panicked|ERROR/.test(l));
   if (errors.length) console.log(`log errors:\n${errors.slice(0, 10).join("\n")}`);
 } catch (e) { failures++; console.log(`FAIL  ${e.stack}\n${out.slice(-1500)}`); } finally {
-  await stop(); site.close(); model.close(); site.closeAllConnections?.(); rmSync(dir, { recursive: true, force: true });
+  await stop(); site.close(); model.close(); router.close(); site.closeAllConnections?.(); rmSync(dir, { recursive: true, force: true });
 }
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

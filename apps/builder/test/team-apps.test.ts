@@ -67,6 +67,14 @@ describe("apps shown to the team", () => {
     expect(team.of("team-app-0f0f-aa").size).toBe(1);
     expect((await ben.page(ben.list()[0])).html).toContain("<h1>New</h1>");
   });
+  it("keeps a person's own name beside You, for their picture", async () => {
+    const { asha, ben } = await two();
+    await asha.show(app());
+    await ben.say(ben.list()[0], "Bigger title");
+    const key = ben.list()[0].key;
+    expect([asha.list()[0].by, asha.list()[0].face, ben.list()[0].by, ben.list()[0].face]).toEqual(["You", "Asha", "Asha", undefined]);
+    expect([ben.comments(key)[0].by, ben.comments(key)[0].face, asha.comments(key)[0].by, asha.comments(key)[0].face]).toEqual(["You", "Ben", "Ben", undefined]);
+  });
   it("says what is new in a version, as the maker wrote it, and drops it with the next one", async () => {
     const { asha, ben } = await two();
     await asha.show(app()); expect(ben.list()[0]).not.toHaveProperty("changed");
@@ -311,5 +319,8 @@ describe("a version suggested for a teammate's app", () => {
     expect(whatChanged(a)).toBe(""); expect(whatChanged(undefined)).toBe("");
     for (const ask of ["x".repeat(150), "Bigger title.", "Blue\nbuttons"]) a = await commit(a, { html: HTML(ask), ask, status: "done" });
     expect(whatChanged(a)).toBe("Bigger title; Blue buttons");
+    // What Builder worded itself reads as what is in the app now, also to somebody else.
+    for (const ask of ["Change “Done” to “Finished”", "Add what Ben changed to my version.", "Change the colour to blue"]) a = await commit(a, { html: HTML(ask), ask, status: "done" });
+    expect(whatChanged(a)).toBe("Bigger title; Blue buttons; “Done” is now “Finished”; What Ben changed; Change the colour to blue");
   });
 });
