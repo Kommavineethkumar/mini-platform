@@ -58,10 +58,13 @@ import { TalkAbout, useTalk } from "./TalkView";
 import { YOU_LEAD } from "./turns";
 import { TurnsAbout } from "./TurnsView";
 import { LOST, useTurns } from "./useTurns";
-import type { Meeting } from "./talk";
-import { bringTo } from "./bring";
+import { cut, type Meeting } from "./talk";
+import { takesTimeOf } from "./freeTime";
+import { addThing, bringTo } from "./bring";
 import { BringList } from "./BringList";
 import { useBring } from "./useBring";
+import { ReadyForDialog } from "./ReadyForDialog";
+import { thingSent, type ReadyThing } from "./readyFor";
 import { isEmpty } from "./cameOfIt";
 import { SHARED_EVENT_WORDS, dayToOpen, useSharedEvent } from "./sharedEvent";
 import { BOARD_APP } from "./stepTask";
@@ -111,8 +114,9 @@ interface Arrival { key: string; sent: Sent }
 /** More than this many at once are not looked at one by one. */
 const ARRIVALS_MAX = 10;
 type TimingReview = { id: string; scope: string; occurrence?: Span };
-/** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question. */
-type Open = NewEvent | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
+/** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question.
+ *  `ready`: which meeting something sent here is for (Labs), from the form it came in. */
+type Open = NewEvent | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
 /** A series was just moved by dragging one of its dates (or not moved at all: it is there every day anyway). Until something else
  *  happens it can still be that one date alone that goes to `to`. `value` is the series as it was, `seq` its version now. */
 type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room> };
@@ -1129,6 +1133,23 @@ export function App() {
     // The week behind the form is the one the event would land in.
     setAnchor(dayFromKey(filled.draft.date) ?? startOfDay(t));
     setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key: arrival.key, said: filled.said } });
+  };
+  /** "Have it ready there" (Labs, readyFor.ts): what was sent goes beside a meeting that is there already, and no event is made. */
+  const readyThere = (request: NewEvent) => {
+    const thing = labs.bring && request.sent ? thingSent(request.draft.from) : null;
+    return thing ? (draft: Draft) => setOpen({ mode: "ready", from: { ...request, draft }, thing }) : undefined;
+  };
+  const keepReady = async (request: NewEvent, thing: ReadyThing, o: Occurrence) => {
+    const to = bringTo(o.eventId, o.private, o.repeating, o.day);
+    const why = await bring.change(to.event, (kept) => {
+      const r = addThing(kept, to, thing, Date.now(), crypto.randomUUID());
+      return r.ok ? { kept: r.kept, said: null } : { kept, said: r.why };
+    });
+    if (why === "full") throw new Error("That meeting holds as many things as it can. Open it and remove one first.");
+    closeNew(request);
+    portfolio.close();
+    setAnchor(startOfDay(o.value.start));
+    toast(why === "here" ? `“${cut(thing.title, 60)}” was ready for “${cut(o.value.title, 60)}” already.` : `“${cut(thing.title, 60)}” is ready for “${cut(o.value.title, 60)}”.`);
   };
   const closeNew = (request: NewEvent) => { if (request.sent) settleArrival(request.sent.key); setOpen(null); };
 
@@ -2187,7 +2208,7 @@ export function App() {
           about={forTask(open.about)}
           onAskTimes={askTimes(open)}
           elsewhere={elsewhere}
-          said={open.sent?.said} apps={apps} onOpenOrigin={openOrigin}
+          said={open.sent?.said} apps={apps} onOpenOrigin={openOrigin} onReadyThere={readyThere(open)}
           onClose={() => closeNew(open)}
         />
       )}
@@ -2199,6 +2220,10 @@ export function App() {
             setSpoken(`Asked which time suits for “${value.title}”.`);
           }}
           onBack={(typed) => setOpen({ ...open.from, draft: { ...open.from.draft, ...typed } })} />
+      )}
+      {open?.mode === "ready" && (
+        <ReadyForDialog thing={open.thing} events={stored} now={now} hour12={hour12} mine={(o) => takesTimeOf(o, me, me) && whoOf(o)?.mine?.answer !== "no"}
+          onPick={(o) => keepReady(open.from, open.thing, o)} onBack={() => setOpen(open.from)} />
       )}
       {open?.mode === "which" && (
         <WhichTimeDialog key={open.id} which={which} tally={which.open.find((t) => t.id === open.id)} made={stored.find((s) => !s.private && s.id === open.id)?.value}
