@@ -255,6 +255,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `channels.send` | — | no `cap` op: lets the app call `POST /api/v1/channels/send {text, channel?}` to send the owner a message through their connected chat channels (text at most 4,000 characters, 10 per app per minute; every chat message it makes starts with `From the app <name>:`). Refused in a relay session. It reaches the owner's own connected accounts only and cannot read what they write back | install review |
 | `host.desktop` | `apps` (required; 1 to 20 bundle ids, no wildcard; terminals, password managers, system sign-in and Mini itself are refused) | status, requestAccess, windows, snapshot, describe, press, setValue (§ 3.16). Another program's window, through accessibility | install review, then the Labs switch `labs.desktop`, then a request on each use; macOS only |
 | `skills.write` | — | check, save, update, reset. First-party Agent app's own window only, on the computer itself (not a remote session); personal contexts only; `save` creates `<profile>/skills/<name>/SKILL.md` and never overwrites; `update` rewrites the person's own skill; `reset` removes their copy of a starter skill | install review |
+| `shell.launcher` | — | get, update, open (§ 3.17): the person's launcher, its aliases, pins, hidden rows and own commands | install review |
 
 **`vault/fill` for an HTTP-auth prompt** (Wave 7; the Browser's `authRequest` event, § 3.1.1). `vault/fill {webviewId, itemId, requestId, host}` (the same `vault` capability and per-use `credential` request as a normal fill; `host` is the `authRequest.host`) makes the host read the login, check that `host` is the login's site or a subdomain of it (else `forbidden`), and call `host.webview/answerAuth {id: webviewId, requestId, username, password}` itself as `Actor::System`. The page's app must own `webviewId`; the app gets `{ok: true}` and never sees the username or password, and nothing is logged beyond "filled item X for host Y". If the prompt is gone (answered or timed out) the engine's error comes back unchanged. Without `requestId`, `vault/fill` is the form fill described in § 3.
 
@@ -1137,6 +1138,27 @@ Reads one window of a declared program as text and presses a control or sets a f
 
 **Errors.** `forbidden` with `detail.reason` `lab_off`, `permission_denied`, `app_not_declared`, `app_blocked` or `secure_field`; `conflict` with `screen_locked`, `snapshot_stale`, `snapshot_expiring` or `element_not_enabled`; `rate_limited` above 60 calls per 10 seconds per app. `snapshot_expiring` (with `detail.expiresInMs`) answers a `press` or `setValue` whose snapshot has under 16 seconds left: the person would not have time to read the request, so none is made. Take a new snapshot and ask again.
 
+### 3.17 The launcher, customized (`shell.launcher`, core setting `launcher`; implemented in `mini-host/src/launcher.rs` and its twin `sdk/types/launcherSettings.ts`, shared cases `sdk/js/contract/launcherSettings.cases.json`)
+
+**The setting.** `launcher` is one core setting for all of the person's windows: `{aliases: {row: alias}, hidden: [row], shown: [row], pins: [row], commands: [command]}`. `shown` holds rows that start hidden (`default: false`) and the person shows. At most 200 aliases, 500 hidden, 500 shown, 9 pins and 100 commands.
+
+- **A row** is named by its id: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `view:<app id>/<view id>`, `page:<page id>`, `cmd:<command id>` or `own:<id>`, at most 200 characters. A row that no longer exists is kept and does nothing.
+- **An alias** is one word of at most 20 characters in lower case, and one row's only.
+- **A command** has `id`, `title`, `subtitle?`, `icon?`, `keywords?` and one of: `do: "ask"` with `prompt`; `do: "run"` with `action`, `input?`; `do: "open"` with `app`, `view?`, `params?`; `do: "link"` with `url` (web or mail). `{input}` in a prompt or an address is what the person types.
+- **`madeBy`** `{kind: "agent"|"app", name}` is on a command that the person did not make, until they agree to it: the first press shows what it does and asks.
+
+**The person's write.** `PUT /api/v1/settings` checks the whole object and refuses it with `invalid_input` when anything in it is malformed, unknown, repeated or too many. A `madeBy` must be the one stored for that command's id. Leaving it out is how the shell keeps the person's yes.
+
+**`shell.launcher`.**
+
+| op | args | result | side effect |
+| --- | --- | --- | --- |
+| `get` | none | `{settings, commands}`; `commands` has the launcher commands of every app that is on here: `{row, appId, app, title, subtitle?, mode, arguments?}` | none |
+| `update` | `changes`: 1 to 50 of `{do: "alias", row, alias}` (`null` removes it), `{do: "hide"\|"show"\|"unpin", row}`, `{do: "pin", row, at?}`, `{do: "command", command}` (adds it, or replaces the one with its id), `{do: "remove", id}` | `{settings}`. All of them or none: an error names the change that failed | local |
+| `open` | `row?`, `query?` (one line, at most 200 characters) | `{}`. The shell shows the launcher with that row selected or that text typed. Nothing runs | none |
+
+**The host says who made a command.** What a caller sends as `madeBy` is dropped, and the host writes it from the caller: an agent (also an outside one) or the app. An app's action that the person runs is still the app's code, so its commands carry the app's name; only an app that came with Mini makes them as the person. Changing a command writes it again. A change that changes something emits `settings.changed {keys: ["launcher"]}`; `open` emits `launcher.open` (§ 7).
+
 ## 4. Actors, invocation and requests
 
 ```jsonc
@@ -1867,6 +1889,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `request.created` · `request.decided` · `request.updated` | `{request}` | `request.updated`: a pending request changed in place (a vouch count on a stained call). |
 | `activity.appended` | `{activity}` | |
 | `view.open` | `{appId, version, viewId, slot, params, by}`; for `appId: "core"`: `{appId, viewId, params, by}` | `slot: "window"` opens the view in a pop-out window: on the desktop the shell sends the desktop `{type: "window.open", …}` and gets a native window (§ 5, "Windows"); in `mini serve` it is a browser popup `/?pop=<appId>/<viewId>&params=<json>` |
+| `launcher.open` | `{row?, query?, by, relaySession?}` | from `shell.launcher/open` (§ 3.17); the shell only. The window that would answer a `view.open` shows the launcher and runs nothing |
 | `action.ui_invoke` | `{invocation, appId, action, input, actor, context, task?, view?}` | app-scoped; answer with `POST /api/v1/actions/ui-result` |
 | `island` | `{appId, state, text, progress}` | from `notify/island` (the old call, still supported: shown as the activity `@island`, § 3.11). The host takes any `state` of 1–32 chars and `progress` as a fraction 0..1 (or null). The shell understands `needs`, `listening`, `working`, `done`, `admin`, `rest` (clears the app's entry) plus a few aliases (`running`, `complete`, `idle` …); anything else shows as `working`. The shell also accepts `progress` as a percent (> 1) or `{done, total}` |
 | `island.activity` | `{v, appId, op: start\|update\|end, id, activity?, patch?, final?, dismissAfterMs?}` | from `notify/activity` (§ 3.11); app-scoped. The host validates and normalises; the shell keeps the registry |
