@@ -233,6 +233,8 @@ pub struct NewApp {
     pub pack_type: Option<String>,
     /// Services only (`--script`): one plain `worker.js` and a manifest, nothing to install or build.
     pub script: bool,
+    /// One of [`STACKS`]: an app that brings its own server.
+    pub stack: Option<String>,
     /// Apps only (`--start`): a fuller template of the kind, one of its `starts` in `kinds.json`.
     pub start: Option<String>,
     /// A project outside the Mini repository (`--sdk`): the folder `node tools/pack-sdk.mjs --out DIR` wrote.
@@ -326,6 +328,21 @@ fn outside_file(rel: &str, mut text: String, sdk: &[(String, String)]) -> String
         _ => text,
     }
 }
+
+/// An app that brings its own server (docs/design/advanced-apps.md): what the server is written in. The template is `app-server` with
+/// `app-<id>` over it, and needs no Mini checkout.
+pub struct Stack {
+    pub id: &'static str,
+    command: &'static str,
+    /// The server's file in the built app's `server/`.
+    server: &'static str,
+    test: &'static str,
+}
+
+pub const STACKS: [Stack; 2] = [
+    Stack { id: "react-python", command: "python3", server: "app.py", test: "python3 -m unittest discover -s server" },
+    Stack { id: "react-node", command: "node", server: "app.mjs", test: "node --test server/app.test.ts" },
+];
 
 /// Write `<parent>/<name>` from the template of the kind. Returns the folder and the files written.
 pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
@@ -500,10 +517,17 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
     if target.exists() {
         bail!("{} already exists; pick another name.", target.display());
     }
-    let template = match (app.script, start.is_null()) {
-        (true, _) => string_of(&kc["script"], "dir"),
-        (false, false) => string_of(start, "dir"),
-        (false, true) => string_of(kc, "dir"),
+    let stack = match (&app.stack, kind) {
+        (None, _) => None,
+        (Some(s), AppKind::App) if !STACKS.iter().any(|k| k.id == s) => bail!("unknown stack \"{s}\": use {}.", STACKS.map(|k| k.id).join(" or ")),
+        (Some(s), AppKind::App) if app.surfaces.is_empty() && start.is_null() => STACKS.iter().find(|k| k.id == s),
+        (Some(_), _) => bail!("--stack only applies to an app, without --surfaces or --start."),
+    };
+    let template = match (stack, app.script, start.is_null()) {
+        (Some(_), _, _) => "app-server",
+        (None, true, _) => string_of(&kc["script"], "dir"),
+        (None, false, false) => string_of(start, "dir"),
+        (None, false, true) => string_of(kc, "dir"),
     };
     let dir = TEMPLATES
         .get_dir(template)
@@ -516,18 +540,35 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
     }
     let mut all = Vec::new();
     walk(dir, &mut all);
+    let mut all: Vec<_> = all.into_iter().map(|f| (dir, f)).collect();
+    // What the server is written in, over what every such app shares.
+    if let Some(over) = stack.and_then(|k| TEMPLATES.get_dir(format!("app-{}", k.id))) {
+        let mut own = Vec::new();
+        walk(over, &mut own);
+        all.extend(own.into_iter().map(|f| (over, f)));
+    }
     let mut files: Vec<(String, String)> = Vec::new();
-    for f in all {
+    for (dir, f) in all {
         let rel = f
             .path()
             .strip_prefix(dir.path())
             .unwrap_or(f.path())
             .to_string_lossy()
             .replace('\\', "/");
+        // Mini's library for the page is kept packed, for the size of this program.
+        if let Some(plain) = rel.strip_suffix(".gz") {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(f.contents()), &mut text)?;
+            files.push((plain.to_string(), text));
+            continue;
+        }
         let text = f
             .contents_utf8()
             .ok_or_else(|| anyhow!("template file {rel} is not text"))?;
-        let text = render(text);
+        let mut text = render(text);
+        if let Some(k) = stack {
+            text = text.replace("__COMMAND__", k.command).replace("__SERVER__", k.server).replace("__TEST__", k.test);
+        }
         let text = match &sdk {
             Some(sdk) => outside_file(&rel, text, sdk),
             None => text,
@@ -553,6 +594,7 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
         written.push(rel);
     }
     written.sort();
+    written.dedup();
     Ok((target, written))
 }
 
@@ -1021,6 +1063,26 @@ mod tests {
         let p = pack(&dir, Some(&out)).unwrap();
         assert_eq!(p.id, "dev.acme.thing");
         assert_eq!(check(&out).unwrap().mode, "package");
+    }
+
+    /// Each stack's starter is whole: no placeholder left, the page library unpacked, and its manifest installs.
+    #[test]
+    fn every_stack_makes_a_whole_project() {
+        let tmp = tempfile::tempdir().unwrap();
+        for k in &STACKS {
+            let app = NewApp { name: k.id.into(), stack: Some(k.id.into()), ..Default::default() };
+            let (dir, files) = scaffold(&app, tmp.path()).unwrap();
+            assert!(files.iter().any(|f| f == "src/mini.js") && !files.iter().any(|f| f.ends_with(".gz")), "{files:?}");
+            for f in files.iter().filter(|f| *f != "src/mini.js") {
+                let text = std::fs::read_to_string(dir.join(f)).unwrap();
+                assert!(!["__COMMAND__", "__SERVER__", "__TEST__", "__TITLE__", "__ID__"].iter().any(|p| text.contains(p)), "{f} still has a placeholder");
+            }
+            let manifest: Value = serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+            assert_eq!(manifest["capabilities"][0]["commands"], json!([k.command]));
+            assert!(check(&dir).unwrap().ok(), "{:?}", check(&dir).unwrap().errors);
+        }
+        let e = scaffold(&NewApp { name: "nope".into(), stack: Some("cobol".into()), ..Default::default() }, tmp.path()).unwrap_err().to_string();
+        assert!(e.contains("react-python or react-node"), "{e}");
     }
 
     #[test]

@@ -142,7 +142,7 @@ pub fn manifest_json_schema() -> Value {
             "requires": { "type": "array", "uniqueItems": true, "items": { "enum": CAPABILITIES }, "description": "The app's own capabilities it cannot do its job without, for example host.pty. Each one is also listed in capabilities. The Library says so before an install when this computer does not offer one." },
             "minHost": { "type": "string", "pattern": SEMVER, "description": "The oldest Mini this app works with (inclusive)." },
             "maxHost": { "type": "string", "pattern": SEMVER, "description": "The newest Mini this app works with (inclusive)." },
-            "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused." },
+            "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused. An app with its own confined server changes its data itself; the number tells Mini to give the earlier version the copy from before the update when the person goes back." },
             "hostApi": string("Supported Mini versions (Rust semver requirement)."),
             "widgets": { "type": "array", "items": {
                 "type": "object", "required": ["id", "title"],
