@@ -26,8 +26,9 @@ body { overflow: hidden; background: var(--ground); }
 .pp-head { flex: none; display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-25) var(--sp-25) var(--sp-2) var(--sp-3); }
 .pp-search { flex: 1; min-width: 0; }
 .pp-search input::-webkit-search-cancel-button { display: none; }
-.pp-search .inp { padding-inline-end: calc(var(--sp-3) + var(--icon-hit)); }
+.pp-search .inp:not(:placeholder-shown) { padding-inline-end: calc(var(--sp-3) + var(--icon-hit)); }
 .pp-search-key { display: flex; pointer-events: none; }
+:root[data-pointer="coarse"] .pp-search-key { display: none; }
 .pp-search .inp:focus + span > .pp-search-key { display: none; }
 .pp-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3) var(--sp-2); }
 .pp-filter { flex: none; padding: var(--sp-05) var(--sp-3) var(--sp-2); }
@@ -166,7 +167,7 @@ button.pp-line[aria-current] { background: var(--sel); }
   .pp-day:has(> .pp-day-name) { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) var(--icon-hit); width: 100%; }
   .pp-day > .pp-day-name { grid-column: 1 / span 3; width: 100%; }
   .pp-day > .pp-day-name ~ .ib { grid-area: 1 / 4; }
-  .pp-day > .pp-day-name ~ .pp-day-y { width: 100%; }
+  .pp-day > .pp-day-name ~ .pp-day-y { grid-column: 3 / span 2; width: 100%; }
 }
 .pp-edit { display: flex; flex-direction: column; gap: var(--sp-4); flex: 1; }
 .pp-page:has(> .pp-edit), .pp-page.pp-add:has(> .pp-add-foot) { padding-bottom: 0; }
@@ -206,7 +207,7 @@ button.pp-line[aria-current] { background: var(--sel); }
 
 /* One sheet of paper: the card being made, and the two on the tray. */
 .pp-paper, .pp-sheet { box-sizing: border-box; border-radius: var(--r-lg); background: var(--pp-paper); box-shadow: var(--card-shadow), var(--card-lift); }
-.pp-paper { min-height: 190px; padding: var(--sp-4) var(--sp-2) var(--sp-3); }
+.pp-paper { align-self: start; min-height: 190px; padding: var(--sp-4) var(--sp-2) var(--sp-3); }
 .pp-paper-top, .pp-sheet-top { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .pp-paper-top { gap: var(--sp-1); padding-inline: var(--sp-2); margin-bottom: var(--sp-2); }
 .pp-piece { display: grid; grid-template-columns: calc(var(--fs-sm) * 6) minmax(0, 1fr); align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--hit); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; line-height: var(--lh); text-align: start; }
