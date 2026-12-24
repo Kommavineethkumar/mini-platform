@@ -271,6 +271,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a time for one block is moved", async (
     await until("three in", () => plans(asha).join().includes("You, Ben and Cara are in"));
     expect([ben, cara].map((p) => p.button("Change"))).toEqual([undefined, undefined]);
     const room = await (await t.of("Cara").mini(APP)).collab.room("focus-plans", { presenceMs: 0 });
+    // A connection of its own: it can hear of a change a moment after the pages do.
     const at = () => Object.fromEntries(room.entries().map((e) => [t.people.find((p) => p.id === e.by)?.name, (e.value as { minutes: number }).minutes]));
 
     // Asha makes it longer: only her own entry changes. Ben goes along with one press, and Cara stays with what she said.
@@ -280,10 +281,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a time for one block is moved", async (
     await until("drawn", () => asha.root.querySelector("fieldset"));
     (await until("Save", () => [...asha.root.querySelectorAll<HTMLButtonElement>("fieldset button")].find((b) => b.textContent === "Save"))).click();
     for (const p of [ben, cara]) await until("the news", () => plans(p).some((l) => /are in \| Asha made it 60 min\. Change mine too$/.test(l)));
-    expect(at()).toEqual({ Asha: 60, Ben: 25, Cara: 25 });
+    await vi.waitFor(() => expect(at()).toEqual({ Asha: 60, Ben: 25, Cara: 25 }), 5000);
     await ben.press("Change mine too");
     await until("Ben too", () => plans(asha).some((l) => /60 min.*You and Ben are in$/.test(l)));
-    expect(at()).toEqual({ Asha: 60, Ben: 60, Cara: 25 });
+    await vi.waitFor(() => expect(at()).toEqual({ Asha: 60, Ben: 60, Cara: 25 }), 5000);
     await until("Cara's two lines", () => plans(cara).some((l) => /25 min \| Only you are in \| Asha made it 60 min/.test(l)) && plans(cara).some((l) => /60 min \| Asha and Ben are in$/.test(l)));
     room.close();
     for (const p of [asha, ben, cara]) p.close();
