@@ -648,6 +648,26 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.page.links.v1",
+      "title": "Pages your events link to",
+      "description": "For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. Events only you can see are left out unless Chat may read them. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "type": "object" } },
+          "more": { "type": "boolean" }
+        },
+        "required": ["items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.launcher.next.v1",
       "title": "Show what's next in the launcher",
       "description": "The coming events as a screen of Mini's launcher. To read the schedule, use schedule.events.list.v1.",
@@ -970,6 +990,11 @@
     {
       "id": "live.events",
       "version": "1.0.0"
+    },
+    {
+      "id": "page.links",
+      "version": "1.0.0",
+      "features": []
     }
   ]
 }

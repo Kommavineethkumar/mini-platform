@@ -102,6 +102,7 @@ const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.Types
 const LazyRewriteView = lazyModule(() => import("./Rewrite").then((m) => m.RewriteView));
 const LazyAddProfileDialog = lazyModule(() => import("./Identity").then((m) => m.AddProfileDialog));
 const LazyClearProfileDialog = lazyModule(() => import("./Identity").then((m) => m.ClearProfileDialog));
+const LazyPageLinksPanel = lazyModule(() => import("./PageLinks").then((m) => m.PageLinksPanel));
 const LazyIdentityPanel = lazyModule(() => import("./Identity").then((m) => m.IdentityPanel));
 const LazyLinkAskDialog = lazyModule(() => import("./Identity").then((m) => m.LinkAskDialog));
 const LazyPracticeDialog = lazyModule(() => import("./PracticeDialog").then((m) => m.PracticeDialog));
@@ -131,6 +132,8 @@ import { useRecentTabs } from "./useRecentTabs";
 import { LoginOfferChip, LoginOfferPanel } from "./LoginOffer";
 import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
 import { loginOffer } from "../loginOffer";
+import { countLabel, countSentence } from "../core/pageLinks";
+import { pageLinksFor } from "../pageLinks";
 import { LoginSaveChip, LoginSaveNeverRow, LoginSavePanel } from "./LoginSave";
 import { saveOffer } from "../loginSave";
 import { canSavePdf, printFromCommand, printLabel } from "../printPage";
@@ -177,7 +180,7 @@ import { DownloadLanding } from "./Landing";
 import { mayTranslate, translateOn, translateTab } from "../translateLab";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
-import { EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PAGE_LINKS_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
@@ -249,7 +252,7 @@ const shellSidebar = signal<boolean | null>(null);
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
 type ReaderMenuSource = { tabId: string; visit: ReaderState & { state: "ready" }; retired: boolean };
-type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "identity" | "exthole" | "login" | "loginSave" | "pageLinks"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
 
 const currentReaderMenu = (source: ReaderMenuSource) =>
   !source.retired && activeTab.value?.id === source.tabId && readerFor(source.tabId) === source.visit;
@@ -1338,6 +1341,8 @@ export function Main() {
   const offer = loginOffer.value && loginOffer.value.tabId === tab?.id ? loginOffer.value : null;
   // A sign-in form was sent on this tab (loginSave.ts): offer to keep that login in Vault. Never drawn on a private tab.
   const saving = saveOffer.value && saveOffer.value.tabId === tab?.id && !tab.private ? saveOffer.value : null;
+  // What links to this page (Labs, pageLinks.ts): the person's own things in other apps, counted beside the address.
+  const linked = pageLinksFor(tab);
   // Gravity (Labs), Pins as places: the page bar's own "Pin this place" (the hub's button beside the address). The same step the
   // page's right-click menu offers first, run only on a press, with the same Undo (core/pagePlace.ts, pagePlaceRun.ts).
   const placeStep = gravityOn.value && tab ? toolbarPlaceStep(tab) : null;
@@ -1386,6 +1391,7 @@ export function Main() {
     extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
     loginOffer: offer ? { host: offer.host } : undefined,
     loginSave: saving ? { host: saving.host, update: saving.kind === "update" } : undefined,
+    pageLinks: linked ? { label: countLabel(linked), sentence: countSentence(linked) } : undefined,
     place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
     changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: chipCount(changeNote), open: changePanel.value === tab.id } : undefined,
   };
@@ -1486,6 +1492,7 @@ export function Main() {
         case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
         case LOGIN_OFFER_ITEM: if (offer) pop("login", 300); break;
         case LOGIN_SAVE_ITEM: if (saving) pop("loginSave", 320); break;
+        case PAGE_LINKS_ITEM: if (linked) pop("pageLinks", 320); break;
         case PLACE_ITEM: pressPlace(); break;
         case "identity": pop("identity", 300); break;
         case "closeTab": runCommand("browser.closeTab"); break;
@@ -1678,6 +1685,7 @@ export function Main() {
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
         {offer && <LoginOfferChip offer={offer} active={menu?.kind === "login"} onOpen={(el) => open("login", el, 300)} />}
         {saving && <LoginSaveChip offer={saving} active={menu?.kind === "loginSave"} onOpen={(el) => open("loginSave", el, 320)} />}
+        {linked && <Chip class="pl-chip" icon="link" haspopup="menu" expanded={menu?.kind === "pageLinks"} label={countSentence(linked)} title={countSentence(linked)} onClick={(e) => open("pageLinks", e.currentTarget as Element, 320)}>{countLabel(linked)}</Chip>}
         {showEngineChip && <Chip class="eng-chip" label={`${shortName(engInfo)}. How Mini browses`} title="How Mini browses" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 320)}>{shortName(engInfo)}</Chip>}
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
         {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => changePageZoom("reset")}>{Math.round(zoomed * 100)}%</Chip>}
@@ -1998,6 +2006,7 @@ export function Main() {
       <RegionLasso onMarkUp={markupOn.value ? markUp : undefined} />
       {menu?.kind === "login" && offer && <LoginOfferPanel offer={offer} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "loginSave" && saving && <LoginSavePanel offer={saving} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {menu?.kind === "pageLinks" && tab && linked && <LazyPageLinksPanel key={`${tab.id} ${tab.url}`} groups={linked} x={menu.x} y={menu.y} onClose={() => setMenu((m) => (m?.kind === "pageLinks" ? null : m))} />}
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onEngine={() => setMenu((m) => m && { ...m, kind: "engine" })} />}
       {/* Labs, X-ray: the address field shield's quick view, with Site information for the rest (BRW-20). */}
       {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}

@@ -3,6 +3,7 @@
 // `storage.kv` keys the app writes through its collab rooms (see widgets.ts). It never reads or writes a team's server.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, whichRoom, type ScheduleWidget } from "./widgets";
 import { daysUntilWidget } from "./daysUntil";
@@ -20,6 +21,7 @@ import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, plannedFor, type PlannedEvents } from "./about";
+import { eventPageLinks } from "./pageLinks";
 import { collabScopeKey, type LauncherAnswer, type WidgetData } from "@mini/types";
 
 export type ScheduleActions = {
@@ -33,6 +35,7 @@ export type ScheduleActions = {
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
+  "schedule.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -118,11 +121,11 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
 /** A time offered as open has to have looked at everything, so far more entries are read for it than a widget needs. */
 const ALL_CAP = 2000;
 
-/** The events in the rooms this person reads (or only their own), and whether a room held more entries than were read (`capped`). */
-async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[] }> {
+/** The events in the rooms this person reads (or only their own, or only the shared ones), and whether a room held more entries than were read (`capped`). */
+async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false, shared = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[] }> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
-  const rooms = scheduleRooms(keys, ctx.context).slice(0, 3).filter((r) => !own || r.private);
+  const rooms = scheduleRooms(keys, ctx.context).slice(0, 3).filter((r) => (!own || r.private) && (!shared || !r.private));
   let capped = false;
   const perRoom = await Promise.all(rooms.map(async (room) => {
     const all = keys.filter((k) => k.startsWith(`${room.prefix}/e/`));
@@ -228,6 +231,15 @@ export default defineWorker<ScheduleActions>({
     if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app a task belongs to can ask when it is planned."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
     return plannedFor(events, input, Date.now(), capped);
+  },
+
+  // The events that name a web page (interface `page.links`, pageLinks.ts), for the Browser acting for the person and nobody
+  // else. Events only the person can see are not even read unless they let other readers have them.
+  async "schedule.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    const includePrivate = chatReadsPrivate(ctx.settings);
+    const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, shared: !includePrivate });
+    return eventPageLinks(events, Date.now(), { includePrivate, incomplete: capped });
   },
 
   // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.

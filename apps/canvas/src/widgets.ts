@@ -45,12 +45,14 @@ export const ownBoardsKey = (workspace: string): string => `mini.canvas.boards.v
 const OWN_BOARD = /^canvas\.copy\.[a-z0-9._-]{1,52}$/;
 
 /** The person's own boards from what `ownBoardsKey` holds, the one opened last first. A deleted one waits under `gone` and is not here. */
-export function ownBoards(raw: unknown): { id: string; title: string; at: number }[] {
+export const ownBoards = (raw: unknown): { id: string; title: string; at: number }[] => listOwnBoards(raw).slice(0, OWN_BOARDS);
+/** All of them, in the same order. */
+export function listOwnBoards(raw: unknown): { id: string; title: string; at: number }[] {
   const v = raw as { v?: unknown; boards?: unknown } | null | undefined;
   if (!v || typeof v !== "object" || v.v !== 1 || !Array.isArray(v.boards)) return [];
   return (v.boards as { id?: unknown; title?: unknown; at?: unknown }[])
     .flatMap((b) => (b && typeof b.id === "string" && OWN_BOARD.test(b.id) && typeof b.title === "string" && num(b.at) ? [{ id: b.id, title: b.title.trim().slice(0, 80) || "Board", at: b.at }] : []))
-    .sort((a, b) => b.at - a.at).slice(0, OWN_BOARDS);
+    .sort((a, b) => b.at - a.at);
 }
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -72,7 +74,8 @@ export function summarizeBoard(kind: BoardKind, entries: unknown[], keyCount: nu
   return { kind, shapes, frames, texts, capped, editedAt, ...(last ? { last } : {}) };
 }
 
-const LABEL: Record<BoardKind, string> = { personal: "Personal canvas", workspace: "Team canvas", project: "Project canvas" };
+/** What the Canvas calls a board that has no name of its own. */
+export const KIND_LABEL: Record<BoardKind, string> = { personal: "Personal canvas", workspace: "Team canvas", project: "Project canvas" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "12 shapes · 2 frames" (counts only: a shape's text is never shown). */
@@ -98,7 +101,7 @@ export function boardsWidget(boards: Board[], now = Date.now()): CanvasWidget {
   const anyCapped = used.some((b) => b.capped);
   const onlyShared = used.filter((b) => !b.own).length <= 1;
   const items = used.slice(0, MAX_ROWS).map((b, i) => ({
-    id: b.own?.id ?? `${b.kind}-${i}`, title: b.own?.title ?? LABEL[b.kind], subtitle: describeBoard(b), ...(b.editedAt ? { time: b.editedAt } : {}),
+    id: b.own?.id ?? `${b.kind}-${i}`, title: b.own?.title ?? KIND_LABEL[b.kind], subtitle: describeBoard(b), ...(b.editedAt ? { time: b.editedAt } : {}),
     icon: "lay1", private: true as const, open: openAt(b, onlyShared),
   }));
   return {

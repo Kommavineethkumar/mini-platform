@@ -3,6 +3,7 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
 import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
@@ -19,6 +20,7 @@ import type { ListedToday } from "./todayPicks";
 import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
+import { boardPageLinks } from "./pageLinks";
 import { boardReport, type BoardReport } from "./report";
 import { roomEntries, tasksOfWork, workAsked, type WorkTasks } from "./workTasks";
 import type { LauncherAnswer } from "@mini/types";
@@ -36,6 +38,7 @@ export type Actions = {
   };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.work.tasks.v1": { input: { from: string; back: Record<string, unknown> }; output: WorkTasks };
+  "teamboard.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
@@ -367,6 +370,12 @@ export default defineWorker<Actions>({
   async "teamboard.work.tasks.v1"(input, ctx) {
     const work = workAsked(input);
     return tasksOfWork(work, roomEntries(await workRoom(ctx)), async () => (await (await readOnly(ctx, undefined))?.board()) ?? null);
+  },
+
+  /** `page.links` v1 (pageLinks.ts): the tasks that name a web page, for the Browser acting for the person and nobody else. One read of the board, and it never makes the first personal one. */
+  async "teamboard.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    return boardPageLinks((await (await readOnly(ctx, undefined))?.board()) ?? null);
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {

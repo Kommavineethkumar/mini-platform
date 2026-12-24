@@ -3844,7 +3844,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests, and ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs), and ask your other apps which of your things link to web pages, without saying which page is open (Labs)."
     },
     {
       "id": "host.webview",
@@ -3852,7 +3852,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, and open your Dashboard or what a widget on the new tab page shows."
+      "reason": "Ask the Agent about the page you are reading, and open your Dashboard, what a widget on the new tab page shows, or a thing of yours that links to a page (Labs)."
     },
     {
       "id": "condense",
@@ -4147,6 +4147,13 @@
       "type": "boolean",
       "title": "Labs: Compare pages",
       "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageLinks",
+      "type": "boolean",
+      "title": "Labs: What links to this page",
+      "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

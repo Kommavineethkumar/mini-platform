@@ -98,6 +98,9 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 "Copy with source", "Copy link to this passage", "Copy table" and the Highlights rail's copies put the page's title and cleaned address on the
 clipboard. That is the person's own copy, not a hand-off, so a private tab offers it too.
 
+"What links to this page" (Labs, [page links](page-links.md)) has no row because nothing is sent: the Browser asks each app for all the pages its
+things name, with a call that carries no address or title, and compares on this computer.
+
 ### Coming in: a page at a passage
 
 Another app opens the Browser's main view with `{ url, quote? }` (`sourceView` in `sdk/js/src/source.ts`). `viewHandoff.ts` shows the tab

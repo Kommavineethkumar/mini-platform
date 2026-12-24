@@ -114,6 +114,8 @@ import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
+import { recipePageLinks } from "./pageLinks";
+import { isPageLinksActor } from "@mini/sdk/page-links";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
 import type { SidebarEntry } from "@mini/types";
@@ -1695,6 +1697,14 @@ export default defineWorker<RecipesActions>({
     const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
     const titles = new Map(recipes.map((r) => [r.id, r.title]));
     return routinesScreen(routines, (id) => titles.get(id));
+  },
+
+  /** `page.links` v1: which recipes and routines name a web page, for the Browser acting for the person and nobody else (pageLinks.ts). */
+  async "recipes.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    // The routines as they are kept: there is no need to ask the host's scheduler for this.
+    const [recipes, routines] = await Promise.all([allRecipes(ctx), listRoutinesOnly(ctx)]);
+    return recipePageLinks(recipes, routines);
   },
 
   async "recipes.activity.v1"(input, ctx) {

@@ -1,0 +1,7 @@
+/* What links to this page: rows by app, a title over one muted line, each cut to its line. Tokens only. */
+.mini-menu:has(.pl) { max-height: min(calc(var(--vvh) - 16px), 480px); }
+.pl { flex: none; }
+.pl-app { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-15) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); }
+.pl-app > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl .mi { padding-block: var(--sp-1); }
+.pl .pl-t, .pl .mi .mi-sub { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
