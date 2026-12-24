@@ -523,7 +523,7 @@ Refusals (`detail.reason`), each with a sentence for the person: `address`, `loc
 | `create` | `{url?, bounds:{x,y,w,h}, visible?, private?, agent?, holdDownloads?, startGround?, viewInstance}` (bounds in window CSS px, from the app's `rect`; no `url` or an empty one opens `about:blank`; `visible: false` creates the page hidden, default `true`; `holdDownloads: true` asks that the page's downloads wait for `answerDownload`, § 3.1.1, and must be a boolean; `startGround: "#rrggbb"` (built-in engine; never with `private` or `agent`) keeps each new document of the page behind that colour while the person's look is dark, until the app calls the page's `__miniDarkStart()` or 0.9 s pass, so a white page does not flash at night) | `{id}` |
 | `navigate` | `{id, url}` | `{}` |
 | `setBounds` | `{id, bounds}` | `{}` |
-| `show` / `hide` | `{id}` | `{}` |
+| `show` / `hide` | `{id}`; `show` also `front?` | `{}`. `front: true` puts a native page above the other native pages of its window. Order otherwise follows when each was opened. It takes no keyboard focus, and an off-screen page ignores it |
 | `back` / `forward` | `{id}` | `{navigated}` — boolean; `true` when a history entry exists in that direction and the engine accepts the navigation request, `false` when there is no entry (a no-op). It does not guarantee the page finished loading. Older hosts may return `{}`; treat a missing `navigated` as unknown, not `false`. |
 | `reload` / `stop` | `{id}` | `{}` |
 | `close` | `{id}` | `{}` |
