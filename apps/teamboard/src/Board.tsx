@@ -10,6 +10,7 @@ import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPane
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
+import { useAskedLater } from "./useAskedLater";
 import { notReached, offlineBoard, onlyHere, type Refusal } from "./offlineBoard";
 import { OfflineNote, RefusedNote, WaitingHere, WaitingMark, useOfflineNow } from "./OfflineNotes";
 import { tellRecipes } from "./tellRecipes";
@@ -272,6 +273,9 @@ export const taskOfKey = (key: string): string | undefined => /^task:([A-Za-z0-9
 /** `{ newTask: true }`: a view opened to start a new task (the plus on Board's row while another view has a draft). */
 export const newTaskParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { newTask?: unknown }).newTask === true;
 
+/** `{ milestones: true }`: Check-ins, where a project has no milestone yet, opens the form for the first one here. */
+export const milestonesParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { milestones?: unknown }).milestones === true;
+
 /** `{ requestForm: id }` (Mini's launcher): the form to open over the board. */
 export const formParam = (p: unknown): string | undefined => { const id = p && typeof p === "object" ? (p as { requestForm?: unknown }).requestForm : undefined; return typeof id === "string" ? formOfKey(id) : undefined; };
 /** `{ show: "room" }`: Who has room, asked for from the launcher or the Dashboard's team week. */
@@ -288,13 +292,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
   /** A saved change goes to the task's followers (useFollows.tsx). */
   const hear = useRef<(h: Heard) => void>(() => {});
+  /** What waited here is sent. */
+  const wentOut = useRef<() => void>(() => {});
   /** A team's board also works without a connection (offlineBoard.ts). Around the rest, so that followers and Recipes hear of what was sent, not of what waits. */
   const kept = useMemo(() => {
     if (local) return null;
     const board = offlineBoard(hearing(telling(apiFor(ctx), tellRecipes), (id) => board.known(id) ?? latestBoard.current?.tasks.find((t) => t.id === id), (h) => hear.current(h)), {
       store: viewStore(ctx.workspace), key: `teamboard.offline.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, me: () => whoAmI(ctx.account ?? ""),
       hold: () => { const d = openTaskDraft.current; return d && d.taskId === openIdNow.current && d.read() ? d.taskId : undefined; },
-      onSent: (n) => mini.ui.toast(`Back online. ${n === 1 ? "The change you made offline is" : `The ${n} changes you made offline are`} sent.`),
+      onSent: (n) => { mini.ui.toast(`Back online. ${n === 1 ? "The change you made offline is" : `The ${n} changes you made offline are`} sent.`); wentOut.current(); },
       wake: () => void loadNow.current?.(),
     });
     return board;
@@ -780,7 +786,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const draft = quickAddDraft.current?.();
     if (!draft || draft === "composing" || draft.version !== review.version) return;
     if (!discard) draft.input?.focus({ preventScroll: true });
-    else if (!keepPendingAdd()) switchView(review.to);
+    else if (!keepPendingAdd()) { setAdding(null); switchView(review.to); }
   };
   const chooseSort = (key: string) => {
     // Continue the sort cycle from the latest choice, not the last painted Table.
@@ -800,6 +806,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     setWantTick((n) => n + 1);
   };
   const queueNew = () => { wantNew.current = true; setWantTick((n) => n + 1); };
+  const wantMilestones = useRef(milestonesParam(mini.view.params));
+  useEffect(() => { if (data && wantMilestones.current) { wantMilestones.current = false; setMsManager({ focus: can.write ? "new" : null }); } }, [data, wantTick]);
   const wantPlan = useRef(planParam(mini.view.params)); // Plan today (Labs): asked for by its widget
   useEffect(() => { if (data && wantPlan.current) { wantPlan.current = false; labs.show("plan"); } }, [data, wantTick]);
   // Who has room, asked for from outside. While its Labs switch is off the board says so, and opens it once it is turned on.
@@ -827,6 +835,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const args = (c as { args?: unknown }).args;
     if (roomParam(args)) { setRoomAsked(true); return; }
     if (planParam(args)) { wantPlan.current = true; setWantTick((n) => n + 1); return; }
+    if (milestonesParam(args)) { wantMilestones.current = true; setWantTick((n) => n + 1); return; }
     const t = taskParam(args);
     const form = formParam(args);
     if (t) queueOpen(t);
@@ -1019,10 +1028,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const quietOnly = quiet.only;
   const since = useSinceYou({ on: labs.since, store: prefs, storeKey: seenKey(ctx), boardId: data?.board.id, tasks, columns, doneColumn, meId, readAt: syncedAt }); // Labs
   const sinceOnly = since.only;
-  const isGone = (id: string) => api.task(id).then(() => false, (e: { code?: unknown; status?: unknown }) => e?.code === "not_found" || e?.status === 404);
+  /** Gone for good: a deleted task that can still be brought back keeps what is linked to it. */
+  const isGone = (id: string) => api.task(id).then(() => false, async (e: { code?: unknown; status?: unknown }) =>
+    (e?.code === "not_found" || e?.status === 404) && !(can.restore && (await api.goneTasks?.())?.some((t) => t.id === id)));
   const follows = useFollows({ on: !personal && !!data, ctx, meId, tasks, people, board: data?.board, isGone, canWrite: can.write });
   hear.current = follows.hear;
   const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone }), asked = useRequestMarks(tasks, forms.requests);
+  const later = useAskedLater({ store: prefs, key: `teamboard.asked.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, sentAs: (id) => kept?.sentAs(id), ready: forms.mayAsk && follows.open,
+    mark: async (task, form) => { const done = await forms.asked(task, form); if (done) follows.follow(task, true); return done; } });
+  wentOut.current = later.look;
   /** The request forms are open: on their list, or on the form a link named. */
   const [formsOpen, setFormsOpen] = useState<{ start: string | null } | null>(() => { const start = formParam(mini.view.params); return start ? { start } : null; });
   const commentsOnce = useCommentsOnce(api, tasks);
@@ -1560,6 +1574,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const sendRequest = async (task: NewTask, form: RequestForm): Promise<Task> => {
     const made = await makeSure(task);
     void sync(true);
+    // One that waits here has no id a teammate knows yet: whose request it is goes with it.
+    if (onlyHere(made.id)) { await later.wait(made.id, form); say(`${made.title} waits here until you are online.`); return made; }
     void forms.asked(made.id, form);
     follows.follow(made.id, true);
     say(`${made.title} is on the board. You follow it.`);
@@ -2368,7 +2384,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {data && !personal && labs.view === "room" && (
         <WhoHasRoom api={api} ctx={ctx} tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} today={today} where={subtitle} filtering={filtering}
-          stale={!!boardReadError || !!keptFrom} canWrite={can.write} onHand={handTask} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />
+          stale={!!boardReadError || !!keptFrom} canWrite={can.write} waits={(id) => !!kept?.now().waiting.has(id)} onHand={handTask} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />
       )}
       {roomAt && roomColumn && view === "board" && <RoomPanel key={roomColumn.id} name={roomColumn.name} room={room.of(roomColumn.id)} opener={roomAt.opener} onChoose={(n) => room.choose(roomColumn.id, n)} onClose={() => setRoomAt(null)} />}
       {data && can.write && labs.view === "list" && (
@@ -2400,7 +2416,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {data && !personal && formsOpen && (
         <RequestForms ctx={ctx} store={forms} place={place} addTo={addColumns} columns={columns} doneColumn={doneColumn} people={people} meId={meId} agents={allAgents} today={today} required={requiredDefs}
-          canWrite={can.write} tasks={tasks} start={formsOpen} onSend={sendRequest} onOpen={(id) => { setFormsOpen(null); setOpenId(id); }} onClose={() => { setFormsOpen(null); focusMore(); }} />
+          canWrite={can.write} tasks={tasks} start={formsOpen} sentAs={(id) => kept?.sentAs(id)} onSend={sendRequest} onOpen={(id) => { setFormsOpen(null); setOpenId(id); }} onClose={() => { setFormsOpen(null); focusMore(); }} />
       )}
       {data && !can.write && <NoImport />}
       {data && can.write && (

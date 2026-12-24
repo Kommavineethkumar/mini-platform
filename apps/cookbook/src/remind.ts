@@ -1,6 +1,7 @@
 // The morning reminder: one short notice a day, only when tonight's dinner has something for this person (tonight.ts). Their two settings
 // are what it goes by; the one entry in Mini's schedule follows them. The view keeps that entry, and so does the reminder itself each time
 // it runs, so a change made in Settings or a clock change while the view was closed is put right too.
+import { nextOffsetMinutes } from "@mini/sdk/dates";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { dayOf } from "./days";
 import { refuse } from "./store";
@@ -28,7 +29,7 @@ interface Entry { id: string; enabled?: boolean; tzOffsetMinutes?: number; spec?
 export async function keepReminder(cap: Cap, { on, at }: Reminder): Promise<void> {
   const have = (await cap<{ schedules: Entry[] }>("schedule", "list", {})).schedules.find((s) => s.id === ENTRY);
   if (!on) { if (have) await cap("schedule", "remove", { id: ENTRY }); return; }
-  const tzOffsetMinutes = 0 - new Date().getTimezoneOffset();
+  const tzOffsetMinutes = nextOffsetMinutes(at);
   if (have && have.enabled !== false && have.spec?.at === at && have.tzOffsetMinutes === tzOffsetMinutes) return;
   await cap("schedule", "set", { id: ENTRY, action: ACTION, daily: at, tzOffsetMinutes, catchUp: true, label: LABEL });
 }

@@ -197,7 +197,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
       {result.state === "running" && <p role="status" class="mo-note"><Spinner /> Running…</p>}
       {result.state === "stopped" && <p role="status" class="mo-note">Stopped.</p>}
       {result.state === "done" && (failed
-        ? <Debugger error={failed} source={result.source} onInspect={inspect}
+        ? <Debugger error={failed} source={result.source} printed={result.outcome.printed} onInspect={inspect}
             onCopy={async (text) => announce((await services.copy(text)) ? "Copied." : "Could not copy.")} />
         : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} session={session} onInspect={inspect} again={room.again} />)}
       </Room>

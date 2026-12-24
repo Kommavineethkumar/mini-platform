@@ -2,6 +2,7 @@
 // Tomorrow: Tuscany." Several apps can each send a reminder of their own; this one is for all of them. Off until the person switches it
 // on where the apps are picked. The one entry in Mini's schedule follows that choice: the dialog keeps it, and so does the note itself
 // each time it runs, so a clock change or a switch turned off elsewhere is put right too. Nothing of a date is kept.
+import { nextOffsetMinutes } from "@mini/sdk/dates";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { pickedDates, type DatesDay } from "./datesDay";
 import { labsOf } from "./labs";
@@ -30,7 +31,7 @@ interface Entry { id: string; enabled?: boolean; tzOffsetMinutes?: number; spec?
 export async function keepMorning(cap: Cap, { on, at }: Morning): Promise<void> {
   const have = (await cap<{ schedules?: Entry[] }>("schedule", "list", {})).schedules?.find((s) => s.id === ENTRY);
   if (!on) { if (have) await cap("schedule", "remove", { id: ENTRY }); return; }
-  const tzOffsetMinutes = 0 - new Date().getTimezoneOffset();
+  const tzOffsetMinutes = nextOffsetMinutes(at);
   if (have && have.enabled !== false && have.spec?.at === at && have.tzOffsetMinutes === tzOffsetMinutes) return;
   await cap("schedule", "set", { id: ENTRY, action: MORNING_ACTION, daily: at, tzOffsetMinutes, catchUp: true, label: "Morning note" });
 }
