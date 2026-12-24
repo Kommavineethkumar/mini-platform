@@ -73,6 +73,7 @@ import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
 import type { KnownWord } from "./wordMarks";
 import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
+import type { PickedItem } from "./sharedPick";
 import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
@@ -828,7 +829,11 @@ export interface ApprovalRequest {
 
 /** Who made a browsing-history visit (D7). A private tab is never recorded, so there is no `private` value. */
 export interface HistoryActor { kind: "person" | "agent"; run?: string; app?: string }
-export interface HostHistoryEntry { id: string; url: string; title: string; visitedAt: number; actor: HistoryActor }
+export interface HostHistoryEntry {
+  id: string; url: string; title: string; visitedAt: number; actor: HistoryActor;
+  /** The workspace the visit was made in, when the Browser said it (Labs: History by workspace). Answered to the shell and the Browser only, never to an agent. */
+  workspace?: string;
+}
 
 export interface ActivityEvent {
   id: string; at: number; actor: Actor; appId?: string; kind: string; action?: string; summary: string;
@@ -984,6 +989,8 @@ export type BridgeMessage =
   | { mini: 1; type: "beside.list"; id: string }
   | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string })[] }
   | { mini: 1; type: "beside.note"; note: { id: string; title: string } | null }
+  // The Browser only (Labs `labs.pieces`, docs/design/live-pieces.md): its live pieces, how many the sidebar has and how tall, an address for a tab, or that a piece's window can close.
+  | { mini: 1; type: "pieces"; side?: number; height?: number; open?: { url: string; profile?: string }; close?: true }
   // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks
   // how many there are, `places.read` reads `room` in them, on the person's press; shell → app the answers. Only for the apps the shell lists.
   | { mini: 1; type: "places.count"; id: string }
@@ -1117,6 +1124,10 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
+  // `mini.shared.pick` (app → shell, right after a press in that frame): the person chooses one of the team's items in Mini's own list. The
+  // answer has the one they chose, or `null`: closed, not asked by a press, or another list is open. An older shell does not answer.
+  | { mini: 1; type: "shared.pick"; id: string; title?: string }
+  | { mini: 1; type: "shared.picked"; re: string; item: PickedItem | null }
   // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
   // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
   | { mini: 1; type: "pages.into"; into: PagesInto | null }

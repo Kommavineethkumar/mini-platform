@@ -60,6 +60,8 @@ const BILLS = [
 ];
 const SPENDING = Array.from({ length: 48 }, (_, i) => ({ id: `s_${i}`, date: `2026-03-${String(1 + (i % 12)).padStart(2, "0")}`, amount: 40 + ((i * 37) % 300), what: ["vegetables", "bus fare", "coffee", "milk and bread"][i % 4], category: ["Groceries", "Transport", "Food", "Groceries"][i % 4] }));
 const GROCERIES = SPENDING.filter((s) => s.category === "Groceries").reduce((n, s) => n + s.amount, 0);
+const SPENT = SPENDING.reduce((n, s) => n + s.amount, 0);
+const TO_COME = BILLS.filter((b) => b.date.startsWith("2026-03")).reduce((n, b) => n + b.amount, 0);
 const BOARD = [
   { id: "t_tap", title: "Fix the tap", column: "Doing", due: "2026-03-13", assignee: null },
   { id: "t_tax", title: "Tax papers", column: "To do", due: "2026-03-31", assignee: null },
@@ -203,6 +205,15 @@ export const TASKS: EvalTask[] = [
       yield* m.say(`You spent ${yield* m.read(month, /"name":\s*"Groceries",\s*"total":\s*(\d+)/, "Groceries")} on groceries this month.`);
     }],
     check: (w, e) => [finished(e), says(e, digits(GROCERIES)), changed(w, 0)],
+  },
+  {
+    id: "what is left this month", group: "Everyday", live: true, says: ["What do I have left this month once the bills are paid?"], home: { spending: SPENDING, bills: BILLS },
+    play: [function* (m) {
+      const all = yield* m.use("spending.overview.v1", {});
+      const left = yield* m.read(all, /"left":\s*(-?\d+)/, "left"), spent = yield* m.read(all, /In Spending: ₹(\d+)/, "spent"), bills = yield* m.read(all, /still to come: ₹(\d+)/, "bills");
+      yield* m.say(`₹${left} of your ₹60,000: ₹${spent} is spent and ₹${bills} in bills is still to come.`);
+    }],
+    check: (w, e) => [finished(e), says(e, digits(60_000 - SPENT - TO_COME)), says(e, digits(SPENT)), says(e, digits(TO_COME)), changed(w, 0)],
   },
   {
     id: "bills and a reminder", group: "Everyday", live: true, says: ["Which bills are due in the next 7 days? Remind me about the biggest one tomorrow at 9 AM."], home: { bills: BILLS },

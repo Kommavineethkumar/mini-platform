@@ -106,10 +106,14 @@ export function plannedToday(events: Stored[], now: number, incomplete = false):
 // ------------------------------------------------------------------ in the event's dialog
 
 /** The apps whose things an event can open, as a person says them. An event for any other app but Reader says nothing about it. */
-export const CANVAS_APP = "dev.mini.canvas";
-const APPS: ReadonlyMap<string, { thing: string; name: string }> = new Map([[BOARD_APP, { thing: "task", name: "Board" }], [CANVAS_APP, { thing: "note", name: "Canvas" }]]);
+export const CANVAS_APP = "dev.mini.canvas", TERMINAL_APP = "dev.mini.terminal";
+const APPS: ReadonlyMap<string, { thing: string; place: string }> = new Map([
+  [BOARD_APP, { thing: "task", place: "on Board" }],
+  [CANVAS_APP, { thing: "note", place: "on Canvas" }],
+  [TERMINAL_APP, { thing: "command", place: "in Terminal" }],
+]);
 
-/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, or "PDF" for one Reader made. */
+/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, "command" for one Terminal keeps, or "PDF" for one Reader made. */
 export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string => (about?.app === READER_APP ? "PDF" : about && APPS.get(about.app)?.thing) ?? "task";
 
 /** Reader's events are for several things, told apart by how their id begins (`<what>:<id>`). One not known here says nothing. */
@@ -122,7 +126,7 @@ export const aboutSaid = (about: EventAbout | undefined): string | null => {
     return Object.hasOwn(FROM_READER, what) ? FROM_READER[what] ?? null : null;
   }
   const app = about && APPS.get(about.app);
-  return app ? `For a ${app.thing} on ${app.name}:` : null;
+  return app ? `For a ${app.thing} ${app.place}:` : null;
 };
 
 /** The Board task a block of time is for, or null. */

@@ -11,13 +11,18 @@
 .home-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .home-card { min-width: 0; display: flex; flex-direction: column; padding-bottom: var(--sp-2); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); overflow: hidden; }
 .home-card::before { content: ""; flex: none; width: max(var(--sp-3), var(--share)); height: var(--bw-heavy); background: var(--app); }
-.home-card-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4) var(--sp-2); }
-.home-card-name { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4) var(--sp-2); }
+.home-card-name { flex: 1 1 5em; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-card-n { flex: none; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .home-card-rows { list-style: none; margin: 0; padding: 0; }
 .home-card .home-row { gap: var(--sp-25); min-height: var(--hit); padding: var(--sp-1) var(--sp-4); }
 .home-card .home-row-title { flex: 1; min-width: 0; font-weight: var(--fw-regular); }
 .home-card .home-row-sub { flex: none; }
+/* Changed since the person was last in the project: in words, beside a dot. The words go under a long name when there is no room. */
+.home-card .home-row[data-news] { flex-wrap: wrap; }
+.home-card .home-row[data-news] > .home-row-title { flex-basis: 7em; }
+.home-card .home-changed { display: inline-flex; align-items: center; gap: var(--sp-15); margin-inline-start: auto; color: var(--ink); font-weight: var(--fw-medium); }
+.home-changed::before { content: ""; flex: none; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--app); }
 .home-card .btn.home-card-more { align-self: flex-start; margin: var(--sp-1) var(--sp-2) 0; }
 
 /* Two columns: with an odd number of cards the largest takes the first line, so none stands beside a gap. */
@@ -40,5 +45,5 @@
 :root[data-motion="reduced"] .home-cards { animation: none; }
 @media (forced-colors: active) {
   .home-card, .home-none { border: var(--bw) solid ButtonText; }
-  .home-card::before { background: ButtonText; }
+  .home-card::before, .home-changed::before { background: ButtonText; }
 }

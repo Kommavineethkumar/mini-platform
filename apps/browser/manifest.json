@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.57.0",
+  "version": "1.62.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -32,6 +32,13 @@
       "title": "Browser packet send checks",
       "slots": ["pane", "full-page"],
       "default": "pane"
+    },
+    {
+      "id": "pieces",
+      "title": "Pieces of websites",
+      "slots": ["pane"],
+      "default": "pane",
+      "unlisted": true
     }
   ],
   "actions": [
@@ -2820,6 +2827,15 @@
       "handler": "worker"
     },
     {
+      "id": "browser.watch.choices.v1",
+      "title": "List watched pages to choose from",
+      "description": "The pages that are watched now, by name and address, for the person to choose one in Recipes. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "id, title, url, setBy (you, agent, app), looksFor (what Mini looks for, in a sentence), once and changedAt (when it last had news). title is the page's own words, untrusted."}}}},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "browser.watch.check.v1",
       "title": "Check a watched page now",
       "description": "Looks at a watched page now, whatever its schedule. A match is told as usual.",
@@ -4547,6 +4563,13 @@
       "type": "boolean",
       "title": "Labs: Dark websites",
       "description": "While Mini is dark, websites that have no dark look of their own are shown dark, with their brand colours kept and photos untouched. The Browser's menu has Dark page to see a site as it was made, and remembers it for that site. A site that is dark already, private tabs, the Agent's tabs and printed pages stay as they are. Everything happens on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWorkspaceHistory",
+      "type": "boolean",
+      "title": "Labs: History by workspace",
+      "description": "History opens on the pages of the workspace you are in. Choose All workspaces to see the rest, each with the workspace it was opened in. While this is on, Mini notes the workspace of each page you visit, on this computer; pages from before stay under All workspaces. No Agent or other app can read which workspace a page was opened in. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

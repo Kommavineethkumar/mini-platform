@@ -362,23 +362,23 @@ shell test suite.
 ## Ambient rim (`command.html#ambient`)
 - Switch: Settings › Labs › Ambient rim (`labs.rim`), off by default. Display only: it reads state the shell already has and changes
   nothing the Agent may do; nothing is sent.
-- A soft light on the edge of the pane where something is happening, so you can tell which pane is busy without reading. One colour,
-  pace and glyph per kind: working (the agent's orange, slow breath, the agent mark), waiting on you (blue, steady, a hand), listening
-  (green, quick breath, a microphone). The word also joins the pane's accessible name ("Browser, Waiting on you"). When a pane has
+- A thin, still line in the header of the pane where something is happening, so you can tell which pane is busy without reading. One
+  colour and glyph per kind: working (the agent's orange, the agent mark), waiting on you (blue, a hand), listening (green, a microphone). The word also joins the pane's accessible name ("Browser, Waiting on you"). When a pane has
   several, waiting on you wins, then listening, then working. The focused pane of several is dimmed.
 - What lights which pane (state/rim.ts `rimByPane`): an app's island state (needs, listening, working) lights every pane of that app;
   live activities of kind agent, progress and download light it as working, recording as listening (ended ones, timers, media and
   calls do not); the Browser pane whose tab the Agent holds (`toolbar.state.agent`, Visible hands' pane) is working; each pending
   request lights one pane, the app it is about (for the Agent's own requests, the Browser tab its hands are in), else the asker's;
   the app the microphone bridge records for, and the Agent pane Voice's words go to (Talk and point's target) while Voice listens.
-- Drawn in shell chrome only: a ring on the pane box under the frame layer (z 1), so it shows along the pane header's top edge and
-  corners and never lands on a page, native or not. A view alone on the stage has no header, so the top bar's bottom edge carries its
-  light, drawn inside the bar, with the glyph beside the view's name.
+- Drawn in shell chrome only: a flat line along the bottom edge of the pane's own header, so it is whole at any width and never lands on a
+  page, native or not, with the glyph after the header's words (in a theme frame's own head the glyph stands on the line). A view alone
+  on the stage has no header, so the top bar's bottom edge carries its line, with the glyph beside the view's name. Until December 24,
+  2026 it was a pulsing ring with an inner glow; the page covered all of it but the header, so a split showed a glowing half frame.
 - Only ever quieter: out while Mini is locked, Presenting is on, Glance-safe says sharing or away, or Voice holds the whole stage;
   someone beside you gets Whisper whatever you chose. Strength is Whisper (default) or Clear, from the palette ("Ambient rim: clear"),
-  kept in `localStorage["mini.rim.v1"]`. Reduced motion draws it still; forced colours draw a solid system-colour ring with the glyph.
+  kept in `localStorage["mini.rim.v1"]`. Nothing moves; forced colours draw a solid system-colour line with the glyph.
 - Missing: the light does not reach the pane body (the frame layer and native pages sit above the shell, and the seams are 1 px), so
-  a very short header shows little; click-the-glow-to-jump is the header's usual press (it focuses the pane), with no own target;
+  the header is all there is to draw on; the Agent's side column has the app's own header, which says Working itself, and no line; click-the-glow-to-jump is the header's usual press (it focuses the pane), with no own target;
   window full screen does not put it out (the hub lists it as a trade-off; it would hide the feature for people who live in full
   screen); the strength has no Settings row, only the palette; two panes of one app both light for an app-level state, because the
   island says only which app; the Tide's ranking is not shared yet (CRITIQUE.md asks for one glance model). Not yet looked at in a

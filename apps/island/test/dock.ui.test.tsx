@@ -115,10 +115,13 @@ it("offers a timer from the resting pill, only where the shell can start one", a
   expect(pill.getAttribute("aria-label")).toBe("Mini is idle. Start a timer");
   await act(() => pill.click());
   const card = need(root.querySelector('[role="dialog"]'));
-  expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["5 min", "10 min", "25 min", "Reminders"]);
+  expect([...card.querySelectorAll("button")].map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["5 min", "10 min", "25 min", "Stopwatch", "Reminders"]);
   await act(() => need(card.querySelector<HTMLButtonElement>("button:nth-of-type(2)")).click());
   expect(sdk.act).toHaveBeenCalledWith("action", "core.timer/@new", "10");
   expect(root.querySelector('[role="dialog"]')).toBeNull();
+  await act(() => pill.click());
+  await act(() => need(root.querySelector<HTMLButtonElement>('[role="dialog"] button:nth-of-type(4)')).click());
+  expect(sdk.act).toHaveBeenLastCalledWith("action", "core.timer/@new", "stopwatch");
 });
 
 it("closes the timer card once something runs", async () => {
@@ -126,5 +129,20 @@ it("closes the timer card once something runs", async () => {
   await act(() => render(<Dock {...props} />, root));
   await act(() => need(root.querySelector<HTMLButtonElement>("button.pill")).click());
   await act(() => render(<Dock {...props} items={entries().slice(0, 1)} />, root));
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("stays open for a timer's own buttons, and closes for any other", async () => {
+  const [run] = entries();
+  const watch: PresentedActivity = { ...run!, key: "core.stopwatch/stopwatch", appId: "core.stopwatch", kind: "timer", title: "Stopwatch", startedAt: Date.now(), actions: [{ id: "lap", label: "Lap" }] };
+  const props: DockProps = { items: [watch], max: 3, voiceUp: false, voiceButton: false, collapse: { current: null }, onStartVoice: vi.fn(), timers: true };
+  const press = (label: string) => act(() => need([...root.querySelectorAll<HTMLButtonElement>("button.act")].find((b) => b.textContent === label) ?? null).click());
+  await act(() => render(<Dock {...props} />, root));
+  await act(() => need(root.querySelector<HTMLButtonElement>("button.pill")).click());
+  await press("Lap"); await press("Lap");
+  expect(sdk.act.mock.calls).toEqual([["action", watch.key, "lap"], ["action", watch.key, "lap"]]);
+  await act(() => render(<Dock {...props} items={[{ ...run!, actions: [{ id: "stop", label: "Stop" }] }]} />, root));
+  if (!root.querySelector('[role="dialog"]')) await act(() => need(root.querySelector<HTMLButtonElement>("button.pill")).click());
+  await press("Stop");
   expect(root.querySelector('[role="dialog"]')).toBeNull();
 });

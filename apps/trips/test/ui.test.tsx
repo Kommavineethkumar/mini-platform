@@ -14,6 +14,7 @@ import { fakeSchedule } from "./schedule";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
+  handled: {} as Record<string, (input: unknown) => unknown>,
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), params: {} as Record<string, unknown>,
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown, openView: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   const on = (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
-    app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, ui: { setTitle: shell.setTitle, openView: shell.openView }, typed: () => ({ call }), call, on,
+    handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, ui: { setTitle: shell.setTitle, openView: shell.openView }, typed: () => ({ call }), call, on,
     onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
@@ -97,10 +98,42 @@ describe("the trips", () => {
     await press("Undo");
     expect(text()).toContain("Where to next?");
   });
-  it("takes a trip without dates, from a starter", async () => {
+  it("makes a trip with its days and a packing list from one line", async () => {
     await mount();
-    await press("Family visit");
-    expect(field("Name").value).toBe("Family visit");
+    await type("Where to and when", "Lisbon 3 to 7 June");
+    expect(text()).toContain("Lisbon, 3 to 7 June, 4 nights");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Warm")?.click(); });
+    await act(async () => { field("Where to and when").form?.requestSubmit(); }); await settle(20);
+    expect(focused()).toBe("Lisbon");
+    expect(text()).toContain("In 4 weeks");
+    expect(text()).toMatch(/Added: Lisbon.*With \d\d things to pack/);
+    for (const day of ["Thu 3 Jun", "Mon 7 Jun"]) expect(text()).toContain(day);
+    await press("Packing");
+    expect(text()).toContain("Sun hat");
+    await press("Undo");
+    expect(text()).toContain("Where to next?");
+  });
+  it("starts from a line with days that can be typed over, and can leave the packing list out", async () => {
+    await mount();
+    await press("Weekend away");
+    expect(field("Where to and when").value).toBe("Weekend away 14 to 16 May");
+    await act(async () => { document.querySelector<HTMLElement>('.tr-first input[type="checkbox"]')?.click(); });
+    await press("Make trip"); await settle(20);
+    expect(text()).toContain("In 9 days · 14 to 16 May");
+    await press("Packing");
+    expect(text()).toContain("Nothing on the packing list yet");
+  });
+  it("has the line ready when Mini asks for the first step, and leaves trips alone", async () => {
+    await mount({ startWith: "first" });
+    expect(focused()).toBe("Where to and when");
+    await tuscany(); await act(async () => { render(null, root); }); await mount({ startWith: "first" });
+    expect(part("Tuscany")).toContain("In 9 days");
+    expect(root.querySelector(".tr-first")).toBeNull(); expect(dialog()).toBeNull();
+  });
+  it("takes a trip without dates", async () => {
+    await mount();
+    await press("Add trip");
+    await type("Name", "Family visit");
     await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Not sure yet")?.click(); });
     await type("When, roughly", "Some time in May");
     await save();
@@ -454,6 +487,14 @@ describe("calendar files", () => {
     await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
     await settle(20);
   };
+  it("shows a file brought in from Mini in the same window, adds nothing by itself, and is turned away while a window is open", async () => {
+    await mount();
+    const bring = async (id: string): Promise<unknown> => { let said: unknown; await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File([FILE], "trip.ics") }); }); await settle(20); return said; };
+    expect(await bring("1")).toEqual({ taken: true });
+    const shown = (document.querySelector('[role="dialog"]')?.textContent ?? "").replace(/\s+/g, " ");
+    expect(shown).toContain("1 booking and 1 thing on the plan to add.");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Trips first." });
+  });
   it("makes a trip from a file on the empty screen, opens it, and goes back to the list with Undo", async () => {
     await mount();
     await press("Import it");

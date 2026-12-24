@@ -31,6 +31,7 @@
 // Artifacts in --out: metrics.json, checks.json, summary.txt, portal-*.log, host-*.log, *.file.log (scrubbed). Credentials (setup code,
 // passwords, invite, shell, app and portal tokens) are never printed or written: redact() scrubs every value the harness saw,
 // and a last check greps --out for each one.
+import { browserMenuRow } from "./lib.mjs";
 import { measurePortalLoad, portalLoadPlan } from "./collab-load.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign as cryptoSign } from "node:crypto";
@@ -251,7 +252,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext, linkContext, parseOpenLink, placeParams } from "../../ui/shell/src/state/openLink.ts"; export { encodeLink, linkIsHere, linkOfParams, placeOf } from "../../apps/canvas/src/links.ts"; export { inviteLink, invitePlaceOf, readInvite } from "../../apps/creative/src/invite.ts"; export { chatLink } from "../../apps/agent/src/core/chatLink.ts"; export { itemLine } from "./src/conversations.ts"; export { activityId, activityValue, changedItems, newsLine, nextEntry, parseSlot, thinned } from "../../ui/shell/src/state/teamActivityLogic.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { applyChange, entryValue, parseEntry } from "@mini/types/discussionIndex"; export { lineOf, taskNotes } from "../../ui/shell/src/state/itemThreadLogic.ts"; export { isAway, isOver, parseStatus, statusEntryId, statusValue, statusWords, tomorrow } from "../../ui/shell/src/state/teamStatusLogic.ts"; export { waitsOnYou, whyWaits } from "../../ui/shell/src/state/beforeYouGoLogic.ts"; export { cameNow, cameWords, covers, keptAfter } from "../../ui/shell/src/state/awayHandedLogic.ts"; export { HANDOVER_SUBJECT, handoverBody } from "./src/conversations.ts"; export { QUESTION_SUBJECT, answerWords, askId, askValue, askedElsewhere, decidedLine, namesOf, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, resultWords, tallyOf, tidyOps, waiting, winnerOf } from "../../ui/shell/src/state/itemQuestionLogic.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext, linkContext, parseOpenLink, placeParams } from "../../ui/shell/src/state/openLink.ts"; export { encodeLink, linkIsHere, linkOfParams, placeOf } from "../../apps/canvas/src/links.ts"; export { inviteLink, invitePlaceOf, readInvite } from "../../apps/creative/src/invite.ts"; export { chatLink } from "../../apps/agent/src/core/chatLink.ts"; export { itemLine } from "./src/conversations.ts"; export { activityId, activityValue, changedItems, newsLine, nextEntry, parseSlot, thinned } from "../../ui/shell/src/state/teamActivityLogic.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { applyChange, entryValue, parseEntry } from "@mini/types/discussionIndex"; export { lineOf, taskNotes } from "../../ui/shell/src/state/itemThreadLogic.ts"; export { isAway, isOver, parseStatus, statusEntryId, statusValue, statusWords, tomorrow } from "../../ui/shell/src/state/teamStatusLogic.ts"; export { knownZone, parseZone, zoneEntryId, zoneValue } from "@mini/types/teamZone"; export { oddSays, thereNow } from "../../ui/shell/src/state/teamZoneLogic.ts"; export { waitsOnYou, whyWaits } from "../../ui/shell/src/state/beforeYouGoLogic.ts"; export { cameNow, cameWords, covers, keptAfter } from "../../ui/shell/src/state/awayHandedLogic.ts"; export { HANDOVER_SUBJECT, handoverBody } from "./src/conversations.ts"; export { QUESTION_SUBJECT, answerWords, askId, askValue, askedElsewhere, decidedLine, namesOf, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, resultWords, tallyOf, tidyOps, waiting, winnerOf } from "../../ui/shell/src/state/itemQuestionLogic.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3186,8 +3187,8 @@ async function browserWalkthrough() {
     const openDialog = async (v) => {
       await until("the Live walkthrough menu item", async () => {
         await v.page.getByTestId("band-more").click();
-        const item = v.page.getByRole("menuitem", { name: /Live walkthrough/ });
-        if (await item.count()) { await item.first().click(); return true; }
+        const item = await browserMenuRow(v.page, /Live walkthrough/);
+        if (item) { await item.click(); return true; }
         await v.page.keyboard.press("Escape");
         return false;
       }, 20000, 500);
@@ -3792,6 +3793,9 @@ async function teamShelf() {
  * name in the value), it ends by itself and its owner takes it away without touching a newer one, and a viewer reads it and cannot
  * write. Entries are written and read with the shell's own module (state/teamStatusLogic.ts).
  *
+ * Their time zone stands in the same room under an id of its own ("Their time of day"; state/teamZoneLogic.ts): read as theirs while
+ * they are away, passed over by whoever reads statuses, never somebody else's word, and gone when they take it back.
+ *
  * "Before you go" goes with it: what waits on the person who said they are away (from the index, their notifications and the room of
  * questions, with state/beforeYouGoLogic.ts), handing one of it over, who covers for them, and what came of it when they are back
  * (state/awayHandedLogic.ts). The step itself is not driven here.
@@ -3844,6 +3848,24 @@ async function teamStatus() {
   must((await read(VW)).get(alice)?.text === "At a customer", "the viewer cannot read a status");
   const refused = await VW.call("POST", core(VW, "/ops"), { session: "e2e-status-v", ops: [{ ...say("Here"), id: sdk.statusEntryId(await userOf(VW)) }] }, { allow: ["*"] });
   must(refused.status === 403 && refused.json?.error?.detail?.code === "collab_forbidden", "a viewer could write a status", [refused.status, refused.json]);
+
+  // Alice's zone, written beside her status: Bob's shell hears it, reads the time there from it, and it is no status to anybody.
+  const zoneId = sdk.zoneEntryId(alice), KOLKATA = "Asia/Kolkata", late = Date.parse("2026-12-23T18:10:00Z"), tz = now();
+  const zones = async (h) => new Map((await raw(h)).map(([k, e]) => sdk.parseZone({ id: k, value: e.value, seq: e.seq, by: e.by })).filter(Boolean).map((z) => [z.who, z.zone]));
+  must((await write(A, [{ op: "set", id: zoneId, value: sdk.zoneValue(KOLKATA) }])).applied?.length === 1, "a time zone was refused");
+  const zoned = await B.shellRec.wait("B's shell to hear of the zone", (ev) => ev.type === "portal.collab.ops" && ev.target?.id === "core/status" && ev.data?.ops?.some((o) => o.id === zoneId), 10000, tz);
+  must(sdk.parseZone(zoned.ev.data.ops.find((o) => o.id === zoneId))?.who === alice, "the zone did not come as Alice's own", zoned.ev.data);
+  for (const h of [B, VW]) must((await zones(h)).get(alice) === sdk.knownZone(KOLKATA), "Alice's zone is not read", [...(await zones(h))]);
+  const said = sdk.oddSays([{ name: "Alice", there: sdk.thereNow((await zones(B)).get(alice), late, "Europe/Berlin") }]);
+  must(/^It is 11:40\sPM for Alice\.$|^It is 23:40 for Alice\.$/.test(said), "Bob does not read that it is late for Alice", said);
+  must((await read(B)).size === 2 && (await read(B)).get(alice)?.text === "At a customer", "the zone changed what is read as a status", [...(await read(B))]);
+  // One Bob writes for her is nobody's, and one that is no zone is none. She takes hers back.
+  await write(B, [{ op: "set", id: zoneId, value: sdk.zoneValue("America/New_York") }, { op: "set", id: sdk.zoneEntryId(bob), value: sdk.zoneValue("<b>Mars/Olympus</b>") }]);
+  must((await zones(A)).size === 0, "a zone counts that is somebody else's word, or none", [...(await zones(A))]);
+  await write(A, [{ op: "set", id: zoneId, value: sdk.zoneValue(KOLKATA) }]);
+  await write(A, [{ op: "del", id: zoneId }]);
+  await write(B, [{ op: "del", id: sdk.zoneEntryId(bob) }]);
+  must(!(await raw(B)).some(([k]) => k.startsWith("zone:")), "a zone that was taken back is still there", await raw(B));
 
   // Before she goes: Bob has handed her one thing, named her in another, asked a question in a third, and talked to nobody in a fourth.
   const org = (h, method, path, body) => h.call(method, `/api/v1/portal/${h.acct}/orgs/${enc(ORG)}/${path}`, body);
