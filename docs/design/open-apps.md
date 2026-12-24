@@ -90,7 +90,7 @@ The sidebar follows the pane you are in, also with two panes of one app.
 * Going back to one pane (or from three to two) keeps the pane you are in.
 * A Browser tab belongs to no pane for good. A tab that was opened in another pane, or in one closed since, comes to the pane you are in with its page as it was: not loaded again, and what you typed in it kept.
 * A row pressed while its app is still starting waits for it: an app is ready before it answers for its rows, so the shell asks again for a few seconds. A later press wins, and so does going to another app.
-* A tab in a window of its own carries the mark of a window, and a press brings that window forward, on that tab. The page stays there.
+* A tab in a window of its own carries the mark of a window, and a press brings that window forward, on that tab. The page stays there. The other way round is the same: in that window's sidebar, a tab the main window holds carries the mark, and a press brings the main window forward on it.
 
 Each view says which row it shows, because the views of one app publish one list between them (CONTRACT § 3.4, `sidebar.shows`).
 
@@ -105,7 +105,7 @@ Each view says which row it shows, because the views of one app publish one list
 | Keys and the command bar | `ui/shell/src/frame/openAppsCommands.ts` |
 | The list follows the app in front | `ui/shell/src/frame/sidebar/useFrontReveal.ts` |
 | Another view, a row's own view, the plus | `ui/shell/src/frame/sidebar/commands.ts` |
-| A tab in a window of its own | `ui/shell/src/state/tabWindow.ts` |
+| A tab in a window of its own | `ui/shell/src/state/tabWindow.ts`, `ui/shell/src/frame/sidebar/tabFromWindow.ts` |
 | Which row each pane shows | `ui/shell/src/state/viewRows.ts` |
 | Builder's rows | `apps/builder/src/core/sideRows.ts`, `apps/builder/src/ui/useSideRows.ts` |
 | Canvas's boards | `apps/canvas/src/boards.ts`, `apps/canvas/src/useBoards.ts` |

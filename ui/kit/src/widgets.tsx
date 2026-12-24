@@ -15,6 +15,7 @@ import { useState } from "preact/hooks";
 import { BotAvatar } from "./botAvatar";
 import { Icon } from "./components";
 import { ICONS } from "./icons";
+import { localKeys } from "./platform";
 
 export type WgSize = "s" | "m" | "l" | "xl";
 export type WgMode = "auto" | "light" | "dark";
@@ -208,7 +209,7 @@ function Row({ it, act, now, timeline, isNow }: { it: WgItem; act?: WgActions; n
         <span class="wv-title">{it.title}</span>
         {timeline && typeof it.time === "number"
           ? <span class={`wv-when num${isNow ? " wv-accent" : ""}`}><Icon name="clock" size={11} />{wgWhen(it.time, now)}{it.subtitle ? ` · ${it.subtitle}` : ""}</span>
-          : it.subtitle && <span class="wv-sub">{it.subtitle}</span>}
+          : it.subtitle && <span class="wv-sub">{localKeys(it.subtitle)}</span>}
       </span>
       {it.badge && <span class="wv-badge num" title={it.badge} data-tint={it.tint} style={it.tint ? { color: tintVar(it.tint) } : undefined}>{it.badge}</span>}
       {!timeline && typeof it.time === "number" && <span class="wv-time num">{wgAgo(it.time, now)}</span>}
@@ -546,7 +547,7 @@ export function RedactedBody({ lines, note, rows = 3 }: { lines: { text?: string
 
 /** A widget at the `glance` level: one short line (and an icon), never an item. */
 export function GlanceBody({ text, icon, tint }: { text: string; icon?: string; tint?: string }) {
-  return <div class="wv wv-glance" data-tint={tint}>{knownIcon(icon) && <Icon name={icon!} size={16} />}<span>{text}</span></div>;
+  return <div class="wv wv-glance" data-tint={tint}>{knownIcon(icon) && <Icon name={icon!} size={16} />}<span>{localKeys(text)}</span></div>;
 }
 
 /** A widget hidden for the audience (locked, presenting). */

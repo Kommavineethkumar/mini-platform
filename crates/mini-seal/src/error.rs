@@ -4,6 +4,9 @@
 
 use crate::keyring::SlotKind;
 
+/// What people call the place that keeps passwords for them: a keyring on Linux (GNOME Keyring, KWallet), a keychain elsewhere.
+pub const STORE: &str = if cfg!(target_os = "linux") { "keyring" } else { "keychain" };
+
 pub type Result<T, E = SealError> = std::result::Result<T, E>;
 
 #[derive(Debug, thiserror::Error)]
@@ -55,21 +58,21 @@ pub enum SealError {
     WrongPassphrase,
     #[error("Use a passphrase of at least {min} characters.")]
     PassphraseTooShort { min: usize },
-    #[error("Choose a passphrase: this computer has no keychain that Mini can use ({0}).")]
+    #[error("Choose a passphrase: this computer has no {store} that Mini can use ({0}).", store = STORE)]
     NeedsPassphrase(String),
-    #[error("The key stored in this computer's keychain no longer opens the key file.")]
+    #[error("The key stored in this computer's {store} no longer opens the key file.", store = STORE)]
     OsKeyMismatch,
-    #[error("The key is missing from this computer's keychain (it was reset, or this data came from another computer).")]
+    #[error("The key is missing from this computer's {store} (it was reset, or this data came from another computer).", store = STORE)]
     OsKeyMissing,
-    #[error("This computer's keychain refused access.")]
+    #[error("This computer's {store} refused access.", store = STORE)]
     OsAccessDenied,
-    #[error("This computer's keychain is not available: {0}.")]
+    #[error("This computer's {store} is not available: {0}.", store = STORE)]
     OsUnavailable(String),
     #[error(
-        "A key is already stored under this name in the keychain; Mini will not overwrite it."
+        "A key is already stored under this name in the {store}; Mini will not overwrite it.", store = STORE
     )]
     OsKeyExists,
-    #[error("The keychain reported a problem: {0}.")]
+    #[error("The {store} reported a problem: {0}.", store = STORE)]
     OsStore(String),
 
     // ---- recovery key and passphrase

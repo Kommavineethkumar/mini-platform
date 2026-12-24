@@ -3,6 +3,7 @@
 // This file is the pure part: what the live line over the box says, what is said once a request is answered, and the
 // shorter words the box shows while a run goes. Nothing here answers a request: a request is still allowed or denied in
 // the shell's review, exactly as from the card in the thread (see AskCard.tsx).
+import { isApplePlatform } from "@mini/kit";
 import { numbersMasked } from "../core/stain-number";
 import type { RiskClass, Run, Step } from "../core/types";
 
@@ -109,7 +110,7 @@ export function recognitionCtor(win: unknown = typeof window === "undefined" ? u
 /** Why dictation stopped, in words, for a code the recognizer gave. */
 export function dictationError(code: string): string {
   switch (code) {
-    case "not-allowed": case "service-not-allowed": return "Dictation needs the microphone. Allow it for Mini in System Settings › Privacy & Security › Microphone.";
+    case "not-allowed": case "service-not-allowed": return `Dictation needs the microphone. Allow it for Mini in ${isApplePlatform() ? "System Settings › Privacy & Security › Microphone" : "your computer's privacy settings"}.`;
     case "audio-capture": return "No microphone was found.";
     case "network": return "Dictation could not reach its speech service.";
     case "no-speech": return "No speech was heard.";

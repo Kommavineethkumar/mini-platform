@@ -52,7 +52,7 @@ describe("labs", () => {
   });
 
   it("only fully working labs are on by default, and each can be turned off", () => {
-    expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["kin", "point", "touch", "bar", "premended", "gravity", "tide", "receipt", "a11ypreview"]);
+    expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["kin", "point", "touch", "bar", "premended", "gravity", "tide", "receipt", "a11ypreview", "nocode"]);
     expect(coreLabsFrom({ "labs.bar": false, labs: { touch: false } })).toMatchObject({ bar: false, touch: false, point: true });
   });
 

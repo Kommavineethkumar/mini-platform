@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Disclosure, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, useListMotion } from "@mini/kit";
+import { useKeepFocus } from "./keepFocus";
 import { explain, personal, type Context } from "./core";
 import type { CheckRun, Digest, GatheredInputs, Member, ProjectCheck } from "./projectcheck";
 
@@ -62,7 +63,7 @@ function Gathered({ g }: { g: GatheredInputs }) {
 }
 
 export function CheckPanel({ ctx }: { ctx: Context }) {
-  if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in an organisation workspace. Open a project first.</p></section>;
+  if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in a team workspace. Open a project first.</p></section>;
   return <ScopedCheckPanel key={JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project])} project={ctx.project} />;
 }
 
@@ -97,6 +98,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
     removalRef.current = review;
     setRemoval(review);
   };
+  // The question takes focus on the answer that changes nothing; Escape gives it.
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { if (removal) panel.current?.querySelector<HTMLElement>(".confirm-removal button")?.focus(); }, [removal]);
+  useKeepFocus(panel, busy || schedules.state === "loading");
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     if (!active.current || inFlight.current || readingSchedules.current || schedules.state !== "ready") return;
     inFlight.current = true;
@@ -139,9 +144,8 @@ function ScopedCheckPanel({ project }: { project: string }) {
   const renderedRevision = edits.current;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
   const mine = schedules.state === "ready" ? schedules.checks.filter(l => l.check.scope.project === project.split("/").pop()) : [];
-  const list = useRef<HTMLElement>(null);
-  useListMotion(list, mine.map((l) => l.check.id), { view: project });
-  return <section ref={list} class="stack" aria-label="Recurring project check">
+  useListMotion(panel, mine.map((l) => l.check.id), { view: project });
+  return <section ref={panel} class="stack" aria-label="Recurring project check">
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
     {mine.map(({ check: c, when, runs, seen }) => <article class="entry stack" key={c.id} data-flip-key={c.id} aria-label={c.title}>
       <div class="entry-head"><strong>{c.title}</strong>{c.status !== "active" && <Pill kind="warn">{PAUSED[c.pausedReason ?? "owner"]}</Pill>}</div>
@@ -166,7 +170,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
           }}>Remove</MenuItem>
         </Popover>}
       </div>
-      {removal?.checkId === c.id && <section class="stack" aria-label="Confirm check removal">
+      {removal?.checkId === c.id && <section class="stack confirm-removal" aria-label="Confirm check removal" onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); reviewRemoval(null); } }}>
         <p>Remove “{c.title}”? This stops its schedule and deletes its run history.</p>
         <div class="actions">
           <Button onClick={() => { if (removalRef.current === removal) reviewRemoval(null); }}>Keep check</Button>
