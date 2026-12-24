@@ -1,17 +1,21 @@
 import { Button, Empty, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
-import type { Library } from "./App";
+import type { Library, Tell } from "./App";
+import { AskAgent } from "./AskAgent";
 import { capital, counted, grouped } from "./days";
 import type { DeckRow } from "./decks";
 import { useChanged } from "./motion";
 import { More, Words } from "./parts";
 
-const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : ""].filter(Boolean).join(" · ");
+const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : ""].filter(Boolean).join(" · ");
 
 /** The first screen: what is ready, and every deck. */
-export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit }: {
-  library: Library | null; focusDeck: string | null; limit: number;
+export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit, children }: {
+  library: Library | null; focusDeck: string | null; limit: number; tell: Tell;
   onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onSample: () => void; onLimit: () => void;
+  /** The decks that others share in the workspace. */
+  children?: ComponentChildren;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -33,8 +37,10 @@ export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, 
           action={<Button kind="primary" onClick={() => onNewDeck("one")}>Make a deck</Button>} />
         <div class="starters">
           <Button icon="list" onClick={() => onNewDeck("list")}>Paste a list</Button>
-          <Button icon="globe" onClick={onSample}>Try a sample: countries and capitals</Button>
+          <Button icon="globe" label="Try a sample: countries and capitals" onClick={onSample}><span>Try a sample<span class="wide">: countries and capitals</span></span></Button>
+          <AskAgent tell={tell} />
         </div>
+        {children}
       </div>
     );
   }
@@ -67,6 +73,7 @@ export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, 
           </li>
         ))}
       </ul>
+      {children}
     </div>
   );
 }

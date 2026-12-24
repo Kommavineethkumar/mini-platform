@@ -1,0 +1,203 @@
+// @vitest-environment happy-dom
+// Several cards at once: picked with Shift, Ctrl or X, then moved, labelled, copied or deleted from one bar, each with one Undo.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { boardOf, voteId, type Item } from "../src/model";
+import { NO_PICKS, pickedCards, pickedStay, pickedText, pickRange, togglePick } from "../src/picked";
+import { Session } from "../src/Session";
+
+const fx = vi.hoisted(() => ({ room: undefined as unknown }));
+vi.mock("@mini/sdk", async original => ({
+  ...(await original<object>()),
+  mini: {
+    collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
+    settings: {}, on: () => () => {}, ui: { setTitle: () => {} },
+  },
+  liveSession: () => ({
+    snapshot: () => ({ state: null, phase: "idle", people: [], hands: [], bursts: [], me: { id: "me", name: "Rico", hand: false, host: false }, hostHere: false, canStart: true, canControl: false, canTakeOver: false }),
+    subscribe: () => () => {}, close() {}, spotlight: vi.fn(async () => ({ ok: true })), lookAt: vi.fn(),
+  }),
+}));
+
+type Row = { id: string; value: Item };
+const by = { id: "me", name: "Rico" }, amy = { id: "amy", name: "Amy" };
+const card = (id: string, at: number, lane = "ideas", label?: "idea" | "risk"): Row => ({ id, value: { t: "card", text: `Card ${id}`, lane, by, at, ...(label ? { label } : {}) } });
+
+/** A room whose writes land in `rows`, as the real one does. */
+function fakeRoom(rows: Row[], readOnly = false) {
+  const changed = new Set<() => void>();
+  const room = {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status: "live", readOnly,
+    capabilities: { canArrange: true, canRead: true },
+    entries: () => [...rows], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    subscribe(event: string, cb: () => void) { if (event === "change") changed.add(cb); return () => { changed.delete(cb); }; },
+    changed: () => { for (const f of [...changed]) f(); },
+    get: (id: string) => rows.find((e) => e.id === id), close: vi.fn(),
+    patch: vi.fn(async (id: string, change: object) => {
+      const i = rows.findIndex((e) => e.id === id), was = rows[i];
+      if (was) rows[i] = { id, value: { ...was.value, ...change } as Item };
+      room.changed();
+    }),
+    update: vi.fn(async (id: string, value: Item) => { rows.push({ id, value }); room.changed(); }),
+    batch: vi.fn(async (ops: { op: string; id: string; value?: Item }[]) => {
+      for (const o of ops) { const i = rows.findIndex((e) => e.id === o.id); if (o.op === "del" && i >= 0) rows.splice(i, 1); if (o.op === "set" && o.value) rows.push({ id: o.id, value: o.value }); }
+      room.changed();
+    }),
+  };
+  return room;
+}
+
+let root: HTMLDivElement;
+beforeEach(() => { localStorage.clear(); root = document.body.appendChild(document.createElement("div")); });
+afterEach(async () => { await act(() => render(null, root)); root.remove(); });
+const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+async function open(rows: Row[], readOnly = false) {
+  const room = fakeRoom(rows, readOnly);
+  fx.room = room;
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+  await flush();
+  return room;
+}
+const el = (id: string) => { const e = root.querySelector<HTMLElement>(`[data-card="${id}"]`); if (!e) throw new Error(`Missing ${id}`); return e; };
+const press = (id: string, keys: MouseEventInit = {}, on = ".card-text") => act(async () => { el(id).querySelector(on)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...keys })); });
+const key = (id: string, k: string, o: KeyboardEventInit = {}) => act(async () => { el(id).focus(); el(id).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); });
+const picked = () => [...root.querySelectorAll<HTMLElement>(".card.picked")].map((c) => c.dataset.card);
+const bar = () => root.querySelector<HTMLElement>(".picked-bar");
+const named = (name: string, within: ParentNode = document) => [...within.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
+const click = async (e: HTMLElement | undefined) => { await act(async () => { expect(e, "element to click").toBeTruthy(); e?.click(); }); await flush(); };
+const inBar = (name: string) => click(named(name, bar() ?? undefined));
+const lane = (id: string) => el(id).closest("section.lane")?.getAttribute("aria-label");
+const undoText = () => root.querySelector(".creative-undo")?.textContent ?? "";
+const undo = () => click(named("Undo"));
+
+describe("which cards are picked", () => {
+  const board = boardOf([card("a", 1), card("b", 2), card("c", 3), card("d", 4, "decided")], "brainstorm", "me");
+  it("goes by one press, and by Shift between two cards of a lane", () => {
+    const a = togglePick(NO_PICKS, "a");
+    expect([...pickRange(a, "c", board.lanes).ids]).toEqual(["a", "b", "c"]);
+    // Shift again, nearer: from the same first card, and nothing picked before is let go.
+    expect([...pickRange(pickRange(a, "c", board.lanes), "b", board.lanes).ids]).toEqual(["a", "b", "c"]);
+    expect([...pickRange(a, "d", board.lanes).ids]).toEqual(["a", "d"]);
+    expect(togglePick(a, "a")).toBe(NO_PICKS);
+  });
+  it("reads them in the order of the board, without the ones that are gone, as a list", () => {
+    const p = { ids: new Set(["d", "gone", "b"]), from: null };
+    expect(pickedText(pickedCards(p, board.lanes))).toBe("- Card b\n- Card d");
+  });
+});
+
+describe("several cards on the board", () => {
+  const rows = () => [card("a", 1), card("b", 2), card("c", 3), card("d", 4, "decided")];
+
+  it("picks with Ctrl, Shift, X and then a plain press, and lets go with Escape", async () => {
+    await open(rows());
+    await press("a");
+    expect(bar()).toBeNull();
+    await press("a", { ctrlKey: true });
+    expect(picked()).toEqual(["a"]);
+    expect(el("a").querySelector(".picked-mark")?.textContent).toBe("Selected");
+    expect(document.activeElement).toBe(el("a"));
+    await press("c", { shiftKey: true });
+    expect(picked()).toEqual(["a", "b", "c"]);
+    expect(bar()?.querySelector(".picked-n")?.textContent).toBe("3 cards selected");
+    await press("b");
+    expect(picked()).toEqual(["a", "c"]);
+    await key("d", "x");
+    expect(picked()).toEqual(["a", "c", "d"]);
+    // A button on a card does its own thing.
+    await press("b", {}, ".vote");
+    expect(picked()).toEqual(["a", "c", "d"]);
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(picked()).toEqual([]);
+    expect(bar()).toBeNull();
+  });
+
+  it("moves them together, and Undo puts each back where it was", async () => {
+    await open(rows());
+    for (const id of ["a", "b", "d"]) await key(id, "x");
+    await inBar("Move to");
+    await click(named("Decided", document.querySelector('[role="menu"]') ?? undefined));
+    expect(["a", "b", "c", "d"].map(lane)).toEqual(["Decided", "Decided", "Ideas", "Decided"]);
+    // The one already there did not move.
+    expect(undoText()).toContain("2 cards moved to Decided");
+    expect(picked()).toEqual(["a", "b", "d"]);
+    await undo();
+    expect(["a", "b", "c", "d"].map(lane)).toEqual(["Ideas", "Ideas", "Ideas", "Decided"]);
+    expect(root.querySelector(".creative-undo")).toBeNull();
+  });
+
+  it("leaves a card someone else has moved since, and says so", async () => {
+    const all = rows(), room = await open(all);
+    await key("a", "x");
+    await key("b", "x");
+    // The keys act on every selected card.
+    await key("b", "3");
+    await flush();
+    expect(undoText()).toContain("2 cards moved to Decided");
+    await act(async () => { await room.patch("a", { lane: "shortlist" }); });
+    await undo();
+    expect([lane("a"), lane("b")]).toEqual(["Shortlist", "Ideas"]);
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(pickedStay(1));
+  });
+
+  it("labels them together, and Undo gives each the label it had", async () => {
+    await open([card("a", 1, "ideas", "idea"), card("b", 2), card("c", 3, "ideas", "risk")]);
+    for (const id of ["a", "b", "c"]) await key(id, "x");
+    await inBar("Label");
+    await click(named("Risk", document.querySelector('[role="menu"]') ?? undefined));
+    const labels = () => ["a", "b", "c"].map((id) => el(id).querySelector(".label-chip")?.textContent ?? null);
+    expect(labels()).toEqual(["Risk", "Risk", "Risk"]);
+    expect(undoText()).toContain("2 cards labelled as Risk");
+    await undo();
+    expect(labels()).toEqual(["Idea", null, "Risk"]);
+  });
+
+  it("deletes them with their votes in one step, and Undo brings all of it back", async () => {
+    const all = [...rows(), { id: voteId("b", "amy"), value: { t: "vote" as const, card: "b", by: amy, at: 9 } }];
+    await open(all);
+    await key("a", "x");
+    await key("b", "x");
+    await inBar("Delete");
+    expect(all.map((r) => r.id)).toEqual(["c", "d"]);
+    expect(bar()).toBeNull();
+    expect(undoText()).toContain("2 cards deleted");
+    await undo();
+    expect(all).toHaveLength(5);
+    expect(el("b").querySelector(".vote-n")?.textContent).toBe("1");
+    expect(document.activeElement).toBe(el("a"));
+  });
+
+  it("copies them as a list, also for someone who can only look, who gets no other step", async () => {
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await open(rows(), true);
+    await key("c", "x");
+    await key("a", "x");
+    expect([...(bar()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Copy", "Clear the selection"]);
+    await inBar("Copy");
+    expect(writeText).toHaveBeenCalledWith("- Card a\n- Card c");
+    expect(named("Copied", bar() ?? undefined)).toBeTruthy();
+    await inBar("Clear the selection");
+    expect(picked()).toEqual([]);
+    writeText.mockRestore();
+  });
+
+  it("offers Select in the card's menu, for a finger", async () => {
+    await open(rows());
+    await click(named("More for Card b"));
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.startsWith("Select")));
+    expect(picked()).toEqual(["b"]);
+    await press("c");
+    expect(picked()).toEqual(["b", "c"]);
+  });
+
+  it("does not act on a selected card that a deletion by someone else took away", async () => {
+    const all = rows(), room = await open(all);
+    await key("a", "x");
+    await key("b", "x");
+    await act(async () => { await room.batch([{ op: "del", id: "a" }]); });
+    expect(bar()?.textContent).toContain("1 card selected");
+    await inBar("Delete");
+    expect(all.map((r) => r.id)).toEqual(["c", "d"]);
+  });
+});

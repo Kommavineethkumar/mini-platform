@@ -99,7 +99,7 @@ Terminal's setting "Keep terminals after quitting Mini" (`off`, `ask`, `on`; def
 
 ## External agents
 
-* `mini mcp` (stdio) and the host's `/mcp` endpoint (streamable HTTP, mounted by the `mini` binary) expose every invocable action as an MCP tool plus five core tools (`mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_capabilities`, `mini_wait_request`). A new external agent must be approved once in the shell (a request of kind `agent_connect`); it then gets an agent token and acts as `external:<id>` under the same rules. Views are opened with `POST /api/v1/views/open`, which also accepts `appId: "core"` for Mini's own pages (`settings`, `library`, `requests`, `activity`, `onboarding`, `map`, `vault`).
+* `mini mcp` (stdio) and the host's `/mcp` endpoint (streamable HTTP, mounted by the `mini` binary) expose every invocable action as an MCP tool plus five core tools (`mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_capabilities`, `mini_wait_request`). A new external agent must be approved once in the shell (a request of kind `agent_connect`); it then gets an agent token and acts as `external:<id>` under the same rules. Views are opened with `POST /api/v1/views/open`, which also accepts `appId: "core"` for Mini's own pages (`settings`, `library`, `requests`, `activity`, `onboarding`, `map`, `reminders`, `vault`).
 
 ## Channels
 

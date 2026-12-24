@@ -8,7 +8,7 @@ import { plainMoney, toDecimal } from "./money";
 import { type Move, settle } from "./split";
 import { called, capital, forWords, groupState, needsCode, otherWords, paidWords, payWords, type Say, splitWords, stateWords, titleOf } from "./words";
 
-export interface GroupRow { id: string; name: string; currency: string; people: string[]; archived: boolean; state: string; payments: number; costs: number; total: number; myBalance: number; mine: string }
+export interface GroupRow { id: string; name: string; currency: string; people: string[]; archived: boolean; state: string; payments: number; costs: number; total: number; myBalance: number; mine: string; /** My shares are written into Spending, from this day on. */ intoSpending?: string }
 export interface PersonOut { id: string; name: string; me: boolean; balance: number; state: string; entries: number }
 export interface PayOut { from: string; to: string; amount: number; text: string }
 export interface EntryOut {
@@ -24,8 +24,10 @@ export interface EntryOut {
   rate?: string; rateOtherWay?: boolean;
   from?: string; to?: string;
   note?: string;
+  /** My share was written into Spending. */
+  inSpending?: true;
 }
-export interface GroupOut { id: string; name: string; currency: string; archived: boolean; state: string; total: number; costs: number; people: PersonOut[]; payments: PayOut[] }
+export interface GroupOut { id: string; name: string; currency: string; archived: boolean; state: string; total: number; costs: number; people: PersonOut[]; payments: PayOut[]; /** As in GroupRow. */ intoSpending?: string }
 export interface GroupFull extends GroupOut { entries: EntryOut[]; more: number; lastPayer: string | null }
 export interface ExplainLine { id: string; kind: "cost" | "payment"; date: string; what: string; paid: number; part: number; change: number }
 export interface ExplainOut { person: string; group: string; currency: string; balance: number; state: string; lines: ExplainLine[] }
@@ -39,7 +41,7 @@ export function groupRow(g: Group): GroupRow {
   const say = sayIn(g.currency), dec = (n: number): number => toDecimal(n, g.currency);
   return {
     id: g.id, name: g.name, currency: g.currency, people: g.people.map((p) => p.name), archived: !!g.archived, state: groupState(g.sums), payments: g.sums.payments, costs: g.sums.costs,
-    total: dec(g.sums.total), myBalance: dec(g.sums.mine), mine: sentence({ id: "", name: ME, me: true }, g.sums.mine, g.currency, say),
+    total: dec(g.sums.total), myBalance: dec(g.sums.mine), mine: sentence({ id: "", name: ME, me: true }, g.sums.mine, g.currency, say), ...(g.spend ? { intoSpending: g.spend } : {}),
   };
 }
 
@@ -48,7 +50,7 @@ export function groupOut(g: Group, entries: readonly Entry[]): GroupOut {
   return {
     id: g.id, name: g.name, currency: g.currency, archived: !!g.archived, state: groupState({ entries: entries.length, payments: moves.length }), total: dec(total), costs,
     people: g.people.map((p, i) => ({ id: p.id, name: p.name, me: !!p.me, balance: dec(balances[i] ?? 0), state: sentence(p, balances[i] ?? 0, g.currency, say), entries: named[i] ?? 0 })),
-    payments: moves.map((m) => payOut(m, g, say)),
+    payments: moves.map((m) => payOut(m, g, say)), ...(g.spend ? { intoSpending: g.spend } : {}),
   };
 }
 
@@ -70,7 +72,7 @@ export function entryOut(e: Entry, g: Group): EntryOut {
     id: e.id, kind: "cost", date: e.date, what: e.what, about: aboutCost(e, g.people), amount: toDecimal(e.amount, code), currency: code, value: home(worthOf(e, g.currency)),
     paid: e.paid.map(([id, n]) => ({ person: nameOf(g, id), amount: toDecimal(n, code) })), split: e.split,
     shares: e.of.map(([id, n]) => ({ person: nameOf(g, id), value: e.split === "amounts" ? toDecimal(n, code) : e.split === "percent" ? n / 100 : n, part: home(effects.find((x) => x.person === id)?.part ?? 0) })),
-    ...(e.other ? { rate: e.other.rate, rateOtherWay: !!e.other.flipped } : {}), ...note,
+    ...(e.other ? { rate: e.other.rate, rateOtherWay: !!e.other.flipped } : {}), ...note, ...(e.spent ? { inSpending: true as const } : {}),
   };
 }
 

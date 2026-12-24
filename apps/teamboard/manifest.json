@@ -130,7 +130,7 @@
         "properties": {
           "days": {"type": "integer", "minimum": 1, "maximum": 90, "description": "How many days back for finished tasks and ahead for due ones. Default 7. 1 is today for finished tasks, today and tomorrow for due ones."},
           "project": {"type": "string", "description": "A project id from teamboard.projects.list.v1. Default the current board. Leave out on a personal board."},
-          "assignee": {"type": "string", "description": "\"me\", or a person's name or email: only their tasks. Default everyone's."}
+          "assignee": {"type": "string", "description": "\"me\", or a person's name or email: only their tasks. Default everyone's. On a personal board every task is yours."}
         }
       },
       "output": {
@@ -976,7 +976,8 @@
         "title": "$.title",
         "notes": "$.notes",
         "due": "$.due"
-      }
+      },
+      "result": { "view": "main", "params": { "task": "$.task.id" } }
     },
     {
       "intent": "share.url",
@@ -985,7 +986,8 @@
       "map": {
         "title": "$.title",
         "notes": "{$.url}\n\n{$.excerpt}"
-      }
+      },
+      "result": { "view": "main", "params": { "task": "$.task.id" } }
     }
   ],
   "settings": [

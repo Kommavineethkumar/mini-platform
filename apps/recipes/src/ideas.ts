@@ -169,14 +169,14 @@ export function findIdeas(rows: readonly IdeaRow[], o: { now: number; tzAt: (ms:
 }
 
 /** The ideas to show: every action still there and fit to offer, not put away, and not already a recipe. At most three. */
-export function toShow(ideas: readonly Idea[], o: { actions: readonly IdeaAction[]; skipped: readonly string[]; recipes: readonly { steps: readonly { action: string }[] }[] }): Idea[] {
+export function toShow(ideas: readonly Idea[], o: { actions: readonly IdeaAction[]; skipped: readonly string[]; recipes: Parameters<typeof hasRecipe>[1] }): Idea[] {
   const known = new Set(o.actions.filter(offerable).map((a) => a.id));
   return ideas.filter((i) => i.actions.every((a) => known.has(a)) && !o.skipped.includes(i.id) && !hasRecipe(i, o.recipes)).slice(0, MAX_SHOWN);
 }
 
-/** Does a recipe already do these steps in this order? */
-export const hasRecipe = (i: Pick<Idea, "actions">, recipes: readonly { steps: readonly { action: string }[] }[]): boolean =>
-  recipes.some((r) => holds(r.steps.map((s) => s.action), i.actions));
+/** Does a recipe already do these steps in this order? A ready-made one counts only when it does nothing else besides. */
+export const hasRecipe = (i: Pick<Idea, "actions">, recipes: readonly { builtin?: boolean; steps: readonly { action: string }[] }[]): boolean =>
+  recipes.some((r) => holds(r.steps.map((s) => s.action), i.actions) && (!r.builtin || r.steps.length === i.actions.length));
 
 // ---------------------------------------------------------------- what is kept on this device
 

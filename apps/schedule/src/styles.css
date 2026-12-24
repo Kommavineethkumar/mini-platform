@@ -404,17 +404,30 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- what to talk about (talk.ts) */
 .talk-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
-.talk-row { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
+.talk-row, .talk-step { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
 .talk-point, .talk-edit { flex: 1; min-width: 0; padding: var(--sp-1) 0; overflow-wrap: anywhere; }
 .talk-point .who-more { font-size: var(--fs-sm); }
 .talk-row.done .talk-text { color: var(--muted); }
 .talk-read { display: flex; gap: var(--sp-2); margin: 0; font-size: var(--fs-body); }
-.talk-mark { flex: none; display: grid; place-items: center; width: 14px; height: 1lh; }
+.talk-mark { flex: none; display: grid; place-items: center; width: 16px; height: 1lh; }
 .talk-mark:empty::before { content: ""; width: 4px; height: 4px; border-radius: var(--r-round); background: var(--muted); }
 .talk-edit, .talk-add { margin: 0; border: 0; }
 .talk-add { display: flex; min-width: 0; padding: 0; flex-direction: column; gap: var(--sp-2); }
 .talk-add textarea { display: block; width: 100%; box-sizing: border-box; max-height: 9lh; resize: none; field-sizing: content; }
 .talk-foot, .talk-quiet, .talk-said { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+
+/* What came of it (cameOfIt.ts), in the same section: under the point's words, in ink where a point that was talked about steps back. */
+.talk-under { padding-inline-start: calc(var(--sp-4) + var(--sp-2)); }
+.talk-came, .talk-about, .talk-step-words { margin: 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.talk-came { padding-top: var(--sp-05); }
+.talk-came-text { font-weight: var(--fw-medium); }
+.talk-about { color: var(--muted); }
+/* A quiet button under words starts where they do, whatever its own edge. */
+.talk-under > .btn.ghost, .talk-step .talk-point > .btn.ghost { margin-inline-start: calc(-1 * var(--sp-2)); }
+.talk-steps { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.talk-sub { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.talk-who { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); gap: var(--sp-2); }
+@media (max-width: 420px) { .talk-who { grid-template-columns: minmax(0, 1fr); } }
 
 /* On the calendar: a question to this person in words, or an envelope where there is no room for them. */
 .schedule-app .ev-ask { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); }

@@ -14,8 +14,11 @@ a release step and is not built.
 ## Sidebar layout
 
 One layout is the default: **Classic** (`DEFAULT_LAYOUT` in `state/sidebar.ts`). The other layouts
-(Rooms, Browser, Day, Groups, To do, Sites) are chosen in Settings › Appearance or from the sidebar menu. Journal and
+(Rooms, Browser, Day, Groups, To do) are chosen in Settings › Appearance or from the sidebar menu. Journal and
 Tape appear only while their lab is on.
+
+Sites, which grouped tabs by website, was taken out on 2026-12-24 (the owner's choice). A window or setting that still
+names it shows Classic.
 
 ## Labs that are on by default
 
