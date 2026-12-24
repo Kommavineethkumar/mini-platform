@@ -3,6 +3,7 @@
 // most setups need neither (docs/dev/SIMPLE_FIRST.md). Loaded on first use, with the app picker bots already have.
 import { Button, Empty, ErrorNote, Pill, Sheet, textPx, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useActedSettle } from "./motion";
 import { CHAT_MODE_INFO, chatModeOf } from "../core/chat-mode";
 import { SETUP_LIMITS, readLimit, type Setup } from "../core/setups";
 import { modelKey } from "../core/tools";
@@ -52,7 +53,7 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
   };
   const small = { fontSize: textPx(12.5) };
   return (
-    <form aria-label={isNew ? "New setup" : `Change ${edit.name}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}
+    <form class="mini-settle-sm" aria-label={isNew ? "New setup" : `Change ${edit.name}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}
       onSubmit={(e) => { e.preventDefault(); save(); }}
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}>
       <div>
@@ -102,6 +103,9 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
   const orphan = used && !s.setups.some((x) => x.id === used.id) ? used : undefined;
   // The kit keeps the handler it was first given, so it reads the live state: Escape leaves the editor first.
   const close = () => { if (c.state.setupsSheet.edit) c.setups.cancelEdit(); else c.setups.close(); };
+  // The list and the editor take turns in the sheet: back from the editor, the list settles in as the editor did.
+  const body = useRef<HTMLUListElement>(null);
+  useActedSettle(body, sheet.edit ? sheet.edit.id || "new" : "list");
   const use = (id: string | undefined) => { void c.setups.choose(id).then((ok) => { if (ok) c.setups.close(); }); };
   const row = (x: Setup, deleted = false) => {
     const current = s.setup?.id === x.id;
@@ -128,7 +132,7 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
           {sheet.error && <ErrorNote error={sheet.error} />}
           {running && s.setups.length > 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>You can change this when the task finishes.</div>}
           {s.setups.length || orphan
-            ? <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column" }}>{orphan && row(orphan, true)}{s.setups.map((x) => row(x))}</ul>
+            ? <ul ref={body} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column" }}>{orphan && row(orphan, true)}{s.setups.map((x) => row(x))}</ul>
             : <Empty icon="gear" title="No setups yet" sub="Choose a model, effort and mode in the message box, then save them here to use them again in one press." />}
         </>}
     </Sheet>

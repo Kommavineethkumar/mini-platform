@@ -6,7 +6,7 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -51,6 +51,7 @@ import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
 import { TalkButton } from "./voiceCall";
+import { keyOf, whileAny } from "./motion";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -919,9 +920,9 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
         return src ? (
-          <Chip class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
+          <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
-          <Chip icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
+          <Chip key={keyOf(a)} icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
         );
       })}
     </>
@@ -974,7 +975,7 @@ function QueuedMessageEditor({ text, onText, onFinish }: { text: string; onText:
   useLayoutEffect(() => { input.current?.focus(); }, []);
 
   return (
-    <form class="queue ag-queue-chip ag-queue-edit" onSubmit={(e) => {
+    <form class="queue ag-queue-chip ag-queue-edit" data-queued="" onSubmit={(e) => {
       e.preventDefault();
       const finished = input.current?.value.trim();
       if (!composingNow.current && finished) onFinish(finished);
@@ -1075,7 +1076,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
             onFinish={(text) => finishEdit(editing, text)} />;
         }
         return (
-          <div class={`queue ag-queue-chip${dragging === q.id ? " dragging" : ""}`} key={q.id}
+          <div class={`queue ag-queue-chip${dragging === q.id ? " dragging" : ""}`} data-queued="" key={q.id}
             {...(canMove ? {
               draggable: true, tabIndex: 0, "aria-roledescription": "Reorderable queued message",
               "aria-label": `Queued message ${i + 1} of ${st.queue.length}: ${said}. Alt+Up or Alt+Down moves it.`,
@@ -1787,6 +1788,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // A notice, a queued message or a chip that goes away with the keyboard on it hands it to the message box.
   const wrap = useRef<HTMLDivElement>(null);
   useKeepFocus(wrap, () => ta.current, { only: ".queue, .ensemble-badge, .chips" });
+  // Queued messages and attachments the person adds, moves or takes away. They are followed from boxes that stay, so the
+  // first one, which brings its row with it, is seen to arrive too. The last one takes its row along and the box closes over
+  // the place, so it leaves no picture behind (`whileAny`).
+  useListMotion(whileAny(wrap, s.session.queue), s.session.queue.map((q) => q.id), { selector: ".ag-queue-tray > [data-queued]" });
+  useListMotion(whileAny(box, s.attachments), s.attachments.map(keyOf), { selector: ":scope > .chips > .chip" });
   const live = useRef({ c, noModels, takeImages, takeDocuments });
   live.current = { c, noModels, takeImages, takeDocuments };
   useEffect(() => {

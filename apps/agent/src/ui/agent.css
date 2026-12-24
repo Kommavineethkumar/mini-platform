@@ -2213,3 +2213,11 @@ button.todo-strip:hover { background: var(--hover); }
 .spend-pace-ahead { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 3px, transparent 3px 6px); }
 .spend-pace[data-kind="cap"] .spend-pace-ahead { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 55%, transparent) 0 3px, transparent 3px 6px); }
 @media (forced-colors: active) { .spend-pace-bar { border: 1px solid CanvasText; } .spend-pace-spent { background: Highlight; } .spend-pace-ahead { background: GrayText; } }
+
+/* ---------------------------------------------------------------- work in progress, shown in place (motion.ts) */
+/* A step the agent starts now fades in where it stands: no travel, so the words above it stay put. */
+.steps-chat .step[data-began] { animation: mini-fade var(--dur-enter) var(--ease); }
+/* An item done while the list is on screen: the tick pops in its own box, and nothing around it moves (common.tsx). */
+.todo li[data-ticked] .box > svg { animation: mini-tick var(--dur-slow) var(--ease-pop); }
+:root[data-motion="reduced"] .todo li[data-ticked] .box > svg { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .todo li[data-ticked] .box > svg { animation-name: mini-fade; } }

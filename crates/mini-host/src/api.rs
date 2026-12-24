@@ -1250,7 +1250,9 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                             if name.contains("..") || name.starts_with('/') {
                                 return None;
                             }
-                            std::fs::read_to_string(app.dir.join(name)).ok()
+                            let own = std::fs::read_to_string(app.dir.join(name)).ok()?;
+                            // An outline in the text's colour would be drawn black here, whatever is behind it.
+                            Some(if apps::is_first_party(&app) { own } else { crate::icon_tile::tiled(&app.id, &own).unwrap_or(own) })
                         })
                         .or_else(|| apps::local_icon(&id))
                         .unwrap_or_else(|| DEFAULT_ICON.to_string()),
