@@ -2183,7 +2183,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               } else if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
-                if (menuLen && slashOpen && (active === saveAt || slash[active]!.kind === "team" || text.trim() !== `/${slash[active]!.name}`)) takeSlash();
+                if (menuLen && slashOpen && (active === saveAt || slash[active]?.kind === "team" || text.trim() !== `/${slash[active]!.name}`)) takeSlash();
                 else submit(e.altKey);
               }
             }}

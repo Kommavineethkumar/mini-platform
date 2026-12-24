@@ -68,8 +68,8 @@ export function TeamPrompts({ c, scope, start, onUse, onClose }: { c: Controller
       <div>
         <p class="tc-who"><strong>{p.name}</strong><small>{mine ? "You" : p.by.name} · {ago(p.at, Date.now())}</small></p>
         <Words text={p.text} />
-        {asking === p.id ? <div class="tc-acts" role="group" aria-label={`Remove ${p.name}?`}>
-          <Button size="sm" kind="danger" disabled={busy || !live} onClick={() => void act(async () => { await desk.remove(p.id); say(`Removed “${p.name}”`); if (alive.current) setAsking(undefined); })}>Remove for everyone</Button>
+        {asking === p.id ? <div class="tc-acts">
+          <Button size="sm" kind="danger" label={`Remove for everyone: ${p.name}`} disabled={busy || !live} onClick={() => void act(async () => { await desk.remove(p.id); say(`Removed “${p.name}”`); if (alive.current) setAsking(undefined); })}>Remove for everyone</Button>
           <Button size="sm" disabled={busy} onClick={() => setAsking(undefined)}>Keep it</Button>
         </div> : <div class="tc-acts">
           <Button size="sm" label={`Use ${p.name}`} title="Puts it in your message box. You send it." onClick={() => onUse(p.text)}>Use</Button>
