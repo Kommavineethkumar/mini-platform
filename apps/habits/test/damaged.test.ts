@@ -39,3 +39,17 @@ it("a deleted habit that cannot be read is not thrown away early, and nor are it
   await run("habits.delete.v1", { id: await read() });
   expect(host.kv.get(`gone:${id}`)).toBe("{\"v\":1,"); expect(host.kv.has(`ticks:${id}:2026`)).toBe(true);
 });
+
+it("a file that stopped halfway can be brought in again without doubles, and what came in is known", async () => {
+  const text = "Date,Read,Walk\n2026-12-15,1,1\n2026-12-16,1,0\n", { ctx } = host;
+  let writes = 0;
+  // The note of the import, then the first habit; the second one fails.
+  const failing = { ...ctx, cap: ((id: string, op: string, args: unknown) => (op === "compareExchangeMany" && ++writes > 2 ? Promise.reject(new Error("Mini is not answering.")) : ctx.cap(id, op, args))) as typeof ctx.cap };
+  await expect(worker["habits.import.v1"]({ text, name: "habits.csv" }, failing)).rejects.toThrow("Mini is not answering.");
+  const names = async () => (await run("habits.list.v1", {})).habits.map((h) => h.name);
+  expect(await names()).toEqual(["Read"]);
+  expect((await run("habits.import.last.v1", {})).last?.name).toBe("habits.csv");
+  expect(await run("habits.import.v1", { text, name: "habits.csv" })).toMatchObject({ added: 1 });
+  expect(await names()).toEqual(["Read", "Walk"]);
+  expect(await run("habits.import.v1", { text })).toMatchObject({ added: 0 });
+});

@@ -55,3 +55,15 @@ it("a thing that cannot be read at all stays where it is", async () => {
   await run("belongings.add.v1", { name: "Drill" });
   expect(host.kv.get(key)).toBe("{\"v\":1,\"id\"");
 });
+
+it("a list that stopped halfway can be taken back, or brought in again without doubles", async () => {
+  const chairs = [{ name: "Chair" }, { name: "Chair" }], rest = [{ name: "Table" }];
+  const first = await run("belongings.import.v1", { name: "home.csv", things: chairs });
+  // The next part never came. Another try begins with the first one again.
+  expect((await run("belongings.import.last.v1", {})).last).toMatchObject({ id: first.import, things: 2 });
+  const again = await run("belongings.import.v1", { name: "home.csv", things: chairs });
+  expect(again.ids).toEqual([null, null]);
+  await run("belongings.import.v1", { name: "home.csv", things: rest });
+  expect((await run("belongings.list.v1", {})).things.map((t) => t.name)).toEqual(["Chair", "Chair", "Table"]);
+  expect((await run("belongings.import.undo.v1", { import: first.import ?? "" })).removed).toBe(2);
+});
