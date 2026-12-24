@@ -609,7 +609,7 @@ const NOT_ANNOUNCED_KINDS: &[&str] = &["recording", "media"];
 
 impl Tracker {
     fn name_of(names: &dyn Fn(&str) -> Option<String>, app: &str) -> Option<String> {
-        names(app).or_else(|| Some(app.to_string()))
+        names(app).or_else(|| Some(crate::app_words::name_from_id(app)))
     }
 
     /// `island.activity` and `island` events. `names` maps an app id to its name.

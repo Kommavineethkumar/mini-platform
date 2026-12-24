@@ -408,6 +408,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who waits for whom, and a
     expect(await seen(asha)).toMatchObject({ gaps: [], onOthers: { tasks: [{ task: task.id, title: "Release page", to: "Ben", stands: "no_answer", where: "Launch", link: expect.stringContaining("dev.mini.teamboard") }] }, onYou: { tasks: [] } });
     expect(await seen(ben)).toMatchObject({ onOthers: { tasks: [] }, onYou: { tasks: [{ task: task.id, title: "Release page", addedBy: "Asha", where: "Launch" }] } });
 
+    // Before a meeting: the same for whoever is on it, with a guest told apart and what they say of their day.
+    expect(await allowed(ben, "platform.team.status.set.v1", { text: "Out from 3 pm", until: "cleared" })).toMatchObject({ done: { status: "ok" } });
+    const { output: met } = await asha.asAgent("Claude", "platform.team.waiting.v1", { people: ["Asha", "Ben", "Dana Guest"] });
+    expect(met).toMatchObject({ people: [{ name: "Ben", status: { text: "Out from 3 pm", via: "Claude" } }], notHere: ["Dana Guest"], gaps: [], onOthers: { tasks: [{ task: task.id }] } });
+
     const { card, done } = await allowed(asha, "platform.team.task.ask.v1", { task: task.id, title: "Release page", to: "Ben", text: "Can it go out on Friday?" });
     expect(JSON.stringify(card)).toMatch(/Release page/);
     expect(JSON.stringify(card)).toMatch(/Can it go out on Friday\?/);
