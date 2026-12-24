@@ -81,7 +81,12 @@ describe("the keyboard keeps its place on the board", () => {
 
   it("goes to the Filters button after Clear filters, and to the search after Show all tasks", async () => {
     await mount([mk("a", 0), mk("b", 1)]);
+    // What the board is narrowed to is a choice; which view it is drawn as is a tab.
+    const lists = (role: string) => [...root.querySelectorAll(`[role="${role}"]`)].map((g) => g.getAttribute("aria-label"));
+    expect(lists("radiogroup")).toEqual(["Show tasks for", "Show tasks or decisions"]);
+    expect(lists("tablist")).toEqual(["View"]);
     await press(button("Agents"));
+    expect(button("Decisions")?.getAttribute("aria-checked")).toBe("true");
     await press(button("Clear filters"));
     expect(at()).toBe("Filters");
     await press(button("Agents"));

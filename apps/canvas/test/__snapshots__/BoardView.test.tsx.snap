@@ -170,7 +170,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </header>
 <div class="main">
 <div data-mini-region="off" class="stage">
-<canvas tabindex="0" role="img" aria-label="Canvas with 2 shapes, 1 selected" width="800" height="600" aria-describedby="*">
+<canvas tabindex="0" role="application" aria-label="Canvas with 2 shapes, 1 selected" width="800" height="600" aria-describedby="*">
 </canvas>
 <span id="*" hidden="">Rectangle selected.</span>
 <div class="fb-pins">
@@ -417,7 +417,7 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 </header>
 <div class="main">
 <div data-mini-region="off" class="stage">
-<canvas tabindex="0" role="img" aria-label="Canvas with 0 shapes" width="800" height="600">
+<canvas tabindex="0" role="application" aria-label="Canvas with 0 shapes" width="800" height="600">
 </canvas>
 <div class="fb-pins">
 </div>
