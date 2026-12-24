@@ -320,6 +320,14 @@ b, strong { font-weight: var(--fw-semibold); }
 /* Ask from where it asked (Labs): where a landed download came from, one quiet line that ends in an ellipsis when it is long. */
 .dll-from { display: block; }
 .dll-acts { flex: none; display: flex; align-items: center; }
+/* One press into the workspace's folder and its app, on a finished download's card and row (KeepDownload.tsx). */
+.dll-card:has(.keep) { width: 330px; }
+.keep > .dll-sub, .keep > .dl-sub { white-space: normal; overflow-wrap: anywhere; }
+.keep { min-width: 0; margin-top: var(--sp-05); }
+.keep-acts, .keep-in { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.keep-in { margin-top: var(--sp-1); }
+.keep-in .inp { flex: 1 1 80px; min-width: 0; }
+.keep .keep-no { display: block; white-space: normal; overflow-wrap: anywhere; }
 @keyframes dll-land { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
 :root[data-motion="reduced"] .dll-card.fresh { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .dll-card.fresh { animation-name: mini-fade; } }
@@ -390,6 +398,9 @@ b, strong { font-weight: var(--fw-semibold); }
 .hist-row .lnk .ti { font-weight: var(--fw-regular); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The title is what a person reads for: a long address gives way first, and never pushes the title out of the row. */
 .hist-row .lnk .ho { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+/* Labs, What links to this page: how many of the person's things link here, as quiet as the site beside it. */
+.hist-linked { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 30%; color: var(--muted); font-size: var(--fs-sm); }
+.hist-linked > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The words that were searched for, where they appear in a row. */
 mark.found { background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; border-radius: var(--r-2xs); }
 /* What the last change did, with its Undo: a quiet line on the rows' own height and inset, so the list only steps down by one row. */
@@ -460,6 +471,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
   .hist-row .lnk .ti { grid-column: 1; }
   .hist-row .lnk .ho { grid-column: 1 / -1; grid-row: 2; max-width: 100%; }
   .hist-row .lnk .hist-changes { grid-column: 2; grid-row: 1; }
+  .hist-row .lnk .ho:has(+ .hist-linked) { grid-column: 1; }
+  .hist-linked { grid-column: 2; grid-row: 2; max-width: 9rem; }
   .hist-by { max-width: 8em; padding-block: var(--sp-05); margin-block: calc(-1 * var(--sp-05)); overflow: hidden; text-overflow: ellipsis; }
 }
 .la-hist-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); border: 0; margin: 0 0 var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(58px + var(--sp-25) + var(--sp-2)); min-width: 0; font-size: var(--fs-sm); } /* style-ok: lines up with the row's 58px time column */
@@ -622,20 +635,21 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 /* Start page: one centred column, a faint mark, the field as the hero, one row to pick up, and empty space. */
 /* The page itself stays as wide as the pane, so its scroll bar stands at the pane's edge and the wheel works beside the column. */
 .int-start { padding: 0 max(var(--sp-5), calc(50% - 320px + var(--sp-5))); min-height: 100%; display: flex; flex-direction: column; box-sizing: border-box; }
-.start { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding-top: clamp(40px, 20vh, 168px); padding-bottom: var(--sp-8); }
+.start { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding-top: clamp(32px, 16vh, 144px); padding-bottom: var(--sp-8); }
 .start-rise { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-5); animation: start-rise var(--dur-base, 240ms) var(--ease) both; }
 @keyframes start-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .start-mark { align-self: center; color: var(--faint); display: inline-flex; margin-bottom: var(--sp-2); }
 .start.private .start-mark { color: var(--private); }
 .start-field { position: relative; }
-.start-search { display: flex; align-items: center; gap: var(--sp-2); height: 48px; padding: 0 var(--sp-2) 0 var(--sp-4); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--field-ring), var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+/* The one raised thing on the page: everything under it lies flat, so the eye starts here. */
+.start-search { display: flex; align-items: center; gap: var(--sp-2); height: 52px; padding: 0 var(--sp-25) 0 var(--sp-4); border-radius: var(--r-3xl); background: var(--raised); box-shadow: var(--field-ring), var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 /* The field is focused as the page opens, so its focused look is the one people see: a raised card, lifted, with a faint line, not a boxed input. */
 .start-search:hover { box-shadow: var(--field-ring), var(--card-lift); }
 .start-search:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring), var(--card-lift); }
 .start-search.private { box-shadow: 0 0 0 1px var(--private), var(--card-shadow); }
 .start-search.private:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--private), var(--card-lift); }
 .start-search-ic { color: var(--muted); display: inline-flex; flex: none; }
-.start-search input { flex: 1; min-width: 0; height: 36px; min-height: var(--hit-sm); border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-lead); }
+.start-search input { flex: 1; min-width: 0; height: 36px; min-height: var(--hit-sm); border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-lg); }
 .start-search input:placeholder-shown { text-overflow: ellipsis; }
 .start-search input::placeholder { color: var(--faint); }
 .start-go { width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: var(--r-round); background: var(--fill-sheen), var(--ink); color: var(--on-ink); box-shadow: var(--fill-shadow); display: inline-grid; place-items: center; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
@@ -655,14 +669,17 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-private { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: var(--sp-2); text-align: center; }
 .start-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .start-link { min-height: var(--hit-sm); border: 0; background: transparent; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); color: var(--muted); font: inherit; font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: var(--sp-05); cursor: pointer; }
-.start-link.lead { gap: var(--sp-1); }
 .start-link:hover { color: var(--ink); }
 .start-shield { width: 100%; padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); background: var(--private-wash); text-align: left; }
 .start-shield ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
 .start-shield li { display: flex; gap: var(--sp-25); align-items: flex-start; font-size: var(--fs-sm); }
 .start-shield li > span { display: flex; flex-direction: column; }
 .start-picks { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-6); }
-.start-picks-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.start-picks-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 28px; }
+.start-picks-head > .start-link { flex: none; margin-inline-start: auto; }
+/* More lists than a narrow pane has room for: their row scrolls by itself (the kit's), and the link beside it stays whole. */
+.start-picks-head > .mini-seg { flex: 0 1 auto; min-width: 0; }
+.start-project-name { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
 .start-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
 /* The Dashboard's widgets: always one row, never wrapped, the kit draws each card. How many fit follows the column's own width:
    two on a narrow one, three on a middling one, four when there is room. The rest are not drawn rather than pushed to a second row. */
@@ -671,6 +688,41 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 @container (max-width: 559px) { .start-widgets-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+4) { display: none; } }
 @container (max-width: 419px) { .start-widgets-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+3) { display: none; } }
 .start-tile { min-width: 0; }
+.start-tile.qtile { background: var(--fill); box-shadow: var(--c-tile-sh, none); }
+.start-tile.qtile:hover { background: var(--fill2); }
+.start-tile .site-badge, .start-new-row .site-badge { background: var(--raised); box-shadow: 0 0 0 1px var(--hair-0); }
+/* Lists of pages (Read later, Recently closed, the project's): their icons stand under the first tab. */
+.start-rows { list-style-type: ""; margin: 0 calc(-1 * var(--sp-25)); padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
+@container page (min-width: 560px) { .start-rows.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.start-row { width: 100%; min-height: 36px; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.start-row:hover { background: var(--fill); }
+.start-row:focus-visible, .start-new-row:focus-visible, .start-late-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.start-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-row .d { flex: none; max-width: 45%; display: flex; white-space: pre; color: var(--muted); font-size: var(--fs-sm); }
+/* Where there is little room the site gives way, not how long the page takes to read. */
+.start-row .d > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.start-row .d > .m { flex: none; }
+/* What is new: one flat group, so it reads as one thing to look at and never as another row of tiles. */
+.start-new-list { list-style-type: ""; margin: 0; padding: var(--sp-1); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill); display: flex; flex-direction: column; gap: var(--sp-05); }
+.start-new-item { position: relative; display: flex; align-items: center; gap: var(--sp-05); }
+.start-new-row { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.start-new-row:hover { background: var(--fill2); }
+.start-new-row .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.start-new-row .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.start-new-row .w { display: flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.start-new-row .w > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-new-when { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* The time gives its place to the button that clears the row while the pointer or the keyboard is there; with a finger both show. */
+@media (hover: hover) {
+  .start-new-clear { position: absolute; right: var(--sp-1); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+  .start-new-item:hover > .start-new-clear, .start-new-clear:focus-within { opacity: 1; }
+  .start-new-item:is(:hover, :has(> .start-new-clear:focus-within)) .start-new-when { opacity: 0; }
+}
+/* News that came while the page was open waits in the space under the search, over it, so nothing below moves. */
+.start-top { position: relative; }
+.start-late { position: absolute; top: calc(100% + var(--sp-2)); left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; }
+.start-late-btn { pointer-events: auto; min-height: var(--hit-sm); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--pill); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; animation: start-rise var(--dur-base, 240ms) var(--ease) both; }
+.start-late-btn:hover { box-shadow: var(--hover-shadow); }
 .start-tile .tx { align-self: stretch; }
 .start-import { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
 .start-import .btn { color: var(--muted); }
@@ -682,8 +734,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .start-tile span.d { margin-top: auto; }
   .start-tile .starter-open { flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3); }
   .start-tile .starter-pin { top: var(--sp-2); margin-top: 0; } }
-:root[data-motion="reduced"] .start-rise { animation: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .start-rise { animation: none; } }
+:root[data-motion="reduced"] :is(.start-rise, .start-late-btn) { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.start-rise, .start-late-btn) { animation: none; } }
 
 .starter-open { width: 100%; border: 0; background: transparent; padding: var(--sp-2) 34px var(--sp-2) var(--sp-25); border-radius: inherit; display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: var(--fs-body); min-width: 0; color: var(--ink); text-align: left; }
 .start-tile.qtile:has(> .start-kept) { position: relative; }
@@ -768,11 +820,11 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .br-bar > .ib[aria-label*=reader], .br-bar > .ib[aria-label*=Reader], .br-bar > .ib[aria-label*=bookmark], .br-bar > .ib[aria-label*=Bookmark], .zoom-chip { display: none; }
 }
 @media (prefers-contrast: more) {
-  :is(.qtile, .start-search, .start-shield, .start-scopes) { box-shadow: 0 0 0 1px var(--hair3); }
+  .start-search, .start-shield, .start-scopes, .start-new-list, .qtile, .start-tile.qtile { box-shadow: 0 0 0 1px var(--hair3); }
   .br-chip[data-selected] { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 }
 @media (forced-colors: active) {
-  :is(.qtile, .start-search, .start-shield, .start-scopes, .omni-field, .site-badge, .br-chip[data-selected]) { border: 1px solid CanvasText; }
+  :is(.qtile, .start-search, .start-shield, .start-scopes, .start-new-list, .start-late-btn, .omni-field, .site-badge, .br-chip[data-selected]) { border: 1px solid CanvasText; }
   :is(.start-scope[aria-checked="true"], .dl-chip[aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is(.tb-dot, .dl-bar span) { background: Highlight; }
   .dl-bar { background: GrayText; }
@@ -1175,11 +1227,7 @@ p.err { color: var(--danger-ink); }
 .wt-now .t > .muted { margin-inline-start: var(--sp-2); }
 .start-picks.start-walks { margin-top: var(--sp-6); padding-inline: var(--sp-1); font-size: var(--fs-sm); color: var(--ink); }
 /* Recently closed on the start page (StartClosed.tsx): a quiet row of chips, one press brings a page back. */
-.start-closed-title, .start-picks-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
-.start-closed-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.start-closed-chip { max-width: 100%; }
-.start-closed-chip .site-badge { width: var(--sp-4); height: var(--sp-4); background: transparent; }
-.start-closed-chip .site-badge img { width: var(--sp-35); height: var(--sp-35); }
+.start-picks-title { margin: 0; letter-spacing: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 /* Downloads: a pill search ("/" focuses it) and kind chips with counts. */
 .dl-filter { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-2) var(--sp-2); }
 .dl-search { width: 100%; min-height: 28px; padding: 0 calc(var(--sp-25) + 1px); border: 0; border-radius: var(--r-pill); background: var(--fill2); box-shadow: var(--field-ring); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
@@ -1198,8 +1246,11 @@ p.err { color: var(--danger-ink); }
 /* Downloads: day headings once the list spans more than one day. */
 .dl-day { margin: var(--sp-2) 0 var(--sp-05); padding: 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 /* "/" to search (StartSlash.tsx): one quiet line at the foot of the start page; no keyboard, no line. */
-.start-hint { margin: var(--sp-4) 0 0; text-align: center; font-size: var(--fs-sm); color: var(--muted); }
-.start-hint .kbd { margin-right: var(--sp-1); }
+/* "/" stands at the end of the empty field until the caret is there; the invisible Go button leaves it its place. */
+.start-hint { flex: none; display: inline-flex; }
+@container page (max-width: 540px) { .start-hint { display: none; } } /* the field's own words need the room */
+.start-search:focus-within .start-hint, .start-search input:not(:placeholder-shown) ~ .start-hint { display: none; }
+.start-search:not(:focus-within) .start-go:disabled { display: none; }
 @media (pointer: coarse) { .start-hint { display: none; } }
 /* Bookmark sheet: a suggested folder, one press to take it. */
 .bm-site { margin-top: var(--sp-1); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

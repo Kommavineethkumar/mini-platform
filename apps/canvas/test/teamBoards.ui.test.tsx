@@ -3,6 +3,7 @@
 // works through rooms of her own. Mini's sidebar, toasts and shared items are faked.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
+import { Icon } from "@mini/kit";
 import { act } from "preact/test-utils";
 import { type CollabRole, type CollabScope, personalCollabScope } from "@mini/types";
 
@@ -38,7 +39,7 @@ import { App } from "../src/App";
 import { type Note, validNote } from "../src/feedback";
 import { type BoxShape, validShape } from "../src/model";
 import { besideBoard, MAX_TEAM_BOARDS, TEAM_BOARD_ELSEWHERE, TEAM_BOARD_MISSING, TEAM_FULL, TEAM_LIST_ROOM, TEAM_OFFLINE, type TeamBoardEntry } from "../src/teamBoards";
-import { moreRow } from "./fixtures/boardMenus";
+import { closeMenus, moreRow } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
@@ -328,12 +329,22 @@ it("shares a board of the person's own as a copy, and keeps theirs", async () =>
   mocks.params = { board: "canvas.copy.mine" };
   await act(async () => { render(<App />, host); });
   await settle();
+  // Its place is in the menu itself, not behind More…, and it is told apart from a board nobody else sees.
+  await press(host.querySelector<HTMLElement>('.bar [aria-label="More"]'));
+  const menu = [...document.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent);
+  expect(menu).toEqual(expect.arrayContaining(["New private board", "New team board", "Share with the team"]));
+  await closeMenus();
   await press(await moreRow("Share with the team", host));
   await nameIt("For everyone");
   await press(button("Share board"));
   const [board] = listed();
   if (!board) throw new Error("not shared");
   expect(board.title).toBe("For everyone");
+  // Good news has a check mark, as every other notice of something done.
+  const check = document.createElement("div");
+  render(<Icon name="check" size={15} />, check);
+  const told = [...host.querySelectorAll(".mini-toast")].find((t) => t.textContent?.includes("has a copy of"));
+  expect(told?.querySelector("svg")?.innerHTML).toBe(check.querySelector("svg")?.innerHTML);
   expect(net.room(board.id).entries.size).toBe(2);
   expect(active()).toEqual(["For everyone"]);
   expect(rows().filter((r) => r.subtitle === "Board on this device")).toHaveLength(1);

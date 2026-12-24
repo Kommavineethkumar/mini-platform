@@ -105,7 +105,8 @@ pub fn manifest_json_schema() -> Value {
                     "handler": { "enum": ["worker", "ui"] },
                     "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 600000 },
                     "view": string("For handler ui: the view that answers the action."),
-                    "reads": { "const": "sealed" }
+                    "reads": { "const": "sealed" },
+                    "asks": { "const": "every-time", "description": "Mini's Agent asks the person before every run, and nobody else but the person may run it. Needs handler worker and a describeCall handler in the worker." }
                 }
             } },
             "capabilities": { "type": "array", "items": {

@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { ASKS_ROOM } from "../src/core/team/asks";
 import { GUIDE_ID, GUIDE_ROOM, type Guide } from "../src/core/team/guide";
 import { NEXT_ROOM } from "../src/core/team/next";
+import { type Part, PARTS_ROOM } from "../src/core/team/parts";
 import { PROMPTS_ROOM, type TeamPrompt } from "../src/core/team/prompts";
 import { CHATS_ROOM, type SharedChat } from "../src/core/team/shared";
 import type { Conversation, ConvItem, Run } from "../src/core/types";
@@ -191,6 +192,45 @@ describe("going on with a teammate's chat", () => {
     await press("Update…", pane());
     await until(() => dialog()?.querySelector(".tc-stands"));
     expect(dialog()?.querySelector<HTMLInputElement>("[aria-label='Where it stands'] input")?.checked).toBe(false);
+  });
+
+  it("lets Ben take a line on, start it in his own chat and tell Amy it is done, and shows both who does what", async () => {
+    const amy = await shareWith();
+    await opens();
+    // Her own list has nothing to take, and a line that is done has nothing for anyone.
+    expect(pane()?.querySelector(".tc-part")).toBeNull();
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    const line = () => pane()?.querySelector(".tc-part")?.textContent ?? "";
+    await opens();
+    expect(pane()?.querySelectorAll(".tc-part")).toHaveLength(1);
+    await until(() => button("I'll do this: Book the hall", pane())?.disabled === false);
+    button("I'll do this: Book the hall", pane())?.focus();
+    await press("I'll do this: Book the hall", pane());
+    await until(() => line().includes("You are on this"));
+    expect(document.activeElement?.textContent).toBe("Start in my own chat");
+    expect(JSON.stringify(team.held(PARTS_ROOM))).not.toContain("hall");
+
+    await press("Start in my own chat", pane());
+    await until(() => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value.includes("Book the hall"));
+    expect(ben.c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan" }]);
+    expect(ben.c.state.convs).toEqual([]);
+    await opens();
+    await until(() => button("It's done…", pane())?.disabled === false);
+    await press("It's done…", pane());
+    const area = dialog()?.querySelector("textarea");
+    await act(() => { if (!area) throw new Error("no box"); area.value = "The small hall, for Tuesday."; area.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Tell Amy", dialog());
+    await until(() => !dialog() && line().includes("You did this"));
+    await ben.hide();
+
+    await amy.show();
+    await until(() => document.querySelector(".tc-tipline")?.textContent?.includes("Ben suggests: “Book the hall” is done."));
+    await opens();
+    await until(() => line().includes("Ben did this"));
+    await press("Clear", pane());
+    await until(() => !pane()?.querySelector(".tc-part"));
+    expect(team.held(PARTS_ROOM) as { value: unknown }[]).toEqual([] satisfies { value: Part }[]);
   });
 
   /** Ben goes on with Amy's chat, writes in it and shares it back. */
@@ -396,6 +436,64 @@ describe("suggesting a message", () => {
     await agent(cy, PLAN, RUNS);
     await settle();
     expect(cy.opened).toEqual([]);
+  });
+});
+
+describe("typing what a teammate already shared a chat about", () => {
+  const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
+  const line = () => document.querySelector<HTMLElement>("[aria-label='A chat your team shared']");
+  const benStarts = async () => {
+    await (await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS))).hide();
+    const ben = team.person("usr_ben", "Ben");
+    return { ben, ...await agent(ben) };
+  };
+
+  it("shows Ben the chat, tells no one what he typed, and adds it only when he presses", async () => {
+    const { ben, c } = await benStarts();
+    const before = JSON.stringify(team.everything());
+    await type(box() as never, "Hello there");
+    await settle();
+    expect(ben.opened).toEqual([]);
+    await type(box() as never, "What was the launch plan?");
+    await until(line);
+    expect(line()?.textContent).toContain("Amy shared “Launch plan”");
+    expect(c.state.attachments).toEqual([]);
+    expect(ben.opened).toEqual([CHATS_ROOM]);
+    await press("Add to this chat", line());
+    await until(() => c.state.attachments.length === 1 && !line());
+    expect(c.state.attachments[0]).toMatchObject({ kind: "chat", label: "Launch plan", untrusted: true });
+    expect(box()?.value).toBe("What was the launch plan?");
+    expect(c.state.conv).toBeUndefined();
+    expect(JSON.stringify(team.everything())).toBe(before);
+  });
+
+  it("opens it in Shared chats, and what Ben typed is still there when he comes back", async () => {
+    await benStarts();
+    await type(box() as never, "Tell me the launch plan");
+    await until(line);
+    await act(async () => { line()?.querySelector<HTMLElement>(".tc-tipline-text")?.click(); });
+    await until(() => pane()?.querySelectorAll(".tc-turn").length === 4);
+    await pickMore("Shared chats");
+    await until(() => box()?.value === "Tell me the launch plan");
+  });
+
+  it("stays away once Ben puts it away, in a chat that began, and in a personal workspace", async () => {
+    const { ben, c } = await benStarts();
+    const { kind, key } = ben.scope;
+    await act(() => { ben.move({ kind: "personal", key: "personal:ws_1" }); });
+    await type(box() as never, "What was the launch plan?");
+    await settle(70);
+    expect(line()).toBeNull();
+    expect(ben.opened).toEqual([]);
+    await act(() => { ben.move({ kind, key }); });
+    await type(box() as never, "What was the launch plan again?");
+    await until(line);
+    await press("Don't show this chat here", line());
+    expect(line()).toBeNull();
+    await type(box() as never, "So what was the launch plan?");
+    await settle(70);
+    expect(line()).toBeNull();
+    expect(c.state.attachments).toEqual([]);
   });
 });
 

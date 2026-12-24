@@ -2102,9 +2102,15 @@ async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<
     ok(to_value(&env::list_actions(&s, &ctx)?))
 }
 
-async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
+async fn invoke(State(s): State<S>, c: Caller, headers: HeaderMap, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
     let mode = dispatch::call_mode(&body);
     let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
+    // Only a view on screen has a person in front of it: any other caller's word for it is dropped (ask_every.rs).
+    req.attended = req.attended && c.kind == TokenKind::App && c.instance.is_some() && c.surface.is_none();
+    // `mini call` from a command an agent runs has the person's token, and nobody was asked about this run (ask_every.rs).
+    if c.kind == TokenKind::Cli && headers.contains_key("x-mini-run-by-agent") {
+        crate::ask_every::refuse_command(&s, &req)?;
+    }
     let pinned = match view_authority(&c)? {
         Some(view) => {
             req.context.get_or_insert_with(|| view.context.clone());
@@ -3796,7 +3802,7 @@ mod tests {
 
     #[test]
     fn a_passed_through_answer_keeps_the_portals_retry_after() {
-        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms });
+        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms, from_app: false });
         let limited = r(429, Some(1500));
         assert_eq!((limited.status().as_u16(), limited.headers()["retry-after"].to_str().unwrap()), (429, "2"));
         assert!(r(200, None).headers().get("retry-after").is_none());

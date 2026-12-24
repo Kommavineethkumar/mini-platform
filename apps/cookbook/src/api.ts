@@ -41,6 +41,8 @@ export interface WeekPlan {
   cook: (m: Planned) => void;
   /** "I'll cook", and letting go of it. Only on the shared week. */
   takeOn?: (m: Planned, on: boolean) => Promise<Done>;
+  /** About when a dinner this person cooks is ready, like "19:30"; empty takes it back. Only on the shared week. */
+  readyAt?: (m: Planned, at: string) => Promise<Done>;
   /** "I'm in" or not for a shared dinner; null takes one's word back. Only on the shared week. */
   eat?: (m: Planned, yes: boolean | null) => Promise<Done>;
   /** On the shared week: what this person brings along. Nothing when `what` is empty. */
