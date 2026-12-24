@@ -280,6 +280,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .frame-note { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-25); align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: var(--sp-6); background: var(--ground); }
 /* A quiet notice over a page that threw after it loaded (AppFrame `app.error`): the kit's toast card, pinned to the pane's top edge (the bottom is where toasts stack). */
 .frame-fault .ts { white-space: normal; }
+/* In a narrow pane its buttons go under the words instead of squeezing them into a column. */
+.frame-fault { flex-wrap: wrap; row-gap: var(--sp-15); }
+.frame-fault .tt { flex: 1 1 180px; }
+.frame-fault .ta { margin-inline-start: auto; }
 .frame-fault { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--sp-6)); }
 /* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
 .frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
@@ -965,8 +969,12 @@ img.mini-app-icon[src$="#jelly"] {
   top: calc(var(--band-h) + var(--safe-top)); right: calc(var(--safe-right) + var(--card-gap)); bottom: calc(var(--safe-bottom) + var(--card-gap));
   width: var(--rpw); box-sizing: border-box; border-radius: 0 0 var(--stage-r) 0; border-left: 1px solid var(--hair2, var(--hair)); overflow: visible; }
 .tools-panel .pbody { border-radius: 0 0 var(--stage-r) 0; }
-.tools-head { display: flex; align-items: center; min-width: 0; padding-right: var(--sp-1); }
-.tools-head > .phead { flex: 1; min-width: 0; }
+/* The panel takes the card's corner, so the pane beside it is square there. */
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell.has-tools:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .main .panes :is(.pane[data-pane], .slot-empty[data-slot]) { border-bottom-right-radius: 0; }
+/* One header with the panes beside it: their height, ground and hairline, across the Hide button too. */
+.tools-head { display: flex; flex: none; align-items: center; min-width: 0; min-height: max(36px, var(--hit)); padding-right: var(--sp-15); border-bottom: 1px solid var(--hair); background: color-mix(in srgb, var(--side) 78%, var(--raised)); }
+.tools-head > .phead { flex: 1; min-width: 0; border-bottom: 0; padding-right: 0; }
+.tools-head > .ib { width: var(--hit-sm); height: var(--hit-sm); margin-left: 8px; }
 /* The Hide button borrows the sidebar mark, turned to face the right edge it belongs to. */
 .tools-head > :last-child svg { transform: scaleX(-1); }
 /* The edge that resizes it: a wide, invisible target over the hairline that shows a line on hover, focus and drag. */
