@@ -102,7 +102,7 @@
 /* The dot: the theme in use now. */
 .th-tab[data-used]::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: var(--sp-2); border-radius: var(--r-round); background: currentColor; vertical-align: middle; }
 .th-panel { display: grid; justify-items: center; gap: 0; }
-.th-idea { margin: var(--sp-1) 0 0; max-width: 54ch; min-height: 2.9em; font-size: var(--fs-lg); line-height: var(--lh); text-wrap: balance; }
+.th-idea { margin: var(--sp-1) 0 0; max-width: 60ch; min-height: 2.9em; font-size: var(--fs-lg); line-height: var(--lh); text-wrap: balance; }
 .th-meta { margin: var(--sp-1) 0 0; font-size: var(--fs-body); color: var(--ink-2); }
 /* The reason beside Strength in the header is the same small line, without the room above it. */
 .th-top .th-meta { margin: 0; min-width: 0; line-height: var(--lh-tight); }
