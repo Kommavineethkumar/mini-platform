@@ -8,7 +8,7 @@ import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { Button, Empty, Icon, IconButton, PageHead, Spinner, formatShortcut, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { answerText, frontJob, isWorking, type Job } from "../core/jobs";
 import { savedWords } from "../core/readLater";
-import { answerPanel, askAgain, letModelRead, openAtAnswer, stopAsking, stopRepeating } from "../pageAnswer/ask";
+import { answerPanel, askAgain, letModelRead, lookedAt, openAtAnswer, stopAsking, stopRepeating } from "../pageAnswer/ask";
 import { AS_VISITOR, proof } from "../pageAnswer/core/answer";
 import { hostOf } from "../core/url";
 import { forgetJob, jobLine, jobNow, jobTab, jobs, jobsStatus, loadJobs, openJobChat, putAway, stopJob, tryAgain } from "../jobs";
@@ -20,7 +20,7 @@ import "./Jobs.css";
 export const JOB_KEY = "Mod+Shift+Enter";
 type OpenPage = (url: string) => void;
 /** An answer from one page opens it where the answer stands; any other opens the page. */
-const go = (job: Job, url: string, onOpen: OpenPage) => { if (job.on) void openAtAnswer(url, job.said).catch(() => onOpen(url)); else onOpen(url); };
+const go = (job: Job, url: string, onOpen: OpenPage) => { if (!job.on) { onOpen(url); return; } lookedAt(job); void openAtAnswer(url, job.said).catch(() => onOpen(url)); };
 const line = (job: Job): string => (job.stopping ? "Stopping…" : job.on ? "Reading the page…" : jobLine(job));
 
 /** The pages an answer came from, each a way to look for oneself. */
@@ -103,7 +103,7 @@ export function JobStrip({ onOpen, onShowTab, onAll }: { onOpen: OpenPage; onSho
   const others = list.filter((j) => j.id !== job.id && (isWorking(j) || !j.seen)).length;
   const working = isWorking(job), asks = working && waiting.has(job.id);
   return (
-    <section ref={strip} class="job-strip" data-state={asks ? "waiting" : job.state} role="region" aria-label="Job for Mini" data-mini-region="job" data-mini-region-label="Job for Mini">
+    <section ref={strip} class="job-strip" data-state={asks ? "waiting" : job.state} aria-label="Job for Mini" data-mini-region="job" data-mini-region-label="Job for Mini">
       <KeepPlace within={strip} />
       <span class="job-mark" aria-hidden="true">{working && !asks ? <Spinner size={14} label="" /> : <Icon name={asks ? "hand" : job.state === "done" ? "check" : "warn"} size={14} />}</span>
       <div class="job-main">
@@ -115,7 +115,7 @@ export function JobStrip({ onOpen, onShowTab, onAll }: { onOpen: OpenPage; onSho
         {others > 0 && <Button size="sm" kind="ghost" onClick={onAll}>{`${others} more`}</Button>}
         {working ? <WorkingActions job={job} onShowTab={onShowTab} /> : <>
           <EndedActions job={job} card />
-          <IconButton icon="x" label="Put this away. It stays in Answers" size={13} onClick={() => void putAway(job.id)} />
+          <IconButton icon="x" label="Put this away. It stays in Answers" size={13} onClick={() => { lookedAt(job); void putAway(job.id); }} />
         </>}
       </div>
     </section>

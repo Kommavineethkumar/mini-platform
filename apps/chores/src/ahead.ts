@@ -12,12 +12,12 @@ export interface AheadTurn { day: string; who?: Person }
 export interface AheadChore { id: string; name: string; rhythm: string; /** Oldest first. */ turns: AheadTurn[] }
 export interface AheadWeek { from: string; /** The last day of it. */ to: string; chores: AheadChore[] }
 
-/** The next times one chore is due, from today until the day before `until`. What is late counts as today. */
+/** The next times one chore is due, from today until the day before `until`. What is late counts as today, and a paused one has none. */
 export function turnsAhead(entries: readonly SharedEntry[], chore: string, me: string | undefined, today: string, until: string): AheadTurn[] {
   const own = entries.filter((e) => { const k = keyOf(e.id); return k?.chore === chore || k?.kind === "a"; }), turns: AheadTurn[] = [];
   for (let day = today; day < until; ) {
     const c = readShared(own, me, day)[0];
-    if (!c) break;
+    if (!c || c.row.status === "paused") break;
     if (c.row.due && c.row.due > day) { day = c.row.due; continue; }
     // Whoever is on it now does it, whose turn it was or not.
     const does = c.on ?? c.turn;

@@ -1,6 +1,7 @@
 // The core sidebar's state: entries published by apps (`shell.sidebar`, GET /api/v1/sidebar), the layout the person
 // picked (per window, with the core setting `sidebar.layout` as the default), folded sections and the chosen pile.
 // Pure layout logic lives in sidebarModel.ts.
+import { appNameFromId, isMiniAppId } from "@mini/types/appNames";
 import { batch, computed, effect, signal } from "@preact/signals";
 import { redactSidebarEntry, sidebarRowsPrivate, type MiniEvent } from "@mini/types";
 import { api, req } from "../api/client";
@@ -11,6 +12,7 @@ import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWi
 import { isLayout, keyOf, needsPerson, pinnedRow, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
 import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
+import { runsByChat, topPhase, type RunPhase } from "./agentRow";
 import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, usesTwoEngines, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
 import { labClosedTabs, labKin } from "./labSignals";
@@ -338,6 +340,17 @@ const published = computed<SbEntry[]>(() => {
  */
 export const entries = computed<SbEntry[]>(() => published.value.filter(e => !isClosedRow(e)));
 
+/** The run each chat's row carries as its mark (state/agentRow.ts), by the chat's key. */
+export const chatRuns = computed(() => runsByChat(entries.value));
+/** How each app's runs stand (state/agentRow.ts `topPhase`), also for one that goes on with no view of it open here. */
+export const appRuns = computed<ReadonlyMap<string, RunPhase>>(() => {
+  const by = new Map<string, SbEntry[]>();
+  for (const run of chatRuns.value.values()) by.set(run.appId, [...(by.get(run.appId) ?? []), run]);
+  const out = new Map<string, RunPhase>();
+  for (const [appId, runs] of by) { const p = topPhase(runs); if (p) out.set(appId, p); }
+  return out;
+});
+
 /** The open Browser tabs use two or more engines: only then does a row carry the engine's dot (state/rowFacts.ts). */
 export const enginesMixed = computed(() => usesTwoEngines(entries.value));
 
@@ -432,6 +445,14 @@ export function toggleFold(key: string) {
 export const WIDGETS_FOLD = "widgets";
 /** Unfold a section, so what was just put in it is seen. */
 export function unfold(key: string) { if (folded.peek().has(key)) toggleFold(key); }
+/** Put several folds as they should be at once, whatever they were. */
+export function setFolds(keys: Readonly<Record<string, boolean>>) {
+  const s = new Set(folded.peek());
+  for (const [key, on] of Object.entries(keys)) if (on) s.add(key); else s.delete(key);
+  if (s.size === folded.peek().size && [...s].every((k) => folded.peek().has(k))) return;
+  folded.value = s;
+  store.set(local, FOLD_KEY, [...s]);
+}
 
 const pileKey = () => `mini.sidebar.pile.${activeWorkspaceId.value}`;
 export const chosenPile = signal<string | null>(null);
@@ -441,7 +462,7 @@ export function choosePile(id: string | null) { chosenPile.value = id; store.set
 export const now = signal(Date.now());
 
 /** Display name of an app. */
-export const appName = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId.split(".").pop() ?? appId;
+export const appName = (appId: string) => appById.value.get(appId)?.manifest.name ?? (isMiniAppId(appId) ? appNameFromId(appId) : appId.split(".").pop() ?? appId);
 
 // ---------------------------------------------------------------- wiring
 

@@ -179,6 +179,17 @@ describe("after a planned block", () => {
     expect(tasks[0]?.columnId).toBe("doing");
   });
 
+  it("says take a breath, until the plan's next time block is on", async () => {
+    blocks = [{ id: "e2", title: "Focus time", start: at(10, 15), end: at(11), day: DAY }]; picked = [];
+    provide(); await mount(); await press("Start"); await press("Finish early");
+    expect(card()).toMatch(/^Planned next/);
+    expect(root.querySelector(".done")?.textContent).toContain("Take a breath.");
+    vi.setSystemTime(at(10, 16));
+    await act(async () => host.tick()); await flush();
+    expect(card()).toMatch(/^Planned now/);
+    expect(root.querySelector(".done")).toBeNull();
+  });
+
   it("goes on with the same task in a new block, unless Start would do just that", async () => {
     provide(); await mount(); await finishBlock();
     vi.setSystemTime(at(10, 20));

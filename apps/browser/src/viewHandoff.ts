@@ -19,6 +19,7 @@ import { arriveAt } from "./sameTab";
 import { newTabIdentity } from "./profileState";
 import type { Tab } from "./core/types";
 import { APP_ID } from "./widgets";
+import { goToMoment } from "./videoNotesGate";
 import { mayShowPage, passageQuote, tabShowing } from "./core/openQuote";
 
 /**
@@ -197,6 +198,13 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");
     return;
   }
+  // The summary of watched pages (watch/updates.ts): all of them, on the page that lists them.
+  if (params.updates === true && params.tabId === undefined && params.url === undefined) {
+    if (opts.resume) return;
+    const open = tabs.value.tabs.find((t) => t.url === "mini://updates" && !t.private && !t.snoozedUntil);
+    await (open ? activate(open.id) : openTab("mini://updates"));
+    return;
+  }
   // The Team pages widget: the team's side of Read later.
   if (params.team === "pages" && params.tabId === undefined && params.url === undefined) {
     if (opts.resume) return;
@@ -217,6 +225,8 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   const profile = params.historyProfile;
   if (profile !== undefined && profile !== null
     && !(typeof profile === "string" && profile.startsWith(STORE_PREFIX) && validKey(profile.slice(STORE_PREFIX.length)))) return;
+  // Notes on a video (Labs): a link to a moment goes there in the tab that has the video open already.
+  if (!opts.resume && profile === undefined && params.tabId === undefined && typeof params.url === "string" && await goToMoment(params.url)) return;
   // The words another app wants shown (`quote`, core/openQuote.ts). A later document of this view does not look for them again.
   const quote = opts.resume ? "" : passageQuote(params);
   // Labs, A link goes to the page you already have open. Not for the Browser's own links (`inside`; a visit from its history names its

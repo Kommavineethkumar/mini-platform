@@ -11,6 +11,8 @@ import { useLook } from "./look";
 import { runFoldsWork } from "../core/chat-mode";
 import type { FanoutChild, Mode, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
+import { ReceiptCard } from "./ReceiptCard";
+import { reviewOf } from "../core/receipt";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
@@ -28,6 +30,9 @@ import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
 import { Sources } from "./AnswerSources";
+import { PutBack } from "./PutBack";
+import { ComingUpCard } from "./ComingUpCard";
+import { MeetingOffers } from "./MeetingOffer";
 import { RecipeOffers } from "./RecipeOffer";
 import { TestRuns } from "./TestRuns";
 import { CrewCard, leadRunOf } from "./CrewCard";
@@ -1381,13 +1386,16 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
           <>
             <HeldStepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} asking={!!waiting && g.steps.includes(waiting)} below={heldIn(g.steps)} now={now} />
             {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
+            {g.steps.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
             {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
             <AnsweredLines lines={g.steps.flatMap((st) => answeredLine(st) ?? [])} />
           </>
         ),
       )}
+      <ComingUpCard run={run} c={c} />
       <RecipeOffers run={run} c={c} />
+      <MeetingOffers run={run} c={c} />
       <TestRuns run={run} c={c} />
       {!compact && run.plan && <RunPlan run={run} c={c} live={live} actions={planActions} />}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
@@ -1426,6 +1434,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
       {!compact && !isResearchReport(run, reply) && !tableNamesSources(run) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
+      {!compact && !live && <PutBack run={run} c={c} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}

@@ -42,7 +42,7 @@ function host(o: { site?: Site; model?: (body: any) => unknown; page?: () => unk
 }
 type Host = ReturnType<typeof host>;
 const now = (h: Host, input: Record<string, unknown>, ctx = h.ctx()) => answerActions["browser.page.answer.v1"]({ url: URL_, ...input }, ctx);
-const every = (h: Host, input: Record<string, unknown> = {}) => watchActions["browser.watch.create.v1"]({ url: URL_, ask: "price of a day pass", every: "day", answer: "different", ...input }, h.ctx());
+const every = (h: Host, input: Record<string, unknown> = {}) => watchActions["browser.watch.create.v1"]({ url: URL_, ask: "price of a day pass", every: "day", answer: "different", tell: "notice", ...input }, h.ctx());
 const later = async (h: Host, minutes = 24 * 60) => { clock += minutes * 60_000; return watchActions[TICK_ACTION]({}, h.ctx()); };
 
 beforeEach(() => { clock = START; vi.spyOn(Date, "now").mockImplementation(() => clock); });
@@ -154,6 +154,27 @@ describe("on a schedule", () => {
     expect(h.toasts().map((t) => t.text)).toEqual(Array(2).fill("price of a day pass: “£8.50” (Baths)"));
     expect(h.rows()).toHaveLength(1);
     expect(h.rows()[0]).not.toHaveProperty("was");
+  });
+  it("gives an answer asked for again back to the card, and no notice says it a second time", async () => {
+    const h = host(), { watch } = await every(h);
+    h.state.site = price("£9.00");
+    clock += 60_000;
+    expect(await watchActions["browser.watch.check.v1"]({ id: watch.id }, h.ctx())).toMatchObject({ watch: { answer: { parts: [{ text: "£9.00" }] } } });
+    expect(h.toasts()).toEqual([]);
+    expect(await watchActions["browser.watch.updates.v1"](undefined, h.ctx())).toMatchObject({ updates: [] });
+    h.state.site = price("£9.50");
+    await later(h, 25 * 60);
+    expect(h.toasts()).toMatchObject([{ text: "price of a day pass: “£9.50” (Baths)" }]);
+  });
+  it("one that was not marked to be told right away waits for the summary of the day", async () => {
+    const h = host();
+    await every(h, { tell: "summary", at: "12:00" });
+    h.state.site = price("£9.00");
+    await later(h, 28 * 60);
+    expect(h.toasts()).toEqual([]);
+    expect(await watchActions["browser.watch.updates.v1"](undefined, h.ctx())).toMatchObject({ updates: [{ quote: "Day pass £9.00", rightAway: false }] });
+    await later(h, 21);
+    expect(h.toasts()).toMatchObject([{ text: "price of a day pass: “£9.00” (Baths)" }]);
   });
   it("tells once that the answer is gone, after a second look", async () => {
     const h = host({ site: price("£8.50"), model: () => ({ found: "no" }) });

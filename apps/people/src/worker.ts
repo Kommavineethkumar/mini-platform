@@ -19,6 +19,7 @@
 // then asked again; and two large imports at once can together pass the limit.
 import { defineWorker, type WorkerActions, type WorkerCtx } from "@mini/sdk/worker";
 import { agentAsks, callerOf, cannotOpen, failed, notAsked, problem, refused, turnedOff } from "./access";
+import { besideOf } from "./beside-client";
 import { cleanDraft, cleanTag, newId } from "./core/clean";
 import { findPeople } from "./core/find";
 import { fold } from "./core/keys";
@@ -639,7 +640,8 @@ const actions: WorkerActions<Actions> = {
     try {
       if (ctx.actor.kind === "agent" && !(await agentMay(ctx))) throw turnedOff();
       const asked = { name, fields, now: Date.now(), here: new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" };
-      return await lookUp(await everyone(ctx), asked, (id) => connectedTo(ctx, id));
+      const people = await everyone(ctx);
+      return await lookUp(people, asked, (id) => connectedTo(ctx, id), (c, field) => besideOf(ctx, c, field, { ...asked, people }));
     } catch (e) {
       const { code, detail } = e as { code?: unknown; detail?: { reason?: unknown } };
       if (detail?.reason === "turned_off") throw e;
@@ -684,7 +686,7 @@ const actions: WorkerActions<Actions> = {
   async "people.star.v1"(input, ctx) {
     const old = await contactOf(ctx, input?.id);
     if (typeof input.starred !== "boolean") throw problem("invalid_input", "The star is either on or off.");
-    if ((old.starred ?? false) === input.starred) return { changed: false };
+    if ((old.starred ?? false) === input.starred) return { changed: false, undo: null };
     const { starred: _was, ...rest } = old;
     const next: Contact = { ...rest, ...(input.starred ? { starred: true } : {}), updatedAt: timeAfter(old) };
     await commit(ctx, Date.now(), `${input.starred ? "Starred" : "Took the star off"} ${nameOf(old)}`, [{ id: old.id, before: old, next }], NOT_SAVED);

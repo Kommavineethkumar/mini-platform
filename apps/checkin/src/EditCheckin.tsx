@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, healthLabel, type Context, type Health, type Update } from "./core";
 import { sameText, type Words } from "./draftStep";
 import { blank, useKeptDraft } from "./keptDraft";
+import { goOnWithList } from "./listKeys";
 
 const NONE: Words = { done: "", next: "", blockers: "" };
 const BOXES = [["done", "Completed"], ["next", "Up next"], ["blockers", "Blockers"]] as const;
@@ -32,6 +33,7 @@ export function EditCheckin(props: { ctx: Context; update: Update; was: Words; o
     finally { setSaving(false); }
   };
   return <section ref={box} class="stack entry-edit" aria-label="Change this check-in" onKeyDown={e => {
+    if (goOnWithList(e)) return;
     if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
     e.preventDefault();
     void save();
@@ -40,7 +42,7 @@ export function EditCheckin(props: { ctx: Context; update: Update; was: Words; o
     {BOXES.map(([field, label]) => <TextArea key={field} label={label} rows={3} value={words[field]} disabled={saving} onInput={v => setWords(w => ({ ...w, [field]: v }))} />)}
     <ErrorNote error={error} />
     <div class="actions">
-      <Select<Health> label="Health" value={health} disabled={saving} onChange={setHealth} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
+      <Select<Health> label="How is it going?" value={health} disabled={saving} onChange={setHealth} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       <Button kind="primary" disabled={saving || blank(words)} onClick={() => void save()}>Save changes</Button>
       <Button disabled={saving} onClick={() => setClosing(true)}>Cancel</Button>
     </div>

@@ -1180,13 +1180,13 @@ export async function scopeMembers(k: MemberScopeKind, id: string): Promise<Scop
 /** PUT replaces the member list of the scope. */
 export const putScopeMembers = (k: MemberScopeKind, id: string, list: { userId: string; role: string }[]) => req("PUT", scopePath(k, id), { members: list.map((m) => ({ userId: m.userId, role: m.role })) });
 /** Adds one person or changes their role; asking for what is already there changes nothing. `null` from a portal without the route. */
-export const addScopeMember = async (k: MemberScopeKind, id: string, userId: string, role: string): Promise<ScopeMember[] | null> => {
-  const r = await orMissing(req("POST", scopePath(k, id), { userId, role }));
+export const addScopeMember = async (k: MemberScopeKind, id: string, userId: string, role: string, from: string | null): Promise<ScopeMember[] | null> => {
+  const r = await orMissing(req("POST", scopePath(k, id), { userId, role, from }));
   return r === null ? null : asList(r, "members").map(normScopeMember);
 };
 /** Removes one person (a no-op when they are not there). `null` from a portal without the route. */
-export const removeScopeMember = async (k: MemberScopeKind, id: string, userId: string): Promise<ScopeMember[] | null> => {
-  const r = await orMissing(req("DELETE", `${scopePath(k, id)}/${enc(userId)}`));
+export const removeScopeMember = async (k: MemberScopeKind, id: string, userId: string, from: string): Promise<ScopeMember[] | null> => {
+  const r = await orMissing(req("DELETE", `${scopePath(k, id)}/${enc(userId)}${qs({ from })}`));
   return r === null ? null : asList(r, "members").map(normScopeMember);
 };
 
@@ -2258,6 +2258,11 @@ export const messagePins = async (targetAccount: string, o: string, conversation
 /** Pins a message for everyone in the conversation, or unpins it; what is pinned then. */
 export const pinMessage = async (targetAccount: string, o: string, conversation: string, message: string, on: boolean): Promise<Pin[]> =>
   pinsOf(await req<any>("POST", `${messagePath(o, conversation, message)}/pin`, { on }, targetAccount), conversation);
+/** Gives a channel another name, for everyone in it; the name as the portal keeps it. */
+export const renameChannel = async (targetAccount: string, o: string, conversation: string, title: string): Promise<string> => {
+  const now = (await req<any>("PATCH", `/orgs/${enc(o)}/conversations/${enc(conversation)}`, { title }, targetAccount))?.conversation?.title;
+  return typeof now === "string" ? now : title;
+};
 /** Gives one's own message other words; the message as everyone reads it then. */
 export const correctMessage = async (targetAccount: string, o: string, conversation: string, message: string, body: string): Promise<Message | null> =>
   parseMessage((await req<any>("PATCH", messagePath(o, conversation, message), { body }, targetAccount))?.message);

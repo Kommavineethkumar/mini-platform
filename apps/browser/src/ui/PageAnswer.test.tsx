@@ -78,7 +78,7 @@ describe("the form", () => {
     await act(async () => { const t = need(document.querySelector<HTMLInputElement>('input[type="time"]')); t.value = "07:30"; t.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { need([...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')][1]).click(); });
     await press("Get it");
-    expect(calls("browser.watch.create.v1")).toEqual([{ url: URL_, ask: "price of a day pass", every: "day", at: "07:30", answer: "each", days: 366, allowModel: false }]);
+    expect(calls("browser.watch.create.v1")).toEqual([{ url: URL_, ask: "price of a day pass", every: "day", at: "07:30", answer: "each", tell: "notice", days: 366, allowModel: false }]);
     expect(await stored()).toMatchObject([{ state: "done", answer: "£8.50", repeat: { watch: "w1", when: "every day at 07:30", speak: "each" } }]);
   });
   it("asked twice, the one that is there comes to the front", async () => {

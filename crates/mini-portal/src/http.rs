@@ -751,7 +751,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/conversations", get(list_conversations).post(create_conversation))
         .route("/orgs/{org}/conversations/search", get(search_messages))
         .route("/orgs/{org}/conversations/questions", get(asked_questions))
-        .route("/orgs/{org}/conversations/{id}", get(get_conversation))
+        .route("/orgs/{org}/conversations/{id}", get(get_conversation).patch(rename_conversation))
         .route("/orgs/{org}/conversations/{id}/messages", get(conversation_messages).post(send_message))
         .route("/orgs/{org}/conversations/{id}/messages/receipts/{client_id}", get(conversation_message_receipt))
         .route("/orgs/{org}/conversations/{id}/reactions", get(conversation_reactions))
@@ -1701,9 +1701,9 @@ tx_handlers! {
     write delete_project(Path(p): Path<String>) |tx, u| orgs::delete_project(tx, u, &p);
     read project_members(Path(p): Path<String>) |tx, u| orgs::scope_members( tx, u, MemberScope::Project, &p );
     write add_ws_member(Path(ws): Path<String>, JsonIn(b): JsonIn<orgs::MemberIn>) |tx, u| orgs::add_scope_member(tx, u, MemberScope::Workspace, &ws, b);
-    write remove_ws_member(Path((ws, user)): Path<(String, String)>) |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Workspace, &ws, &user);
+    write remove_ws_member(Path((ws, user)): Path<(String, String)>, Q(q): Q<orgs::MemberOut>) |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Workspace, &ws, &user, q.from.as_deref());
     write add_project_member(Path(p): Path<String>, JsonIn(b): JsonIn<orgs::MemberIn>) |tx, u| orgs::add_scope_member(tx, u, MemberScope::Project, &p, b);
-    write remove_project_member(Path((p, user)): Path<(String, String)>) |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Project, &p, &user);
+    write remove_project_member(Path((p, user)): Path<(String, String)>, Q(q): Q<orgs::MemberOut>) |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Project, &p, &user, q.from.as_deref());
     write put_project_members(Path(p): Path<String>, JsonIn(b): JsonIn<orgs::MembersIn>) |tx, u| orgs::put_scope_members( tx, u, MemberScope::Project, &p, b );
     read project_access(Path(p): Path<String>) |tx, u| service::project_access::access(tx, u, &p);
     read preview_project_access(Path(p): Path<String>, JsonIn(b): JsonIn<service::project_access::Change>) |tx, u| service::project_access::preview(tx, u, &p, b);
@@ -3377,6 +3377,28 @@ async fn read_conversation(
 ) -> ApiResult {
     let fed = s.federation().ctx();
     write!(s, c, |tx, u| messages::mark_read(tx, u, &org, &id, b, &fed))
+}
+
+async fn rename_conversation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<messages::RenameIn>,
+) -> ApiResult {
+    let user = c.user;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| messages::rename(tx, &user, &org, &id, b),
+            move |hub, (answer, event)| {
+                if let Some(event) = event {
+                    hub.publish_conversation_renamed(event);
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
 }
 
 async fn conversation_members_change(

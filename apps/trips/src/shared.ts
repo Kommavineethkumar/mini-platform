@@ -5,9 +5,10 @@ import { addBring, giveBring, tickBring, updateBring, type BringFields } from ".
 import { problem } from "./core";
 import { suggestDates } from "./dates";
 import { localDay } from "./days";
-import { handOver } from "./leaving";
+import { giveUpSeats, handOver, takeBack, takeSeats, type Seat } from "./leaving";
 import { shownOf } from "./team";
-import type { Made, TeamTrips } from "./teamRooms";
+import type { Gone, Past } from "@mini/past";
+import type { Kept, Made, TeamTrips } from "./teamRooms";
 import worker, { type Actions, type TripList, type TripOut, type Undo } from "./worker";
 
 let team: TeamTrips | null = null;
@@ -52,6 +53,20 @@ export const bring = {
 };
 /** Leaves what the person does for a shared trip to the others. */
 export const leaveToOthers = async (trip: string, ids: readonly string[]) => (await roomOf(trip)).run((ctx) => handOver(ctx, trip, ids));
+/** Says whether the person goes. Who does not go gives up the free seats they took: the answer says which. */
+export const goes = async (trip: string, yes: boolean): Promise<Seat[]> => {
+  const rooms = await roomOf(trip), seats = yes ? [] : await rooms.run((ctx) => giveUpSeats(ctx, trip));
+  // Who still goes keeps the seat.
+  try { await rooms.going(trip, yes); } catch (e) { if (seats.length) await rooms.run((ctx) => takeSeats(ctx, trip, seats)).catch(() => {}); throw e; }
+  return seats;
+};
+/** Takes that back, with what was left to the others under `key`. They go again first: nobody counts on somebody who does not go. */
+export const goAfterAll = async (trip: string, seats: readonly Seat[], key?: string): Promise<string | undefined> => {
+  const rooms = await roomOf(trip);
+  await rooms.going(trip, true);
+  const said = [seats.length ? await rooms.run((ctx) => takeSeats(ctx, trip, seats)) : undefined, key ? await rooms.run((ctx) => takeBack(ctx, trip, key)) : undefined];
+  return said.filter(Boolean).join(" ") || undefined;
+};
 /** Says whether the person wants to do an idea of a shared trip. */
 export const want = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).want(trip, item, yes);
 /** Says whether the person sits out something on the plan of a shared trip. */
@@ -77,7 +92,9 @@ export interface Sharing {
   canStop: boolean;
   share: (codes: boolean) => Promise<void>;
   stop: () => Promise<void>;
-  going: (yes: boolean) => Promise<void>;
+  going: (yes: boolean) => Promise<Seat[]>;
+  /** What was deleted from the trip on screen, and the way back for everyone. */
+  gone: { past: Past<Kept> | null; there: (of: string) => boolean; back: (item: Gone<Kept>) => Promise<void> };
 }
 export const explain = (e: unknown): string => (e as { message?: string } | null)?.message || "That did not work. Try again.";
 
@@ -87,8 +104,8 @@ export interface Place { trip: string; tab: Tab }
 
 /** What a part of the view asks App for. */
 export interface Desk {
-  /** Says what was done, with a way back. */
-  tell: (text: string, undo?: Undo, sub?: string) => void;
+  /** Says what was done, with a way back: an action, or work of its own that may answer with something to say. */
+  tell: (text: string, undo?: Undo | (() => Promise<string | undefined>), sub?: string) => void;
   fail: (e: unknown) => void;
   /** Takes something back that the trip on screen may go away with: that is then no news. Shows the list instead of a trip that went. */
   takingBack: <T extends { deletedTrip?: string } | null>(work: () => Promise<T>) => Promise<T>;

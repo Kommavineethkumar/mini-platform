@@ -1,4 +1,5 @@
 // Shared data model. Pure types, used by the UI and the worker.
+import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import type { GivenPlace, MorePlace, Spot } from "./place";
 
 export interface Tab {
@@ -49,6 +50,16 @@ export interface Tab {
   forkedFrom?: string;
   /** Hidden from every list until this time (ms); the tab then comes back. */
   snoozedUntil?: number | null;
+  /**
+   * The tab comes back again and again: a time on the wall and the days it holds for (@mini/types/snoozeRepeat). It stays on the
+   * tab while the tab is open, and closing the open tab puts it away until its next time (tabActions.ts `closeTabOutcome`).
+   */
+  snoozeRepeat?: SnoozeRepeat | null;
+  /**
+   * The calendar day (`2026-12-28`) of a repeating tab's return, set only while it is snoozed until one of the rule's own times.
+   * `snoozedUntil` was worked out in the time zone of that moment; the day keeps "9:00 on Monday" true after a trip (core/snooze.ts).
+   */
+  snoozeDay?: string;
   /**
    * Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. `foundBy` (Kin): the chat
    * whose run that is, when the Agent may name it (core/kinFound.ts); the tab publishes it as a `found` link.
@@ -190,6 +201,14 @@ export interface Settings {
   labsDetails: boolean;
   /** Labs, What links to this page (pageLinks.ts, core/pageLinks.ts): the bar counts the person's own things in other apps that link to the page in front. Off by default; off = no app is asked. */
   labsPageLinks: boolean;
+  /** Labs, Keep what you type (typedGate.ts, typed.ts): longer texts typed on pages are kept on this device for a while and offered back. Off by default. */
+  labsTyped: boolean;
+  /** Labs, Find pages by what they said (pageWordsLab.ts, pageWords.ts): the words of pages read are kept on this device, for History's search. Off by default. */
+  labsPageWords: boolean;
+  /** Labs, Hide parts of a site (hidePartsLab.ts, hideParts.ts): parts of a page the person pointed at stay hidden on that site. Off by default. */
+  labsHideParts: boolean;
+  /** Labs, Notes on a video (videoNotesGate.ts, videoNotes.ts): notes beside a long video, each with its time as the way back. Off by default. */
+  labsVideoNotes: boolean;
   /** Labs, A link goes to the page you already have open (sameTab.ts, core/sameTab.ts): a link from another app shows the tab already on that page. Off by default. */
   labsSameTab: boolean;
   /** Labs, History by workspace (historyWhere.ts): History opens on the pages of this workspace, with every workspace one choice away. Off by default. */
@@ -239,6 +258,10 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDarkPages: false,
   labsDetails: false,
   labsPageLinks: false,
+  labsTyped: false,
+  labsPageWords: false,
+  labsHideParts: false,
+  labsVideoNotes: false,
   labsSameTab: false,
   labsWorkspaceHistory: false,
 };
@@ -337,6 +360,17 @@ export const KV = {
   details: "browser.details",
   /** Jobs from the address field (jobs.ts): what the person asked Mini to do on the web, the answers and the pages they came from. Never from private tabs; no agent action reads it. */
   jobs: "browser.jobs",
+  /** Labs, Keep what you type (typed.ts): not one key but a prefix, one key for each box the person typed in, 14 days at most (manifest `retention`). Never from private or agent tabs; no agent action, widget or message reads it. */
+  typedPrefix: "browser.typed.",
+  /** The same: sites nothing typed is kept from (host name → true). */
+  typedSites: "browser.typedOff",
+  /** Labs, Hide parts of a site (hideParts.ts): the parts the person hid, by site: what the site calls each and its first words. Never from private or agent tabs. */
+  hiddenParts: "browser.hiddenParts",
+  /** Labs, Notes on a video (videoNotes.ts): the pages with notes, the speed of each site, and whether the video waits. Nothing of a private tab. */
+  videoNotes: "browser.videoNotes",
+  /** The same: one key for each page's notes (by a hash of its address), and one for each picture (by the note's id). No agent action, widget or message reads them. */
+  videoNotesPage: "browser.videoNotes.page.",
+  videoNotesPicture: "browser.videoNotes.picture.",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**

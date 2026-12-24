@@ -67,7 +67,9 @@ export const jobSource = (id: string): string => `${SOURCE}${id}`;
  * without asking is not decided here: the person's mode and rules hold as for any other run.
  */
 export function jobPrompt(ask: string): string {
-  return `${ask}
+  // A sentence of its own: the chat and the run are named after the first one, and that is the person's.
+  const first = /[.?!]$/.test(ask) ? ask : `${ask}.`;
+  return `${first}
 
 (Asked from the Browser's address bar. The person keeps browsing while you do this, and sees only your last message, on a small card. Use the Browser to look on the web, in a tab of your own. Give the answer itself first, in at most three short sentences or a short list, in the language of the request. If you could not find it, say so and what you tried; never guess. Do not sign in, buy, book, send or post anything unless the request above asks for it. End with a line that says only "Pages:" and, under it, the full address of each page the answer comes from, one on a line, at most ${PAGES_MAX}.)`;
 }
@@ -170,7 +172,10 @@ export const isWorking = (j: Pick<Job, "state">): boolean => j.state === "workin
 /** A new job on top. The oldest finished ones make room; one that is still working is never dropped. */
 export function addJob(list: readonly Job[], job: Job): Job[] {
   const out = [job, ...list];
-  for (let i = out.length - 1; out.length > JOBS_KEPT && i > 0; i--) if (!isWorking(out[i]!)) out.splice(i, 1);
+  for (let i = out.length - 1; out.length > JOBS_KEPT && i > 0; i--) {
+    const old = out[i];
+    if (old && !isWorking(old)) out.splice(i, 1);
+  }
   return out;
 }
 /** Change one job. The same list comes back when it is not there or nothing changed. */

@@ -92,7 +92,7 @@ async function run(job: Job, o: Asked): Promise<void> {
 /** Once and now, then again by itself: a page watch that brings the answer. Its first look is the first answer. */
 async function onSchedule(job: Job, o: Asked, allowModel: boolean): Promise<void> {
   const speak = o.speak ?? "different";
-  const { watch, created } = await mini.call<{ watch: Watch; created: boolean; check?: Check }>(CREATE, { url: o.url, ask: o.ask, every: o.every, ...(o.at ? { at: o.at } : {}), answer: speak, days: DAYS, allowModel });
+  const { watch, created } = await mini.call<{ watch: Watch; created: boolean; check?: Check }>(CREATE, { url: o.url, ask: o.ask, every: o.every, ...(o.at ? { at: o.at } : {}), answer: speak, tell: "notice", days: DAYS, allowModel });
   const repeat = { watch: watch.id, when: everyWords(watch.every, watch.at), speak: watch.rule.kind === "answer" ? watch.rule.speak : speak };
   if (!created) {
     const had = jobOfWatch(jobs.peek(), watch.id);
@@ -123,6 +123,11 @@ async function settle(id: string, end: (j: Job) => Job): Promise<void> {
 const stopped = (j: Job): Job => { const { stopping: _s, ...rest } = j; return { ...rest, state: "stopped", endedAt: Date.now(), seen: true }; };
 
 // ---------------------------------------------------------------- on the card and the page
+
+/** The person looked at this answer: it does not wait on Page updates, and no summary says it again. */
+export function lookedAt(job: Job): void {
+  if (job.repeat) void mini.call("browser.watch.seen.v1", { ids: [job.repeat.watch], seen: true }).catch(() => {});
+}
 
 const failed = () => mini.ui.toastError("That did not work. Try again.");
 const working = (j: Job): Job => { const { problem: _p, needs: _n, seen: _s, endedAt: _e, ...rest } = j; return { ...rest, state: "working", startedAt: Date.now() }; };

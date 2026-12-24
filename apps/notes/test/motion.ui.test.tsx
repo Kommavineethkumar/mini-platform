@@ -5,7 +5,8 @@ import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { useMakesRoom, useModeSettle } from "../src/ui/motion";
+import { useMakesRoom } from "@mini/kit";
+import { useModeSettle } from "../src/ui/motion";
 import type { Mode } from "../src/ui/types";
 
 const name = (node: HTMLElement) => node.className;
@@ -29,7 +30,7 @@ const typeKey = () => { const box = document.createElement("textarea"); el.after
 describe("what opens above the text", () => {
   function Note({ holds }: { holds: string }) {
     const room = useRef<HTMLDivElement>(null);
-    useMakesRoom(room, holds, (box) => [...box.children] as HTMLElement[]);
+    useMakesRoom(room, holds);
     return <><div class="bar" /><div ref={room} class="room">{holds && <div class="history">{holds === "versions" && <i />}</div>}</div><div class="panes" /></>;
   }
   const draw = (holds: string) => act(() => render(<Note holds={holds} />, el));

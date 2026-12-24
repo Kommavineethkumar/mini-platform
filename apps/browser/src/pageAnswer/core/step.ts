@@ -2,7 +2,7 @@
 // everything else: a page that cannot be read, half a page, when the next look is (watch/core/step.ts).
 import { nextCheck } from "../../watch/core/cadence";
 import { cut, hostName } from "../../watch/core/page";
-import { about, due, type EventDraft, type Settled } from "../../watch/core/step";
+import { about, due, looksOver, type EventDraft, type Settled } from "../../watch/core/step";
 import { AGAIN_MS, MINUTE, TITLE_MAX, type Check, type Reading, type Watch } from "../../watch/core/types";
 import { sameAnswer } from "./answer";
 import type { PageAnswer } from "./types";
@@ -13,12 +13,13 @@ const WHILE_THERE = 3 * MINUTE;
 /** The page was read and `got` is what it says. `now` is what is remembered of it. */
 export function settleAnswer(w: Watch, now: Reading, got: PageAnswer, o: { now: number; ms: number }): Settled {
   const was = w.answer, each = w.rule.kind === "answer" && w.rule.speak === "each";
-  const { confirm: _c, problem, ...rest } = w;
+  const { confirm: _c, problem, noticed: _n, gap: _g, ...rest } = w;
   // An answer that went away is also what half a page looks like, and one nobody could tell is no news: a second look decides.
   if (was?.says === "found" && got.says !== "found" && w.confirm?.why !== "gone") {
+    const { confirm: _a, ...same } = w;
     return {
-      watch: { ...rest, ...(problem ? { problem } : {}), lastAt: o.now, nextAt: due(w, o.now + AGAIN_MS), via: now.via, confirm: { why: "gone", at: o.now } },
-      check: { at: o.now, result: "again", via: now.via, ms: o.ms }, events: [], notice: false,
+      watch: { ...same, lastAt: o.now, nextAt: due(w, o.now + AGAIN_MS), via: now.via, confirm: { why: "gone", at: o.now } },
+      check: { at: o.now, result: "again", via: now.via, ms: o.ms }, events: [],
     };
   }
   // Not being sure is not another answer: the last one stands until there is one.
@@ -29,11 +30,11 @@ export function settleAnswer(w: Watch, now: Reading, got: PageAnswer, o: { now: 
   const watch: Watch = {
     ...rest, title: w.title || cut(now.title, TITLE_MAX) || hostName(w.url), fails: 0, lastAt: o.now, lastOkAt: o.now, via: now.via,
     matches: w.matches + (tell ? 1 : 0), met: answer.says === "found", answer, nextAt: due(w, nextCheck(w, o.now)),
-    ...(different ? { lastChangeAt: o.now } : {}), ...(tell ? { lastMatch: { at: o.now, ...quote } } : {}),
+    ...looksOver(w, o.now), ...(different ? { lastChangeAt: o.now } : {}), ...(tell ? { lastMatch: { at: o.now, ...quote } } : {}),
   };
   const events: EventDraft[] = [];
   if (problem?.told) events.push({ kind: "recovered", at: o.now, watch: about(watch), problem: problem.code });
   if (tell) events.push({ kind: "match", at: o.now, watch: about(watch), ...quote, answer: got, ...(different && was ? { was } : {}) });
   const result: Check["result"] = tell ? "match" : got.says === "unsure" ? "unsure" : !was ? "first" : got.says === "found" ? "true" : "no";
-  return { watch, check: { at: o.now, result, via: now.via, ms: o.ms, ...quote }, memory: { lines: now.lines, at: o.now, via: now.via }, events, notice: tell && w.tell === "notice" };
+  return { watch, check: { at: o.now, result, via: now.via, ms: o.ms, ...quote }, memory: { lines: now.lines, at: o.now, via: now.via, url: now.url }, events };
 }

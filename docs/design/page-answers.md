@@ -20,7 +20,10 @@ The code is `apps/browser/src/pageAnswer/`, the form `ui/PageAnswerDialog.tsx`. 
   the time, and whether to tell them **only when it is different** (the default) or **every time**.
 * The form closes and the card says "Reading the page…", then the answer. Under it "The page says" with the line, what it said before when it is
   another answer, and the page to press, which opens at the line.
-* A repeated answer comes as a notice, `price of a day pass: “£9.00” (Baths)`, that opens the page at the line, and as a row on top of Answers.
+* A repeated answer comes as a notice, `price of a day pass: “£9.00” (Baths)`, that opens the page at the line, and as a row on top of Answers. The form asks for it to be told right away
+  (`tell: "notice"`), within the times of [page-updates.md](page-updates.md): it waits for the end of quiet hours, and the fourth in a day waits for
+  the summary. With **every time**, the same answer is news again. Opening it or putting the card away marks it as looked at; one that
+  was asked for again on the card sends no notice.
 
 ## Finding the answer
 

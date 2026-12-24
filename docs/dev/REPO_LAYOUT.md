@@ -35,7 +35,7 @@ mini/
 | --- | --- | --- |
 | `ui/kit` (`@mini/kit`) | Design tokens (`tokens.css`), icons and Preact components shared by the shell and apps | shell-frame |
 | `ui/deck` (`@mini/deck`) | Writes slides as a PowerPoint file: shapes, text, tables, pictures and notes, with a team's colour and logo. No dependencies and no UI | shell-frame |
-| `ui/filetext` (`@mini/filetext`) | The words of a file a person added to a message: PDF (the Reader's pdf.js, loaded when needed), Word, Excel, PowerPoint and plain text. No UI. Used by the menu bar's box and the Agent's composer | shell-frame |
+| `ui/filetext` (`@mini/filetext`) | The words of a file a person added to a message: PDF (the Reader's pdf.js, loaded when needed), Word, Excel, PowerPoint and plain text. No UI. Used by the menu bar's box and the Agent's composer. Its `headless`, `facts`, `days` and `titles` need no browser: Files' and Recipes' workers read documents and find dates, amounts and senders with them | shell-frame |
 | `ui/tables` (`@mini/tables`) | Tables as data and on screen: reading and saving CSV and .xlsx (`file/`), questions and their answers (`ask/`), the grid and the sentence (`view/`). Used by the Tables app | unassigned |
 | `ui/shell` (`@mini/shell`) | The core interface (Preact + Vite): frame, panes, sidebar, island, palette, bridge to app iframes. Embedded in the binary | shell-frame; `src/pages/` is shell-pages |
 | `sdk/js` (`@mini/sdk`) | The app-side library: bridge handshake, typed host client, view helpers, worker typings, `./vite` preset | sdk-apps |
@@ -56,7 +56,7 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 | `notes` | `dev.mini.notes` | Plain-text notes; the reference app for the developer docs | sdk-apps |
 | `platform` | `dev.mini.platform` | Platform tools: worker-only app that offers the platform capabilities to agents as `platform.*` actions (fetch, run a program, git, notify, kept values, models, activity log, reminders, the launcher) and `platform.guide.v1`, the guide from `sdk/types/capabilityGuide.ts` | unassigned |
 | `reader` | `dev.mini.reader` | PDF Reader: page view and a reflow reading view for narrow panes and phones, Light, Dark, Sepia and HDR modes, a Liquid Glass toolbar; the Agent reads, searches and cites the open PDF (pdf.js vendored, see `apps/reader/README.md`) | sdk-apps |
-| `tables` | `dev.mini.tables` | Tables: opens the CSV and Excel files of the workspace as tables to find, sort, change and save; the parts that read, ask and draw are `ui/tables` | unassigned |
+| `tables` | `dev.mini.tables` | Tables: opens the CSV and Excel files of the workspace as tables to find, sort, change and save, and keeps tables a team edits together; the parts that read, ask and draw are `ui/tables` | unassigned |
 | `portal` | `dev.mini.portal` | Organisations, people, requests and admin on a portal | portal-app |
 | `recipes` | `dev.mini.recipes` | Reusable tasks across apps | unassigned |
 | `teamboard` | `dev.mini.teamboard` | Shared task board per workspace or project | unassigned |
@@ -96,7 +96,7 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 | `docs/CONTRACT.md` | The app contract: manifest, capabilities, actors, bridge, worker, events, errors. Source of truth with `mini-contract` |
 | `docs/HOST_API.md`, `docs/PORTAL_API.md` | The HTTP APIs of the host and the portal |
 | `docs/APPS.md` | Building a first-party app |
-| `docs/apps/` | Per-app guides: what an app does, its keys and its rules (`canvas.md`, `creative.md`, `agent.md`) |
+| `docs/apps/` | Per-app guides: what an app does, its keys and its rules (`canvas.md`, `creative.md`, `agent.md`), and `coding.md`, coding across the Editor, Terminal, Files and the Agent |
 | `docs/EXTERNAL_AGENTS.md` | Connecting Claude Code, Codex, Cursor over MCP |
 | `docs/AGENTS.md` | Who owns what; build and quality rules |
 | `docs/CHANGE_REQUESTS.md` | The queue of changes asked of other owners |

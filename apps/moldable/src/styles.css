@@ -31,6 +31,7 @@
 /* Play */
 .mo-menu-head { padding: var(--sp-1) var(--sp-25) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .mo-play { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); min-height: 100%; }
+.mo-room { display: contents; }
 .mo-play[data-drop] { outline: 2px dashed var(--accent); outline-offset: calc(-1 * var(--sp-1)); border-radius: var(--r-lg); }
 /* Labelled buttons, not icon chips: the kit toolbar's 2px gap made Run and "Run and inspect" read as one bar. */
 .mo-toolbar { flex-wrap: wrap; gap: var(--sp-15); }

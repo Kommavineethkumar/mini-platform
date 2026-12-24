@@ -21,7 +21,7 @@ import { openBoard } from "./Projects";
 import { DocumentReviews } from "./DocumentReviews";
 import { Rows, List } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
-import { meOf, useKeptRows, type Slots } from "./answerParts";
+import { Below, meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
 import { ProjectComingUp } from "./ComingUp";
 import { ProjectChanges } from "./ProjectChanges";
@@ -142,15 +142,14 @@ function AcrossProjects({ account, org, project, projectName }: { account: strin
   const checkingLinkedWork = current() && checking;
   if (!rows.length && !data?.incomplete && !data?.bounded && !links.error && !checkingLinkedWork) return null;
   return <Section title="Across projects" sub={rows.length > LINK_LIMIT ? `${shown} of ${rows.length} loaded` : undefined}>
-    {(data?.incomplete || links.error || checkingLinkedWork) && <Note icon="warn">
-      {checkingLinkedWork ? <span role="status">Checking linked work…</span> : "Some linked work could not be checked."}{" "}
-      <Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>
+    {(data?.incomplete || links.error || checkingLinkedWork) && <Note icon="warn" action={<Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>}>
+      {checkingLinkedWork ? <span role="status">Checking linked work…</span> : "Some linked work could not be checked."}
     </Note>}
     {data?.bounded && <p class="muted">This view checks at most the first {MAX_PORTFOLIOS_READ} portfolios.</p>}
     {rows.length > 0 && <List class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
       {rows.slice(0, shown).map(r => <LinkItemRow key={r.key} r={r} />)}
     </List>}
-    {rows.length > LINK_LIMIT && <div><Button size="sm" kind="ghost"
+    {rows.length > LINK_LIMIT && <div><Button class="pt-flush" size="sm" kind="ghost"
       onClick={() => setLimit(next ? shown + next : LINK_LIMIT)}>
       {next ? `Show ${next} more linked ${next === 1 ? "item" : "items"}` : `Show first ${LINK_LIMIT} linked items`}
     </Button></div>}
@@ -218,7 +217,7 @@ function ReviewRow({ r, onOpen, answer }: { r: ReviewItem; onOpen: (t: OrgTask) 
         </span>
         {r.needsMe && <Pill kind="progress">Needs you</Pill>}
       </button>
-      {answer?.actions}{answer?.panel}
+      {answer?.actions}<Below panel={answer?.panel} />
     </li>
   );
 }
@@ -283,7 +282,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
       {candidates.length > 0 && pinned.length < HOME_LIMIT && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <Select label="Pin a shared item" width={260} value={validPick ? pick : ""} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} disabled={busy} onChange={id => { if (!writing.current) choose(id); }} />
-          <Button size="sm" disabled={!validPick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
+          <Button disabled={!validPick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
         </div>
       )}
     </div>

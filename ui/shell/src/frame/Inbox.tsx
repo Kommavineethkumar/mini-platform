@@ -26,9 +26,7 @@ import { MutedGroup } from "./InboxMuted";
 import { GivenGroup } from "./InboxGiven";
 import { SnoozedGroup } from "./InboxSnoozed";
 import { BAND_ICON } from "./PaneCount";
-import { FramePeopleHere, PresenceStack } from "./PresenceStack";
-import { wireJoinMe } from "../state/joinMe";
-import { wirePeopleHere } from "../state/peopleHere";
+import { FramePeopleHere, PresenceStack, wireTeamHere } from "./PresenceStack";
 import "./inbox.css";
 import "./toastRow.css";
 
@@ -207,8 +205,11 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
     if (focused.current) return;
     // Opened from the launcher to write a reply: the box has the keyboard already.
     if (document.activeElement?.closest(".inbox form")) { focused.current = true; return; }
-    const el = rowEls()[0] ?? list.current?.querySelector<HTMLElement>("button");
-    if (el) { focused.current = true; el.focus({ preventScroll: true }); }
+    const row = rowEls()[0], tab = list.current?.querySelector<HTMLElement>("button"), at = document.activeElement;
+    // Until the rows are read the first tab holds the keyboard; whoever went on from there meanwhile is left where they are.
+    if (row && list.current?.contains(at) && at !== tab) { focused.current = true; return; }
+    if (row) focused.current = true;
+    (row ?? tab)?.focus({ preventScroll: true });
   }, [rows.length, team?.org]);
 
   const waiting = needsCount(agents);
@@ -319,6 +320,6 @@ function LoneInbox() {
 
 /** The one mount point in the top bar. */
 export function TopbarInbox() {
-  useEffect(() => { wireInbox(); wireCatchUp(); wireAgentAttention(); wirePeopleHere(); wireJoinMe(); }, []);
+  useEffect(() => { wireInbox(); wireCatchUp(); wireAgentAttention(); wireTeamHere(); }, []);
   return <span class="tb-inbox-wrap nodrag" data-rest-scope=""><PresenceStack /><InboxButton quiet /></span>;
 }

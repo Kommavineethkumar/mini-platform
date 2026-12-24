@@ -127,6 +127,12 @@ describe("an event that moves", () => {
   });
 });
 
+it("says which agent answered for someone, and nothing that is not a name", () => {
+  const t = turnout([said(ben, "yes", { via: "Claude" }), said(cleo, "maybe", { via: " " })]);
+  expect(t.people.map((p) => [p.person.name, p.via])).toEqual([["Asha", undefined], ["Ben", "Claude"], ["Cleo", undefined]]);
+  expect(replyProblem({ answer: "yes", start: 1, of: 1, name: "Ben", via: 7 })).toMatch(/not valid/);
+});
+
 describe("staleReplies", () => {
   it("names only this person's own answers, for days long past or events that are gone", () => {
     const now = at(28, 12), long = addDays(now, -KEEP_DAYS - 1);

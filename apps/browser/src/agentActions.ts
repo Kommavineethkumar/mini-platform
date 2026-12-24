@@ -12,6 +12,7 @@ import { mini } from "./mini";
 import { surfaceOf } from "./engines/offscreen";
 import { wv } from "./webview";
 import { fitScreenshot, type Shot } from "./screenshotFit";
+import { readWhole } from "./hidePartsLab";
 import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "./pages";
 import { dispatch, tabs, uid } from "./state";
 import { AUTOMATION_ACTIONS, clickByRef, consoleAction, networkAction } from "./automation";
@@ -25,7 +26,7 @@ import { suggestCardAction } from "./agentCardAction";
 import { assertAllowed } from "./orgPolicy";
 import { assertLinkSafe } from "./linkWarn";
 import { runOf } from "./agent";
-import { jobOfRun } from "./jobs";
+import { isJobRun } from "./jobs";
 import { foundByOn, runWithChat, sameRun } from "./core/kinFound";
 import { searchAction } from "./agentSearch";
 import { transcriptAction } from "./agentTranscript";
@@ -53,7 +54,7 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
     const incognito = input.incognito === true;
     await dispatch({ type: "open", id, url, agent: true, private: incognito, activate: false, now: Date.now(), parentId: parent ?? null, ...(runOf(input) ? { run: runWithChat(runOf(input), found, incognito) } : {}) });
     // A job from the address field has its own card, which says what it is doing (ui/Jobs.tsx).
-    if (!jobOfRun(input.runId)) void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }).catch(() => {});
+    void isJobRun(input.runId).then((job) => (job ? undefined : mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }))).catch(() => {});
     tab = tabs.value.tabs.find((t) => t.id === id);
     if (!tab) throw new MiniApiError("internal", "The new tab did not open.");
     // A tab that isn't on screen has no page yet: create it (hidden) and wait for it.
@@ -81,7 +82,7 @@ async function readAction(input: { tabId?: string; runId?: string }) {
   mustBeDriving(t);
   assertNotBlocked(t);
   await ensureLive(t);
-  const r = await evalIn<{ url: string; title: string; text: string; links: { text: string; href: string }[] }>(t.id, readScript());
+  const r = await readWhole(t.id, () => evalIn<{ url: string; title: string; text: string; links: { text: string; href: string }[] }>(t.id, readScript()));
   const links = (r.links ?? []).slice(0, 100);
   // The page's words reach the Agent as data: scanned for text aimed at an AI, and marked untrusted (core/injection.ts).
   const injection = scanAll([r.title, r.text, ...links.map((l) => l.text)]);
