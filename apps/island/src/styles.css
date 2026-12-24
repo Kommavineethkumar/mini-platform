@@ -122,6 +122,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 @keyframes d-rec { 50% { opacity: .4; } }
 .d-line { position: absolute; left: 14px; right: 14px; bottom: 2px; height: 1.5px; background: var(--hair2); border-radius: 1px; overflow: hidden; pointer-events: none; }
 .d-line i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
+.row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
 .d-line.ind i { width: 30%; animation: d-ind 1.4s ease-in-out infinite; }
 @keyframes d-ind { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 /* Press and hold opens the shell's island controls (model/hold.ts): a long press selects nothing and opens no system menu. */
@@ -190,7 +191,6 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-end { flex: none; font-size: var(--fs-sm); color: var(--ink2, var(--ink)); font-variant-numeric: tabular-nums; }
 .row[data-ended] .row-end { color: var(--muted); }
 .row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 30px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
-.row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
 .act { min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, none); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .act:hover { background: var(--sel-strong); }
 .act:disabled { opacity: var(--op-disabled); pointer-events: none; }
