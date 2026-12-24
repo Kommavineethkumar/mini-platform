@@ -10,6 +10,7 @@ import { missingRouteToast, premendedOn, usePremended } from "./premended";
 import { PremendedError } from "./premendedCard";
 import { withFreshPortalReads } from "./portal";
 import { Count, answered } from "./moves";
+import { SlashHint, usePageSearch } from "./pageSearch";
 
 // ---------------------------------------------------------------- toasts
 
@@ -385,13 +386,17 @@ export function downloadText(name: string, text: string, type = "text/csv;charse
 
 /** Search box styled like the kit's inputs. */
 /** A search field for a list. Esc clears it. */
-export function SearchBox({ value, onInput, placeholder = "Search" }: { value: string; onInput: (v: string) => void; placeholder?: string }) {
+/** A search field. `page` marks the open page's own search, where "/" goes; the field shows the key while it is empty. */
+export function SearchBox({ value, onInput, placeholder = "Search", page = false }: { value: string; onInput: (v: string) => void; placeholder?: string; page?: boolean }) {
+  const field = useRef<HTMLInputElement>(null);
+  const slash = usePageSearch(field, page);
   return (
     <div style={{ position: "relative", flex: 1, minWidth: 160, maxWidth: 320 }}>
       <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--muted)", pointerEvents: "none" }}><Icon name="search" size={15} /></span>
-      <input class="inp" type="search" aria-label={placeholder} placeholder={placeholder} value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} style={{ paddingLeft: 30 }}
+      <input ref={field} class="inp" type="search" aria-label={placeholder} placeholder={placeholder} value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} style={{ paddingLeft: 30, paddingRight: slash && value === "" ? 34 : undefined }}
         // Esc empties a search that has words in it, and stays in the field; an empty search lets Esc through (a sheet closes).
         onKeyDown={(e) => { if (e.key === "Escape" && value !== "" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onInput(""); } }} />
+      {slash && value === "" && <SlashHint what="search this page" within />}
     </div>
   );
 }
