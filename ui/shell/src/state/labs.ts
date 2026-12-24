@@ -384,7 +384,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes";
+  | "collectpage" | "earliertimes" | "afterwards";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1985,6 +1985,13 @@ export const LABS: readonly Lab[] = [
     sentence: "A repeating meeting keeps its thread: what was decided on earlier dates, what was to happen next and what nobody got to. One press talks about something again this time.",
     where: "Schedule, in a repeating event: \"Earlier\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsEarlier" },
+  },
+  {
+    id: "afterwards",
+    name: "After a meeting",
+    sentence: "Once a meeting is over, plan a follow-up with the same people in one press. Its notes start with the next steps and what was not reached. You can also send what came of it to Notes or another app you pick.",
+    where: "Schedule, in an event that is over: \"After it\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsAfterwards" },
   },
   {
     id: "todos",
