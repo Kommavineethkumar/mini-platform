@@ -15,6 +15,7 @@ import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { starterSheet } from "../state/starters";
+import { activitySheet, wireActivity } from "../state/teamActivity";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
@@ -70,6 +71,7 @@ const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) =
 /** Start a place with a set of first items. */
 const StarterDialog = lazyComponent(() => import("./StarterDialog").then((m) => m.StarterDialog));
 const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
+const TeamActivity = lazyComponent(() => import("./TeamActivity").then((m) => m.TeamActivity));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
 
 /** A shared item's discussion, in any window that shows one. What the team has said is read once the window is quiet. */
@@ -82,6 +84,12 @@ function DiscussionMount() {
 function ShelfMount() {
   useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); }), []);
   return shelfSheet.value ? <TeamShelf /> : null;
+}
+
+/** What changed in the team's items, in any window: read, and told, once the window is quiet. */
+function ActivityMount() {
+  useEffect(() => whenIdle(wireActivity), []);
+  return activitySheet.value ? <TeamActivity /> : null;
 }
 
 /** The two always-present live regions `announce()` writes to (state/announce.ts). */
@@ -107,6 +115,7 @@ export function Overlays() {
       {launcherOpen.value && <Launcher />}
       <DiscussionMount />
       <ShelfMount />
+      <ActivityMount />
       {starterSheet.value && <StarterDialog />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}

@@ -89,6 +89,7 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 - `onOpen` gets a teammate's key. Look it up, and say so in the app when it is gone. If the view holds unsaved work, ask as you would for any other open.
 - `mini.shared.onInfo` gives `{ available, comments, unread, resolved }` for an app that wants a count beside its own button; `mini.shared.discuss()` opens the discussion. Both are optional.
 - `mini.shared.openItem({ app, key, context? })` opens an item in the app it belongs to, for an app that lists other apps' items. That app gets the key in `onOpen` and nothing else; the caller needs `shell.views`.
+- `mini.shared.did("added 3 tasks")` puts a change in the team's "What changed" list (below). One line, where the app has just saved something the person did by hand to the item on show. The words go on from their name; without any it reads "changed it".
 - An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole.
 
 The messages and their limits are in CONTRACT § 5, "Shared items".
@@ -141,6 +142,33 @@ Added 2026-12-24. The few items a workspace or project is working from, on one s
 - **Who may.** Whoever may write in the workspace or project. A viewer or guest sees the shelf without the controls.
 - **Offline** the last shelf seen is shown, with a line that says so. It is kept in local storage for the last 12 workspaces and projects, and goes when the account leaves this computer.
 - **Where.** The home page shows the first three things under "With your team" ([home.md](home.md)). "Team shelf" in the workspace menu, in a team's workspace or project, opens the sheet. The menu has it where a personal workspace has Rename and Remove, so it is no longer than there, and the sidebar gets no new row. View options ("Keep for the team", "Take off the team shelf") and the command bar (the same two, "Team shelf", and each item by name) have it as before. Another page shows it from `shelfRows`: rows in order, each with `open()`, empty in a personal workspace. Until the Portal was asked they are what this computer saw last, so a page drawn at the start has them from its first paint.
+
+### What changed
+
+Added 2026-12-24. What teammates did to the items of a workspace or project, over every app: "Priya added 3 tasks", once for each item, newest first, with a line between what is new since this person last looked and what they have seen (`ui/shell/src/state/teamActivity.ts`, `teamActivityLogic.ts`, `frame/TeamActivity.tsx`).
+
+**What an app does.** It calls `did` after a change is saved, on the item it already names with `show`:
+
+```ts
+await api.addTasks(board.id, tasks);
+mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tasks`);
+```
+
+- Say what was done, never what is in it: everyone in the workspace or project reads the words. No names of people, no text of a note, no amounts.
+- Call it for what this person did by hand here. Not for a teammate's change that arrived, a sync, an agent's work, or each key typed (once an edit is finished, or without words).
+- Calling it often is fine. Mini gathers calls for 2 s, then writes at most once a minute for each item. An older Mini ignores it.
+- Mini tells of its own: kept on the team shelf, handed over, a discussion resolved. Messages are not in the list; discussions have their own.
+
+**How it works.**
+
+- **The room.** `activity` under app id `core`, one entry for each item and person: `{ v: 1, app, view?, key, title, by, byName, did? }`. Its id is a hash of app, key and person. `did` holds the last two different phrases. Changes less than 4 hours after the one before are put together; after that the old words go.
+- **Who and when are the Portal's.** An entry counts only when the person in it is the one the Portal says wrote it, so nobody can say what somebody else did, and the time shown is the Portal's. A teammate can still write over an entry; it then says nothing and is not shown.
+- **At most 200.** Whoever writes takes the room down to 180, the longest unchanged first, with `ifSeq`, so two people doing it at once do no harm.
+- **New or seen** goes by the room's own numbers, not by a clock. The mark is kept on this computer for each workspace and project (the last 40), and moves once the sheet was looked at. The first time in a place, what is there already counts as seen. A person's own changes are in the list and are never news.
+- **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
+- **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
+- **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects are the first to call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 

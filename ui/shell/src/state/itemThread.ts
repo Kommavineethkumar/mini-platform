@@ -11,7 +11,7 @@ import { HostError, api, explain } from "../api/client";
 import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, orgPath } from "./itemDiscussions";
 import type { Actor, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
 import { HANDOVER_SUBJECT, handoverBody, wireBody } from "./itemThreadLogic";
-import { sharedRef } from "./sharedItems";
+import { itemDid, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
 
 export interface Thread {
@@ -231,8 +231,10 @@ export async function sendComment(t: Thread, d: Draft): Promise<string | null> {
 /** Resolve, reopen, or take back who it is with. Null when done, else why not. */
 export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Promise<string | null> {
   if (!t.conversation) return null;
-  try { await changeEntry(t.item, t.conversation, kind === "resolve" ? { kind, at: Date.now(), by: meIn(t.item.scope) } : { kind }); return null; }
+  try { await changeEntry(t.item, t.conversation, kind === "resolve" ? { kind, at: Date.now(), by: meIn(t.item.scope) } : { kind }); }
   catch (e) { return explain(e); }
+  if (kind === "resolve") itemDid(t.item, "resolved its discussion");
+  return null;
 }
 
 export type HandResult = { ok: true; warning?: string } | { ok: false; message: string };
@@ -241,6 +243,7 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
   if (!userAddress(to.id)) return { ok: false, message: "That person cannot be reached from here." };
   try {
     const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT);
+    itemDid(t.item, `handed it to ${to.name}`);
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
     return (await reached(t.ref, `user:${to.id}`)) ? { ok: true } : { ok: true, warning: `${to.name} cannot open this ${t.item.scope.kind}, so they were not told.` };
   } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can look here but not hand things over." : explain(e) }; }
