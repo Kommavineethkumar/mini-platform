@@ -100,7 +100,7 @@ describe("the faces", () => {
     beat("priya", "Priya", at("launch"));
     share("away");
     expect([...peopleOnItems.value.keys()]).toEqual(["p"]);
-    act(() => setAppCollabMode(CANVAS, "personal"));
+    act(() => { setAppCollabMode(CANVAS, "personal"); });
     expect(peopleOnItems.value.size).toBe(0);
     act(() => { setAppCollabMode(CANVAS, "team"); contexts.value = { active: { workspace: "personal" }, local: [{ id: "personal", name: "Personal" }], accounts: [] } as never; });
     expect(peopleOnItems.value.size).toBe(0);
