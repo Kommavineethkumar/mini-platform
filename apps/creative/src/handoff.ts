@@ -183,26 +183,30 @@ export interface SendHost {
   openView(o: { app: string; view: string; params: unknown }): void;
 }
 export type Sent = { ok: true } | { ok: false; message: string };
+/** Where Creative can send: the apps it also takes work from, and Board, which only takes a link (addToTask.ts). */
+export type SendApp = AppKey | "board";
+const SEND_ID: Record<SendApp, string> = { ...APP_ID, board: "dev.mini.teamboard" };
+const SEND_NAME: Record<SendApp, string> = { ...APP_NAME, board: "Board" };
 export const APPS_PATH = "/api/v1/apps?context=current";
-export const notInstalled = (to: AppKey) => `${APP_NAME[to]} is not installed here. Install it from the Library, then try again.`;
-export const turnedOff = (to: AppKey) => `${APP_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
+export const notInstalled = (to: SendApp) => `${SEND_NAME[to]} is not installed here. Install it from the Library, then try again.`;
+export const turnedOff = (to: SendApp) => `${SEND_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
 
 /**
  * Open `to` with these params. The shell does not say whether an open worked (a refused one shows the shell's own notice), so
  * the installed apps are asked first, as Schedule's "Join in Mini" does, and a missing or switched-off app is said in plain
  * words. When the list cannot be read the view is opened anyway.
  */
-export async function sendTo(to: AppKey, params: unknown, host: SendHost): Promise<Sent> {
+export async function sendTo(to: SendApp, params: unknown, host: SendHost): Promise<Sent> {
   try {
     const apps = await host.request("GET", APPS_PATH).catch(() => null);
     if (Array.isArray(apps)) {
-      const app = apps.find((a) => rec(a)?.id === APP_ID[to]) as { enabled?: unknown } | undefined;
+      const app = apps.find((a) => rec(a)?.id === SEND_ID[to]) as { enabled?: unknown } | undefined;
       if (!app) return { ok: false, message: notInstalled(to) };
       if (app.enabled === false) return { ok: false, message: turnedOff(to) };
     }
-    host.openView({ app: APP_ID[to], view: "main", params });
+    host.openView({ app: SEND_ID[to], view: "main", params });
     return { ok: true };
   } catch (e) {
-    return { ok: false, message: `${APP_NAME[to]} could not be opened: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, message: `${SEND_NAME[to]} could not be opened: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
