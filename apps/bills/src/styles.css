@@ -107,3 +107,4 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-team-note:empty { display: none; }
 .bi-users > li { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-05) 0; overflow-wrap: anywhere; }
 .bi-use { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; border: 0; }
+.bi-page .bi-ask { margin: var(--sp-2) 0 0; }

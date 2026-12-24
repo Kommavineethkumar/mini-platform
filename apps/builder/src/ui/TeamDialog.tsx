@@ -1,6 +1,6 @@
 // The maker's side of showing an app to the team (docs/design/builder-team-apps.md): what the team gets and a question for them
 // before the first time; after it what they said. A newer version, another question and stopping are each a step of their own from there.
-import { ago, Banner, Button, Checkbox, Dialog, Field, Radio, Select, TextArea } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, Field, Radio, Select, TextArea } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_CHANGED, MAX_QUESTION, type TeamAnswer, type TeamApp, type TeamComment } from "../core/teamApps";
 import { tablesOf } from "../core/app/records";
@@ -13,6 +13,7 @@ import type { AppDraft } from "../core/types";
 import { StopShowing } from "./StopShowing";
 import { TeamAnswers, TeamComments, TeamPicked } from "./TeamComments";
 import { TeamSuggested } from "./TeamSuggested";
+import { agoInside } from "./when";
 import "./TeamApps.css";
 
 export interface TeamDialogProps {
@@ -200,7 +201,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
   const best = pickLines(picks)[0], back = best && best.version === shown.other?.version ? had : undefined;
   return (
     <Dialog title={`${name} in ${team}`} width={520} onClose={onClose}
-      sub={`${forApp ? `${maker} has your version ${shown.number}, suggested` : `The team has version ${shown.number}, shown`} ${ago(shown.at).toLowerCase()}.${behind ? ` You are on version ${number}.` : ""}`}
+      sub={`${forApp ? `${maker} has your version ${shown.number}, suggested` : `The team has version ${shown.number}, shown`} ${agoInside(shown.at)}.${behind ? ` You are on version ${number}.` : ""}`}
       footer={(
         <>
           {canWrite && <Button kind="ghost" onClick={() => setView("stop")}>Stop showing it…</Button>}

@@ -3,7 +3,8 @@
 // Room `subscriptions` of the workspace or project in front. A subscription is one entry, `s:<id>`; for one shared from a person's own
 // bills the id is that bill's own, so the app knows it is shared without writing that down. Who uses it is one entry each,
 // `u:<subscription>~<person>`, which only that person writes. What it cost before is one more, `p:<subscription>`. One the team is only asked
-// to pay for is under `s:<id>` too, as a wish (wishes.ts). The room lets everyone who may write change every entry: that whoever
+// to pay for is under `s:<id>` too, as a wish (wishes.ts). Whoever looks after one may ask everyone whether they use it: `q:<subscription>`
+// (asking.ts). The room lets everyone who may write change every entry: that whoever
 // looks after a subscription decides about it is the team's agreement, shown and kept to here, not a lock. Mini pays and cancels nothing.
 import { hasCardNumber, perYear } from "./core";
 import { currencyOf, isCurrency } from "./currencies";
@@ -50,11 +51,13 @@ export interface Use { kind: "use"; name: string; uses: boolean }
 export interface Past { amount: number; currency: string; until: string }
 /** Newest first. */
 export interface Prices { kind: "prices"; past: Past[] }
-export type Value = Sub | Wish | Use | Prices;
+/** Everyone is asked whether they use it. */
+export interface Question { kind: "question"; by: Person; on: string }
+export type Value = Sub | Wish | Use | Prices | Question;
 export interface Entry { id: string; value: Value; seq: number; by: string; at: number; pending?: boolean }
 
 export type Where = "decide" | "cancel" | "running" | "over";
-export interface User extends Person { uses: boolean }
+export interface User extends Person { uses: boolean; /** When they said so, as the entry says it. */ seq: number; at: number }
 export interface Row {
   key: string; seq: number; sub: Sub; where: Where;
   /** When it is paid next. */
@@ -65,11 +68,14 @@ export interface Row {
   users: User[];
   /** What it cost before, newest first. */
   past: Past[];
+  /** Who asked everyone whether they use it, as the entry says it. */
+  question?: Question & { seq: number; at: number };
 }
 
 export const subKey = (id: string): string => `s:${id}`;
 export const useKey = (key: string, person: string): string => `u:${key.slice(2)}~${person}`;
 export const pricesKey = (key: string): string => `p:${key.slice(2)}`;
+export const questionKey = (key: string): string => `q:${key.slice(2)}`;
 export const newId = (): string => crypto.randomUUID();
 export const cashOf = (code: string): Cash => ({ code, scale: currencyOf(code).digits });
 
@@ -93,6 +99,7 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (id.startsWith("u:")) return value.kind === "use" && /^u:[^~]+~.+$/.test(id) && only(value, ["kind", "name", "uses"]) && line(value.name, PERSON_MAX) && typeof value.uses === "boolean" ? null : "Not who uses it";
   if (id.startsWith("p:")) return value.kind === "prices" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "past"]) && Array.isArray(value.past) && value.past.length > 0 && value.past.length <= PAST_MAX
     && value.past.every((p, i, all) => isObj(p) && only(p, ["amount", "currency", "until"]) && priced(p) && isDay(p.until) && (i === 0 || p.until <= all[i - 1].until)) ? null : "Not what it cost before";
+  if (id.startsWith("q:")) return value.kind === "question" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "by", "on"]) && person(value.by) && isDay(value.on) ? null : "Not a question to everyone";
   if (!id.startsWith("s:") || id.length < 3 || id.length > ID_MAX || id.includes("~")) return "Not a subscription";
   if (value.kind === "wish") return only(value, ["kind", "name", "amount", "currency", "every", "unit", "about", "by", "on", "no"]) && line(value.name, NAME_MAX) && maybe(value.about, (v) => line(v, ABOUT_MAX)) && priced(value) && rhythm(value) && person(value.by) && isDay(value.on)
     && maybe(value.no, (v) => isObj(v) && only(v, ["id", "name", "on"]) && person(v) && isDay(v.on)) ? null : "Not what somebody asks for";
@@ -138,7 +145,7 @@ export function usersOf(entries: readonly Entry[]): Map<string, User[]> {
   for (const e of entries) {
     if (e.value.kind !== "use") continue;
     const at = e.id.indexOf("~"), key = `s:${e.id.slice(2, at)}`, id = e.id.slice(at + 1);
-    if (e.by === id) users.set(key, [...(users.get(key) ?? []), { id, name: e.value.name, uses: e.value.uses }]);
+    if (e.by === id) users.set(key, [...(users.get(key) ?? []), { id, name: e.value.name, uses: e.value.uses, seq: e.seq, at: e.at }]);
   }
   for (const all of users.values()) all.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return users;
@@ -146,17 +153,18 @@ export function usersOf(entries: readonly Entry[]): Map<string, User[]> {
 /** Every subscription with where it stands, the ones that renew first on top. */
 export function rowsOf(entries: readonly Entry[], today: string): Row[] {
   const users = usersOf(entries), before = new Map(entries.flatMap((e) => (e.value.kind === "prices" ? [[subKey(e.id.slice(2)), e.value.past] as const] : [])));
+  const questions = new Map(entries.flatMap((e) => (e.value.kind === "question" ? [[subKey(e.id.slice(2)), { ...e.value, seq: e.seq, at: e.at }] as const] : [])));
   return entries.flatMap((e): Row[] => (e.value.kind !== "sub" ? [] : [{
-    key: e.id, seq: e.seq, sub: e.value, ...stand(e.value, today), users: users.get(e.id) ?? [], past: before.get(e.id) ?? [],
+    key: e.id, seq: e.seq, sub: e.value, ...stand(e.value, today), users: users.get(e.id) ?? [], past: before.get(e.id) ?? [], ...(questions.has(e.id) ? { question: questions.get(e.id) } : {}),
   }])).sort((a, b) => (a.where === "over" && b.where === "over" ? compareDays(b.sub.over, a.sub.over) : compareDays(a.where === "running" ? a.next : a.by, b.where === "running" ? b.next : b.by)) || a.sub.name.localeCompare(b.sub.name) || a.key.localeCompare(b.key));
 }
 /** What I wrote about subscriptions that are no longer here. */
 export const leftOver = (entries: readonly Entry[], me: string): string[] =>
-  entries.filter((e) => ((e.value.kind === "use" && e.id.endsWith(`~${me}`)) || (e.value.kind === "prices" && e.by === me)) && !entries.some((s) => s.id === `s:${e.id.slice(2).split("~")[0]}`)).map((e) => e.id);
+  entries.filter((e) => ((e.value.kind === "use" && e.id.endsWith(`~${me}`)) || ((e.value.kind === "prices" || e.value.kind === "question") && e.by === me)) && !entries.some((s) => s.id === `s:${e.id.slice(2).split("~")[0]}`)).map((e) => e.id);
 
 // ---------------------------------------------------------------- who does what
 
-export interface Me extends Person { /** Looks after the workspace, so may put right what a teammate who left can not. */ manages: boolean }
+export interface Me extends Person { /** Looks after the workspace, so may put right what a teammate who left can not. */ manages: boolean; /** May only look, so nothing can be asked of them. */ looks?: boolean }
 export const looksAfter = (sub: Sub, me: Me): boolean => sub.owner.id === me.id || me.manages;
 /** It waits for me: I look after it, and it has to be decided about or cancelled. */
 export const needsMe = (row: Row, me: Me): boolean => row.sub.owner.id === me.id && (row.where === "decide" || row.where === "cancel");
