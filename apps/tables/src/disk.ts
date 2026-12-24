@@ -88,6 +88,14 @@ const codeOf = (e: unknown): string => { const c = (e as { code?: unknown } | nu
 const wordsOf = (e: unknown): string => { const m = (e as { message?: unknown } | null)?.message; return typeof m === "string" ? m : String(e); };
 
 /** Which kind of failure the host's answer is. Its codes first; the operating system's own words (macOS, Linux, Windows) where the code says no more. */
+/** The workspace has no folder. The host says "forbidden" for this too, which would read as a folder this computer keeps closed. */
+export const isNoFolder = (e: unknown): boolean => {
+  const d = (e as { detail?: { reason?: unknown; detail?: { reason?: unknown } } } | null)?.detail;
+  return d?.reason === "no_workspace_folder" || d?.detail?.reason === "no_workspace_folder" || /workspace has no folder/i.test(String((e as { message?: unknown } | null)?.message ?? ""));
+};
+/** Words for a save with nowhere to go: who shows them offers to set up a folder, and saves once there is one. */
+export const NO_FOLDER = "This workspace has no folder to save in yet.";
+
 export function refusalOf(e: unknown): Refusal {
   const code = codeOf(e), said = wordsOf(e);
   if (code === "capability_not_granted" || code === "capability_not_declared") return "taken";

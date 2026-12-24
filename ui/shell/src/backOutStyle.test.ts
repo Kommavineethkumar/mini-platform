@@ -7,19 +7,15 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { walkFiles } from "./testCss";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../../..");
 const appsDir = join(repo, "apps");
 const roots = [here, join(repo, "ui/kit/src"), ...readdirSync(appsDir).map((app) => join(appsDir, app, "src"))];
-const SKIP_DIR = new Set(["node_modules", "dist"]);
 const isSource = (name: string) => /\.tsx?$/.test(name) && !/\.test\./.test(name);
 const isDir = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
-const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
-  const path = join(dir, name);
-  if (isDir(path)) return SKIP_DIR.has(name) ? [] : walk(path);
-  return isSource(name) ? [path] : [];
-});
+const walk = (dir: string): string[] => walkFiles(dir, isSource);
 
 const LABEL = "(?:Cancel|Close|Dismiss|Not now|Back|Go back|Keep editing|Never mind)";
 // A literal as written in source: "Cancel", 'Cancel' or `Cancel`.

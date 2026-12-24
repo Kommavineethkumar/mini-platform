@@ -36,6 +36,7 @@ import type { SetAside } from "../setaside/useSetAside";
 import { suggestMessage } from "./suggest";
 import { plainTrouble, type Trouble } from "./trouble";
 import { useLeftovers } from "./useLeftovers";
+import { ChangedTestsLine, type ChangedTestsProps } from "../neartests/ChangedTestsLine";
 import { useCommitState, type ViewMemory } from "./useCommit";
 import "./commit.css";
 
@@ -57,6 +58,8 @@ interface Props {
   unsaved: readonly string[];
   /** The Editor's folder was taken back on Mini's map. */
   taken: boolean;
+  /** The tests for what changed, with Run and fix on. */
+  tests?: ChangedTestsProps;
   /** Which files the output of a check names, and walking through them. */
   places: PlacesLook;
   onOpen(path: string, line: number): void;
@@ -157,7 +160,7 @@ function Send({ host, s }: { host: CommitHost; s: CommitState }) {
 
 const undoLine = (k: PutBack): string => { const name = basename(k.path); return k.kind === "new" ? `You deleted ${name}.` : k.kind === "deleted" ? `You brought back ${name}.` : `You put ${name} back as it was.`; };
 
-export function ChangesView({ git, aside, host, memory, unsaved, taken, places, onOpen, onSave, onLibrary, onClose }: Props) {
+export function ChangesView({ git, aside, host, memory, unsaved, taken, tests, places, onOpen, onSave, onLibrary, onClose }: Props) {
   const s = useCommitState(host), dir = useRepoDir();
   const [ticks, paintTicks] = useState(memory.ticks);
   const [at, paintAt] = useState<string | null>(memory.at);
@@ -372,6 +375,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
               ) : <Middle><Empty icon="check" title="Nothing to commit" sub={s.head ? "Every file reads as it did at your last commit." : "This folder has no files to commit yet."} /></Middle>}
               {s.stagedOnly.length > 0 && <p class="gc-line">{s.stagedOnly.length === 1 ? basename(s.stagedOnly[0] ?? "") : filesWord(s.stagedOnly.length)} {s.stagedOnly.length === 1 ? "has" : "have"} a staged version that is not on disk. It stays staged, and out of a commit from here.</p>}
               {unseen.length > 0 && <p class="gc-line"><span>{unseen.length === 1 ? `${basename(unseen[0] ?? "")} has edits that are not saved, so they are` : `${filesWord(unseen.length)} have edits that are not saved, so they are`} not in this list.</span> <Button size="sm" onClick={() => { for (const p of unseen) onSave(p); }}>{unseen.length === 1 ? "Save it" : "Save them"}</Button></p>}
+              {tests && s.counted && <ChangedTestsLine {...tests} changes={changes} busy={!!s.busy} />}
               {aside && <SetAsideList aside={aside} busy={!!s.busy} />}
               <div ref={foot} class="gc-foot">
                 <div role="status" aria-atomic="false" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}

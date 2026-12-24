@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton, Segmented, Skeleton } from "@mini/kit";
 import type { Known } from "../related/model";
+import { useSwapped } from "../ui/motion";
 import { AroundNote } from "./AroundNote";
 import { NoteSearch } from "./NoteSearch";
 import { TidyUp } from "./TidyUp";
@@ -27,6 +28,7 @@ export interface PageProps {
 export function ConnectionsPage(p: PageProps) {
   const { lib, compact, fixes, view, setView, trail, setTrail, landing, fromNote, toTidy, onClose } = p;
   const root = useRef<HTMLElement>(null);
+  useSwapped(root, view, ":scope > .links-scroll", ":not(.links-tidy)");
   const [said, setSaid] = useState("");
   const go = (stop: Stop) => {
     const note = lib?.byId.get(stop.id), last = trail[trail.length - 1];

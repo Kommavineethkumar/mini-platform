@@ -2,11 +2,12 @@
 // passages and the person's own words. Pressing one opens its PDF at the passage. Ticking some, or all that were found, sends
 // them on as one set; a project's list also goes whole, as one note or copied. What it lists and picks is useAllStudies.ts; what it sends, share.ts.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Field, MenuItem, MenuSep } from "@mini/kit";
+import { Button, Checkbox, MenuItem, MenuSep } from "@mini/kit";
 import { SEND_TO } from "@mini/sdk/sendTo";
 import { START_TABLE } from "@mini/sdk/readingTable";
 import { focusLost } from "../keepFocus";
 import { onRowKey } from "../labs/PanelShell";
+import { SearchField } from "../SearchField";
 import { pickKey, type PdfExcerpts } from "./library";
 import type { Excerpt } from "./model";
 import { MoreMenu } from "./MoreMenu";
@@ -37,7 +38,7 @@ export function AllExcerpts({ all }: { all: AllApi }) {
   const groups = all.found.map((d) => { const rows = d.excerpts.slice(0, Math.max(0, room)); room -= rows.length; return { d, rows }; }).filter((g) => g.rows.length > 0);
   return (
     <>
-      <Field icon="search" ariaLabel="Search your excerpts" placeholder="Search excerpts and your words" value={all.query} onInput={all.setQuery} />
+      <SearchField label="Search your excerpts" placeholder="Search excerpts and your words" value={all.query} onInput={all.setQuery} />
       <p class="study-found" role="status">{all.query.trim() ? (total ? `${excerptWords(total)} found` : "No excerpt has these words.") : ""}</p>
       <div ref={box} style={{ display: "contents" }}>{groups.map(({ d, rows }) => <PdfGroup key={d.path} d={d} rows={rows} all={all} />)}</div>
       {total > most && <Button size="sm" onClick={(e) => { if (e.currentTarget === document.activeElement) next.current = most; setShown({ query: all.query, rows: most + ROWS_SHOWN }); }}>Show {Math.min(ROWS_SHOWN, total - most)} more</Button>}
