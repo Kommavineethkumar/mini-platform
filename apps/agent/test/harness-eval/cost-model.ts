@@ -21,13 +21,17 @@ export const READ = 0.1;
 interface Block { text: string; kind: string; mark?: boolean }
 
 function layout(req: CompleteRequest): Block[] {
-  const tools: Block[] = (req.tools ?? []).map((t: ToolSpec) => ({ text: JSON.stringify([t.name, t.description, t.inputSchema]), kind: "tool" }));
+  // A tool that a result loaded is read where that result stands (`laterTools`), not at the front.
+  const later = new Map((req.laterTools ?? []).map((t) => [t.name, t]));
+  const loadedBy = (b: ContentBlock) => (b.type === "tool_result" && !b.isError ? (b.tools ?? []).flatMap((n) => later.get(n) ?? []) : []);
+  const loaded = new Set(req.messages.flatMap((m) => (typeof m.content === "string" ? [] : m.content.flatMap((b) => loadedBy(b).map((t) => t.name)))));
+  const tools: Block[] = (req.tools ?? []).filter((t) => !loaded.has(t.name)).map((t: ToolSpec) => ({ text: JSON.stringify([t.name, t.description, t.inputSchema]), kind: "tool" }));
   if (tools.length) tools[tools.length - 1].mark = true;
   const system: Block[] = req.system ? [{ text: req.system, kind: "system", mark: true }] : [];
   const talk: Block[] = [];
   for (const m of req.messages) {
     const blocks: ContentBlock[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
-    for (const b of blocks) if (b.type !== "text" || b.text) talk.push({ text: `${m.role}${JSON.stringify(b)}`, kind: b.type });
+    for (const b of blocks) if (b.type !== "text" || b.text) talk.push({ text: `${m.role}${JSON.stringify(b)}${loadedBy(b).map((t) => JSON.stringify([t.name, t.description, t.inputSchema])).join("")}`, kind: b.type });
   }
   const last = talk.filter((b) => b.kind !== "thinking" && b.kind !== "redacted_thinking").pop();
   if (last) last.mark = true;
