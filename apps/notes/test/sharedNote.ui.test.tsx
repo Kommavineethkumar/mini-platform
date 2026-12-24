@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import type { CollabRole } from "@mini/types";
 import type { MiniCollab } from "@mini/sdk";
 import type { Note } from "../src/core";
@@ -238,6 +239,7 @@ describe("a team note two people write in", () => {
 
   it("a viewer sees the edits arrive, keeps their place, and sends nothing", async () => {
     const { net, device } = await open(PLAN, "viewer");
+    await showWords(host);
     const ta = box();
     ta.focus();
     ta.setSelectionRange(PLAN.length, PLAN.length);

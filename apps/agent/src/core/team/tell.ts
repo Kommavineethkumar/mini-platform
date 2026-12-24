@@ -1,5 +1,5 @@
 // Telling a teammate whose Agent is closed. A shared room only reaches people who have the Agent open, so once a suggestion, a
-// correction or an answer is saved, its writer's Mini posts one short message with a true mention to an open channel, and the
+// correction, an answer or an update is saved, its writer's Mini posts one short message with a true mention to an open channel, and the
 // portal puts it in that person's inbox, as Notes and Creative do. docs/design/agent-shared-chats.md
 //
 // The message stays after sharing stops, and everyone in the workspace or project can read the channel. So it only ever says what
@@ -18,17 +18,23 @@ const APP = "dev.mini.agent", NAME_CHARS = 60, PAGE = 100, PAGES = 5;
 /** What just came may be ahead of the room it is about, so it is left alone this long. */
 export const YOUNG_MS = 20_000;
 
-export type News = "suggested" | "finished" | "wrong" | "answered";
+export type News = "suggested" | "finished" | "wrong" | "answered" | "updated";
+/** Whose channel it goes in: about the person's shared chats, their questions, or the chats they follow. */
+export type About = "chats" | "questions" | "follows";
 const WORDS: Record<News, string> = {
   suggested: "Suggested a message for your chat.",
   finished: "Finished something on your chat's checklist.",
   wrong: "Said that an answer in your chat isn't right.",
   answered: "Answered your question.",
+  updated: "Updated a chat you follow.",
 };
 const plainName = (name: string) => cleanLine(name, NAME_CHARS) || "Someone";
 /** Named so that the inbox reads as a sentence: "Ben mentioned you in chats shared by Asha". */
 export const chatsOf = (name: string): string => `chats shared by ${plainName(name)}`;
 export const questionsOf = (name: string): string => `questions from ${plainName(name)}`;
+export const followsOf = (name: string): string => `chats ${plainName(name)} follows`;
+const TITLES: Record<About, (name: string) => string> = { chats: chatsOf, questions: questionsOf, follows: followsOf };
+const aboutOf = (news: News): About => news === "answered" ? "questions" : news === "updated" ? "follows" : "chats";
 
 type Scope = Pick<CollabScope, "account" | "orgId" | "workspaceId" | "projectId" | "self">;
 type Api = Pick<MiniMessages, "at">;
@@ -48,7 +54,7 @@ export async function tellPerson(messages: Api | undefined, scope: Scope, to: Pe
   if (!from || !body) return true;
   try {
     const api = messages.at({ account: scope.account, org: scope.orgId });
-    const { id } = await api.create({ kind: "channel", title: (news === "answered" ? questionsOf : chatsOf)(to.name), scope: placeOf(scope), members: [], open: true, from });
+    const { id } = await api.create({ kind: "channel", title: TITLES[aboutOf(news)](to.name), scope: placeOf(scope), members: [], open: true, from });
     const channel = api.open(id);
     try { await channel.send({ body, from }); } finally { channel.close(); }
     return true;
@@ -65,11 +71,11 @@ const keyIn = (body: string): string | undefined => {
  * What was dealt with in the Agent is read in the inbox too: this person's notices about `about`, up to the first one that still
  * waits. Resolves to true when a notice was too new to judge, so it is worth another look.
  */
-export async function clearTold(messages: Api | undefined, scope: Scope, about: "chats" | "questions", names: readonly string[], waits: (key: string) => boolean, now = Date.now()): Promise<boolean> {
+export async function clearTold(messages: Api | undefined, scope: Scope, about: About, names: readonly string[], waits: (key: string) => boolean, now = Date.now()): Promise<boolean> {
   const me = scope.self && userAddress(scope.self.id);
   if (!messages || !scope.account || !me) return false;
   const api = messages.at({ account: scope.account, org: scope.orgId }), at = placeOf(scope);
-  const titles = new Set([...names, scope.self?.name ?? ""].map(about === "chats" ? chatsOf : questionsOf));
+  const titles = new Set([...names, scope.self?.name ?? ""].map(TITLES[about]));
   const all = (await api.conversations({ kind: "channel" })).filter((c) => c.open && c.unread > 0 && c.title !== undefined && titles.has(c.title) && c.scope.kind === at.kind && bare(c.scope.id) === at.id);
   let again = false;
   for (const c of all) {

@@ -12,7 +12,7 @@ describe("scopesOf", () => {
     expect(scopesOf(e, "acme", "org_2")).toBeNull();
     expect(scopesOf({ ...e, scopes: [] }, "acme", "org_1")).toBeNull();
     expect(scopesOf({ ...e, orgId: undefined }, "acme", "org_1")).toBeNull();
-    expect(scopesOf(null as any, "acme", "org_1")).toBeNull();
+    expect(scopesOf(null as never, "acme", "org_1")).toBeNull();
   });
   it("accepts an event without an account when the org matches", () => {
     expect(scopesOf({ orgId: "org_1", scopes: ["tree"] }, "acme", "org_1")).toEqual(["tree"]);

@@ -2,12 +2,12 @@
 // form for them to check. Pure. A page can say anything, so each field is checked and cut here, nothing is worked out that it does not
 // say, and nothing is kept before the person presses Add bill. How the Browser reads a page: apps/browser/src/shop/core/bill.ts.
 import { currencyOf } from "@mini/types/currencies";
-import { addDays, isDay } from "./days";
+import { addDays, isDay, monthsOn } from "./days";
 import type { BillOut } from "./outlook";
 import { inTheirs, pageAddress, type PlanPrice, priceKey, readPrice, siteOf, webPage } from "./pricePage";
 
 export const PAGE_INTENT = "create.bill";
-const NAME_MAX = 60, PRICES_MAX = 12, SAID_MAX = 40, TRIAL_MAX = 366;
+const NAME_MAX = 60, PRICES_MAX = 24, SAID_MAX = 40, TRIAL_MAX = 366;
 
 /** A price without a period: what is due on a bill or an invoice. */
 export interface Due { amount: number; currency: string; guessed?: true }
@@ -23,7 +23,7 @@ export interface PageBill {
   /** A day the page writes in a way that can be read as two. */
   said?: string;
   /** A free trial: how long it is, or the day it ends for someone who is on it. */
-  trial?: { days: number } | { until: string };
+  trial?: { days: number } | { months: number } | { until: string };
   /** The address Bills can look at once a day, for a public page of prices. */
   watch?: string;
 }
@@ -37,7 +37,7 @@ export function readPageBill(params: unknown, today: string): PageBill | null {
   const { data } = params, url = webPage(data.url), seen = new Set<string>();
   const prices = (Array.isArray(data.prices) ? data.prices : []).slice(0, 60).flatMap((p) => { const ok = readPrice(p); if (!ok || ok.intro || seen.has(priceKey(ok))) return []; seen.add(priceKey(ok)); return [ok]; }).slice(0, PRICES_MAX);
   const owed = isObj(data.due) ? readPrice({ ...data.due, plan: "", every: 1, unit: "month" }) : null, t = isObj(data.trial) ? data.trial : {};
-  const days = Number.isInteger(t.days) && (t.days as number) > 0 && (t.days as number) <= TRIAL_MAX ? (t.days as number) : 0, until = isDay(t.until) && t.until >= today ? t.until : "";
+  const days = Number.isInteger(t.days) && (t.days as number) > 0 && (t.days as number) <= TRIAL_MAX ? (t.days as number) : 0, months = Number.isInteger(t.months) && (t.months as number) > 0 && (t.months as number) <= 12 ? (t.months as number) : 0, until = isDay(t.until) && t.until >= today ? t.until : "";
   const next = isDay(data.next) && data.next >= today && data.next <= addDays(today, 3660) ? data.next : until, said = line(data.said, SAID_MAX);
   // A number that long is a customer, an account or a card, and no name.
   const name = line(data.title, 200).replace(/\S*\d{5,}\S*/g, " ").replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim(), site = url ? siteOf(url) : "";
@@ -45,8 +45,15 @@ export function readPageBill(params: unknown, today: string): PageBill | null {
   if (!name && !prices.length && !owed) return null;
   return {
     name, site, prices, ...(url ? { url } : {}), ...(!prices.length && owed ? { due: { amount: owed.amount, currency: owed.currency, ...(owed.guessed ? { guessed: true as const } : {}) } } : {}),
-    ...(next ? { next } : said ? { said } : {}), ...(until ? { trial: { until } } : days ? { trial: { days } } : {}), ...(at && "url" in at ? { watch: at.url } : {}),
+    ...(next ? { next } : said ? { said } : {}), ...(until ? { trial: { until } } : days ? { trial: { days } } : months ? { trial: { months } } : {}), ...(at && "url" in at ? { watch: at.url } : {}),
   };
+}
+
+/** "30 days", "1 month", and the day it is over for someone who begins today. Null when none is offered. */
+export function trialFrom(t: PageBill["trial"], today: string): { text: string; until: string } | null {
+  if (!t || "until" in t) return null;
+  const n = "days" in t ? t.days : t.months;
+  return { text: `${n} ${"days" in t ? "day" : "month"}${n === 1 ? "" : "s"}`, until: "days" in t ? addDays(today, n) : monthsOn(today, n) };
 }
 
 /** An amount of the page in whole units, as it is typed. */
