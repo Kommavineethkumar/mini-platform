@@ -1,5 +1,5 @@
 // The colour bar: a small row of colours just above the selection, so recolouring is one press away without opening
-// Inspect. It shows only when something that has a colour is selected, and steps aside while the board is moving
+// Inspect. It shows only when something that has a colour is selected (not for cards of other apps' things alone), and steps aside while the board is moving
 // (a drag, a resize, a pan, a zoom, or shapes gliding to where Align, Distribute or Tidy put them), while text is being typed, while presenting and for people who can only read.
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -11,6 +11,7 @@ import { FILL_LABEL } from "./review";
 import { ZOOM_EASE_MS } from "./motion";
 import { onGlide } from "./glideSignal";
 import { FRAME_LABEL } from "./textLayout";
+import { thingOf } from "./things";
 import { rememberStickyColour } from "./stickyColour";
 import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 
@@ -112,7 +113,8 @@ export function ColourBar(p: ColourBarProps) {
   const moving = useBoardMoving(p.stageRef, p.vp);
   // A locked shape keeps its colour, so with nothing else selected there is no bar.
   const ids = p.selection.filter((id) => colourable(p.doc.get(id)) && !isLocked(p.doc.get(id)));
-  if (p.off || moving || !ids.length) return null;
+  // Cards of other apps' things have a button of their own under them; their colour is in Inspect.
+  if (p.off || moving || !ids.length || p.selection.every((id) => thingOf(p.doc.get(id), false))) return null;
   // The bar sits off the whole selection, not only the shapes it colours: a text shape selected with them stays in sight.
   const rects = p.selection.map((id) => p.bounds(id)).filter((r): r is Rect => !!r);
   const box = screenBounds(rects, p.vp);

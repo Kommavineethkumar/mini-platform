@@ -120,6 +120,8 @@ export interface PointerHost {
   setDraft(text: string): void;
   /** Opens a card's own editor; false when the shape is no card (its text is then typed as any shape's). */
   editCard?(id: ShapeId): boolean;
+  /** A card of another app's thing (useThings.tsx): a double-click opens it there, on a board I can only read too. False for any other shape. */
+  openThing?(id: ShapeId): boolean;
   keepConflictingText?(text: string, reason: "changed" | "removed"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
@@ -933,10 +935,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     hover(null);
   };
   const onDblClick = (e: MouseEvent) => {
-    const { readOnly, store, vpRef } = hostRef.current;
-    if (readOnly) return;
+    const { readOnly, store, vpRef, toolRef, mode, annotating, laserRef, voteRef, create } = hostRef.current;
     const at = toWorld(local(e)), layout = store.current;
     const hit = labelAt(at) ?? hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom, true);
+    const free = toolRef.current === "select" && mode.current.kind === "idle" && !annotating.current.picking && !laserRef?.current && !voteRef?.current;
+    if (hit && free && hostRef.current.openThing?.(hit)) return;
+    if (readOnly) return;
     // On a frame's name: name the frame.
     const named = nameAt(at, hit);
     if (named) { dispatch({ type: "edit", id: named }); return; }
@@ -952,8 +956,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       return;
     }
     // On empty ground, a frame's included: a text box with its first line where the press was, open for typing.
-    const { toolRef, mode, annotating, laserRef, voteRef, create } = hostRef.current;
-    if ((hit && s?.kind !== "frame") || toolRef.current !== "select" || mode.current.kind !== "idle" || annotating.current.picking || laserRef?.current || voteRef?.current) return;
+    if ((hit && s?.kind !== "frame") || !free) return;
     create("text", { x: at.x, y: at.y - (TEXT_SIZE * LINE) / 2, ...DEFAULT_SIZE.text });
   };
 

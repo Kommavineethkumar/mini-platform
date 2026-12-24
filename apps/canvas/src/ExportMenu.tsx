@@ -13,6 +13,7 @@ import { exportName, scopeIds, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
 import type { Palette } from "./render";
 import { FRAME_LABEL } from "./textLayout";
+import type { ThingsNow } from "./thingDraw";
 
 export interface ExportMenuProps {
   /** Distinguishes boards even when their copied shape IDs are identical. */
@@ -24,6 +25,8 @@ export interface ExportMenuProps {
   selection: readonly ShapeId[];
   /** The theme's colours as the canvas has them now; null when they cannot be read yet. */
   palette: () => Palette | null;
+  /** How the things of other apps are now, so a picture is the board as it is seen (thingDraw.ts). */
+  things?: () => ThingsNow | null;
   /** The team whose workspace this is, for the slides' colour and logo; none in a personal workspace. */
   team?: () => TeamLook | null;
   /** Tells the person how it went: `ok` is false when nothing was exported. */
@@ -73,7 +76,7 @@ export function ExportMenu(props: ExportMenuProps) {
   return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
 }
 
-function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMermaid, onSaveNotes }: ExportMenuProps) {
+function BoardExportMenu({ room, doc, selection, palette, things, team, say, onCopyMermaid, onSaveNotes }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number; id: symbol } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);
@@ -162,7 +165,7 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
     if (!scope) { close(id); say(exportSaid(what, "empty"), false); return; }
     const named = scope.kind === "frame" ? textOf(d.get(scope.id)) || FRAME_LABEL.fallback : scope.kind;
     const name = what === "copy" ? "" : exportName(named, what);
-    const opts = { palette: pal, background: !latestBackground.current };
+    const opts = { palette: pal, background: !latestBackground.current, things: things?.() ?? null };
     const reviewed = generation.current;
     const current = () => present.current && reviewed === generation.current;
     const finish = (result: ExportResult) => {
