@@ -230,3 +230,49 @@ body { overflow: hidden; }
 .keys { margin: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
 .keys > div { display: grid; grid-template-columns: 76px 1fr; align-items: center; }
 .keys dt { display: flex; gap: var(--sp-1); } .keys dd { margin: 0; color: var(--ink2); }
+
+/* ------------------------------------------------------------------ bringing sites from another reader */
+.bring { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-body); line-height: 1.5; color: var(--ink2); }
+.bring-drop { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); padding: var(--sp-8) var(--sp-4) var(--sp-6); text-align: center; border: 1px dashed var(--hair3); border-radius: var(--r-xl); color: var(--muted); transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.bring-drop[data-over] { background: var(--a-drop); border-color: var(--a-drop-edge); color: var(--ink); }
+.bring-small { font-size: var(--fs-sm); color: var(--muted); }
+.bring-paste { display: flex; flex-direction: column; align-items: start; gap: var(--sp-25); padding-top: var(--sp-2); }
+.bring-paste > div { width: 100%; }
+.bring-found { font-size: var(--fs-title); font-weight: var(--fw-semibold); color: var(--ink); }
+.bring-found:focus { outline: none; }
+.bring-note { color: var(--muted); padding-top: var(--sp-1); text-wrap: pretty; }
+.bring-limit { display: flex; gap: var(--sp-2); margin-block: var(--sp-1); color: var(--ink2); }
+.bring-limit > svg { flex: none; height: 1lh; }
+.bring-all { margin: 0 0 calc(-1 * var(--sp-25)) calc(-1 * var(--sp-25)); }
+.bring-list { list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); overflow-wrap: anywhere; }
+.bring-list .mini-check { line-height: var(--lh); }
+.bring-list .mini-check > span:last-child { min-width: 0; }
+.bring-sub { display: block; font-size: var(--fs-sm); color: var(--muted); }
+.bring-here { display: flex; gap: var(--sp-2); line-height: var(--lh); color: var(--muted); }
+.bring-here > svg { flex: none; width: 16px; height: 1lh; } /* style-ok: as wide as the box of a checkbox, so the names line up */
+.bring-missed { line-height: var(--lh); color: var(--ink); }
+.bring-line { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-1) var(--sp-4) var(--sp-1) var(--edge); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.bring-line > .mini-pline { position: absolute; inset: auto 0 0; }
+/* The words have the line to themselves; what can be done about it is under them. */
+.side > .bring-end { flex: none; flex-wrap: wrap; column-gap: var(--sp-2); row-gap: 0; padding: var(--sp-1) var(--sp-4) var(--sp-2) var(--edge); background: none; }
+.bring-end > .mini-banner-text { flex-basis: 60%; }
+.bring-end > .mini-banner-actions { order: 1; flex-basis: 100%; max-width: none; justify-content: flex-start; padding-inline-start: calc(14px + var(--sp-2)); } /* style-ok: the 14px mark before the words */
+.welcome .btn + .btn { margin-top: calc(-1 * var(--sp-1)); }
+
+/* ------------------------------------------------------------------ find in an article */
+.find { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-4); box-shadow: inset 0 -1px 0 var(--hair-0); }
+.find-field { position: relative; flex: 0 1 320px; min-width: 0; margin-inline-end: var(--sp-1); }
+.find-field .inp { width: 100%; padding-inline: calc(var(--sp-2) + 14px + var(--sp-15)) calc(88px * var(--text-scale)); } /* style-ok: the 14px glass drawn in the field, and room for the count, which grows with the text */
+.find-glass { position: absolute; inset-block: 0; inset-inline-start: var(--sp-2); display: flex; align-items: center; color: var(--faint); pointer-events: none; }
+.find-count { position: absolute; inset-block: 0; inset-inline-end: var(--sp-25); display: flex; align-items: center; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--muted); pointer-events: none; }
+.pane > .scroll { position: relative; }
+/* Where the engine cannot paint over text itself: boxes over it, pale enough to read through. */
+.found-boxes { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; pointer-events: none; }
+.found { position: absolute; background: color-mix(in srgb, var(--warn) 20%, transparent); }
+.found-here { background: color-mix(in srgb, var(--warn) 46%, transparent); }
+::highlight(article-found) { background-color: color-mix(in srgb, var(--warn) 20%, transparent); }
+::highlight(article-found-here) { background-color: color-mix(in srgb, var(--warn) 46%, transparent); }
+@media (forced-colors: active) {
+  ::highlight(article-found) { background-color: Mark; color: MarkText; }
+  ::highlight(article-found-here) { background-color: Highlight; color: HighlightText; }
+}

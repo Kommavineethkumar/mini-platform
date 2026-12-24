@@ -24,15 +24,17 @@ const LAST_START = WAIT + 5_000;
 const MOVED_AFTER = 5;
 /** Posts of a site that come in as new when it is followed. The rest was there already. */
 export const NEW_ON_FOLLOW = 3;
+/** When a person brings many sites at once, each has at most its newest post under New, and only one this fresh. */
+export const FRESH_ON_BRING = 2 * DAY;
 
 /**
  * Puts what a site sent now into what is kept of it: new posts, edited ones, and none twice. Writes the texts of the newest posts and
  * lets go of those that fell out of reach. Answers how many posts are new to us.
  *
- * What of it is under New: on following, the three newest. Later, what was published in the last LIMITS.newDays days. When Mini was
+ * What of it is under New: on following, the three newest (`quiet`: the newest, when it is from the last two days). Later, what was published in the last LIMITS.newDays days. When Mini was
  * closed for longer than that, the three newest of what it missed; the rest waits under its site.
  */
-export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: { first: boolean; /** Found on the site's page, not in a feed. */ page?: boolean; okAt?: number; now: number }): Promise<number> {
+export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: { first: boolean; quiet?: boolean; /** Found on the site's page, not in a feed. */ page?: boolean; okAt?: number; now: number }): Promise<number> {
   const { now } = o;
   const texts = new Map<string, PostText>();
   const describe = (p: ParsedFeed["posts"][number]) => { const known = texts.get(p.id); if (known) return known; const t = describePost(p); texts.set(p.id, t); return t; };
@@ -62,7 +64,7 @@ export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: {
       const at = p.at ?? now - i * 1000;
       if (full && at <= oldest) return; // it was here once, and made room for newer ones
       const rank = unseen++;
-      const recent = news?.quiet.has(p.id) ? false : o.first ? rank < NEW_ON_FOLLOW : now - at <= LIMITS.newDays * DAY || (at > (o.okAt ?? 0) && rank < NEW_ON_FOLLOW);
+      const recent = news?.quiet.has(p.id) ? false : o.first ? (o.quiet ? rank === 0 && p.at !== undefined && now - p.at <= FRESH_ON_BRING : rank < NEW_ON_FOLLOW) : now - at <= LIMITS.newDays * DAY || (at > (o.okAt ?? 0) && rank < NEW_ON_FOLLOW);
       const t = describe(p);
       next.set(p.id, { id: p.id, siteId, title: t.title, url: p.url, ...(p.author ? { author: p.author } : {}), at, seenAt: now, summary: t.summary, words: t.words, ...(t.partial ? { partial: true } : {}), ...(o.page ? { bare: true } : {}), ...(recent ? {} : { old: true }), stamp: p.stamp });
       bodies.set(p.id, t);

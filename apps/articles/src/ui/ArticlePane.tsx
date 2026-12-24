@@ -1,14 +1,16 @@
 // The article: site and date, title, byline, the text at a comfortable measure, and a way on to the next post.
-import { BusyButton, Button, ErrorNote, Icon, MenuItem, MenuSep, useDelayed } from "@mini/kit";
+import { BusyButton, Button, ErrorNote, formatShortcut, Icon, MenuItem, MenuSep, useDelayed } from "@mini/kit";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { explain, noConnection, openAddress } from "../api";
 import { readingMinutes } from "../core/cadence";
 import type { Post } from "../core/types";
 import { readArticle, type Article, type Short } from "./article";
 import { Blocks } from "./Blocks";
+import { FindBar, useFinding } from "./FindBar";
 import { Sun } from "./marks";
 import { MoreMenu } from "./Menu";
 import { growTitle, type From } from "./motion";
+import { useOrigin } from "./origin";
 import type { Reading } from "./params";
 import { ArticleSkeleton } from "./Skeletons";
 import type { State, Store } from "./store";
@@ -57,11 +59,14 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const [scrolled, setScrolled] = useState(false);
   const scroller = useRef<HTMLElement>(null), title = useRef<HTMLHeadingElement>(null), bar = useRef<HTMLElement>(null);
   const slow = useDelayed(!got && !error);
+  const finding = useFinding(scroller), finds = useRef(false);
+  finds.current = finding.open > 0;
 
   const post = known ?? got?.post;
   const page = reading.kind === "page" ? state.saved.find((p) => p.id === reading.id) ?? got?.page : post?.savedId ? state.saved.find((p) => p.id === post.savedId) ?? got?.page : undefined;
   const site = post && state.sites.find((s) => s.id === post.siteId);
   const name = post?.title ?? page?.title ?? "", url = post?.url ?? page?.url ?? "";
+  useOrigin({ url, title: name }, scroller);
   const words = got?.words ?? got?.page?.words ?? post?.words ?? page?.words ?? 0;
   const savedHere = got?.pageId, isSaved = !!page && !page.auto;
 
@@ -99,7 +104,8 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
     const el = scroller.current;
     if (!el) return;
     setScrolled(el.scrollTop > 96);
-    if (!savedHere) return;
+    // Jumping from match to match is not reading: how far the person got stays as it was.
+    if (!savedHere || finds.current) return;
     const p = place.current;
     p.at = progressOf(el);
     if (bar.current) bar.current.style.transform = `scaleX(${p.at})`;
@@ -146,6 +152,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
         <MoreMenu label="More for this article">{(close) => <>
           {tight && <MenuItem icon="globe" shortcut="O" disabled={!url} onClick={() => { close(); open(); }}>Open page</MenuItem>}
           {post && <MenuItem icon="mail" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{post.readAt ? "Mark as unread" : "Mark as read"}</MenuItem>}
+          <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} disabled={!got} onClick={() => { close(); finding.start(); }}>Find in this article</MenuItem>
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
           {savedHere && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
           <MenuSep />
@@ -154,6 +161,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
         </>}</MoreMenu>
         {savedHere && <span class="reached" aria-hidden="true"><i ref={bar} /></span>}
       </div>
+      {finding.open > 0 && <FindBar finding={finding} scroller={scroller} text={got} />}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the text scrolls, so the keyboard needs to reach it */}
       <section class="scroll" ref={scroller} onScroll={onScroll} tabIndex={0} aria-label="Article text">
         <article class="art">

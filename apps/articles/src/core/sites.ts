@@ -3,6 +3,7 @@ import { postsPerWeek } from "./cadence";
 import { parseFeed } from "./feed";
 import { postsFromPage } from "./pagePosts";
 import { ACCEPT_FEED, datesOf } from "./find";
+import { NOTHING_FOLLOWED } from "./followed";
 import { hash } from "./hash";
 import { ask, CANNOT_READ_LETTERS, fail, refusal, SiteProblem, textOfAnswer, type Ctx } from "./net";
 import { takePosts } from "./refresh";
@@ -29,7 +30,7 @@ export async function syncSchedule(ctx: Ctx, following: boolean): Promise<void> 
 
 const tooMany = () => fail("conflict", `You follow ${LIMITS.sites} sites, which is the most Articles can keep. Unfollow one first.`);
 
-export async function follow(ctx: Ctx, input: { feed: string; home?: string; title?: string }): Promise<{ site: StoredSite; made: boolean }> {
+export async function follow(ctx: Ctx, input: { feed: string; home?: string; title?: string; quiet?: boolean }): Promise<{ site: StoredSite; made: boolean }> {
   const now = Date.now();
   const typed = typeof input.feed === "string" ? typedAddress(input.feed) : undefined;
   if (!typed) throw fail("invalid_input", "This does not look like a web address. Try one like example.com.");
@@ -48,7 +49,7 @@ export async function follow(ctx: Ctx, input: { feed: string; home?: string; tit
     text = textOfAnswer(answer);
     if (text === undefined) throw new SiteProblem(CANNOT_READ_LETTERS);
   } catch (e) {
-    if (e instanceof SiteProblem) throw fail("upstream_error", `${e.words}, so nothing was followed.`);
+    if (e instanceof SiteProblem) throw fail("upstream_error", `${e.words}${NOTHING_FOLLOWED}`);
     throw e;
   }
   const offered = parseFeed(text, answer.url, now), page = offered ? null : postsFromPage(text, answer.url, { now });
@@ -68,7 +69,7 @@ export async function follow(ctx: Ctx, input: { feed: string; home?: string; tit
     ...(page ? { via: "page", place: page.place } : {}), ...(perWeek !== undefined ? { perWeek } : {}), ...(before?.offline ? { offline: true } : {}),
     ...(answer.headers.etag ? { etag: answer.headers.etag } : {}), ...(answer.headers["last-modified"] ? { lastModified: answer.headers["last-modified"] } : {}),
   };
-  await takePosts(ctx, id, feed, { first: true, ...(page ? { page: true } : {}), now });
+  await takePosts(ctx, id, feed, { first: true, quiet: input.quiet === true, ...(page ? { page: true } : {}), now });
   let made = true;
   const stored = await change<StoredSite>(ctx, KEYS.site(id), (cur) => { made = !cur; return cur ? undefined : site; });
   await del(ctx, keptSiteKey(id));

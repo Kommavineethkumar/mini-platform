@@ -155,7 +155,8 @@ export const KEYS = {
 export interface Actions {
   /** Finds the feeds behind an address: the address itself, or the ones its page names. Reads the site, changes nothing. */
   "articles.site.find.v1": { input: { url: string }; output: { feeds: FeedPreview[]; /** Set when there is none, in words. */ note?: string } };
-  "articles.site.follow.v1": { input: { feed: string; home?: string; title?: string }; output: { site: Site; undo?: unknown } };
+  /** `quiet`: one of many at once, so at most its newest post goes under New, and only when it is from the last two days. */
+  "articles.site.follow.v1": { input: { feed: string; home?: string; title?: string; quiet?: boolean }; output: { site: Site; undo?: unknown } };
   "articles.site.unfollow.v1": { input: { id: string }; output: { removed: boolean; undo?: unknown } };
   /** Puts back a site unfollowed in the last 30 days, with its posts and what was read. */
   "articles.site.restore.v1": { input: { id: string }; output: { site: Site } };

@@ -6,6 +6,9 @@ import { keepTextSize, readTextSize } from "../api";
 import type { Post, SavedPage, Site } from "../core/types";
 import { AddDialog } from "./AddDialog";
 import { ArticlePane, type ArticleActs } from "./ArticlePane";
+import { Bringer, useBringer } from "./bring";
+import { BringDialog } from "./BringDialog";
+import { BringLine } from "./BringLine";
 import { Cover } from "./Cover";
 import { Sun } from "./marks";
 import { useLabSwitch } from "./labSwitch";
@@ -20,6 +23,7 @@ import { latest, ShortVersion } from "./ShortVersion";
 import { SitePage, SitesTab } from "./SitesTab";
 import { RowSkeletons } from "./Skeletons";
 import { Store, useStore } from "./store";
+import { takeSites } from "./takeSites";
 import { mine } from "./words";
 import { useSize } from "./useSize";
 
@@ -30,6 +34,9 @@ const covered = () => !!document.querySelector('[role="dialog"], .mini-menu');
 export function App() {
   const store = useMemo(() => new Store(), []);
   const state = useStore(store);
+  const bringer = useMemo(() => new Bringer(store), []);
+  const bring = useBringer(bringer);
+  const [bringing, setBringing] = useState(false);
   const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null);
   const size = useSize(root);
   const wide = size === "l" || size === "xl";
@@ -46,7 +53,7 @@ export function App() {
   const now = useRef({ reading, tab, siteId, wide, state, inShort });
   now.current = { reading, tab, siteId, wide, state, inShort };
   const site = tab === "sites" && siteId ? state.sites.find((s) => s.id === siteId) : undefined;
-  const bare = state.ready && !state.error && !state.sites.length && !mine(state.saved).length;
+  const bare = state.ready && !state.error && !state.sites.length && !mine(state.saved).length && !bring;
   const next = useMemo(() => {
     if (reading?.kind !== "post") return null;
     const all = inShort ? latest(short.posts(), state) : inOrder(state), at = all.findIndex((p) => p.id === reading.id);
@@ -102,6 +109,7 @@ export function App() {
     if (place.tab) { setTab(place.tab); setSiteId(null); }
     if (place.reading) { from.current = null; setReading(place.reading); if (place.reading.kind === "post") void store.mark([place.reading], true); }
     if (place.add) setAdd(place.add);
+    if (place.bring) setBringing(true);
   }, []);
 
   const settled = () => !now.current.reading && (list.current?.scrollTop ?? 0) < 40;
@@ -191,20 +199,25 @@ export function App() {
               <MenuItem icon="refresh" shortcut="R" disabled={state.looking || !state.sites.length} onClick={() => { close(); void store.look(); }}>Look for new posts</MenuItem>
               <MenuItem icon="check" disabled={!unread} onClick={() => { close(); void store.markAll(); }}>Mark all as read</MenuItem>
               <MenuSep />
+              <MenuItem icon="upload" disabled={bringer.busy} onClick={() => { close(); setBringing(true); }}>Bring sites from another reader</MenuItem>
+              {state.sites.length > 0 && <MenuItem icon="download" onClick={() => { close(); takeSites(store); }}>Take your sites with you</MenuItem>}
+              <MenuSep />
               <MenuItem icon="keyboard" shortcut="?" onClick={() => { close(); setKeys(true); }}>Keyboard shortcuts</MenuItem>
             </>}</MoreMenu>
             <Button kind="primary" icon="plus" onClick={() => setAdd({ url: "", page: false })}>Add</Button>
           </header>
         )}
+        {bring && <BringLine bringer={bringer} bring={bring} />}
         <div class="scroll" ref={list} role="tabpanel" aria-label={TABS.find((t) => t.value === tab)?.label}>
           <div class="page">
             {!state.ready ? <RowSkeletons />
               : state.error ? <div class="trouble"><ErrorNote error={state.error} /><Button onClick={() => void store.load()}>Try again</Button></div>
-              : bare ? <Welcome onAdd={() => setAdd({ url: "", page: false })} />
+              : bare ? <Welcome onAdd={() => setAdd({ url: "", page: false })} onBring={() => setBringing(true)} />
               : inShort ? <ShortVersion store={store} state={state} run={short} reading={reading} onOpen={openPost} />
               : tab === "new" ? (state.sites.length ? <NewTab store={store} state={state} reading={reading} onOpen={openPost} onShort={shortOn && state.news.filter((p) => !p.readAt).length >= FROM ? toShort : undefined} /> : <NoSites />)
               : tab === "saved" ? <SavedTab store={store} state={state} reading={reading} onOpen={openPage} />
               : site ? <SitePage store={store} state={state} site={site} reading={reading} onOpen={openPost} onBack={closeSite} />
+              : bring?.state === "running" && !state.sites.length ? <RowSkeletons />
               : state.sites.length ? <SitesTab store={store} state={state} onSite={(s: Site) => { setSiteId(s.id); if (list.current) list.current.scrollTop = 0; }} /> : <NoSites />}
           </div>
         </div>
@@ -214,6 +227,8 @@ export function App() {
         : wide && !bare && state.ready && !state.error && <Cover state={state} tab={tab} onPost={openPost} onPage={openPage} />}
       {add && <AddDialog store={store} state={state} start={add.url} page={add.page} onClose={() => setAdd(null)}
         onSite={(id) => { setTab("sites"); setSiteId(id); setReading(null); }} onSaved={(id) => { setTab("saved"); setSiteId(null); openPage({ id }); }} />}
+      {bringing && !bringer.busy && <BringDialog sites={state.sites} onClose={() => setBringing(false)}
+        onFollow={(picked) => { setBringing(false); setTab("sites"); setSiteId(null); void bringer.start(picked); }} />}
       {keys && <Shortcuts onClose={() => setKeys(false)} />}
       <p class="sr-only" role="status">{state.said}</p>
       <ToastStack items={state.toasts} onDismiss={(id) => store.dismiss(id)} center pauseOnHover pauseWhenHidden undoWindowMs={UNDO_WINDOW_MS} />
@@ -221,13 +236,14 @@ export function App() {
   );
 }
 
-const Welcome = ({ onAdd }: { onAdd: () => void }) => (
+const Welcome = ({ onAdd, onBring }: { onAdd: () => void; onBring: () => void }) => (
   <div class="welcome">
     <Sun done={0} size={88} />
     <h1>A quiet place to read</h1>
     <p>Follow the sites you like, and their new posts come here. When you have read them, that is all: the list ends.</p>
     <p>You can also save any page with its pictures, and read it later without a connection.</p>
     <Button kind="primary" size="lg" icon="plus" onClick={onAdd}>Add your first site</Button>
+    <Button kind="ghost" onClick={onBring}>Bring sites from another reader</Button>
   </div>
 );
 const NoSites = () => (

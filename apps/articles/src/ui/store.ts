@@ -198,6 +198,11 @@ export class Store {
       return site;
     } catch (e) { this.failed("Could not follow the site.", e); return null; }
   }
+  /** The sites and what is new, read again after many of them changed at once. */
+  async renew(): Promise<void> {
+    try { const [{ sites }, news] = await Promise.all([call("articles.sites.list.v1", {}), this.latest()]); this.set({ sites, news, waiting: null }); this.copy(); }
+    catch (e) { this.failed("Could not show the sites as they are now.", e); }
+  }
   async updateSite(id: string, change: { title?: string; offline?: boolean }): Promise<void> {
     const was = this.state.sites;
     const swap = (site: Site) => this.set({ sites: this.state.sites.map((s) => (s.id === id ? site : s)) });

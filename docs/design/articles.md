@@ -60,6 +60,28 @@ hour at most, and may miss some." A real feed always wins: it is looked for firs
 * **Follow this site** opens Add with the feed the page names. Nothing is followed until the person presses Follow there.
 * Private tabs are never handed over.
 
+## Moving in and out
+
+* **Bring sites from another reader** (the "..." menu, the first screen, and Mini's launcher) reads the file other readers write (OPML;
+  `core/siteList.ts`), chosen, dropped or pasted. It shows every site in it with a tick before any is asked anything, says which are
+  followed already, and never ticks more than there is room for.
+* The sites are then followed three at a time while the person reads on. Ones that do not answer are passed over and listed at the end
+  with the reason and **Try again**. One **Undo** takes all of it back. It runs in the open view: when Articles is closed, the rest is
+  not followed, and choosing the same file again goes on where it stopped.
+* **It does not flood New.** A site followed by itself brings its three latest posts. One brought with others brings at most its newest,
+  and only when that is from the last two days (`quiet`, `FRESH_ON_BRING`): the person has mostly seen the rest in the reader they come
+  from. Older posts wait under the site.
+* **Take your sites with you** saves the same kind of file, `my-sites.opml`: names and addresses, nothing of what was read. It is an
+  ordinary download, so it needs no permission.
+
+## In the article
+
+* **Find in this article** (Cmd+F, Ctrl+F) paints its marks over the text (CSS highlights, or boxes where the engine has none), so the
+  article's nodes do not change and a word is found across a bold span. Jumping between matches is not counted as reading.
+* **A passage knows its page.** Words selected in an article go to Mini's selection card with the page's address and title
+  (`ui/origin.ts`), so a note or a question names the page, not Articles. Only for a page with a web address, and the address goes
+  without what can carry a session.
+
 ## Ready offline
 
 A site can be set to keep its new posts ready. The copies are made quietly while Articles is on screen, stay out of Saved (the
@@ -86,8 +108,8 @@ runs until it is pressed. It is one page of single lines, by site in the order o
 
 ## Words
 
-Follow, unfollow, site, post, saved page. Not feed, RSS, Atom, OPML, subscription, unread count or offline cache; those stay in
-search keywords and under "Technical details".
+Follow, unfollow, site, post, saved page. Not feed, RSS, Atom, OPML, import, subscription, unread count or offline cache; those stay in
+search keywords and under "Technical details", and ".opml" in small print where a person has to recognise the file.
 
 ## Safety
 

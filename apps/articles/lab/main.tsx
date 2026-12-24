@@ -7,7 +7,11 @@ import { useEffect, useState } from "preact/hooks";
 import { App } from "../src/ui/App";
 import "../src/styles.css";
 import "./lab.css";
+import { BROUGHT } from "./lists";
 import { fake, play, query } from "./mini";
+
+// For the scripts that take pictures of it: a list to paste.
+Object.assign(window, { BROUGHT });
 
 function Lab() {
   const [dark, setDark] = useState(query.get("dark") === "1" ? "dark" : "light");

@@ -1,4 +1,4 @@
-import { Dialog, Kbd } from "@mini/kit";
+import { Dialog, formatShortcut, Kbd } from "@mini/kit";
 const KEYS: [string[], string][] = [
   [["J", "K"], "Next and previous post"],
   [["↓", "↑"], "Move through the list"],
@@ -6,6 +6,7 @@ const KEYS: [string[], string][] = [
   [["esc"], "Back to the list"],
   [["S"], "Save, or remove from Saved"],
   [["O"], "Open the page in the Browser"],
+  [[formatShortcut("Mod+F")], "Find in the article"],
   [["R"], "Look for new posts"],
   [["+", "-"], "Text size"],
   [["?"], "Show these shortcuts"],

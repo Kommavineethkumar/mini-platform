@@ -99,9 +99,10 @@ export function parseXml(src: string, limits: XmlLimits = {}): XmlNode {
         // A DOCTYPE, with the declarations in its [ ] when it has them. All of it is passed over.
         flush(lt);
         let end = src.indexOf(">", lt);
-        const bracket = src.indexOf("[", lt);
-        if (bracket >= 0 && bracket < end) {
-          const inner = src.indexOf("]", bracket);
+        // Looked for in the declaration alone: a file of a million of them must not be read a million times.
+        const bracket = src.slice(lt, end < 0 ? lt : end).indexOf("[");
+        if (bracket >= 0) {
+          const inner = src.indexOf("]", lt + bracket);
           end = inner < 0 ? -1 : src.indexOf(">", inner);
         }
         at = textFrom = end < 0 ? src.length : end + 1;
@@ -144,7 +145,8 @@ export function parseXml(src: string, limits: XmlLimits = {}): XmlNode {
     let scope = parent.scope;
     for (const key of Object.keys(attrs)) {
       if (key !== "xmlns" && !key.startsWith("xmlns:")) continue;
-      if (scope === parent.scope) scope = { ...scope };
+      // On top of the outer one, not a copy of it: a thousand elements that each declare one must not copy a thousand.
+      if (scope === parent.scope) scope = Object.create(parent.scope) as Record<string, string>;
       scope[key === "xmlns" ? "" : key.slice(6)] = (attrs[key] ?? "").trim().toLowerCase().replace(/[/#]$/, "");
     }
     const colon = raw.indexOf(":");

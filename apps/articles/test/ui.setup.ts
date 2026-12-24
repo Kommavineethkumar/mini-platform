@@ -4,9 +4,11 @@ import { act } from "preact/test-utils";
 import { beforeAll } from "vitest";
 import { sample, type Sample } from "../lab/data";
 import { makeFake, type Fake } from "../lab/fake";
+import { sourceUrl } from "../../../sdk/js/src/source";
 
 export const host: { now: Fake } = { now: makeFake(sample()) };
 export const sdk = {
+  sourceUrl,
   mini: new Proxy({}, { get: (_t, key) => (host.now.mini as Record<PropertyKey, unknown>)[key] }),
   isMiniError: (e: unknown) => e instanceof Error && "code" in e,
 };

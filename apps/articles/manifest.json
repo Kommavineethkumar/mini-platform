@@ -72,7 +72,7 @@
     {
       "id": "articles.site.follow.v1",
       "title": "Follow a site",
-      "description": "Follows a site: keeps its latest posts, with the three newest under New, and looks for new ones every hour while Mini is open. Only for the person, never for an agent.",
+      "description": "Follows a site: keeps its latest posts, with the three newest under New (one at most when it is brought with many others), and looks for new ones every hour while Mini is open. Only for the person, never for an agent.",
       "input": {
         "type": "object",
         "properties": {
@@ -87,6 +87,10 @@
           "title": {
             "type": "string",
             "description": "What to call it; left out, its own name"
+          },
+          "quiet": {
+            "type": "boolean",
+            "description": "One of many sites brought at once: at most its newest post goes under New, and only when it is from the last two days"
           }
         },
         "required": [
@@ -1125,6 +1129,26 @@
         ],
         "input": {
           "add": true
+        }
+      },
+      {
+        "id": "bring",
+        "title": "Bring sites from another reader",
+        "subtitle": "Follow the sites in a file your other reader saved",
+        "icon": "upload",
+        "keywords": [
+          "opml",
+          "import",
+          "rss",
+          "feed",
+          "follow",
+          "subscriptions",
+          "move"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "bring": true
         }
       },
       {
