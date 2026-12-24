@@ -121,6 +121,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .surface-warn { color: var(--warn-ink); }
 /* A dialog spaces its own parts: a paragraph's built-in margins only pushed them further apart. */
 .notes .mini-dialog .db > :is(p, dl) { margin: 0; }
+.notes .mini-dialog .db > p[role="alert"]:not(.brief-note) { color: var(--danger-ink); }
 /* The comparison of a shared note opens from a muted strip; its words are there to be read. */
 .notes .collaboration .mini-dialog { color: var(--ink); }
 .notes .publish-wait { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }

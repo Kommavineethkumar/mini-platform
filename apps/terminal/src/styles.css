@@ -348,6 +348,7 @@ body { overflow: hidden; }
 .term .snipacts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 /* A dialog spaces its own parts; the browser's margins on a paragraph came on top. */
 .term .mini-dialog .db > p { margin: 0; }
+.term .mini-dialog .db > p[role="alert"] { color: var(--danger-ink); } /* as in Set-ups: it did not work */
 .pform { display: flex; flex-direction: column; gap: var(--sp-25); }
 .pform .pfield { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .pform .inp { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
