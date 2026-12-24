@@ -2245,7 +2245,7 @@ export function App() {
             <Rare n={4}>{say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}</Rare>
             <Rare n={6}>{lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}</Rare>
             <Rare n={10}>{cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}</Rare>
-            <Rare n={11}>{hasLastCommand && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void copyLastBoth(); }}>Copy last command and output</MenuItem>}</Rare>
+            <Rare n={13}>{hasLastCommand && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void copyLastBoth(); }}>Copy last command and output</MenuItem>}</Rare>
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
             {about.row(() => setMoreMenu(null))}
             {timing.rows(() => setMoreMenu(null))}
