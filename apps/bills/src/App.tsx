@@ -217,6 +217,7 @@ export function App() {
           {page}</div>
         </aside>
       )}
+      <p class="sr-only" role="status">{wide && open ? `${open.name} is open beside the list` : ""}</p>
       {!wide && open && <Sheet title={open.name} width={420} scrim onClose={close}>{page}</Sheet>}
       {menu && <Popover x={menu.x} y={menu.y} width={210} label={`More for ${menu.bill.name}`} onClose={() => setMenu(null)}>
         {menu.bill.group !== "over" && <><MenuItem icon="x" onClick={pick(() => cancel(menu.bill.id))}>I cancelled it</MenuItem><MenuSep /></>}
