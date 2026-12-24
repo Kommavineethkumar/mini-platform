@@ -330,6 +330,54 @@ describe("showing an app to the team", () => {
     expect(asha.root.querySelector(".bd-team")).toBeNull();
     ben.close();
   });
+  it("lets the maker and a teammate try it on the same records, and only an app that keeps some", async () => {
+    const table = '<script type="application/json" data-mini-tables>{"tasks":{"one":"task","title":"title","fields":{"title":"text!"}}}</script>';
+    const team = fakeTeam(), asha = await builder(team, "ua", "Asha"), fresh = await asha.store.create("Habits");
+    const draft = { ...withApp(fresh, await commit(undefined, { html: page("One").replace("</main>", `</main>${table}`), header, ask: "Tasks", status: "done", at: 1 })), name: "Habits" };
+    await asha.store.save(draft);
+    await asha.start(draft);
+    await press(asha.button("More"));
+    await press([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.trim() === "Show to the team…"));
+    await until("the dialog", dialog);
+    expect(asha.button("Try it together", document)).toBeUndefined();
+    await press(asha.button("Show it", document));
+    await until("the way to it", () => asha.button("Try it together", document));
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await until("the shelf", () => ben.root.querySelector(".bd-team-shelf .bd-app-open"));
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the app", () => ben.button("Try it together"));
+    // Alone until it is pressed; the maker who came for it starts with it on.
+    const line = (who: typeof ben) => who.root.querySelector(".bd-team-under [role=status]")?.textContent;
+    expect(ben.button("Try it together")?.getAttribute("aria-pressed")).toBe("false");
+    await press(asha.button("Try it together", document));
+    await until("it to be on", () => asha.button("Try it together")?.getAttribute("aria-pressed") === "true");
+    expect(line(asha)).toBe("What you add here is there for your team too, when they try it together.");
+    await press(ben.button("Try it together"));
+    await until("it at Ben's", () => ben.button("Try it together")?.getAttribute("aria-pressed") === "true");
+    const say = async (who: typeof ben, body: object) => {
+      const frame = who.root.querySelector(".bd-team-frame iframe") as HTMLIFrameElement, channel = /"channel":"([^"]+)"/.exec(frame.getAttribute("srcdoc") ?? "")?.[1];
+      await act(async () => { window.dispatchEvent(new MessageEvent("message", { data: { miniPreview: 1, channel, payload: JSON.stringify(body) }, source: frame.contentWindow, origin: "null" })); });
+      await settle();
+    };
+    const sent = vi.spyOn((ben.root.querySelector(".bd-team-frame iframe") as HTMLIFrameElement).contentWindow as Window, "postMessage");
+    await say(ben, { type: "try-open" });
+    await say(asha, { type: "try-put", table: "tasks", id: "1", record: { id: "1", title: "Water the plants" } });
+    const got = () => JSON.stringify(sent.mock.calls.map(([m]) => m).filter((m) => (m as unknown as { type: string }).type === "try-changes"));
+    await until("Asha's record in Ben's app", () => got().includes("Water the plants"));
+    expect(got()).toContain('"addedBy":"Asha"');
+    // Taking it away is asked about first, and is for everyone.
+    expect(asha.button("Clear…")).toBeDefined();
+    await press(ben.button("Clear…"));
+    expect(dialog()?.textContent).toContain("for everyone");
+    await press(ben.button("Keep it", document));
+    expect(ben.button("Clear…")).toBeDefined();
+    await press(ben.button("Clear…"));
+    await press(ben.button("Clear it", document));
+    await until("it to be cleared at Asha's", () => !asha.button("Clear…"));
+    await press(ben.button("Try it together"));
+    expect(line(ben)).toMatch(/^What you type in it stays here/);
+  });
   it("asks a teammate for an answer, and tells the maker before publishing", async () => {
     const { team, asha } = await shown();
     await press(asha.button("Show it", document));

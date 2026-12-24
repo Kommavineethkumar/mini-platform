@@ -18,6 +18,7 @@ import { readIcon } from "./draw/iconArt";
 import { type AskValue, type MakeValue, readAskEntry, type TeamAsks, teamAsks, type WantValue } from "./teamAsks";
 import { readBase, type TeamBase } from "./teamBase";
 import { type PickValue, readPick, type TeamPicks, type TeamVersion, teamPicks } from "./teamPicks";
+import { dropTry, openTeamTry, type TeamTry } from "./teamTry";
 import { isRecord, line, newId, ownerOf, words } from "./teamText";
 
 export const APPS_ROOM = "team-apps";
@@ -118,6 +119,8 @@ export interface TeamApps extends TeamAsks, TeamPicks {
   suggested(key: string): TeamApp[];
   /** The maker has put a suggested version into their app, as version `number`. */
   setUsed(suggestion: Pick<TeamApp, "key" | "version">, number: number, both?: boolean): Promise<void>;
+  /** What people who try an app together add to it (teamTry.ts). */
+  together(key: string): Promise<TeamTry>;
   onChange(f: () => void): () => void;
   close(): void;
 }
@@ -294,6 +297,8 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
           if (pieces.length) await page.batch(pieces.map((e) => ({ op: "del" as const, id: e.id })));
         } finally { page.close(); }
         const about = room.entries().filter((e) => e.id !== key && isRecord(e.value) && (e.value as { app?: unknown }).app === key);
+        // What people added while they tried it goes too. Left behind, it is still out of everyone's sight.
+        await dropTry(collab, key, loaded).catch(() => {});
         await room.batch([...about, { id: key }].map((e) => ({ op: "del" as const, id: e.id })));
       });
     },
@@ -350,13 +355,17 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       if (!of || ownerOf(of.app) !== me) return;
       await run(() => room.update(usedId(suggestion.key, of), { v: 1, app: suggestion.key, number, version: suggestion.version, ...(both ? { both: true as const } : {}) }));
     },
+    async together(key) {
+      return openTeamTry(collab, key, loaded).catch((e) => { throw said(e); });
+    },
     onChange(f) { const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },
     close: () => room.close(),
   };
 }
 
+interface Loading { readonly status: CollabRoom<unknown, unknown>["status"]; subscribe(type: "status", f: () => void): () => void }
 /** Once the room has heard from the team, or knows that it cannot. */
-function loaded(room: Pick<CollabRoom<Piece, never>, "status" | "subscribe">): Promise<void> {
+function loaded(room: Loading): Promise<void> {
   return new Promise((done) => {
     const settled = () => room.status !== "loading";
     if (settled()) { done(); return; }
