@@ -535,6 +535,8 @@ select.inp { padding-right: var(--sp-2); }
 .code { width: 100%; box-sizing: border-box; min-height: 420px; height: 56vh; resize: vertical; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-in); background: var(--field); color: var(--ink); font-size: var(--fs-sm); line-height: 1.55; tab-size: 2; white-space: pre; overflow: auto; }
 .code:focus { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 .code.ro { margin: 0; }
+/* The code box is as tall as the editor; a command or a last reply is as tall as its text. */
+:is(.stack, .bd-last) > .code.ro { height: auto; min-height: 0; }
 .ed-issues, ul.ed-issues { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); background: var(--warn-wash); font-size: var(--fs-sm); }
 
 /* ---- preview */
