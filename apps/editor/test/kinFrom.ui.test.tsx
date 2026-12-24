@@ -21,7 +21,9 @@ const kvHost = vi.hoisted(() => {
     delete: vi.fn(async (k: string, ws?: string) => { data.delete(`${ws}|${k}`); }),
   };
 });
+/** `set` hears the pinned rows alone, which is what this file is about; `all` keeps the last whole list (openRows.ts adds the open files). */
 const sidebar = vi.hoisted(() => ({
+  all: [] as { id: string; state?: { active?: boolean }; actions: { id: string }[] }[],
   handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
   set: vi.fn(async (_entries: unknown[]) => 0),
 }));
@@ -30,7 +32,12 @@ vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   settings: {}, fs: mocks, kv: kvHost, intents: { send: mocks.send }, context: { workspace: "ws-a" }, view: {}, handle: () => () => {},
   ui: { setTitle: () => {}, toast: (t: string) => { toasts.push(t); } },
-  sidebar: { set: sidebar.set, on: (cmd: string, fn: (args: { id: string }) => unknown) => { sidebar.handlers.set(cmd, fn); return () => { sidebar.handlers.delete(cmd); }; } },
+  sidebar: { set: async (rows: typeof sidebar.all) => {
+    const had = sidebar.all.some((r) => r.actions.some((a) => a.id === "unpin"));
+    sidebar.all = rows;
+    const pinned = rows.filter((r) => r.actions.some((a) => a.id === "unpin")).map(({ state: _s, ...r }) => ({ ...r, actions: r.actions.filter((a) => a.id !== "closeFile") }));
+    return pinned.length || had ? sidebar.set(pinned) : 0;
+  }, on: (cmd: string, fn: (args: { id: string }) => unknown) => { sidebar.handlers.set(cmd, fn); return () => { sidebar.handlers.delete(cmd); }; } },
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
 
@@ -54,7 +61,7 @@ const pinViaMore = async () => { await click('button[aria-label="More"]'); const
 const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; subtitle?: string; actions: { id: string }[] }[];
 
 beforeEach(async () => {
-  localStorage.clear(); listeners.clear(); sidebar.handlers.clear(); vi.clearAllMocks(); kvHost.data.clear(); toasts.length = 0;
+  localStorage.clear(); listeners.clear(); sidebar.handlers.clear(); sidebar.all = []; vi.clearAllMocks(); kvHost.data.clear(); toasts.length = 0;
   disk = { "util.ts": CODE, "b.txt": "b\n", "notes.md": "# Notes\n\nSee [the queue paper](https://queues.example/paper).\n" };
   mocks.send.mockResolvedValue({ ok: true });
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));

@@ -23,6 +23,8 @@ export const OPEN_SECTION = "openapps";
 const MORE = "openapps:more";
 /** Below this window height the rows above a list take less of it. */
 const SHORT = 640;
+/** Above a list the rows leave the room to the list: fewer show before "More" than in the Browser layout, where they are the list. */
+const ABOVE = 5;
 
 /**
  * Whether an app's items show. On screen they do until the person folds them; off screen they do not until the person opens them,
@@ -100,7 +102,7 @@ export function OpenAppsAbove() {
   return (
     <nav class="sb-openapps" aria-label="Open apps" data-mini-region="shell.sidebar.openapps" data-mini-region-label="Open apps" onKeyDown={onListKey}>
       <SectionHead id={OPEN_SECTION} title="Open apps" count={open ? undefined : openRows.value.length} />
-      {open && <OpenAppRows max={winH.value < SHORT ? 3 : undefined} />}
+      {open && <OpenAppRows max={winH.value < SHORT ? 3 : ABOVE} />}
     </nav>
   );
 }
