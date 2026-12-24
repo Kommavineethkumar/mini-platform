@@ -102,7 +102,7 @@ describe("the rest", () => {
     ], UTC, WED);
     expect([w.paused, w.on]).toEqual([1, 3]);
     expect(JSON.stringify(w.days)).not.toContain('"A"');
-    expect(w.events).toEqual([{ id: "b", label: "B", what: "Board: a task is assigned" }, { id: "d", label: "D", what: "acme: acme.thing.done" }]);
+    expect(w.events).toEqual([{ id: "b", label: "B", what: "Board: a task is given to a bot" }, { id: "d", label: "D", what: "acme: acme.thing.done" }]);
     expect(w.patterns.map((p) => p.id)).toEqual(["c", "d"]);
     expect(times(w)[1]).toEqual(["09:00 C", "18:00 B"]);
     expect(times(w).flat().filter((x) => x.endsWith("D"))).toEqual([]);

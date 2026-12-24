@@ -36,7 +36,7 @@ export function useScheduleFields(
   routine: { schedule: ScheduleForm; tzOffsetMinutes?: number } | undefined,
   defaults: { every: number; at: string },
 ) {
-  const [kind, setKind] = useState<ScheduleKind>(sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind);
+  const [kind, setKind] = useState<ScheduleKind>(sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind === "event" ? "weekdays" : sug.kind);
   const [every, setEvery] = useState(String(sug.every ?? defaults.every));
   const [unit, setUnit] = useState<"minutes" | "hours">(sug.kind === "hours" ? "hours" : "minutes");
   const [at, setAt] = useState(sug.at ?? defaults.at);

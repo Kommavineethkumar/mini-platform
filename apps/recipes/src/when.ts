@@ -44,22 +44,31 @@ export function cleanWhen(raw: unknown): When | string {
     }
     case "app": {
       const event = text(raw.event, 120);
+      if (event === DOWNLOAD_EVENT) return { on: "download", ...only }; // the same thing, under its own name
       return event ? { on: "app", event } : "Choose what happens.";
     }
     default: return "Choose what starts it.";
   }
 }
 
+/** `*` is any run of characters, `?` one. Walked by hand: a name somebody else chose never meets a regular expression that can stall. */
+function wild(pattern: string, name: string): boolean {
+  let p = 0, n = 0, star = -1, from = 0;
+  while (n < name.length) {
+    if (pattern[p] === "*") { star = p++; from = n; }
+    else if (p < pattern.length && (pattern[p] === "?" || pattern[p] === name[n])) { p++; n++; }
+    else if (star >= 0) { p = star + 1; n = ++from; }
+    else return false;
+  }
+  while (pattern[p] === "*") p++;
+  return p === pattern.length;
+}
+
 /** Does a name fit "*.pdf, report*"? No pattern fits everything. A pattern without `*` or `?` may be anywhere in the name. */
 export function fits(match: string | undefined, name: string): boolean {
   const list = (match ?? "").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean);
-  if (!list.length) return true;
   const n = name.toLowerCase();
-  return list.some((p) => {
-    if (!/[*?]/.test(p)) return n.includes(p);
-    const re = p.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*+/g, ".*").replace(/\?/g, ".");
-    return new RegExp(`^${re}$`).test(n);
-  });
+  return !list.length || list.some((p) => (/[*?]/.test(p) ? wild(p, n) : n.includes(p)));
 }
 
 const KINDS: Record<string, string> = { pdf: "a PDF", csv: "a CSV file", xlsx: "a spreadsheet", docx: "a Word document", zip: "a ZIP file", png: "a PNG picture", jpg: "a JPG picture", md: "a Markdown file", txt: "a text file" };
@@ -81,7 +90,7 @@ export function whenWords(w: When, eventLabel: (event: string) => string = (e) =
     case "file": return `When ${kindWords(w.match)} arrives in ${folderWords(w.folder)}`;
     case "download": return w.match ? `When ${kindWords(w.match)} finishes downloading` : "When a download finishes";
     case "meeting": return w.match ? `When an event named “${w.match}” ${beforeWords(w.before)}` : `When an event ${beforeWords(w.before)}`;
-    case "app": { const l = eventLabel(w.event); return `When ${l.charAt(0).toLowerCase()}${l.slice(1)}`; }
+    case "app": { const l = eventLabel(w.event); return l === w.event ? `When “${l}” happens` : `When ${l.charAt(0).toLowerCase()}${l.slice(1)}`; }
   }
 }
 
@@ -91,7 +100,7 @@ export interface EventFacts { type: When["on"]; at: number; name?: string; path?
 
 export interface EventFill { field: string; label: string }
 /** What an input can be filled with, by what the routine waits for. The first one that suits the input's type is offered first. */
-export function eventFills(w: When): EventFill[] {
+export function eventFills(w: Pick<When, "on">): EventFill[] {
   switch (w.on) {
     case "file": return [{ field: "path", label: "The file that arrived" }, { field: "name", label: "Its name" }];
     case "download": return [{ field: "name", label: "The file’s name" }, { field: "site", label: "The site it came from" }];
@@ -102,17 +111,31 @@ export function eventFills(w: When): EventFill[] {
 export const fillValue = (field: string): string => `{{event.${field}}}`;
 export const filledBy = (value: string | undefined): string | undefined => /^\{\{\s*event\.([a-zA-Z]+)\s*\}\}$/.exec(value ?? "")?.[1];
 
+/** The parts of an event that suit an input: a path only takes a file in the workspace, an address only a link. A choice takes none. */
+export const fillsFor = (on: When["on"], type: string): EventFill[] =>
+  eventFills({ on }).filter((f) => (type === "path" ? on === "file" && f.field === "path" : type === "url" ? f.field === "link" : type === "text"));
+
 /** Why a run started, kept with it. */
 export interface RunWhy { kind: "event" | "schedule" | "you" | "agent" | "app"; text: string; /** What the event was about, to open it again. */ path?: string }
 
-/** "Because invoice-88.pdf arrived in Invoices" (and 2 more). The names are shown as they are, never followed. */
+/** A name somebody else chose, for a line on screen: one line, without characters that are invisible or turn the text around. */
+const shown = (name: unknown, fallback: string): string => {
+  const t = (typeof name === "string" ? name : "").replace(/\p{Cf}/gu, "").replace(/[\p{Cc}\s]+/gu, " ").trim();
+  const chars = [...t];
+  return !t ? fallback : chars.length > 80 ? `${chars.slice(0, 79).join("")}…` : t;
+};
+
+/** "Because invoice-88.pdf arrived in Invoices" (and 2 more). `eventLabel` says what happened, as it is said afterwards. */
 export function whyWords(w: When, e: EventFacts, eventLabel: (event: string) => string = (x) => x): string {
   const more = (e.count ?? 1) - 1;
   const and = more > 0 ? ` and ${more} more` : "";
   switch (w.on) {
-    case "file": return `Because ${e.name ?? "a file"}${and} arrived in ${folderWords(w.folder)}`;
-    case "download": return `Because ${e.name ?? "a download"} finished downloading`;
-    case "meeting": return `Because “${e.title ?? "an event"}” ${beforeWords(w.before)}`;
-    case "app": { const l = eventLabel(w.event); return `Because ${l.charAt(0).toLowerCase()}${l.slice(1)}${e.title ? `: ${e.title}` : ""}`; }
+    case "file": return `Because ${shown(e.name, "a file")}${and} arrived in ${folderWords(w.folder)}`;
+    case "download": return `Because ${shown(e.name, "a file")} finished downloading`;
+    case "meeting": return `Because “${shown(e.title, "An event")}” ${beforeWords(w.before)}`;
+    case "app": {
+      const l = eventLabel(w.event), about = shown(e.title, "");
+      return `Because ${l === w.event ? `“${l}” happened` : `${l.charAt(0).toLowerCase()}${l.slice(1)}`}${about ? `: ${about}` : ""}`;
+    }
   }
 }

@@ -14,16 +14,17 @@
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
 import {
   type Mode, type Recipe, type Routine, type SideEffect,
-  BOT_TRIGGER, MODE_INFO, allowed, describeSchedule, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
+  BOT_TRIGGER, MODE_INFO, allowed, describeRoutine, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
 import { nextRunOf } from "./skip";
+import { usesEvent } from "./whenFire";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
 
 /** A routine as the view lists it: the stored routine, with the host's next run when known. */
 export type DryRoutine = Pick<Routine, "id" | "label" | "recipeId" | "enabled" | "schedule" | "tzOffsetMinutes" | "inputs" | "allow">
-  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil">>
+  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil" | "when">>
   & { host?: { nextAt?: number | null; pausedReason?: string | null } };
 
 /** What the view holds when the shell asks. */
@@ -211,7 +212,7 @@ function routineRun(ask: DryAsk, ctx: RecipesDryContext) {
     return refused("routineRun", `Its recipe ${q(r.recipeId)} was deleted, so nothing would run and the routine would be paused, saying why.`, `${q(r.label)} would not run: its recipe was deleted`);
   }
   const steps = planSteps(recipe, r.allow ?? [], ctx.actions);
-  const problem = inputProblem(recipe, r.inputs ?? {});
+  const problem = r.when && usesEvent(r.inputs) ? "It uses what happened to start it, and nothing has now, so no step would run." : inputProblem(recipe, r.inputs ?? {});
   const agent: AgentPart = !recipe.prompt.trim() ? "none" : problem || stopsEarly(steps) ? "notReached" : "background";
   const asAsk = (r.createdBy ?? "you") !== "you";
   const bot = r.botTrigger ? short(r.botTrigger.botTitle || "a bot") : null;
@@ -234,7 +235,8 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
   if (!found.routine) return found.refusal;
   const r = found.routine;
   const zone = r.schedule.timeZone;
-  const schedule = describeSchedule(r.schedule);
+  const schedule = describeRoutine(r);
+  const own = r.when ? "by itself" : "on its schedule";
   // As the view shows times (the device's offset), with "Today" and "Tomorrow" in lower case to sit inside a sentence.
   const when = (ms: number) => formatWhen(ms, ctx.tz, ctx.now, zone).replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase());
   if (op === "pause") {
@@ -242,8 +244,8 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
     const nextAt = already ? null : (nextRunOf(r, ctx.now) ?? nextOf(r, ctx));
     const run: RecipesDryRun = { kind: "pause", label: r.label, already, next: nextAt === null ? null : when(nextAt), schedule };
     const label = already ? fitLabel(`${q(r.label)} is already paused, so nothing would change`)
-      : nextAt !== null ? fitLabel(`${q(r.label)} would stop running on its schedule, so the run due ${when(nextAt)} would not happen`, `The routine would stop running on its schedule`)
-        : fitLabel(`${q(r.label)} would stop running on its schedule`);
+      : nextAt !== null ? fitLabel(`${q(r.label)} would stop running ${own}, so the run due ${when(nextAt)} would not happen`, `The routine would stop running ${own}`)
+        : fitLabel(`${q(r.label)} would stop running ${own}`);
     return { run, label };
   }
   const already = r.enabled;
@@ -252,7 +254,7 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
   const run: RecipesDryRun = { kind: "resume", label: r.label, already, next: nextAt === null ? null : when(nextAt), schedule, reason };
   const label = already ? fitLabel(`${q(r.label)} is already on, so nothing would change`)
     : nextAt !== null ? fitLabel(`${q(r.label)} would run on its schedule again, next ${when(nextAt)}`, `The routine would run on its schedule again`)
-      : fitLabel(`${q(r.label)} would run on its schedule again`);
+      : fitLabel(`${q(r.label)} would run ${own} again`);
   return { run, label };
 }
 

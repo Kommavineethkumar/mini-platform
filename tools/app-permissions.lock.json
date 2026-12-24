@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.22.0",
+    "version": "1.22.1",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -86,7 +86,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.7.0",
+    "version": "0.7.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -189,7 +189,7 @@
     "permissions": {}
   },
   "dev.mini.moldable": {
-    "version": "0.6.1",
+    "version": "0.7.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -313,10 +313,16 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.9.0",
+    "version": "1.10.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
+      "host.fs": {
+        "mode": "r",
+        "roots": [
+          "${workspace}"
+        ]
+      },
       "notify": {},
       "schedule": {},
       "shell.sidebar": {
@@ -370,7 +376,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.9.1",
+    "version": "1.10.0",
     "permissions": {
       "host.pty": {},
       "shell.sidebar": {
