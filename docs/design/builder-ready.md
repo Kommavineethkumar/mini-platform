@@ -45,7 +45,8 @@ Escape goes one step back at a time. A search that finds nothing offers to descr
 | `launcher.ts` | What Mini's launcher shows of them. |
 
 - **The page is an ordinary made app.** Its words and choices are constants at the top (`TABLES`, `SHOW`, `VIEWS`, `PAGES`), then its
-  examples, then the functions that draw them, with a comment on each. A model asked for a change edits those constants first; the
+  examples, then the functions that draw them, with a comment on each. The fields are read from the declaration as the app runs, so they
+  can be changed by hand (`builder-fields.md`). A model asked for a change edits those constants first; the
   plan kept on the first turn (`planOf`) says so, and says what the app is for.
 - **Forms, boards, calendars, charts and Undo are the kit's blocks** (`app/blocks.ts`), so a ready-made app gets better with them.
 - **30 to 39 KB each,** well under the 48 KB from which Builder warns about an app's size.

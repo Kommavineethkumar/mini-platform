@@ -2255,6 +2255,15 @@ impl Native {
         }
     }
 
+    /// Window `win` came to the front: its shell hears it, also when the keyboard is inside an app. Only a script; it never
+    /// moves focus. Not limited like `window_blurred`: the last of a burst is the one that counts.
+    pub fn window_fronted(&mut self, win: &str) {
+        if win == PALETTE_WINDOW || win == MENUBAR_WINDOW || self.is_inspector(win) || !self.windows.contains_key(win) {
+            return;
+        }
+        self.run_in_shell_of(win, &scripts::window_focus_script());
+    }
+
     /// Run a script in one window's shell.
     pub fn run_in_shell_of(&self, win: &str, script: &str) {
         if let Some(w) = self.win(win) {
@@ -2774,6 +2783,37 @@ mod tests {
         for d in [Display::X11, Display::AppKit, Display::Win32] {
             assert!(!super::auxiliary::drag_tells_no_place(d), "{d:?} reports the move");
         }
+    }
+
+    #[test]
+    fn the_menu_bar_window_leaves_the_way_it_came_and_never_by_force() {
+        use super::auxiliary::{leave, Fade, Leave};
+        use crate::unfold_dock::{Motion, Pref};
+        let now = Instant::now();
+        let lab = Pref { on: true, ..Pref::default() };
+        let (hangs, elsewhere) = (true, false);
+        assert!(matches!(leave(lab, false, false, hangs, now), Some(Leave::Fold(by)) if by > now && by <= now + Duration::from_millis(500)), "back into its icon, soon, whatever its page does");
+        // Without the lab, or kept somewhere else, it fades where the system can do that.
+        let fades = |l: Option<Leave>| if cfg!(windows) { l.is_none() } else { matches!(l, Some(Leave::Fade(_))) };
+        assert!(fades(leave(lab, false, false, elsewhere, now)) && fades(leave(Pref::default(), false, false, hangs, now)));
+        // Less motion, Mini's own setting or the system's, and anything that needs it off the screen: at once, as before.
+        for (pref, calm, at_once) in [
+            (lab, true, false),
+            (Pref { motion: Motion::Reduced, ..lab }, false, false),
+            (Pref { motion: Motion::Off, ..lab }, false, false),
+            (Pref { motion: Motion::Reduced, ..Pref::default() }, false, false),
+            (lab, false, true),
+            (Pref { motion: Motion::Full, ..lab }, true, true),
+        ] {
+            assert_eq!((leave(pref, calm, at_once, hangs, now), leave(pref, calm, at_once, elsewhere, now)), (None, None), "{pref:?} {calm} {at_once}");
+        }
+        assert!(matches!(leave(Pref { motion: Motion::Full, ..lab }, true, false, hangs, now), Some(Leave::Fold(_))), "the person asked Mini for full motion");
+        // A fade only gets fainter, and ends.
+        let f = Fade::new(now);
+        let steps: Vec<_> = (0..20).map(|i| f.at(now + Duration::from_millis(10 * i))).collect();
+        assert_eq!(steps[0], Some(1.0));
+        assert!(steps.windows(2).all(|w| w[1].unwrap_or(0.0) <= w[0].unwrap_or(0.0)));
+        assert_eq!(f.at(now + Duration::from_millis(140)), None);
     }
 
     #[test]

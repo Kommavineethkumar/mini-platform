@@ -17,6 +17,7 @@ import { folderSetup } from "../state/workspaceFolder";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { helpSheet } from "../state/firstDayStore";
+import { canDoSheet } from "../state/canDoStore";
 import { stepsSheet } from "../state/firstStepsStore";
 import { missingSheet } from "../state/stepsMissingStore";
 import { handSheet } from "../state/handWorkStore";
@@ -62,6 +63,7 @@ import { BringInMount } from "./bringIn/Mount"; // Bring something in: the sheet
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ContactPickMount } from "./ContactPick";
+import { PlaceCopyMount } from "./PlaceCopyPanel"; // Copy to another workspace (labs)
 import { AcrossPickMount } from "./sidebar/AcrossMenu"; // Move tabs to another workspace (labs.pagesacross)
 import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
@@ -80,6 +82,7 @@ import { closeWidgetGlance, widgetGlanceOpen } from "../state/widgetGlance";
 import { comingSheet } from "../state/comingStore";
 import { awaySheet, wireCover } from "../state/coverStore";
 import { kickSheet } from "../state/kickOffStore";
+import { weekSheet } from "../state/weekRecapStore";
 import { wrapSheet } from "../state/wrapUpStore";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
@@ -113,12 +116,14 @@ const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m)
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
 const GuestsDialog = lazyComponent(() => import("./GuestsDialog").then((m) => m.GuestsDialog));
 const WhoCanSeeDialog = lazyComponent(() => import("./WhoCanSeeDialog").then((m) => m.WhoCanSeeDialog));
+const CanDoDialog = lazyComponent(() => import("./CanDoDialog").then((m) => m.CanDoDialog));
 const MissingStepDialog = lazyComponent(() => import("./MissingStepDialog").then((m) => m.MissingStepDialog));
 const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
 const ComingDialog = lazyComponent(() => import("./ComingDialog").then((m) => m.ComingDialog));
 const AwayDialog = lazyComponent(() => import("./AwayDialog").then((m) => m.AwayDialog));
 const KickOffDialog = lazyComponent(() => import("./KickOffDialog").then((m) => m.KickOffDialog));
 const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.WrapUpDialog));
+const WeekDialog = lazyComponent(() => import("./WeekDialog").then((m) => m.WeekDialog));
 const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
@@ -190,10 +195,12 @@ export function Overlays() {
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}
       {goalsSheet.value && <GoalsDialog />}
+      {weekSheet.value && <WeekDialog />}
       {stepsSheet.value && <FirstStepsDialog />}
       {missingSheet.value && <MissingStepDialog />}
       {askSheet.value && <WhoToAskDialog />}
       {seeSheet.value && <WhoCanSeeDialog />}
+      {canDoSheet.value && <CanDoDialog />}
       {guestsSheet.value && <GuestsDialog />}
       {teamSheet.value && <MeetTeamDialog />}
       {wordsSheet.value && <TeamWordsDialog />}
@@ -216,6 +223,7 @@ export function Overlays() {
       <MakeStackMount />
       <ProjectPickMount />
       <ContactPickMount />
+      <PlaceCopyMount />
       <AcrossPickMount />
       <ItemPickMount />
       <EnvironmentSheetMount />

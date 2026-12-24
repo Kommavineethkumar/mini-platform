@@ -86,6 +86,9 @@ export const PREFS_KEY = "reader:prefs";
 export const DOC_PREFIX = "reader:doc:";
 export const RECENT_KEY = "reader:recent";
 export const MAX_RECENT = 30;
+/** PDFs whose record stays when newer ones push it out of the recents: the ones on a project's shelf (shelf/keep.ts). */
+export const KEPT_KEY = "reader:kept";
+export const MAX_KEPT = 600;
 export const MAX_PDF_BYTES = 10_000_000; // host.fs read limit (CONTRACT § 3.12)
 
 /** Keys are derived from the path so they stay short and safe whatever the file name holds. */

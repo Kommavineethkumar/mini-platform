@@ -1,7 +1,7 @@
 // "Focus together at a time" (focusTogether.ts), inside "Focus together" under the timer: the plans that are coming, "I'm in", the
 // small form that proposes one or changes one that repeats, and the one line for a plan whose time has come. None of it shows while
 // the person's block runs.
-import { Button, Chip, ChipGroup, LinkButton } from "@mini/kit";
+import { Button, Chip, ChipGroup, LinkButton, useListMotion, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { timeOfDay } from "./BarDryRun";
@@ -377,14 +377,18 @@ export function ComingUp({ together, show, place, usual, lengths }: {
     setLost(now ? `${now.series.planner} has this plan now, so nothing was changed.` : "The plan you were changing has stopped.");
   }, [lostEdit]);
 
+  // A plan proposed or taken back goes to its place, and the form and the button that opens it take each other's.
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, shown.map((r) => r.series?.id ?? r.key));
+  useMakesRoom(box, draft ? "form" : "button", ":scope > .note-box, :scope > .propose-open");
   if (!show) return null;
   return <div ref={box} class="coming">
     <p class="sr-only" role="status">{said}</p>
     {coming.length > 0 && <>
       <h2 id={`${id}-h`}>Coming up</h2>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
-      <ul role="list" aria-labelledby={`${id}-h`}>
-        {shown.map((r, i) => <li key={r.series?.id ?? r.key} data-plan={planId(r)} title={r.names.length > 2 ? r.names.join(", ") : undefined}>
+      <ul ref={list} role="list" aria-labelledby={`${id}-h`}>
+        {shown.map((r, i) => <li key={r.series?.id ?? r.key} data-flip-key={r.series?.id ?? r.key} data-plan={planId(r)} title={r.names.length > 2 ? r.names.join(", ") : undefined}>
           <span class="in-focus-line coming-line">
             <span><span class="in-focus-who">{whenWords(r.start, now, timeInLine)}{r.series && `, ${daysWords(r.series.days)}`}</span>, <span class="in-focus-until">{r.minutes} min</span></span>
             {r.words && <bdi class="coming-words">{r.words}</bdi>}

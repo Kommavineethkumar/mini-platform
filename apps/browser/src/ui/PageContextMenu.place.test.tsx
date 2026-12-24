@@ -18,6 +18,7 @@ vi.mock("./PageActions", () => ({ PageActions: () => null }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
 vi.mock("../integrations", () => ({ isCurrentPageActionSource, pageActionChanged: "changed" }));
+vi.mock("../agentReadPages", async (real) => ({ ...(await real<typeof import("../agentReadPages")>()), loadReadPages: vi.fn(async () => {}) }));
 vi.mock("../pagePlaceRun", () => ({ pagePlace }));
 const { gravityOn } = await import("../gravity");
 const { PageContextMenu } = await import("./PageContextMenu");
@@ -104,4 +105,13 @@ it("offers a live card from the part under the pointer only when live cards are 
   const row = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
   await act(async () => { row?.click(); });
   await vi.waitFor(() => expect(onLiveCard).toHaveBeenCalledExactlyOnceWith({ x: 140, y: 320 }));
+});
+
+it("offers to watch the part under the pointer behind More, and starts it there", async () => {
+  const onWatchPart = vi.fn(), label = "Watch this part of the page…";
+  const press = (l: string) => act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === l)?.click(); });
+  await act(async () => render(h(PageContextMenu, { menu: menu(), onClose: vi.fn(), onWatchPart }), root));
+  expect(labels()).not.toContain(label);
+  await press("More…"); await press(label);
+  await vi.waitFor(() => expect(onWatchPart).toHaveBeenCalledExactlyOnceWith({ x: 140, y: 320 }));
 });
