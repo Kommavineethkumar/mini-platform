@@ -10,11 +10,12 @@
 import type { ModelChunk } from "@mini/sdk";
 import { faceOf } from "../appIcon";
 import { namingOf, renameInPage, withNaming } from "../naming";
+import type { Minded } from "../appnotes";
 import type { AppDraft, CapDraft, Draft, Turn, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
 import { type AppHeader, documentOf, type DrawAsk, joinReply, namingLines, parseReply } from "./format";
-import { commit, MAX_PLAN_CHARS, MAX_SOURCE_BYTES, withApp } from "./history";
+import { commit, MAX_PLAN_CHARS, withApp } from "./history";
 import { ACCENT_COLOURS, applyStyle, DEFAULT_STYLE, fitAccent, isHex, readStyle, type Style } from "./look";
 import { QUIET_MS, triesMade } from "./noAnswer";
 import { appSites, deriveCaps } from "./permissions";
@@ -59,6 +60,7 @@ import {
   type Repair,
   type RepairProblem,
   repairMessages,
+  sourceLimit,
   reviewTrace,
   SMALL_MEMORY_NOTE,
   SMALL_MEMORY_SOURCE_BYTES,
@@ -68,6 +70,7 @@ import {
 import { STEPS_ASK_CHANGE, STEPS_ASK_NEW, type StepsRead, stepReader, stripSteps } from "../planSteps";
 import { approvalAsks } from "./reach";
 import { sanitize } from "./sanitize";
+import { sendProblems, sendsText } from "./sends";
 import { type AppUse, addedUses as addedDeclaredUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
 
 /** Options for one model request. `temperature` is `REQUEST_OPTIONS`; `thinking` is on for planning turns only. */
@@ -105,8 +108,8 @@ export interface TurnRequest {
   approve?: (added: readonly string[], asks: readonly CapDraft[]) => Promise<boolean>;
   /** The model's context window from `mini.models.catalog()`, when known (§1.4). */
   contextWindow?: number;
-  /** App notes (Labs): the person's notes for this app, sent below the change. Absent or empty: nothing is added. */
-  appNotes?: readonly string[];
+  /** The person's notes for this app (Labs) and their team's rules for all of its apps, sent below the change. Absent or empty: nothing is added. */
+  appNotes?: Minded;
   /**
    * Plan first: before a new app is written, one extra model turn works the request out into a full build brief (the
    * use case, the data, each feature, what Mini offers for it), and the app is written from that. Only for a new app
@@ -148,6 +151,11 @@ export interface TurnRequest {
    * and an app may `mini.use` only these. Absent: every `mini.use` is a problem the model is asked to take out.
    */
   actions?: readonly CatalogAction[];
+  /**
+   * Apps that add to your other apps (Labs, `labsSends`; core/app/sends.ts): the models are told about `mini.send`. Absent or
+   * false: a new app may not call it. An app that calls it already keeps it, and a change to it is told how it is called.
+   */
+  sends?: boolean;
   /**
    * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
    * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
@@ -212,6 +220,7 @@ export const PROGRESS = {
   writing: "Writing the app…",
   polishing: "Tidying the layout…",
   drawing: "Drawing the icon and the pictures…",
+  shorter: "Making room in the app's file…",
   editMiss: "Fixing an edit that didn't fit…",
   done: "Done",
 } as const;
@@ -337,6 +346,9 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           { code: "html.size", message: `${SMALL_MEMORY_NOTE} This app is over ${SMALL_MEMORY_SOURCE_BYTES / 1024} KB, so choose a larger model to change it.` },
         ]);
       }
+    } else if (app && bytes(app.html) > sourceLimit(request.contextWindow)) {
+      // Made with a model that takes in more at once.
+      return unchanged("failed", [{ code: "model.window", message: "This app is larger than your AI model can take in at once. Choose a model with a larger memory to change it. Your app is unchanged." }]);
     }
 
     const current = app?.html ?? "";
@@ -365,16 +377,17 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     if (plan) request.onPlan?.(plan);
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
-    // What a change may read from other apps, told only when its words name some of it.
-    const others = app ? catalogText(request.actions, ask, true) : "";
+    // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
+    const others = app ? otherApps(request) : sendsText(request.sends);
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
+          limit: sourceLimit(request.contextWindow),
           ...(brief ? { brief } : {}),
           ...(others ? { others } : {}),
           ...(changePlan ? { change: changePlan } : {}),
           ...(newPage && style ? { page: pageText(style) } : {}),
         })
-      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE);
+      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, others);
     // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
     const strip = Boolean(request.steps);
     if (request.steps && !small) sent = withAsk(sent, app ? STEPS_ASK_CHANGE : STEPS_ASK_NEW);
@@ -410,7 +423,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     let problems = await findProblems(request, candidate);
     let unused: string | undefined;
     for (let round = 0; problems.length > 0 && round < MAX_PROBLEM_REPAIRS; round += 1) {
-      request.emit(fixingProblem(problems[0].message));
+      request.emit(problems[0].code === "html.size" ? PROGRESS.shorter : fixingProblem(problems[0].message));
       // The line numbers are the checked file's, which is not the reply the model wrote, so each problem quotes its line.
       sent = repairMessages(sent, reply, { kind: "problems", problems: withSource(problems, candidate.html), ...(unused ? { unused } : {}) });
       reply = await stream(request, sent, candidate.html, { onText: watched() });
@@ -583,6 +596,12 @@ async function withDrawings(request: TurnRequest, candidate: Candidate, asked: r
   return { ...candidate, html: applyArt(candidate.html, [...art, ...kept]), header: icon ? { ...candidate.header, drawn: icon } : candidate.header };
 }
 
+/** What a planner or a change is told of the person's other apps: what may be read (for a change, only what its words name), and how to add to them. */
+function otherApps(request: TurnRequest): string {
+  const app = request.draft.app;
+  return [catalogText(request.actions, request.ask, Boolean(app), !app), sendsText(request.sends, app?.html)].filter(Boolean).join("\n\n");
+}
+
 /**
  * The planning turn (plan first): the request worked out into a build brief, or, when the request allows it, the one
  * question the planner needs answered first. A stop or a refusal from the host ends the turn as it would on any request;
@@ -594,7 +613,7 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
   // One question at most, ever: an ask that already carries an answer may not be met with another.
   const mayAsk = Boolean(request.clarify) && !request.answered;
   try {
-    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, catalogText(request.actions, request.ask));
+    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, otherApps(request));
     const reply = await stream(request, messages, "", { limit: BRIEF_MAX_TOKENS, thinking: PLANNING_THINKING });
     const question = mayAsk ? planQuestion(reply) : null;
     if (question) return { question };
@@ -614,7 +633,7 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
 async function planChange(request: TurnRequest, brief: string): Promise<string | undefined> {
   request.emit(PROGRESS.planningChange);
   try {
-    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, catalogText(request.actions, request.ask, true), appNow(request.draft.app?.html ?? "")), "", { limit: CHANGE_PLAN_MAX_TOKENS, thinking: PLANNING_THINKING });
+    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, otherApps(request), appNow(request.draft.app?.html ?? "")), "", { limit: CHANGE_PLAN_MAX_TOKENS, thinking: PLANNING_THINKING });
     return cleanChangePlan(reply) ?? undefined;
   } catch (e) {
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted || triesMade(e)) throw e;
@@ -779,7 +798,7 @@ async function goOn(
 ): Promise<{ reply: string; read: Interpreted } | undefined> {
   let reply = cut;
   for (let round = 0; round < MAX_CONTINUATIONS; round += 1) {
-    const room = MAX_SOURCE_BYTES - bytes(documentOf(reply));
+    const room = sourceLimit(request.contextWindow) - bytes(documentOf(reply));
     const messages = room >= MIN_CONTINUE_BYTES ? continueMessages(sent, reply, room) : null;
     if (!messages) return undefined;
     const prompt = messages.reduce((n, m) => n + estimateTokens(m.content), 0);
@@ -917,9 +936,10 @@ async function inspect(request: TurnRequest, candidate: Candidate): Promise<Insp
 }
 
 async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<Inspection> {
-  const checked = checkApp(candidate.html, candidate.header, candidate.fixes);
+  const checked = checkApp(candidate.html, candidate.header, candidate.fixes, sourceLimit(request.contextWindow));
   const errors: RepairProblem[] = checked.filter((problem) => problem.severity === "error").map(({ severity: _severity, ...problem }) => problem);
   errors.push(...useProblems(candidate.html, request.actions, request.draft.app?.html));
+  errors.push(...sendProblems(candidate.html, request.sends, request.draft.app?.html));
   errors.push(...checkUses(candidate.html, candidate.header.uses, candidate.useProblems));
   const warnings = (keep: (code: string) => boolean) =>
     checked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);

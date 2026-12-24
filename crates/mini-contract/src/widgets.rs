@@ -413,6 +413,12 @@ pub const ACTIONS_MAX: usize = 3;
 /// Most entries a row's "More" menu may have (`items[].more`).
 pub const ROW_MORE_MAX: usize = 4;
 
+/// What an IANA time zone looks like ("Asia/Tokyo", "Etc/GMT+3"). Whether it exists is asked where the time is drawn.
+fn zone_shaped(s: &str) -> bool {
+    let part = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-'));
+    s.len() <= 64 && s.starts_with(|c: char| c.is_ascii_alphabetic()) && s.split('/').count() <= 3 && s.split('/').all(part)
+}
+
 /// A row's `more`: other things to do with it, each an action like the row's own.
 fn check_more(v: Option<&Value>, at: &str) -> MiniResult<()> {
     match v {
@@ -493,6 +499,11 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             if let Some(t) = io.get("time").filter(|t| !t.is_null()) {
                 if !t.is_number() {
                     return Err(inv(format!("{at}.time must be a time in milliseconds")));
+                }
+            }
+            if let Some(c) = io.get("clock").filter(|c| !c.is_null()) {
+                if !c.as_str().is_some_and(zone_shaped) {
+                    return Err(inv(format!("{at}.clock must be a time zone such as Asia/Tokyo")));
                 }
             }
             check_open(io.get("open"), &at)?;
@@ -809,6 +820,17 @@ mod tests {
             json!({"kind": "metric", "value": 1, "add": {"id": "a.b.v1", "label": "Add", "field": "text", "input": [1]}}),
         ] {
             assert!(validate_data(&bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn a_row_that_is_a_clock_names_a_time_zone() {
+        let with = |z: Value| json!({"kind": "list", "items": [{"title": "Tokyo", "clock": z}]});
+        for good in [json!("Asia/Tokyo"), json!("UTC"), json!("Etc/GMT+3"), json!("America/Argentina/Buenos_Aires"), Value::Null] {
+            validate_data(&with(good.clone())).unwrap_or_else(|e| panic!("{good}: {}", e.message));
+        }
+        for bad in [json!(""), json!(9), json!("Asia/"), json!("a b"), json!("a/b/c/d"), json!("x".repeat(65))] {
+            assert_eq!(validate_data(&with(bad.clone())).expect_err(&bad.to_string()).message, "items[0].clock must be a time zone such as Asia/Tokyo");
         }
     }
 

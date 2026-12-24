@@ -70,6 +70,23 @@ export function islandText(text: string, runs: Iterable<Run>): string {
   return last.status === "running" ? `${title} · ${clip(last.title)}` : `${title} · deciding the next step`;
 }
 
+const ENDED = / · (?:done|failed|stopped)$/;
+/**
+ * The last line of a run whose chat is on screen names that chat, not the message that started the run. The shell holds back
+ * its "Agent finished" notice for the chat in front, and knows that chat by the title of its view (ui/shell
+ * state/agentAttention.ts `chatInFront`); a chat's second message has other words than its title. `nameOnScreen` answers the
+ * title of the run's chat while the person can see it. Any other line is as it came.
+ */
+export function endedText(text: string, runs: Iterable<Run>, nameOnScreen: (run: Run) => string | undefined): string {
+  const m = ENDED.exec(text);
+  if (!m) return text;
+  const title = text.slice(0, m.index);
+  let run: Run | undefined;
+  for (const r of runs) if (r.title === title) run = r;
+  const name = run && nameOnScreen(run);
+  return name ? `${name}${m[0]}` : text;
+}
+
 export function asActions(v: unknown): ActionInfo[] {
   const list = Array.isArray(v) ? v : v && typeof v === "object" && Array.isArray((v as { actions?: unknown }).actions) ? (v as { actions: unknown[] }).actions : [];
   return list.filter((a): a is ActionInfo => !!a && typeof (a as ActionInfo).id === "string" && typeof (a as ActionInfo).appId === "string");

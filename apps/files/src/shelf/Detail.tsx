@@ -2,7 +2,7 @@
 import { Banner, Button, Dialog, EmptyPanel, Icon, IconButton, ProgressLine, Spinner } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, relativeTime } from "../core";
-import { focusFell } from "../focus";
+import { focusFell, useFocusBack } from "../focus";
 import { Comments } from "./Comments";
 import { Earlier, WhatChanged } from "./Earlier";
 import { useGather } from "./gather";
@@ -50,6 +50,7 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
   const [asking, setAsking] = useState<"stop" | "update" | "back">();
   /** What the person wrote about a change that has not gone out yet. */
   const [line, setLine] = useState("");
+  useFocusBack(!!busy);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const mine = file.by.id === host.me?.id, online = host.state === "live";

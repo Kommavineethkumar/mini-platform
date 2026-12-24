@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { chooseSpeaker, nameOf, ON_DEVICE, type Speaker } from "../core/providers";
 import { minutesLeft, nameFor, readable, type Readable, type ToRead } from "../core/readAloud";
-import { isReading, Reading, type ReadingState } from "../core/reading";
+import { isReading, Reading, type ReadingDeps, type ReadingState } from "../core/reading";
 import { Kept, movedTo, NEXT_MAX, readId, type KeptPlace, type NextUp } from "../core/readKept";
 import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
@@ -57,6 +57,8 @@ export interface Reader {
   hasVoice: boolean | null;
   /** Look again: a voice may have been added in Settings meanwhile. */
   lookForVoice(): void;
+  /** The voice to read with, as Settings has it now. */
+  voice(): ReturnType<ReadingDeps["voice"]>;
   /** Who reads, when that is a service the words are sent to. */
   sentTo: string;
   open(what: ToRead, o?: { play?: boolean; at?: number }): void;
@@ -103,6 +105,10 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const chosen = speaker.engine === "server" ? speakers.find((s) => s.id === speaker.provider) : undefined;
   const sentTo = chosen && chosen.kind !== ON_DEVICE ? nameOf(chosen) : "";
 
+  const voice = () => {
+    const { cfg: c, speakers: list } = now.current, s = chooseSpeaker(c, list, host.browserVoice);
+    return { voice: c.voice, ...(c.language ? { lang: c.language } : {}), ...(s.provider ? { provider: s.provider } : {}) };
+  };
   const lookForVoice = () => void host.speech().then((c) => setSpeakers(c.speakers), () => { /* the device's own voice is left */ }).then(() => setLooked(true));
   const loadPlaces = () => kept.list().then((l) => { setPlaces(l); return l; });
   const showNext = (l: NextUp[]) => { now.current.next = l; setNext(l); return l; };
@@ -139,10 +145,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     const place = places.find((p) => p.id === id), at = o.at ?? place?.at ?? 0;
     const reading = new Reading(doc.sentences, {
       tts: host.platform.tts, now: host.platform.now, after: host.platform.after,
-      voice: () => {
-        const { cfg: c, speakers: list } = now.current, s = chooseSpeaker(c, list, host.browserVoice);
-        return { voice: c.voice, ...(c.language ? { lang: c.language } : {}), ...(s.provider ? { provider: s.provider } : {}) };
-      },
+      voice,
     }, { at, rate: now.current.rate, ...(o.follows ? { lead: what.title && at === 0 ? "Next: " : `Next: ${name}. ` } : {}) });
     const opened: OpenText = { id, what, name, doc, reading };
     now.current.text = opened;
@@ -239,7 +242,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     moveNext(id, to) { showOrder(id, to); void kept.move(id, to); },
     removeNext(id) { const row = now.current.next.find((x) => x.id === id); if (!row) return; setNote(null); showNext(now.current.next.filter((x) => x !== row)); void kept.over(pane(), id); void kept.take(row); },
     toggle() { if (wait.current) stay(); else now.current.text?.reading.toggle(); },
-    text, state, rate, busy, sentTo, hasVoice, lookForVoice, draft, setDraft, open,
+    text, state, rate, busy, voice, sentTo, hasVoice, lookForVoice, draft, setDraft, open,
     kept: text ? places.filter((p) => p.id !== text.id) : places,
     async arrive(what, restored) {
       const id = readId(what);

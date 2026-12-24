@@ -29,10 +29,10 @@ export interface TripCosts {
   open: () => void;
 }
 
-/** What Shared costs is told about a booking: what it was for, its day once that has come, and who booked it. */
-export function costOf(b: BookingOut, today: string, people: readonly Someone[] = []): { what: string; date?: string; paidBy?: string } {
-  const by = people.find((p) => p.id === b.who);
-  return { what: b.title, ...(b.from && b.from <= today ? { date: b.from } : {}), ...(by ? { paidBy: by.you ? "me" : by.name } : {}) };
+/** What Shared costs is told about a booking: what it was for, its day once that has come, who booked it, and whom it is for when that is not everyone. */
+export function costOf(b: BookingOut, today: string, people: readonly Someone[] = []): { what: string; date?: string; paidBy?: string; splitBetween?: string[] } {
+  const by = people.find((p) => p.id === b.who), said = (p: Someone): string => (p.you ? "me" : p.name), its = people.filter((p) => b.for?.includes(p.id));
+  return { what: b.title, ...(b.from && b.from <= today ? { date: b.from } : {}), ...(by ? { paidBy: said(by) } : {}), ...(its.length ? { splitBetween: its.map(said) } : {}) };
 }
 
 /** The costs of one trip. Null without Shared costs, undefined until that is known. They are read only while they are `shown`. Outside a team

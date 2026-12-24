@@ -48,6 +48,7 @@ import type { Tool } from "./tools";
 import { tidyTargets } from "./align";
 import { tidyScope } from "./lineup";
 import type { TidyAction } from "./Tidy";
+import { ADD_WORK_ICON, ADD_WORK_LABEL } from "./addWork";
 import { ArrangeMenu, BoardMoreMenu, ShapePicker, useAnchored, ZoomMenu, type MoreRow } from "./boardMenus";
 import { ToolIcon } from "./toolIcons";
 import { hintText } from "./CommandMenu";
@@ -123,6 +124,8 @@ export interface BoardViewProps {
   /** Asking a teammate to look (useAsks.ts), and what the board has to say since you last looked (SinceLine.tsx). */
   asks?: import("./useAsks").Asks | null;
   boardSince?: { key: string; node: JSX.Element; going: boolean } | null;
+  /** Time set aside for a shape (Labs, PlanTime.tsx): the menu's row, the panel while it is open, and the notice with Undo. */
+  plan?: Pick<import("./PlanTime").PlanTime, "row" | "panel" | "notice">;
   /** Peek (Labs): the whole board while Z is held, with where letting go lands. */
   peek?: import("preact").ComponentChild;
   /** Board timer (Labs): the clock in the corner. */
@@ -292,6 +295,8 @@ export interface BoardViewProps {
   askAgent?: () => void;
   /** What Export has in scope as one note, with its sources (boardWords.ts). */
   saveToNotes?: (scope: ExportScope) => void;
+  /** Add to a task… (addWork.ts): the selection, or the whole board, as linked work on a task of Board. */
+  addToTask?: (what: "selection" | "board") => void;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
   pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
   setToast: Dispatch<StateUpdater<string | null>>;
@@ -674,6 +679,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
       </> }
     : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
+    : p.plan?.notice ? { key: `planned:${p.plan.notice.at}`, cls: "toast-wrap", node: p.plan.notice.node }
     : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
     : p.lineUpNote ? { key: "lineup", cls: "toast-wrap", node: <LineUpNote {...p.lineUpNote} /> }
       : exported ? { key: "exported", cls: "toast-wrap export-notice", node: <Toast icon="check" text={exported.text} onDismiss={dismissExported} /> }
@@ -788,6 +794,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
   ] : [];
   if (selection.length) moreRest.unshift(...starting);
+  // One row for both: what is selected, or the whole board when nothing is. The words beside it say which.
+  if (p.addToTask && room && !nav.presenting) { const add = p.addToTask, what = selection.length > 0 ? "selection" : "board"; moreRest.push({ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, sub: what === "board" ? "This board" : "Selection", run: () => add(what) }); }
   if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
   moreRest.push(
     { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
@@ -843,6 +851,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     edit: (id) => (menuUp.inList && p.renameShape ? startRename(id) : p.dispatch({ type: "edit", id })),
     cut: p.pressMenu.clipboard.cut, copy: p.pressMenu.clipboard.copy, paste: () => p.pressMenu?.clipboard.paste(menuUp.inList ? undefined : menuUp.at),
     duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
+    ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
     selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), commandMenu: nav.openMenu,
@@ -1180,9 +1189,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : boardRows({ count, readOnly }, menuActs)} />}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : boardRows({ count, readOnly }, menuActs)} />}
       {nav.overlay}
       {p.tasks?.dialog}
+      {p.plan?.panel}
       {mermaid.overlay}
       {past.overlay}
       {diagram.overlay}

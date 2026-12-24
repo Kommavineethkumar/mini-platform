@@ -85,6 +85,10 @@
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
     },
+    "./dates": {
+      "types": "./src/dates.ts",
+      "default": "./src/dates.ts"
+    },
     "./seam": {
       "types": "./src/seam.ts",
       "default": "./src/seam.ts"

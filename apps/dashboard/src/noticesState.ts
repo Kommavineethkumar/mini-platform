@@ -1,5 +1,6 @@
 // Notices: the shared room behind the notices at the top of the Dashboard (teamRoom.ts opens and keeps it; topRoom.ts knows what
 // this person hid, and what arrived while they were at the page). ui/Notices.tsx draws it, ui/NoticeDialog.tsx writes one.
+import type { CollabUnsentWrite } from "@mini/sdk";
 import { signal } from "@preact/signals";
 import { uid } from "./core/doc";
 import {
@@ -104,14 +105,13 @@ export class Notices extends TopRoom<NoticesValue, Notice> {
 
   // ---------------------------------------------------------------- upkeep
   protected conflict(): void { /* every entry has one writer: nothing to decide between people */ }
-  protected unsent(r: Room<NoticesValue>): void {
-    const mine = r.unsent().filter((w) => w.op === "set" && noticesProblem(w.id, w.value) === null), lost = mine.filter((w) => w.id.startsWith("notice.")).at(-1);
+  protected unsent(r: Room<NoticesValue>, all: readonly CollabUnsentWrite[]): void {
+    const mine = all.filter((w) => w.op === "set" && noticesProblem(w.id, w.value) === null), lost = mine.filter((w) => w.id.startsWith("notice.")).at(-1);
     if (lost) {
       const v = lost.value as NoticeValue;
       if (!r.get(lost.id) && !this.draft.peek()) this.draft.value = { text: v.text, url: v.url ?? "" };
       this.store.say("Your notice did not reach your team. Its words are kept for when you put it up again.", "warn");
     } else if (mine.length) this.store.say("A Got it of yours was not sent, so the notice shows again.", "warn");
-    void r.discardUnsent().catch(() => {});
   }
 
   /** At a minute tick: clear this person's own entries that are over, so the room does not grow, and try a room that would not open. */

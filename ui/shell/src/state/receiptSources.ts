@@ -138,9 +138,9 @@ export const tapeSource: ReceiptSource = {
     if (!moments.length) return null;
     const since = startOfDay(ctx.now);
     return {
-      id: "tape", label: "Desk Tape moments", count: moments.length, unit: ["moment", "moments"],
+      id: "tape", label: "Moments in the desk history", count: moments.length, unit: ["moment", "moments"],
       today: moments.filter((m) => m.until >= since).length,
-      where: onDevice(ctx), keepsFor: `for ${TAPE_DAYS} days`, undoable: false, forgetWhat: "the desk tape",
+      where: onDevice(ctx), keepsFor: `for ${TAPE_DAYS} days`, undoable: false, forgetWhat: "the desk history",
       note: "How the desk was laid out and each page's address (host and path only, no sign-in or query). No page text. Private panes are blank.",
       forget: async () => { forgetTape(); return { forgot: true }; },
     };
@@ -157,10 +157,10 @@ export const stonesSource: ReceiptSource = {
     if (!s.stones.length && !s.notThis.length) return null;
     const since = startOfDay(ctx.now);
     return {
-      id: "stones", label: "Cairn stones in this workspace", count: live.length, unit: ["stone", "stones"],
+      id: "stones", label: "Pane notes in this workspace", count: live.length, unit: ["note", "notes"],
       today: live.filter((x) => x.createdAt >= since).length,
       where: onDevice(ctx), keepsFor: "drafts until midnight, kept ones for a day",
-      undoable: true, forgetWhat: "every stone in this workspace",
+      undoable: true, forgetWhat: "every pane note in this workspace",
       forget: async () => { const undo = forgetAllStones(); return undo ? { forgot: true, undo } : { forgot: false }; },
     };
   },
@@ -204,7 +204,7 @@ export const lookAgainSource: ReceiptSource = {
     if (!installed(BROWSER_APP) || !lab || !(await readLab(lab))) return null;
     const name = appName(BROWSER_APP, "Browser");
     return {
-      id: "lookagain", label: "Page text from Look again", where: onDevice(ctx), keepsFor: "for 30 days",
+      id: "lookagain", label: "Page text kept to show what changed", where: onDevice(ctx), keepsFor: "for 30 days",
       keptBy: { appId: BROWSER_APP, name }, note: `${capital(name)} counts and forgets these on its History page. Never from private tabs.`,
     };
   },

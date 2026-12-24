@@ -120,14 +120,16 @@ describe("catalogText", () => {
     expect(briefMessages("A tally counter", undefined, {}, "")).toEqual(briefMessages("A tally counter"));
   });
 
-  it("lists each action on one line with how mini.use is called, the matching ones first", () => {
+  it("lists each action the request is about on one line, best first, with how mini.use is called", () => {
     const text = catalogText(CATALOG, "show my team board tasks that are late");
     const lines = text.split("\n");
     expect(lines[0]).toContain("OTHER APPS ON THIS MINI");
     expect(lines[1]).toBe("- teamboard.tasks.list.v1 (Team board): List team board tasks. Input: query* string.");
-    expect(lines[2]).toBe(
+    expect(lines[2]).toContain("How it is called");
+    expect(catalogText(CATALOG, "my notes and my tasks").split("\n").slice(1, 3)).toEqual([
       "- notes.list.v1 (Notes): List notes. Lists notes, pinned first, then most recently edited. Input: pinned boolean, kind note|clip, limit integer. Returns: {notes: [{id, title}]}.",
-    );
+      lines[1],
+    ]);
     expect(text).toContain('await mini.use("<id>", { ...input })');
     expect(text).toContain("try/catch");
     expect(text).toContain("preview");
@@ -135,10 +137,10 @@ describe("catalogText", () => {
 
   it("stays inside its token budget and its count, however many actions are installed", () => {
     const many = readCatalog(
-      Array.from({ length: 300 }, (_, i) => ({ id: `app${i}.things.list.v1`, title: `List things ${i}`, appName: `App ${i}`, description: "x".repeat(300), sideEffect: "none", handler: "worker" })),
+      Array.from({ length: 300 }, (_, i) => ({ id: `app${i}.orders.list.v1`, title: `List orders ${i}`, appName: `App ${i}`, description: "x".repeat(300), sideEffect: "none", handler: "worker" })),
     );
     expect(many).toHaveLength(300);
-    const text = catalogText(many, "things");
+    const text = catalogText(many, "orders");
     expect(estimateTokens(text)).toBeLessThanOrEqual(CATALOG_TOKEN_BUDGET);
     expect(text.split("\n").filter((l) => l.startsWith("- ")).length).toBeLessThanOrEqual(CATALOG_MAX_ACTIONS);
     expect(text.split("\n").filter((l) => l.startsWith("- ")).length).toBeGreaterThan(5);

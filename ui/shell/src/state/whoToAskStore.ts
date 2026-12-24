@@ -108,12 +108,13 @@ export async function keepAsk(scope: CollabScope, topics: readonly unknown[], wa
   } catch (e) { throw whyNotKept(e, scope); }
 }
 /** Put the list back as it was, unless somebody has changed it since. */
-export async function undoAsk(scope: CollabScope, kept: Kept): Promise<void> {
+export async function undoAsk(scope: CollabScope, kept: Kept, quietly = false): Promise<boolean> {
   try {
     const r = await writeCoreRoom(scope, "starters", session, [kept.was ? { op: "set", id: ASK_ID, value: kept.was, ifSeq: kept.seq } : { op: "del", id: ASK_ID, ifSeq: kept.seq }]);
-    toast(r?.applied.length ? "The list is as it was" : "Somebody has changed the list since, so it stays as it is");
+    if (!quietly) toast(r?.applied.length ? "The list is as it was" : "Somebody has changed the list since, so it stays as it is");
     void lookAsk(true);
-  } catch (e) { toast(whyNotKept(e, scope).message, { icon: "warn" }); }
+    return !!r?.applied.length;
+  } catch (e) { if (!quietly) toast(whyNotKept(e, scope).message, { icon: "warn" }); return false; }
 }
 
 /** For tests: forget everything this window holds. */

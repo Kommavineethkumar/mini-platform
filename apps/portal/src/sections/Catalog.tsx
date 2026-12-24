@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead } from "../kitx";
-import { can, mayTry } from "../perms";
+import { Async, EmptyState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead } from "../kitx";
+import { mayTry } from "../perms";
 import { useSession } from "../session";
 import { Fold } from "../fold";
 import { bare, fmtDate, plural } from "../util";

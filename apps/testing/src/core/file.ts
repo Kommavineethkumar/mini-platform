@@ -38,6 +38,7 @@ export function writeFile(live: Collection, set?: ValueSet): { name: string; tex
       ...(r.signIn.as !== "none" ? { signIn: { as: r.signIn.as, ...(r.signIn.name ? { name: r.signIn.name } : {}), ...(r.signIn.user && !r.signIn.item ? { user: r.signIn.user } : {}), ...(r.signIn.secret ? { value: r.signIn.secret } : { leftOut: true }) } } : {}),
       ...(r.checks.length ? { checks: r.checks.map((k) => ({ says: sentence(k), on: k.on, ...(k.path ? { path: k.path } : {}), ...(k.name ? { name: k.name } : {}), op: k.op, ...(k.kind ? { kind: k.kind } : {}), ...(k.value ? { value: k.value } : {}), ...(k.lost ? { leftOut: true } : {}) })) } : {}),
       ...(r.keeps.length ? { keep: r.keeps.map((k) => ({ name: k.name, path: k.path })) } : {}),
+      ...(r.ignore?.length ? { mayDiffer: r.ignore } : {}),
       ...(r.options.follow ? {} : { followRedirects: false }), ...(r.options.ownCertificate ? { ownCertificate: true } : {}), ...(r.options.timeoutMs !== OPTIONS.timeoutMs ? { timeoutMs: r.options.timeoutMs } : {}),
     };
   });
@@ -93,6 +94,7 @@ function ours(f: Obj): Opened {
       name: line(o.name, MAX.name) || nameFor(url), method: method(o.method), url, headers: arr(o.headers, MAX.pairs).map(pairIn), body, signIn,
       checks: arr(o.checks, MAX.checks).flatMap((k) => checkIn(k) ?? []),
       keeps: arr(o.keep, 50).flatMap((k) => { const q = obj(k), name = line(q.name, 60), path = pathIn(q.path); return name && path.length ? [{ id: newId("v"), name, path, at: placeOf(path) }] : []; }),
+      ...(arr(o.mayDiffer, 100).some((k) => typeof k === "string") ? { ignore: arr(o.mayDiffer, 100).flatMap((k) => (typeof k === "string" && k ? [k.slice(0, 500)] : [])) } : {}),
       options: { follow: o.followRedirects !== false, ownCertificate: o.ownCertificate === true, timeoutMs: timeout >= 1000 && timeout <= 120_000 ? timeout : OPTIONS.timeoutMs },
     });
   });

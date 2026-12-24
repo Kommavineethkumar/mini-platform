@@ -22,6 +22,7 @@ import type { FrameDef, PaneHeadProps } from "../registry";
 import {
   appStatusLabel,
   entryHint,
+  entrySub,
   paneKind,
   SCROLL_MARGIN,
   SplitButton,
@@ -64,7 +65,7 @@ function ListRow({ e, shape, current, onPick }: { e: SbEntry; shape: ShapeName; 
       <button type="button" class="wall-hit" aria-label={hint} title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <Shape name={shape} />
         <span class="wall-lb">{e.title}</span>
-        {e.kind === "chat" && e.subtitle && <em class="wall-hint">{e.subtitle}</em>}
+        {e.kind === "chat" && entrySub(e) && <em class="wall-hint">{entrySub(e)}</em>}
       </button>
       <TabCloseButton entry={e} class="wall-x" size={12} />
     </li>

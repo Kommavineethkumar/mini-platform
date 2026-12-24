@@ -28,7 +28,7 @@ export type WgTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WgOpen { app: string; view?: string; params?: unknown }
 export interface WgAction { id: string; label: string; input?: unknown; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
 export interface WgAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
-export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string; icon?: string }; badge?: string; time?: number; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; private?: boolean }
+export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string; icon?: string }; badge?: string; time?: number; /** An IANA zone: the row is a clock there (widgetClock.ts). */ clock?: string; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; private?: boolean }
 export interface WgData {
   kind: string; title?: string; subtitle?: string; updatedAt?: number;
   /** When what it counts down to comes: the time left is then drawn from the clock (widgetCountdown.ts). */
@@ -372,21 +372,28 @@ const wholeCount = (d: WgData): number => Math.max(d.items?.length ?? 0, (d.kind
 /** "+3 more": rows a card had no room for are counted, never silently dropped. */
 function More({ n }: { n: number }) { return n > 0 ? <div class="wv-more num">+{wgNumber(n)} more</div> : null; }
 
+/** The rows a card holds back, one press away. The caller keeps whether they are shown. */
+export interface WgUnfold { open: boolean; toggle: () => void }
+
 /** `form` is how the rows share a card's room (widgetRoom.ts); `count` false leaves "+3 more" to the card's footer or its headline. */
-function ListView({ d, act, max, now, form, count = true }: { d: WgData; act?: WgActions; max: number; now: number; form?: RowForm; count?: boolean }) {
+function ListView({ d, act, max: room, now, form, count = true, unfold }: { d: WgData; act?: WgActions; max: number; now: number; form?: RowForm; count?: boolean; unfold?: WgUnfold }) {
   const all = d.items ?? [];
+  const max = unfold?.open ? all.length : room;
   // A timeline with no room for all starts late enough to show what is on now or next.
   const from = d.kind === "timeline" ? Math.max(0, Math.min(nowIndex(all, now) - max + 1, all.length - max)) : 0;
   const items = all.slice(from, from + max);
   if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />;
-  const more = count ? wholeCount(d) - items.length : 0;
+  const held = unfold ? all.length - Math.min(room, all.length) : 0;
+  // Rows the app did not send cannot be shown, so they stay a count beside the button.
+  const more = count ? wholeCount(d) - (held ? all.length : items.length) : 0;
   const timeline = d.kind === "timeline";
   const hot = timeline ? nowIndex(items, now) : -1;
   const Tag = timeline ? "ol" : "ul";
   return (
     <Tag class={timeline ? "wv-list wv-agenda" : "wv-list"} role="list" data-rows={form}>
       {items.map((it, i) => <ListRow key={it.id ?? `${i}-${it.title}`} it={it} act={act} now={now} timeline={timeline} hot={i === hot} />)}
-      {more > 0 && <li class="wv-li wv-more-li"><More n={more} /></li>}
+      {held > 0 && <li key="held" class="wv-li wv-more-li"><button type="button" class="wv-more wv-more-b num" aria-expanded={unfold!.open} onClick={(e) => { e.stopPropagation(); unfold!.toggle(); }}>{unfold!.open ? "Show fewer" : `Show ${wgNumber(held)} more`}</button></li>}
+      {more > 0 && <li key="more" class="wv-li wv-more-li"><More n={more} /></li>}
     </Tag>
   );
 }
@@ -518,6 +525,8 @@ export interface WidgetBodyProps {
   act?: WgActions;
   slots?: WgSlots;
   now?: number;
+  /** Makes "+3 more" under a list a button that shows them. */
+  unfold?: WgUnfold;
 }
 
 /** One pane with the whole widget. At size `s` it is the compact form (the headline and one line). */
@@ -529,12 +538,12 @@ export function WidgetBody(p: WidgetBodyProps) {
   let body: ComponentChildren;
   switch (d.kind) {
     case "metric": body = <MetricView d={d} big={p.size === "l" || p.size === "xl"} />; break;
-    case "list": case "timeline": body = <ListView d={d} act={p.act} max={max} now={now} />; break;
+    case "list": case "timeline": body = <ListView d={d} act={p.act} max={max} now={now} unfold={p.unfold} />; break;
     case "chart": body = <ChartView d={d} slots={p.slots} tall={!!p.size && p.size !== "m"} />; break;
     case "table": body = <TableView d={d} max={max} />; break;
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} slots={p.slots} max={max} />; break;
     // What the ring counts is listed under it, as the solid pane of a split card does, so its tick boxes are there too.
-    case "progress": body = <><ProgressView d={d} big={p.size === "l" || p.size === "xl"} />{!!d.items?.length && <ListView d={d} act={p.act} max={max} now={now} />}</>; break;
+    case "progress": body = <><ProgressView d={d} big={p.size === "l" || p.size === "xl"} />{!!d.items?.length && <ListView d={d} act={p.act} max={max} now={now} unfold={p.unfold} />}</>; break;
     default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={p.act} />;
   }
   return (

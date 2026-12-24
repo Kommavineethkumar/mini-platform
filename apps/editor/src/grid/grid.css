@@ -1,7 +1,7 @@
 /* "Tables as a grid" (Labs; Grid.tsx): a .csv or .tsv file as rows and columns, in the editor's place. */
 .ed .g-bar { min-height: calc(var(--sp-8) + var(--sp-1)); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3); box-sizing: border-box; }
 /* The same field as in the find bar over the text. */
-.ed .g-filter { display: flex; align-items: center; gap: var(--sp-15); flex: 0 1 200px; min-width: 120px; min-height: 26px; padding: 0 var(--sp-2); box-sizing: border-box; border-radius: var(--r-sm); background: var(--field); box-shadow: var(--pill-shadow); color: var(--muted); cursor: text; }
+.ed .g-filter { display: flex; align-items: center; gap: var(--sp-15); flex: 0 1 200px; min-width: 120px; min-height: 26px; padding: 0 var(--sp-2); box-sizing: border-box; border-radius: var(--r-sm); background: var(--field); box-shadow: var(--field-ring); color: var(--muted); cursor: text; }
 .ed .g-filter svg { flex: none; }
 .ed .g-filter input { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .ed .g-filter input::placeholder { color: var(--muted); }

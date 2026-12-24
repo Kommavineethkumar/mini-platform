@@ -37,7 +37,8 @@
 .cmp-fold svg { flex: none; }
 .cmp-t .cmp-foldrow { border-right: 0; border-bottom: 0; width: auto; max-width: none; white-space: nowrap; }
 .cmp-edit { display: flex; flex-direction: column; gap: var(--sp-1); }
-.cmp-edit input { box-sizing: border-box; width: 100%; min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-1); border: var(--bw) solid var(--hair3); border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; }
+.cmp-edit input { box-sizing: border-box; width: 100%; min-height: var(--hit-sm); padding: calc(var(--sp-05) + 1px) calc(var(--sp-1) + 1px); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--field-ring); color: var(--ink); font: inherit; }
+@media (forced-colors: active) { .cmp-edit input { border: 1px solid CanvasText; } }
 .cmp-edit input:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }
 
 .cmp-pick { display: flex; flex-direction: column; gap: var(--sp-3); }

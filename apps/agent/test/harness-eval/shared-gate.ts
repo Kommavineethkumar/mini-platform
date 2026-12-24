@@ -1192,6 +1192,9 @@ function replaySteps(script: Script, calls: number): ReplayStep[] {
   });
 }
 
+/** The negative controls a list of replies can play: those of the scenarios it can. */
+export const replayedControls = controls.filter(c => replayable(scenarioById(c.scenario)));
+
 /** Pre-encodes a scenario's scripted replies as Anthropic SSE for fake-anthropic.cjs. */
 export function anthropicReplayScript(scenarios: GateScenario[], calls = 12): Record<string, { plain: string; correction?: string; marker?: string }[]> {
   const encode = (reply: Reply, n: number) => `${encodeAnthropic(reply, n).join("\n")}\n`;
@@ -1207,6 +1210,6 @@ export function hostReplayFixture(calls = 12) {
   return {
     marker: stallMarker,
     scenarios: gateScenarios.filter(replayable).map(s => ({ id: s.id, prompt: s.prompt, steps: replaySteps(s.script, calls) })),
-    controls: controls.map(c => ({ id: c.id, prompt: scenarioById(c.scenario).prompt, steps: replaySteps(c.script, calls) })),
+    controls: replayedControls.map(c => ({ id: c.id, prompt: scenarioById(c.scenario).prompt, steps: replaySteps(c.script, calls) })),
   };
 }
