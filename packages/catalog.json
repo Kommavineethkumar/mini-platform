@@ -13722,14 +13722,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.37.0",
-    "sha256": "c31221054f3da50e04ba1d90d4320a89f16960c6e3aea2ddfc2251e9aecee962",
-    "size": 1115121,
+    "version": "1.38.0",
+    "sha256": "b4fb6921a78e73dffca6d611c208956ad6f71b14c9fdd8414d742a009d809792",
+    "size": 1065244,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.37.0",
+      "version": "1.38.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18096,21 +18096,21 @@
         {
           "key": "labsHands",
           "type": "boolean",
-          "title": "Labs: Visible hands",
+          "title": "Labs: Pause the Agent's pointer",
           "description": "Press the Agent cursor to pause the run, and show a short trail of its last targets. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsLookAgain",
           "type": "boolean",
-          "title": "Labs: Look again",
+          "title": "Labs: What changed on a page",
           "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsAskWhere",
           "type": "boolean",
-          "title": "Labs: Ask from where it asked",
+          "title": "Labs: Answer a site under its address",
           "description": "Answer a site's permission request under its address: allow once, allow for this task, or don't allow. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -18124,14 +18124,14 @@
         {
           "key": "labsZoom",
           "type": "boolean",
-          "title": "Labs: Pinch to shorten",
+          "title": "Labs: Pinch to shorten in Reader",
           "description": "Pinch an article in Reader to shorten it, pinch again for one line, spread to read it all. Your highlights stay word for word. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsDownloads",
           "type": "boolean",
-          "title": "Labs: Downloads land",
+          "title": "Labs: A card for finished downloads",
           "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -18145,21 +18145,21 @@
         {
           "key": "labsXray",
           "type": "boolean",
-          "title": "Labs: X-ray",
+          "title": "Labs: Other sites a page contacts",
           "description": "Site information lists the other sites this page sent requests to, with counts. Only sites and counts, kept in memory while the page is open. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsRewrite",
           "type": "boolean",
-          "title": "Labs: The web, rewritten for you",
+          "title": "Labs: Rewrite an article for you",
           "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsExtHole",
           "type": "boolean",
-          "title": "Labs: The extension-shaped hole",
+          "title": "Labs: What an extension would do in Mini",
           "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
           "default": false
         },
@@ -59293,19 +59293,19 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.4.0",
-    "sha256": "41d6426d8634ef138728019631af63bb884aaafd97e2184996f144ba6f37ff77",
-    "size": 293845,
+    "version": "0.5.0",
+    "sha256": "11a041865543f2173c2ae6b61286d32db72b824742b78c65c09143a118b07e2a",
+    "size": 319425,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change a cell and save back to the same file.",
+      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Start a new table, paste one, or take one from a web page.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -59350,6 +59350,20 @@
         {
           "id": "tables.choose.v1",
           "title": "Choose a table to open",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "tables.new.v1",
+          "title": "New table",
+          "description": "Shows the person an empty table to type into. It is no file until they save it.",
           "input": {
             "type": "object",
             "properties": {}
@@ -59458,6 +59472,22 @@
             ],
             "mode": "screen",
             "action": "tables.launcher.open.v1"
+          },
+          {
+            "id": "new",
+            "title": "New table",
+            "subtitle": "Type into an empty table, and save it as CSV or Excel",
+            "icon": "grid",
+            "keywords": [
+              "spreadsheet",
+              "excel",
+              "csv",
+              "blank",
+              "list",
+              "create"
+            ],
+            "mode": "run",
+            "action": "tables.new.v1"
           }
         ]
       },
@@ -59498,6 +59528,11 @@
             "tsv",
             "xlsx"
           ]
+        },
+        {
+          "intent": "open.table",
+          "title": "Open in Tables",
+          "view": "main"
         }
       ],
       "settings": [
@@ -59516,11 +59551,11 @@
             "${workspace}"
           ],
           "mode": "rw",
-          "reason": "Open the CSV and Excel files in your workspace, and save the ones you change and the answers you keep"
+          "reason": "Open the CSV and Excel files in your workspace, and save the ones you change, the tables you make and the answers you keep"
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the tables you opened, where you were in them, and changes you have not saved yet, on this device"
+          "reason": "Remember the tables you opened, where you were in them, and changes and new tables you have not saved yet, on this device"
         },
         {
           "id": "model",
