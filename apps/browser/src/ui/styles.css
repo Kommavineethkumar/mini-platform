@@ -7,7 +7,8 @@ body { overflow: hidden; background: var(--ground); }
   background: var(--ground); color: var(--ink);
 }
 /* On the body, not on .br: some dialogs are drawn outside it, and their main button looks like every other one. */
-body .btn.primary:not(:disabled) { background: var(--fill-sheen), var(--ink-fill); color: var(--on-ink); box-shadow: var(--fill-shadow); }
+/* The fallbacks are for a Mini older than this app: without those two tokens the whole fill would be dropped, and Allow left blank. */
+body .btn.primary:not(:disabled) { background: var(--fill-sheen, none), var(--ink-fill); color: var(--on-ink); box-shadow: var(--fill-shadow, none); }
 
 /* Toolbar: crisp 38px bar, 28px controls, 7px-radius URL input */
 .br-bar { height: 38px; flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-2); background: var(--ground); border-bottom: 1px solid var(--hair); position: relative; }
@@ -662,7 +663,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-search input { flex: 1; min-width: 0; height: 36px; min-height: var(--hit-sm); border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-lg); }
 .start-search input:placeholder-shown { text-overflow: ellipsis; }
 .start-search input::placeholder { color: var(--faint); }
-.start-go { width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: var(--r-round); background: var(--fill-sheen), var(--ink); color: var(--on-ink); box-shadow: var(--fill-shadow); display: inline-grid; place-items: center; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
+.start-go { width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: var(--r-round); background: var(--fill-sheen, none), var(--ink); color: var(--on-ink); box-shadow: var(--fill-shadow, none); display: inline-grid; place-items: center; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
 .start-go:disabled { opacity: 0; pointer-events: none; }
 /* In a narrow pane the button takes room only once there is something to go to, so the field's own words fit. */
 @container page (max-width: 540px) { .start-go:disabled { display: none; } }
