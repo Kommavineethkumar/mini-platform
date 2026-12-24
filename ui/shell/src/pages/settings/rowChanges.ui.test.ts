@@ -41,8 +41,9 @@ it("marks only what was changed, in words too, and says what it was", async () =
   await ask("density");
   const tip = must(row("density").querySelector<HTMLElement>(".set-tip"));
   expect(tip.textContent).toContain("Changed from default. It was Comfortable.");
-  // A bubble with a button in it is a group, not a tooltip.
-  expect(tip.getAttribute("role")).toBe("group");
+  // A bubble with a button in it is not a tooltip; the "?" is still described by its words.
+  expect(tip.getAttribute("role")).toBeNull();
+  expect(document.getElementById(row("density").querySelector(".set-help-btn")?.getAttribute("aria-describedby") ?? "")?.textContent).toContain("It was Comfortable.");
   expect(row("theme").querySelector(".set-changed")).toBeNull();
 });
 
