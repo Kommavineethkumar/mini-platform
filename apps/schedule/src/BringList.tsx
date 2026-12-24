@@ -7,6 +7,7 @@ import {
   BRING_MAX, addThing, broughtTo, countSaid, lastBrought, putBack, removeThing, sameKey, setEvery, thingIcon, thingWhere,
   type BringTo, type Brought, type Kept,
 } from "./bring";
+import { changedSaid, useChanged } from "./bringChanged";
 import { canAsk, find, foundWhere, typedPage, type FindClient, type Found } from "./bringFind";
 import { openAll, openThing, type BringHost } from "./bringOpen";
 import { OWN_ESCAPE } from "./EditLine";
@@ -16,7 +17,7 @@ import { openLinksAsGroup } from "./openLinks";
 import { cut } from "./talk";
 import type { BringStore } from "./useBring";
 
-const client: FindClient = {
+export const bringClient: FindClient = {
   invoke: (action, input) => mini.call(action, input) as Promise<unknown>,
   actions: () => mini.cap<unknown>("actions.invoke", "list", {}),
 };
@@ -37,25 +38,29 @@ export interface BringListProps {
   title: string;
   /** Other people see the event, so it is worth saying that they don't see this. */
   shared: boolean;
+  /** When the time before this one ended, for a repeating event (bringChanged.ts). */
+  last: number | null;
   /** Whether the schedule this was drawn for is still the one shown. */
   current: () => boolean;
 }
 
-export function BringList({ store, to, title, shared, current }: BringListProps) {
+export function BringList({ store, to, title, shared, last: before, current }: BringListProps) {
   const heading = useId();
   const kept = store.of(to.event);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [seen, setSeen] = useState(0);
   const [said, setSaid] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
   const root = useRef<HTMLElement>(null), live = useRef(true), here = useRef(current);
   here.current = current;
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
     store.load(to.event);
-    try { return mini.on("visibility", (v) => { if (v) store.load(to.event, true); }); } catch { return undefined; /* not hosted */ }
+    try { return mini.on("visibility", (v) => { if (v) { store.load(to.event, true); setSeen((n) => n + 1); } }); } catch { return undefined; /* not hosted */ }
   }, [to.event]);
   const items = kept ? broughtTo(kept, to) : [], last = kept ? lastBrought(kept, to) : null;
+  const changed = useChanged(bringClient, items, seen);
   useListMotion(root, items.map((b) => b.id), { ready: !!kept });
   /** Where focus goes once what had it is gone. */
   const wanted = useRef<string | null>(null);
@@ -126,7 +131,7 @@ export function BringList({ store, to, title, shared, current }: BringListProps)
         <ul class="bring-list">
           {items.map((b) => (
             <li key={b.id} class="bring-row" data-flip-key={b.id}>
-              <ListRow title={<bdi>{b.title}</bdi>} tip={b.title} sub={to.day && b.day === undefined ? `${thingWhere(b.what)} · Every time` : thingWhere(b.what)}
+              <ListRow title={<bdi>{b.title}</bdi>} tip={b.title} sub={[thingWhere(b.what), to.day && b.day === undefined && "Every time", changedSaid(b, changed.get(b.id), before, Date.now())].filter(Boolean).join(" · ")}
                 lead={<span class="bring-mark"><Icon name={thingIcon(b.what)} size={14} /></span>} onClick={() => void open(b)} aria-label={`Open “${b.title}”`} />
               <RowMenu label={`More for “${cut(b.title, 60)}”`} name="What to do with this" groups={[
                 to.day ? [b.day === undefined ? { icon: "cal", words: "Only this time", run: () => void every(b, false) } : { icon: "refresh", words: "Have it ready every time", run: () => void every(b, true) }] : [],
@@ -162,9 +167,9 @@ function FindThing({ chosen, onPick, onClose }: { chosen: readonly Brought[]; on
   useLayoutEffect(() => { input.current?.focus(); }, []);
   useEffect(() => {
     let alive = true;
-    can.current ??= canAsk(client);
+    can.current ??= canAsk(bringClient);
     const timer = setTimeout(() => {
-      void can.current?.then((ids) => (alive ? find(client, ids, q, (rows) => { if (alive) setFound({ q, rows, done: false }); }) : null))
+      void can.current?.then((ids) => (alive ? find(bringClient, ids, q, (rows) => { if (alive) setFound({ q, rows, done: false }); }) : null))
         .then((rows) => { if (alive && rows) setFound({ q, rows, done: true }); });
     }, q ? SETTLE_MS : 0);
     return () => { alive = false; clearTimeout(timer); };

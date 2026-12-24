@@ -30,6 +30,11 @@ pub(super) fn kept_places(root: &Path) -> Vec<PathBuf> {
     KEPT.iter().map(|n| root.join(n)).collect()
 }
 
+/// Whether `folder`, a real path in `root`, is or lies in one of them.
+pub(crate) fn is_kept(root: &Path, folder: &Path) -> bool {
+    folder.strip_prefix(root).is_ok_and(|r| r.components().any(|c| KEPT.iter().any(|k| c.as_os_str().eq_ignore_ascii_case(k))))
+}
+
 /// What stands at a path. Links are never followed.
 #[derive(Clone, PartialEq, Debug)]
 enum Stands {

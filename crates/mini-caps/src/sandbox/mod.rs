@@ -24,7 +24,7 @@ mod linux;
 #[cfg(any(target_os = "macos", test))]
 mod macos;
 
-pub(crate) use guard::Guard;
+pub(crate) use guard::{is_kept, Guard};
 
 /// How far a command may reach.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]

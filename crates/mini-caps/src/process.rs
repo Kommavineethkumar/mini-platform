@@ -24,6 +24,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 pub const MAX_OUTPUT: usize = 1024 * 1024;
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const MAX_TIMEOUT_MS: u64 = 10 * 60_000;
+/// How many ports a confined program gets.
+const CONFINED_PORTS: usize = 4;
 const MAX_STDIN: usize = 10 * 1024 * 1024;
 pub use crate::util::PASS_ENV;
 
@@ -134,7 +136,8 @@ async fn breach(closed: Option<&ClosedRun>) {
     }
 }
 
-/// `(in the background, how far it may reach)` for an operation that starts a command. `None` reaches everything.
+/// `(in the background, how far it may reach)` for an operation that starts a command. `None`: not held by [`sandbox`]. `run`
+/// and `start` reach everything; `confined` and `confinedStart` are held to one project folder by [`crate::confine`].
 fn starts(op: &str) -> Option<(bool, Option<Reach>)> {
     Some(match op {
         "run" => (false, None),
@@ -143,6 +146,8 @@ fn starts(op: &str) -> Option<(bool, Option<Reach>)> {
         "startClosed" => (true, Some(Reach::Closed)),
         "runOnline" => (false, Some(Reach::Online)),
         "startOnline" => (true, Some(Reach::Online)),
+        "confined" => (false, None),
+        "confinedStart" => (true, None),
         _ => return None,
     })
 }
@@ -187,6 +192,51 @@ async fn read_capped<R: AsyncRead + Unpin>(mut r: R, out: &mut Vec<u8>, truncate
     }
 }
 
+/// `command` held to `folder` ([`crate::confine`]), which is a real path, with the environment it needs, and the ports it may use on this computer. The
+/// first is the program's own (`PORT`); the others are for what it starts (`mini app try` runs an app with its server).
+pub fn in_project(command: &str, folder: &std::path::Path, network: bool, port: Option<u16>) -> MiniResult<(tokio::process::Command, Vec<u16>)> {
+    let mut ports = (0..CONFINED_PORTS).map(|_| crate::util::free_port()).collect::<MiniResult<Vec<u16>>>()?;
+    if let Some(p) = port {
+        ports[0] = p;
+    }
+    let own = folder.join(".mini");
+    let (home, tmp) = (own.join("home"), own.join("tmp"));
+    for d in [&home, &tmp] {
+        std::fs::create_dir_all(d).map_err(|e| io_err(e, "folder"))?;
+    }
+    // `mini` is this program itself, for `mini app check` and `mini app pack`; with no network it cannot call the host.
+    let program = if command == "mini" { std::env::current_exe().ok() } else { crate::runtimes::find(command) }.ok_or_else(|| {
+        match crate::runtimes::missing(command).and_then(|r| r.offer().map(|o| (r, o))) {
+            Some((r, offer)) => MiniError::not_found(format!("{} is not on this computer. Mini can get it: {offer}.", r.label)).with_detail(json!({ "reason": "runtime_missing", "runtime": r.id })),
+            None => MiniError::not_found(format!("`{command}` is not installed")),
+        }
+    })?;
+    // A company's own certificate, where the network needs one.
+    let certs = if network { ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"].iter().filter_map(std::env::var_os).map(PathBuf::from).filter(|p| p.is_file()).collect() } else { Vec::new() };
+    let read = certs.into_iter().chain(crate::runtimes::root()).collect();
+    let mut cmd = crate::confine::command(&program, &crate::confine::Confine { read, write: vec![folder.to_path_buf()], ports: ports.clone(), network, alone: false })?;
+    cmd.env_clear();
+    let proxies = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"];
+    for k in PASS_ENV.iter().chain(if network { &proxies[..] } else { &[] }) {
+        if let Some(v) = std::env::var_os(k) {
+            cmd.env(k, v);
+        }
+    }
+    cmd.env("HOME", home).env("TMPDIR", tmp).env("PORT", ports[0].to_string());
+    if let Some(root) = crate::runtimes::root() {
+        cmd.env(crate::runtimes::SHARED, root);
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        // On Linux what the computer has comes first, as in runtimes::find.
+        let (theirs, ours) = (std::env::split_paths(&path).collect::<Vec<_>>(), crate::runtimes::path_folders());
+        let all = if cfg!(target_os = "linux") { [theirs, ours].concat() } else { [ours, theirs].concat() };
+        if let Ok(p) = std::env::join_paths(all) {
+            cmd.env("PATH", p);
+        }
+    }
+    cmd.env(crate::confine::TRIAL_PORTS, ports[1..].iter().map(u16::to_string).collect::<Vec<_>>().join(","));
+    Ok((cmd, ports))
+}
+
 pub(crate) fn kill_group(pid: Option<u32>) {
     #[cfg(unix)]
     if let Some(pid) = pid {
@@ -215,10 +265,15 @@ impl Capability for ProcessCap {
         "host.process"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["run", "start", "runClosed", "startClosed", "runOnline", "startOnline", "limits", "status", "read", "kill"]
+        &["run", "start", "runClosed", "startClosed", "runOnline", "startOnline", "limits", "status", "read", "kill", "confined", "confinedStart", "runtime"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
-        if matches!(op, "status" | "read" | "limits") { SideEffect::None } else { SideEffect::External }
+        match op {
+            "status" | "read" | "limits" => SideEffect::None,
+            // Held to one folder with no network by the system (confine.rs): it changes that folder and nothing else.
+            "confined" | "confinedStart" => SideEffect::Local,
+            _ => SideEffect::External,
+        }
     }
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let tasks = self.tasks.clone();
@@ -252,6 +307,13 @@ impl Capability for ProcessCap {
                 let profile = call.env.profile_dir();
                 return json(blocking(move || Ok(sandbox::describe(&profile))).await?);
             }
+            if call.op == "runtime" {
+                // Asked for by an action the person approves (Platform tools, `platform.project.language.v1`).
+                let r = crate::runtimes::all().iter().find(|r| call.args["name"] == json!(r.id)).ok_or_else(|| MiniError::invalid("`name` must be node or python"))?;
+                crate::runtimes::ensure(r).await?;
+                return json(json!({ "ready": true, "label": r.label, "version": r.version }));
+            }
+            let confined = matches!(call.op.as_str(), "confined" | "confinedStart");
             let Some((background, reach)) = starts(&call.op) else {
                 return Err(unknown_op("host.process", &call.op));
             };
@@ -328,6 +390,7 @@ impl Capability for ProcessCap {
                 return Err(MiniError::invalid("`cwd` is not a folder"));
             }
 
+            let mut ports = Vec::new();
             let mut closed: Option<ClosedRun> = None;
             let mut cmd = if let Some(reach) = reach {
                 let root = roots.as_ref().and_then(|r| r.holding(&cwd)).ok_or_else(|| MiniError::forbidden("`cwd` is outside the folders this app may use"))?.to_path_buf();
@@ -340,8 +403,26 @@ impl Capability for ProcessCap {
                 }).await?;
                 closed = Some(run);
                 cmd
+            } else if confined {
+                // Only `cwd` can be changed, and no network unless `network: true`, which the caller must have asked the
+                // person about (Platform tools does, with an action of its own).
+                if roots.is_none() || opt_str(args, "cwd").is_none_or(|c| c.trim().is_empty() || c == ".") {
+                    return Err(MiniError::invalid("Name the project's own folder in `cwd`: a confined program can change only that folder."));
+                }
+                // This runs without asking, so its folder is never one that git, Mini or an editor acts on. `cwd` is the real
+                // path: a link to such a folder, left by an earlier command, is seen for what it is.
+                if roots.as_ref().and_then(|r| r.holding(&cwd)).is_none_or(|root| sandbox::is_kept(root, &cwd)) {
+                    return Err(MiniError::forbidden("A project's folder cannot be one that other programs act on, such as .git."));
+                }
+                let network = args.get("network").and_then(Value::as_bool) == Some(true);
+                let (mut cmd, own) = in_project(command, &cwd, network, None)?;
+                ports = own;
+                cmd.args(&argv).current_dir(crate::util::start_folder(cwd.clone()));
+                cmd
             } else {
-                let mut cmd = tokio::process::Command::new(command);
+                // `mini` is this program itself: it may not be on PATH.
+                let program = if command == "mini" { std::env::current_exe().map_err(|e| io_err(e, "command"))? } else { PathBuf::from(command) };
+                let mut cmd = tokio::process::Command::new(program);
                 cmd.args(&argv).current_dir(crate::util::start_folder(cwd.clone())).env_clear();
                 for k in PASS_ENV {
                     if let Some(v) = std::env::var_os(k) {
@@ -432,7 +513,7 @@ impl Capability for ProcessCap {
                             t.state = state; t.code = status.and_then(|s| s.code()); t.ended = Some(now_ms()); t.kill = None;
                         }
                     });
-                    return json(json!({"taskId": task_id}));
+                    return json(json!({"taskId": task_id, "port": ports.first()}));
                 }
                 (child, pid)
             };

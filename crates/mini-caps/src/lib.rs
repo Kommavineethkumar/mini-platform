@@ -13,6 +13,8 @@ pub use roots::file_within;
 pub mod agent_cli;
 pub mod agent_status;
 pub mod condense;
+pub mod confine;
+pub mod runtimes;
 mod docs;
 pub mod fg_proc;
 pub mod fs;
@@ -21,6 +23,7 @@ pub mod kv;
 pub mod model;
 pub mod net;
 pub mod notify;
+pub mod notify_live;
 pub mod process;
 pub mod pty;
 #[cfg(unix)]

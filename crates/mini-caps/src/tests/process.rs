@@ -497,6 +497,27 @@ mod closed {
         assert!(!room.work.join(".mini/hooks.json").exists());
     }
 
+    /// A project command runs without asking and may change all of its folder, so its folder is never one that git, Mini or an
+    /// editor acts on: not by name, and not by a link that a closed command left.
+    #[tokio::test]
+    async fn a_link_does_not_make_a_project_of_what_other_programs_act_on() {
+        let Some(room) = Room::new().await else { return };
+        std::fs::create_dir_all(room.work.join("app/src")).unwrap();
+        std::fs::create_dir_all(room.work.join(".git/hooks")).unwrap();
+        room.op("runClosed", json!({"command": "sh", "args": ["-c", "ln -s .git evil; ln -s ../.git/hooks app/link"]})).await.unwrap();
+        for cwd in ["evil", "app/link", ".git", ".git/hooks", "evil/hooks"] {
+            for op in ["confined", "confinedStart"] {
+                let e = room.op(op, json!({"command": "sh", "args": ["-c", "echo x > planted"], "cwd": cwd})).await.expect_err(cwd);
+                assert_eq!(e.code, ErrorCode::Forbidden, "{cwd}: {e}");
+            }
+        }
+        // Swapped for a link after Mini looked: the folder it opens is not the one it was given.
+        let work = room.work.canonicalize().unwrap();
+        assert_eq!(crate::process::in_project("sh", &work.join("evil"), false, None).err().map(|e| e.code), Some(ErrorCode::Forbidden));
+        assert!(room.op("confined", json!({"command": "sh", "args": ["-c", "echo x > made"], "cwd": "app"})).await.is_ok() && room.work.join("app/made").exists());
+        assert!(!room.work.join(".git/planted").exists() && !room.work.join(".git/hooks/planted").exists());
+    }
+
     #[tokio::test]
     async fn a_closed_background_command_is_followed_and_ended_like_any_other() {
         let Some(room) = Room::new().await else { return };
@@ -519,7 +540,29 @@ mod closed {
 fn every_way_to_start_a_command_changes_something_and_looking_does_not() {
     let cap = ProcessCap::default();
     for op in cap.ops() {
-        let looks = matches!(*op, "status" | "read" | "limits");
-        assert_eq!(cap.op_side_effect(op), if looks { SideEffect::None } else { SideEffect::External }, "{op}");
+        let changes = match *op {
+            "status" | "read" | "limits" => SideEffect::None,
+            "confined" | "confinedStart" => SideEffect::Local,
+            _ => SideEffect::External,
+        };
+        assert_eq!(cap.op_side_effect(op), changes, "{op}");
     }
+}
+
+/// A held program that keeps running: it changes only its folder, and gets ports of its own for itself and what it starts.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_held_program_keeps_running_in_its_folder_with_its_own_ports() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = tmp.path().canonicalize().unwrap().join("ws");
+    std::fs::create_dir_all(ws.join("project")).unwrap();
+    let env = FakeEnv::new(tmp.path().join("p"), Some(ws.clone())); let cap = ProcessCap::default();
+    let code = "import os,socket\nfor p in [os.environ['PORT'],*os.environ['MINI_TRIAL_PORTS'].split(',')]: socket.create_server(('127.0.0.1',int(p)))\nopen('mine','w').write('x')\ntry: open('../other','w')\nexcept PermissionError: print('held',flush=True)";
+    let run = async |op: &str, args: Value| call_cap(&env, &cap, Some("a"), "w", op, args, json!({ "commands": ["python3"], "roots": ["${workspace}"] })).await.unwrap();
+    let started = run("confinedStart", json!({ "command": "python3", "args": ["-c", code], "cwd": "project" })).await;
+    assert!(started["port"].as_u64().unwrap() > 0);
+    let id = started["taskId"].clone();
+    assert_eq!(settled(&env, &cap, &id).await["exitCode"], 0);
+    assert!(run("read", json!({ "taskId": id })).await["data"].as_str().unwrap().contains("held"));
+    assert!(ws.join("project/mine").exists() && !ws.join("other").exists());
 }

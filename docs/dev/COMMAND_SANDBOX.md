@@ -26,6 +26,14 @@ programs act on what is in them. Commits go through `host.git`. Where the system
 a change stops the command, the file goes back to what it was, and what the command wrote is kept under `sandbox/` in the
 profile folder. The answer names the files in `putBack`.
 
+## Project commands are held another way
+
+`platform.project.run.v1` and the other project actions (`host.process/confined`, `confine.rs`, [design](../design/advanced-apps.md))
+hold a command to the one folder of an app being built, and run without asking. They give a server under test ports of its own,
+which a closed command does not have, and need Linux 6.12. Because nobody is asked, that folder is never `.git` or another place
+of `KEPT`, by name or through a link, and a folder that turns into a link before the command starts is refused. Use them for
+building an app in its own folder; everything else goes through the operations above. One piece of code for both is still to do.
+
 ## How each system does it
 
 | System | How | Tried |
