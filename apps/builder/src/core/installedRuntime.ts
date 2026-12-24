@@ -43,6 +43,8 @@ export interface InstalledHost {
   bridge(): Promise<PageBridge | null>;
   /** Calls `fn` with the record Mini opened the view at (core/app/openRecord.ts): names from outside, for the page to check. */
   opens(fn: (at: { table: string; record: string }) => void): void;
+  /** Opens the app at one of its records, as if Mini had. */
+  openAt(at: { table: string; record: string }): void;
   /** Answers what Mini asks this view to do for the app's own `-shared` actions. Asked before `fn` is there, it waits. */
   commands(fn: (name: string, args: unknown) => Promise<unknown>): void;
 }
@@ -368,6 +370,7 @@ export function installedHost(): InstalledHost {
       onOpened = fn;
       if (openedAt) fn(openedAt);
     },
+    openAt: opened,
     commands: (fn) => resolveAnswerer(fn),
     bridge: async () => {
       await ready;
@@ -385,7 +388,7 @@ export function installedHost(): InstalledHost {
           if (["collab.local", "collab.status", "events.sub"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
-          if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
+          if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
           const response = await send(init.hostUrl + path, {
             method,
             headers: { Authorization: `Bearer ${init.token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
@@ -474,11 +477,11 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       ...(caps.team
         ? {
             // Records a workspace shares: `__mbTeam` is Mini's own script, put in this page before the app's (package.ts).
-            share: async (own: RecordStore, tables: string[]) => {
+            share: async (own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string }>) => {
               const team = (window as Window & { __mbTeam?: MiniTeamGlobal }).__mbTeam;
               await fence();
               const bridge = team ? await host.bridge() : null;
-              return team && bridge ? team.open(bridge, { key: String(caps.team), tables, store: own }) : own;
+              return team && bridge ? team.open(bridge, { key: String(caps.team), tables, store: own, ...(words ? { words } : {}), open: (table, record) => host.openAt({ table, record }) }) : own;
             },
             onCommand: host.commands,
           }
