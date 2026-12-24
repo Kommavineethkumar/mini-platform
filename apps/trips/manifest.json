@@ -4616,7 +4616,7 @@
     {
       "id": "trips.pages.keep.v1",
       "title": "Keep the pages of bookings up to date",
-      "description": "Runs every hour while a booking has a page, and when the Browser found a change on one: has it looked at more often as the day comes near, stops after it, and says that something changed. Only Trips and the Browser can run it.",
+      "description": "Runs every hour while a booking has a page, and when the Browser found a change on one: has it looked at more often as the day comes near, stops after it, and says that something changed. Only Trips and the Browser run it: agents and other apps are refused.",
       "input": {
         "type": "object",
         "properties": {
