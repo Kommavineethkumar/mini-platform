@@ -22,6 +22,9 @@ describe("reading the day", () => {
     ] };
     expect(eventsOn(answer, day, true)).toEqual([took("meeting", "Design review", "09:00", "10:00"), took("team", "All hands", "11:00", "12:00"), took("private", "A private event", "13:00", "14:00"), took("meeting", "Night shift", "00:00", "01:00")]);
     expect(eventsOn(answer, day, false)?.[1]?.kind).toBe("meeting");
+    // Schedule's answer for Mini's own screens has titles: a team's workspace keeps an Only me one to itself, a personal one is all the person's.
+    const own = { events: [e("Dentist", "15:00", "16:00", { yours: undefined, mine: true, private: true }), e("Theirs", "16:00", "17:00", { yours: undefined, mine: false })] };
+    expect([eventsOn(own, day, true), eventsOn(own, day, false)]).toEqual([[took("private", "A private event", "15:00", "16:00")], [took("meeting", "Dentist", "15:00", "16:00")]]);
     expect(eventsOn({ events: [], problem: "Mini is locked." }, day, false)).toBeNull();
     expect(eventsOn("no", day, false)).toBeNull();
   });

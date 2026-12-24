@@ -70,6 +70,17 @@ export const TOOL_TEMPLATES: { id: string; title: string; hint: string; source: 
     ),
   },
   {
+    id: "line", title: "Line", hint: "Show change over time: one line for each number you name.",
+    source: lines(
+      "defineView({",
+      '  title: "My line",',
+      "  priority: 5,",
+      "  when: (v) => Array.isArray(v) && v.length > 2 && typeof v[0].date === \"string\",",
+      "  build: (v) => line(v, { Total: (x) => x.total }, (x) => x.date),",
+      "});",
+    ),
+  },
+  {
     id: "tree", title: "Tree", hint: "Walk nested data: say where an item's children are.",
     source: lines(
       "defineView({",
@@ -167,7 +178,7 @@ export const SAMPLE_PAGES: Page[] = [
       "A view is a title, a test and a builder:",
       "",
       "- `when(v)` says whether the view fits the object `v`",
-      "- `build(v)` returns what to show: `bars`, `table`, `list`, `tree`, `graph`, `treemap`, `text` or `code`",
+      "- `build(v)` returns what to show: `bars`, `line`, `table`, `list`, `tree`, `graph`, `treemap`, `text` or `code`",
       "- `priority` puts it ahead of the built-in tabs",
       "",
       "Back to [[Orders]] for data to try it on.",

@@ -3,12 +3,14 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { dateText, daysBetween, isDay, localDay } from "./days";
+import { entryProblem, morningOf as teamMorning, ROOM, type Value } from "./equipment";
 import { comingWidget, findScreen } from "./glances";
 import { insuranceList, type InsuranceList } from "./insurance";
 import { keptList, NOTHING_KEPT } from "./kept";
 import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, type Photo, photoKey, THUMB_MAX, URL_MAX } from "./photos";
 import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
 import { morningOf, readReminded, reminder } from "./reminder";
+import { readCopies } from "./teamCopy";
 import {
   compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
 } from "./thing";
@@ -322,7 +324,9 @@ export default defineWorker<Actions>({
   async "belongings.remind.v1"(_input, ctx) {
     if (ctx.actor.kind !== "app" || ctx.actor.appId !== APP || ctx.task) throw problem("Only Belongings itself can send its morning reminder.", "forbidden");
     if (!morningOf(ctx.settings).on) return { sent: false };
-    const day = today(), was = await get(ctx, REMINDED), due = reminder((await dated(ctx, day)).rows, readReminded(was), day);
+    // What the team's list says must not keep the person from hearing about their own things.
+    const day = today(), [was, { rows }, teams] = await Promise.all([get(ctx, REMINDED), dated(ctx, day), readCopies<Value>(ctx, ROOM, entryProblem, day).catch(() => [])]);
+    const due = reminder(rows, readReminded(was), day, teams.map((t) => teamMorning(t.entries, t.me, day)));
     if (!due) return { sent: false };
     await ctx.cap("storage.kv", "set", { key: REMINDED, value: due.told });
     // A notice that could not be shown was not said: the next run may.

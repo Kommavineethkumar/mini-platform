@@ -24,7 +24,7 @@ export function FillHours({ hours, today, now, actAll, quiet, open, setOpen, onD
   const { left, change } = useLeftOut(today);
   const [openDay, setOpenDay] = useState("");
   const morning = minutes < YESTERDAY_UNTIL || (open && openDay === before), hour = Math.floor(minutes / HOUR);
-  const old = useDayTook(morning ? before : null, today, hour), fresh = useDayTook(today, today, hour);
+  const old = useDayTook(morning ? before : null, hour), fresh = useDayTook(today, hour);
   // Yesterday comes first in the morning; once nothing of it is missing, today does.
   const kept = useMemo(() => new Set(left ?? []), [left]);
   const offOld = useMemo(() => (left && old.read ? offersFor(old.read.took, hours, before, DAY, kept) : []), [old.read, left, hours, before]);

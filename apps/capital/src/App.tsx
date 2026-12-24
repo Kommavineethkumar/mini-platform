@@ -70,7 +70,7 @@ export function App() {
   const [words, setWords] = useState(() => { try { return capitalWordsOn(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Plan the day in one go (Labs): Capital's own `labsPlanDayHours` setting, followed live. Nothing is read from the Board before its panel opens.
   const [planDay, setPlanDay] = useState(() => { try { return planDayOn(mini.settings); } catch { return false; } });
-  // Fill in hours from your day (Labs): Capital's own `labsFillHours` setting, followed live. No other app is read while it is off.
+  // Fill in hours from your day (Labs): Capital's own `labsFillHours` setting, followed live. Nothing is read for it while it is off.
   const [fill, setFill] = useState(() => { try { return fillOn(mini.settings); } catch { return false; } });
   const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(hours, today())) : null), [words, weekly, hours]);
   const call = <T,>(action: string, input: object = {}) => mini.call<T>(`capital.${action}.v1`, input);
@@ -155,7 +155,11 @@ export function App() {
     window.addEventListener("keydown", handler);
     return () => { off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
-  useEffect(() => { setTitle(tab); }, [tab]);
+  useEffect(() => {
+    setTitle(tab);
+    // Leaving Today ends a hand-off: coming back must not open that close-out again.
+    if (tab !== "Today") setCloseHourId(null);
+  }, [tab]);
   const shortcuts = useShortcutKeys(TABS, pickTab);
   // The bar knows the pane: a dry run of a change, drawn from what the view already holds (BarDryRun.tsx). Records read for
   // another workspace never count: until this one is read again, Capital says it can't tell.

@@ -4,7 +4,7 @@ import { Checkbox, IconButton, LinkButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type ActAll, categories, type Row } from "./core";
 import { clockAt, minutesOf, WORK_END } from "./dayTime";
-import { actionIds, ALL_TASKS, backlogIdeas, dueTasks, hoursToPlan, type Idea, inOrder, isPersonal, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, sameAs, shift, shiftChoices, TODAY_TASKS } from "./planDay";
+import { actionIds, ALL_TASKS, backlogIdeas, dueTasks, hoursToPlan, type Idea, inOrder, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, sameAs, shift, shiftChoices, TODAY_TASKS } from "./planDay";
 import "./planDay.css";
 
 type BoardRead = { kind: "none" } | { kind: "failed" } | { kind: "tasks"; title: string; ideas: Idea[] };
@@ -21,7 +21,9 @@ async function readBoard(today: string): Promise<BoardRead> {
       if (ideas?.length) return { kind: "tasks", title: "On the Board for today", ideas };
     }
     if (!ids.has(ALL_TASKS)) return { kind: "none" };
-    const personal = isPersonal(mini.context);
+    // A workspace that belongs to no organisation has nobody else on its board; on a shared one, only the person's own.
+    const at = mini.context as { workspace?: string; account?: string } | undefined;
+    const personal = !at?.account || !!at.workspace?.startsWith("local:");
     const ideas = dueTasks(await mini.call<unknown>(ALL_TASKS, { ...(personal ? {} : { assignee: "me" }), limit: 500 }), today, personal);
     return ideas ? { kind: "tasks", title: "On the Board, due this week", ideas } : { kind: "failed" };
   } catch { return { kind: "failed" }; }

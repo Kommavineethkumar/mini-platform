@@ -68,8 +68,6 @@ export function boardDone(answer: Record<string, unknown>): string {
   const columns = (Array.isArray(board?.columns) ? board.columns : []).map(c => str(rec(c)?.id)).filter(Boolean);
   return str(board?.doneColumn) || (columns.length > 1 ? columns[columns.length - 1] ?? "" : "");
 }
-/** A workspace that belongs to no organisation has nobody else on its board; on a shared one, only the person's own count. */
-export const isPersonal = (at: { workspace?: string; account?: string } | null | undefined): boolean => !at?.account || !!at.workspace?.startsWith("local:");
 
 /** The open tasks in what `teamboard.tasks.list.v1` answers that are late or due within a week, by date. */
 export function dueTasks(answer: unknown, today: string, personal: boolean): Idea[] | null {

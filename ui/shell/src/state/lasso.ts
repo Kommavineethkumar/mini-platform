@@ -64,6 +64,8 @@ export interface LassoSelection {
    * where it came from" hands it back to that pane alone, on the person's press.
    */
   place?: SeamPlace;
+  /** The app can show where these words come from; the card then has a row for it (`askWhereFrom`). */
+  whereFrom?: true;
 }
 
 export const lassoSelection = signal<LassoSelection | null>(null);

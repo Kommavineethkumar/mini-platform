@@ -12,13 +12,13 @@ const api = async (method, path, body) => { const r = await fetch(t.host.url + p
 const act = async (action, input) => { const r = await api("POST", "/api/v1/actions/invoke", { action, input }); assert.equal(r.status, "ok", JSON.stringify(r)); return r.output; };
 const today = async () => (await act("capital.hour.list.v1", { date: day })).hours.map((h) => `${h.startTime} ${h.intention}${h.status === "completed" ? ` done ${h.score ?? "-"}` : ""}`).sort();
 const until = async (what, read, want) => { let got; for (let i = 0; i < 60; i++) { got = await read(); if (JSON.stringify(got) === JSON.stringify(want)) return; await new Promise((r) => setTimeout(r, 100)); } assert.deepEqual(got, want, what); };
-/** Schedule keeps a personal workspace's events to itself, and Focus writes its blocks as they end, so both answers are given here:
+/** Focus writes its blocks as they end, and Schedule keeps its events in rooms, so both answers are given here:
  *  what Capital makes of them is what this checks. The Board and Capital answer for themselves. */
 const neighbours = (page) => page.route("**/api/v1/actions/invoke", async (route) => {
   const { action } = route.request().postDataJSON() ?? {};
   const e = (title, from, to, extra = {}) => ({ title, day, start: `${day}T${from}`, end: `${day}T${to}`, yours: true, ...extra });
   const b = (title, h, m, minutes, extra = {}) => ({ title, startedAt: at(h, m).toISOString(), completedAt: new Date(at(h, m).getTime() + minutes * 6e4).toISOString(), focusedMin: minutes, ...extra });
-  const output = action === "schedule.events.list.v1" ? { events: [e("Design review", "09:00", "10:00"), e("Standup", "10:00", "10:15"), e("Budget with the finance team and the people from the Lisbon office", "14:00", "15:30"), e("A private event", "12:00", "13:00", { busy: true })], now: `${day}T17:10`, truncated: false }
+  const output = action === "schedule.day.v1" ? { events: [e("Design review", "09:00", "10:00"), e("Standup", "10:00", "10:15"), e("Budget with the finance team and the people from the Lisbon office", "14:00", "15:30"), e("A private event", "12:00", "13:00", { busy: true })], now: `${day}T17:10`, truncated: false }
     : action === "focus.digest.list.v1" ? { digests: [b("Slides for Monday", 10, 15, 45), b("Write the letter", 11, 0, 50), b("Slides for Monday", 16, 0, 50)] } : null;
   if (!output) return route.continue();
   await route.fulfill({ json: { status: "ok", output } });

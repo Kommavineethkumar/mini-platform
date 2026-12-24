@@ -59,7 +59,10 @@ const row = (name: string) => { const r = rows().find(x => plain(x.textContent).
 const tick = async (name: string) => { await act(async () => row(name).querySelector<HTMLInputElement>("input[type=checkbox]")?.click()); await settle(); };
 const open = async (settings: Record<string, unknown> = { labsFillHours: true }) => { host.settings = settings; await act(async () => render(<App />, root)); await settle(); };
 
-beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(at(17, 10)); });
+// Each test a while after the last, since which apps are here is remembered for a few seconds.
+let later = 0;
+const clockAt = (h: number, m: number) => { vi.setSystemTime(at(h, m).getTime() + ++later * 6000 % 60_000); };
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); clockAt(17, 10); });
 afterEach(() => {
   act(() => render(null, root)); vi.useRealTimers();
   host.store.clear(); host.answers = {}; host.asked = []; host.failAt = ""; host.context = { workspace: "local:one" };
@@ -77,7 +80,7 @@ const fullDay = () => {
 it("reads nothing while its switch is off, and follows the switch", async () => {
   fullDay();
   await open({});
-  expect(host.asked.some(a => !a.name.startsWith("capital."))).toBe(false);
+  expect(host.asked.some(a => a.name === BLOCKS)).toBe(false);
   expect(line()).toBe("");
   await act(async () => { for (const f of host.on.settings ?? []) f({ labsFillHours: true }); });
   await settle();
@@ -138,7 +141,7 @@ it("asks for a private event's words only once it is ticked, and keeps it namele
 });
 
 it("offers yesterday in the morning, then today", async () => {
-  vi.setSystemTime(at(9, 5));
+  clockAt(9, 5);
   host.answers = { [EVENTS]: events(event("Board meeting", YESTERDAY, "15:00", "17:00"), event("Breakfast talk", TODAY, "08:00", "09:00")), [BLOCKS]: { digests: [] } };
   await open();
   expect(line()).toContain("2 hours of yesterday are not here yet: 1 meeting.");
@@ -148,7 +151,7 @@ it("offers yesterday in the morning, then today", async () => {
   await press("Undo");
   expect(line()).toContain("2 hours of yesterday are not here yet");
   act(() => render(null, root));
-  vi.setSystemTime(at(12, 5));
+  clockAt(12, 5);
   await open();
   expect(line()).toContain("1 hour of today is not here yet");
 });

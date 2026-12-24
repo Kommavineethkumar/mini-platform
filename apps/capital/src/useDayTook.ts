@@ -1,9 +1,10 @@
 // What Mini knows of a day, for "Fill in hours from your day" (Labs): Schedule, Focus and the Board, only read, and only the ones
 // that are installed. Read again when Capital comes back into view and when another hour has passed.
 import { mini } from "@mini/sdk";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { BLOCKS, blocksOn, EVENTS, eventsOn, finishedOn, LEFT_KEY, leftOf, type Took } from "./fillDay";
-import { actionIds, ALL_TASKS, isPersonal } from "./planDay";
+import { askEvents, askFocus, askTasks, DAY_ACTION, EVENTS_ACTION, FOCUS_ACTION, miniSources, TASKS_ACTION } from "./day/sources";
+import { blocksOn, eventsOn, finishedOn, LEFT_KEY, leftOf, type Took } from "./fillDay";
 
 export interface DayTook {
   day: string; took: Took[];
@@ -11,29 +12,27 @@ export interface DayTook {
   missed: string[];
 }
 
-async function readDay(day: string, today: string): Promise<DayTook> {
-  let ids: ReadonlySet<string>;
-  try { ids = actionIds(await mini.cap("actions.invoke", "list", {})); } catch { return { day, took: [], missed: [] }; }
-  const personal = isPersonal(mini.context), missed: string[] = [];
-  const ask = async (app: string, action: string, input: object, read: (answer: unknown) => Took[] | null): Promise<Took[]> => {
-    if (!ids.has(action)) return [];
-    const took = await mini.call<unknown>(action, input).then(read, () => null);
-    if (!took) missed.push(app);
-    return took ?? [];
-  };
-  const took = await Promise.all([
-    ask("Schedule", EVENTS, { from: day, to: day, limit: 100 }, a => eventsOn(a, day, !personal)),
-    ask("Focus", BLOCKS, { sinceDays: day === today ? 1 : 2, limit: 200 }, a => blocksOn(a, day)),
-    ask("the Board", ALL_TASKS, { ...(personal ? {} : { assignee: "me" }), limit: 500 }, a => finishedOn(a, day, personal)),
+async function readDay(day: string): Promise<DayTook> {
+  const here = await miniSources.actions(), shared = isTeamWorkspace(mini.context), missed: string[] = [];
+  // An app that is not here is simply absent; one that is and gave no answer is named.
+  const took = (app: string, actions: string[], answer: Promise<unknown>, read: (answer: unknown) => Took[] | null) => answer.then(a => {
+    const list = read(a);
+    if (!list && actions.some(id => here?.has(id))) missed.push(app);
+    return list ?? [];
+  });
+  const all = await Promise.all([
+    took("Schedule", [DAY_ACTION, EVENTS_ACTION], askEvents(miniSources, day, day), a => eventsOn(a, day, shared)),
+    took("Focus", [FOCUS_ACTION], askFocus(miniSources, new Date(`${day}T00:00:00`).getTime(), Date.now()), a => blocksOn(a, day)),
+    took("the Board", [TASKS_ACTION], askTasks(miniSources, !shared), a => finishedOn(a, day, !shared)),
   ]);
-  return { day, took: took.flat(), missed };
+  return { day, took: all.flat(), missed };
 }
 
 /** `day` null: nothing to read yet. */
-export function useDayTook(day: string | null, today: string, hour: number): { read: DayTook | null; again: () => void } {
+export function useDayTook(day: string | null, hour: number): { read: DayTook | null; again: () => void } {
   const [read, setRead] = useState<DayTook | null>(null);
   const turn = useRef(0);
-  const again = useCallback(() => { const mine = ++turn.current; if (day) void readDay(day, today).then(r => { if (mine === turn.current) setRead(r); }); }, [day, today]);
+  const again = useCallback(() => { const mine = ++turn.current; if (day) void readDay(day).then(r => { if (mine === turn.current) setRead(r); }); }, [day]);
   useEffect(() => {
     again();
     const off = mini.on("visibility", visible => { if (visible) again(); });

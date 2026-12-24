@@ -1,7 +1,8 @@
 // A habit kept with others in a team workspace or project (together.ts): the part on its own page, the list of the ones to keep too,
 // and the dialog that says what others will see before anything is shared. Who has not done it is never said.
 import { Button, BusyButton, Dialog, ErrorNote, NumberField, ProgressLine, useBump, useFlip } from "@mini/kit";
-import { useId, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { shortWeekday, weekdayName, weekdayOf } from "./days";
 import { Counted } from "./motion";
@@ -62,6 +63,14 @@ function CheerRow({ group, person, today, mayCheer, onCheer }: { group: Group; p
   );
 }
 
+/** While nobody else keeps it: opens Mini's discussion of the habit, where naming a teammate sends them the way to it. */
+function AskSomeone() {
+  const [can, setCan] = useState(false);
+  useEffect(() => mini.shared?.onInfo?.((info) => setCan(info.available)), []);
+  if (!can) return null;
+  return <div><Button icon="chat" onClick={() => mini.shared?.discuss()}>Ask someone to keep it too</Button></div>;
+}
+
 /** On the page of a habit kept together. */
 export function TogetherPart({ together, group, today, onCheer, onGoal }: { together: Together; group: Group; today: number; onCheer: (g: Group, p: Person) => void; onGoal: (g: Group) => void }) {
   const id = useId(), list = useRef<HTMLUListElement>(null);
@@ -74,6 +83,7 @@ export function TogetherPart({ together, group, today, onCheer, onGoal }: { toge
         <h2 id={id} class="t-title">Kept together</h2>
         <p class="muted">{rest.length ? `With ${names(rest)}, in ${together.place}` : `Nobody else keeps it yet. People in ${together.place} find it in Habits, under Together.`}</p>
       </div>
+      {!rest.length && together.mayKeep && <AskSomeone />}
       {cheered.length > 0 && mine && <p>{names(cheered.map((c) => c.name))} cheered you on for {mine.when}.</p>}
       {news.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none

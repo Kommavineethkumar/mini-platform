@@ -10,7 +10,6 @@ import { addDays } from "./planTimes";
 export const FILL_KEY = "labsFillHours";
 export const fillOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.[FILL_KEY] === true;
 
-export const EVENTS = "schedule.events.list.v1", BLOCKS = "focus.digest.list.v1";
 /** Yesterday is still offered until this many minutes into the next day. */
 export const YESTERDAY_UNTIL = 12 * HOUR;
 /** Less than this of an hour says nothing about it. */
@@ -46,16 +45,19 @@ function minuteOf(stamp: unknown, day: string): number | null {
   return m[1] < day ? 0 : m[1] > day ? DAY : at;
 }
 
-/** The events of `day` in Schedule's answer. `shared`: other people use it, so one with no word on whose it is may be anyone's. Null when it could not say. */
+/**
+ * The events of `day` in Schedule's answer. `shared`: other people use this workspace, so one with no word on whose it is may be
+ * anyone's, and an Only me event keeps its title to itself. Null when Schedule could not say.
+ */
 export function eventsOn(answer: unknown, day: string, shared: boolean): Took[] | null {
   const a = rec(answer);
   if (!a || !Array.isArray(a.events) || a.problem !== undefined) return null;
   return a.events.flatMap((x): Took[] => {
     const e = rec(x), from = minuteOf(e?.start, day), to = minuteOf(e?.end, day);
-    if (!e || from === null || to === null || to <= from || to - from > LONG || e.yours === false) return [];
-    const busy = e.busy === true, name = clean(e.title);
-    if (busy || !name) return [{ kind: "private", title: PRIVATE, from, to }];
-    return [{ kind: shared && e.yours !== true ? "team" : "meeting", title: name, from, to }];
+    const own = e?.mine ?? e?.yours, name = clean(e?.title);
+    if (!e || from === null || to === null || to <= from || to - from > LONG || own === false) return [];
+    if (e.busy === true || !name || (shared && e.private === true)) return [{ kind: "private", title: PRIVATE, from, to }];
+    return [{ kind: shared && own !== true ? "team" : "meeting", title: name, from, to }];
   });
 }
 
