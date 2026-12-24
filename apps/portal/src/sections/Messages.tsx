@@ -274,7 +274,7 @@ export function Messages() {
       setOpenId(s.nav.params.conversation);
       setFocus(s.nav.params.message || null);
     }
-  }, [s.nav.params.conversation, s.nav.params.message]);
+  }, [s.nav.params.conversation, s.nav.params.message, s.nav.params.at]);
   const openIdRef = useRef(openId);
   openIdRef.current = openId;
   const convsRef = useRef(convs);

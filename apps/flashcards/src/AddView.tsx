@@ -22,8 +22,8 @@ const SHOWN_BAD = 20;
 interface JustAdded extends Pair { undo: Added["undo"] }
 
 /** Adding cards: one after the other, or a whole list. */
-export function AddView({ deck, how, decks, stamp, draft, refresh, onHow, onDeck, onBack, onListAdded }: {
-  deck: string; how: "one" | "list"; decks: DeckRow[]; stamp: number; draft: MutableRef<Draft>; refresh: () => Promise<void>;
+export function AddView({ deck, how, decks, stamp, draft, forAll, refresh, onHow, onDeck, onBack, onListAdded }: {
+  deck: string; how: "one" | "list"; decks: DeckRow[]; stamp: number; draft: MutableRef<Draft>; /** Said of a deck whose new cards go to others as well. */ forAll: (deck: DeckRow) => string; refresh: () => Promise<void>;
   onHow: (how: "one" | "list") => void; onDeck: (deck: string) => void; onBack: () => void; onListAdded: (r: Added) => void;
 }) {
   const [d, setD] = useState<Draft>(draft.current);
@@ -35,7 +35,7 @@ export function AddView({ deck, how, decks, stamp, draft, refresh, onHow, onDeck
   const form = useRef<HTMLDivElement>(null);
   useKeepFocus(root);
   const chosen = decks.find((x) => x.id === deck);
-  const making = !chosen;
+  const making = !chosen, note = chosen ? forAll(chosen) : "";
   useEffect(() => { set({ deck: chosen?.id ?? "" }); }, [chosen?.id]);
   // The first field takes the focus: the name of a new deck, else the front or the list. Once it is drawn, since a pane that opens
   // with a text from another app is not in sight yet.
@@ -78,6 +78,7 @@ export function AddView({ deck, how, decks, stamp, draft, refresh, onHow, onDeck
             options={[...decks.map((x) => ({ value: x.id, label: x.name })), { value: NEW_DECK, label: "New deck" }]} />}
           {making && <Field label="Name of the deck" value={d.name} error={nameError} placeholder={decks.length ? "" : FIRST_DECK} onInput={(v) => { set({ name: v.slice(0, NAME_MAX) }); setNameError(""); }} onEnter={() => focusField(form.current, 1)} />}
         </div>
+        {note && <p class="muted">{note}</p>}
         {how === "one"
           ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} refresh={refresh} />
           : <PasteList d={d} set={set} deck={chosen?.id ?? ""} stamp={stamp} busy={busy} onAdd={(pairs) => add(pairs, (r) => { set({ list: "" }); onListAdded(r); })} />}

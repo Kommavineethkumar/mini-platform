@@ -782,7 +782,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "host.desktop" => crate::desktop_gate::review_label(&c.constraints),
         "vault" => "Ask you each time before it fills or lists your saved passwords and keys, or generates verification codes".into(),
         "model" => "Use your AI models".into(),
-        "condense" => "Shorten text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
+        "condense" => "Shorten or translate text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
         "notify" => "Show notifications".into(),
         "speech" => "Download speech models to this computer when you ask, and remove them".into(),
         "portal.api" => "Act on your organization's portal".into(),
