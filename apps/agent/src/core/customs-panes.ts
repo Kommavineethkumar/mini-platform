@@ -291,7 +291,7 @@ const OPENS_TAB: ReadonlySet<string> = new Set(["browser.navigate.v1", "browser.
  * The Browser's actions with an optional `tabId` that never fall back to the latest tab: a page watch reads the address in its own
  * input, signed in nowhere, and `tabId` only says which tab the person has it open in, so that a private one is refused.
  */
-export const NO_LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set(["browser.watch.create.v1", "browser.watch.edit.v1"]);
+export const NO_LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set(["browser.watch.create.v1", "browser.watch.edit.v1", "browser.watch.try.v1"]);
 
 /** Does some Room that `here` is walled from hold a Browser tab? */
 export function walledTabsFor(rooms: PaneRooms, here: RoomTag): boolean {

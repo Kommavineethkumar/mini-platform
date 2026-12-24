@@ -392,7 +392,7 @@ export interface IntentDataMap {
   "share.text": { text: string; title?: string; back?: IntentBack };
   "share.url": { url: string; title?: string; excerpt?: string; back?: IntentBack };
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string; /** What it is called, for a person. */ title?: string; /** The page a picture is on. */ url?: string; back?: IntentBack };
-  "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean };
+  "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean; /** Go to the person's own tab that shows this page already, at the words in `quote`; a tab opens only when there is none. Only `true` counts; an older Browser opens a tab. */ again?: boolean; quote?: string };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
   "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string; back?: IntentBack };
   "create.task": { title: string; notes?: string; due?: string | number; back?: IntentBack };
@@ -1148,6 +1148,8 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
+  // app → shell, the item this view shows that can be linked to items of other apps (docs/design/item-links.md), or `null`. An older shell ignores it.
+  | { mini: 1; type: "shared.linkable"; item: SharedItem | null }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   // `mini.shared.pick` (app → shell, right after a press in that frame): the person chooses one of the team's items in Mini's own list. The
   // answer has the one they chose, or `null`: closed, not asked by a press, or another list is open. An older shell does not answer.

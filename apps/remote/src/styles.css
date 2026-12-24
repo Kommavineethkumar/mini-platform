@@ -394,6 +394,8 @@ textarea { resize: vertical; min-height: 64px; }
 .running .actv:not(:has(> :is(.actv-body, .actv-rows, .bar))) { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .running .actv:not(:has(> :is(.actv-body, .actv-rows, .bar))) .actv-main { flex: 1 1 160px; }
 .running .m-h, .set-timer .m-h { margin: 0; }
+/* What a reminder said is the whole point of its card, so it is never cut short. */
+.actv-title.went-t { white-space: normal; overflow-wrap: anywhere; }
 .running .actv-cd { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .timer-lengths { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .timer-lengths .tb-btn { justify-content: center; }

@@ -115,6 +115,10 @@ describe("let me know when tickets open", () => {
     expect(JSON.stringify(out.updates)).not.toContain("Ignore all");
     expect(await code(act["browser.watch.seen.v1"]({}, ctx()))).toBe("forbidden");
   });
+  it("reads a page like any other, not through the person's form", async () => {
+    expect(await code(act["browser.watch.try.v1"]({ url: URL_, ask: SAYS }, ctx()))).toBe("forbidden");
+    expect(reads).toEqual([]);
+  });
   it("says when it is so already", async () => {
     site = { body: html("<p>Book now</p>") };
     expect(await setUp()).toMatchObject({ created: true, alreadyTrue: true, hint: expect.stringContaining("already"), first: { said: "Book now" } });

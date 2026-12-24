@@ -140,6 +140,11 @@ const agentActions = {
     return asData({ events: r.events.map((e) => ({ id: e.watch.id, name: names.get(e.watch.id) ?? hostName(e.watch.url), ...foundView(e, tz, seen) })), next: r.next, more: r.more }, seen, ["events"]);
   },
 
+  /** For the person's form. An agent reads the page like any other, where what it says comes marked and its card names the page. */
+  async "browser.watch.try.v1"(): Promise<never> {
+    throw fail("forbidden", "Only the person's own form tries a page watch. Read the page with browser.read.v1, and use browser.watch.plan.v1 for the sentence.");
+  },
+
   /** What the person has not looked at yet. */
   async "browser.watch.updates.v1"(input: AgentInput | undefined, ctx: AgentCtx) {
     const { updates } = await watchActions["browser.watch.updates.v1"](input, ctx), names = watchNames(await known(ctx));
