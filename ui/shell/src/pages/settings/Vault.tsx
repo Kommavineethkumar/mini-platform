@@ -120,7 +120,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
           ))}</div>}
       </div>
       {/* With an empty list there is nothing to pick, and the list says what to do: a second empty beside it would only repeat it. */}
-      <div ref={detail} style={{ flex: "3 1 320px", minWidth: 0, ...(!current && shown.length === 0 ? { display: "none" } : {}) }}>
+      <div ref={detail} class="vault-detail" style={{ flex: "3 1 320px", minWidth: 0, ...(!current && shown.length === 0 ? { display: "none" } : {}) }}>
         {current ? <Detail key={current.id} item={current} toast={props.toast} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
           : <div style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
       </div>
@@ -178,9 +178,9 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
   const kind = KINDS.find((k) => k.value === (item.kind === "portal_token" ? "api_key" : item.kind));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
+      <div class="vault-head">
         <Avatar name={item.title} size={40} />
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div>
           <div style={{ fontSize: textPx(17), fontWeight: 650, overflowWrap: "anywhere" }}>{item.title}</div>
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt).replace("Just", "just").replace("Yesterday", "yesterday")}</div>
         </div>
