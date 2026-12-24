@@ -62,6 +62,13 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* A long name takes a second line: a cut one ("Mini's resource u…") is the thing being decided on. */
 .adm-queue-main .pt-touch-name { white-space: normal; line-height: 1.25; }
 
+/* Devices: one that waits for an answer. Its two buttons go under its name when both do not fit beside it. */
+.adm-wait { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-25); padding: var(--sp-3); }
+.adm-wait-words { flex: 1 1 200px; min-width: 0; line-height: 1.35; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.adm-wait-words > b { display: block; font-weight: var(--fw-semibold); }
+.adm-wait-words > .muted { font-size: var(--pt-fs-sm); }
+.adm-wait-acts { display: inline-flex; gap: var(--sp-15); margin-left: auto; }
+
 /* Catalog's view picker: never inside a scroller, which would cut the field's lower edge. */
 .adm-show { display: flex; }
 
