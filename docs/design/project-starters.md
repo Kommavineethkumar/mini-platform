@@ -196,7 +196,8 @@ everybody in it reads them (`frame/MeetTeamDialog.tsx`).
 * **What is kept.** One entry `about-<person>` in the workspace's `about` room. Viewers can read but not write. Somebody who left is
   not shown.
 
-The rules are in `state/aboutPeople.ts` (pure), what is read and written in `state/aboutStore.ts`.
+What is kept is in `sdk/types/aboutPeople.ts`, how it is said in `state/aboutPeople.ts` (both pure), what is read and written in `state/aboutStore.ts`.
+Agents read it with who is on the team, and find somebody by it.
 
 ## The words you use
 

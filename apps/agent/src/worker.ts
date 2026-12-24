@@ -2802,8 +2802,8 @@ export default {
       title: conv.title,
       fileName: exportFileName(conv.title),
       markdown: chatMarkdown(conv, runs, { steps: input.steps !== false, date: true, ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}) }),
-      messages: conv.items.filter((it) => it.kind === "user").length,
-      answers: conv.items.filter((it) => it.kind === "run").length,
+      messages: conv.items.filter((it) => it.kind === "user").length + (conv.brought?.turns.filter((t) => t.who === "you").length ?? 0),
+      answers: conv.items.filter((it) => it.kind === "run").length + (conv.brought?.turns.filter((t) => t.who === "them").length ?? 0),
     };
   },
 

@@ -104,7 +104,7 @@ describe("Study", () => {
     const api = { on: true, lab: true, storedAt: null, goTo: () => {}, keeps: true, loaded: true, study, map: studyMap(study, []), open: true, setOpen: () => {}, focus, setFocus, fresh: null, excerpt: () => {},
       change: (fn: (s: Study) => Study) => setStudy(fn), go: () => {}, mapInCanvas: () => {}, arrive: () => {}, scroller: null } satisfies StudyApi;
     const all = { offered: false, scope: "this" as const, setScope: () => {}, query: "", setQuery: () => {}, found: [], missing: new Set<string>(), at: { path: "cells.pdf", id: null }, picked: new Set<string>(), pick: () => {}, chosen: [], go: async () => {}, countOf: () => 0, find: () => {} };
-    return <StudyPanel api={api} title="Cells" path="cells.pdf" all={all} share={{ toNotes: () => {}, ask: () => {}, toBoard: () => {}, copy: () => {}, copyOne: () => {}, send: () => {} }} onClose={() => {}} onGoChapter={() => {}} />;
+    return <StudyPanel api={api} title="Cells" path="cells.pdf" all={all} share={{ toNotes: () => {}, ask: () => {}, toBoard: () => {}, copy: () => {}, save: () => {}, copyOne: () => {}, send: () => {} }} onClose={() => {}} onGoChapter={() => {}} />;
   }
   const quote = () => at().closest(".study-card")?.querySelector("blockquote")?.textContent;
   it("keeps the keyboard on the card that is hung under another, and goes to the next one after a removal", async () => {
