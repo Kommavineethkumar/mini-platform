@@ -4,7 +4,7 @@
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
 import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, ItemLinks, Words, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
@@ -395,6 +395,7 @@ export function Messages() {
   const filtering = !!q.trim() || unreadOnly || (brief && (attention !== "all" || triage.place !== "in"));
   const [itemsUnfolded, foldItems] = useFold("messages-items", items.some((c) => c.id === openId) || !people.length, openId ?? "");
   const itemsOpen = filtering || itemsUnfolded;
+  const unreadCount = convs.filter((c) => unreadOf(c, me) > 0).length;
   const itemsUnread = items.reduce((n, c) => n + unreadOf(c, me), 0);
   const listed = itemsOpen ? [...people, ...items] : people;
   const unreadEmpty = !convs.length
@@ -593,7 +594,9 @@ export function Messages() {
   const list = (
     <section ref={listRef} class="msg-list" aria-label="Conversations">
       <div class="msg-list-head">
-        <h1 class={brief ? "msg-h1 msg-h1-brief" : "msg-h1"}>Messages</h1>
+        {/* As on every page: in the shell the tab already says where this is, so the title is there for a screen reader alone. */}
+        <h1 class={inShell() ? "sr-only" : "msg-h1 t-head"}>Messages</h1>
+        {!brief && state === "ready" && convs.length > 0 && <span class="muted msg-sum">{unreadCount ? <><span class="num">{unreadCount}</span> unread</> : "Nothing unread"}</span>}
         {brief && convs.length > 0 && <TriageSum t={triage} />}
         {/* With nothing here yet, "Start a conversation" below is the one to press. */}
         <Button size="sm" kind={state === "ready" && !error && !convs.length ? undefined : "primary"} icon="plus" onClick={() => setCreating("dm")}>New</Button>
