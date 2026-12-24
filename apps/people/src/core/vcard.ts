@@ -12,6 +12,7 @@
 //
 // Not written: `starred`. It is the person's private mark in Mini, and a contacts file is made to be handed on. The card's id and times stay here too.
 import { LIMITS, type Contact, type Detail, type Draft, type FileRead, type NamedDay, type YearDay } from "../types";
+import { zoneOf } from "./zones";
 
 // ------------------------------------------------------------------ text and limits
 
@@ -183,6 +184,11 @@ export class Card {
     if (!s || s.startsWith("* ") || s.toLowerCase() === "mycontacts") return;
     const { tags } = this.draft;
     if (!tags.some((t) => t.toLowerCase() === s.toLowerCase()) && !this.full(tags, LIMITS.tags)) tags.push(s);
+  }
+  /** A time zone by its name. "-05:00" says how far it was on the day of writing and not whether that changes in summer: left out and counted. */
+  zone(value: string): void {
+    const zone = zoneOf(oneLine(value));
+    if (zone) this.draft.zone ??= zone; else this.leave("unclear time zone");
   }
   /** A birthday (no label) or a named day. A day that cannot be told is left out and counted. */
   day(read: DayRead, label?: string): void {
@@ -382,6 +388,7 @@ function fill(card: Card, props: Prop[]): void {
       case "ANNIVERSARY": case "X-ANNIVERSARY": case "X-MS-ANNIVERSARY": case "X-EVOLUTION-ANNIVERSARY": case "X-ABDATE":
         if (p.value.trim()) card.day(cardDay(p), appleDayLabel(labels.get(p.group) ?? "") || (p.name === "X-ABDATE" ? "Date" : "Anniversary"));
         break;
+      case "TZ": if (p.value.trim()) card.zone(textOf(p)); break;
       case "X-ANDROID-CUSTOM": {
         const [kind, value = "", type, label] = partsOf(p, ";");
         if (kind.endsWith("/nickname") && !card.has("nickname")) card.text("nickname", value);
@@ -520,6 +527,8 @@ export function writeVcard(people: Contact[], short = false): string {
     details(c.addresses, "ADR", (s) => `;;${escapeText(oneLine(s))};;;;`);
     if (c.birthday) out.push(`BDAY${dayValue(c.birthday)}`);
     for (const d of c.dates) labelled(`X-ABDATE${dayValue(d)}`, d.label);
+    // In 3.0 a TZ is an offset unless it says that it is text.
+    if (c.zone) out.push(`TZ;VALUE=text:${escapeText(c.zone)}`);
     if (c.about) out.push(`NOTE:${escapeText(c.about)}`);
     if (c.tags.length) out.push(`CATEGORIES:${c.tags.map((t) => escapeText(oneLine(t))).join(",")}`);
     out.push("END:VCARD");

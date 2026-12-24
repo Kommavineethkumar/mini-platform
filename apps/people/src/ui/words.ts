@@ -2,6 +2,7 @@
 import { dayWords } from "../core/days";
 import { SEARCH_MOST } from "../core/keepintouch";
 import { byName, compareNames, initialOf } from "../core/keys";
+import { zoneName } from "../core/zones";
 import type { Contact, Draft, FileRead, ImportPlan, SamePair, TypedKind } from "../types";
 
 /** What a card is called when it has no name: the next best thing it holds. */
@@ -102,7 +103,7 @@ export function importButton(add: number, fill: number): string {
 }
 
 // ---------------------------------------------------------------- a card as rows
-export type FactKind = "nickname" | "role" | "company" | "phone" | "email" | "birthday" | "date" | "address" | "link" | "tag" | "about";
+export type FactKind = "nickname" | "role" | "company" | "phone" | "email" | "birthday" | "date" | "zone" | "address" | "link" | "tag" | "about";
 export interface Fact { kind: FactKind; label: string; value: string }
 export const KIND_WORD: Record<TypedKind, string> = { name: "Name", nickname: "Nickname", email: "Email", phone: "Phone", link: "Link", address: "Address", company: "Company", role: "Role", birthday: "Birthday", tag: "Tag", about: "About" };
 
@@ -117,6 +118,7 @@ export function factsOf(c: Draft): Fact[] {
   for (const d of c.emails) one("email", "Email", d.value);
   if (c.birthday) one("birthday", "Birthday", dayWords(c.birthday));
   for (const d of c.dates) one("date", d.label || "Date", dayWords(d));
+  if (c.zone) one("zone", "Time zone", zoneName(c.zone));
   for (const d of c.addresses) one("address", "Address", d.value);
   for (const d of c.links) one("link", "Link", d.value);
   if (c.tags.length) one("tag", c.tags.length === 1 ? "Tag" : "Tags", c.tags.join(", "));

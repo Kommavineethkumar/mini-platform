@@ -30,6 +30,8 @@ export interface Contact {
   tags: string[];
   birthday?: YearDay;
   dates: NamedDay[];
+  /** Where they are, as a time zone the person chose: "Europe/Stockholm" (core/zones.ts). */
+  zone?: string;
   starred?: boolean;
   /** Where the card came from: typed here, or a file by name. */
   from?: { kind: "typed" } | { kind: "file"; name: string };

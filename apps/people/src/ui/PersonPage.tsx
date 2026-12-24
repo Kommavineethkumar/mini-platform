@@ -13,6 +13,7 @@ import { howSoon } from "./days";
 import { dayProblem, type Form, formOf, PersonFields, tidyForm } from "./PersonFields";
 import { KeepInTouchSection, type KeepInTouchProps } from "./KeepInTouchSection";
 import { StarMark } from "./PeopleList";
+import { TheirTime } from "./TheirTime";
 import { TogetherSection } from "./TogetherSection";
 import { firstWord, shownName } from "./words";
 
@@ -85,6 +86,7 @@ export function PersonPage(p: PersonPageProps) {
         <div class="pp-who-text">
           <h1><bdi>{name}</bdi>{c.nickname && c.nickname !== name && <> <bdi class="pp-who-nick">{c.nickname}</bdi></>}{p.mine && <> <span class="pp-you"><Pill>You</Pill></span></>}</h1>
           {work && <p><bdi>{work}</bdi></p>}
+          {c.zone && !p.mine && <TheirTime zone={c.zone} />}
         </div>
       </div>
       {error && <ErrorNote error={error} />}
