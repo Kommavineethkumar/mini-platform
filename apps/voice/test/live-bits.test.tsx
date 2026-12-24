@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setOverlayHold, setOverlayReady } from "@mini/kit";
 import { closingSeconds, emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, closingAnnouncement, historyId, keepView, replayMessage, wordsLabel } from "../src/core/liveBits";
+import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, closingAnnouncement, historyId, keepView, replayMessage, wordsToSend, wordsLabel } from "../src/core/liveBits";
 import { ClosingCountdown, HistoryList } from "../src/ui/LiveBits";
 /** The value, or a failed test when it is missing (in place of a non-null assertion). */
 const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
@@ -111,6 +111,26 @@ describe("HistoryList (VOI-06)", () => {
     expect(onKeep).toHaveBeenCalledWith("what's on today?");
     expect(keepView("  what's on today? ")).toEqual({ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "Said to Voice", text: "what's on today?", app: "Voice", kind: "transcript", prefer: "page" } } });
     expect(keepView("   ")).toBeNull();
+  });
+  it("Send to… hands on what was said with the answer, and asks for the whole of a long one", async () => {
+    const onSend = vi.fn(), words = "word ".repeat(60).trim();
+    const call = vi.fn(async (name: string) => (name === "words" ? { text: `${words} and the end`, reply: "Done." } : undefined));
+    const rows = [...history, { id: "h1", text: words.slice(0, 200), at: 1, agent: "done", reply: "Done." }];
+    const r = await mount(<HistoryList s={state({ history: rows })} call={call as never} pill={() => null} onOpenAgent={vi.fn()} onSend={onSend} />);
+    await openMore(r, "what's on today?");
+    await act(async () => { must(menuItem("Send to…")).click(); });
+    expect(onSend).toHaveBeenLastCalledWith("what's on today?", "Design crit at 3:00.");
+    expect(call).not.toHaveBeenCalled();
+    await openMore(r, words.slice(0, 200));
+    await act(async () => { must(menuItem("Send to…")).click(); await Promise.resolve(); });
+    expect(call).toHaveBeenCalledWith("words", { id: "h1" });
+    expect(onSend).toHaveBeenLastCalledWith(`${words} and the end`, "Done.");
+  });
+  it("names what is sent by its first words", () => {
+    expect(wordsToSend(" Rerun the\nfailing shard ", "On it.")).toEqual({ title: "Rerun the failing shard", text: "Rerun the\nfailing shard\n\nMini answered: On it." });
+    expect(wordsToSend("Hello", "", "Scout")).toEqual({ title: "Hello", text: "Hello" });
+    expect(must(wordsToSend("word ".repeat(60), "")).title.length).toBeLessThanOrEqual(80);
+    expect(wordsToSend("  ", "x")).toBeNull();
   });
   it("has no Keep in Notes without a place to keep it (an older host view)", async () => {
     const bare = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);

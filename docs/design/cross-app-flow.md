@@ -151,6 +151,19 @@ boards it was put on (`boards`, `work.feedback.canvas` 1.7), so its "Where this 
 board" where the board lacks newer cards ("Where this session is" in [trail.md](trail.md)); Update on such a row opens the board with
 its own "Bring them in" offer ready ("Update from the session" in [trail.md](trail.md)). See [trail.md](trail.md).
 
+## Voice: read aloud, and what you said goes on
+
+Voice takes `share.text` and `share.url` ("Read aloud", its main view) and sends `share.text` with Mini's chooser (`choose: true`).
+
+| Exit or arrival (file) | Entry point | What crosses | Left out | Tests |
+|---|---|---|---|---|
+| in: `apps/voice/src/core/readAloud.ts` `readArrival`, `ui/useReader.ts` | "Send to…" in any app, then Read aloud | `text`, `title`, `back` (`share.text`); `url`, `title`, `excerpt`, `back` (`share.url`, http(s) only), each cut to size; the sender is the host's `from`, never the data | every other field; nothing is spoken until the person presses Play | `apps/voice/test/readAloud.test.ts`, `reader.ui.test.tsx` |
+| in, to a speech provider: `core/reading.ts` through `platform/host.ts` `tts` | Play, only when the person picked a provider under Speak with (or this device has no voice of its own and one is set up) | one sentence at a time, and the next one ahead, to `model/speak`; the reader says "Read by <name>. The text is sent there to be spoken." | the title of the sending app, the address, the rest of the text until it is reached | `reader.ui.test.tsx`, `servertts.test.ts` |
+| kept on this device: `core/readKept.ts` (`voice.read.list`, `voice.read.text.<id>`) | Play | title, sending app, place, `back`, and the text while it is unfinished; at most 5, gone at the end of the text, on Remove, and after 3 days (also by the host's sweep, manifest `retention`) | a text nobody pressed Play on; a finished one | `readKept.test.ts` |
+| out: `ui/Main.tsx` `sendWords`, `core/liveBits.ts` `wordsToSend` | a Recent row's More, "Send to…"; "Your words were not sent", Send to… | `{ title, text }`: what was said, and "Mini answered: …" when it did. No `back`: a request has no place of its own to open again | the bot's id, the session, any recording | `live-bits.test.tsx` |
+| out: `ui/Messages.tsx` `sendMessage` | a voice message's More, "Send to…" | `{ title, text, back: { view: "main", params: { message } } }`; Voice shows that message again while it is kept | the bot's id, whether it was heard | `live-bits.test.tsx`, `reader.ui.test.tsx` |
+| out: `ui/Debrief.tsx` `send`, `core/debrief.ts` `debriefMarkdown` | a debrief draft, "Send to…" | `{ title, text }` as markdown: Summary, Open questions, Tasks as `- [ ]` lines, and the checked transcript lines only when switched on. Decided by `leaving`, the same function the project preview uses | the recording, unticked lines, removed excerpts and every line that came from one; held back while something that looks like a secret is in it | `debrief.test.ts`, `debrief-ui.test.tsx` |
+
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.

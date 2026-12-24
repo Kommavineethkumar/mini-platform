@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself.",
+  "description": "Talk to Mini, and have it read to you. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud, and reads any text aloud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -34,6 +34,10 @@
       ],
       "default": "topbar-island"
     }
+  ],
+  "intents": [
+    { "intent": "share.text", "title": "Read aloud", "view": "main" },
+    { "intent": "share.url", "title": "Read aloud", "view": "main" }
   ],
   "actions": [
     {
@@ -75,7 +79,7 @@
     {
       "id": "voice.stop.v1",
       "title": "Stop talking or listening",
-      "description": "Stops any spoken reply and cancels a recording in progress.",
+      "description": "Stops any spoken reply or text being read aloud, and cancels a recording in progress.",
       "input": {
         "type": "object",
         "properties": {}
@@ -239,7 +243,7 @@
   "capabilities": [
     {
       "id": "model",
-      "reason": "Turn your speech into text, and read replies aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and reply text go only to that provider."
+      "reason": "Turn your speech into text, and read replies and texts aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and the text to speak go only to that provider."
     },
     {
       "id": "shell.views",
@@ -251,7 +255,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. No recording is kept."
+      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. No recording is kept."
     },
     {
       "id": "actions.invoke",
@@ -263,7 +267,7 @@
     },
     {
       "id": "notify",
-      "reason": "Show \"Listening\" in the island while a voice session is on."
+      "reason": "Show \"Listening\" in the island while a voice session is on, and \"Reading aloud\" with a Stop button while a text is read."
     }
   ],
   "settings": [
@@ -400,6 +404,11 @@
     {
       "prefix": "voice.messages",
       "class": "transcripts"
+    },
+    {
+      "prefix": "voice.read.",
+      "class": "transcripts",
+      "days": 3
     }
   ],
   "roles": [

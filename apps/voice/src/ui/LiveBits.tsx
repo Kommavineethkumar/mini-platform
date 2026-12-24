@@ -76,10 +76,10 @@ export function CallClock({ since, now = Date.now }: { since: number; now?: () =
 
 /**
  * What was asked lately. Each row has one quiet More button (shown on hover or focus, always on touch) with Replay answer (Mini's
- * answer, spoken again through the same path as any reply, `say`), Keep in Notes and Stop this session (only on the session that is
+ * answer, spoken again through the same path as any reply, `say`), Copy, Keep in Notes, Send to… and Stop this session (only on the session that is
  * still open, `end`). Open Agent is said once, on the heading row. The outcome is said politely in one place.
  */
-export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; empty?: boolean }) {
+export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; /** "Send to…": what was said and what came back, whole. */ onSend?: (heard: string, reply: string) => void; empty?: boolean }) {
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   /** The answers opened up: a row shows two lines of one until then. `cut` is whether the open menu's row has more to show. */
@@ -100,6 +100,14 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty 
     const ok = await copyIt(heard).catch(() => false);
     setMsg(ok ? COPIED : COPY_FAILED);
   };
+  // The published rows are cut to fit (`fitVoiceSession`): what goes to a note, the clipboard or another app is asked for whole.
+  const withWords = (h: { id: string; text: string; reply: string }, run: (h: { text: string; reply: string }) => void) => {
+    if (h.text.length < 80 && h.reply.length < 120) { run(h); return; }
+    void call("words", { id: h.id }).then((r) => {
+      const w = r as { text?: unknown; reply?: unknown } | null | undefined;
+      run({ text: typeof w?.text === "string" && w.text ? w.text : h.text, reply: typeof w?.reply === "string" ? w.reply : h.reply });
+    }, () => run(h));
+  };
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   return (
     <>
@@ -108,6 +116,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty 
         {s.history.map((h) => {
           const keep = onKeep && h.text.trim() ? onKeep : null;
           const copyIt = onCopy && h.text.trim() ? onCopy : null;
+          const send = onSend && h.text.trim() ? onSend : null;
           const open = h.id === openId;
           const shown = menu?.id === h.id;
           return (
@@ -116,7 +125,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty 
               {h.reply && <div class={`a faint${whole.includes(h.id) ? " whole" : ""}`}>{h.reply}</div>}
               <div class="meta">
                 {pill(h.agent)}<span class="faint num" title={new Date(h.at).toLocaleString()}>{ago(h.at)}</span>{wordsLabel(h.text) && <span class="faint num hist-words">· {wordsLabel(h.text)}</span>}<span style={{ flex: 1 }} />
-                {(h.reply || keep || copyIt || open) && (
+                {(h.reply || keep || copyIt || send || open) && (
                   <span class="hist-more" data-open={shown ? "" : undefined}>
                     <IconButton icon="more" label={`More for “${h.text}”`} haspopup="menu" expanded={shown}
                       onClick={(e) => { const b = e.currentTarget as HTMLElement, r = b.getBoundingClientRect(), a = b.closest("li")?.querySelector(".a"); setCut(!!a && a.scrollHeight > a.clientHeight + 1); setMenu(shown ? null : { id: h.id, x: r.right - 200, y: r.bottom + 4 }); }} />
@@ -127,9 +136,10 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty 
                 <Popover x={menu.x} y={menu.y} width={200} label={`More for “${h.text}”`} onClose={() => setMenu(null)}>
                   {(cut || whole.includes(h.id)) && <MenuItem icon={whole.includes(h.id) ? "up" : "down"} onClick={pick(() => setWhole((w) => (w.includes(h.id) ? w.filter((x) => x !== h.id) : [...w, h.id])))}>{whole.includes(h.id) ? "Show less" : "Show more of the answer"}</MenuItem>}
                   {h.reply && <MenuItem icon="speaker" onClick={pick(() => void replay(h.reply))}>Replay answer</MenuItem>}
-                  {copyIt && <MenuItem icon="copy" onClick={pick(() => void copy(copyIt, h.text))}>{COPY_LABEL}</MenuItem>}
-                  {keep && <MenuItem icon="note" onClick={pick(() => keep(h.text))}>{KEEP_LABEL}</MenuItem>}
-                  {open && (h.reply || keep || copyIt) && <MenuSep />}
+                  {copyIt && <MenuItem icon="copy" onClick={pick(() => withWords(h, (w) => void copy(copyIt, w.text)))}>{COPY_LABEL}</MenuItem>}
+                  {keep && <MenuItem icon="note" onClick={pick(() => withWords(h, (w) => keep(w.text)))}>{KEEP_LABEL}</MenuItem>}
+                  {send && <MenuItem icon="send" onClick={pick(() => withWords(h, (w) => send(w.text, w.reply)))}>Send to…</MenuItem>}
+                  {open && (h.reply || keep || copyIt || send) && <MenuSep />}
                   {open && <MenuItem icon="stop" onClick={pick(() => void stop())}>Stop this session</MenuItem>}
                 </Popover>
               )}
