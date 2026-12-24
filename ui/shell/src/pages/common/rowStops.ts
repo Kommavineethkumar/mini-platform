@@ -51,14 +51,14 @@ export function useRowStops(box: () => HTMLElement | null | undefined, rows: str
     const follow = (e: FocusEvent) => { const r = (e.target as HTMLElement).closest<HTMLElement>(rows); if (r && r !== last && root.contains(r)) { last = r; set(); } };
     const move = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
-      const all = list(), b = e.target as HTMLElement, at = all.findIndex((r) => r.contains(b)), here = at < 0 ? [] : controls(all[at]!);
+      const all = list(), b = e.target as HTMLElement, at = all.findIndex((r) => r.contains(b)), row = all[at], here = row ? controls(row) : [];
       const to = here.includes(b) ? listStep(e.key, at, all.length) : null;
       if (to === null) return;
       e.preventDefault();
       const step = e.key === "ArrowDown" || e.key === "Home" ? 1 : -1;
       // A row where nothing can be pressed now is passed over.
-      for (let i = to; all[i] && i !== at; i += step) {
-        const can = usable(all[i]!);
+      for (let i = to, r = all[i]; r && i !== at; i += step, r = all[i]) {
+        const can = usable(r);
         if (!can.length) continue;
         (twin(b, here, can) ?? can[0])?.focus();
         return;
