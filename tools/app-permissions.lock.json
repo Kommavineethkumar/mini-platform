@@ -455,7 +455,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.17.0",
+    "version": "1.18.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},

@@ -252,6 +252,16 @@ Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, 
 - **Each person's app clears that person's own marks** that no longer count, with their next tick. Nobody else's are touched.
 - **A command in a list is text.** It goes to the reader's own prompt when they press for it, as one line, and never runs by that. What a terminal prints is not part of a runbook and is not read for it.
 
+### Saying who runs a shared recipe
+
+Added 2026-12-24 (`apps/recipes/src/teamRuns.ts`, `ui/Runners.tsx`). Someone whose routine runs a shared recipe can say so, so that three people do not send the team the same weekly summary. The rules hold for any line in which a person says what they keep doing for the team.
+
+- **The entry.** `runs~<shared recipe>~<person>` in the room `recipe-library`: `{ v: 1, kind: "runs", by, when }`. It counts only when the Portal's `by` is the person its id ends with. `when` is the sentence the person saw before it went ("Every Monday at 9:00 AM (India Standard Time)"), with all their routines for that recipe in one. The routine's name, inputs, runs and ids do not go, nor the name of a recipe it runs after. An older Recipes leaves the entry out as something it does not know.
+- **Where it shows.** On the shared recipe, "Who runs this", with the newest result that person shared from it (a `result~` entry whose `from` is the recipe's key). Beside the times of a new routine for it, where it stops nobody.
+- **It does not follow the routine.** A routine runs on one computer and can change with no window open, and nothing goes to the team without a press. So the dialog says that the line stays as it is, and Recipes compares it with the routines whenever it shows them: a line that no longer fits is offered under Routines and on the shared recipe ("Tell the team the new time…", "Tell the team you stopped") until it is pressed. This also covers a routine that was paused after failures, by an agent or with its recipe.
+- **Another computer of the same person** has no such routine, and that is not a change. Which lines were told from here is kept on the device (`team-runs:`), and only those are offered under Routines.
+- **Stopping deletes the entry.** Nothing says that somebody used to run it. A line whose recipe is no longer shared is shown nowhere, and its writer's app clears it with that person's next suggestion, answer or line.
+
 ### Something said to the team
 
 Added 2026-12-24 with Voice 2.11.0 (`apps/voice/src/core/teamSay.ts`, `session/sayTeam.ts`, `ui/Said.tsx`). A person speaks or types a message, reads it, and sends it to everyone in the workspace or project; teammates read it or have it read aloud.
