@@ -132,7 +132,7 @@ export type ScrubItem =
   | { kind: "topbar"; entry: TopbarEntry }
   | { kind: "pin" | "quick" | "input"; action: RemoteActionSchema };
 
-/** The bar's actions in order (top bar, pinned, one tap, input), split into what the scrubber shows and the rest. */
+/** The bar's actions in order (top bar, pinned, one tap, input, then what only reads), split into what the scrubber shows and the rest. */
 export function splitScrub(layout: ActionLayout, max = SCRUB_MAX): { shown: ScrubItem[]; more: ScrubItem[] } {
   const all: ScrubItem[] = [
     ...layout.topbar.map((entry) => ({ kind: "topbar" as const, entry })),
@@ -140,7 +140,8 @@ export function splitScrub(layout: ActionLayout, max = SCRUB_MAX): { shown: Scru
     ...layout.quick.map((action) => ({ kind: "quick" as const, action })),
     ...layout.inputs.map((action) => ({ kind: "input" as const, action })),
   ];
-  return { shown: all.slice(0, max), more: all.slice(max) };
+  // Readers are never on the bar: they wait at the end of More, and a pinned one shows as any pin does.
+  return { shown: all.slice(0, max), more: [...all.slice(max), ...layout.readers.map((action) => ({ kind: "quick" as const, action }))] };
 }
 
 const scrubKey = (it: ScrubItem) => (it.kind === "topbar" ? `tb:${it.entry.topbar.id}` : `act:${it.action.id}`);

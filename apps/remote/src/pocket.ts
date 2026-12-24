@@ -100,6 +100,7 @@ export function pocketCommands(layout: ActionLayout): PocketCommand[] {
   for (const a of layout.quick) add(fromAction(a, "quick"));
   for (const a of layout.inputs) add(fromAction(a, "input"));
   topbar(false);
+  for (const a of layout.readers) add(fromAction(a, "quick"));
   return out;
 }
 
