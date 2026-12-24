@@ -6,6 +6,7 @@ import { watchGravity } from "./gravitySoon";
 import { watchOthers } from "./useOtherPlaces";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
 import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, isPerson, runCreate, runUndo, takeBackTyped, withWayBack, type Say } from "./askedEvent";
+import { DAY_SAVE_ACTION, runSave } from "./daySave";
 import { FREE_ACTION, RESTORE_ACTION, runFree, runRestore } from "./freeForApp";
 import { TypedLine, UNDO, addedWords } from "./typedAsk";
 import { POINT_ADD, POINT_UNDO, runAddPoint, runTakePoint } from "./sharePoint";
@@ -14,6 +15,7 @@ import { localeHour12, localeWeekStart } from "./locale";
 import { watchReminderJoin } from "./reminderJoin";
 import { watchCardNotes } from "./aroundPress";
 import { watchCardReady } from "./readyPress";
+import { watchCardFocus } from "./focusCard";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -44,6 +46,8 @@ mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
 mini.handle(POINT_ADD, (input: unknown, ctx) => runAddPoint(input, ctx.actor, ctx.task));
 mini.handle(POINT_UNDO, (input: unknown, ctx) => runTakePoint(input, ctx.actor, ctx.task));
 mini.handle(UNDO_ACTION, (input: unknown, ctx) => runUndo(input, ctx.actor, undefined, undefined, ctx.task));
+// A day plan the Agent worked out (dayPlan.ts), once the person agreed to it.
+mini.handle(DAY_SAVE_ACTION, (input: unknown) => runSave(input));
 // Board frees the time of a task that is done, and puts it back (freeForApp.ts).
 mini.handle(FREE_ACTION, (input: unknown, ctx) => runFree(input, ctx.actor, ctx.task));
 mini.handle(RESTORE_ACTION, (input: unknown, ctx) => runRestore(input, ctx.actor, ctx.task));
@@ -63,6 +67,8 @@ watchReminderJoin(mini, (text) => mini.ui.toastError(text));
 watchCardNotes(mini, (text) => mini.ui.toastError(text));
 // And the button that opens what was wanted ready (readyPress.ts, Labs).
 watchCardReady(mini, (text, wrong) => { if (wrong) mini.ui.toastError(text); else mini.ui.toast(text); });
+// And "Start focus" for a block of a day plan (focusCard.ts).
+watchCardFocus(mini, (text, wrong) => { if (wrong) mini.ui.toastError(text); else mini.ui.toast(text); });
 mini.ready().then(
   () => render(<App />, root),
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = e instanceof Error ? e.message : String(e); root.append(p); },

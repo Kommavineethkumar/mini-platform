@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.80.0",
+    "version": "1.81.0",
     "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
     "size": 2492159,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.80.0",
+      "version": "1.81.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -6361,14 +6361,14 @@
   },
   {
     "packageId": "dev.mini.articles",
-    "version": "0.5.1",
-    "sha256": "eb636ad180b63f482f480a23f11c1c17a3c98ad161312ea2b1329a43e317a105",
-    "size": 404043,
+    "version": "0.6.0",
+    "sha256": "9514ec6bb625b7e77de92e9a38bd73961bcdf06014485175bed27c5f36595f2f",
+    "size": 408851,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
       "name": "Articles",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18958,14 +18958,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.74.0",
-    "sha256": "4dc63bde61e33dc24d459276709c3e7d09eb4e474e7e73ae5dfebd37777eb603",
-    "size": 1780630,
+    "version": "1.74.1",
+    "sha256": "8a1edda94f9f22812a261980d8406a809e658e67870e5ddc8ee3689853f039ad",
+    "size": 1782262,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.74.0",
+      "version": "1.74.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21657,7 +21657,7 @@
         {
           "id": "browser.team.pages.v1",
           "title": "See the team's pages",
-          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
+          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}
@@ -47398,14 +47398,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.26.0",
+    "version": "0.30.0",
     "sha256": "d26619f66a4471e5667f2cbff3488aa480884a7b31afd1e56c86de9ddd07f8a3",
     "size": 300998,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.26.0",
+      "version": "0.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -75660,14 +75660,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.70.1",
+    "version": "0.72.0",
     "sha256": "fef23c9176aea5c0e5da2c2a42b899218b2c661ea1d3a49097355739d2f8ab75",
     "size": 630591,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.70.1",
+      "version": "0.72.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
