@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.48.0",
+  "version": "1.49.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1063,7 +1063,7 @@
     {
       "id": "notes.todos.about.v1",
       "title": "List to-dos for the people you meet",
-      "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides or @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
+      "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides, or name them with an @ anywhere, like Send the slides to @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
       "input": {
         "type": "object",
         "properties": {

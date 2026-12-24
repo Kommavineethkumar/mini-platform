@@ -15,6 +15,7 @@ import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProj
 import { appName, entries } from "../../state/sidebar";
 import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
+import { MakeNew, makesFor } from "./ProjectMake";
 import { ProjectTile } from "./Projects";
 import { EntryIcon } from "./rows";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
@@ -119,10 +120,12 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
   const above = new Set(rows.map(pathOf).filter(Boolean));
   const closed = itemsOfHits(hits, p, Date.now()).filter((i) => !now.has(itemKey(i)) && !above.has(pathOf(i)) && !rows.some((e) => holds({ items: [i] }, e)));
   const apps = launcherApps.value.filter((a) => hit(a.manifest.name)).slice(0, words.length ? ADD_ROWS : ADD_APPS);
+  const makes = makesFor(p).filter((m) => hit(`${m.label} ${m.app.manifest.name}`));
   return (
     <Popover x={at.x} y={at.y} width={288} onClose={onClose} label={`Add to ${p.name}`} role="dialog">
       <div class="pj-find"><Icon name="search" size={13} /><input type="text" placeholder="Find a page, note, file or app" aria-label={`Find something to add to ${p.name}`} value={q} onInput={(e) => setQ(e.currentTarget.value)} /></div>
       <div class="pj-pickl">
+        {makes.length > 0 && <><div class="sb-mh">Make new</div><MakeNew p={p} makes={makes} onMake={onClose} /></>}
         {rows.length > 0 && <div class="sb-mh">Open and recent</div>}
         {rows.map((e) => {
           const on = holds(p, e);
@@ -150,7 +153,7 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
             </button>
           );
         })}
-        {!rows.length && !apps.length && !closed.length && <p class="pj-cant" role="status">{busy ? "Looking…" : "Nothing here has those words."}</p>}
+        {!rows.length && !apps.length && !closed.length && !makes.length && <p class="pj-cant" role="status">{busy ? "Looking…" : "Nothing here has those words."}</p>}
       </div>
     </Popover>
   );

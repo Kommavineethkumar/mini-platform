@@ -163,7 +163,7 @@ describe("export in the middle of a burst of typing", () => {
     await open(draftOf("focus"), { fs, fsState: Promise.resolve("ready") });
     await type(editor(), `${editor().value}\n// first`);
     await type(editor(), `${editor().value}\n// second`); // inside the burst: the list has not caught up yet
-    await click("Ship");
+    await click("Export a copy");
     await vi.waitFor(() => expect(root?.querySelector(".ship")).toBeTruthy(), { timeout: 5000 }); // loaded when first opened
     const write = Array.from(root?.querySelectorAll(".ship button") ?? []).find((b) => b.textContent?.includes("Write to workspace"));
     if (!(write instanceof HTMLElement)) throw new Error("no write button");
@@ -187,7 +187,7 @@ describe("typing the project name", () => {
     const store = new Store(null);
     const setTitle = vi.fn();
     await mount(draftOf("focus"), { store, setTitle });
-    await click("Visual");
+    await click("Edit the page");
     await vi.waitFor(() => nameInput());
     await wait(350);
     const projects = vi.spyOn(store, "projects");
@@ -204,7 +204,7 @@ describe("typing the project name", () => {
   it("posts a single rename at once", async () => {
     const setTitle = vi.fn();
     await mount(draftOf("focus"), { setTitle });
-    await click("Visual");
+    await click("Edit the page");
     await vi.waitFor(() => nameInput());
     await wait(350);
     await typeName("Standup notes");

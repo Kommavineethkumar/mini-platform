@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.33.0",
+  "version": "1.34.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1044,6 +1044,40 @@
       "handler": "worker"
     },
     {
+      "id": "teamboard.today.todo.tick.v1",
+      "title": "Tick a to-do you picked for today",
+      "description": "Ticks a to-do from a note that is in the person's Plan today list, in its note, or opens it again with done false. If the note no longer has the line, nothing is changed. Only for the person, and for the Dashboard when they press for it; agents and other apps are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The to-do's id in the list"
+          },
+          "done": {
+            "type": "boolean",
+            "description": "true to tick it (the default), false to open it again"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "done"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "teamboard.launcher.tasks.v1",
       "title": "Search tasks in the launcher",
       "description": "The board's tasks as a screen of Mini's launcher. To read tasks, use teamboard.tasks.list.v1.",
@@ -1380,7 +1414,7 @@
     {
       "id": "today",
       "title": "Today's tasks",
-      "description": "The tasks you picked for today with Plan today (Labs)",
+      "description": "The tasks and to-dos you picked for today with Plan today (Labs). Tick one to finish it",
       "action": "teamboard.widget.today.v1",
       "sizes": [
         "s",
@@ -1405,10 +1439,15 @@
             "title": "Send the invoice",
             "subtitle": "30 min · To do",
             "icon": "kanban"
+          },
+          {
+            "title": "Call the bank",
+            "subtitle": "15 min · Notes",
+            "icon": "note"
           }
         ],
         "footer": {
-          "text": "0 of 2 done"
+          "text": "0 of 3 done"
         }
       }
     }
