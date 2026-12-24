@@ -26,6 +26,8 @@ it("lists open and closed polls with who picked what", async () => {
   expect(r.open).toEqual([{ poll: pollKey("one", "u_ben"), from: "Ben", at: expect.any(String), text: "Where do we eat?", answers: [{ text: "Soup", by: ["You via Codex"] }, { text: "Pizza", by: ["Ben"] }], open: true, people: 2, answered: true }]);
   expect(r.closed).toMatchObject([{ text: "Move the call?", open: false, people: 0, closed: expect.any(String) }]);
   expect(r.untrusted).toBeTruthy();
+  // The name is the one the place has, not the one written beside it. Whoever has left is known only by that.
+  expect((await run("polls", {}, place([poll("one", { byName: "Asha" }), poll("two", { byName: "Mia" }, "u_gone")]))).open.map((x: Out) => x.from)).toEqual(["Ben", "Mia"]);
 });
 
 it("asks the poll the person was shown, with the agent's name", async () => {
