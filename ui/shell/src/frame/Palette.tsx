@@ -170,9 +170,9 @@ export function verbItems(text: string, actions: readonly ActionInfo[]): Palette
   const short = t.length > 40 ? `${t.slice(0, 40)}…` : t;
   const out: PaletteItem[] = [];
   const note = actions.find((a) => a.id === NOTE_CREATE);
-  if (note) out.push({ id: "verb:note", kind: "verb", title: `Save as a note: "${short}"`, sub: note.id, icon: "note", data: { action: note, input: { text: t } } });
+  if (note) out.push({ id: "verb:note", kind: "verb", title: `Save as a note: "${short}"`, sub: note.appName || "Notes", icon: "note", data: { action: note, input: { text: t } } });
   const task = actions.find((a) => a.id === TASK_CREATE);
-  if (task) out.push({ id: "verb:task", kind: "verb", title: `Add a board task: "${short}"`, sub: task.id, icon: "kanban", data: { action: task, input: { title: t.slice(0, 200) } } });
+  if (task) out.push({ id: "verb:task", kind: "verb", title: `Add a board task: "${short}"`, sub: task.appName || "Board", icon: "kanban", data: { action: task, input: { title: t.slice(0, 200) } } });
   return out;
 }
 
@@ -249,7 +249,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
       if (v.title === a.manifest.name && views.length === 1) continue;
       // A view that only makes sense opened by an app with params (`unlisted`, CONTRACT § 5) is not a command of its own.
       if (v.unlisted === true) continue;
-      out.push({ id: `view:${a.id}/${v.id}`, kind: "view", title: `${a.manifest.name} · ${v.title}`, sub: `${a.id}/${v.id}`, data: { appId: a.id, viewId: v.id } });
+      out.push({ id: `view:${a.id}/${v.id}`, kind: "view", title: `${a.manifest.name} · ${v.title}`, sub: `Part of ${a.manifest.name}`, keywords: [`${a.id}/${v.id}`], data: { appId: a.id, viewId: v.id } });
     }
   }
   for (const c of paletteCommands()) if (c.available()) out.push({ id: `command:${c.name}`, kind: "view", title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, data: { command: c.name, key: carriedKey(c) } });
@@ -306,6 +306,9 @@ export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteIt
   // The name is on the row beside it, so the avatar carries no label of its own.
   // The picture is read after the rows are up (`loadBotPictures`); until it comes, and when it cannot be read, the face is drawn from the look.
   if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
+  // An app, or one of its views, is known by the app's own icon.
+  const app = (it.kind === "app" || it.kind === "view") && !it.icon ? (it.data as { appId?: string } | undefined)?.appId : undefined;
+  if (app) return <span style={{ width: size, height: size, flex: "none", display: "grid", placeItems: "center" }}><AppIcon src={api.iconUrl(app)} size={size} fallback="box" /></span>;
   const tile = <Tile icon={it.icon ?? (it.kind === "app" ? "box" : "doc")} size={size} radius={radius} />;
   // Only the row of a thing that opens a feature leads with the accent tile; the preview beside the list, and rows for content or other programs, keep the plain tile.
   return lead && LEAD_KINDS.has(it.kind) ? <LeadTile>{tile}</LeadTile> : tile;
@@ -720,7 +723,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       const keep = reelKinds(stops, source);
       const found = (cross.source ?? "everywhere") === source ? shownCross.filter((h) => !keep || keep.has(h.kind)) : [];
       const r = crossItems(found);
-      if (query && agent) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
+      if (query && agent) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: agent.manifest.name, icon: "agent", data: { text: q } });
       return { items: r, own: undefined, found: found.length };
     }
     // Scoped to the workspace (SRC-20): only what its apps found, grouped by app below. Nothing else joins the list but,
@@ -827,7 +830,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(shownCross)];
     if (scope === "all" && !locked) r.push(...verbItems(query, actions));
     // With a selection attached, its own ask (the question and the selection) takes the plain ask's place.
-    if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
+    if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: agent.manifest.name, icon: "agent", data: { text: q } });
     if (query) r.push(...selRows);
     // The focused Agent's skills (SRC-21), in their own group (placed below). A skill that matches is a match.
     const skills = scope === "all" && !locked && paneSkills && paneSkills.itemId === skillPane ? skillRows(paneSkills.skills, query, paneSkills.itemId) : [];
