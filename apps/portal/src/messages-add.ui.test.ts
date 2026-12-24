@@ -92,7 +92,7 @@ it("makes a task on the conversation's board that leads back, says nothing of wh
   await act(async () => { form()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); });
   await press(inForm("Add task"));
   expect(world.tasks[1]).toEqual([{ workspace: "ws1" }, { title: "Call the print shop", notes: `From a message: ${LINK("")}` }]);
-  expect(world.sent).toEqual([{ body: "mini://open?app=dev.mini.teamboard&view=main&item=task%3At9&ws=ws1" }]);
+  expect(world.sent).toEqual([{ body: "mini://open?app=dev.mini.teamboard&item=task%3At9&ws=ws1" }]);
 });
 
 it("keeps what was written when the board refuses, and says why", async () => {
