@@ -106,3 +106,16 @@ describe("reading and keeping", () => {
     expect(must(peekReading({ ...note, ref: "n19" }, ACTIONS, vi.fn(), ctx)).now).toEqual({ out: { i: 19 } });
   });
 });
+
+describe("an event", () => {
+  const actions = [act("schedule.events.list.v1", "dev.mini.schedule")], found = hit("event", "dev.mini.schedule", { params: { eventId: "1", day: "2026-12-24" } });
+  it("is asked for on the day it was found on, and shows when it is, who is on it and its notes", () => {
+    expect(peekAsk(found, actions)).toEqual({ action: "schedule.events.list.v1", input: { from: "2026-12-24", to: "2026-12-24", limit: 100 } });
+    const out = { events: [{ id: "1", start: "2026-12-24T15:00", end: "2026-12-24T16:00", people: ["Sam", "Ana"], notes: "Bring the slides", private: true }] };
+    const said = words(found, out).join(" ");
+    for (const part of ["3:00 to 4:00", "Sam, Ana", "Only you", "Bring the slides"]) expect(said).toContain(part);
+  });
+  it("shows nothing of a time that is only busy, or of one that is gone", () => {
+    expect([words(found, { events: [{ id: "1", start: "2026-12-24T15:00", end: "2026-12-24T16:00", busy: true }] }), words(found, { events: [] })]).toEqual([[], []]);
+  });
+});

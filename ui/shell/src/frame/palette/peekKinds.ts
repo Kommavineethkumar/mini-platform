@@ -3,7 +3,9 @@
 // found thing gets a preview by adding its row to `PEEKS`; a kind with no row shows nothing.
 import type { ActionInfo } from "@mini/types";
 import { FILES_APP, type CrossHit, type CrossKind } from "../../state/crossSearch";
+import { EVENTS_LIST } from "../../state/crossSources";
 import { bytes } from "../../pages/common/format";
+import { rangeSaid } from "./quickAdd";
 import { excerpt, fewBlocks, readable, typedWords, wordsOf, type PeekBlock } from "./peekText";
 
 export type { PeekBlock } from "./peekText";
@@ -111,6 +113,20 @@ function taskBlocks(out: unknown, h: CrossHit): PeekBlock[] {
   return [{ is: "facts", rows: facts }, ...readable(str(t.notes)).slice(0, BLOCKS)];
 }
 
+/** An event of the day it was found on: a repeating one is asked for at that time of it. */
+function eventBlocks(out: unknown, h: CrossHit): PeekBlock[] {
+  const e = rows(row(out).events).find((x) => x.id === h.ref);
+  if (!e || e.busy === true || e.redacted === true) return [];
+  const start = Date.parse(str(e.start)), end = Date.parse(str(e.end));
+  const people = (Array.isArray(e.people) ? e.people : []).map(str).filter(Boolean);
+  const facts: [string, string][] = [
+    ...(Number.isFinite(start) && end > start ? [["When", `${dayWords(str(e.start).slice(0, 10))}, ${rangeSaid(start, end)}`] as [string, string]] : []),
+    ...(people.length ? [["With", people.join(", ")] as [string, string]] : []),
+    ...(e.private === true ? [["Seen by", "Only you"] as [string, string]] : []),
+  ];
+  return [...(facts.length ? [{ is: "facts", rows: facts } as PeekBlock] : []), ...readable(str(e.notes)).slice(0, BLOCKS)];
+}
+
 function chatBlocks(out: unknown): PeekBlock[] {
   const o = row(out);
   if (o.private === true) return [];
@@ -158,6 +174,7 @@ export const PEEKS: Readonly<Partial<Record<CrossKind, PeekSource>>> = {
   recent: readFile,
   // A board has no read of one task: its list is asked for the title, and the task is taken by its id.
   task: { action: "teamboard.tasks.list.v1", input: (h) => ({ query: h.title, limit: 20 }), blocks: taskBlocks, carried: taskCarried },
+  event: { action: EVENTS_LIST, input: (h) => ({ from: str(h.params?.day), to: str(h.params?.day), limit: 100 }), blocks: eventBlocks },
   chat: { action: "agent.conversations.read.v1", input: (h) => ({ id: h.ref, turns: true }), blocks: chatBlocks },
   recipe: { action: "recipes.list.v1", input: (h) => ({ q: h.title }), blocks: recipeBlocks },
 };
