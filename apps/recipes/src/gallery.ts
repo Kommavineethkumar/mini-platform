@@ -23,7 +23,7 @@ const CHORE_OF: ReadonlyMap<string, Chore> = new Map<string, Chore>([
   ["tidy-folder", "tidy"], ["big-old-files", "tidy"], ["backup-notes", "tidy"], ["old-notes", "tidy"],
   ["copy-folder-today", "tidy"], ["copy-file-today", "tidy"], ["folder-list", "tidy"], ["save-note-as-file", "tidy"],
   ["daily-standup", "back"], ["daily-log", "back"], ["weekly-wrap-up", "back"],
-  ["day-sheet", "plan"], ["open-todos", "plan"], ["forgotten-todos", "plan"], ["checklist-again", "plan"], ["carry-open-todos", "plan"], ["focus-and-log", "plan"], ["board-update", "plan"], ["team-board-standup", "plan"],
+  ["day-sheet", "plan"], ["open-todos", "plan"], ["forgotten-todos", "plan"], ["checklist-again", "plan"], ["carry-open-todos", "plan"], ["focus-and-log", "plan"], ["task-note", "plan"], ["task-focus", "plan"], ["task-next-week", "plan"], ["meeting-ready", "plan"], ["meeting-follow-up", "plan"], ["meeting-reminder", "plan"], ["board-update", "plan"], ["team-board-standup", "plan"],
   ["week-at-home", "home"], ["bills-next-week", "home"], ["shopping-for-week", "home"], ["chores-this-week", "home"], ["people-to-greet", "home"],
   ["return-or-claim", "home"], ["before-my-trip", "home"], ["money-this-month", "home"], ["habits-this-week", "home"],
   ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"],
@@ -99,6 +99,7 @@ const SAME: readonly (readonly string[])[] = [
   ["birthday", "friend", "family", "people"],
   ["warranty", "warranties", "guarantee", "refund"],
   ["big", "large", "huge"],
+  ["meeting", "event", "appointment", "call"],
 ];
 const SMALL = new Set(["a", "an", "and", "for", "in", "into", "my", "of", "on", "the", "this", "to", "with"]);
 

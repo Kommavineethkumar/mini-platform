@@ -25,6 +25,7 @@ import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, per
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
+import { type OneTask, oneTask } from "./oneTask";
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
 
 export type Actions = {
@@ -32,6 +33,7 @@ export type Actions = {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
     output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: SlimTask[] };
   };
+  "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
@@ -327,6 +329,13 @@ export default defineWorker<Actions>({
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
       ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }) }, tasks };
+  },
+
+  /** One task in full, for a recipe run on it. Only a task of the board that is open here, as the list shows it. */
+  async "teamboard.task.get.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const data = await (await readOnly(ctx, undefined))?.board() ?? null;
+    return oneTask(id, data, dayString(new Date()), data ? boardDoneColumn(data.board) : undefined);
   },
 
   /** The state of the board in data and in words (report.ts). Only reads: it never makes the first personal board. */
