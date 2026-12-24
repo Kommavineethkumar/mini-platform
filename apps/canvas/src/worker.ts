@@ -1,15 +1,28 @@
-// Headless actions of Canvas. Runs in the host's QuickJS runtime. Today: the widget that shows what is on the canvas, read from the
+// Headless actions of Canvas. Runs in the host's QuickJS runtime. The board kits on this device (kits.ts), and the widget that shows what is on the canvas, read from the
 // same `storage.kv` keys the app writes through its collab room (see widgets.ts). It never reads or writes the shared room's server.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import type { BoardKit } from "@mini/boardkit";
 import { chatBoard } from "./chatBoard";
 import { chatRooms, goneKey } from "./chatGone";
+import { type BrokenKit, type KitStore, listKits, removeKit, saveKit, useKit } from "./kits";
 import { READ_CAP, boardPrefixes, boardsWidget, summarizeBoard, type Board, type CanvasWidget } from "./widgets";
 
 export type CanvasActions = {
   "canvas.widget.boards.v1": { input: Record<string, never> | undefined; output: CanvasWidget };
   "canvas.board.forget.v1": { input: { session: string }; output: { forgotten: boolean } };
+  "canvas.kit.save.v1": { input: { kit: unknown; use?: boolean }; output: { saved: boolean; id?: string; problems?: string[] } };
+  "canvas.kit.list.v1": { input: { inUse?: boolean } | undefined; output: { kits: BoardKit[]; using: string | null; broken?: BrokenKit[] } };
+  "canvas.kit.use.v1": { input: { id?: string | null } | undefined; output: { using: string | null } };
+  "canvas.kit.remove.v1": { input: { id: string }; output: { removed: boolean } };
 };
+
+const kitStore = (ctx: WorkerCtx): KitStore => ({
+  get: async (key) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? undefined,
+  set: (key, value) => ctx.cap("storage.kv", "set", { key, value }),
+  remove: (key) => ctx.cap("storage.kv", "delete", { key }),
+  keys: async (prefix) => ((await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix }))?.keys ?? []).filter((k) => k.startsWith(prefix)),
+});
 
 /** The most keys one `deleteMany` takes. */
 const DELETE_MAX = 500;
@@ -50,4 +63,8 @@ export default defineWorker<CanvasActions>({
     if (!board) throw Object.assign(new Error("session must be a chat's id"), { code: "invalid_input" });
     return { forgotten: await forgetChatBoard(ctx, board) };
   },
+  async "canvas.kit.save.v1"(input, ctx) { return saveKit(kitStore(ctx), input?.kit, input?.use === true); },
+  async "canvas.kit.list.v1"(input, ctx) { return listKits(kitStore(ctx), input?.inUse === true); },
+  async "canvas.kit.use.v1"(input, ctx) { return useKit(kitStore(ctx), input?.id); },
+  async "canvas.kit.remove.v1"(input, ctx) { return removeKit(kitStore(ctx), input?.id); },
 });
