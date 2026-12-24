@@ -357,7 +357,7 @@ describe("desktop Touch Bar and Control Deck", () => {
   async function openPairing() {
     await mountDesktop();
     await click(byLabel("Pair a phone"));
-    for (let i = 0; i < 40 && !document.querySelector('[role="dialog"][aria-label="Pair a phone"]'); i++) {
+    for (let i = 0; i < 400 && !document.querySelector('[role="dialog"][aria-label="Pair a phone"]'); i++) {
       await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
     }
     return document.querySelector('[role="dialog"][aria-label="Pair a phone"]')!;

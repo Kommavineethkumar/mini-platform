@@ -7,7 +7,7 @@ import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
 import { glanceRow } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
-import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, layout, readSetting, sessions } from "./store";
+import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWindow, layout, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
 import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
@@ -164,11 +164,18 @@ const SEED_FRESH_MS = 10_000;
 let seeded: { workspace: string; at: number } | null = null;
 /**
  * The entries `GET /api/v1/bootstrap` carried for `workspace` (the host's active one), in the shape of `GET /api/v1/sidebar`.
- * The read that follows the shell becoming ready is skipped while they are fresh and that workspace is still the active one.
+ * The read that follows the shell becoming ready is skipped while they are fresh and that workspace is still the active one. The
+ * sidebar may be mounted later than that (it is closed or hidden), and until then nothing follows the changes: one that is heard
+ * meanwhile makes them stale.
  */
 export function seedSidebar(body: { entries?: unknown }, workspace: string) {
   seeded = { workspace, at: Date.now() };
+  if (!wired) eventTaps.add(seedChanged);
   resetRows(workspace, Array.isArray(body.entries) ? body.entries as SbEntry[] : []);
+}
+
+function seedChanged(ev: MiniEvent) {
+  if (ev.type === "events.lagged" || (ev.type === "sidebar.changed" && (typeof ev.workspace !== "string" || ev.workspace === seeded?.workspace))) seeded = null;
 }
 
 function resetRows(workspace: string | undefined, rows?: SbEntry[]) {
@@ -188,7 +195,8 @@ function resetRows(workspace: string | undefined, rows?: SbEntry[]) {
 function takeSeed(workspace: string | undefined): boolean {
   const s = seeded;
   seeded = null;
-  return !!s && s.workspace === workspace && Date.now() - s.at < SEED_FRESH_MS;
+  // A window of its own is opened as a tab moves into it, so its rows may tell of the tab before the move was heard of at all.
+  return !!s && !isRuntimeWindow && s.workspace === workspace && Date.now() - s.at < SEED_FRESH_MS;
 }
 
 /** Running PTYs from GET /sessions, for apps that do not publish their own session entries (older Terminal). */
@@ -382,10 +390,6 @@ export const WIDGETS_FOLD = "widgets";
 /** Unfold a section, so what was just put in it is seen. */
 export function unfold(key: string) { if (folded.peek().has(key)) toggleFold(key); }
 
-const siteKey = () => `mini.sidebar.site.${activeWorkspaceId.value}`;
-export const chosenSite = signal<string | null>(null);
-export function chooseSite(host: string) { chosenSite.value = host; store.set(session, siteKey(), host); }
-
 const pileKey = () => `mini.sidebar.pile.${activeWorkspaceId.value}`;
 export const chosenPile = signal<string | null>(null);
 export function choosePile(id: string | null) { chosenPile.value = id; store.set(local, pileKey(), id); }
@@ -523,6 +527,7 @@ function applySidebarDelta(ev: MiniEvent): boolean {
 export function wireSidebar() {
   if (wired) return;
   wired = true;
+  eventTaps.delete(seedChanged);
   watchUsedViews();
   // Labs, Ask from where it asked: a permission card waiting in a background tab is announced once (state/askPulse.ts).
   startAskPulse(entries);
@@ -544,7 +549,6 @@ export function wireSidebar() {
     void apps.value;
     if (rowsWorkspace !== workspace) resetRows(workspace);
     chosenPile.value = store.get<string | null>(local, pileKey(), null);
-    chosenSite.value = store.get<string | null>(session, siteKey(), null);
     // The first load may have brought this workspace's entries with it (`seedSidebar`); every later run reads them.
     if (!takeSeed(workspace)) soon();
   });

@@ -1,0 +1,99 @@
+// The line typed in the Up next widget (schedule.event.type.v1): what becomes an event, what is refused and with which words, where it
+// is written, and the notice with its Undo. Plain functions with a fake room: no screen, no Mini.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { addTyped, bindCreator, createAsked, takeBackTyped, type AskDeps, type AskRoom } from "../src/askedEvent";
+import type { Person, ScheduleEvent } from "../src/model";
+import { TypedLine, addedWords, eventFromLine } from "../src/typedAsk";
+import { EXAMPLE } from "../src/typedLine";
+
+const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
+const me: Person = { id: "u1", name: "Rico" };
+/** Monday 5 February 2024, half past nine. */
+const NOW = at(5, 9, 30);
+const read = (line: string) => eventFromLine(new TypedLine(line), NOW, me);
+const value = (line: string) => { const r = read(line); if ("message" in r) throw new Error(r.message); return r.value; };
+const refused = (line: string) => { const r = read(line); return "message" in r ? r.message : null; };
+
+describe("eventFromLine", () => {
+  it("reads what and when, and keeps a name after with in the title: nobody is invited", () => {
+    expect(value("Lunch with Sam tomorrow 1pm")).toEqual({ title: "Lunch with Sam", kind: "meeting", start: at(6, 13), end: at(6, 14), host: me, attendees: [] });
+    expect(value("Design review Tue 3pm 45 min")).toMatchObject({ title: "Design review", start: at(6, 15), end: at(6, 15, 45) });
+    // A time alone is the next time it comes round.
+    expect(value("Call the bank 11am").start).toBe(at(5, 11));
+    expect(value("Call the bank 8am").start).toBe(at(6, 8));
+    expect(value("Standup every weekday 9:45 15 min")).toMatchObject({ title: "Standup", start: at(5, 9, 45), end: at(5, 10), repeat: "weekdays" });
+  });
+
+  it("says what is missing instead of guessing it", () => {
+    expect(refused("   ")).toMatch(/Type what and when/);
+    expect(refused("Lunch with Sam")).toMatch(/Add a time/);
+    expect(refused("Lunch tomorrow")).toMatch(/Add a time/);
+    expect(refused("tomorrow 1pm")).toMatch(/Say what it is too/);
+    expect(refused("Workshop Mon-Wed 9am")).toMatch(/one day at a time/);
+    expect(refused("Breakfast today 8am")).toBe("That time has already passed.");
+    expect(refused("Reunion 2026-03-01 3pm")).toBe("Pick a day within the next year.");
+    expect(refused(`${"x".repeat(121)} 3pm`)).toBe("Keep the title under 120 characters.");
+  });
+});
+
+describe("addedWords", () => {
+  it("says the day and time that were read, how it repeats, and never the title", () => {
+    const words = addedWords(value(EXAMPLE), NOW, true);
+    expect(words).toMatch(/^Added for .*6.*, 1 – 2 PM\. Only you see it\.$/);
+    expect(words).not.toMatch(/lunch/i);
+    expect(addedWords(value("Standup every weekday 9:45 15 min"), NOW, false)).toMatch(/09:45 – 10:00, every weekday\. Only you see it\.$/);
+  });
+});
+
+describe("the widget's box", () => {
+  let kept: Map<string, ScheduleEvent>;
+  let seq = 1;
+  const said: [string, boolean | undefined][] = [];
+  const say = (text: string, undo?: boolean) => { said.push([text, undo]); };
+  const room = (): AskRoom => ({
+    entries: () => [...kept].map(([id, v]) => ({ id, value: v, seq, by: "u1", at: 0 })),
+    update: async (id, v) => { kept.set(id, v); return { id, value: v, seq, by: "u1", at: 0 }; },
+    remove: async (id, o) => { if (o?.ifSeq !== seq) throw new Error("conflict"); kept.delete(id); },
+  });
+  const deps = (o: Partial<AskDeps> = {}): AskDeps => ({
+    me, now: NOW, remindersOn: true, inScope: () => true, newId: () => "new-1", roomFor: (isPrivate) => (isPrivate ? room() : null),
+    plan: { hasPrivate: true, privateReadOnly: false, scopeKind: "workspace", roomReadOnly: false }, ...o,
+  });
+  const add = (line: string) => addTyped(new TypedLine(line), (e) => addedWords(e, NOW, true), say, 60, 5);
+  beforeEach(() => {
+    kept = new Map(); seq = 1; said.length = 0;
+    vi.spyOn(Date, "now").mockReturnValue(NOW);
+    bindCreator((input) => createAsked(input, deps()));
+  });
+  afterEach(() => { bindCreator(null); vi.restoreAllMocks(); });
+
+  it("adds it to the person's own events, says when it is with Undo, and Undo takes it off again, once", async () => {
+    expect(await add(EXAMPLE)).toMatchObject({ created: true, title: "lunch", where: "Only me" });
+    expect([...kept.values()].map((v) => v.start)).toEqual([at(6, 13)]);
+    expect(said).toEqual([[expect.stringMatching(/^Added for /), true]]);
+    await takeBackTyped(say);
+    expect(kept.size).toBe(0);
+    await takeBackTyped(say);
+    expect(said.map(([t]) => t).slice(1)).toEqual(["Taken off your schedule"]);
+  });
+
+  it("leaves an event that was changed since where it is", async () => {
+    await add(EXAMPLE);
+    seq = 2;
+    await takeBackTyped(say);
+    expect(kept.size).toBe(1);
+    expect(said.at(-1)?.[0]).toMatch(/changed since/);
+  });
+
+  it("throws the plain sentence when nothing was added, so the words stay in the box, and says nothing twice", async () => {
+    await expect(add("Lunch with Sam")).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/Add a time/) });
+    await add(EXAMPLE);
+    await expect(add(EXAMPLE)).rejects.toThrow("That is already on your schedule.");
+    expect(said).toHaveLength(1);
+  });
+
+  it("an ask from Chat cannot pass for a typed line", async () => {
+    expect(await createAsked({ line: EXAMPLE }, deps())).toMatchObject({ created: false });
+    expect(kept.size).toBe(0);
+  });
+});

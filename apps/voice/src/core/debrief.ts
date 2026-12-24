@@ -6,15 +6,19 @@
 //  - the recording is never part of a draft or a preview; only text can be shared;
 //  - the transcript is shared only when the person says so, and never with an excerpt they removed;
 //  - anything derived from a removed excerpt (summary line, question, task) goes with it;
+//  - a workspace gets the same preview as a project, and the entry it receives is built from that preview's lines and nothing else;
 //  - an assignee is proposed only for an explicit "assign to NAME" / "NAME will …" that matches exactly one project member.
 
+import { type HandoffContent, LINE_MOST, TITLE_MOST, TRANSCRIPT_MOST, contentProblem, plain } from "./teamHandoff";
+
 export interface Member { id: string; name: string; email?: string }
-export interface Project { id: string; name: string }
+/** Where a draft goes: a Board project, or the workspace itself (`team`), where everyone reads it in Voice. */
+export interface Project { id: string; name: string; team?: true }
 
 export interface Excerpt { id: string; text: string; removed: boolean; /** Looks like a secret, number or contact detail: removed until the person says otherwise. */ flagged: boolean }
 /** A line the draft proposes. `from` is the excerpt it came from (null when the person wrote it), so removing the excerpt removes the line. */
 export interface Line { id: string; text: string; from: string | null; included: boolean }
-export interface Assignee { member: Member | null; /** The name that was spoken, when it did not resolve to one member. */ heard: string | null; note: string | null; /** The person chose (or cleared) it: never matched again from speech. */ manual?: boolean }
+export interface Assignee { member: Member | null; /** The name that was spoken, when it did not resolve to one member. */ heard: string | null; note: string | null; /** The person chose (or cleared) it: never matched again from speech. */ manual?: boolean; /** For a workspace: the name as the person typed it. */ typed?: string }
 export interface DraftTask extends Line { assignee: Assignee }
 
 export interface Draft {
@@ -119,6 +123,19 @@ export function buildDraft(args: { id: string; transcript: string; today: string
   return { id: args.id, title: `Debrief ${args.today}`, excerpts, summary, questions, tasks, keepTranscript: false, project: args.project ?? null, members };
 }
 
+/** A handoff that could not be shared after all, as a draft again: the same lines, and the transcript only if it was in it. */
+export function draftAgain(id: string, c: HandoffContent): Draft {
+  const line = (l: string, text: string): Line => ({ id: l, text, from: null, included: true });
+  return {
+    id, title: c.title,
+    excerpts: sentences(c.transcript ?? "").map((text, i) => ({ id: `x${i + 1}`, text, removed: false, flagged: false })),
+    summary: c.summary.map((text, i) => line(`s${i + 1}`, text)),
+    questions: c.questions.map((q) => line(q.id, q.text)),
+    tasks: c.tasks.map((t) => ({ ...line(t.id, t.text), assignee: { member: null, heard: null, note: null, typed: t.for ?? "" } })),
+    keepTranscript: !!c.transcript, project: null, members: [],
+  };
+}
+
 // ------------------------------------------------------------------ edits (each returns a new draft)
 
 const wordRe = (w: string) => new RegExp(`(?<![\\p{L}\\p{N}_])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "giu");
@@ -137,7 +154,7 @@ export function renameTerm(d: Draft, from: string, to: string): Draft {
     excerpts: d.excerpts.map((x) => ({ ...x, text: fix(x.text) })),
     summary: d.summary.map(line),
     questions: d.questions.map(line),
-    tasks: d.tasks.map((t) => ({ ...line(t), assignee: t.assignee })),
+    tasks: d.tasks.map((t) => ({ ...line(t), assignee: t.assignee.typed === undefined ? t.assignee : { ...t.assignee, typed: fix(t.assignee.typed) } })),
   };
   return reassign(next);
 }
@@ -149,7 +166,7 @@ function reassign(d: Draft): Draft {
     tasks: d.tasks.map((t) => {
       if (t.assignee.manual) return t;
       const x = d.excerpts.find((e) => e.id === t.from);
-      return x ? { ...t, assignee: resolveAssignee(x.text, d.members) } : t;
+      return x ? { ...t, assignee: { ...resolveAssignee(x.text, d.members), ...(t.assignee.typed !== undefined ? { typed: t.assignee.typed } : {}) } } : t;
     }),
   };
 }
@@ -189,6 +206,18 @@ export function setTaskAssignee(d: Draft, taskId: string, memberId: string | nul
   return { ...d, tasks: d.tasks.map((t) => (t.id === taskId ? { ...t, assignee: { member, heard: null, note: null, manual: true } } : t)) };
 }
 
+// A sentence often starts with a capital that is no name ("The build will …").
+const NO_NAME = new Set([...NOT_NAMES, "the", "a", "an", "our", "my", "your", "his", "her", "their", "its", "these", "those", "all", "each", "both", "some", "any", "no", "people", "customers", "users"]);
+/** Who a task is meant for in a handoff to the workspace: what the person typed, else a name that was said. "" when nobody. */
+export function taskFor(t: DraftTask): string {
+  if (t.assignee.typed !== undefined) return t.assignee.typed;
+  const heard = t.assignee.heard ?? "";
+  return /^\p{Lu}/u.test(heard) && !NO_NAME.has(heard.split(" ")[0].toLowerCase()) ? heard : "";
+}
+export function setTaskFor(d: Draft, taskId: string, name: string): Draft {
+  return { ...d, tasks: d.tasks.map((t) => (t.id === taskId ? { ...t, assignee: { ...t.assignee, typed: name } } : t)) };
+}
+
 export const setTitle = (d: Draft, title: string): Draft => ({ ...d, title });
 export const setKeepTranscript = (d: Draft, keep: boolean): Draft => ({ ...d, keepTranscript: keep });
 
@@ -199,6 +228,8 @@ export interface Preview {
   project: Project;
   items: PreviewItem[];
   transcriptIncluded: boolean;
+  /** What the workspace receives, when it goes to one: the same words as `items`, and all of them. */
+  handoff?: HandoffContent;
   /** Reasons the person cannot share yet. Empty means ready. */
   blocked: string[];
   /** Changes whenever anything that would be sent changes; publishing needs the digest the person saw. */
@@ -213,17 +244,49 @@ export const leftOutNote = (d: Draft, l: Line): string => (d.excerpts.find((x) =
 const live = (d: Draft, l: Line) => l.included && norm(l.text) !== "" && !leftOut(d, l);
 const bullets = (ls: string[]) => ls.map((t) => `- ${t}`).join("\n");
 
-export function handoffNotes(d: Draft): string {
+const transcriptOf = (d: Draft) => (d.keepTranscript ? d.excerpts.filter((x) => !x.removed).map((x) => norm(x.text)).join(" ") : "");
+
+function notesOf(summary: string[], questions: string[], transcript: string): string {
   const parts: string[] = [];
-  const s = d.summary.filter((l) => live(d, l)).map((l) => norm(l.text));
-  const q = d.questions.filter((l) => live(d, l)).map((l) => norm(l.text));
-  if (s.length) parts.push(`Summary\n${bullets(s)}`);
-  if (q.length) parts.push(`Open questions\n${bullets(q)}`);
-  if (d.keepTranscript) {
-    const t = d.excerpts.filter((x) => !x.removed).map((x) => norm(x.text));
-    if (t.length) parts.push(`Transcript (text only, edited by the speaker)\n${t.join(" ")}`);
-  }
+  if (summary.length) parts.push(`Summary\n${bullets(summary)}`);
+  if (questions.length) parts.push(`Open questions\n${bullets(questions)}`);
+  if (transcript) parts.push(`Transcript (text only, edited by the speaker)\n${transcript}`);
   return parts.join("\n\n");
+}
+
+export function handoffNotes(d: Draft): string {
+  return notesOf(d.summary.filter((l) => live(d, l)).map((l) => norm(l.text)), d.questions.filter((l) => live(d, l)).map((l) => norm(l.text)), transcriptOf(d));
+}
+
+/** The draft as the workspace will hold it: only lines that are ticked and whose transcript line is still in, cleaned as a reader's Voice cleans them. */
+export function handoffContent(d: Draft): HandoffContent {
+  // One character past the limit is kept, so that a line which is too long is seen to be (contentProblem) instead of cut in silence.
+  const clean = (t: string) => plain(t, LINE_MOST + 1);
+  const lines = <T extends Line>(ls: T[]) => ls.filter((l) => live(d, l)).map((l) => ({ line: l, id: l.id, text: clean(l.text) })).filter((l) => l.text);
+  const transcript = plain(transcriptOf(d), TRANSCRIPT_MOST + 1);
+  return {
+    title: plain(d.title, TITLE_MOST + 1),
+    summary: lines(d.summary).map((l) => l.text),
+    questions: lines(d.questions).map(({ id, text }) => ({ id, text })),
+    tasks: lines(d.tasks).map(({ id, text, line }) => { const who = plain(taskFor(line), 80); return { id, text, ...(who ? { for: who } : {}) }; }),
+    ...(transcript ? { transcript } : {}),
+  };
+}
+
+function previewItems(d: Draft, handoff: HandoffContent | undefined): PreviewItem[] {
+  const items: PreviewItem[] = [];
+  const add = (key: string, kind: PreviewItem["kind"], title: string, notes: string, assignee: PreviewItem["assignee"]) => items.push({ key: `${d.id}:${key}`, kind, title, notes, assignee, labels: ["debrief"] });
+  if (handoff) {
+    const notes = notesOf(handoff.summary, handoff.questions.map((q) => q.text), handoff.transcript ?? "");
+    if (notes || handoff.tasks.length) add("handoff", "handoff", handoff.title, notes, null);
+    for (const t of handoff.tasks) add(t.id, "task", t.text, "", t.for ? { id: "", name: t.for } : null);
+    return items;
+  }
+  const notes = handoffNotes(d);
+  const tasks = d.tasks.filter((t) => live(d, t));
+  if (notes || tasks.length) add("handoff", "handoff", norm(d.title), notes, null);
+  for (const t of tasks) add(t.id, "task", norm(t.text), "", t.assignee.member ? { id: t.assignee.member.id, name: t.assignee.member.name } : null);
+  return items;
 }
 
 function fnv(s: string): string {
@@ -234,16 +297,15 @@ function fnv(s: string): string {
 
 export function buildPreview(d: Draft): Preview | null {
   if (!d.project) return null;
-  const items: PreviewItem[] = [];
-  const notes = handoffNotes(d);
-  const tasks = d.tasks.filter((t) => live(d, t));
-  if (notes || tasks.length) items.push({ key: `${d.id}:handoff`, kind: "handoff", title: norm(d.title), notes, assignee: null, labels: ["debrief"] });
-  for (const t of tasks) items.push({ key: `${d.id}:${t.id}`, kind: "task", title: norm(t.text), notes: "", assignee: t.assignee.member ? { id: t.assignee.member.id, name: t.assignee.member.name } : null, labels: ["debrief"] });
+  const handoff = d.project.team ? handoffContent(d) : undefined;
+  const items = previewItems(d, handoff);
   const blocked: string[] = [];
   if (!items.length) blocked.push("There is nothing to share: every line was removed.");
   if (items.some((i) => !i.title)) blocked.push("Every item needs a title.");
   if (items.some((i) => i.title.length > MAX_TASK_TITLE)) blocked.push(`A title is longer than ${MAX_TASK_TITLE} characters.`);
-  if (items.some((i) => looksSensitive(`${i.title}\n${i.notes}`))) blocked.push("Something that looks like a secret, number or contact detail is still in the text. Edit or remove it.");
+  if (items.some((i) => looksSensitive(`${i.title}\n${i.notes}${handoff && i.assignee ? `\n${i.assignee.name}` : ""}`))) blocked.push("Something that looks like a secret, number or contact detail is still in the text. Edit or remove it.");
+  const problem = handoff && contentProblem(handoff);
+  if (problem) blocked.push(problem);
   const body = JSON.stringify({ p: d.project.id, items });
-  return { project: d.project, items, transcriptIncluded: d.keepTranscript && items.some((i) => i.notes.includes("Transcript (")), blocked, digest: fnv(body) };
+  return { project: d.project, items, ...(handoff ? { handoff } : {}), transcriptIncluded: d.keepTranscript && items.some((i) => i.notes.includes("Transcript (")), blocked, digest: fnv(body) };
 }

@@ -69,6 +69,7 @@
   "mail": "mail",
   "cal": "calendar",
   "speaker": "volume-2",
+  "mute": "volume-x",
   "reader": "book-open-text",
   "pip": "picture-in-picture-2",
   "split": "columns-2",

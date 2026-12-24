@@ -13,7 +13,7 @@
 /* The copy of the card under the finger: above the board, never pressed, lifted on a deeper shadow. Only its transform
    moves (HoldCarry sets it each frame), so carrying stays smooth on a slow phone. */
 .creative-app .hold-ghost { position: fixed; top: 0; left: 0; z-index: var(--z-sheet-scrim); pointer-events: none; transform-origin: 50% 0; will-change: transform; }
-.creative-app .hold-ghost > .card { margin: 0; box-shadow: var(--pop-shadow); background: var(--ground); animation: none; }
+.creative-app .hold-ghost > .card { margin: 0; box-shadow: var(--pop-shadow); background: var(--ground-solid); animation: none; }
 .creative-app .hold-ghost > .card::before, .creative-app .hold-ghost > .card::after { display: none; }
 
 /* While a card is carried, nothing on the board takes a tap, and the page does not scroll by itself under the finger. */

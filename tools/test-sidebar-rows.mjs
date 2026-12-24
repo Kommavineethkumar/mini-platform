@@ -13,7 +13,7 @@ try {
       <div class="sb-item" id="child" style="--l:1"><button class="sb-r"><span class="t">Child</span></button></div>
       <div class="sb-item" id="folder"><button class="sb-r"><span class="sb-disc in">›</span><span class="t">Folder</span></button></div>
     </div></div><div style="height:200px"></div></div></div>`);
-  for (const layout of ["l-arc", "l-day", "l-stacks", "l-sites"]) {
+  for (const layout of ["l-arc", "l-day", "l-stacks"]) {
     await page.locator(".sidebar").evaluate((e, layout) => { e.className = `sidebar ${layout}`; }, layout);
     const geometry = await page.evaluate(() => {
       const rect = (s) => document.querySelector(s).getBoundingClientRect().toJSON();

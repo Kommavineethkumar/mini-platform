@@ -66,6 +66,11 @@ describe("a tab another app asked for in the Terminal is opened once", () => {
     const l = fromLayout(toLayout({ mode: 1, items: [{ id: "a", appId: TERMINAL, viewId: "main", slot: "pane", params: asked }] }));
     expect(l.items[0]?.params).toBeUndefined();
   });
+  it("shows the changes another app asked for once, too", () => {
+    const changes = { intent: "show.changes", data: { paths: ["/w/a.ts"] }, from: "dev.mini.agent" };
+    expect(withoutHandoff("dev.mini.editor", changes)).toBeUndefined();
+    expect(restingParams("dev.mini.editor", { ...changes, path: "b.ts" })).toEqual({ path: "b.ts" });
+  });
   it("does not touch a file or link another app opened", () => {
     const file = { intent: "open.file", data: { path: "/w/a.ts" }, from: TERMINAL };
     expect(withoutHandoff("dev.mini.editor", file)).toBe(file);

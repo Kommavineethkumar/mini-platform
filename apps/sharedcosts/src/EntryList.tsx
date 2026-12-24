@@ -1,0 +1,100 @@
+// The costs and payments in their days. The whole list is one stop for Tab: the arrow keys move from entry to entry, Enter opens
+// one, Delete deletes it (with an undo).
+import { Button, EmptyPanel, Field, Icon, ListRow, listStep, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { dayTitle } from "./days";
+import { useChanged } from "./motion";
+import { costs, type Desk, type EntryOut, type GroupFull, minorOf, paidAs, personCalled } from "./shared";
+import { paymentWords } from "./words";
+
+/** Entries drawn at first; a button draws the rest. */
+const FIRST = 120;
+/** Below this the whole list is in sight, and a search box is one more thing to read. */
+const SEARCH_FROM = 12;
+/** The menu's width, and with the line about Spending, which stays whole in large text. */
+const MENU = 160, MENU_WIDE = 260;
+
+const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+export function EntryList({ desk, group: g, newest, onOpen, onRemove, onSpend }: { desk: Desk; group: GroupFull; newest: string | null; onOpen: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void }) {
+  const { say, today } = desk;
+  const box = useRef<HTMLDivElement>(null);
+  useKeepFocus(box);
+  const [query, setQuery] = useState(""), [at, setAt] = useState<string | null>(null), [all, setAll] = useState(false);
+  const [menu, setMenu] = useState<{ entry: EntryOut; x: number; y: number; spend?: "add" | "there" } | null>(null);
+
+  const mine = g.people.find((p) => p.me)?.name;
+  /** What the menu says about Spending, for a cost I have a part in. An entry deleted there since can be added again. */
+  function openMenu(e: EntryOut, at: HTMLElement): void {
+    const r = at.getBoundingClientRect(), ready = desk.spending.there && desk.spending.ready && e.shares?.some((s) => s.person === mine && s.part > 0);
+    const show = (spend?: "add" | "there"): void => setMenu({ entry: e, x: r.right - (spend ? MENU_WIDE : MENU), y: r.bottom + 4, spend });
+    show(ready ? (e.inSpending ? "there" : "add") : undefined);
+    if (ready && e.inSpending) costs.call("sharedcosts.spending.state.v1", { group: g.id }).then((s) => { if (s.ready && !s.ids.includes(e.id)) setMenu((m) => (m?.entry === e ? { ...m, spend: "add" } : m)); }, () => {});
+  }
+
+  const rows = useMemo(() => g.entries.map((e) => {
+    const title = e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what;
+    const about = [e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), amount = say(minorOf(e.value, g.currency), g.currency);
+    return { e, title, about, amount, words: plain([title, about, amount, e.value, e.note, ...(e.paid ?? []).map((p) => p.person), ...(e.shares ?? []).map((s) => s.person)].join(" ")) };
+  }), [g, say]);
+  const wanted = plain(query).split(/\s+/).filter(Boolean);
+  const found = wanted.length ? rows.filter((r) => wanted.every((w) => r.words.includes(w))) : rows;
+  const shown = all ? found : found.slice(0, FIRST);
+  const days = [...new Set(shown.map((r) => r.e.date))];
+
+  // When the entry the keyboard was on is gone, the one that took its place is next.
+  const place = useRef(0), here = shown.findIndex((r) => r.e.id === at);
+  if (here >= 0) place.current = here;
+  const stop = shown[Math.min(place.current, shown.length - 1)]?.e.id;
+
+  // An entry that is added, moved to another day or taken away, with its day when it is the only one. The rest of a long list, asked for, is simply there.
+  useListMotion(box, days.flatMap((d) => [d, ...shown.filter((r) => r.e.date === d).map((r) => r.e.id)]), { still: useChanged(all) });
+
+  useEffect(() => { if (newest) box.current?.querySelector(`[data-entry="${CSS.escape(newest)}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [newest, g]);
+
+  function onKeyDown(ev: KeyboardEvent): void {
+    const row = (ev.target as HTMLElement).closest<HTMLElement>("[data-entry]"), i = shown.findIndex((r) => r.e.id === row?.dataset.entry), now = shown[i];
+    if (!now || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    if (ev.key === "Delete") { ev.preventDefault(); onRemove(now.e); return; }
+    const next = shown[listStep(ev.key, i, shown.length) ?? -1];
+    if (!next) return;
+    ev.preventDefault();
+    setAt(next.e.id);
+    box.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(next.e.id)}"] .mini-lr-main`)?.focus();
+  }
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed
+    <div ref={box} class="days" onKeyDown={onKeyDown}>
+      {(rows.length >= SEARCH_FROM || query) && <Field ariaLabel="Search costs" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+      {!found.length && <EmptyPanel size="compact" icon="search" announce title={`Nothing found for “${query.trim()}”`} action={{ label: "Show all", onClick: () => setQuery("") }} />}
+      {days.map((d) => (
+        <section key={d} aria-label={dayTitle(d, today)}>
+          <h3 class="day" data-flip-key={d}>{dayTitle(d, today)}</h3>
+          <ul class="card-list">
+            {shown.filter((r) => r.e.date === d).map(({ e, title, about, amount }) => (
+              <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
+                <ListRow wrap tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
+                  lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={15} />} title={title} sub={e.note ? `${about}. ${e.note}` : about}
+                  trail={<span class="num amount">{amount}</span>}
+                  actions={
+                    <button type="button" class="ib mini-ib" aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}
+                      onClick={(ev) => openMenu(e, ev.currentTarget)}><Icon name="more" size={16} /></button>
+                  } />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {shown.length < found.length && <Button kind="ghost" onClick={() => setAll(true)}>{`Show ${found.length - shown.length} more`}</Button>}
+      {menu && (
+        <Popover label="More" x={menu.x} y={menu.y} width={menu.spend ? MENU_WIDE : MENU} onClose={() => setMenu(null)}>
+          <MenuItem icon="edit" onClick={() => { setMenu(null); onOpen(menu.entry); }}>Edit</MenuItem>
+          {menu.spend === "add" && <MenuItem icon="chart" onClick={() => { setMenu(null); onSpend(menu.entry); }}>Add my share to Spending</MenuItem>}
+          {menu.spend === "there" && <MenuItem icon="check" disabled>In Spending</MenuItem>}
+          <MenuItem icon="trash" danger onClick={() => { setMenu(null); onRemove(menu.entry); }}>Delete</MenuItem>
+        </Popover>
+      )}
+    </div>
+  );
+}

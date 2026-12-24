@@ -104,12 +104,6 @@ export function focusFront(until = Date.now() + FRONT_VIEW_WAIT_MS): void {
   else giveFocus(firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar")));
 }
 
-/** The view of `appId` that was just asked for gets focus once it is the one in front: what the person sent somewhere is what their next key is for. */
-export function focusOpened(appId: string, until = Date.now() + FRONT_VIEW_WAIT_MS): void {
-  if (focused.peek()?.appId === appId) focusFront();
-  else if (Date.now() < until) requestAnimationFrame(() => focusOpened(appId, until));
-}
-
 /** Watch `root` (the shell). Returns the function that stops. */
 export function installFocusKeeper(root: HTMLElement = document.body): () => void {
   let last: HTMLElement | null = null;

@@ -1,0 +1,344 @@
+// What a trip is, and every rule for changing one. Pure: the worker, the view, the launcher and the widget all go by these.
+//
+// A trip is two stored values. `trip:<id>` is its head (name, dates, places), small, so the list of trips opens quickly however many
+// there are. `in:<id>` is what is in it: the plan, the bookings and the packing list, with what was changed or taken out lately,
+// so that it can be put back. Changing a trip's dates never touches what is in it: a plan item keeps the day it was given.
+import { addDays, agoText, aheadText, daysBetween, isDay, isTime, rangeText } from "./days";
+
+export const TRIPS_MAX = 300;
+export const DAYS_MAX = 366;
+export const PLAN_MAX = 600;
+export const BOOKINGS_MAX = 100;
+export const PACKING_MAX = 400;
+export const AMOUNT_MAX = 99;
+export const NAME_MAX = 80;
+export const LINE_MAX = 200;
+export const NOTE_MAX = 2000;
+/** What was changed or taken out waits this long to be put back, and at most this many at a time. */
+const REMOVED_DAYS = 7;
+const REMOVED_MAX = 20;
+
+export interface Trip {
+  v: 1; id: string; name: string;
+  /** Both or neither. */
+  from?: string; to?: string;
+  /** "Some time in May", for a trip without dates. */
+  when?: string;
+  places?: string; note?: string;
+}
+/** Without a day it is an idea. */
+export interface PlanItem { id: string; text: string; day?: string; time?: string; note?: string }
+
+export const BOOKING_TYPES = ["flight", "train", "bus", "car", "stay", "ticket", "other"] as const;
+export type BookingType = (typeof BOOKING_TYPES)[number];
+export interface Booking {
+  id: string; type: BookingType; title: string;
+  from?: string; fromTime?: string;
+  /** Left out: it ends on the day it starts. */
+  to?: string; toTime?: string;
+  code?: string; place?: string; phone?: string; note?: string;
+}
+export interface PackItem { id: string; name: string; group: string; amount: number; packed: boolean }
+export interface Removed { key: string; on: string; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[] }
+export interface Contents { v: 1; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; removed: Removed[] }
+
+/** A sentence for the person; the worker's errors are all of these. */
+export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" | "forbidden" = "invalid_input"): Error => Object.assign(new Error(message), { code });
+export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+// ---------------------------------------------------------------- what is stored
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+/** Only the fields that hold something. */
+function some<T extends object>(fields: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
+}
+const day = (v: unknown): string | undefined => (isDay(v) ? v : undefined);
+const time = (v: unknown): string | undefined => (isTime(v) ? v : undefined);
+const each = <T>(v: unknown, read: (o: Record<string, unknown>, id: string) => T | null): T[] =>
+  (Array.isArray(v) ? v : []).flatMap((o) => (isObj(o) && text(o.id) ? (read(o, o.id as string) ?? []) : []));
+
+/** A stored value as a trip, or null when it is not one. Anything odd in it is left out. */
+export function readTrip(v: unknown): Trip | null {
+  if (!isObj(v) || !text(v.id) || !text(v.name)) return null;
+  const dated = isDay(v.from) && isDay(v.to) && v.from <= v.to;
+  return { v: 1, id: v.id as string, name: v.name as string, ...(dated ? { from: v.from as string, to: v.to as string } : some({ when: text(v.when) })), ...some({ places: text(v.places), note: text(v.note) }) };
+}
+
+const readItems = (v: unknown): PlanItem[] => each(v, (o, id) => {
+  const words = text(o.text);
+  return words ? { id, text: words, ...some({ day: day(o.day), time: time(o.time), note: text(o.note) }) } : null;
+});
+const isType = (v: unknown): v is BookingType => (BOOKING_TYPES as readonly unknown[]).includes(v);
+const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
+  const title = text(o.title);
+  if (!title) return null;
+  const from = day(o.from), to = day(o.to);
+  return {
+    id, title, type: isType(o.type) ? o.type : "other",
+    ...some({ from, fromTime: from && time(o.fromTime), to: from && to && to > from ? to : undefined, toTime: from && time(o.toTime) }),
+    ...some({ code: text(o.code), place: text(o.place), phone: text(o.phone), note: text(o.note) }),
+  };
+});
+const readPacking = (v: unknown): PackItem[] => each(v, (o, id) => {
+  const name = text(o.name);
+  return name ? { id, name, group: text(o.group) ?? "Other", amount: Number.isInteger(o.amount) && (o.amount as number) > 0 ? (o.amount as number) : 1, packed: o.packed === true } : null;
+});
+
+export function readContents(v: unknown): Contents {
+  const o = isObj(v) ? v : {};
+  const removed = (Array.isArray(o.removed) ? o.removed : []).flatMap((r) =>
+    (isObj(r) && text(r.key) && isDay(r.on) ? [{ key: r.key as string, on: r.on, plan: readItems(r.plan), bookings: readBookings(r.bookings), packing: readPacking(r.packing) }] : []));
+  return { v: 1, plan: readItems(o.plan), bookings: readBookings(o.bookings), packing: readPacking(o.packing), removed };
+}
+export const emptyContents = (): Contents => ({ v: 1, plan: [], bookings: [], packing: [], removed: [] });
+
+// ---------------------------------------------------------------- what a person or the Agent gives
+
+export function line(v: unknown, max: number, what: string): string {
+  if (v !== undefined && typeof v !== "string") throw problem(`${what} must be text.`);
+  const s = (v ?? "").replace(/[\s\p{Cc}]+/gu, " ").trim();
+  if (s.length > max) throw problem(`${what} can be at most ${max} characters. This is ${s.length}.`);
+  return s;
+}
+export function lines(v: unknown, max: number, what: string): string {
+  if (v !== undefined && typeof v !== "string") throw problem(`${what} must be text.`);
+  const s = (v ?? "").replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n\t]/gu, "").trim();
+  if (s.length > max) throw problem(`${what} can be at most ${max} characters. This is ${s.length}.`);
+  return s;
+}
+/** A day, or "" for none. */
+export function parseDay(v: unknown, what: string): string {
+  if (v === undefined || v === "") return "";
+  if (!isDay(v)) throw problem(`${what} must be a date, like 2027-05-14.`);
+  return v;
+}
+/** Not a date ("12.05.2027") and not the start of a word or a longer number. */
+const CLOCK = /^(\d{1,2})(?:[:.h]([0-5]\d))?(h)?(?:\s*([ap])\.?m\.?)?(?![\p{L}\p{N}]|[.:]\d)/iu;
+/** Reads the time at the start of `s`: "09:30", "9.30", "9h30", "18h", "9am", "9:30 pm". A bare number is no time. */
+export function leadingTime(s: string): { time: string; rest: string } | null {
+  const m = CLOCK.exec(s);
+  if (!m || !(m[2] || m[3] || m[4])) return null;
+  let hour = Number(m[1]);
+  if (m[4]) {
+    if (hour < 1 || hour > 12) return null;
+    hour = (hour % 12) + (m[4].toLowerCase() === "p" ? 12 : 0);
+  }
+  return hour > 23 ? null : { time: `${String(hour).padStart(2, "0")}:${m[2] ?? "00"}`, rest: s.slice(m[0].length) };
+}
+/** A time, or "" for none. */
+export function parseTime(v: unknown, what: string): string {
+  if (v === undefined || v === "") return "";
+  const t = typeof v === "string" ? leadingTime(v.trim()) : null;
+  if (!t || t.rest.trim()) throw problem(`${what} must be a time, like 09:30.`);
+  return t.time;
+}
+
+/** What was typed quickly, with a capital like the lines around it; "iPad" and "eBike" stay as they are. */
+const written = (words: string): string => (/^\p{Ll}(?!\p{Lu})/u.test(words) ? capital(words) : words);
+
+/** One typed line as a plan item: "09:30 train to Pisa", "9am-11am Uffizi" (the end is kept in the words). */
+export function parsePlanLine(typed: string): { text: string; time?: string } {
+  const s = line(typed, LINE_MAX, "A plan item");
+  const start = leadingTime(s);
+  if (!start) return { text: written(s) };
+  const dash = /^\s*(?:-|–|—|to\b|until\b)\s*/i.exec(start.rest);
+  const end = dash ? leadingTime(start.rest.slice(dash[0].length)) : null;
+  const words = (end ?? start).rest.replace(/^[\s,:;–—-]+/, "");
+  if (!words) return { text: s };
+  return { time: start.time, text: end ? `${written(words)}, until ${end.time}` : written(words) };
+}
+
+/** One typed line as something to pack: "3 socks", "socks x3", "socks (3)". */
+export function parsePackLine(typed: string): { name: string; amount: number } {
+  const s = line(typed, NAME_MAX, "An item");
+  const m = /^(\d{1,2})\s*(?:x|×)?\s+(\D.*)$/i.exec(s) ?? /^(.*\S)(?:\s+x|\s*×)\s?(\d{1,2})$/i.exec(s) ?? /^(.*\S)\s*\((\d{1,2})\)$/.exec(s);
+  if (!m) return { name: written(s), amount: 1 };
+  const [name, n] = /^\d/.test(s) ? [m[2], m[1]] : [m[1], m[2]];
+  const amount = Number(n);
+  return amount > 0 && name?.trim() ? { name: written(name.trim()), amount } : { name: s, amount: 1 };
+}
+
+export interface TripFields { name?: unknown; from?: unknown; to?: unknown; when?: unknown; places?: unknown; note?: unknown }
+/** The fields given in `f`, checked, over `base`. A field left out keeps what it was; an empty one is taken away. */
+export function withTrip(base: Trip, f: TripFields): Trip {
+  const next: Trip = { ...base };
+  const put = (k: "when" | "places" | "note", v: string) => { if (v) next[k] = v; else delete next[k]; };
+  if (f.name !== undefined) next.name = line(f.name, NAME_MAX, "The name");
+  if (!next.name) throw problem("Give the trip a name, like “Tuscany”.");
+  if (f.places !== undefined) put("places", line(f.places, LINE_MAX, "The places"));
+  if (f.note !== undefined) put("note", lines(f.note, NOTE_MAX, "The note"));
+  if (f.when !== undefined) put("when", line(f.when, NAME_MAX, "When it is"));
+  if (f.from !== undefined || f.to !== undefined) {
+    const from = f.from === undefined ? (base.from ?? "") : parseDay(f.from, "The first day");
+    const to = f.to === undefined ? (base.to ?? "") : parseDay(f.to, "The last day");
+    if (!from) {
+      if (f.to) throw problem("Give the first day of the trip too.");
+      delete next.from; delete next.to;
+    } else {
+      next.from = from; next.to = to || from;
+      if (next.to < from) throw problem("The last day is before the first one. Change one of them.");
+      if (daysBetween(from, next.to) >= DAYS_MAX) throw problem(`A trip can be at most ${DAYS_MAX} days long.`);
+    }
+  }
+  if (next.from) delete next.when;
+  return next;
+}
+
+export interface PlanFields { text?: unknown; day?: unknown; time?: unknown; note?: unknown }
+export function withPlan(base: PlanItem, f: PlanFields): PlanItem {
+  const next: PlanItem = { ...base };
+  const put = (k: "day" | "time" | "note", v: string) => { if (v) next[k] = v; else delete next[k]; };
+  if (f.text !== undefined) next.text = line(f.text, LINE_MAX, "A plan item");
+  if (!next.text) throw problem("Say what it is, like “09:30 train to Pisa”.");
+  if (f.day !== undefined) put("day", parseDay(f.day, "The day"));
+  if (f.time !== undefined) put("time", parseTime(f.time, "The time"));
+  if (f.note !== undefined) put("note", lines(f.note, NOTE_MAX, "The note"));
+  return next;
+}
+
+export type BookingFields = { [K in Exclude<keyof Booking, "id">]?: unknown };
+export function withBooking(base: Booking, f: BookingFields): Booking {
+  const next: Booking = { ...base };
+  const put = (k: Exclude<keyof Booking, "id" | "type" | "title">, v: string) => { if (v) next[k] = v; else delete next[k]; };
+  if (f.type !== undefined) {
+    if (!isType(f.type)) throw problem("Say what it is: a flight, train, bus, car, stay, ticket or other.");
+    next.type = f.type;
+  }
+  if (f.title !== undefined) next.title = line(f.title, LINE_MAX, "The title");
+  if (!next.title) throw problem("Give the booking a title, like “Hotel Giotto” or “Flight to Pisa”.");
+  if (f.from !== undefined) put("from", parseDay(f.from, "The start day"));
+  if (f.to !== undefined) put("to", parseDay(f.to, "The end day"));
+  if (f.fromTime !== undefined) put("fromTime", parseTime(f.fromTime, "The start time"));
+  if (f.toTime !== undefined) put("toTime", parseTime(f.toTime, "The end time"));
+  if (!next.from && (next.to || next.fromTime || next.toTime)) throw problem("Give the start day too.");
+  if (next.from && next.to && next.to < next.from) throw problem("It ends before it starts. Change one of the days.");
+  // No check of the times on one day: a flight west can land before it left, by the clocks of both places.
+  if (next.to === next.from) delete next.to;
+  if (f.code !== undefined) put("code", line(f.code, NAME_MAX, "The booking code"));
+  if (f.place !== undefined) put("place", line(f.place, LINE_MAX, "The address or place"));
+  if (f.phone !== undefined) put("phone", line(f.phone, NAME_MAX, "The phone number"));
+  if (f.note !== undefined) put("note", lines(f.note, NOTE_MAX, "The note"));
+  return next;
+}
+
+export interface PackFields { name?: unknown; amount?: unknown; group?: unknown }
+export function withPack(base: PackItem, f: PackFields): PackItem {
+  const next: PackItem = { ...base };
+  if (f.name !== undefined) next.name = line(f.name, NAME_MAX, "An item");
+  if (!next.name) throw problem("Say what to pack, like “3 socks”.");
+  if (f.group !== undefined) next.group = line(f.group, 40, "The group") || "Other";
+  if (f.amount !== undefined) {
+    if (!Number.isInteger(f.amount) || (f.amount as number) < 1 || (f.amount as number) > AMOUNT_MAX) throw problem(`How many can be from 1 to ${AMOUNT_MAX}.`);
+    next.amount = f.amount as number;
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------- taking out and putting back
+
+/** Ids start with the moment they were made, so putting one back in order is sorting. */
+const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Keeps things as they are now under `key`, before they are changed or taken out, so that `putBack` can bring them back. */
+export function setAside(c: Contents, ids: readonly string[], key: string, today: string): Contents {
+  const wanted = new Set(ids);
+  const of = <T extends { id: string }>(all: T[]) => all.filter((x) => wanted.has(x.id));
+  const kept = c.removed.filter((r) => daysBetween(r.on, today) <= REMOVED_DAYS).slice(0, REMOVED_MAX - 1);
+  return { ...c, removed: [{ key, on: today, plan: of(c.plan), bookings: of(c.bookings), packing: of(c.packing) }, ...kept] };
+}
+/** Takes out everything with one of these ids, and says what that was. */
+export function takeOut(c: Contents, ids: readonly string[], key: string, today: string): { contents: Contents; names: string[] } {
+  const kept = setAside(c, ids, key, today), [r] = kept.removed;
+  const names = r ? [...r.plan.map((x) => x.text), ...r.bookings.map((x) => x.title), ...r.packing.map((x) => x.name)] : [];
+  if (!names.length) throw problem("That is not in this trip any more.", "not_found");
+  const gone = new Set(ids);
+  const left = <T extends { id: string }>(all: T[]) => all.filter((x) => !gone.has(x.id));
+  return { contents: { ...kept, plan: left(c.plan), bookings: left(c.bookings), packing: left(c.packing) }, names };
+}
+export function putBack(c: Contents, key: string): Contents {
+  const r = c.removed.find((x) => x.key === key);
+  if (!r) throw problem("It can no longer be brought back.", "not_found");
+  const join = <T extends { id: string }>(all: T[], back: T[]) => [...all.filter((a) => !back.some((b) => b.id === a.id)), ...back].sort(byId);
+  return full({ v: 1, plan: join(c.plan, r.plan), bookings: join(c.bookings, r.bookings), packing: join(c.packing, r.packing), removed: c.removed.filter((x) => x !== r) });
+}
+/** The same contents, or a sentence when there is more than a trip holds. */
+export function full(c: Contents): Contents {
+  if (c.plan.length > PLAN_MAX) throw problem(`A plan holds at most ${PLAN_MAX} items. Delete some first.`, "conflict");
+  if (c.bookings.length > BOOKINGS_MAX) throw problem(`A trip holds at most ${BOOKINGS_MAX} bookings. Delete some first.`, "conflict");
+  if (c.packing.length > PACKING_MAX) throw problem(`A packing list holds at most ${PACKING_MAX} things. Delete some first.`, "conflict");
+  return c;
+}
+
+/** The trip once more, from `from` on: its plan day for day and its packing list with nothing ticked, but no bookings. */
+export function duplicate(trip: Trip, c: Contents, id: string, name: string, from: string, newId: (n: number) => string): { trip: Trip; contents: Contents } {
+  const by = trip.from && from ? daysBetween(trip.from, from) : null;
+  const copy: Trip = { v: 1, id, name, ...some({ places: trip.places, note: trip.note }) };
+  if (from) { copy.from = from; copy.to = trip.from && trip.to ? addDays(from, daysBetween(trip.from, trip.to)) : from; }
+  let n = 0;
+  // Without a first day there is no day to put a plan item on: in the order of the plan, they become ideas.
+  const plan = (by === null ? [...c.plan].sort((a, b) => (`${a.day ?? "9"} ${a.time ?? "99"}` < `${b.day ?? "9"} ${b.time ?? "99"}` ? -1 : 1)) : c.plan)
+    .map(({ day: on, ...rest }): PlanItem => ({ ...rest, id: newId(n++), ...(on && by !== null ? { day: addDays(on, by) } : {}) }));
+  return { trip: copy, contents: { ...emptyContents(), plan, packing: c.packing.map((p) => ({ ...p, id: newId(n++), packed: false })) } };
+}
+
+// ---------------------------------------------------------------- trips as every place shows them
+
+export type Status = "now" | "ahead" | "open" | "past";
+/** Fields with nothing in them are left out. */
+export interface TripRow {
+  id: string; name: string; status: Status;
+  /** In words: "In 9 days", "Day 3 of 8", "Some time in May", "Ended 5 weeks ago". */
+  when: string;
+  /** "14 to 21 May" */
+  dates?: string;
+  from?: string; to?: string; days?: number; places?: string; note?: string;
+}
+
+export function rowOf(t: Trip, today: string): TripRow {
+  const base = { id: t.id, name: t.name, ...some({ places: t.places, note: t.note }) };
+  if (!t.from || !t.to) return { ...base, status: "open", when: t.when ?? "Dates open" };
+  const days = daysBetween(t.from, t.to) + 1;
+  const dated = { ...base, dates: rangeText(t.from, t.to, today), from: t.from, to: t.to, days };
+  if (today < t.from) return { ...dated, status: "ahead", when: capital(aheadText(t.from, today)) };
+  if (today > t.to) return { ...dated, status: "past", when: `Ended ${agoText(t.to, today)}` };
+  return { ...dated, status: "now", when: days === 1 ? "Today" : `Day ${daysBetween(t.from, today) + 1} of ${days}` };
+}
+
+const ORDER: Record<Status, number> = { now: 0, ahead: 1, open: 2, past: 3 };
+/** The one that is on, then the next ones by date, then those without dates, then past ones, the latest first. */
+export function compareTrips(a: TripRow, b: TripRow): number {
+  if (a.status !== b.status) return ORDER[a.status] - ORDER[b.status];
+  const [x, y] = a.status === "now" ? [a.to, b.to] : a.status === "past" ? [b.to, a.to] : [a.from, b.from];
+  if (x !== y) return (x ?? "") < (y ?? "") ? -1 : 1;
+  return byId(a, b);
+}
+
+/** The trip a person means: by id, by name, or, when nothing is said, the one that is on or comes next. */
+export function findTrip(rows: readonly TripRow[], ref: unknown): TripRow {
+  if (ref !== undefined && typeof ref !== "string") throw problem("Say which trip, by its name.");
+  const q = (ref ?? "").trim();
+  const sorted = [...rows].sort(compareTrips);
+  if (!q) {
+    const first = sorted[0];
+    if (!first) throw problem("There are no trips yet. Add one first.", "not_found");
+    if (first.status === "past") throw problem("No trip is coming up. Say which one, by its name.");
+    return first;
+  }
+  const byRef = sorted.find((r) => r.id === q);
+  if (byRef) return byRef;
+  return pickByName(sorted, q, "trip", (r) => (r.dates ? `“${r.name}” (${r.dates})` : `“${r.name}”`));
+}
+
+/** The exact name, else the only one that holds every word of it. */
+export function pickByName<T extends { name: string }>(all: readonly T[], name: string, what: string, say: (t: T) => string = (t) => `“${t.name}”`): T {
+  const low = name.trim().toLowerCase(), words = low.split(/\s+/);
+  const exact = all.filter((x) => x.name.toLowerCase() === low);
+  const hits = exact.length ? exact : all.filter((x) => { const n = x.name.toLowerCase(); return words.every((w) => n.includes(w)); });
+  const only = hits[0];
+  if (!only) throw problem(`There is no ${what} called “${name.trim()}”.`, "not_found");
+  if (hits.length === 1) return only;
+  throw problem(`Several fit “${name.trim()}”: ${hits.slice(0, 5).map(say).join(", ")}${hits.length > 5 ? ` and ${hits.length - 5} more` : ""}. Say which one.`, "conflict");
+}

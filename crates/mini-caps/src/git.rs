@@ -6,8 +6,11 @@
 //! character set so nothing an app sends is read by git as an option. git runs with a scrubbed environment, no prompts,
 //! no pager, no external diff drivers and no fsmonitor hook, with bounded output and a timeout.
 //!
-//! Ops: `status`, `diff` (unstaged / `staged` / against a `base`), `branches`, `worktrees`, `worktreeAdd`,
-//! `worktreeRemove`, `stage`, `unstage`, `discard`, `commit`, `log`. Writes need `mode: "rw"` in the grant.
+//! Ops: `status`, `diff` (unstaged / `staged` / against a `base` / between two revisions / one `commit`), `branches`,
+//! `worktrees`, `worktreeAdd`, `worktreeRemove`, `stage`, `unstage`, `discard`, `commit`, `log`; a file's past in
+//! [`history`] (`show`, `commitInfo`, `blame`); moving between branches and putting changes aside in [`branches`]
+//! (`switchBranch`, `stash`); other computers in [`remote`] (`fetch`, `pull`, `pushBranch`); and a merge that stopped in
+//! [`merging`] (`conflicts`, `resolve`, `mergeState`, `mergeAbort`, `mergeContinue`). Writes need `mode: "rw"` in the grant.
 //!
 //! `worktreeAdd` can also seed the new worktree from the main checkout: `share` links git-ignored folders into it and
 //! `copy` copies git-ignored files. Only literal relative paths are taken, only paths git ignores, and nothing the branch
@@ -22,12 +25,28 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod branches;
+mod history;
+mod merging;
+mod remote;
+#[cfg(test)]
+mod branches_tests;
+#[cfg(test)]
+mod history_tests;
+#[cfg(test)]
+mod merging_tests;
+#[cfg(test)]
+mod remote_tests;
+
 /// Most bytes of git output kept per stream (a patch beyond this is cut and marked `truncated`).
 pub const MAX_OUTPUT: usize = 2 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_PATHS: usize = 1000;
 const MAX_MESSAGE: usize = 64 * 1024;
 const MAX_LOG: u64 = 500;
+/// Most commits `log` skips (paging), and the longest `search` / `author` text.
+const MAX_SKIP: u64 = 1_000_000;
+const MAX_SEARCH: usize = 200;
 /// Untracked files larger than this are listed without line counts or a synthesized patch.
 const UNTRACKED_TEXT_MAX: u64 = 256 * 1024;
 /// Where `worktreeAdd` puts a worktree when no `path` is given, relative to the repository's top level.
@@ -44,7 +63,9 @@ pub struct GitCap;
 
 // ------------------------------------------------------------------ validation (pure)
 
-/// A branch name git would accept and that cannot be read as an option or a revision expression.
+/// A branch name git would accept and that cannot be read as an option or a revision expression. Letters of any script
+/// and the punctuation people do put in branch names (`fix-#12`, `renovate/@types/node`, `c++`) are taken; what git reads
+/// as syntax (`~ ^ : ? * [ \`, `..`, `@{`), spaces, control characters and what a shell would read are not.
 pub fn valid_branch(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 200
@@ -58,7 +79,7 @@ pub fn valid_branch(name: &str) -> bool {
         && !name.contains("@{")
         && name != "@"
         && !name.split('/').any(|p| p.starts_with('.'))
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+        && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '#' | '+' | '@' | '=' | ',' | '%'))
 }
 
 /// A revision for `diff`/`log`/`worktreeAdd` bases: a branch name, optionally followed by `~N` / `^N` steps, or a hex id.
@@ -235,14 +256,19 @@ pub fn parse_log(out: &str) -> Vec<Value> {
         .filter(|r| !r.is_empty())
         .filter_map(|r| {
             let f: Vec<&str> = r.splitn(7, '\0').collect();
-            (f.len() == 7).then(|| json!({
-                "sha": f[0], "short": f[1], "author": f[2], "email": f[3],
-                "at": f[4].trim().parse::<i64>().unwrap_or(0) * 1000,
-                "parents": f[5].split_whitespace().collect::<Vec<_>>(),
-                "subject": f[6],
-            }))
+            (f.len() == 7).then(|| log_entry(&f))
         })
         .collect()
+}
+
+/// A commit from its seven [`LOG_FORMAT`] fields.
+fn log_entry(f: &[&str]) -> Value {
+    json!({
+        "sha": f[0], "short": f[1], "author": f[2], "email": f[3],
+        "at": f[4].trim().parse::<i64>().unwrap_or(0) * 1000,
+        "parents": f[5].split_whitespace().collect::<Vec<_>>(),
+        "subject": f[6],
+    })
 }
 
 const BRANCH_FORMAT: &str = "%(refname)%00%(objectname:short)%00%(upstream:short)%00%(HEAD)%00%(committerdate:unix)%00%(subject)";
@@ -289,6 +315,14 @@ pub fn new_file_patch(path: &str, text: &str) -> String {
 }
 
 // ------------------------------------------------------------------ running git
+
+/// What one git run printed, before it is read as text (a file's bytes are not always text).
+struct RawOut {
+    code: Option<i32>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    truncated: bool,
+}
 
 pub(crate) struct GitOut {
     pub code: Option<i32>,
@@ -345,6 +379,20 @@ fn git_env(cmd: &mut Command, session: impl Fn(&str) -> Option<std::ffi::OsStrin
 }
 
 fn run_git_timeout(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duration) -> MiniResult<GitOut> {
+    run_git_raw(dir, args, input, timeout, &[]).map(text_out)
+}
+
+fn text_out(raw: RawOut) -> GitOut {
+    GitOut {
+        code: raw.code,
+        stdout: String::from_utf8_lossy(&raw.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&raw.stderr).into_owned(),
+        truncated: raw.truncated,
+    }
+}
+
+/// `extra_env` is added on top of the scrubbed environment (the network ops in [`remote`] use it).
+fn run_git_raw(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duration, extra_env: &[(String, std::ffi::OsString)]) -> MiniResult<RawOut> {
     #[cfg(test)]
     GIT_SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut cmd = Command::new("git");
@@ -356,6 +404,7 @@ fn run_git_timeout(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout:
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     git_env(&mut cmd, |k| std::env::var_os(k));
+    cmd.envs(extra_env.iter().map(|(k, v)| (k, v)));
     // Its own process group, so a timeout also stops hooks, ssh and credential helpers git started.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
@@ -400,22 +449,64 @@ fn run_git_timeout(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout:
         status
     };
     let [out, err] = outs.map(Option::unwrap_or_default);
-    Ok(GitOut {
-        code: status.and_then(|s| s.code()),
-        stdout: String::from_utf8_lossy(&out.0).into_owned(),
-        stderr: String::from_utf8_lossy(&err.0).into_owned(),
-        truncated: out.1,
-    })
+    Ok(RawOut { code: status.and_then(|s| s.code()), stdout: out.0, stderr: err.0, truncated: out.1 })
 }
 
 /// Like [`run_git`], but a non-zero exit becomes an error carrying git's own message.
 fn git_ok(dir: &Path, args: &[String]) -> MiniResult<GitOut> {
     let out = run_git(dir, args)?;
-    if out.code == Some(0) {
-        return Ok(out);
-    }
+    if out.code == Some(0) { Ok(out) } else { Err(git_failed(&out)) }
+}
+
+/// The error for a git run that failed for a reason nobody here knows better: git's own first line.
+fn git_failed(out: &GitOut) -> MiniError {
     let msg = out.stderr.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("git failed").trim_start_matches("fatal: ").trim_start_matches("error: ");
-    Err(MiniError::new(ErrorCode::Conflict, format!("git: {msg}")).with_detail(json!({ "stderr": out.stderr.chars().take(4000).collect::<String>(), "code": out.code })))
+    MiniError::new(ErrorCode::Conflict, format!("git: {msg}")).with_detail(json!({ "stderr": out.stderr.chars().take(4000).collect::<String>(), "code": out.code }))
+}
+
+/// A refusal because of the state the repository is in: a conflict with `detail.reason` for programs, and more `detail`.
+fn refuse(reason: &str, message: impl Into<String>, mut detail: Value) -> MiniError {
+    detail["reason"] = json!(reason);
+    MiniError::new(ErrorCode::Conflict, message).with_detail(detail)
+}
+
+/// Most file names put into an error's `detail`.
+const MAX_NAMED: usize = 200;
+
+/// The files git lists, one per indented line, when it refuses to write over local changes or untracked files.
+fn named_files(stderr: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for l in stderr.lines() {
+        if let Some(name) = l.strip_prefix('\t').or(l.strip_prefix("  ")).filter(|n| !n.is_empty()) {
+            if !out.iter().any(|x| x == name) { out.push(name.to_string()); }
+        }
+    }
+    out
+}
+
+/// "a.txt", "a.txt and b.txt", "a.txt, b.txt and 4 more": files in a sentence.
+fn file_words(files: &[String]) -> String {
+    match files {
+        [] => "some files".into(),
+        [a] => a.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
+    }
+}
+
+/// Git stopped because `doing` would write over changes that are only on disk. `None` when it failed for another reason.
+fn would_overwrite(out: &GitOut, doing: &str) -> Option<MiniError> {
+    let files = named_files(&out.stderr);
+    let refused = out.stderr.contains("would be overwritten by") || out.stderr.contains("would be removed by") || out.stderr.contains("would lose untracked files");
+    (refused && !files.is_empty()).then(|| overwrite_refusal(&files, doing))
+}
+
+fn overwrite_refusal(files: &[String], doing: &str) -> MiniError {
+    refuse(
+        "would_overwrite",
+        format!("{doing} would overwrite your changes in {}. Commit them or put them aside first.", file_words(files)),
+        json!({ "files": files.iter().take(MAX_NAMED).collect::<Vec<_>>(), "count": files.len() }),
+    )
 }
 
 fn s(v: &str) -> String {
@@ -515,6 +606,54 @@ fn pathspecs(repo: &Repo, args: &Value) -> MiniResult<Vec<String>> {
     Ok(out)
 }
 
+/// The one `path` of a call, in the form git prints it (`./a//b` becomes `a/b`), checked like [`pathspecs`]. The file need
+/// not exist now: these ops also look at the past, where a folder of today may have been a file.
+fn path_arg(repo: &Repo, args: &Value) -> MiniResult<String> {
+    let p = arg_str(args, "path")?;
+    if !valid_rel_path(p) {
+        return Err(MiniError::invalid("`path` is not a path inside the repository"));
+    }
+    let clean: PathBuf = Path::new(p).components().filter(|c| matches!(c, Component::Normal(_))).collect();
+    if clean.as_os_str().is_empty() {
+        return Err(MiniError::invalid("`path` must name a file"));
+    }
+    let mut part = clean.clone();
+    loop {
+        match repo.roots.resolve(&repo.top.join(&part)) {
+            Ok(_) => break,
+            // Not a folder any more: what is above it still has to be inside.
+            Err(e) if e.code == ErrorCode::Internal && part.pop() && !part.as_os_str().is_empty() => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let names: Vec<String> = clean.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    Ok(names.join("/"))
+}
+
+/// The full id of the commit `rev` names, or `None` when there is no such commit.
+fn commit_id(repo: &Repo, rev: &str) -> MiniResult<Option<String>> {
+    let out = run_git(&repo.top, &[s("rev-parse"), s("--verify"), s("--quiet"), format!("{rev}^{{commit}}")])?;
+    Ok((out.code == Some(0)).then(|| out.stdout.trim().to_string()))
+}
+
+fn need_commit(repo: &Repo, rev: &str) -> MiniResult<String> {
+    commit_id(repo, rev)?.ok_or_else(no_such_revision)
+}
+
+fn no_such_revision() -> MiniError {
+    MiniError::not_found("there is no such commit in this repository").with_detail(json!({ "reason": "no_such_revision" }))
+}
+
+/// The branch checked out, or `None` when none is (a detached HEAD, also in the middle of a rebase).
+fn current_branch(repo: &Repo) -> MiniResult<Option<String>> {
+    let out = run_git(&repo.top, &[s("symbolic-ref"), s("--quiet"), s("--short"), s("HEAD")])?;
+    Ok((out.code == Some(0)).then(|| out.stdout.trim().to_string()))
+}
+
+fn ref_exists(repo: &Repo, full: &str) -> MiniResult<bool> {
+    Ok(run_git(&repo.top, &[s("show-ref"), s("--verify"), s("--quiet"), s(full)])?.code == Some(0))
+}
+
 fn rev_arg(args: &Value, key: &str) -> MiniResult<Option<String>> {
     match opt_str(args, key) {
         None => Ok(None),
@@ -545,6 +684,9 @@ fn op_diff(repo: &Repo, args: &Value) -> MiniResult<Value> {
     let base = rev_arg(args, "base")?;
     if staged && base.is_some() {
         return Err(MiniError::invalid("use either `staged` or `base`, not both"));
+    }
+    if args.get("to").is_some_and(|v| !v.is_null()) || args.get("commit").is_some_and(|v| !v.is_null()) {
+        return history::op_diff_commits(repo, args, base, staged);
     }
     let context = opt_u64(args, "context")?.unwrap_or(3).min(50);
     let mut paths = pathspecs(repo, args)?;
@@ -1004,27 +1146,52 @@ fn op_commit(repo: &Repo, args: &Value) -> MiniResult<Value> {
     Ok(json!({ "commit": c }))
 }
 
+/// A `log` filter text: matched as written, never as a pattern.
+fn search_arg(args: &Value, key: &str) -> MiniResult<Option<String>> {
+    match opt_str(args, key).filter(|v| !v.is_empty()) {
+        None => Ok(None),
+        // A newline would start a second pattern.
+        Some(v) if v.len() > MAX_SEARCH || v.chars().any(char::is_control) => Err(MiniError::invalid(format!("`{key}` must be one line of at most {MAX_SEARCH} characters"))),
+        Some(v) => Ok(Some(v.to_string())),
+    }
+}
+
 fn op_log(repo: &Repo, args: &Value) -> MiniResult<Value> {
     let limit = opt_u64(args, "limit")?.unwrap_or(50).clamp(1, MAX_LOG);
-    let mut a = vec![s("log"), format!("-n{limit}"), format!("--format={LOG_FORMAT}")];
-    if let Some(r) = rev_arg(args, "ref")? { a.push(r); }
-    if let Some(b) = rev_arg(args, "since")? {
-        // `base..HEAD`: what this branch added on top of a base.
-        a.pop();
-        a.push(format!("{b}..{}", rev_arg(args, "ref")?.unwrap_or_else(|| s("HEAD"))));
-    }
+    let skip = opt_u64(args, "skip")?.unwrap_or(0).min(MAX_SKIP);
     let paths = pathspecs(repo, args)?;
+    let follow = opt_bool(args, "follow").unwrap_or(false);
+    if follow && paths.len() != 1 {
+        return Err(MiniError::invalid("`follow` needs exactly one path"));
+    }
+    let mut a = vec![s("log"), format!("-n{limit}"), s("--no-show-signature")];
+    if skip > 0 { a.push(format!("--skip={skip}")); }
+    let (search, author) = (search_arg(args, "search")?, search_arg(args, "author")?);
+    if search.is_some() || author.is_some() { a.extend([s("--fixed-strings"), s("--regexp-ignore-case")]); }
+    if let Some(q) = search { a.push(format!("--grep={q}")); }
+    if let Some(q) = author { a.push(format!("--author={q}")); }
+    if follow {
+        a.extend([s("--follow"), s("-M"), s("--name-status"), s("-z"), format!("--format={}", history::FOLLOW_FORMAT)]);
+    } else {
+        a.push(format!("--format={LOG_FORMAT}"));
+    }
+    let tip = rev_arg(args, "ref")?;
+    match rev_arg(args, "since")? {
+        // `base..HEAD`: what this branch added on top of a base.
+        Some(b) => a.push(format!("{b}..{}", tip.unwrap_or_else(|| s("HEAD")))),
+        None => a.extend(tip),
+    }
     a.push(s("--"));
-    a.extend(paths);
+    a.extend(paths.iter().cloned());
     let out = run_git(&repo.top, &a)?;
     // An unborn branch has no log: that is an empty list, not an error.
     if out.code != Some(0) && out.stderr.contains("does not have any commits") {
         return Ok(json!({ "commits": [] }));
     }
     if out.code != Some(0) {
-        git_ok(&repo.top, &a)?;
+        return Err(git_failed(&out));
     }
-    Ok(json!({ "commits": parse_log(&out.stdout) }))
+    Ok(json!({ "commits": if follow { history::parse_follow_log(&out.stdout, &paths[0]) } else { parse_log(&out.stdout) } }))
 }
 
 impl Capability for GitCap {
@@ -1032,13 +1199,17 @@ impl Capability for GitCap {
         "host.git"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["status", "diff", "branches", "worktrees", "worktreeAdd", "worktreeRemove", "merge", "stage", "unstage", "discard", "commit", "log", "stageHunk", "unstageHunk", "push"]
+        &["status", "diff", "branches", "worktrees", "worktreeAdd", "worktreeRemove", "merge", "stage", "unstage", "discard", "commit", "log", "stageHunk", "unstageHunk", "push",
+            "show", "commitInfo", "blame", "switchBranch", "stash", "fetch", "pull", "pushBranch", "conflicts", "resolve", "mergeState", "mergeAbort", "mergeContinue"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "status" | "diff" | "branches" | "worktrees" | "log" => SideEffect::None,
-            "push" => SideEffect::External,
-            "discard" | "worktreeRemove" => SideEffect::Destructive,
+            "status" | "diff" | "branches" | "worktrees" | "log" | "show" | "commitInfo" | "blame" | "conflicts" | "mergeState" => SideEffect::None,
+            // They talk to another computer with the person's sign-in; `pull` also moves the branch.
+            "push" | "pushBranch" | "fetch" | "pull" => SideEffect::External,
+            // `mergeAbort` throws away conflict work, and `stash` is one op for four actions, one of which is `drop`:
+            // the class is per op, so it is the class of its worst action.
+            "discard" | "worktreeRemove" | "mergeAbort" | "stash" => SideEffect::Destructive,
             _ => SideEffect::Local,
         }
     }
@@ -1065,6 +1236,19 @@ impl Capability for GitCap {
                     "discard" => op_discard(&repo, &call.args),
                     "commit" => op_commit(&repo, &call.args),
                     "log" => op_log(&repo, &call.args),
+                    "show" => history::op_show(&repo, &call.args),
+                    "commitInfo" => history::op_commit_info(&repo, &call.args),
+                    "blame" => history::op_blame(&repo, &call.args),
+                    "switchBranch" => branches::op_switch(&repo, &call.args),
+                    "stash" => branches::op_stash(&repo, &call.args),
+                    "fetch" => remote::op_fetch(&repo, &call.args),
+                    "pull" => remote::op_pull(&repo),
+                    "pushBranch" => remote::op_push_branch(&repo, &call.args),
+                    "conflicts" => merging::op_conflicts(&repo, &call.args),
+                    "resolve" => merging::op_resolve(&repo, &call.args),
+                    "mergeState" => Ok(merging::merge_state(&repo)?.to_json()),
+                    "mergeAbort" => merging::op_abort(&repo),
+                    "mergeContinue" => merging::op_continue(&repo, &call.args),
                     other => Err(unknown_op("host.git", other)),
                 }
             })
@@ -1110,13 +1294,13 @@ mod tests {
         assert_eq!(out.stdout, "unset|C|");
     }
 
-    fn sh(dir: &Path, args: &[&str]) {
+    pub(super) fn sh(dir: &Path, args: &[&str]) {
         let st = Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"]).args(args).env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
         assert!(st.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&st.stderr));
     }
 
     /// A repository with one commit (`a.txt`), its env, and the dir guard.
-    fn repo() -> (Arc<FakeEnv>, PathBuf, tempfile::TempDir) {
+    pub(super) fn repo() -> (Arc<FakeEnv>, PathBuf, tempfile::TempDir) {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().canonicalize().unwrap().join("repo");
         std::fs::create_dir_all(&dir).unwrap();
@@ -1133,8 +1317,13 @@ mod tests {
         (env, dir, tmp)
     }
 
-    async fn git(env: &Arc<FakeEnv>, op: &str, args: Value) -> MiniResult<Value> {
+    pub(super) async fn git(env: &Arc<FakeEnv>, op: &str, args: Value) -> MiniResult<Value> {
         call_cap(env, &GitCap, Some("dev.mini.agent"), "local:ws_1", op, args, json!({"roots": ["${workspace}"], "mode": "rw"})).await
+    }
+
+    /// `detail.reason` of an error.
+    pub(super) fn reason(e: &MiniError) -> &str {
+        e.detail.as_ref().and_then(|d| d["reason"].as_str()).unwrap_or("")
     }
 
     #[tokio::test]
@@ -1206,8 +1395,8 @@ mod tests {
 
     #[test]
     fn validators() {
-        for b in ["main", "feat/x", "mini/thread-1", "a.b_c-d"] { assert!(valid_branch(b), "{b}"); }
-        for b in ["", "-x", "a..b", "a/", "/a", "a.lock", "a b", "x@{1}", "@", ".hidden", "a/.b", "a~1", "a:b"] { assert!(!valid_branch(b), "{b}"); }
+        for b in ["main", "feat/x", "mini/thread-1", "a.b_c-d", "fix-#12", "renovate/@types/node", "c++", "fête/été", "main-日本"] { assert!(valid_branch(b), "{b}"); }
+        for b in ["", "-x", "a..b", "a/", "/a", "a.lock", "a b", "x@{1}", "@", ".hidden", "a/.b", "a~1", "a:b", "a*", "a?b", "a[b", "a\\b", "a\tb", "a;b", "a$b", "a`b", "a|b", "a&b", "a'b"] { assert!(!valid_branch(b), "{b}"); }
         for r in ["HEAD", "HEAD~2", "main^", "origin/main", "abc123"] { assert!(valid_rev(r), "{r}"); }
         for r in ["--output=x", "HEAD@{1}", "a..b", "main~x", ""] { assert!(!valid_rev(r), "{r}"); }
         for p in ["a.txt", "src/x.rs", "./a"] { assert!(valid_rel_path(p), "{p}"); }

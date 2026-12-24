@@ -9,6 +9,9 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .words { overflow-wrap: anywhere; unicode-bidi: isolate; }
 .lines { display: block; white-space: pre-line; }
 
+/* What others share in the workspace, under the person's own decks. */
+.shared-decks { display: flex; flex-direction: column; gap: var(--sp-1); }
+.first .shared-decks { width: 100%; margin-top: var(--sp-4); }
 /* A centred column: rows never stretch over a wide pane. */
 .column {
   width: 100%; max-width: 720px; margin: 0 auto;
@@ -49,6 +52,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .sticky { position: sticky; bottom: 0; padding: var(--sp-3) 0 calc(var(--sp-3) + var(--safe-bottom)); background: var(--ground); border-top: var(--bw) solid var(--hair); }
 .said:empty { display: none; }
+.added:empty { display: none; }
 .block { display: flex; flex-direction: column; gap: var(--sp-2); }
 /* Two columns, front and back, with a line between cards. */
 .pairs li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; border-top: var(--bw) solid var(--hair); }
@@ -98,12 +102,13 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .answer-word { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .answers .muted { font-size: var(--fs-sm); }
 .finish > p { font-size: var(--fs-lead); }
+.done-count { display: inline-block; }
 .finish .pairs li { align-items: start; }
 
 @media (max-width: 460px) {
   .flashcards:has(.answers) { --toast-bottom: 144px; }
   .answers { grid-template-columns: repeat(2, 1fr); }
-  .hint-keys { display: none; }
+  :is(.hint-keys, .wide) { display: none; }
   .due-now .btn { flex: 1 1 100%; }
   .list-head > div { flex: 1 1 100%; max-width: none; }
   .top h1 { font-size: var(--fs-lg); }
