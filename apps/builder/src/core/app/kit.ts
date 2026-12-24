@@ -152,9 +152,6 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
   ["inspector", [".inspector{display:flex;flex-direction:column;gap:12px;min-width:min(260px,100%);position:sticky;top:16px}"]],
 ];
 
-/** Classes that only mean something on another kit class: in an app made before styles, they go when that class goes. */
-const NEEDS: Readonly<Record<string, string>> = { primary: "button", quiet: "button", danger: "button", icon: "button", wide: "page", big: "result" };
-
 /** The whole kit, as every new app gets it. */
 export const APP_KIT_CSS = [...VARS_CSS, ...BASE_CSS, ...CLASS_CSS.flatMap(([, rules]) => rules)].join("\n");
 

@@ -3,7 +3,7 @@ import { historyFor } from "../core/identity";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
-import { displayUrl, fieldText, isWebUrl, securityOf } from "../core/url";
+import { fieldText, isWebUrl, securityOf } from "../core/url";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import type { Tab } from "../core/types";
 import { bookmarks, history, searchChoice, tabs } from "../state";
