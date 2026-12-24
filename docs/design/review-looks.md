@@ -36,7 +36,7 @@ then by day), then rounds I asked for, then the rest, newest first. Five rows, t
 | Case | What is there |
 |---|---|
 | No review in the project | No list, and nothing is opened |
-| Offline | What was last seen, "Not connected right now", no answer buttons |
+| Offline | What was last seen, "You are offline", no answer buttons |
 | My answer not sent yet | "Not sent yet" on my row |
 | May only look (viewer, guest) | The same words, no buttons. They are not in the dialog's list: they could not answer |
 | Another project or workspace in front, or a personal copy | Nothing |

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { htmlOf } from "../../test-support/shopPages";
 import { readHtml } from "./page";
 import { ANY_CHANGE, SAYS_START, actIn, betterAsks, goneAsk, hintFor, saysAsk, starters, waitingWords, type PageNow } from "./ask";
+import { amountIn, choiceOf } from "./priceChoice";
+import { choiceState } from "./shop";
 import { ruleOf } from "./rule";
 
 const page = (...lines: string[]): PageNow => ({ title: "Tickets", lines: ["The concert hall and its rooms", ...lines], extra: ["Home", "Contact"] });
@@ -79,4 +81,23 @@ describe("a page that sells one thing", () => {
     ["when the price drops", shop("<p>A fine kettle.</p>"), "away", "Mini doesn’t see one clear price on the page. It looks again at each check, and says so if it can’t tell.", "none"],
   ])("%s: %#", (ask, page, kind, text) => { expect(hintFor(ask, page)).toMatchObject({ kind, text }); });
   it("says what it waits for before the page is read", () => { expect(hintFor("when it costs ₹1,000 or less", null).text).toBe("Mini tells you when it costs ₹1,000 or less."); });
+});
+
+describe("a page with several prices", () => {
+  const url = "https://shop.example/in/kettle", page = (body: string): PageNow => readHtml(htmlOf({ name: "", url, title: "Copper Kettle | Shop", body: `<h1>Copper Kettle</h1>${body}<button>Add to cart</button>`, price: "", stock: "in" }), url);
+  const two = page("<p>With lid ₹1,299</p><p>Without lid ₹999</p>");
+  it("asks which one is meant, and goes by the answer", () => {
+    const asked = hintFor("When the price drops", two), mine = asked.choices?.[1];
+    expect(asked).toMatchObject({ kind: "choose", text: "There is more than one price here. Choose yours:", better: [] });
+    expect(asked.choices?.map((c) => [c.n, choiceOf(c)])).toEqual([[1299, "With lid"], [999, "Without lid"]]);
+    expect(mine && hintFor("When the price drops", two, undefined, choiceState(mine)).text).toBe("It costs ₹999 now. Mini tells you when it’s less.");
+  });
+  it("offers the size that is sold out, when the thing itself is not", () => {
+    expect(hintFor("When it’s back in stock", page("<p>₹1,299</p><ul><li>S</li><li>M - Sold out</li></ul>")).better).toEqual(["When size M is back in stock", "When it costs ₹1,150 or less", "When the price drops"]);
+  });
+  it("has the amount of a target ready to be typed over", () => {
+    const ask = "When it costs ₹1,150 or less";
+    expect(ask.slice(...(amountIn(ask) ?? []))).toBe("1,150");
+    expect(amountIn("When the price drops")).toBeNull();
+  });
 });

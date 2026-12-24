@@ -16,6 +16,7 @@ import { buildBriefing, type AppSource, type BriefingInput, type SectionState } 
 import { audience, redact, showsAll } from "./Redacted";
 import { Capture, Composer, Lately } from "./Capture";
 import { Countdown } from "./Countdown";
+import { useLazy } from "./lazy";
 import { NextLine } from "./NextLine";
 import { PinTile } from "./PinTiles";
 import { Resume } from "./Resume";
@@ -89,6 +90,7 @@ function Today({ state }: { state: WState }) {
   );
 }
 
+const loadDay = () => import("./DayLine");
 const SUGGESTIONS = ["What needs my attention today?", "Summarise what changed since yesterday", "Plan my day from my notes and tasks"];
 /** For a new Mini with nothing in it yet: each works from an empty start, with the question itself as all there is to go on. */
 const FIRST_SUGGESTIONS = ["What can you do for me?", "Help me plan my week", "Help me write a first draft"];
@@ -98,6 +100,8 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const c = clock(store.minute.value);
   const name = typeof inst.input?.name === "string" ? inst.input.name.trim() : "";
   const flags = store.setup.value;
+  // The day in one line needs Schedule, and the room of a greeting across the grid.
+  const day = useLazy(loadDay, !preview && inst.size !== "m" && inst.input?.day !== false && store.decls.value.some((d) => d.appId === "dev.mini.schedule"));
   const fresh = !!flags && !flags.dismissed && !agentTried({ flags, runs: store.pulse.value?.runs ?? null, activity: store.pulse.value?.activity ?? null });
   return (
     <div class="greet">
@@ -109,6 +113,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         </div>
         {!preview && <NextLine id={inst.id} />}
       </div>
+      {day && !preview && inst.size !== "m" && inst.input?.day !== false && <day.DayLine id={inst.id} />}
       <Composer inst={inst} preview={preview} first="ask" label="Ask the Agent, or write something down" placeholder="Ask the Agent, or write something down…"
         idle={(ask, busy) => (
           <>
