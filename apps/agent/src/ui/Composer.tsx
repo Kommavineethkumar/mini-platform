@@ -1,13 +1,14 @@
 import { shownRunStatus } from "./childRequests";
 import { TextCount } from "./TextCount";
 import { PART_WORDS } from "../core/askSet";
+import { isCodingAgent } from "../core/project-folder";
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
 import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -138,6 +139,9 @@ const DEFAULT_PERMISSION: Mode = "ask";
 /** The Mode menu's row for carrying the request out, among the single choices: "Work" there is the preset above it. */
 const ACT_ROW = "Do it";
 
+export const PLAN_FIRST_LABEL = "Plan before big jobs";
+export const PLAN_FIRST_SUB = "You see the steps first. Small requests go straight ahead";
+
 const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
@@ -180,6 +184,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   }, [more]);
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
   const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? `, ${ENSEMBLE_LABEL} on` : ""}`;
+  const planFirst = c.planFirst?.();
   // A chat's setup (core/setups.ts) is named first: it holds limits the other words cannot show.
   const setup = s.conv?.bot ? undefined : s.setup?.name;
   const row = (checked: boolean, onPick: () => void, label: string, sub: string, icon?: string) => (
@@ -196,6 +201,12 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
       {open && (
         <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>
           {CHAT_MODES.map((m) => row(words.preset === m, () => c.setChatMode(m), CHAT_MODE_INFO[m].label, CHAT_MODE_INFO[m].sub, CHAT_MODE_INFO[m].icon))}
+          {planFirst !== undefined && !moreOpen && (
+            <button type="button" role="menuitemcheckbox" aria-checked={planFirst} class="mrow" onClick={() => void c.setPlanFirst(!planFirst)}>
+              <span class="l"><Icon name="list" size={12} />{PLAN_FIRST_LABEL}<span style={{ flex: 1 }} />{planFirst && <Icon name="check" size={13} />}</span>
+              <span class="s">{PLAN_FIRST_SUB}</span>
+            </button>
+          )}
           {!moreOpen && (
             <button type="button" role="menuitem" class="mrow" aria-expanded={false} onClick={openMore}>
               <span class="l"><Icon name="more" size={14} />More ways to work…</span>
@@ -207,7 +218,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), m === "act" ? ACT_ROW : IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
-          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
+          <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
           </>}
           {!hero && <>
             <div class="menu-head">Options</div>
@@ -398,10 +409,10 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
           <ModelEffortSelector models={options} model={picked} onModelChange={(id) => s.recoveredDraftModel ? c.chooseRecoveredDraftModel(id, s.recoveredDraftModel) : c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
-          {!s.models.length && <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-05) var(--sp-1)" }}>
+          {!s.models.length && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-05) var(--sp-1)" }}>
             {s.modelsError ? "Could not check available models." : "No models yet. Effort applies once you add one."}
           </div>}
-          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
+          <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-05) var(--sp-1)", lineHeight: "var(--lh)" }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
           {!s.conv?.bot && !!s.conv?.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function" && <button type="button" class="mrow" onClick={() => { setOpen(false); void c.openModelCheck(); }}>
             <span class="l"><Icon name="columns" size={14} />Move to another model…</span>
@@ -909,7 +920,50 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
   );
 }
 
-type AddView = "main" | "files" | "context" | "image";
+type AddView = "main" | "files" | "context" | "image" | "project";
+
+/** The project folder of the chat on screen, when a coding agent is chosen for it: only such an agent works in one. */
+function shownProject(s: UiState): string | undefined {
+  return codingAgentChosen(s) ? (s.conv ? s.conv.projectFolder : s.projectFolder) : undefined;
+}
+const codingAgentChosen = (s: UiState) => !s.conv?.bot && isCodingAgent(s.recoveredDraftModel?.chosen ?? s.recoveredDraftModel?.original ?? s.model);
+
+/** The most folders the list shows before "More folders…" (docs/dev/SIMPLE_FIRST.md, a menu's budget). */
+const FOLDERS_SHOWN = 7;
+
+/** The folders of the workspace, to give one to this chat's coding agent (docs/AGENT_HARNESSES.md, "In a project folder"). */
+function ProjectFolders({ c, current, onDone }: { c: Controller; current?: string; onDone: () => void }) {
+  const [found, setFound] = useState<string[] | "failed">();
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let here = true;
+    c.projectFolders().then((names) => { if (here) setFound(names); }, () => { if (here) setFound("failed"); });
+    return () => { here = false; };
+  }, [c]);
+  const pick = (name: string | undefined) => { onDone(); if (name !== current) void c.setProjectFolder(name); };
+  const row = (name: string | undefined, label: string, sub?: string) => (
+    <button type="button" role="menuitemradio" aria-checked={name === current} class="mrow" key={label} onClick={() => pick(name)}>
+      <span class="l"><Icon name={name ? "folder" : "x"} size={13} />{label}<span style={{ flex: 1 }} />{name === current && <Icon name="check" size={13} />}</span>
+      {sub && <span class="s">{sub}</span>}
+    </button>
+  );
+  const line = (text: string) => <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) var(--sp-1)", fontSize: "var(--fs-sm)" }}>{text}</p>;
+  if (!found) return line("Reading your folders…");
+  const names = found === "failed" ? [] : found;
+  // The folder in use stays in sight, wherever it is in the list.
+  const shown = all ? names : names.filter((name, i) => i < FOLDERS_SHOWN || name === current);
+  return (
+    <>
+      {names.length > 0 && line("In the folder you choose, the agent can change files without asking each time. For anything else it asks you as before.")}
+      {found === "failed" && line("Mini could not read this workspace's folder. Check in Settings that the workspace has one.")}
+      {found !== "failed" && !names.length && line("There are no project folders here yet. Ask Mini's own agent to start a project, then choose it here.")}
+      {(current || names.length > 0) && row(undefined, "No project folder", "The agent only answers")}
+      {current && !names.includes(current) && row(current, current, "Not in this workspace now")}
+      {shown.map((name) => row(name, name))}
+      {shown.length < names.length && <button type="button" role="menuitem" class="mrow" onClick={() => setAll(true)}><span class="l"><Icon name="more" size={13} />More folders…</span></button>}
+    </>
+  );
+}
 
 /**
  * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds, and "From your work" (yourwork/): the last
@@ -917,6 +971,7 @@ type AddView = "main" | "files" | "context" | "image";
  * - Attach files…: a file by its path, when an installed app can read files.
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
+ * With a coding agent chosen (Claude Code, Codex) there is one more: the project folder it builds in.
  */
 function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, onCompare, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; /** Labs (Compare sources): set while the message holds sources that can be compared. */ onCompare?: () => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -983,7 +1038,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
       </button>
       {open && (
         <Menu label="Add to this message" opener={opener} onClose={close} width={260} below={hero}>
-          <div class="menu-head">{view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
+          <div class="menu-head">{view === "project" ? "Project folder" : view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
@@ -996,6 +1051,13 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                 })}
                 {onCompare && row("grid", "Compare sources…", "A table of what each one says, with its own words", () => { close(); onCompare(); })}
                 {typeof c.attachRead === "function" && <LazyFromYourWork c={c} onDone={close} />}
+                {codingAgentChosen(s) && row("folder", "Project folder…", shownProject(s) ? `The agent builds in ${shownProject(s)}` : "Let this agent build an app in one of your folders", () => setView("project"))}
+              </>
+            )}
+            {view === "project" && (
+              <>
+                {back}
+                <ProjectFolders c={c} onDone={close} {...(shownProject(s) ? { current: shownProject(s)! } : {})} />
               </>
             )}
             {view === "files" && fileSrc && (
@@ -1039,8 +1101,10 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
 
 /** What is going with the next message: context chips and image thumbnails, each removable. */
 function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
+  const project = shownProject(s);
   return (
     <>
+      {project && <Chip key="project-folder" icon="folder" title={`The agent builds in the folder ${project} of your workspace. A message may work for up to 30 minutes.`} removeLabel={`Stop using the folder ${project}`} onRemove={() => void c.setProjectFolder(undefined)}>{shortName(project, 32)}</Chip>}
       {s.attachments.map((a, i) => {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
@@ -2129,7 +2193,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           <Button size="sm" kind="ghost" disabled={!!s.attaching || tabRead} onClick={retryTabs}>Try again</Button>
         </div>
         : <ErrorNote error={s.error} />)}
-      {s.info && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{s.info}</div>}
+      {s.info && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{s.info}</div>}
       {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
       {mic && !dict.error && dict.note && !dict.listening && <div class="muted ag-dict-note" role="status">{dict.note}</div>}
     </>
@@ -2187,7 +2251,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {/* Beside the agent's line, so a typed draft never adds a row to the tools or moves Send. */}
             {canReview && <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>}
           </div>}
-          {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
+          {(s.attachments.length > 0 || !!shownProject(s) || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
               <CompareChip c={c} s={s} disabled={noModels || !!s.failedSend} onOpen={openCompare} />

@@ -257,7 +257,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
               {month.level === "warn" && <Pill kind="warn">Almost used</Pill>}
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
-              <span style={{ fontSize: textPx(26), fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{orgCapacity ? capacityUsd(orgCapacity.committedMicros) : formatUsd(u.spentMicros)}</span>
+              <span style={{ fontSize: textPx(26), fontWeight: "var(--fw-semibold)", fontVariantNumeric: "tabular-nums" }}>{orgCapacity ? capacityUsd(orgCapacity.committedMicros) : formatUsd(u.spentMicros)}</span>
               <span class="muted" style={{ fontSize: "var(--fs-body)" }}>{monthly > 0 ? `of ${formatUsd(monthly)}` : "no limit set"}</span>
             </div>
             <Meter pct={month.pct} level={month.level} label={`Monthly budget ${orgCapacity ? "committed" : "recorded AI spend"}: ${monthly > 0 ? `${month.pct}%` : "no limit"}`} />
@@ -270,7 +270,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
           <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
             <span class="cap">Your spend today</span>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
-              <span style={{ fontSize: textPx(18), fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatUsd(u.myTodayMicros)}</span>
+              <span style={{ fontSize: textPx(18), fontWeight: "var(--fw-semibold)", fontVariantNumeric: "tabular-nums" }}>{formatUsd(u.myTodayMicros)}</span>
               <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{saved.perMemberDailyMicros > 0 ? `of ${formatUsd(saved.perMemberDailyMicros)}` : "no daily limit"}</span>
             </div>
             <Meter pct={today.pct} level={today.level} label={`Your daily allowance used: ${saved.perMemberDailyMicros > 0 ? `${today.pct}%` : "no limit"}`} />

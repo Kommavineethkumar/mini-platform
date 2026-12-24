@@ -2,7 +2,7 @@
 // nothing is written before the person presses Restore. The secret stays in this dialog, because the host opens the file
 // again for the restore and keeps neither.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, FilePicker, Radio, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, FilePicker, Radio } from "@mini/kit";
 import { api, type BackupInfo, type BackupSecret, type RestorePreview } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { dayAndTime, differWords, restoreChoice, restoreLines, restoreSummary, restoreTotals, workspaceLine, type WhenDifferent } from "./backupModel";
@@ -10,7 +10,7 @@ import { BACKUP_EXT, backupNeeds, bytesToBase64 } from "./privacyModel";
 
 /** How many lines show before "Show all": a long list of apps is mostly small ones. */
 const LINES = 8;
-const small = { fontSize: textPx(12.5), lineHeight: 1.5 };
+const small = { fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" };
 const column = { display: "flex", flexDirection: "column", gap: "var(--sp-25)" } as const;
 /** The host found the restore too large to keep a way back (`mini_store::restore_undo`). */
 const tooLarge = (e: unknown) => ((e as { detail?: { reason?: string } } | undefined)?.detail?.reason === "no_way_back");

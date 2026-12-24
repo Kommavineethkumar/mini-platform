@@ -14,7 +14,7 @@
 .inbox-body .mini-empty { padding: var(--sp-5) var(--sp-4) var(--sp-4); }
 .inbox-body .flow-state { padding: var(--sp-4); }
 /* A group's heading, as headings read elsewhere in Mini: sentence case, with the group's one action at its end. */
-.inbox-group { margin: var(--sp-2) var(--sp-3) var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.inbox-group { margin: var(--sp-2) var(--sp-3) var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .inbox-group-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-right: var(--sp-3); min-height: var(--hit-sm); }
 .inbox-list { list-style: none; margin: 0; padding: 0; }
 /* The row is one press: it opens what it is about. Who, what they did, the thing itself, then where and when. */
@@ -33,7 +33,7 @@
 .inbox-text { flex: 1; min-width: 0; font-size: var(--fs-body); }
 .inbox-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink2); }
 /* What it is about gets the room: two lines before it is cut. */
-.inbox-title { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
+.inbox-title { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: var(--lh-tight); }
 /* Where and when: two lines at most, so a long workspace or project name cannot make one row twice as tall as the next. */
 .inbox-meta { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .inbox-actions { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
@@ -88,3 +88,7 @@
 /* As wide as the avatars above it, so the words line up. */
 .inbox-ask-mark { display: grid; place-items: center; inline-size: 24px; color: var(--muted); }
 .inbox-aside .inbox-say { margin: 0 var(--sp-2) var(--sp-2); }
+
+/* Without a team: the panel's name in place of the tabs, and the way to connect one, quiet under the rows. */
+.inbox-name { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.inbox-offer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3); font-size: var(--fs-sm); }

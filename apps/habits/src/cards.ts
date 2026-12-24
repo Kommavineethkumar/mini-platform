@@ -12,7 +12,7 @@ const amountText = (h: HabitView): string => (h.amount > 1 ? `${h.today.amount} 
  */
 export function todayWidget(due: readonly HabitView[], t: Tally, today: string, any: boolean): WidgetData {
   const title = "Habits today";
-  if (!any) return { kind: "empty", title, empty: { text: "No habits yet. Type your first one here." }, add: { id: "habits.add.v1", label: "Add a habit", field: "name", placeholder: "Add a habit, like Read", done: "Habit added" } };
+  if (!any) return { kind: "empty", title, empty: { text: "No habits yet. Type your first one here." }, add: { id: "habits.add.v1", label: "Add habit", field: "name", placeholder: "Add habit, like Read", done: "Habit added" } };
   if (!due.length) return { kind: "empty", title, glance: { text: "Nothing due", icon: "check" }, empty: { text: "Nothing is due today." } };
   const items = [...due.filter((h) => !isOver(h)), ...due.filter(isOver)].map((h): WidgetItem => {
     const done = h.today.state === "done", skipped = h.today.state === "skipped";
@@ -68,7 +68,7 @@ function rowFor(h: HabitView, today: string): LauncherItem {
 /** For the launcher's search: Return opens the habit, since a name typed in passing should tick nothing. */
 export function findScreen(habits: readonly HabitView[], today: string): LauncherAnswer {
   const items = habits.map((h) => rowFor(h, today)).map((r) => ({ ...r, actions: [...(r.actions ?? [])].sort((a, b) => Number(b.do === "open") - Number(a.do === "open")) }));
-  return { screen: "list", placeholder: "Find a habit", items, empty: { title: "No habits yet", text: "Use Add a habit to start one." } };
+  return { screen: "list", placeholder: "Find a habit", items, empty: { title: "No habits yet", text: "Use Add habit to start one." } };
 }
 
 /** In the person's own order, so a row stays where it is when it is ticked and the list is asked for again. */
@@ -78,6 +78,6 @@ export function tickScreen(habits: readonly HabitView[], today: string): Launche
   return {
     screen: "list", placeholder: "Find a habit",
     sections: [...(due.length ? [{ title: "Today", items: rows(due) }] : []), ...(rest.length ? [{ title: "Not today", items: rows(rest) }] : [])],
-    empty: { title: "No habits yet", text: "Use Add a habit to start one." },
+    empty: { title: "No habits yet", text: "Use Add habit to start one." },
   };
 }
