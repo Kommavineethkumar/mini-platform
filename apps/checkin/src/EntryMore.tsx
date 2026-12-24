@@ -10,7 +10,8 @@ const WIDTH = 220;
 
 export function checkinShare(u: Pick<Update, "id" | "body" | "health" | "createdAt" | "author">, now: number) {
   const at = new Date(u.createdAt), day = at.toLocaleDateString(undefined, { day: "numeric", month: "long", ...(at.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
-  const who = u.author?.name?.trim();
+  // A check-in of this device has "You" for its author, which is nobody to who reads it elsewhere.
+  const name = u.author?.name?.trim(), who = name === "You" ? "" : name;
   return {
     title: `Check-in${who ? ` by ${who}` : ""}, ${day}`.slice(0, 160),
     // On track is what a check-in is when it says nothing else, here as on the card.

@@ -26,6 +26,7 @@ it("sends the check-in as it reads, with the way back and nothing else", async (
   expect(document.activeElement).toBe(more());
   const share = checkinShare({ ...u, health: "at_risk", author: { id: "usr_9", name: "Asha" } } as Update, now);
   expect(share.title).toMatch(/^Check-in by Asha, /);
+  expect(checkinShare({ ...u, author: { name: "You" } } as Update, now).title).toMatch(/^Check-in, /);
   expect(share.title).not.toContain("2026");
   expect(checkinShare(u, Date.UTC(2027, 5, 1)).title).toContain("2026");
   expect(share.text).toBe(`At risk\n\n${u.body}`);
