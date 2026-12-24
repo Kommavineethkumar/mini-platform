@@ -329,6 +329,7 @@ export function Members() {
 
 /** A control in a row that opens: its press is its own, and does not open the row as well. */
 function OwnPress({ children }: { children?: ComponentChildren }) {
+  // biome-ignore lint/a11y/noStaticElementInteractions: it only holds back the press of the button or list inside; nothing here is pressed
   return <span role="presentation" onClick={(e) => e.stopPropagation()}>{children}</span>;
 }
 
