@@ -782,6 +782,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* A group of rows that opens in place (menuGroup.tsx). Its rows stand in from its name, on a hairline that ties them to it. */
 .mi-group { flex: none; }
 .mi-group-chev { transition: transform var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] .mi-group-chev { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mi-group-chev { transition: none; } }
 :dir(rtl) > .mi-group-chev { transform: scaleX(-1); }
 .mi-group.open > .mi-group-head { font-weight: var(--fw-semibold); }
 .mi-group.open > .mi-group-head > .mi-group-chev { transform: rotate(90deg); }
