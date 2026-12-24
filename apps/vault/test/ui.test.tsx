@@ -90,7 +90,7 @@ it("creates a Login with TOTP, refreshes the list, and selects the new metadata"
   await flush();
   expect(mock.create).toHaveBeenCalledWith({ kind: "login", name: "Work", site: "https://example.com", username: "ava", password: "S3cure!", totpSecret: "JBSWY3DP" });
   expect(host.textContent).toContain("Work");
-  expect(host.textContent).toContain("ITEM DETAILS");
+  expect(host.querySelector(".detail")?.getAttribute("aria-label")).toBe("Item details: Work");
   expect(host.textContent).toContain("2FA");
 });
 

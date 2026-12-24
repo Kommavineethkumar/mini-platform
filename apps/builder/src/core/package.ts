@@ -9,7 +9,7 @@ import { sanitize } from "./app/sanitize";
 import { teamKeyFor } from "./app/team";
 import { effectiveUses } from "./app/uses";
 import { appWorkerSource, surfacesOf } from "./app/surfaces";
-import { faceOf, faceSvg } from "./appIcon";
+import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
 import { installedAppRuntime, installedHost, installedRuntime } from "./installedRuntime";
 import { appPage } from "./preview";
@@ -72,6 +72,8 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
     "icon.svg": faceSvg(faceOf(draft)),
+    // Each layer of a drawn icon on its own too, which is what lets Mini move them apart (developer/app-icons.md).
+    ...iconLayerFiles(draft),
     ...(worker ? { "worker.js": worker } : {}),
     "ui/index.html": appPage(page, `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
   });

@@ -16,7 +16,8 @@ So a paused Mini with a request waiting is a pale flower with a dot at full stre
 
 Rules:
 
-- **Still pictures.** Nothing in the menu bar moves.
+- **Still pictures**, unless the lab `labs.unfold` is on (D135): then the icon moves from one of them to the next and rests there
+  (`docs/design/menubar-motion.md`).
 - **No flicker.** Work has to last 0.7 seconds before the icon says so, and the icon stays at work for 1.5 seconds after it
   (`createSteady`, `ui/shell/src/state/glanceWire.ts`).
 - **What counts as work** (`atWork`, `glanceModel.ts`): runs that go on by themselves, the answer being written in the menu bar, and

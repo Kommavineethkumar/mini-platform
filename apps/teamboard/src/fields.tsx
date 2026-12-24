@@ -23,16 +23,19 @@ interface ControlProps {
   /** For labelling: the id of the element a `<label for>` points at. */
   id: string;
   invalid?: boolean;
+  /** The id of the words that say what is wrong, while they show. */
+  errorId?: string;
 }
 
 /** The edit control for a field. Empty is `undefined`. */
 export function FieldControl(p: ControlProps) {
   const { def, value, onChange, disabled, id } = p;
+  const wrong = { "aria-invalid": p.invalid, "aria-describedby": p.invalid ? p.errorId : undefined };
   switch (def.type) {
     case "text":
-      return <input id={id} class="inp" value={typeof value === "string" ? value : ""} maxLength={200} disabled={disabled} aria-invalid={p.invalid} onInput={(e) => onChange((e.target as HTMLInputElement).value || undefined)} />;
+      return <input id={id} class="inp" value={typeof value === "string" ? value : ""} maxLength={200} disabled={disabled} {...wrong} onInput={(e) => onChange((e.target as HTMLInputElement).value || undefined)} />;
     case "longtext":
-      return <textarea id={id} class="inp notes" rows={3} maxLength={10000} value={typeof value === "string" ? value : ""} disabled={disabled} onInput={(e) => onChange((e.target as HTMLTextAreaElement).value || undefined)} />;
+      return <textarea id={id} class="inp notes" rows={3} maxLength={10000} value={typeof value === "string" ? value : ""} disabled={disabled} {...wrong} onInput={(e) => onChange((e.target as HTMLTextAreaElement).value || undefined)} />;
     case "number":
       return (
         <NumberField ariaLabel={def.name} step={0.01} min={def.min} max={def.max} value={typeof value === "number" ? value : null} disabled={disabled} invalid={p.invalid}
@@ -41,7 +44,7 @@ export function FieldControl(p: ControlProps) {
       );
     case "select":
       return (
-        <div class="chips" role="group" aria-labelledby={`${id}-l`} id={id}>
+        <div class="chips" role="group" aria-labelledby={`${id}-l`} aria-describedby={wrong["aria-describedby"]} id={id}>
           {(def.options ?? []).map((o) => <OptionChip key={o.id} option={o} pressed={value === o.id} onClick={disabled ? undefined : () => onChange(value === o.id ? undefined : o.id)} />)}
           {!def.options?.length && <span class="muted">No options yet</span>}
         </div>
@@ -49,7 +52,7 @@ export function FieldControl(p: ControlProps) {
     case "multiselect": {
       const on = Array.isArray(value) ? value : [];
       return (
-        <div class="chips" role="group" aria-labelledby={`${id}-l`} id={id}>
+        <div class="chips" role="group" aria-labelledby={`${id}-l`} aria-describedby={wrong["aria-describedby"]} id={id}>
           {(def.options ?? []).map((o) => <OptionChip key={o.id} option={o} pressed={on.includes(o.id)} onClick={disabled ? undefined : () => onChange(on.includes(o.id) ? on.filter((x) => x !== o.id) : (def.options ?? []).map((x) => x.id).filter((x) => x === o.id || on.includes(x)))} />)}
           {!def.options?.length && <span class="muted">No options yet</span>}
         </div>
@@ -65,7 +68,7 @@ export function FieldControl(p: ControlProps) {
     case "person": {
       const known = p.people.some((x) => x.id === value);
       return (
-        <select id={id} class="inp" value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange((e.target as HTMLSelectElement).value || undefined)}>
+        <select id={id} class="inp" {...wrong} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange((e.target as HTMLSelectElement).value || undefined)}>
           <option value="">No one</option>
           {p.people.map((x) => <option value={x.id}>{x.id === p.meId ? `${x.name} (you)` : x.name}</option>)}
           {typeof value === "string" && value && !known && <option value={value}>Someone who left</option>}
@@ -80,11 +83,11 @@ export function FieldControl(p: ControlProps) {
         </>
       );
     case "checkbox":
-      return <Checkbox checked={value === true} disabled={disabled} label={value === true ? "Yes" : "No"} onChange={(v) => onChange(v ? true : undefined)} />;
+      return <Checkbox checked={value === true} disabled={disabled} label={<><span class="sr-only">{def.name}: </span>{value === true ? "Yes" : "No"}</>} onChange={(v) => onChange(v ? true : undefined)} />;
     case "url":
       return (
         <div class="due-row">
-          <input id={id} class="inp" type="url" value={typeof value === "string" ? value : ""} disabled={disabled} placeholder="https://" aria-invalid={p.invalid} onInput={(e) => onChange((e.target as HTMLInputElement).value.trim() || undefined)} />
+          <input id={id} class="inp" type="url" value={typeof value === "string" ? value : ""} disabled={disabled} placeholder="https://" {...wrong} onInput={(e) => onChange((e.target as HTMLInputElement).value.trim() || undefined)} />
           {typeof value === "string" && isWebUrl(value) && <a class="btn ghost sm" href={value} target="_blank" rel="noopener noreferrer" aria-label={`Open ${hostOf(value)}`}>Open</a>}
         </div>
       );
@@ -165,14 +168,16 @@ const DUE_WORDS = /due|deadline|sla|by when/i;
 /** What a card shows for one of its (up to two) fields; nothing when the task has no value. */
 export function CardField({ def, value, people, today }: { def: FieldDef; value: FieldValue; people: Person[]; today: string }) {
   if (isEmptyValue(value) && !(def.type === "checkbox" && value === true)) return null;
+  // A chip shows only its value ("Medium"); what it is a value of is heard, and is in the task itself for everyone else.
+  const name = <span class="sr-only">{def.name}: </span>;
   if (def.type === "select") {
     const o = optionById(def, value);
-    return o ? <OptionChip option={o} small /> : null;
+    return o ? <>{name}<OptionChip option={o} small /></> : null;
   }
   if (def.type === "multiselect") {
     const os = (Array.isArray(value) ? value : []).flatMap((v) => optionById(def, v) ?? []);
     if (!os.length) return null;
-    return <>{os.slice(0, 2).map((o) => <OptionChip key={o.id} option={o} small />)}{os.length > 2 && <span class="cf-more">+{os.length - 2}</span>}</>;
+    return <>{name}{os.slice(0, 2).map((o) => <OptionChip key={o.id} option={o} small />)}{os.length > 2 && <span class="cf-more">+{os.length - 2}<span class="sr-only"> more</span></span>}</>;
   }
   let text: string;
   let tone = "";

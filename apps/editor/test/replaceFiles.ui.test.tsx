@@ -27,7 +27,7 @@ const q = <T extends HTMLElement>(sel: string): T => { const el = root.querySele
 const open = async (name: string) => {
   await vi.waitFor(() => expect(root.querySelector(`.trow[title="${name}"]`)).not.toBeNull());
   await act(async () => { q(`.trow[title="${name}"]`).click(); });
-  await vi.waitFor(() => expect(root.querySelector(`.tabs [aria-selected="true"][title="${name}"]`)).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(`.tabs [data-on="true"][title="${name}"]`)).not.toBeNull());
   await new Promise((r) => { requestAnimationFrame(r); });
   root.querySelector<HTMLElement>(".cm-content")?.blur();
 };

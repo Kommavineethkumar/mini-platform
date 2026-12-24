@@ -266,7 +266,7 @@ it("does not delete or save a routine twice while a pause write is in flight", a
   try {
     await click(byLabel("More for Weekly vendor check", v.root));
     const chooseDelete = must(menuItem("Weekly vendor check", "Delete…"));
-    const pause = must(byLabel("Pause Weekly vendor check", v.root));
+    const pause = must(byLabel("Run Weekly vendor check on its schedule", v.root));
     await act(() => { pause.click(); pause.click(); chooseDelete.click(); });
     expect({ writes: save.mock.calls.length, deleteReview: !!document.querySelector('[role="dialog"]') }).toEqual({ writes: 1, deleteReview: false });
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "rt_a", enabled: false }));

@@ -25,7 +25,7 @@ describe("Start", () => {
     const row = (id: string, name: string) => ({ id, name, updatedAt: 1, createdAt: Date.now() }) as never;
     const onOpenInMini = vi.fn();
     await act(async () => {
-      render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, onOpenApp: () => {}, onRenameApp: () => {}, onOpenInMini, inMini: new Set(["a"]), apps: [row("a", "Customer list"), row("b", "Tally")] }), root);
+      render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, onOpenApp: () => {}, onNameApp: () => {}, onOpenInMini, inMini: new Set(["a"]), apps: [row("a", "Customer list"), row("b", "Tally")] }), root);
     });
     const metas = [...root.querySelectorAll(".bd-app-meta")].map((m) => m.textContent ?? "");
     expect(metas[0]).toMatch(/^In your Mini /);

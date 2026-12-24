@@ -1044,7 +1044,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
           pressing it puts the pointer in that field.
           On a new board, a lane with suggested first cards shows them there instead, one press each. */}
       {cards.length === 0 ? (readonly ? <p class="lane-empty muted"><LanePicture lane={lane.id} readonly />Nothing here yet. {lane.hint}</p> : offered ? (
-        <ul ref={offerList} class="lane-starters" aria-label={`Suggested cards for ${lane.title}`}>
+        // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+        <ul ref={offerList} class="lane-starters" role="list" aria-label={`Suggested cards for ${lane.title}`}>
           {starters.map((s) => (
             <li key={s}>
               {/* The suggestions go once the board has a card: the pointer moves on to this lane's add field. */}
@@ -1057,7 +1058,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       ) : (
         <div class="lane-well" aria-hidden="true" onClick={() => field()?.focus()}><LanePicture lane={lane.id} typed={text.trim().length} /></div>
       )) : (
-        <ul ref={list} onFocusIn={onCardFocus}>
+        // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+        <ul ref={list} role="list" aria-label={`Cards in ${lane.title}`} onFocusIn={onCardFocus}>
           {visibleCards.map((c, i) => (
             <CardItem
               key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
@@ -2487,7 +2489,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // or in a build session Build an app together's, whose stage points at parts too.
     const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
     const card: Card = { t: "card", text, lane, by: self, at: Date.now(), ...(keep ? { about } : {}) };
-    void track(r.update(id, card)).catch((e: unknown) => {
+    // The field empties and keeps the focus, so nothing else tells a screen reader that the card is on the board.
+    void track(r.update(id, card)).then(() => { if (addEpoch.current === epoch && ctxRef.current.room === r) setSaid(`Added ${oneLine(text, 40)}`); }, (e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
         ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
         (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return;

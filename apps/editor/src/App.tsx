@@ -272,7 +272,7 @@ export function App() {
   const compactRef = useRef(compact); compactRef.current = compact;
 
   const host = useRef<HTMLDivElement>(null);
-  const tabStrip = useRef<HTMLDivElement>(null);
+  const tabStrip = useRef<HTMLUListElement>(null);
   useListMotion(tabStrip, tabs.map((t) => t.path));
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -459,7 +459,7 @@ export function App() {
   // On the way out the front buffer goes back to `states` first, so the draft flush that follows still reads the latest text.
   // A tab opened or picked from outside the strip (Quick Open, the tree) must not hide off its edge.
   useEffect(() => {
-    const el = document.querySelector<HTMLElement>(".ed .tabs .tab[aria-selected=\"true\"]");
+    const el = document.querySelector<HTMLElement>(".ed .tabs .tab[data-on=\"true\"]");
     el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
   }, [active, tabs.length]);
   useScrollEdges(tabStrip, tabs.length, "x");
@@ -2206,7 +2206,8 @@ export function App() {
         </aside>
       )}
 
-      <div class="col">
+      <main class="col">
+        <h1 class="sr-only">{tab ? tab.name : "Editor"}</h1>
         <div class="phead" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           {compact && <IconButton icon="sidebar" label={showTree ? "Hide files" : "Show files"} onClick={() => setShowTree((s) => !s)} />}
           {!shell && <><Icon name="code" size={14} /><span class="crumb">Editor</span></>}
@@ -2222,19 +2223,19 @@ export function App() {
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
-          <div ref={tabStrip} class="tabs" role="tablist" aria-label="Open files" onContextMenu={fileMenu.onMenu} {...tabRow.props} onWheel={(e) => {
+          <ul ref={tabStrip} class="tabs" aria-label="Open files" onContextMenu={fileMenu.onMenu} {...tabRow.props} onWheel={(e) => {
             // The strip has no scrollbar, and an ordinary mouse wheel only turns up and down. On Windows the kit does this for every strip (windowsPointer.ts).
             if (platformKind() !== "windows" && e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
           }} data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
-              <div key={t.path} data-tab={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}
+              <li key={t.path} data-tab={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} data-on={t.path === active} title={t.draft ? t.name : t.path}
                 onAuxClick={(e) => { if (e.button === 1 && platformKind() === "windows") { e.preventDefault(); closeTab(t.path); } }}>
-                <button type="button" class="name" tabIndex={tabRow.tabIndex(t.path)} title={t.path} onClick={() => activate(t.path)}><Icon name={fileIcon(t.name)} size={12} /><span class="tn"><FileName name={t.name} /></span>{hints.has(t.path) && <span class="td">{hints.get(t.path)}</span>}{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="name" aria-current={t.path === active ? "true" : undefined} tabIndex={tabRow.tabIndex(t.path)} title={t.path} onClick={() => activate(t.path)}><Icon name={fileIcon(t.name)} size={12} /><span class="tn"><FileName name={t.name} /></span>{hints.has(t.path) && <span class="td">{hints.get(t.path)}</span>}{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" tabIndex={tabRow.tabIndex(t.path)} aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close (or press Delete on the tab)"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
-              </div>
+              </li>
             ))}
-            {dryTab?.ghost && <div class="tab dry-ghost" aria-hidden="true"><span class="name"><Icon name="file" size={12} /><span class="tn">{basename(dryTab.path)}</span></span></div>}
-          </div>
+            {dryTab?.ghost && <li class="tab dry-ghost" aria-hidden="true"><span class="name"><Icon name="file" size={12} /><span class="tn">{basename(dryTab.path)}</span></span></li>}
+          </ul>
         )}
 
         {/* One notice at a time above the file (SIMPLE_FIRST), most urgent first; the rest wait behind a quiet "N more notices". */}
@@ -2347,12 +2348,13 @@ export function App() {
           {find !== null && <LazyFindInFiles initial={find} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
-        <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title={platformKind() === "windows" ? `UTF-8, ${crlf.current.has(tab.path) ? "Windows (CRLF)" : "Unix (LF)"} line endings` : "UTF-8"}>{kindLabel(tab.name, tab.lang)}</span><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} />{lines.said && <span class="sb lines-said">{lines.said}</span>}</> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+        {/* Not a live region: the line and column change with every key, and a save says its own words. */}
+        <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
+          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title={platformKind() === "windows" ? `UTF-8, ${crlf.current.has(tab.path) ? "Windows (CRLF)" : "Unix (LF)"} line endings` : "UTF-8"}>{kindLabel(tab.name, tab.lang)}</span><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
-      </div>
+      </main>
 
       {showEditor && <ChangesCard changes={changes} />}
       {askMenu && (

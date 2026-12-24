@@ -184,6 +184,17 @@ export function inTabOrder(sessions: readonly SessionView[], shown: readonly str
   return [...sessions].sort((a, b) => (at.get(a.id) ?? shown.length) - (at.get(b.id) ?? shown.length));
 }
 
+/** A tab's name in words: what its dot, its marks and its count draw, and not the close button inside it. */
+export function tabSaid(t: { name: string; sessions: number; state: ReturnType<typeof dotState>; agent: string; broadcast: boolean; bell: boolean }): string {
+  return [
+    t.name,
+    t.sessions > 1 ? `${t.sessions} sessions` : "",
+    t.agent || { ended: "ended", failed: "last command failed", busy: "running a command", idle: "" }[t.state],
+    t.broadcast ? "typing goes to every pane" : "",
+    t.bell ? "rang the bell" : "",
+  ].filter(Boolean).join(", ");
+}
+
 /** The side row's dot: an agent's own state while one runs (it would otherwise pulse as one long command), else the shell's. */
 export function rowState(v: SessionView): ReturnType<typeof dotState> | "waiting" {
   if (!v.agent || v.ended || v.agent.status === "unknown") return dotState(v);

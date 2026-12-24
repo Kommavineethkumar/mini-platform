@@ -42,8 +42,9 @@ describe("the opening in index.html", () => {
     expect(el?.hasAttribute("data-wait")).toBe(true);
     expect(el?.querySelectorAll(".uf-p").length).toBe(6);
     expect(el?.querySelectorAll(".uf-eyes b").length).toBe(2);
-    expect(el?.querySelector(".uf-sheet")).not.toBeNull();
-    for (const k of ["cx", "cy", "dx", "dy", "s", "w", "h", "far", "r"]) expect(el?.style.getPropertyValue(`--uf-${k}`)).toMatch(/^-?\d+px$/);
+    expect(el?.querySelectorAll(".uf-glow, .uf-ring").length).toBe(2);
+    expect(el?.lastElementChild?.className).toBe("uf-sheet"); // the glass opens in front of the flower
+    for (const k of ["cx", "cy", "dx", "dy", "s", "w", "h", "r"]) expect(el?.style.getPropertyValue(`--uf-${k}`)).toMatch(/^-?\d+px$/);
     expect(Number.parseInt(el?.style.getPropertyValue("--uf-dy") ?? "0", 10)).toBeGreaterThan(0); // it rises from below
     expect(sessionStorage.getItem("mini.unfold.played")).toBe("1");
     el?.remove();

@@ -44,8 +44,8 @@ beforeEach(async () => {
   await click('.trow[title="a.txt"]'); await click('.trow[title="b.txt"]');
   await click('.trow[title="d1"]'); await click('.trow[title="d2"]');
   await vi.waitFor(() => {
-    expect(root.querySelector('[role="tab"][title="a.txt"]')).toBeTruthy();
-    expect(root.querySelector('[role="tab"][title="b.txt"]')).toBeTruthy();
+    expect(root.querySelector('.tab[title="a.txt"]')).toBeTruthy();
+    expect(root.querySelector('.tab[title="b.txt"]')).toBeTruthy();
     expect(root.querySelector('.trow[title="d1/x.txt"]')).toBeTruthy();
     expect(root.querySelector('.trow[title="d2/y.txt"]')).toBeTruthy();
   });

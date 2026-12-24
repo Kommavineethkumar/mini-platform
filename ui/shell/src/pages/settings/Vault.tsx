@@ -35,7 +35,7 @@ function Unlock({ initialized, onDone }: { initialized: boolean; onDone: () => v
   return (
     <SettingGroup id="vault-items">
       <div style={{ padding: "var(--sp-35) 0", display: "flex", flexDirection: "column", gap: "var(--sp-3)", maxWidth: 440, width: "100%", margin: "0 auto" }}>
-        <Empty icon="lock" title={initialized ? "The vault is locked" : "Set up your vault"} sub={initialized ? "Enter your passphrase to see and use your items." : "Choose a passphrase, or leave it empty to use this computer's own key."} />
+        <Empty level={2} icon="lock" title={initialized ? "The vault is locked" : "Set up your vault"} sub={initialized ? "Enter your passphrase to see and use your items." : "Choose a passphrase, or leave it empty to use this computer's own key."} />
         <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={go} placeholder={initialized ? "Passphrase" : "Optional"} autoFocus />
         <ErrorNote error={act.error} />
         <Button kind="primary" onClick={go} disabled={act.busy}>{act.busy ? "Working…" : initialized ? "Unlock" : "Create vault"}</Button>

@@ -145,8 +145,11 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
 
   const sheetModal = ctl.sheet && layout !== "strip" ? <SheetModal key={ctl.sheet.key} ctl={ctl} sheet={ctl.sheet} bottom={layout === "mobile"} /> : null;
 
+  // The phone layout has its own main part, between its header and its tabs.
+  const Root = layout === "mobile" ? "div" : "main";
   return (
-    <div class={`remote layout-${layout} via-${source.via}${ctl.loaded ? "" : " loading"}`} data-layout={layout}>
+    <Root class={`remote layout-${layout} via-${source.via}${ctl.loaded ? "" : " loading"}`} data-layout={layout}>
+      {layout !== "mobile" && <h1 class="sr-only">Remote</h1>}
       {layout === "mobile" ? <Mobile ctl={ctl} onPair={onPair} /> : (
         <>
           <TouchBar ctl={ctl} layout={layout} onPair={onPair} onExpand={onExpand} expandLabel={expandLabel} onDetach={onDetach} />
@@ -157,7 +160,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
       {sheetModal}
       {pairOpen && <PairingModal ctl={ctl} onClose={() => setPairOpen(false)} />}
       <div class={`notice${ctl.notice ? ` show ${ctl.notice.kind}` : ""}`} role="status" aria-live="polite">{ctl.notice?.text}</div>
-    </div>
+    </Root>
   );
 }
 

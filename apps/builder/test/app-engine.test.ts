@@ -117,6 +117,30 @@ describe("runTurn", () => {
     expect(result.draft.app?.turns).toHaveLength(2);
   });
 
+  it("renames the app and changes its icon when the reply says so, and the heading follows by itself", async () => {
+    const draft = { ...(await created()), name: "Tally" };
+    const { model, calls } = fakeModel(["@@SAY Renamed it.\n@@NAME “Score keeper”\n@@ICON calendar"]);
+    const result = await runTurn(request(draft, "Call it Score keeper, with a calendar icon", model).req);
+    expect(calls).toHaveLength(1);
+    expect(result.status).toBe("done");
+    expect(result.draft.name).toBe("Score keeper");
+    expect(result.draft.app?.header).toMatchObject({ name: "Score keeper", icon: "cal" });
+    expect(result.draft.app?.html).toContain("<h1>Score keeper</h1>");
+    expect(result.draft.app?.turns.at(-1)?.naming?.from.name).toBe("Tally");
+  });
+
+  it("tells the model the name and icon the person sees, and a change that says nothing of them keeps both", async () => {
+    const draft = { ...(await created()), name: "My scores", icon: { glyph: "truck", colour: "#0b7069" } };
+    const { model, calls } = fakeModel([edit("<h1>Tally</h1>", "<h1>Total</h1>"), "@@ICON star\n" + edit("<h1>Total</h1>", "<h1>Sum</h1>")]);
+    const first = await runTurn(request(draft, "Say Total", model).req);
+    expect(JSON.stringify(calls[0].messages)).toContain('name\\\":\\\"My scores');
+    expect(first.draft).toMatchObject({ name: "My scores", icon: draft.icon });
+    expect(first.draft.app?.turns.at(-1)?.naming).toBeUndefined();
+    // A new symbol by asking takes the place of the one chosen by hand; the colour chosen by hand stays.
+    const second = await runTurn(request(first.draft, "Use a star icon", model).req);
+    expect(second.draft).toMatchObject({ name: "My scores", icon: { glyph: "star", colour: "#0b7069" } });
+  });
+
   it("makes exactly one repair turn when an edit misses", async () => {
     const draft = await created();
     const miss = edit("<h1>Counter</h1>", "<h1>Score</h1>");

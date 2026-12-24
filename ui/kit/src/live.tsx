@@ -311,7 +311,8 @@ export function LiveBar(p: LiveBarProps): JSX.Element | null {
         : <span class="live-hands" role="img" aria-label={hands} title={hands}><Icon name="hand" size={14} />{snap.hands.length}</span>)}
 
       {snap.bursts.length > 0 && (
-        <ul class="live-bursts" aria-label="Reactions">
+        // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+        <ul role="list" class="live-bursts" aria-label="Reactions">
           {snap.bursts.map((b) => (
             <li key={b.key} class="live-burst" data-peer-hue={b.hue === null ? undefined : peerHue(b.hue)}>
               <span aria-hidden="true">{LIVE_REACTION_MARKS[b.kind].glyph}</span>
@@ -435,7 +436,8 @@ export function LivePeople({ session, focusLabel, doorway = false }: LivePeopleP
   }, []);
   return (
     <div class="live-people-wrap">
-      <ul class="live-people" aria-label={snap.phase === "live" ? "People in this session" : "People here"}>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" class="live-people" aria-label={snap.phase === "live" ? "People in this session" : "People here"}>
         {rows.map(({ person, phase, since }) => (
           <LivePersonRow
             key={person.id} person={person} phase={phase} since={since} doorway={doorway} canControl={snap.canControl}

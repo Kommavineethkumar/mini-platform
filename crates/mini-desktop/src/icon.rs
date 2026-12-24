@@ -30,17 +30,47 @@ pub fn window_rgba() -> (&'static [u8], u32) {
 /// reads on both light and dark panels and which the OS scales to its own size. Linux gets the coloured flower with no
 /// tile, drawn for a 22 px panel at 2x: a dark tile vanishes in GNOME's and KDE's dark panels and leaves a tiny flower.
 pub fn tray_rgba() -> (Vec<u8>, u32, bool) {
+    let (rgba, side, art) = tray_art();
+    (rgba, side, art == Art::Template)
+}
+
+/// Which drawing of the mark a tray image is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Art {
+    /// Shape only, black on nothing (macOS).
+    Template,
+    /// The coloured flower on its dark tile (Windows).
+    Tile,
+    /// The coloured flower with a dark line round it and no tile (Linux).
+    Flower,
+}
+
+impl Art {
+    /// How many pixels of an image `side` wide one unit of the mark's 64 x 64 canvas is; the canvas is centred in all three.
+    fn unit(self, side: u32) -> f32 {
+        let side = side as f32;
+        match self {
+            Art::Template => side / 64.0,
+            // `assets/brand/mini-icon-flat.svg` scales it by 11.378 on a 1024 px canvas, `assets/brand/linux/mini-tray.svg` by
+            // 0.355 on one of 22.
+            Art::Tile => side * 11.378 / 1024.0,
+            Art::Flower => side * 0.355 / 22.0,
+        }
+    }
+}
+
+fn tray_art() -> (Vec<u8>, u32, Art) {
     /// 36 x 36 = 18 pt at 2x, black on transparent (`assets/brand/tray/mini-trayTemplate@2x.png`).
     const TEMPLATE_RGBA: &[u8] = include_bytes!("../../../assets/brand/mini-tray-template-36.rgba");
     /// 44 x 44 (`assets/brand/linux/mini-tray.png`).
     const LINUX_RGBA: &[u8] = include_bytes!("../../../assets/brand/linux/mini-tray-44.rgba");
     let os = mini_host::os::Os::current();
     if os.is_mac() {
-        (TEMPLATE_RGBA.to_vec(), 36, true)
+        (TEMPLATE_RGBA.to_vec(), 36, Art::Template)
     } else if os.is_linux() {
-        (LINUX_RGBA.to_vec(), 44, false)
+        (LINUX_RGBA.to_vec(), 44, Art::Flower)
     } else {
-        (WINDOW_RGBA.to_vec(), WINDOW_SIDE, false)
+        (WINDOW_RGBA.to_vec(), WINDOW_SIDE, Art::Tile)
     }
 }
 
@@ -49,22 +79,154 @@ pub fn tray_rgba() -> (Vec<u8>, u32, bool) {
 /// urgent). A template image (macOS) can only carry shape, so its dot is black like the rest and the menu bar tints it; a coloured
 /// icon gets a blue or an orange dot. A clear ring keeps the dot apart from the artwork.
 pub fn tray_rgba_showing(look: crate::glance::TrayLook) -> (Vec<u8>, u32, bool) {
-    let (mut rgba, side, template) = tray_rgba();
-    draw_face(&mut rgba, side, template, look.face);
-    draw_mark(&mut rgba, side, template, look.mark);
-    (rgba, side, template)
+    let (mut rgba, side, art) = tray_art();
+    draw_face(&mut rgba, side, art, look.face);
+    draw_mark(&mut rgba, side, art, look.mark, 1.0);
+    (rgba, side, art == Art::Template)
 }
 
-fn draw_mark(rgba: &mut [u8], side: u32, template: bool, mark: crate::glance::TrayMark) {
+/// The tray icon in the middle of a movement (crate::tray_motion): the same mark, drawn from its own numbers because its petals turn
+/// and it gives like jelly. At rest it is the still picture of [`tray_rgba_showing`], to the eye.
+pub fn tray_rgba_posed(look: crate::glance::TrayLook, pose: &crate::tray_motion::Pose) -> (Vec<u8>, u32, bool) {
+    let (_, side, art) = tray_art();
+    let mut rgba = draw_pose(side, art, pose);
+    draw_mark(&mut rgba, side, art, look.mark, pose.mark);
+    (rgba, side, art == Art::Template)
+}
+
+/// The mark in `pose` (crate::tray_motion), in the colours and place of `art`. Edges are soft by the distance to them, so a slow
+/// movement glides and does not step from pixel to pixel.
+fn draw_pose(side: u32, art: Art, pose: &crate::tray_motion::Pose) -> Vec<u8> {
+    use crate::unfold_dock::{MARK_CENTRE, MARK_INK, MARK_LIGHT, MARK_PETALS, MARK_PETAL_R, MARK_WARM};
+    /// Where it stands: squash and stretch keep this height.
+    const GROUND: f32 = 62.0;
+    let k = art.unit(side);
+    let (sx, sy) = pose.squash;
+    // One pixel of soft edge, in the units of the squashed mark.
+    let sharp = k * sx.min(sy);
+    let cover = |distance: f32| (0.5 - distance * sharp).clamp(0.0, 1.0);
+    let rgb = |c: [u8; 3]| c.map(f32::from);
+    let (light, warm, ink) = (rgb(MARK_LIGHT), rgb(MARK_WARM), rgb(MARK_INK));
+    let (sin, cos) = pose.turn.to_radians().sin_cos();
+    let eyes = eyes_of(pose);
+    let middle = side as f32 / 2.0;
+
+    let mut out = vec![0u8; (side * side * 4) as usize];
+    for (i, px) in out.chunks_exact_mut(4).enumerate() {
+        let (px_x, px_y) = ((i as u32 % side) as f32 + 0.5, (i as u32 / side) as f32 + 0.5);
+        let x = (px_x - middle) / k / sx;
+        let y = (32.0 + (px_y - middle) / k + pose.lift - GROUND) / sy + GROUND - 32.0;
+        // The petals turn; the middle and the eyes stay upright. Both from the middle of the mark.
+        let (tx, ty) = (x * cos + y * sin, y * cos - x * sin);
+        let petal = |n: usize| {
+            let (cx, cy) = MARK_PETALS[n].centre;
+            (tx - (cx as f32 - 32.0)).hypot(ty - (cy as f32 - 32.0)) - MARK_PETAL_R as f32
+        };
+        let core = x.hypot(y) - MARK_CENTRE.2 as f32;
+        let eye = eyes.iter().map(|e| e.distance(x, y)).fold(f32::INFINITY, f32::min);
+
+        if art == Art::Template {
+            let shape = (0..6).map(petal).fold(core, f32::min);
+            px[3] = (255.0 * cover(shape) * (1.0 - cover(eye)) * pose.strength).round() as u8;
+            continue;
+        }
+        let mut paint = match art {
+            Art::Tile => tile_pixel(px_x / side as f32 * 1024.0, px_y / side as f32 * 1024.0, side as f32 / 1024.0),
+            // Every circle of the mark has the line round it, as wide as in `assets/brand/linux/mini-tray.svg`.
+            _ => ([33.0, 23.0, 66.0], 0.55 * cover((0..6).map(petal).fold(core, f32::min) - 2.0)),
+        };
+        let mut over = |colour: [f32; 3], a: f32| {
+            let (under, ua) = paint;
+            let all = a + ua * (1.0 - a);
+            if all > 0.0 {
+                paint = ([0, 1, 2].map(|c| (colour[c] * a + under[c] * ua * (1.0 - a)) / all), all);
+            }
+        };
+        for (n, p) in MARK_PETALS.iter().enumerate() {
+            let a = cover(petal(n));
+            if a > 0.0 {
+                let ((x1, y1), (x2, y2)) = (p.from, p.to);
+                let (dx, dy) = ((x2 - x1) as f32, (y2 - y1) as f32);
+                let t = (((tx + 32.0 - x1 as f32) * dx + (ty + 32.0 - y1 as f32) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                over([0, 1, 2].map(|c| light[c] + (warm[c] - light[c]) * t), a);
+            }
+        }
+        over(warm, cover(core));
+        over(ink, cover(eye) * cover(core));
+        let (colour, a) = paint;
+        for c in 0..3 {
+            px[c] = colour[c].round() as u8;
+        }
+        px[3] = (255.0 * a * pose.strength).round() as u8;
+    }
+    out
+}
+
+/// One eye or dot: a bar with round ends, `half` its size from its middle, which is `at` from the middle of the mark.
+struct Eye {
+    at: (f32, f32),
+    half: (f32, f32),
+}
+
+impl Eye {
+    fn distance(&self, x: f32, y: f32) -> f32 {
+        let r = self.half.0.min(self.half.1);
+        let (dx, dy) = ((x - self.at.0).abs() - (self.half.0 - r), (y - self.at.1).abs() - (self.half.1 - r));
+        dx.max(0.0).hypot(dy.max(0.0)) - r
+    }
+}
+
+/// What looks out of the mark in `pose`: two eyes, as far open as the lids are up, on their way to three dots. The eyes move apart to be
+/// the outer dots, and the one in the middle grows between them.
+fn eyes_of(pose: &crate::tray_motion::Pose) -> Vec<Eye> {
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let mut out: Vec<Eye> = [(0, 0), (1, 2)]
+        .into_iter()
+        .map(|(eye, dot)| {
+            let open = (mix(EYES[eye].0, DOTS[dot].0, pose.dots), mix(EYES[eye].1, DOTS[dot].1, pose.dots) - pose.ripple[dot]);
+            Eye {
+                at: (mix(open.0, SHUT[eye].0, pose.lids) - 32.0, mix(open.1, SHUT[eye].1, pose.lids) - 32.0),
+                half: (mix(EYE_R, SHUT_HALF.0, pose.lids), mix(EYE_R, SHUT_HALF.1, pose.lids)),
+            }
+        })
+        .collect();
+    let grown = EYE_R * ((pose.dots - 0.35) / 0.65).clamp(0.0, 1.0) * (1.0 - pose.lids);
+    if grown > 0.05 {
+        out.push(Eye { at: (DOTS[1].0 - 32.0, DOTS[1].1 - pose.ripple[1] - 32.0), half: (grown, grown) });
+    }
+    out
+}
+
+/// The tile of `assets/brand/mini-icon-flat.svg` at a point of its 1024 canvas: colour and strength. `px`: pixels in one unit of it.
+fn tile_pixel(x: f32, y: f32, px: f32) -> ([f32; 3], f32) {
+    let square = |inset: f32, r: f32| {
+        let half = 512.0 - inset - r;
+        let (dx, dy) = ((x - 512.0).abs() - half, (y - 512.0).abs() - half);
+        dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - r
+    };
+    let down = (y / 1024.0).clamp(0.0, 1.0);
+    let ground = [0, 1, 2].map(|c| [33.0, 23.0, 66.0][c] + ([16.0, 17.0, 36.0][c] - [33.0, 23.0, 66.0][c]) * down);
+    // A line of light, 6 wide, inside the edge: bright at the top, faint in the middle.
+    let light = if down < 0.5 { 0.30 + (0.04 - 0.30) * down * 2.0 } else { 0.04 + (0.13 - 0.04) * (down - 0.5) * 2.0 };
+    let edge = light * ((3.0 - square(3.0, 227.0).abs()) * px + 0.5).clamp(0.0, (6.0 * px).min(1.0));
+    (ground.map(|c| c + (255.0 - c) * edge), (0.5 - square(0.0, 230.0) * px).clamp(0.0, 1.0))
+}
+
+/// `scale`: the dot's size against rest, while it pops out or goes.
+fn draw_mark(rgba: &mut [u8], side: u32, art: Art, mark: crate::glance::TrayMark, scale: f32) {
     use crate::glance::TrayMark;
+    if scale <= 0.02 {
+        return;
+    }
     let (radius, colour) = match mark {
         TrayMark::None => return,
         TrayMark::Waiting => (side as f32 * 0.17, [10, 132, 255, 255]),
         TrayMark::Urgent => (side as f32 * 0.24, [255, 149, 0, 255]),
     };
-    let colour = if template { [0, 0, 0, 255] } else { colour };
-    let ring = radius + (side as f32 * 0.06).max(1.0);
+    let colour = if art == Art::Template { [0, 0, 0, 255] } else { colour };
     let (cx, cy) = (side as f32 - radius - 0.5, radius + 0.5);
+    let radius = radius * scale;
+    let ring = radius + (side as f32 * 0.06).max(1.0);
     for y in 0..side {
         for x in 0..side {
             let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
@@ -88,19 +250,17 @@ const DOTS: [(f32, f32); 3] = [(20.0, 31.5), (32.0, 31.5), (44.0, 31.5)];
 const SHUT: [(f32, f32); 2] = [(25.0, 31.0), (39.0, 31.0)];
 const SHUT_HALF: (f32, f32) = (5.0, 1.8);
 /// How strong the mark of a paused Mini is.
-const PAUSED_ALPHA: f32 = 0.5;
+const PAUSED_ALPHA: f32 = crate::tray_motion::PAUSED_STRENGTH;
 
-fn draw_face(rgba: &mut [u8], side: u32, template: bool, face: crate::glance::TrayFace) {
+fn draw_face(rgba: &mut [u8], side: u32, art: Art, face: crate::glance::TrayFace) {
     use crate::glance::TrayFace;
     if face == TrayFace::Idle {
         return;
     }
-    // Where the mark's canvas is in the image: all of it for the template, inside its tile for the coloured icon
-    // (`assets/brand/mini-icon-flat.svg` scales it by 11.378 on a 1024 px canvas, centred).
-    let k = if template { side as f32 / 64.0 } else { side as f32 * 11.378 / 1024.0 };
+    let k = art.unit(side);
     let at = |v: f32| side as f32 / 2.0 + (v - 32.0) * k;
     // The middle of the flower, and what the eyes are drawn in: a hole in the template, the tile's ink in the coloured icon.
-    let (skin, ink) = if template { ([0, 0, 0, 255], None) } else { ([252, 158, 61, 255], Some([33.0, 23.0, 66.0])) };
+    let (skin, ink) = if art == Art::Template { ([0, 0, 0, 255], None) } else { ([252, 158, 61, 255], Some([33.0, 23.0, 66.0])) };
     let round = |x: f32, y: f32, (cx, cy): (f32, f32), r: f32| (x - at(cx)).hypot(y - at(cy)) <= r;
     let drawn = |x: f32, y: f32| match face {
         TrayFace::Idle => false,
@@ -188,6 +348,8 @@ pub fn set_macos_dock_ghost(on: bool) {
 
 #[cfg(test)]
 mod tests {
+    use super::Art;
+
     #[test]
     fn the_window_icon_is_a_complete_rgba_image() {
         assert_eq!(super::WINDOW_RGBA.len() as u32, super::WINDOW_SIDE * super::WINDOW_SIDE * 4);
@@ -218,25 +380,65 @@ mod tests {
         assert!(waiting > 0 && urgent > waiting, "waiting {waiting}, urgent {urgent}");
     }
 
-    /// Both artworks, whatever this computer uses: the template of a Mac and the coloured icon of the others.
-    fn both(look: crate::glance::TrayLook) -> [(Vec<u8>, u32, bool); 2] {
-        const T: &[u8] = include_bytes!("../../../assets/brand/mini-tray-template-36.rgba");
-        [(T.to_vec(), 36, true), (super::WINDOW_RGBA.to_vec(), super::WINDOW_SIDE, false)].map(|(mut px, side, template)| {
-            super::draw_face(&mut px, side, template, look.face);
-            super::draw_mark(&mut px, side, template, look.mark);
-            (px, side, template)
+    /// Every artwork, whatever this computer uses: the template of a Mac and the coloured icons of the others.
+    fn every(look: crate::glance::TrayLook) -> [(Vec<u8>, u32, Art); 3] {
+        ARTS.map(|(px, side, art)| {
+            let mut px = px.to_vec();
+            super::draw_face(&mut px, side, art, look.face);
+            super::draw_mark(&mut px, side, art, look.mark, 1.0);
+            (px, side, art)
         })
+    }
+
+
+    const ARTS: [(&[u8], u32, Art); 3] = [
+        (include_bytes!("../../../assets/brand/mini-tray-template-36.rgba"), 36, Art::Template),
+        (super::WINDOW_RGBA, super::WINDOW_SIDE, Art::Tile),
+        (include_bytes!("../../../assets/brand/linux/mini-tray-44.rgba"), 44, Art::Flower),
+    ];
+
+    /// What the eye sees of a picture on a light and on a dark bar, 0 to 255.
+    fn seen(px: &[u8]) -> Vec<f32> {
+        [236.0f32, 40.0].iter().flat_map(|ground| px.chunks(4).flat_map(move |p| [0, 1, 2].map(|c| ground + (p[c] as f32 - ground) * p[3] as f32 / 255.0))).collect()
+    }
+
+    #[test]
+    fn a_pose_at_rest_is_the_still_picture() {
+        use crate::glance::{TrayFace, TrayLook, TrayMark};
+        for face in [TrayFace::Idle, TrayFace::Working, TrayFace::Paused] {
+            let look = TrayLook { face, mark: TrayMark::None };
+            for (still, side, art) in every(look) {
+                let drawn = super::draw_pose(side, art, &crate::tray_motion::Pose::rest(look));
+                let (a, b) = (seen(&still), seen(&drawn));
+                let off: Vec<f32> = a.iter().zip(&b).map(|(a, b)| (a - b).abs()).collect();
+                let mean = off.iter().sum::<f32>() / off.len() as f32;
+                let far = off.iter().filter(|d| **d > 60.0).count() as f32 / off.len() as f32;
+                assert!(mean < 2.5 && far < 0.01, "{art:?} {face:?}: {mean} on average, {far} of it far off");
+            }
+        }
+    }
+
+    #[test]
+    fn a_template_in_motion_carries_shape_only_and_a_turn_of_sixty_degrees_looks_the_same() {
+        use crate::glance::TrayLook;
+        let rest = crate::tray_motion::Pose::rest(TrayLook::default());
+        let turned = |turn| super::draw_pose(36, Art::Template, &crate::tray_motion::Pose { turn, ..rest });
+        assert!(turned(17.0).chunks(4).all(|p| p[..3] == [0, 0, 0]));
+        let off = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(off(&turned(0.0), &turned(60.0)) < 12, "{}", off(&turned(0.0), &turned(60.0)));
+        assert!(off(&turned(0.0), &turned(30.0)) > 100);
     }
 
     #[test]
     fn each_face_is_its_own_picture_and_keeps_the_outline() {
         use crate::glance::{TrayFace, TrayLook, TrayMark};
-        let show = |face| both(TrayLook { face, mark: TrayMark::None });
+        let show = |face| every(TrayLook { face, mark: TrayMark::None });
         let (idle, working, paused) = (show(TrayFace::Idle), show(TrayFace::Working), show(TrayFace::Paused));
-        for i in 0..2 {
-            let (side, template) = (idle[i].1 as usize, idle[i].2);
+        for i in 0..3 {
+            let (side, art) = (idle[i].1 as usize, idle[i].2);
+            let template = art == Art::Template;
             // Is the pixel at this place of the mark's canvas an eye: a hole in the template, dark in the coloured icon?
-            let k = if template { side as f32 / 64.0 } else { side as f32 * 11.378 / 1024.0 };
+            let k = art.unit(side as u32);
             let eye = |px: &[u8], x: f32, y: f32| {
                 let at = |v: f32| (side as f32 / 2.0 + (v - 32.0) * k) as usize;
                 let p = &px[(at(y) * side + at(x)) * 4..][..4];
@@ -262,7 +464,7 @@ mod tests {
     #[test]
     fn a_paused_mini_that_needs_the_person_keeps_a_dot_at_full_strength() {
         use crate::glance::{TrayFace, TrayLook, TrayMark};
-        for (px, side, _) in both(TrayLook { face: TrayFace::Paused, mark: TrayMark::Waiting }) {
+        for (px, side, _) in every(TrayLook { face: TrayFace::Paused, mark: TrayMark::Waiting }) {
             let c = (side as f32 * 0.17) as usize;
             assert_eq!(px[(c * side as usize + side as usize - 1 - c) * 4 + 3], 255);
         }
@@ -283,10 +485,10 @@ mod tests {
             (TrayFace::Paused, TrayMark::Waiting),
         ];
         const CELL: usize = 160;
-        let (w, h) = (CELL * looks.len(), CELL * 4);
+        let (w, h) = (CELL * looks.len(), CELL * 6);
         let mut out = vec![0u8; w * h * 3];
         for (col, (face, mark)) in looks.into_iter().enumerate() {
-            for (art, (px, side, template)) in both(TrayLook { face, mark }).into_iter().enumerate() {
+            for (art, (px, side, drawing)) in every(TrayLook { face, mark }).into_iter().enumerate() {
                 for (dark, ground) in [236.0f32, 40.0].into_iter().enumerate() {
                     for y in 0..CELL {
                         for x in 0..CELL {
@@ -294,7 +496,7 @@ mod tests {
                             let p = inside(x).zip(inside(y)).map_or([0; 4], |(sx, sy)| px[(sy * side as usize + sx) * 4..][..4].try_into().unwrap());
                             let a = p[3] as f32 / 255.0;
                             for c in 0..3 {
-                                let ink = if template { [0.0, 255.0][dark] } else { p[c] as f32 };
+                                let ink = if drawing == Art::Template { [0.0, 255.0][dark] } else { p[c] as f32 };
                                 out[(((art * 2 + dark) * CELL + y) * w + col * CELL + x) * 3 + c] = (ground + (ink - ground) * a) as u8;
                             }
                         }
@@ -304,6 +506,60 @@ mod tests {
         }
         let dir = std::env::var("MINI_TRAY_LOOKS").expect("a folder in MINI_TRAY_LOOKS");
         std::fs::write(std::path::Path::new(&dir).join("tray-looks.ppm"), [format!("P6 {w} {h} 255\n").into_bytes(), out].concat()).unwrap();
+    }
+
+    /// Writes the icon's day, drawn large, as numbered pictures, 30 a second, one row for each artwork on a light and a dark bar:
+    /// `MINI_TRAY_LOOKS=<folder> cargo test -p mini-desktop --lib tray_film -- --ignored`, then
+    /// `ffmpeg -framerate 30 -i <folder>/tray-%04d.ppm tray.gif`.
+    #[test]
+    #[ignore = "makes pictures for a person to look at"]
+    fn tray_film() {
+        use crate::glance::{TrayFace, TrayLook, TrayMark};
+        use crate::tray_motion::{Moves, Pose, TrayMotion};
+        use std::time::{Duration, Instant};
+        let look = |face, mark| TrayLook { face, mark };
+        let day = [
+            (0.6, look(TrayFace::Working, TrayMark::None)),
+            (5.0, look(TrayFace::Idle, TrayMark::None)),
+            (7.0, look(TrayFace::Idle, TrayMark::Waiting)),
+            (9.0, look(TrayFace::Idle, TrayMark::Urgent)),
+            (11.4, look(TrayFace::Paused, TrayMark::None)),
+            (13.0, look(TrayFace::Idle, TrayMark::None)),
+        ];
+        const CELL: usize = 240;
+        const SIDE: usize = 180;
+        let dir = std::env::var("MINI_TRAY_LOOKS").expect("a folder in MINI_TRAY_LOOKS");
+        let t0 = Instant::now();
+        let mut m = TrayMotion::at(TrayLook::default(), t0);
+        let mut next = 0;
+        for n in 0..(30 * 14) {
+            let now = t0 + Duration::from_secs_f32(n as f32 / 30.0);
+            if day.get(next).is_some_and(|(at, _)| n as f32 / 30.0 >= *at) {
+                m.say(day[next].1, Moves::Alive, now);
+                next += 1;
+            }
+            let (w, h) = (CELL * 2, CELL * 3);
+            let mut out = vec![0u8; w * h * 3];
+            let pose = m.frame(Moves::Alive, now).unwrap_or(Pose::rest(m.look()));
+            for (row, art) in [Art::Template, Art::Tile, Art::Flower].into_iter().enumerate() {
+                let mut px = super::draw_pose(SIDE as u32, art, &pose);
+                super::draw_mark(&mut px, SIDE as u32, art, m.look().mark, pose.mark);
+                for (dark, ground) in [236.0f32, 40.0].into_iter().enumerate() {
+                    for y in 0..CELL {
+                        for x in 0..CELL {
+                            let edge = (CELL - SIDE) / 2;
+                            let inside = |v: usize| (edge..edge + SIDE).contains(&v).then(|| v - edge);
+                            let p = inside(x).zip(inside(y)).map_or([0; 4], |(sx, sy)| px[(sy * SIDE + sx) * 4..][..4].try_into().unwrap());
+                            for c in 0..3 {
+                                let ink = if art == Art::Template { [0.0, 255.0][dark] } else { p[c] as f32 };
+                                out[((row * CELL + y) * w + dark * CELL + x) * 3 + c] = (ground + (ink - ground) * p[3] as f32 / 255.0) as u8;
+                            }
+                        }
+                    }
+                }
+            }
+            std::fs::write(std::path::Path::new(&dir).join(format!("tray-{n:04}.ppm")), [format!("P6 {w} {h} 255\n").into_bytes(), out].concat()).unwrap();
+        }
     }
 
     #[test]

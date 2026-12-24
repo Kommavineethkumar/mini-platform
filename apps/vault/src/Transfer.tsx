@@ -98,10 +98,15 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
       {!busy && <IconButton icon="x" label="Close import" onClick={onClose} />}
     </div>
 
+    {/* One line per step, always there. Counting every login aloud ("Adding 7 of 200") would talk over everything else. */}
+    <p class="sr-only" role="status">{stage.step === "review" ? stage.plan.logins.length ? `${count(stage.plan.logins.length, "login", "logins")} ready to import.${stage.plan.skipped.length ? ` ${count(stage.plan.skipped.length, "row", "rows")} will be skipped.` : ""}` : "Nothing to add from this file."
+      : stage.step === "running" ? `Adding ${count(stage.of, "login", "logins")}…`
+      : stage.step === "done" ? `Import finished. Added ${stage.outcome.added} of ${count(stage.outcome.total, "row", "rows")}.` : ""}</p>
+
     {stage.step === "choose" && <>
       <p class="transfer-text">Choose the CSV file you exported from Chrome, Firefox, Bitwarden or 1Password. Vault shows what it found before anything is saved.</p>
-      <label class="field">Password file<input type="file" accept=".csv,text/csv,text/plain" onChange={e => void chosen(e)} /></label>
-      {stage.error && <p class="error" role="alert">{stage.error}</p>}
+      <label class="field">Password file<input type="file" accept=".csv,text/csv,text/plain" aria-invalid={!!stage.error} aria-describedby={stage.error ? "import-error" : undefined} onChange={e => void chosen(e)} /></label>
+      {stage.error && <p id="import-error" class="error" role="alert">{stage.error}</p>}
     </>}
 
     {stage.step === "review" && <>
@@ -118,9 +123,9 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
       </div>
     </>}
 
-    {stage.step === "running" && <p class="transfer-lead" role="status" aria-live="polite">Adding {Math.min(stage.done + 1, stage.of)} of {stage.of}…</p>}
+    {stage.step === "running" && <p class="transfer-lead">Adding {Math.min(stage.done + 1, stage.of)} of {stage.of}…</p>}
 
-    {stage.step === "done" && <div role="status">
+    {stage.step === "done" && <div>
       <p class="transfer-lead">Added {stage.outcome.added} of {count(stage.outcome.total, "row", "rows")}</p>
       {stage.outcome.stopped !== undefined && <p class="error" role="alert">The import stopped early. {refusalMessage(stage.outcome.stopped, "Check that the vault is unlocked and has room.")} Import the same file again to add the rest: logins already added are skipped.</p>}
       {stage.outcome.skipped.length > 0 && <>

@@ -54,7 +54,7 @@ export function ControlRoom() {
         {(rows) => (
           <div style={{ display: "flex", gap: "var(--sp-4)", alignItems: "flex-start", flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 360px", minWidth: 0 }}>
-              <Table rows={rows} columns={[
+              <Table label="Shared runs" rows={rows} columns={[
                 { key: "t", title: "Work order", render: (o) => <button type="button" class="portal-linkbtn" aria-current={o.id === sel ? "true" : undefined} onClick={() => select(o.id)}><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.title ?? "Work order you cannot read"}</b></button> },
                 { key: "team", title: "Team", width: 140, render: (o) => <span class="muted">{o.team?.name ?? "Another team"}</span> },
                 { key: "st", title: "State", width: 150, render: (o) => <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
@@ -123,13 +123,13 @@ function Order({ order, reload, onOpenRun, isSelected, escalation }: {
         {Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k.replace("_", " ")}`).join(" · ") || "No runs"}
         {order.hiddenRuns > 0 ? ` · ${order.hiddenRuns} more run${order.hiddenRuns === 1 ? "" : "s"} in teams you cannot read` : ""}
       </p>
-      <Table rows={order.runs} columns={[
+      <Table label="Runs in this work order" rows={order.runs} columns={[
         { key: "t", title: "Run", render: (r) => <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</b><br /><span class="muted">{r.team?.name ?? ""}{r.assignee ? ` · ${r.assignee}` : ""}</span></span> },
         { key: "step", title: "Current step", render: (r) => <span>{r.step}{r.pendingDecision ? <><br /><Pill kind="warn" dot>{r.pendingDecision.text}</Pill></> : null}</span> },
         { key: "needs", title: "Needs", width: 120, render: (r) => <span class={runNeeds(r) ? undefined : "muted"}>{runNeeds(r) || "—"}</span> },
         { key: "o", title: "Outcome", width: 150, render: (r) => <span><Pill kind={settled(r.outcome) ? "ok" : r.outcome === "unknown" ? "warn" : undefined}>{OUTCOME[r.outcome]}</Pill><br /><span class="muted">{r.note}</span></span> },
         { key: "p", title: "Last confirmed", width: 110, render: (r) => <span class="muted">{ago(r.lastProgressAt)}</span> },
-        { key: "open", title: "", width: 100, align: "right", render: (r) => runWorkspace(r)
+        { key: "open", title: <span class="sr-only">Open</span>, width: 100, align: "right", render: (r) => runWorkspace(r)
           ? <Button size="sm" label={`Open run ${r.title}`} onClick={() => onOpenRun(r)}>Open run</Button> : null },
       ]} />
       {escalation}

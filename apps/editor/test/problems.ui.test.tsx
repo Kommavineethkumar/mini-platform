@@ -31,7 +31,7 @@ const open = async (name: string) => {
   const row = () => root.querySelector<HTMLElement>(`.trow[title="${name}"]`);
   await vi.waitFor(() => expect(row()).not.toBeNull(), slow);
   await act(async () => { row()?.click(); });
-  await vi.waitFor(() => expect(root.querySelector(`.tabs [aria-selected="true"][title="${name}"]`)).not.toBeNull(), slow);
+  await vi.waitFor(() => expect(root.querySelector(`.tabs [data-on="true"][title="${name}"]`)).not.toBeNull(), slow);
   await blur();
 };
 const editor = () => { const el = root.querySelector<HTMLElement>(".cm-editor"), v = el && EditorView.findFromDOM(el); if (!v) throw new Error("no editor"); return v; };
