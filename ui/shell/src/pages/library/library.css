@@ -506,6 +506,9 @@
 .lib-each dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .lib-access .tbl td:first-child { white-space: normal; max-width: none; height: auto; }
 .lib-access .tbl td:not(:first-child) { width: 1%; }
+@media (max-width: 379px) { .lib-access .tbl :is(th, td) { padding-inline: var(--sp-05); } }
+/* And See experiments goes under its words, which were one to a line beside it (the row's own widths are inline styles). */
+@media (max-width: 379px) { .app-labs > div { flex-wrap: wrap; row-gap: var(--sp-2) !important; } .app-labs > div > div { flex-basis: 100% !important; } }
 
 /* Technical details, folded: at the foot of an app's details and of an install review. */
 .lib-tech { font-size: var(--fs-sm); }
