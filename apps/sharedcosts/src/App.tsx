@@ -8,7 +8,7 @@ import { asksFirstStep, EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm } from "./CostForm";
 import { DeletedCosts } from "./DeletedCosts";
-import { guessCurrency } from "@mini/types/currencies";
+import { homeCurrency } from "@mini/types/region";
 import { BudgetDialog, DayDialog, EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
 import type { FirstCostValues } from "./readFirst";
 import { GroupPage, type Ask } from "./GroupPage";
@@ -32,12 +32,6 @@ import { countWord, NO_BUDGET, paymentWords, settleWords } from "./words";
 const TITLE = "Shared costs";
 /** How long the entry just added stays marked. */
 const MARK_MS = 4000;
-
-/** The currency for the very first group: from the person's languages with their likely country ("ja" is "ja-Jpan-JP") and the time zone. */
-function firstCurrency(): string {
-  const languages = (navigator.languages ?? [navigator.language]).map((l) => { try { return new Intl.Locale(l).maximize().toString(); } catch { return l; } });
-  try { return guessCurrency(languages, Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { return guessCurrency(languages, undefined); }
-}
 
 /** What a teammate changed reaches Spending this long after the last change. */
 const FOLLOW_MS = 600;
@@ -230,7 +224,7 @@ export function App() {
   const dialogs = dialog && (dialog.kind === "import" ? (
     <ImportCosts brought={dialog.brought} group={dialog.group} onClose={close} onFail={fail} onDone={async (text, id, undo) => { if (id && id !== openId) show(id); else await refresh(); tell(text, undo); }} />
   ) : dialog.kind === "new" ? (
-    <NewGroupDialog key={dialog.trip?.id} name={dialog.name} sub={dialog.sent && "A cost is shared by a group. Make one, and the cost comes next."} currency={lists?.groups.length ? lists.currency : firstCurrency()} onClose={() => { setAsked(null); close(); }}
+    <NewGroupDialog key={dialog.trip?.id} name={dialog.name} sub={dialog.sent && "A cost is shared by a group. Make one, and the cost comes next."} currency={lists?.groups.length ? lists.currency : homeCurrency()} onClose={() => { setAsked(null); close(); }}
       trip={dialog.trip && { people: dialog.trip.people, groups: used.filter((g) => !g.trip && takes(g) && !g.shared?.notRead), onUse: async (id) => { const r = await costs.call("sharedcosts.group.update.v1", { group: id, trip: dialog.trip?.id }); forTrip(dialog.trip as ForTrip, id); tell(`${r.group.name} keeps this trip’s costs now.`, r.undo); } }}
       onSave={async (v) => { const { trip } = dialog, r = await costs.call("sharedcosts.group.add.v1", { ...v, ...(trip ? { trip: trip.id } : {}) }); if (trip) { forTrip(trip, r.group.id); return; } setMade(`Made the group ${r.group.name}.`); if (dialog.sent) { setDialog({ kind: "add", sent: dialog.sent }); void open(r.group.id); return; } close(); show(r.group.id, ".mini-empty-panel .btn.primary"); }} />
   ) : adding ? its && takes(its) && (
@@ -267,7 +261,7 @@ export function App() {
                   const r = await costs.call("sharedcosts.payment.add.v1", { group: group.id, from: p.from, to: p.to, amount: p.amount, owed: true });
                   return { text: `Wrote down: ${wordsOf(group, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo };
                 })} />
-            ) : <GroupsPage lists={lists} today={today} first={{ usual: firstCurrency, asked: first, onKeep: keepFirst }} onOpen={show} onAdd={() => setDialog({ kind: "new" })} onImport={() => setDialog({ kind: "import" })} />}
+            ) : <GroupsPage lists={lists} today={today} first={{ usual: homeCurrency, asked: first, onKeep: keepFirst }} onOpen={show} onAdd={() => setDialog({ kind: "new" })} onImport={() => setDialog({ kind: "import" })} />}
           </>
         )}
       </div>

@@ -10,7 +10,7 @@ const toasts = vi.hoisted(() => [] as { text: string; action?: { label: string; 
 vi.mock("../live", async (real) => ({ ...(await real<object>()), quietToast: (text: string, action?: { label: string; run(): void }) => { toasts.push({ text, ...(action ? { action } : {}) }); } }));
 
 import { pageHtml, watchHost } from "../test-support/watchHost";
-import { loadWatched, startWatch, startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
+import { historyShown, loadWatched, startWatch, startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
 import { DEFAULT_SETTINGS } from "../core/types";
 import { settings } from "../state";
 import { watchOffer } from "../watchOfferNow";
@@ -340,6 +340,17 @@ describe("how a page changed over time", () => {
     expect(picks().map((p) => p.value)).toEqual([first, middle]);
     await press("Done");
     expect(view().querySelector(".wh-compare")).toBeNull();
+  });
+  it("opens from elsewhere in the place of the list, and is the list again the next time", async () => {
+    const id = await kept(three);
+    await act(async () => { render(null, root); });
+    expect(historyShown.value).toBeNull();
+    historyShown.value = id;
+    await show(); await settle(20);
+    expect(says()).toHaveLength(3);
+    // The watch is gone: there is nothing to show but the list.
+    await act(async () => { historyShown.value = "w_nothere"; });
+    expect(rows()).toHaveLength(1);
   });
   it("can be deleted, and brought back", async () => {
     const id = await kept(three);

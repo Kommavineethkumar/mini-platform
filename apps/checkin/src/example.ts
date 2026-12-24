@@ -16,3 +16,5 @@ export const EXAMPLE: Record<DraftField, string> = {
 
 /** Who reads a check-in posted here, when that is only the person. */
 export const ONLY_YOU = "Only you can see what you post here. It is kept on this computer.";
+/** The same in a team's workspace with no project open, where a person expects the team to read it. */
+export const ONLY_YOU_HERE = "Only you can see what you post here. Open a project to post where your team sees it.";
