@@ -219,6 +219,14 @@ describe("in a run", () => {
     expect(answer(q.requests[1], "s").content).toMatch(/1 of 8 made.*4, from number 5 on: 3 in a row failed/s);
   });
 
+  it("does not count a change that the app says it did not make", async () => {
+    const p = make([[script("s", some(3)), next], last, last]);
+    p.invokeImpl = (a, i) => (a === "notes.list.v1" ? { status: "ok", output: { notes: NOTES } } : { status: "ok", output: { saved: (i as { id: string }).id !== "n2" } });
+    await go(p);
+    expect(updates(p)).toHaveLength(3);
+    expect(answer(p.requests[1], "s").content).toMatch(/2 of 3 made.*"n":2/s);
+  });
+
   it("changes nothing when the script fails half way, or its list has a mistake", async () => {
     const p = make([[script("a", `change("notes.update.v1", { id: "n1", title: "x" }); throw new Error("oh");`), next], [script("b", `change("notes.update.v1", { id: "n1", title: "x" }); change("notes.update.v1", { nid: "n2" });`), next], last]);
     await go(p);

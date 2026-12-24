@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { admit, BACKGROUND_LIMITS as L, current, dayOf, emptyLedger, finished, nextCheckAt, overLimit, started, type Conditions, type Ledger } from "./backgroundLimits";
+import { admit, BACKGROUND_LIMITS as L, current, dayOf, emptyLedger, finished, nextCheckAt, overLimit, restBefore, started, type Conditions, type Ledger } from "./backgroundLimits";
 
 const NOW = new Date(2026, 11, 24, 10, 2, 0).getTime();
 const MIN = 60_000;
@@ -22,7 +22,8 @@ describe("admit", () => {
 
   it("lets go of a page left open by a Mini that quit", () => {
     const open = started(emptyLedger(NOW), "a", NOW);
-    expect(why(open, calm, ask, NOW + L.loadMs * 2)).toBe("go");
+    expect(why(open, calm, ask, NOW + 2 * MIN)).toBe("open");
+    expect(why(open, calm, ask, NOW + 3 * MIN)).toBe("go");
   });
 
   it("waits while memory is short, also for a check the person asked for", () => {
@@ -91,6 +92,18 @@ describe("overLimit", () => {
     expect(overLimit({ startedAt: NOW }, NOW + L.loadMs)).toBe("time");
     expect(overLimit({ startedAt: NOW, bytes: L.loadBytes + 1 }, NOW)).toBe("data");
     expect(overLimit({ startedAt: NOW, bytes: 600 }, NOW, { loadMs: 1000, loadBytes: 500 })).toBe("data");
+  });
+});
+
+describe("restBefore", () => {
+  it("leaves the last page time to give its memory back", () => {
+    expect(restBefore(NOW, NOW)).toBe(L.restMs);
+    expect(restBefore(NOW, NOW + 5_000)).toBe(L.restMs - 5_000);
+    expect(restBefore(NOW, NOW + L.restMs)).toBe(0);
+  });
+  it("waits for nothing when no page was closed, or the clock was set back", () => {
+    expect(restBefore(undefined, NOW)).toBe(0);
+    expect(restBefore(NOW + 60_000, NOW)).toBe(0);
   });
 });
 

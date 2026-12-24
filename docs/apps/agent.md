@@ -75,6 +75,10 @@ The loop holds the run itself: from the moment a job turns out to be big, the ru
 
 **Many small steps in one go.** For the same thing done to many items the Agent writes one short script (`run_script`) in place of a call for each. The script only looks, and lists what it would change; the list is shown whole before the first change, and each change is then a call like any other, with the same rules, questions, limits and way back: [Many small steps in one go](../design/agent-scripts.md). The code is `apps/agent/src/core/script.ts` and its neighbours; the tests are `test/script.test.ts`, `test/script-thread.test.ts` and `test/ui-script-steps.test.tsx`.
 
+## "Done" only when the app shows it
+
+Mini holds each change against what the app answered: an app that says nothing was removed, or that saved another day than it was sent, is not reported as done. It costs no extra call, since most apps answer with what they saved; a written file is read back by Mini itself. The agent hears of it at once and can put it right, and what is left is said under the answer. What counts and what cannot be told: ["Done" only when the app shows it](../design/agent-changes-held.md). The code is `apps/agent/src/core/change-held.ts`; the tests are `test/change-held.test.ts`.
+
 ## What is coming up
 
 Ask "What's coming up?" or "What do I have on Friday?" and the agent looks once in every app that holds dates: Schedule, Trips, Reminders, Board, Notes, Bills, Keep in touch, Belongings, Chores, Cookbook and Habits. The answer says what matters most, and a card under it has the whole list by day, with what is late first. Press a row to open it in its app. An app that could not be read is named on the card. How it handles time zones, whole days and things that repeat is in [agent-coming-up.md](../design/agent-coming-up.md).
