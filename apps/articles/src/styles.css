@@ -50,6 +50,8 @@ body { overflow: hidden; }
 .row-hit:hover::after { background: var(--hover); }
 .row-hit:active::after { background: var(--press); }
 .row-hit:focus-visible { outline: none; }
+/* The article takes the keyboard back after a mark or a search: only walking to it with Tab draws the ring. */
+.pane .scroll:focus-visible:not([data-ring]) { outline: none; }
 .row-hit:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .row-title { display: block; font-family: var(--read); font-size: calc(var(--fs-lg) * 1.03); font-weight: var(--fw-semibold); line-height: 1.32; letter-spacing: 0; overflow-wrap: anywhere; text-wrap: pretty; transition: color var(--dur-base) var(--ease); }
 .row-sum { font-size: calc(var(--fs-body) * .97); line-height: 1.5; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }

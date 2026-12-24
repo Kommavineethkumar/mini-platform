@@ -200,7 +200,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
       </div>
       {finding.open > 0 && <FindBar finding={finding} scroller={scroller} text={got} />}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the text scrolls, so the keyboard needs to reach it */}
-      <section class="scroll" ref={scroller} onScroll={onScroll} tabIndex={0} aria-label="Article text">
+      <section class="scroll" ref={scroller} onScroll={onScroll} onKeyUp={(e) => { if (e.key === "Tab" && e.target === e.currentTarget) e.currentTarget.dataset.ring = ""; }} onBlur={(e) => { delete e.currentTarget.dataset.ring; }} tabIndex={0} aria-label="Article text">
         <article class="art">
           <header>
             <p class="art-from">
