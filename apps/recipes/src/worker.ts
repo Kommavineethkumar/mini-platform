@@ -94,6 +94,7 @@ import {
   eventContextBlock,
   lessTrusted,
   type Creator,
+  type RecipeInput,
   hasSchedule,
   scheduleFromArgs,
   type ScheduleForm,
@@ -133,6 +134,7 @@ import { type EventFacts, FLOOD_REASON, eventOf, fits, whyWords } from "./when";
 import { AGAIN_ACTION, ONLY_YOU_AGAIN, type MissedWhy, addMissed, againName, checkAgainCaller, eventAgain, keepAgain, ranAgain, thingOf } from "./whenAgain";
 import { type EventAnswers, type Happened, appFacts, askedBy, contextOf, eventAnswers, fileContext, fileFacts, filesRan, happenedOf, hideEvent, onSchedule, oneFile, usesOneFile } from "./whenFire";
 import { whenHost } from "./whenHost";
+import { fromTeamIn, teamNote } from "./teamAsks";
 import { recipePageLinks } from "./pageLinks";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { definitionDigest } from "@mini/sdk/runs";
@@ -1063,6 +1065,8 @@ interface ExecOpts {
   slot?: number;
   /** Someone other than the person made or fired it: its agent part runs no looser than Ask. */
   untrusted?: boolean;
+  /** The inputs that hold what teammates answered (teamAsks.ts). */
+  fromTeam?: readonly RecipeInput[];
   /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
   confirmed?: ReadonlySet<number>;
   /** Something happened and started it: what a step may use, the same quoted for the agent, and the answers taken from it. */
@@ -1372,12 +1376,12 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   }
 
   if (waiting) {
-    const { from: _from, stopKey: _stop, onStep: _at, digest, confirmed, ...opts } = o;
+    const { from: _from, stopKey: _stop, onStep: _at, digest, confirmed, fromTeam, ...opts } = o;
     const w = {
       v: 1 as const, runId, recipe, digest: digest ?? runDigest(recipe), values, asked: waiting, started, worked: (from?.worked ?? 0) + Date.now() - began, steps,
       passed: [...passed], quiet: [...quiet], reasons: [...reasons], changed, ...(idle !== undefined ? { idle } : {}),
       gave: Object.fromEntries(done.flatMap((r, i) => (r.output !== undefined && steps[i]?.status !== "ok" ? [[i, { output: r.output }]] : []))),
-      opts: { ...opts, ...(confirmed ? { confirmed: [...confirmed] } : {}) },
+      opts: { ...opts, ...(confirmed ? { confirmed: [...confirmed] } : {}), ...(fromTeam?.length ? { fromTeam: fromTeam.map((i) => i.name) } : {}) },
     };
     const why = await keepWaiting(store(ctx), w);
     if (why === undefined) return waitingOutput(w, recipe.id);
@@ -1399,8 +1403,10 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     const own = recipe.inputs.some((i) => i.name === "event");
     const named = ev ? steps.map((s, i) => { const label = s.action === QUESTION ? recipe.steps[i]?.label : s.label; return label ? { ...s, label: hideEvent(label, own) } : s; }) : steps;
     const notes = named.filter((s) => s.status === "ok").map((s) => `- ${s.label ?? s.action}: ${typeof s.output === "string" ? s.output : JSON.stringify(s.output)}`.slice(0, 4000)).concat(missingNotes(named));
-    const asked = ev ? `${render(hideEvent(recipe.prompt, own), { ...templateVars(ev.answers.prompt, started, o.tz), steps: done }).trim()}\n\n${eventContextBlock(ev.context)}${ev.answers.note}` : render(recipe.prompt, vars);
-    const prompt = composePrompt(recipe, asked, notes);
+    const asked = ev ? `${render(hideEvent(recipe.prompt, own), { ...templateVars(ev.answers.prompt, started, o.tz), steps: done }).trim()}\n\n${eventContextBlock(ev.context)}${ev.answers.note}` : `${render(recipe.prompt, vars)}${teamNote(o.fromTeam ?? [])}`;
+    // With teammates' words in it, the agent part runs no looser than Ask.
+    const as = o.fromTeam?.length && recipe.mode === "full" ? { ...recipe, mode: "ask" as const } : recipe;
+    const prompt = composePrompt(as, asked, notes);
     out.prompt = prompt;
     if (o.headless) {
       o.onStep?.(recipe.steps.length);
@@ -1417,7 +1423,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       }
     } else {
       out.status = "handoff";
-      out.handoff = handoffFor(prompt, recipe, steps);
+      out.handoff = handoffFor(prompt, as, steps);
     }
   }
   status = out.status;
@@ -1583,9 +1589,10 @@ export default defineWorker<RecipesActions>({
     // A yes to a step that asks first counts only from the person, or from Recipes' own view, which asked them.
     const mayConfirm = ctx.actor.kind === "user" || (ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID);
     const confirmed = mayConfirm && Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
+    const fromTeam = fromTeamIn(recipe, input?.fromTeam, values);
     const then: Then | undefined = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? { by: "you" } : undefined;
     try {
-      const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}) });
+      const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
       const started = then ? await startNext(nextDeps(ctx), out, recipe, values, then) : [];
       if (started.length) out.started = started;
       await remember(ctx, KEY.recent, out);
@@ -1607,8 +1614,8 @@ export default defineWorker<RecipesActions>({
     const { out, went, was } = await answerRun(ctx, input, {
       ...store(ctx), claim: (key, now, forMs) => claim(ctx, store(ctx), key, now, forMs), recipe: (id) => findRecipe(ctx, id),
       goOn: async (w) => {
-        const { confirmed, ...o } = w.opts;
-        return execute(ctx, w.recipe, w.values, { ...o, digest: w.digest, from: w, ...(confirmed ? { confirmed: new Set(confirmed) } : {}) });
+        const { confirmed, fromTeam, ...o } = w.opts;
+        return execute(ctx, w.recipe, w.values, { ...o, digest: w.digest, from: w, ...(confirmed ? { confirmed: new Set(confirmed) } : {}), ...(fromTeam ? { fromTeam: fromTeamIn(w.recipe, fromTeam, w.values) } : {}) });
       },
     });
     if (!went) { await publishSidebar(ctx); return out; }
