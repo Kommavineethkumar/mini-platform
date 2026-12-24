@@ -352,6 +352,9 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
    screens without hover always show them. */
 .row-acts { display: flex; align-items: center; gap: var(--sp-1); flex: none; opacity: 0; }
 :is(.hist-row, .dl-row, .bm-folder):is(:hover, :focus-within) .row-acts { opacity: 1; }
+/* While a row's menu is open the pointer is on the menu: the row stays lit, so it is clear which page the menu is for. */
+.hist-row:has(.row-acts [aria-expanded="true"]) { background: var(--c-row-hov-c, var(--hover)); }
+.hist-row .row-acts:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none) { .row-acts { opacity: 1; } }
 /* Where rows take a pointer, the hidden controls of a page in History, a bookmark, a folder or a download keep no room for themselves: the name uses the
    whole row, and they arrive over its end on the row's own ground. */
