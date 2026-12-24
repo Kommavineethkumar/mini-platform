@@ -149,3 +149,22 @@ it("BRW-23: a page that cannot be edited (private tab, not a web page) offers no
   act(() => render(h(PageActions, { key: "2", tabId: "a", onDone: () => true }), root));
   expect(labels().some((l) => l.startsWith("Change this site"))).toBe(false);
 });
+
+it("offers the two copies that keep the source with a selection only, and with Reader open for the words picked there", () => {
+  contextMenu("The ferry taught the town to wait.");
+  expect(labels()).toEqual(expect.arrayContaining(["Copy with source", "Copy link to this passage"]));
+  contextMenu();
+  expect(labels()).not.toContain("Copy with source");
+  // The Browser's own menu does not know the selection: with Reader open and nothing picked there, no selection row shows.
+  const reader = document.createElement("div");
+  reader.innerHTML = '<div class="reader"><p data-b="0">Words in Reader.</p></div>';
+  document.body.append(reader);
+  try {
+    act(() => { render(null, root); render(h(PageActions, { tabId: "a", onDone: vi.fn() }), root); });
+    expect(labels()).toContain("Save page to Notes");
+    expect(labels()).not.toContain("Copy with source");
+    document.getSelection()?.selectAllChildren(reader.querySelector("p") as Element);
+    act(() => { render(null, root); render(h(PageActions, { tabId: "a", onDone: vi.fn() }), root); });
+    expect(labels()).toContain("Copy with source");
+  } finally { reader.remove(); document.getSelection()?.removeAllRanges(); }
+});

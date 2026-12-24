@@ -4,6 +4,9 @@ import { AgentBarDryRun } from "./BarDryRun";
 import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
+import { runWasPrivate } from "../core/run-card";
+import { keptSources } from "../core/sources";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
@@ -18,10 +21,11 @@ import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
-import { inShell } from "./common";
+import { inShell, openView } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { MessageMenu } from "./MessageMenu";
+import { makeRoutine } from "./routineFromChat";
 import { justSent, useSentMotion, useThreadSettle } from "./motion";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
@@ -97,6 +101,13 @@ function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: bo
 
 /** Edits closed before they were sent, by chat and message. */
 const unsentEdits = keptWords<string>();
+/** What a sent message carried. One that says where it came from opens that place again. */
+function SentChip({ c, a }: { c: Controller; a: NonNullable<Extract<ConvItem, { kind: "user" }>["attachments"]>[number] }) {
+  const from = a.from;
+  return from
+    ? <Chip size="sm" icon={attIcon(a.kind)} title={`${sourceLabel(from)}\n${sourceOpenLabel(from)}`} onClick={() => openView(c, sourceView(from))}>{a.label}</Chip>
+    : <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>;
+}
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
 const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, replay, menu, forkBlocked }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** Replay (labs): whether "Rewind to here" is locked; absent while the lab is off. */ replay?: boolean; /** The ⋯ menu (Copy, Fork from here) is offered. */ menu?: boolean; /** Why Fork from here waits, when it does. */ forkBlocked?: string }) {
@@ -195,7 +206,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
           <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} loading="lazy" />)}</div>
         )}
         {others.length > 0 && (
-          <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>
+          <div class="att">{others.map((a) => <SentChip c={c} a={a} />)}</div>
         )}
         <LongText text={it.text} />
       </div>
@@ -1018,6 +1029,9 @@ export function Chat({ c }: { c: Controller }) {
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   useEffect(() => setPage("chat"), [convId]);
+  // The two panels off the top bar share one corner: another chat starts with neither open. A side question typed and not
+  // asked is there again when its own chat is.
+  useEffect(() => { setLookOpen(false); setAsideOpen(false); }, [convId]);
   // Replay's look at a set-aside branch belongs to the chat it was opened on: another chat puts it away.
   useEffect(() => { if (s.replayPeek && s.replayPeek.convId !== convId && typeof c.closeReplayPeek === "function") c.closeReplayPeek(); }, [convId]);
   useEffect(() => setCompare((cur) => (cur && cur.convId !== convId ? null : cur)), [convId]);
@@ -1152,7 +1166,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
     ...(currentRun ? [{ icon: "history", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
     ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Chats from other devices", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
-    { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => setLookOpen((v) => !v) },
+    { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => { setAsideOpen(false); setLookOpen((v) => !v); } },
   ];
 
   return (
@@ -1209,7 +1223,8 @@ export function Chat({ c }: { c: Controller }) {
               </Button>
             ))}
           {v2 && <IconButton icon="search" label="Search" shortcut="Mod+K" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
-          {v2 && <IconButton icon="info" label="Details" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
+          {/* The details are the chat's and open beside it: on Tasks, Bots and the other pages the button had nothing to show. */}
+          {v2 && page === "chat" && <IconButton icon="info" label="Details" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
           <HeaderMore items={moreItems} color={onArt} attention={moreAttention} />
           {!hero && <IconButton icon="edit" label="New chat" shortcut="Mod+Shift+O" color={onArt} onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
@@ -1264,7 +1279,7 @@ export function Chat({ c }: { c: Controller }) {
                       onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
                     } : {})}
-                    {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" notes={{ id: conv.id, title: conv.title }} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
+                    {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
                   </div>

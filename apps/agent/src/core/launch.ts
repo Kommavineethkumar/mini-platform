@@ -18,10 +18,14 @@
 //                  "sub-agents used" card; only the view moves: that chat's inspector opens on its Agents tab, at the
 //                  run's list or at one sub-agent of it; `parseAgentsLaunch`)
 //
+// An attachment (and `page`) may say where its words came from in `from`, a `SourceRef` (docs/design/sources.md): it stays with
+// the message as a source of the answer.
+//
 // One convention: `prefill` (alias `prompt`, `text`) fills the composer and is NOT sent; `attachments` (and `page`, which is
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
+import { parseSource } from "@mini/sdk";
 import { crossingOf, type Crossing } from "./customs-arrival";
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode } from "./types";
 import { normalizedImageType } from "./vision";
@@ -85,12 +89,21 @@ function provenance(url: string, body: string): Pick<ContextAttachment, "url" | 
   return { url: safe, ...(excerpt ? { excerpt } : {}) };
 }
 
+/**
+ * Where the words came from (docs/design/sources.md): what the sender says in `from`, read with `parseSource`, else the web
+ * address they came with. An address with no words beside it was not read, so it is no source yet.
+ */
+function placeOf(v: Record<string, unknown>, body: string): Pick<ContextAttachment, "from"> {
+  const from = parseSource(v.from) ?? (body.trim() ? parseSource({ kind: "page", url: v.url, title: v.title ?? v.label }) : null);
+  return from ? { from } : {};
+}
+
 /** A picture another view hands over (Lasso's captured area): a known image type and plain base64 within the size limit, or nothing. */
 function imageOf(v: Record<string, unknown>): ContextAttachment | undefined {
   const mediaType = normalizedImageType(str(v.mediaType));
   const data = str(v.data);
   if (!mediaType || !data || data.length > MAX_LAUNCH_IMAGE_B64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return undefined;
-  return { kind: "image", label: label(str(v.title) || v.label, "Image"), text: "", mediaType, data };
+  return { kind: "image", label: label(str(v.title) || v.label, "Image"), text: "", mediaType, data, ...placeOf(v, "") };
 }
 
 function attachmentOf(v: unknown): ContextAttachment | undefined {
@@ -101,7 +114,7 @@ function attachmentOf(v: unknown): ContextAttachment | undefined {
   if (!text.trim()) return undefined;
   const kind = KINDS.includes(v.kind as ContextAttachment["kind"]) ? (v.kind as ContextAttachment["kind"]) : "text";
   const fallback = kind === "page" ? "This page" : kind === "terminal" ? "Terminal output" : kind === "file" ? "File" : "Context";
-  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT), ...provenance(url, body) };
+  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT), ...provenance(url, body), ...placeOf(v, body) };
 }
 
 /** `{url, title, text}` from the Browser as one page attachment. The URL leads the text so the model can cite it. */
@@ -117,6 +130,7 @@ function pageAttachment(v: unknown): ContextAttachment | undefined {
     label: label(title, hostOf(url) || "This page"),
     text: (head ? `${head}\n\n${body}` : body).slice(0, MAX_ATTACHMENT_TEXT),
     ...provenance(url, body),
+    ...placeOf(v, body),
   };
 }
 
@@ -192,7 +206,7 @@ export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.leng
 
 /** Keep different captured passages, even from the same address. Identical replays keep their original position. */
 export function mergeAttachments(cur: ContextAttachment[], add: ContextAttachment[]): ContextAttachment[] {
-  const captured = (a: ContextAttachment) => a.kind === "page" && !!a.url;
+  const captured = (a: ContextAttachment) => (a.kind === "page" && !!a.url) || (a.kind !== "image" && !!a.from);
   const out = cur.filter((c) => captured(c) || !add.some((a) => !captured(a) && a.kind === c.kind && a.label === c.label));
   for (const a of add) {
     if (captured(a) && out.some((b) => b.kind === a.kind && b.url === a.url && b.label === a.label && b.text === a.text && b.excerpt === a.excerpt)) continue;

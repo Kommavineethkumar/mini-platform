@@ -5,7 +5,7 @@
 // by its organisation. A long list shows the open workspace and the next few, and the rest wait behind More….
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
-import { contextFor, contexts, newWorkspaceOpen, switchContext } from "../../state/store";
+import { contextFor, contexts, navigate, newWorkspaceOpen, switchContext } from "../../state/store";
 import { TeamMark } from "./TeamMark";
 import { WorkspaceMenuItem } from "./WorkspaceMosaic";
 import { keyFor, shortcutOs } from "../../state/shortcuts";
@@ -88,6 +88,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
       {order.length > 1 && <>
         <MenuItem icon="right" shortcut={keyOf("workspaceNext")} onClick={() => { onClose(); void stepWorkspace(1); }}>Next workspace</MenuItem>
         <MenuItem icon="left" shortcut={keyOf("workspacePrev")} onClick={() => { onClose(); void stepWorkspace(-1); }}>Previous workspace</MenuItem>
+        <MenuItem icon="map" onClick={() => { onClose(); navigate("map"); }}>See them all on the map</MenuItem>
         {canSplitWorkspaces.value && <MenuItem icon="beside" onClick={() => { onClose(); openOtherWorkspace(order.length === 2 ? { context: otherWorkspaces.peek()[0]?.context } : {}); }}>Show another workspace beside this</MenuItem>}
         <MenuSep />
       </>}

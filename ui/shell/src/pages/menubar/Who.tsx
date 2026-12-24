@@ -24,7 +24,7 @@ export function WhoName({ who, bots, onPick }: { who: GlanceBot | null; bots: re
       {at && (
         <Popover x={at.x} y={at.y} width={240} label="Talk to" onClose={() => setAt(null)}>
           <MenuItem check={!who} onClick={() => pick(null)}>Mini</MenuItem>
-          {bots.map((b) => <MenuItem key={b.id} check={who?.id === b.id} sub={b.line} onClick={() => pick(b)}><span class="mb-who-bot"><BotAvatar seed={b.look.seed} hue={b.look.hue} glyph={b.look.glyph} size="xs" />{b.title}</span></MenuItem>)}
+          {bots.map((b) => <MenuItem key={b.id} check={who?.id === b.id} sub={b.line} onClick={() => pick(b)}><span class="mb-who-bot"><BotAvatar seed={b.look.seed} hue={b.look.hue} glyph={b.look.glyph} size="xs" /><span>{b.title}</span></span></MenuItem>)}
         </Popover>
       )}
     </>

@@ -1,0 +1,2508 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.belongings",
+  "name": "Belongings",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Belongings",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    }
+  ],
+  "actions": [
+    {
+      "id": "belongings.search.v1",
+      "title": "Search belongings",
+      "description": "Finds the person's own things: what they own, where it is kept, serial numbers, warranties, what it cost and who borrowed it. Use this when they ask where something is, what they have in a room, what is under warranty or what is lent out. Leave everything out to list all of it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words from the name, maker, model, serial number, place, notes or who has it"
+          },
+          "place": {
+            "type": "string",
+            "description": "Only this place, like Garage"
+          },
+          "filter": {
+            "type": "string",
+            "enum": [
+              "warranty",
+              "lent",
+              "returnable",
+              "gone"
+            ],
+            "description": "“warranty” for what is under warranty now, “lent” for what is lent out, “returnable” for what can still be returned, “gone” for what was sold or is gone"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many to give (50 when left out)",
+            "minimum": 1,
+            "maximum": 200
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "Like “23 things, 2 lent out”"
+          },
+          "currency": {
+            "type": "string",
+            "description": "The currency of the prices, like EUR"
+          },
+          "things": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "string",
+                  "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+                },
+                "place": {
+                  "type": "string"
+                },
+                "maker": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "serial": {
+                  "type": "string",
+                  "description": "Serial number"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "bought": {
+                  "type": "string",
+                  "description": "The day it was bought, YYYY-MM-DD"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "The shop it came from"
+                },
+                "price": {
+                  "type": "number",
+                  "description": "In the app's currency"
+                },
+                "returnUntil": {
+                  "type": "string",
+                  "description": "The last day it can be returned, YYYY-MM-DD"
+                },
+                "returnDays": {
+                  "type": "integer",
+                  "description": "Set when that day is counted from the day it was bought"
+                },
+                "warrantyUntil": {
+                  "type": "string",
+                  "description": "The last day of the warranty, YYYY-MM-DD"
+                },
+                "warrantyMonths": {
+                  "type": "integer",
+                  "description": "Set when that day is counted from the day it was bought"
+                },
+                "canReturn": {
+                  "type": "boolean"
+                },
+                "underWarranty": {
+                  "type": "boolean"
+                },
+                "lent": {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "string",
+                      "description": "Who has it"
+                    },
+                    "since": {
+                      "type": "string",
+                      "description": "The day it was lent, YYYY-MM-DD"
+                    },
+                    "back": {
+                      "type": "string",
+                      "description": "The day it should be back, YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "to",
+                    "since"
+                  ]
+                },
+                "gone": {
+                  "type": "string",
+                  "description": "The day it was marked sold or gone, YYYY-MM-DD"
+                },
+                "photos": {
+                  "type": "integer",
+                  "description": "How many photos it has. They stay in the app: only the person can look at them"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "canReturn",
+                "underWarranty",
+                "photos"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many fit in all"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "currency",
+          "things",
+          "count",
+          "places"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.get.v1",
+      "title": "Look up a belonging",
+      "description": "Tells everything written down about one thing: place, maker and model, serial number, when and where it was bought, price, warranty, and who has it now or had it before. Use this when the person asks “is the washing machine still under warranty?”, “what is its serial number?” or “who has my drill?”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The thing's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, or enough words of its name, maker and model to fit only one, like “bosch washing”",
+            "maxLength": 200
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "line": {
+                "type": "string",
+                "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+              },
+              "place": {
+                "type": "string"
+              },
+              "maker": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "string",
+                "description": "Serial number"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "bought": {
+                "type": "string",
+                "description": "The day it was bought, YYYY-MM-DD"
+              },
+              "from": {
+                "type": "string",
+                "description": "The shop it came from"
+              },
+              "price": {
+                "type": "number",
+                "description": "In the app's currency"
+              },
+              "returnUntil": {
+                "type": "string",
+                "description": "The last day it can be returned, YYYY-MM-DD"
+              },
+              "returnDays": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "warrantyUntil": {
+                "type": "string",
+                "description": "The last day of the warranty, YYYY-MM-DD"
+              },
+              "warrantyMonths": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "canReturn": {
+                "type": "boolean"
+              },
+              "underWarranty": {
+                "type": "boolean"
+              },
+              "lent": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "Who has it"
+                  },
+                  "since": {
+                    "type": "string",
+                    "description": "The day it was lent, YYYY-MM-DD"
+                  },
+                  "back": {
+                    "type": "string",
+                    "description": "The day it should be back, YYYY-MM-DD"
+                  }
+                },
+                "required": [
+                  "to",
+                  "since"
+                ]
+              },
+              "gone": {
+                "type": "string",
+                "description": "The day it was marked sold or gone, YYYY-MM-DD"
+              },
+              "photos": {
+                "type": "integer",
+                "description": "How many photos it has. They stay in the app: only the person can look at them"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "canReturn",
+              "underWarranty",
+              "photos"
+            ]
+          },
+          "answer": {
+            "type": "string",
+            "description": "Everything in a few sentences"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "pastLoans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string",
+                  "description": "Who has it"
+                },
+                "since": {
+                  "type": "string",
+                  "description": "The day it was lent, YYYY-MM-DD"
+                },
+                "back": {
+                  "type": "string",
+                  "description": "The day it should be back, YYYY-MM-DD"
+                },
+                "returned": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "to",
+                "since",
+                "returned"
+              ]
+            },
+            "description": "Newest first"
+          }
+        },
+        "required": [
+          "thing",
+          "answer",
+          "currency",
+          "pastLoans"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.coming.v1",
+      "title": "See what is coming up",
+      "description": "Lists the things to return within 14 days, the warranties that end within 60 days and the loans that are due back. Use this when the person asks what they should return or claim before it is too late.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "string"
+          },
+          "coming": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "return",
+                    "warranty",
+                    "back"
+                  ]
+                },
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "In words, like “Return by 30 Dec”"
+                },
+                "place": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "date",
+                "text"
+              ]
+            },
+            "description": "Soonest first"
+          }
+        },
+        "required": [
+          "today",
+          "coming"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.add.v1",
+      "title": "Add a belonging",
+      "description": "Writes down something the person owns. Only a name is needed. Use this when they bought something, or want to remember where a thing is, its serial number or its warranty. Photos are added by the person in the app.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What it is, like “Washing machine”",
+            "maxLength": 200
+          },
+          "place": {
+            "type": "string",
+            "description": "Where it is kept, like Kitchen or Garage",
+            "maxLength": 200
+          },
+          "maker": {
+            "type": "string",
+            "description": "Like Bosch",
+            "maxLength": 200
+          },
+          "model": {
+            "type": "string",
+            "description": "Like WAN28281GB",
+            "maxLength": 200
+          },
+          "serial": {
+            "type": "string",
+            "description": "Serial number",
+            "maxLength": 200
+          },
+          "bought": {
+            "type": "string",
+            "description": "The day it was bought: YYYY-MM-DD, “today” or “yesterday”"
+          },
+          "from": {
+            "type": "string",
+            "description": "The shop it came from",
+            "maxLength": 200
+          },
+          "price": {
+            "type": "number",
+            "description": "What it cost, in the app's currency, without a sign",
+            "minimum": 0
+          },
+          "returnDays": {
+            "type": "integer",
+            "description": "How many days after buying it can be returned. Needs “bought”",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "returnUntil": {
+            "type": "string",
+            "description": "Or the last day itself, YYYY-MM-DD"
+          },
+          "warrantyMonths": {
+            "type": "integer",
+            "description": "How long the warranty is, in months from the day it was bought: 24 for 2 years. Needs “bought”",
+            "minimum": 0,
+            "maximum": 600
+          },
+          "warrantyUntil": {
+            "type": "string",
+            "description": "Or the last day itself, YYYY-MM-DD"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Anything else worth knowing",
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "line": {
+                "type": "string",
+                "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+              },
+              "place": {
+                "type": "string"
+              },
+              "maker": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "string",
+                "description": "Serial number"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "bought": {
+                "type": "string",
+                "description": "The day it was bought, YYYY-MM-DD"
+              },
+              "from": {
+                "type": "string",
+                "description": "The shop it came from"
+              },
+              "price": {
+                "type": "number",
+                "description": "In the app's currency"
+              },
+              "returnUntil": {
+                "type": "string",
+                "description": "The last day it can be returned, YYYY-MM-DD"
+              },
+              "returnDays": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "warrantyUntil": {
+                "type": "string",
+                "description": "The last day of the warranty, YYYY-MM-DD"
+              },
+              "warrantyMonths": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "canReturn": {
+                "type": "boolean"
+              },
+              "underWarranty": {
+                "type": "boolean"
+              },
+              "lent": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "Who has it"
+                  },
+                  "since": {
+                    "type": "string",
+                    "description": "The day it was lent, YYYY-MM-DD"
+                  },
+                  "back": {
+                    "type": "string",
+                    "description": "The day it should be back, YYYY-MM-DD"
+                  }
+                },
+                "required": [
+                  "to",
+                  "since"
+                ]
+              },
+              "gone": {
+                "type": "string",
+                "description": "The day it was marked sold or gone, YYYY-MM-DD"
+              },
+              "photos": {
+                "type": "integer",
+                "description": "How many photos it has. They stay in the app: only the person can look at them"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "canReturn",
+              "underWarranty",
+              "photos"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thing",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds “{name}” to your belongings"
+      }
+    },
+    {
+      "id": "belongings.update.v1",
+      "title": "Change a belonging",
+      "description": "Changes what is written down about one thing, like where it is kept or its serial number. What you leave out stays as it is; an empty text or 0 takes a detail away.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The thing's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is, like “Washing machine”",
+            "maxLength": 200
+          },
+          "place": {
+            "type": "string",
+            "description": "Where it is kept, like Kitchen or Garage",
+            "maxLength": 200
+          },
+          "maker": {
+            "type": "string",
+            "description": "Like Bosch",
+            "maxLength": 200
+          },
+          "model": {
+            "type": "string",
+            "description": "Like WAN28281GB",
+            "maxLength": 200
+          },
+          "serial": {
+            "type": "string",
+            "description": "Serial number",
+            "maxLength": 200
+          },
+          "bought": {
+            "type": "string",
+            "description": "The day it was bought: YYYY-MM-DD, “today” or “yesterday”"
+          },
+          "from": {
+            "type": "string",
+            "description": "The shop it came from",
+            "maxLength": 200
+          },
+          "price": {
+            "type": "number",
+            "description": "What it cost, in the app's currency, without a sign",
+            "minimum": 0
+          },
+          "returnDays": {
+            "type": "integer",
+            "description": "How many days after buying it can be returned. Needs “bought”",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "returnUntil": {
+            "type": "string",
+            "description": "Or the last day itself, YYYY-MM-DD"
+          },
+          "warrantyMonths": {
+            "type": "integer",
+            "description": "How long the warranty is, in months from the day it was bought: 24 for 2 years. Needs “bought”",
+            "minimum": 0,
+            "maximum": 600
+          },
+          "warrantyUntil": {
+            "type": "string",
+            "description": "Or the last day itself, YYYY-MM-DD"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Anything else worth knowing",
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "line": {
+                "type": "string",
+                "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+              },
+              "place": {
+                "type": "string"
+              },
+              "maker": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "string",
+                "description": "Serial number"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "bought": {
+                "type": "string",
+                "description": "The day it was bought, YYYY-MM-DD"
+              },
+              "from": {
+                "type": "string",
+                "description": "The shop it came from"
+              },
+              "price": {
+                "type": "number",
+                "description": "In the app's currency"
+              },
+              "returnUntil": {
+                "type": "string",
+                "description": "The last day it can be returned, YYYY-MM-DD"
+              },
+              "returnDays": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "warrantyUntil": {
+                "type": "string",
+                "description": "The last day of the warranty, YYYY-MM-DD"
+              },
+              "warrantyMonths": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "canReturn": {
+                "type": "boolean"
+              },
+              "underWarranty": {
+                "type": "boolean"
+              },
+              "lent": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "Who has it"
+                  },
+                  "since": {
+                    "type": "string",
+                    "description": "The day it was lent, YYYY-MM-DD"
+                  },
+                  "back": {
+                    "type": "string",
+                    "description": "The day it should be back, YYYY-MM-DD"
+                  }
+                },
+                "required": [
+                  "to",
+                  "since"
+                ]
+              },
+              "gone": {
+                "type": "string",
+                "description": "The day it was marked sold or gone, YYYY-MM-DD"
+              },
+              "photos": {
+                "type": "integer",
+                "description": "How many photos it has. They stay in the app: only the person can look at them"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "canReturn",
+              "underWarranty",
+              "photos"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thing",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes this thing; what you leave out stays as it is"
+      }
+    },
+    {
+      "id": "belongings.lend.v1",
+      "title": "Lend a belonging",
+      "description": "Writes down who borrowed something, since when and, if known, when it should be back. Use this when the person says they lent something. Give “change” to correct a loan that is already written down.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The thing's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, or enough words of its name, maker and model to fit only one, like “bosch washing”",
+            "maxLength": 200
+          },
+          "to": {
+            "type": "string",
+            "description": "Who has it",
+            "maxLength": 200
+          },
+          "since": {
+            "type": "string",
+            "description": "The day it was lent: YYYY-MM-DD, “today” (the default) or “yesterday”"
+          },
+          "back": {
+            "type": "string",
+            "description": "The day it should be back, YYYY-MM-DD"
+          },
+          "change": {
+            "type": "boolean",
+            "description": "Correct the loan it has now"
+          }
+        },
+        "required": [
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "line": {
+                "type": "string",
+                "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+              },
+              "place": {
+                "type": "string"
+              },
+              "maker": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "string",
+                "description": "Serial number"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "bought": {
+                "type": "string",
+                "description": "The day it was bought, YYYY-MM-DD"
+              },
+              "from": {
+                "type": "string",
+                "description": "The shop it came from"
+              },
+              "price": {
+                "type": "number",
+                "description": "In the app's currency"
+              },
+              "returnUntil": {
+                "type": "string",
+                "description": "The last day it can be returned, YYYY-MM-DD"
+              },
+              "returnDays": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "warrantyUntil": {
+                "type": "string",
+                "description": "The last day of the warranty, YYYY-MM-DD"
+              },
+              "warrantyMonths": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "canReturn": {
+                "type": "boolean"
+              },
+              "underWarranty": {
+                "type": "boolean"
+              },
+              "lent": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "Who has it"
+                  },
+                  "since": {
+                    "type": "string",
+                    "description": "The day it was lent, YYYY-MM-DD"
+                  },
+                  "back": {
+                    "type": "string",
+                    "description": "The day it should be back, YYYY-MM-DD"
+                  }
+                },
+                "required": [
+                  "to",
+                  "since"
+                ]
+              },
+              "gone": {
+                "type": "string",
+                "description": "The day it was marked sold or gone, YYYY-MM-DD"
+              },
+              "photos": {
+                "type": "integer",
+                "description": "How many photos it has. They stay in the app: only the person can look at them"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "canReturn",
+              "underWarranty",
+              "photos"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thing",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes down that “{name}” is lent to {to}"
+      }
+    },
+    {
+      "id": "belongings.returned.v1",
+      "title": "Mark a lent thing as back",
+      "description": "Writes down that something lent out is back, and keeps the loan in its history. Use this when the person says they got it back.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The thing's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, or enough words of its name, maker and model to fit only one, like “bosch washing”",
+            "maxLength": 200
+          },
+          "on": {
+            "type": "string",
+            "description": "The day it came back: YYYY-MM-DD, “today” (the default) or “yesterday”"
+          },
+          "mistake": {
+            "type": "boolean",
+            "description": "It was never lent: takes the loan away without keeping it"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "line": {
+                "type": "string",
+                "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+              },
+              "place": {
+                "type": "string"
+              },
+              "maker": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "string",
+                "description": "Serial number"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "bought": {
+                "type": "string",
+                "description": "The day it was bought, YYYY-MM-DD"
+              },
+              "from": {
+                "type": "string",
+                "description": "The shop it came from"
+              },
+              "price": {
+                "type": "number",
+                "description": "In the app's currency"
+              },
+              "returnUntil": {
+                "type": "string",
+                "description": "The last day it can be returned, YYYY-MM-DD"
+              },
+              "returnDays": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "warrantyUntil": {
+                "type": "string",
+                "description": "The last day of the warranty, YYYY-MM-DD"
+              },
+              "warrantyMonths": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "canReturn": {
+                "type": "boolean"
+              },
+              "underWarranty": {
+                "type": "boolean"
+              },
+              "lent": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "Who has it"
+                  },
+                  "since": {
+                    "type": "string",
+                    "description": "The day it was lent, YYYY-MM-DD"
+                  },
+                  "back": {
+                    "type": "string",
+                    "description": "The day it should be back, YYYY-MM-DD"
+                  }
+                },
+                "required": [
+                  "to",
+                  "since"
+                ]
+              },
+              "gone": {
+                "type": "string",
+                "description": "The day it was marked sold or gone, YYYY-MM-DD"
+              },
+              "photos": {
+                "type": "integer",
+                "description": "How many photos it has. They stay in the app: only the person can look at them"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "canReturn",
+              "underWarranty",
+              "photos"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thing",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes down that “{name}” is back"
+      }
+    },
+    {
+      "id": "belongings.gone.v1",
+      "title": "Mark a belonging as sold or gone",
+      "description": "Marks something as sold, given away, lost or thrown out. Its record is kept, folded away and out of the totals. With “gone” false the person has it again.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The thing's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, or enough words of its name, maker and model to fit only one, like “bosch washing”",
+            "maxLength": 200
+          },
+          "gone": {
+            "type": "boolean",
+            "description": "false: the person has it again"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "line": {
+                "type": "string",
+                "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+              },
+              "place": {
+                "type": "string"
+              },
+              "maker": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "string",
+                "description": "Serial number"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "bought": {
+                "type": "string",
+                "description": "The day it was bought, YYYY-MM-DD"
+              },
+              "from": {
+                "type": "string",
+                "description": "The shop it came from"
+              },
+              "price": {
+                "type": "number",
+                "description": "In the app's currency"
+              },
+              "returnUntil": {
+                "type": "string",
+                "description": "The last day it can be returned, YYYY-MM-DD"
+              },
+              "returnDays": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "warrantyUntil": {
+                "type": "string",
+                "description": "The last day of the warranty, YYYY-MM-DD"
+              },
+              "warrantyMonths": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "canReturn": {
+                "type": "boolean"
+              },
+              "underWarranty": {
+                "type": "boolean"
+              },
+              "lent": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "Who has it"
+                  },
+                  "since": {
+                    "type": "string",
+                    "description": "The day it was lent, YYYY-MM-DD"
+                  },
+                  "back": {
+                    "type": "string",
+                    "description": "The day it should be back, YYYY-MM-DD"
+                  }
+                },
+                "required": [
+                  "to",
+                  "since"
+                ]
+              },
+              "gone": {
+                "type": "string",
+                "description": "The day it was marked sold or gone, YYYY-MM-DD"
+              },
+              "photos": {
+                "type": "integer",
+                "description": "How many photos it has. They stay in the app: only the person can look at them"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "canReturn",
+              "underWarranty",
+              "photos"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thing"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Marks “{name}” as sold or gone; its record is kept"
+      }
+    },
+    {
+      "id": "belongings.delete.v1",
+      "title": "Delete a belonging",
+      "description": "Deletes a thing with its photos and its history. It can be brought back for 30 days. For something sold or thrown out use “Mark a belonging as sold or gone” instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The thing's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, or enough words of its name, maker and model to fit only one, like “bosch washing”",
+            "maxLength": 200
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes “{name}” with its photos; it can be brought back for 30 days"
+      }
+    },
+    {
+      "id": "belongings.insurance.v1",
+      "title": "List belongings for insurance",
+      "description": "Adds up what the person's things cost, by place, with a plain list (name, serial number, day bought, price) and the same as a CSV file. Use this when they need a list or a total for an insurer. Things sold or gone are left out.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many things"
+          },
+          "unpriced": {
+            "type": "integer",
+            "description": "How many have no price, so the total leaves them out"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "place": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "number"
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "made": {
+                        "type": "string",
+                        "description": "Maker and model"
+                      },
+                      "serial": {
+                        "type": "string"
+                      },
+                      "bought": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                      },
+                      "from": {
+                        "type": "string"
+                      },
+                      "price": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "place",
+                "total",
+                "rows"
+              ]
+            }
+          },
+          "text": {
+            "type": "string",
+            "description": "The whole list as plain text"
+          },
+          "csv": {
+            "type": "string",
+            "description": "The whole list as a CSV file"
+          }
+        },
+        "required": [
+          "currency",
+          "total",
+          "count",
+          "unpriced",
+          "places",
+          "text",
+          "csv"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.list.v1",
+      "title": "List all belongings",
+      "description": "Everything the Belongings view shows at once: all things, how many are lent or under warranty, and the places. To answer a question use “Search belongings”.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "decided": {
+            "type": "boolean",
+            "description": "Whether the currency was chosen, not guessed"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "have": {
+                "type": "integer"
+              },
+              "warranty": {
+                "type": "integer"
+              },
+              "lent": {
+                "type": "integer"
+              },
+              "returnable": {
+                "type": "integer"
+              },
+              "gone": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "have",
+              "warranty",
+              "lent",
+              "returnable",
+              "gone"
+            ]
+          },
+          "things": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "string",
+                  "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+                },
+                "place": {
+                  "type": "string"
+                },
+                "maker": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "serial": {
+                  "type": "string",
+                  "description": "Serial number"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "bought": {
+                  "type": "string",
+                  "description": "The day it was bought, YYYY-MM-DD"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "The shop it came from"
+                },
+                "price": {
+                  "type": "number",
+                  "description": "In the app's currency"
+                },
+                "returnUntil": {
+                  "type": "string",
+                  "description": "The last day it can be returned, YYYY-MM-DD"
+                },
+                "returnDays": {
+                  "type": "integer",
+                  "description": "Set when that day is counted from the day it was bought"
+                },
+                "warrantyUntil": {
+                  "type": "string",
+                  "description": "The last day of the warranty, YYYY-MM-DD"
+                },
+                "warrantyMonths": {
+                  "type": "integer",
+                  "description": "Set when that day is counted from the day it was bought"
+                },
+                "canReturn": {
+                  "type": "boolean"
+                },
+                "underWarranty": {
+                  "type": "boolean"
+                },
+                "lent": {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "string",
+                      "description": "Who has it"
+                    },
+                    "since": {
+                      "type": "string",
+                      "description": "The day it was lent, YYYY-MM-DD"
+                    },
+                    "back": {
+                      "type": "string",
+                      "description": "The day it should be back, YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "to",
+                    "since"
+                  ]
+                },
+                "gone": {
+                  "type": "string",
+                  "description": "The day it was marked sold or gone, YYYY-MM-DD"
+                },
+                "photos": {
+                  "type": "integer",
+                  "description": "How many photos it has. They stay in the app: only the person can look at them"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "canReturn",
+                "underWarranty",
+                "photos"
+              ]
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deleted": {
+            "type": "integer",
+            "description": "How many deleted things and photos can still be brought back"
+          }
+        },
+        "required": [
+          "today",
+          "summary",
+          "currency",
+          "decided",
+          "counts",
+          "things",
+          "places",
+          "deleted"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.photo.add.v1",
+      "title": "Add a photo of a belonging",
+      "description": "Keeps a photo of a thing, its receipt or its label, up to 4. The app's own view uses this after it has made the picture small.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The thing's id, when you have it from another answer"
+          },
+          "photo": {
+            "type": "string",
+            "description": "A JPEG picture as a data address, under 350 KB",
+            "maxLength": 500000
+          },
+          "thumb": {
+            "type": "string",
+            "description": "The same as a small square, under 8 KB",
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "id",
+          "photo",
+          "thumb"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "line": {
+                "type": "string",
+                "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+              },
+              "place": {
+                "type": "string"
+              },
+              "maker": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "string",
+                "description": "Serial number"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "bought": {
+                "type": "string",
+                "description": "The day it was bought, YYYY-MM-DD"
+              },
+              "from": {
+                "type": "string",
+                "description": "The shop it came from"
+              },
+              "price": {
+                "type": "number",
+                "description": "In the app's currency"
+              },
+              "returnUntil": {
+                "type": "string",
+                "description": "The last day it can be returned, YYYY-MM-DD"
+              },
+              "returnDays": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "warrantyUntil": {
+                "type": "string",
+                "description": "The last day of the warranty, YYYY-MM-DD"
+              },
+              "warrantyMonths": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "canReturn": {
+                "type": "boolean"
+              },
+              "underWarranty": {
+                "type": "boolean"
+              },
+              "lent": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "Who has it"
+                  },
+                  "since": {
+                    "type": "string",
+                    "description": "The day it was lent, YYYY-MM-DD"
+                  },
+                  "back": {
+                    "type": "string",
+                    "description": "The day it should be back, YYYY-MM-DD"
+                  }
+                },
+                "required": [
+                  "to",
+                  "since"
+                ]
+              },
+              "gone": {
+                "type": "string",
+                "description": "The day it was marked sold or gone, YYYY-MM-DD"
+              },
+              "photos": {
+                "type": "integer",
+                "description": "How many photos it has. They stay in the app: only the person can look at them"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "canReturn",
+              "underWarranty",
+              "photos"
+            ]
+          },
+          "photo": {
+            "type": "string",
+            "description": "The photo's id"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thing",
+          "photo",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds a photo to this thing"
+      }
+    },
+    {
+      "id": "belongings.photo.first.v1",
+      "title": "Show a photo in the list",
+      "description": "Makes one of a thing's photos the one that shows beside its name in the list.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The thing's id, when you have it from another answer"
+          },
+          "photo": {
+            "type": "string",
+            "description": "The photo's id, from the answer when it was added"
+          }
+        },
+        "required": [
+          "id",
+          "photo"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "line": {
+                "type": "string",
+                "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+              },
+              "place": {
+                "type": "string"
+              },
+              "maker": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "string",
+                "description": "Serial number"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "bought": {
+                "type": "string",
+                "description": "The day it was bought, YYYY-MM-DD"
+              },
+              "from": {
+                "type": "string",
+                "description": "The shop it came from"
+              },
+              "price": {
+                "type": "number",
+                "description": "In the app's currency"
+              },
+              "returnUntil": {
+                "type": "string",
+                "description": "The last day it can be returned, YYYY-MM-DD"
+              },
+              "returnDays": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "warrantyUntil": {
+                "type": "string",
+                "description": "The last day of the warranty, YYYY-MM-DD"
+              },
+              "warrantyMonths": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "canReturn": {
+                "type": "boolean"
+              },
+              "underWarranty": {
+                "type": "boolean"
+              },
+              "lent": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "Who has it"
+                  },
+                  "since": {
+                    "type": "string",
+                    "description": "The day it was lent, YYYY-MM-DD"
+                  },
+                  "back": {
+                    "type": "string",
+                    "description": "The day it should be back, YYYY-MM-DD"
+                  }
+                },
+                "required": [
+                  "to",
+                  "since"
+                ]
+              },
+              "gone": {
+                "type": "string",
+                "description": "The day it was marked sold or gone, YYYY-MM-DD"
+              },
+              "photos": {
+                "type": "integer",
+                "description": "How many photos it has. They stay in the app: only the person can look at them"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "canReturn",
+              "underWarranty",
+              "photos"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thing",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Shows this photo beside the thing's name"
+      }
+    },
+    {
+      "id": "belongings.photo.remove.v1",
+      "title": "Remove a photo",
+      "description": "Takes a photo off a thing. It can be brought back for 30 days.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The thing's id, when you have it from another answer"
+          },
+          "photo": {
+            "type": "string",
+            "description": "The photo's id, from the answer when it was added"
+          }
+        },
+        "required": [
+          "id",
+          "photo"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thing": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "line": {
+                "type": "string",
+                "description": "The most useful thing to know now, like “Warranty until Mar 2028 · Kitchen”"
+              },
+              "place": {
+                "type": "string"
+              },
+              "maker": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "string",
+                "description": "Serial number"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "bought": {
+                "type": "string",
+                "description": "The day it was bought, YYYY-MM-DD"
+              },
+              "from": {
+                "type": "string",
+                "description": "The shop it came from"
+              },
+              "price": {
+                "type": "number",
+                "description": "In the app's currency"
+              },
+              "returnUntil": {
+                "type": "string",
+                "description": "The last day it can be returned, YYYY-MM-DD"
+              },
+              "returnDays": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "warrantyUntil": {
+                "type": "string",
+                "description": "The last day of the warranty, YYYY-MM-DD"
+              },
+              "warrantyMonths": {
+                "type": "integer",
+                "description": "Set when that day is counted from the day it was bought"
+              },
+              "canReturn": {
+                "type": "boolean"
+              },
+              "underWarranty": {
+                "type": "boolean"
+              },
+              "lent": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "Who has it"
+                  },
+                  "since": {
+                    "type": "string",
+                    "description": "The day it was lent, YYYY-MM-DD"
+                  },
+                  "back": {
+                    "type": "string",
+                    "description": "The day it should be back, YYYY-MM-DD"
+                  }
+                },
+                "required": [
+                  "to",
+                  "since"
+                ]
+              },
+              "gone": {
+                "type": "string",
+                "description": "The day it was marked sold or gone, YYYY-MM-DD"
+              },
+              "photos": {
+                "type": "integer",
+                "description": "How many photos it has. They stay in the app: only the person can look at them"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "canReturn",
+              "underWarranty",
+              "photos"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thing",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Removes a photo of this thing; it can be brought back for 30 days"
+      }
+    },
+    {
+      "id": "belongings.deleted.v1",
+      "title": "List deleted belongings",
+      "description": "Lists the things and photos deleted in the last 30 days, which can still be brought back.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "thing",
+                    "photo"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The thing's name"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “Deleted 3 Nov”"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "name",
+                "when"
+              ]
+            }
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.restore.v1",
+      "title": "Bring back a deleted belonging",
+      "description": "Brings back a deleted thing with its photos and history, or a photo that was removed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id from the list of deleted things"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Brings back what was deleted"
+      }
+    },
+    {
+      "id": "belongings.deleted.clear.v1",
+      "title": "Delete for good",
+      "description": "Deletes for good everything in the list of deleted things and photos. This cannot be undone.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "cleared": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cleared"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes for good all deleted things and photos. This cannot be undone"
+      }
+    },
+    {
+      "id": "belongings.currency.set.v1",
+      "title": "Choose the currency",
+      "description": "Sets the currency the prices are in. The numbers stay as they are; nothing is converted.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "Three letters, like INR, EUR or USD"
+          }
+        },
+        "required": [
+          "currency"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "currency",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Shows prices in {currency}; the numbers stay as they are"
+      }
+    },
+    {
+      "id": "belongings.widget.coming.v1",
+      "title": "Coming up widget",
+      "description": "What the “Coming up” widget shows.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.launcher.find.v1",
+      "title": "Find a belonging in the launcher",
+      "description": "The list the launcher searches in.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "find",
+        "title": "Find a belonging",
+        "subtitle": "Where it is, its warranty and serial number",
+        "icon": "search",
+        "keywords": [
+          "belongings",
+          "things",
+          "serial number",
+          "warranty",
+          "where is",
+          "lent",
+          "borrowed",
+          "inventory"
+        ],
+        "mode": "screen",
+        "action": "belongings.launcher.find.v1"
+      },
+      {
+        "id": "add",
+        "title": "Add a belonging",
+        "icon": "plus",
+        "keywords": [
+          "belongings",
+          "things",
+          "bought",
+          "warranty",
+          "inventory"
+        ],
+        "mode": "run",
+        "action": "belongings.add.v1",
+        "arguments": [
+          {
+            "name": "name",
+            "title": "What it is",
+            "required": true
+          },
+          {
+            "name": "place",
+            "title": "Where it is kept"
+          },
+          {
+            "name": "serial",
+            "title": "Serial number"
+          }
+        ]
+      }
+    ]
+  },
+  "widgets": [
+    {
+      "id": "coming",
+      "title": "Coming up",
+      "description": "Returns and warranties that end soon, and what is lent out",
+      "action": "belongings.widget.coming.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 1800,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "detail": {
+        "view": "main"
+      },
+      "privacy": "private",
+      "preview": {
+        "kind": "list",
+        "title": "Belongings",
+        "subtitle": "2 coming up, 1 lent out",
+        "glance": {
+          "icon": "box",
+          "text": "2 coming up"
+        },
+        "items": [
+          {
+            "title": "Hiking boots",
+            "subtitle": "Return by 30 Dec",
+            "icon": "history"
+          },
+          {
+            "title": "Washing machine",
+            "subtitle": "Warranty ends 12 Feb",
+            "icon": "shield"
+          },
+          {
+            "title": "Cordless drill",
+            "subtitle": "Lent to Ana since 3 Nov",
+            "icon": "users"
+          }
+        ]
+      }
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep what you write down about your things, and their photos, on this device"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

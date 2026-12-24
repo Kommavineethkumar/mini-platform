@@ -17,6 +17,8 @@ import { useSettlePicked } from "./settlePicked";
 import { useWorkshopRoom, type WorkshopRoom } from "./panelHooks";
 import { readCountedBallot, workshopCloseSnapshot, workshopRoomPath, workshopSeal } from "./workshopClose";
 import { EarlierWorkshopOutcomes } from "./EarlierWorkshopOutcomes";
+import { openTask, standing, taskPlace, useBoardReads } from "./boardTasks";
+import { TaskStand } from "./TaskMark";
 import type { CollabScope } from "@mini/types";
 export { useWorkshopRoom, type WorkshopRoom };
 
@@ -311,7 +313,7 @@ function WorkshopPane(p: WorkshopProps) {
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
               {session.stage === "published" && (waitingForPublication
                 ? <p class="chat-note" role="status">Confirming this workshop’s publication…</p>
-                : <Published session={session} />)}
+                : <Published session={session} room={room} />)}
               {facilitator && session.stage !== "published" && <Facilitate
                 key={JSON.stringify([room.scope.key, me.id, session.id, session.stage])}
                 session={session} busy={busy} entries={state.entries} room={room} me={me}
@@ -1146,8 +1148,11 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
   );
 }
 
-function Published({ session: s }: { session: Session }) {
+function Published({ session: s, room }: { session: Session; room: WorkshopRoom }) {
   const pub = s.publication, d = s.decision;
+  // Where each follow-up stands on the Board now (boardTasks.ts). Without that they are listed as they were published.
+  const place = useMemo(() => taskPlace(room.scope), [room]), reads = useBoardReads(place, (pub?.tasks ?? []).map((t) => t.id));
+  const [problem, setProblem] = useState<string | null>(null);
   if (!pub || !d) return null;
   return (
     <section class="wk-section" aria-labelledby="wk-published">
@@ -1155,9 +1160,12 @@ function Published({ session: s }: { session: Session }) {
       <p class="chat-note" role="status" title={pub.decisionTask ? `Task ${pub.decisionTask.id}` : undefined}>Decision "{d.title}" published by {pub.by.name}.</p>
       <ul class="wk-list" aria-label="Follow-up tasks">
         {(pub.tasks ?? []).map((t) => (
-          <li key={t.id} class="wk-item" title={`Task ${t.id}`}><div class="wk-idea"><span class="chat-body">{t.title}</span><span class="chat-meta">{t.assignee?.name ?? "Unassigned"}</span></div></li>
+          <li key={t.id} class="wk-item" title={`Task ${t.id}`}><div class="wk-idea"><span class="chat-body">{t.title}</span><span class="chat-meta"><TaskStand standing={standing(reads.read, t.id)} was={t.assignee?.name ?? "Unassigned"} /></span></div>
+            {place && reads.installed && standing(reads.read, t.id).is !== "gone" && <Button size="sm" kind="ghost" label={`Open “${t.title}” on the Board`} onClick={() => setProblem(openTask(place, t.id))}>Open</Button>}
+          </li>
         ))}
       </ul>
+      <ErrorNote error={problem} />
     </section>
   );
 }

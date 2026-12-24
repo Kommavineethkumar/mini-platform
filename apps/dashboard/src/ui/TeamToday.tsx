@@ -7,12 +7,13 @@ import { Button, Icon, IconButton, MenuItem, Popover, useCollabRoom, useListMoti
 import { LINE_MAX, linesNow, plain, togetherToday, whenWords, type ShownLine, type TeamLine } from "../core/teamToday";
 import { SCHEDULE_APP } from "../core/briefing";
 import type { Store } from "../store";
+import { notices } from "../noticesState";
 import { TeamToday, VIEW_ONLY } from "../teamTodayState";
-import { audience, redact } from "./Redacted";
+import { modal } from "./ctx";
+import { audience, showsAll } from "./Redacted";
 
-const MENU_WIDTH = 220;
+const MENU_WIDTH = 240;
 const SHOWN = 6;
-const full = (privacy: string | undefined) => redact({ kind: "list", items: [] }, privacy).level === "full";
 
 /** The card, once the Dashboard has been on screen: a page opened out of sight joins no room. */
 export function TeamTodayCard({ store, pressed }: { store: Store; /** Opened by a press: the keyboard goes to the box. */ pressed?: boolean }) {
@@ -34,13 +35,13 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   const card = useRef<HTMLElement>(null);
   useEffect(() => { if (pressed) card.current?.querySelector<HTMLElement>(".tt-in, .tt-mine, button")?.focus(); }, []);
 
-  if (!scope || status === "access-removed" || !full("private")) return null;
+  if (!scope || status === "access-removed" || !showsAll("private")) return null;
   const me = scope.self?.id;
   const { mine, others } = linesNow(entries, me, now);
   // Until the room is open the shell's word on the role stands, so the box does not jump in later.
   const canWrite = room ? !readOnly : scope.capabilities.canWrite && !!me;
   const read = team.schedule.value;
-  const together = read && full(read.privacy) ? togetherToday(read.out, now) : { events: [], more: false };
+  const together = read && showsAll(read.privacy) ? togetherToday(read.out, now) : { events: [], more: false };
   const here = new Set(peers.map((p) => p.id));
   const lines = !canWrite && mine ? [mine, ...others] : others;
   const some = lines.length > 0 || together.events.length > 0;
@@ -184,6 +185,7 @@ function More({ store, onRemove }: { store: Store; onRemove?: () => void }) {
       }} />
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="More for Team today" onClose={() => setMenu(null)}>
+          {notices(store).canWrite.value && <MenuItem icon="pin" onClick={pick(() => { modal.value = { t: "notice" }; })}>Put up a notice…</MenuItem>}
           {onRemove && <MenuItem icon="trash" onClick={pick(onRemove)}>Remove my line</MenuItem>}
           <MenuItem icon="eyeoff" onClick={pick(hide)}>Hide Team today</MenuItem>
         </Popover>

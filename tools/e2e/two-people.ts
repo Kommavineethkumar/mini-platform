@@ -22,7 +22,7 @@ import { capabilitiesFor, collabScopeKey, effectiveRole, type CollabScope, type 
 import { createMini, type Mini } from "../../sdk/js/src/mini";
 
 const ROOT = resolve(import.meta.dirname, "../..");
-type Person = string | { name: string; /** Their role in the workspace and the project; "member" when left out. */ role?: "viewer" | "guest" | "member" | "admin" };
+type Person = string | { name: string; /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. */ role?: "viewer" | "guest" | "member" | "admin" };
 // biome-ignore lint/suspicious/noExplicitAny: answers of the host and the Portal, read field by field
 type Json = any;
 
@@ -122,7 +122,7 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
       const member = (await admin("GET", `/orgs/${org}/members`)).members.find((m: Json) => (m.email ?? m.user?.email) === email);
       const id: string = member.userId ?? member.user?.id ?? member.id;
       if (role) await admin("POST", `/workspaces/${workspace}/members`, { userId: id, role });
-      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: role ?? "member" });
+      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: role === "admin" ? "manager" : role ?? "member" });
       const context = { account, org, workspace: `${account}/${workspace}`, ...(projectId ? { project: projectId } : {}) };
       /** The tree the shell reads, with the role just given in it. */
       const tree = async (): Promise<ContextsTree> => { await call("POST", `/accounts/${account}/refresh`, {}).catch(() => {}); return call("GET", "/contexts"); };
