@@ -15,6 +15,7 @@ import { titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, widgetStates } from "../state/widgets";
 import { instanceKey, type SidebarWidget } from "../state/widgetsModel";
 import { useSaid } from "./useSaid";
+import "./topbarActions.css";
 import { RedactedView, WidgetView } from "./WidgetView";
 
 export const PEEK_WIDTH = 320;
@@ -38,13 +39,15 @@ export function peekWords(d: WidgetData | undefined): string {
   return (d.kind === "list" || d.kind === "timeline") && words && figure !== undefined && !/^\d/.test(words) ? `${figure} ${words}` : d.subtitle ?? "";
 }
 
-export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: number; y: number }; onClose: () => void }) {
+/** The card's inside, wherever one widget is shown by itself: under its chip, and beside the command bar's list (`beside`: its name is there already, and passing it by is no use of it). */
+export function PeekBody({ w, onClose, beside }: { w: SidebarWidget; onClose: () => void; beside?: boolean }) {
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
   const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
   const live = useCountdown(st?.data);
   const { said, say, clear } = useSaid();
   useEffect(() => {
+    if (beside) return;
     recordWidgetUse(w.app);
     // The host's last answer can be minutes old. A paused or failing widget keeps its line, with its own button.
     if (st?.status === "ok" || st?.status === "stale") void readWidget(w, true);
@@ -62,27 +65,35 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
   const words = peekWords(full);
   const go = (to: WidgetOpen) => { onClose(); openWidgetTarget(to); };
   return (
-    <Popover x={at.x} y={at.y} width={PEEK_WIDTH} role="dialog" modal label={title} onClose={onClose}>
-      <div class="tb-peek" data-testid="topbar-peek" data-widget={`${w.app}/${w.widget}`}>
-        <div class="tb-peek-h">
-          <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />
-          <h2 class="tb-peek-t">{title}</h2>
-          {words && <span class="tb-peek-s">{words}</span>}
-        </div>
-        {full
-          ? <WidgetView data={{ ...full, footer: foot.footer }} rows={PEEK_ROWS} interactive={f?.interactive} app={w.app} onOpen={go}
-              onAction={(a) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); }} />
-          : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={PEEK_ROWS} />
-          : drawn?.text ? <div class="wv wv-empty">{drawn.icon && <Icon name={drawn.icon} size={13} />} {drawn.text}</div>
-          : <div class="wv wv-empty">Nothing to show right now.</div>}
-        {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken || line.action === "choose") onClose(); fixWidget(w, state); } } : undefined} />}
-        <div class="tb-peek-f">
-          {!said && foot.beside && <span class="tb-peek-said"><span class="t">{foot.beside}</span></span>}
-          <span class="tb-peek-said" role="status">{said && <><Icon name="check" size={13} /><span class="t">{said.text}</span></>}</span>
-          {said?.undo && <button type="button" class="btn ghost sm" onClick={() => { const undo = said.undo; clear(); undo?.(); }}>Undo</button>}
-          <button type="button" class="btn sm" onClick={() => go({ app: w.app, view: def.detail?.view, params: def.detail?.params })}>Open {name}</button>
-        </div>
+    <div class="tb-peek" data-testid="topbar-peek" data-widget={`${w.app}/${w.widget}`}>
+      {(!beside || words) && <div class="tb-peek-h">
+        {!beside && <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />}
+        {!beside && <h2 class="tb-peek-t">{title}</h2>}
+        {words && <span class="tb-peek-s">{words}</span>}
+      </div>}
+      {full
+        ? <WidgetView data={{ ...full, footer: foot.footer }} rows={PEEK_ROWS} interactive={f?.interactive} app={w.app} onOpen={go}
+            onAction={(a) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); }} />
+        : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={PEEK_ROWS} />
+        : drawn?.text ? <div class="wv wv-empty">{drawn.icon && <Icon name={drawn.icon} size={13} />} {drawn.text}</div>
+        : <div class="wv wv-empty">Nothing to show right now.</div>}
+      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken || line.action === "choose") onClose(); fixWidget(w, state); } } : undefined} />}
+      <div class="tb-peek-f">
+        {!said && foot.beside && <span class="tb-peek-said"><span class="t">{foot.beside}</span></span>}
+        <span class="tb-peek-said" role="status">{said && <><Icon name="check" size={13} /><span class="t">{said.text}</span></>}</span>
+        {said?.undo && <button type="button" class="btn ghost sm" onClick={() => { const undo = said.undo; clear(); undo?.(); }}>Undo</button>}
+        <button type="button" class="btn sm" onClick={() => go({ app: w.app, view: def.detail?.view, params: def.detail?.params })}>Open {name}</button>
       </div>
+    </div>
+  );
+}
+
+export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: number; y: number }; onClose: () => void }) {
+  const def = appById.value.get(w.app)?.manifest.widgets?.find((x) => x.id === w.widget);
+  if (!def) return null;
+  return (
+    <Popover x={at.x} y={at.y} width={PEEK_WIDTH} role="dialog" modal label={titleWithChoice(w, def.title)} onClose={onClose}>
+      <PeekBody w={w} onClose={onClose} />
     </Popover>
   );
 }
