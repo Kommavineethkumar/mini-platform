@@ -11,6 +11,7 @@ import { control, cover, iframeSrc, pages, visible } from "./pages";
 import { mini } from "./mini";
 import { putStartUpdates } from "./startUpdates";
 import { activeTab, tabs } from "./state";
+import { opensAt } from "./watch/posts/words";
 import { readUpdates, setSeen, UPDATES_KV } from "./watch/updates";
 import { readWatches, WATCH_KV } from "./watch/store";
 
@@ -62,7 +63,8 @@ export function wayToChange(tabId: string): (() => Promise<void>) | undefined {
 export async function updateTarget(id: string): Promise<Record<string, unknown> | null> {
   const w = (await readWatches(host)).find((x) => x.id === id);
   if (!w) return null;
-  const { at = 1, quote } = w.lastMatch ?? {}, u = updateOfNews({ id, url: w.url, title: w.title, at, ...(quote ? { quote } : {}) });
+  const { at = 1, quote } = w.lastMatch ?? {}, news = w.rule.kind === "posts" ? (await readUpdates(host)).find((x) => x.id === id) : undefined;
+  const seen = w.lastMatch?.posts, u = news ? updateOfNews(news) : seen ? updateOfNews({ id, title: w.title, at, posts: seen, ...opensAt(seen, w) }) : updateOfNews({ id, url: w.url, title: w.title, at, ...(quote ? { quote } : {}) });
   const [tabId] = [...placeUpdates([u], tabs.peek().tabs).tabs.keys()];
   const words = u.quote && !(tabId && isOlder(tabId, u)) ? { quote: u.quote } : {};
   return tabId ? { tabId, ...words } : { url: u.url, ...words };

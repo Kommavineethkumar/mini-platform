@@ -7,7 +7,7 @@
 // person presses a row here.
 import { useEffect, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
-import { addToWords, readingNotes, type Reading, type ReadingNote, type ReadingNotes, type ReadingNotesHost } from "@mini/sdk/readingNote";
+import { addToTableWords, addToWords, readingNotes, type Reading, type ReadingNote, type ReadingNotes, type ReadingNotesHost } from "@mini/sdk/readingNote";
 import { mini } from "./mini";
 import { tabs } from "./state";
 import { quietToast } from "./live";
@@ -48,8 +48,8 @@ export function takeNotesBeside(tabId: string): void {
   notes().open(r);
 }
 
-/** The words of the row for this tab's selection, or null: no note is chosen for the page. Asked as the menu opens. */
-export function useAddToNote(tabId: string, words: string | undefined): string | null {
+/** The rows for the page's note and for a reading table with a row for the page (labs, in Notes), each null when there is none. Asked as the menu opens. */
+export function useAddTo(tabId: string, words: string | undefined): { note: string | null; table: string | null } {
   const r = words ? readingOfTab(tabs.value.tabs.find((t) => t.id === tabId)) : null, key = r && "url" in r ? r.url : "";
   const [note, setNote] = useState<ReadingNote | null>(null);
   void heard.value;
@@ -59,11 +59,12 @@ export function useAddToNote(tabId: string, words: string | undefined): string |
     if (r) void notes().look(r).then((n) => { if (on) setNote(n); }, () => {});
     return () => { on = false; };
   }, [key]);
-  return note ? addToWords(note) : null;
+  const table = r && words ? notes().table(r) : null;
+  return { note: note ? addToWords(note) : null, table: table ? addToTableWords(table) : null };
 }
 
-/** Add the words to the page's note. `source`: the page as it was when the menu opened. */
-export async function addToNote(tabId: string, words: string, source?: PageActionSource): Promise<void> {
+/** Add the words to the page's note, or with `table` to its reading table. `source`: the page as it was when the menu opened. */
+export async function addToNote(tabId: string, words: string, source?: PageActionSource, table = false): Promise<void> {
   const tab = tabOf(tabId);
   if (!tab) return;
   if (tab.private) { quietToast(PRIVATE); return; }
@@ -71,5 +72,5 @@ export async function addToNote(tabId: string, words: string, source?: PageActio
   if (!at || at.tabId !== tabId || !isCurrentPageActionSource(at)) { quietToast(pageActionChanged); return; }
   const r = readingOfTab(tab);
   if (!r || !words.trim()) { quietToast("Select some text on the page first."); return; }
-  await notes().add(r, words);
+  if (table) notes().addToTable(r, words); else await notes().add(r, words);
 }

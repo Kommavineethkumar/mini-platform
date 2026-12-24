@@ -175,6 +175,7 @@ const out = await ctx.invoke("capital.hour.plan.v1", { intention: "…", categor
 | `expectedOutput` | string | What should exist when the hour is over, if they said. |
 | `date` (needed) | string | The person's own calendar date, as YYYY-MM-DD. |
 | `startTime` (needed) | string | When the hour starts, as HH:MM on a 24-hour clock in the person's own time. |
+| `once` | boolean | Leave it out when the same intention is planned within that hour already. A widget sends it, so a second press on its card plans nothing. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.

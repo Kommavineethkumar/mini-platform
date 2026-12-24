@@ -322,7 +322,7 @@ describe("browser.snooze.wake.v1", () => {
       }
       return cap(capability, op, args);
     };
-    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0 });
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0, nothingToDo: true });
     expect((c.kv.get(KV.tabs) as TabsState).tabs.map((t) => t.id)).toEqual(["a", "t"]);
     expect(c.calls.filter((x) => x.cap === "shell.sidebar" || x.cap === "notify")).toEqual([]);
   });
@@ -332,7 +332,7 @@ describe("browser.snooze.wake.v1", () => {
     await worker["browser.snooze.wake.v1"]({}, c);
     expect(c.calls.find((x) => x.cap === "schedule")).toMatchObject({ op: "remove", args: { id: "snooze.wake" } });
     const idle = wctx({ [KV.tabs]: base(Date.now() + 9e6) });
-    expect(await worker["browser.snooze.wake.v1"]({}, idle)).toEqual({ woken: 0 });
+    expect(await worker["browser.snooze.wake.v1"]({}, idle)).toEqual({ woken: 0, nothingToDo: true });
     expect(idle.calls.filter((x) => x.cap !== "storage.kv")).toEqual([]);
   });
 
@@ -350,7 +350,7 @@ describe("browser.snooze.wake.v1", () => {
       if (capability === "schedule" && op === "set") scheduled = true;
       return cap(capability, op, args);
     };
-    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0 });
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0, nothingToDo: true });
     expect((c.kv.get(KV.tabs) as TabsState).tabs.find(t => t.id === "s")?.snoozedUntil).toBe(until);
     expect(scheduled).toBe(true);
     expect(c.calls.at(-1)).toMatchObject({ cap: "schedule", op: "set", args: { id: "snooze.wake", action: "browser.snooze.wake.v1" } });
@@ -369,7 +369,7 @@ describe("browser.snooze.wake.v1", () => {
     expect(c.calls.filter((x) => x.cap === "notify").map((x) => x.args.text)).toEqual(["Morning is ready: 2 pages"]);
     expect(c.calls.some((x) => x.cap === "schedule")).toBe(false); // it opens again tomorrow
     const again = c.calls.length;
-    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0 });
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0, nothingToDo: true });
     expect(c.calls.slice(again).filter((x) => x.cap !== "storage.kv")).toEqual([]);
   });
 

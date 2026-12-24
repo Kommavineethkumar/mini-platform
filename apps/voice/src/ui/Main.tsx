@@ -14,11 +14,12 @@ import { listInputs } from "../platform/mic";
 import type { InputDevice } from "../platform/recorder";
 import type { VoiceInfo } from "../platform/tts";
 import { ShortcutRecorder } from "./Recorder";
-import { useKeepFocus as useKeepPlace } from "./keepFocus";
+import { useKeepFocus as useKeepPlace } from "@mini/kit/src/keepFocus";
 import { useBots } from "./useBots";
 import { MessageList, useMessages } from "./Messages";
 import { useHandoffs, type HandoffsView } from "./useHandoffs";
 import { useSaid, type SaidView } from "./useSaid";
+import { hasUnfinished, useUnfinished } from "./useUnfinished";
 import { isMessageKey } from "../core/teamSay";
 import { useRecent } from "./useRecent";
 import { useChats } from "./useChats";
@@ -31,6 +32,7 @@ import { MAIN_AGENT, type CallWith } from "../core/call";
 import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView, mayBeCut, wordsToSend } from "../core/liveBits";
 import type { AskResult } from "../core/ownCalls";
 import { isKeptRow, KEEP_COUNTS } from "../core/recent";
+import { readDebrief, readTalk, type TalkWords } from "../core/unfinished";
 import { appLabel, readArrival } from "../core/readAloud";
 import { readAloudPressed } from "@mini/sdk/readAloud";
 import { readListen, type Listen } from "../core/keepThis";
@@ -127,6 +129,11 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const reader = useReader(v, host, cfg);
   /** What is typed on Talk, kept while the person looks elsewhere in Voice. */
   const [typed, setTyped] = useState<TypedDraft>({ text: "", last: "ask" });
+  // And after Voice was closed. An unfinished debrief is offered on Talk; opening Debrief puts it back.
+  useUnfinished<TalkWords>("talk", typed.gone || !typed.text.trim() ? null : { text: typed.text, last: typed.last, ...(typed.spoken ? { spoken: true } : {}) }, { read: readTalk, restore: setTyped, leave: () => setTyped({ text: "", last: "ask" }) });
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => { let live = true; void hasUnfinished("debrief", readDebrief).then((is) => { if (live) setWaiting(is); }); return () => { live = false; }; }, []);
+  useEffect(() => { if (section === "debrief") setWaiting(false); }, [section]);
   /** The voice message somebody asked to see: the way back from an app one was sent to. */
   const [showMessage, setShowMessage] = useState<{ id: string } | null>(null);
   const theReader = useRef(reader);
@@ -258,6 +265,9 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       )}
       {asked && section !== "debrief" && (
         <div class="vask"><Banner role="status" onDismiss={() => setAsked(null)} action={<Button size="sm" onClick={() => setSection("debrief")}>{isMessageKey(asked) ? "Open the message" : "Open the handoff"}</Button>}>{isMessageKey(asked) ? "A message" : "A handoff"} is waiting. Opening it clears what you are writing here.</Banner></div>
+      )}
+      {waiting && !asked && section === "live" && (
+        <div class="vask"><Banner role="status" onDismiss={() => setWaiting(false)} action={<Button size="sm" onClick={() => setSection("debrief")}>Go on with it</Button>}>You have an unfinished debrief.</Banner></div>
       )}
       {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief handoffs={handoffs} messages={messages} asked={asked} onAsked={() => setAsked(null)} shown={section === "debrief"} onHold={setHoldDebrief} back={backTo} /></div>}
       {section === "live" && <Live v={v} speech={messages.speech} typed={typed} setTyped={setTyped} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} />}

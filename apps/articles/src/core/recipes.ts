@@ -58,9 +58,9 @@ const linkTo = (a: ToRead): string => `[${plain(a.title)}](${address(a.url)})${a
 const named = (a: { title: string; site: string; url: string }): ToRead => { const site = cutAtWord(fold(a.site), 120); return { title: cutAtWord(fold(a.title), 200) || site || a.url, site, url: a.url }; };
 const quoted = (s: string): string => s.split("\n").map((l) => `> ${plain(l.trim())}`.trimEnd()).join("\n");
 
-/** The pages saved and not finished, the one that has waited longest first. A copy Articles made by itself was never asked for. */
+/** The pages saved and not finished, the one that has waited longest first. A copy Articles made by itself was never asked for, and one kept for a note is not there to be read. */
 export function unread(pages: readonly SavedPage[], input: unknown): UnreadList {
-  const all = pages.filter((p) => !p.auto && p.finishedAt === undefined).sort((a, b) => a.savedAt - b.savedAt || (a.id < b.id ? -1 : 1));
+  const all = pages.filter((p) => !p.auto && !p.cited && p.finishedAt === undefined).sort((a, b) => a.savedAt - b.savedAt || (a.id < b.id ? -1 : 1));
   const shown = all.slice(0, whole(given(input).limit, PAGES)).map(named);
   return { pages: shown, count: shown.length, text: shown.map((p) => `- ${linkTo(p)}`).join("\n"), left: all.length - shown.length };
 }

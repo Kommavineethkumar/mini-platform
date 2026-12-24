@@ -580,6 +580,8 @@ pub struct HostState {
     pub(crate) people_here: Mutex<crate::people_here::PeopleHere>,
     /// When the current activity-row window of each app's reads of another app's action started (dispatch.rs, CR KI3).
     pub cross_reads: Mutex<std::collections::HashMap<String, i64>>,
+    /// When the last logged round of each app's own action that found nothing to do was (dispatch.rs `idle_round_again`).
+    pub idle_rounds: Mutex<std::collections::HashMap<String, i64>>,
     /// MCP servers the host uses as a client (mcp_client.rs).
     pub mcp: Arc<crate::mcp_client::McpHub>,
     /// Background Mini: the pause, what the desktop reported, requests to show a window (background.rs).
@@ -994,6 +996,21 @@ impl HostState {
             g.1.insert(app_id.to_string(), val.clone());
         }
         Ok(val)
+    }
+
+    /// Update a single app's cached raw `core:app-settings` entry in place when its write advanced
+    /// `kv_app_settings_revision` by 1, preserving all other apps' cached entries across Lab/setting toggles.
+    pub fn update_cached_app_settings(&self, app_id: &str, val: Arc<Value>, before_rev: u64, after_rev: u64) {
+        if let Ok(mut g) = self.caches.app_settings.write() {
+            if g.0 == before_rev && after_rev == before_rev.wrapping_add(1) && g.1.len() <= 256 {
+                g.0 = after_rev;
+                g.1.insert(app_id.to_string(), val);
+            } else {
+                g.0 = after_rev;
+                g.1.clear();
+                g.1.insert(app_id.to_string(), val);
+            }
+        }
     }
 
     /// Cached live grants for `app_id × capability`, invalidated on grant mutations or earliest expiry.

@@ -103,6 +103,21 @@ function kindOfJson(v: unknown, name: string): Kind | null {
   return /^tasks\.json$/i.test(name) ? kind("Task list", "board", { sure: false }) : null;
 }
 
+// ------------------------------------------------------------------ money
+
+/** Money apps by columns only they have. Spending reads each of them (its own list of what the columns mean is apps/spending/src/tools.ts). */
+const MONEY_APPS: readonly (readonly [name: string, columns: readonly string[]])[] = [
+  ["YNAB", ["payee", "outflow", "inflow"]], ["Mint", ["originaldescription", "transactiontype", "accountname"]], ["Monarch", ["merchant", "originalstatement", "amount"]],
+  ["Copilot", ["parentcategory", "excluded", "amount"]], ["Money Manager", ["category", "incomeexpense", "amount"]], ["Wallet", ["account", "refcurrencyamount", "paymenttype"]],
+  ["Spendee", ["wallet", "type", "categoryname", "amount"]], ["Toshl", ["account", "expenseamount", "incomeamount"]],
+];
+
+/** What banks offer as OFX, QFX, "Money" or "Quicken". Null: neither. */
+function kindOfBankFile(head: string, count: (re: RegExp) => { amount?: string }): Kind | null {
+  if (/^(?:ofxheader\s*:|<\?ofx|<ofx>|<\?xml[^>]{0,200}\?>\s*(?:<\?ofx|<ofx>))/i.test(head)) return kind("Bank or card statement", "spending", count(/<STMTTRN>/gi));
+  return /^!(?:type|account|option|clear)\s*:?/i.test(head) ? kind("Payments from Quicken or a bank", "spending", count(/^\^/gm)) : null;
+}
+
 // ------------------------------------------------------------------ tables
 
 const DATE = ["date", "transactiondate", "txndate", "postingdate", "posteddate", "bookingdate", "completeddate", "starteddate", "valuedate", "buchungstag", "datum", "fecha", "data", "datadellatransazione", "dateoperation"];
@@ -145,6 +160,8 @@ function kindOfTable(rows: string[][]): Kind | null {
   if (all("name", "howoften", "lastdone")) return kind("Chores", "chores", rowsOf("chore"));
   if (all("date", "kind", "what", "paidby", "for", "amount")) return kind("Shared costs", "sharedcosts", rowsOf("entry", "entries"));
   if (all("date", "description", "category", "cost", "currency")) return kind("Splitwise group", "sharedcosts", rowsOf("row"));
+  const app = any("date") && MONEY_APPS.find(([, columns]) => all(...columns));
+  if (app) return kind(`Spending from ${app[0]}`, "spending", rowsOf("row"));
   if (all("type", "content") && any("indent", "priority")) return kind("Todoist project", "board", rowsOf("row"));
   if (all("name", "sectioncolumn") && any("taskid", "completedat")) return kind("Asana project", "board", rowsOf("task"));
   if (all("summary", "issuekey")) return kind("Jira issues", "board", rowsOf("issue"));
@@ -201,6 +218,8 @@ export function kindOfText(path: string, text: string, whole = true): Kind {
   if (start.includes("<!doctype netscape-bookmark-file")) return kind("Browser bookmarks", "browser", many(/<a\s[^>]*href/gi, "bookmark"));
   if (/<en-export[\s>]/.test(start) || (ends(name, "enex") && start.startsWith("<"))) return kind("Evernote notebook", "notes", { ...many(/<note>/g, "note"), together: NOTES_TOGETHER });
 
+  const bank = kindOfBankFile(head, (re) => many(re, "payment"));
+  if (bank) return bank;
   if (isClippings(head)) return kind("Highlights from Kindle", "notes", { ...(whole ? { amount: word(clippingsIn(text), "entry", "entries") } : {}), together: HIGHLIGHTS_TOGETHER });
   const refs = referenceFile(head, name);
   if (refs) return kind(refs === "bibtex" ? "References in BibTeX" : "References in RIS", "reader", { ...(whole ? { amount: word(referencesIn(text, refs), "reference") } : {}), together: REFERENCES_TOGETHER });
@@ -249,7 +268,7 @@ const OWN_DATABASES: readonly (readonly [RegExp, Kind])[] = [
   [/\.(apkg|colpkg)$/i, stuck("Anki deck, packed", "Mini can’t read this kind of Anki file. In Anki, choose File, then Export, and pick “Notes in Plain Text (.txt)”. Then bring that file.")],
   [/\.1pux$/i, stuck("1Password export", `Mini can’t read this kind of file. In 1Password, export again as CSV, then bring that file. ${PASSWORD_NOTE.replace(" once they are in Vault", " when you are done")}`)],
   [/\.(kdbx?|agilekeychain|opvault|dashlane|psafe3)$/i, stuck("Locked password file", "Only the app that made it can open it. Export the passwords there as CSV, then bring that file.")],
-  [/\.(xlsx?|xlsm|numbers|ods)$/i, stuck("Spreadsheet", "Save it as CSV in your spreadsheet app, then bring the CSV file. Or keep it as it is in Files.", ["files"])],
+  [/\.(xlsb|numbers|ods)$/i, stuck("Spreadsheet", "Save it as CSV in your spreadsheet app, then bring the CSV file. Or keep it as it is in Files.", ["files"])],
 ];
 
 /** What the name alone settles, or null: formats nobody else uses, and files Mini has no reader for. */
