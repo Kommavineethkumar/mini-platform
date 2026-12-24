@@ -231,7 +231,6 @@ import { SavingFiles } from "./SavingFiles";
 import { FILES_ITEM, FILES_LABEL } from "../core/toolbar";
 import { mayTranslate, translateOn, translateTab } from "../translateLab";
 import { miniIsDark, watchDarkPages } from "../darkPagesLab";
-import { watchDarkPages } from "../darkPagesLab";
 import { keptCopy, mayRead, pageWordsOn, watchPageWords } from "../pageWordsLab";
 import { DarkPageItem, DarkPageSection, darkOffer, setDarkPage } from "./DarkPageItem";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";

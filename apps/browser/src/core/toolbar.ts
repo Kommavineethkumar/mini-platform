@@ -313,6 +313,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   }
   if (i.typedOffer && !i.loginOffer && !i.detailsOffer) {
     list.push({ id: TYPED_ITEM, name: "What you typed", title: `Bring back what you typed on ${i.typedOffer.host}`.slice(0, 120), icon: "edit", default: "band", text: "Bring back text" });
+  }
   if (i.videoNotes && !i.videoNotes.framed) {
     list.push({ id: VIDEO_NOTES_ITEM, name: VIDEO_NOTES_LABEL, title: VIDEO_NOTES_LABEL, icon: "note", default: "band", text: i.videoNotes.chip.slice(0, 16), ...(i.videoNotes.open ? { active: true } : {}) });
   }

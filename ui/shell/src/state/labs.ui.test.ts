@@ -457,6 +457,9 @@ describe("labs", () => {
     for (const w of ["Keep what you type", "Lost text", "Things you typed", "Form recovery"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("typedkept"));
+    }
+  });
+
   it("Find pages by what they said lives in the Browser, off by default, says what it never keeps, and is found in Settings", () => {
     const lab = LABS.find((l) => l.id === "pagewords");
     if (!lab) throw new Error("no pagewords lab");
@@ -466,6 +469,9 @@ describe("labs", () => {
     for (const w of ["Find pages by what they said", "Search inside pages", "Words in pages"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("pagewords"));
+    }
+  });
+
   it("Hide parts of a site lives in the Browser, off by default, says what always stays, and is found in Settings", () => {
     const lab = LABS.find((l) => l.id === "hideparts");
     if (!lab) throw new Error("no hideparts lab");
