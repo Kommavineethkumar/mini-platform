@@ -43,11 +43,14 @@ export function readRecent(raw: unknown): RecentTranscript[] {
   return raw.map(entryOf).filter((e): e is RecentTranscript => e !== null).sort((a, b) => b.at - a.at).slice(0, RECENT_MAX);
 }
 
-/** The list with `entry` added: newest first, at most RECENT_MAX, its text cut to RECENT_TEXT_MAX. An empty text changes nothing. */
+/**
+ * The list with `entry` added: newest first, at most RECENT_MAX, its text cut to RECENT_TEXT_MAX. An empty text changes nothing, and
+ * words that went out a second time (the same words, heard at the same moment) stay one entry.
+ */
 export function addRecent(list: unknown, entry: RecentTranscript): RecentTranscript[] {
   const e = entryOf(entry);
   const before = readRecent(list);
-  return e ? [e, ...before].slice(0, RECENT_MAX) : before;
+  return e ? [e, ...before.filter((x) => x.at !== e.at || x.text !== e.text)].slice(0, RECENT_MAX) : before;
 }
 
 /** The part of `storage.kv` these need (the SDK's `mini.kv` fits). */

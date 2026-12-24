@@ -2,7 +2,7 @@
 // Everything the browser or the host provides comes in through `Platform`, so the whole flow runs under vitest with fakes.
 // What the person sees (the island's orb and words, or Voice's own view) is somebody else's job: this class only holds the session
 // and says what changed (`subscribe`, `levelSink`); see session/provider.ts.
-import { explainKeep, explainMic, explainSend, explainTranscribe, isMicTaken, MIC_TAKEN, NO_SPEECH, SETUP, TOO_SHORT } from "./core/errors";
+import { explainKeep, explainMic, explainSend, explainTranscribe, isMicTaken, MIC_TAKEN, NO_SPEECH, SETUP, stillHeard, TOO_SHORT } from "./core/errors";
 import { agentLaunch, cleanTranscript, findNewRun, matchBotTarget, SAY, type AgentLaunch, type BotTarget, type RunInfo } from "./core/handoff";
 import { MAX_RECORD_MS, MIN_SPEECH_MS, SILENCE_RMS } from "./core/level";
 import { chooseEngine, type Choice, type SpeechProvider } from "./core/providers";
@@ -84,6 +84,12 @@ export const CLOSE_AFTER_SILENT_MS = 2600;
 export const LEVELS = 96;
 /** An open session that nobody talks to closes after this long (the original Mini's `idleStop`). */
 export const IDLE_STOP_MS = 90_000;
+/**
+ * A recording that could not be turned into words waits in memory this long for Try again: long enough to look at Settings › Models
+ * and come back. It is never written anywhere, and goes at once when the session ends, a new recording starts or the microphone is
+ * muted or taken away.
+ */
+export const RECORDING_WAITS_MS = 5 * 60_000;
 /** The last stretch of that silence is counted down where the person can see it, with a way to keep listening (VOI-02). */
 export { CLOSING_WARN_MS };
 /** After Mini stops speaking its echo is still in the room: the gate stays raised this long. */
@@ -132,6 +138,10 @@ export class VoiceController {
   private marks: TalkMark[] = [];
   /** The Agent pane on screen the shell named for this turn's marked words (else they go to the side panel). */
   private marksTo: TalkAgentTarget | undefined;
+  /** What was said and could not be turned into words, for Try again (RECORDING_WAITS_MS). */
+  private unread: Clip | undefined;
+  /** When the words being sent were heard; sending them again does not change it. */
+  private heardAt = 0;
   /** Say it, see it (Labs): the shell's command bar takes the words (`voice.sayit`); they are published as heard, never sent. */
   private sayIt = false;
   /** The line Mini says while the agent works, for presenters that want to show it too. */
@@ -173,6 +183,7 @@ export class VoiceController {
   /** A session starts (Voice button, menu, home view). With a session already open it behaves like the orb. */
   async start(source: string): Promise<void> {
     if (this.open && this.s.phase !== "error") { this.orbClick(); return; }
+    this.unread = undefined;
     this.touch();
     this.warm();
     this.dispatch({ type: "open", source });
@@ -294,13 +305,17 @@ export class VoiceController {
     this.session++;
     this.cancelWait?.(); this.cancelWait = null;
     this.starting = false;
+    this.unread = undefined;
     this.rec?.cancel(); this.rec = undefined;
     this.web?.abort(); this.web = undefined;
     this.stopMeter();
     this.dispatch({ type: "mute" });
   }
 
-  /** From the error face: listen again. */
+  /**
+   * From the error face: try what went wrong again. Words that could not be sent are sent, and a recording that could not be read is
+   * read, without the person saying them twice; anything else listens again. (The round button always listens afresh.)
+   */
   retry() {
     this.touch();
     if (this.s.phase !== "error") return;
@@ -311,9 +326,30 @@ export class VoiceController {
       return;
     }
     this.grantOpened = false;
+    if (this.s.error?.kind === "send" && this.s.heard) { void this.sendAgain(this.s.heard); return; }
+    if (this.unread) { void this.readAgain(this.unread); return; }
     this.dispatch({ type: "ready" });
     this.pressedAt = this.p.now();
     void this.begin("toggle");
+  }
+
+  /** The words of the last turn go out again, to the same place: the Agent, or the voice message they were for. */
+  private async sendAgain(text: string) {
+    const mine = ++this.session;
+    this.dispatch({ type: "again" });
+    await this.send(text, mine);
+  }
+
+  /** The recording that could not be read is read again, by whichever speech model is chosen now. */
+  private async readAgain(clip: Clip) {
+    const mine = ++this.session;
+    this.dispatch({ type: "again" });
+    await this.refreshChoice();
+    if (mine !== this.session) return;
+    if (this.choice.engine === "none") { this.fail(SETUP); return; }
+    // The browser's own recognition listens for itself: it cannot be handed a recording.
+    if (this.choice.engine === "browser") { this.unread = undefined; this.dispatch({ type: "ready" }); this.pressedAt = this.p.now(); void this.begin("toggle"); return; }
+    await this.read(clip, mine);
   }
 
   // ---------------------------------------------------------------- listening
@@ -321,6 +357,7 @@ export class VoiceController {
     const st = this.s.phase;
     if (st === "listening" || st === "thinking" || this.starting || this.s.muted || !this.open) return;
     this.starting = true;
+    this.unread = undefined;
     this.messageKept = false;
     this.releasedWhileStarting = false;
     const mine = ++this.session;
@@ -406,12 +443,22 @@ export class VoiceController {
     this.cancelIdle?.(); this.cancelIdle = null;
     this.clearClosing();
     if (!this.open || this.disposed) return;
-    this.cancelIdle = this.p.after(IDLE_STOP_MS - CLOSING_WARN_MS, () => { this.cancelIdle = null; this.onQuiet(); });
+    // A recording that waits for Try again is not closed on after 90 seconds, and nothing is listening meanwhile.
+    this.cancelIdle = this.unread
+      ? this.p.after(RECORDING_WAITS_MS, () => { this.cancelIdle = null; this.letGo(); })
+      : this.p.after(IDLE_STOP_MS - CLOSING_WARN_MS, () => { this.cancelIdle = null; this.onQuiet(); });
   }
   /** Busy or mid-sentence: not idle. */
   private get busy() {
     const ph = this.s.phase;
     return ph === "thinking" || ph === "answering" || this.speaking || this.starting || (ph === "listening" && this.heardSpeech);
+  }
+  /** Nobody pressed Try again: the recording goes, and so does the card that offered it. */
+  private letGo() {
+    this.unread = undefined;
+    if (this.s.phase !== "error") { this.armIdle(); return; }
+    this.p.notify("Voice let go of the recording it could not turn into words.");
+    this.end();
   }
   private onQuiet() {
     if (!this.open) return;
@@ -455,15 +502,31 @@ export class VoiceController {
       if (clip.durationMs < MIN_SPEECH_MS) throw new Failure(TOO_SHORT);
       // Nothing rose above the room: no point asking a model, which would invent words for silence.
       if (clip.peak < SILENCE_RMS || (this.gated && clip.peak < Math.max(SILENCE_RMS, this.gate.state.floor * 1.5))) throw new Failure(NO_SPEECH);
-      const text = await this.p.transcribe(clip, { language: this.p.settings().language || undefined, provider: this.choice.provider, wav: this.choice.wav });
-      if (mine !== this.session) return;
-      await this.deliver(text, mine);
+      await this.read(clip, mine);
     } catch (e) {
       try { rec?.cancel(); } catch { /* already released */ } // a recording that would not stop must not keep the microphone
       if (mine !== this.session) return;
       if (e instanceof Failure && this.missed()) return;
       this.fail(e instanceof Failure ? e.error : isMicTaken(e) ? MIC_TAKEN : explainTranscribe(e));
     }
+  }
+
+  /** Turn a recording into words and pass them on. One that could not be read is held for Try again. */
+  private async read(clip: Clip, mine: number) {
+    let text: string;
+    try {
+      text = await this.p.transcribe(clip, { language: this.p.settings().language || undefined, provider: this.choice.provider, wav: this.choice.wav });
+    } catch (e) {
+      if (mine !== this.session) return;
+      const error = isMicTaken(e) ? MIC_TAKEN : explainTranscribe(e);
+      this.unread = error.kind === "transcribe" ? clip : undefined;
+      this.fail(this.unread ? stillHeard(error) : error);
+      this.armIdle();
+      return;
+    }
+    if (mine !== this.session) return;
+    this.unread = undefined;
+    await this.deliver(text, mine);
   }
 
   /**
@@ -475,11 +538,12 @@ export class VoiceController {
   micTaken() {
     if (!this.open) return;
     const ph = this.s.phase;
-    if (ph !== "listening" && ph !== "ready" && ph !== "starting" && !this.starting) return;
+    if (ph !== "listening" && ph !== "ready" && ph !== "starting" && !this.starting && !this.unread) return;
     this.touch();
     this.session++;
     this.cancelWait?.(); this.cancelWait = null;
     this.starting = false;
+    this.unread = undefined;
     this.gate.discard();
     this.fail(MIC_TAKEN);
   }
@@ -510,6 +574,12 @@ export class VoiceController {
     const now = this.p.now();
     if ((this.p.settings().noiseGate && echoesSpoken(text, this.spoken, now)) || echoesSpoken(text, this.spoken.filter((e) => e.fromApp), now)) { if (this.missed()) return; this.dispatch({ type: "ready" }); this.level = 0; return; }
     this.misses = 0;
+    this.heardAt = now;
+    await this.send(text, mine);
+  }
+
+  /** Send words on: to the command bar, to the voice message they are for, or to the Agent. */
+  private async send(text: string, mine: number) {
     this.dispatch({ type: "heard", text });
     // Say it, see it: the command bar shows what the words would do and waits for the person; nothing goes to the Agent from here,
     // nothing is said aloud, and the island rests in "ready" with the words still published as `heard` for the shell to read.
@@ -725,7 +795,7 @@ export class VoiceController {
   /** Keep what was said for the widget, when the person keeps transcripts (WG-VOICE1). Only words that went to the Agent get here. */
   private remember(text: string, botId: string) {
     if (!this.p.remember || !this.p.settings().keepRecent) return;
-    try { this.p.remember({ text, at: this.p.now(), botId }); } catch { /* keeping never breaks voice */ }
+    try { this.p.remember({ text, at: this.heardAt, botId }); } catch { /* keeping never breaks voice */ }
   }
 
   private async waitForRun(before: Set<string>, mine: number): Promise<RunInfo | undefined> {
@@ -850,6 +920,7 @@ export class VoiceController {
     this.closesAt = null;
     this.gate.discard();
     this.rawSeen = false;
+    this.unread = undefined;
     this.session++;
     this.cancelWait?.(); this.cancelWait = null;
     this.starting = false;

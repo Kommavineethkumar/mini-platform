@@ -21,7 +21,7 @@ import { useVoice, type VoiceView } from "./useVoice";
 import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
 import { MAIN_AGENT, type CallWith } from "../core/call";
 import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView } from "../core/liveBits";
-import { errorCard, path, said } from "../core/errors";
+import { errorCard, isStillHeard, path, said } from "../core/errors";
 
 /** "Keep in Notes": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
 const keepInNotes = (heard: string) => {
@@ -339,6 +339,8 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
 
   const oops = s.error && errorCard(s.error);
   const slip = !!oops?.slip;
+  /** Words that were heard and did not go out: they can go again as they are. */
+  const unsent = s.error?.kind === "send" && s.heard !== "";
 
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
@@ -404,10 +406,11 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
               <div class="grow"><div class="title">{oops?.title}</div><div class="sub">{oops?.text}</div></div>
             </div>
             <ErrorSteps steps={s.error.steps} />
-            {s.error.kind === "send" && s.heard && <p class="said">You said “{s.heard}”</p>}
+            {unsent && <p class="said">You said “{s.heard}”</p>}
             <div class="btns">
-              <Button size="sm" kind="primary" icon={s.error.kind === "mic_grant" || s.error.kind === "send" ? "mic" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow microphone" : s.error.kind === "send" ? "Say it again" : "Try again"}</Button>
-              {s.error.kind === "send" && s.heard && <Button size="sm" icon="copy" onClick={() => void copyWords(s.heard).then((ok) => mini.ui.toast(ok ? COPIED : COPY_FAILED))}>{COPY_LABEL}</Button>}
+              <Button size="sm" kind="primary" icon={s.error.kind === "mic_grant" ? "mic" : unsent ? "send" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow microphone" : unsent ? "Send again" : "Try again"}</Button>
+              {(unsent || isStillHeard(s.error)) && <Button size="sm" icon="mic" onClick={() => void v.call("orb")}>Say it again</Button>}
+              {unsent && <Button size="sm" icon="copy" onClick={() => void copyWords(s.heard).then((ok) => mini.ui.toast(ok ? COPIED : COPY_FAILED))}>{COPY_LABEL}</Button>}
               {(s.error.kind === "mic_missing" || s.error.kind === "no_speech") && <Button size="sm" icon="gear" onClick={() => { void v.call("end"); onSettings("device"); }}>Choose input device</Button>}
               {s.error.kind === "transcribe" && <Button size="sm" icon="gear" onClick={openModels}>Models</Button>}
               <Button size="sm" kind="ghost" onClick={() => void v.call("end")}>Dismiss</Button>
