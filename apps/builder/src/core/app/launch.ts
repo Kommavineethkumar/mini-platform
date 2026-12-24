@@ -74,7 +74,7 @@ function addCommand(t: TableSpec, action: string): Record<string, unknown> {
     keywords: [`new ${line(one, 34)}`, `create ${line(one, 32)}`],
     mode: "run",
     action,
-    ...(asked.length ? { arguments: asked.map((name, i) => ({ name, title: capital(words(name)), ...(i === 0 ? { required: true } : {}) })) } : {}),
+    ...(asked.length ? { arguments: asked.map((name, i) => ({ name, title: capital(t.fields.find((f) => f.name === name)?.label ?? words(name)), ...(i === 0 ? { required: true } : {}) })) } : {}),
   };
 }
 
@@ -180,7 +180,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
     const found = own
       .filter((r) => {
         if (wanted.length === 0) return true;
-        const hay = fold(t.fields.map((f) => (f.type === "yesno" ? (r[f.name] === true ? tools.say(f.name) : "") : said(f, r, linked))).join(" "));
+        const hay = fold(t.fields.map((f) => (f.type === "yesno" ? (r[f.name] === true ? tools.say(f) : "") : said(f, r, linked))).join(" "));
         return wanted.every((w) => hay.includes(w));
       })
       .map((r) => ({ r, n: at(tools.title(t, r)) }))
@@ -199,7 +199,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
 
   const card = (t: TableSpec, r: AppRecord, linked: Map<string, Map<string, AppRecord>>, shared: boolean): Row => {
     const name = tools.title(t, r);
-    const title = one(name, 200) || `${cap(one(t.one, 40) || "record")} without ${an(tools.say(t.title))}`;
+    const title = one(name, 200) || `${cap(one(t.one, 40) || "record")} without ${an(tools.say(t.fields.find((f) => f.name === t.title) ?? t.title))}`;
     const filled = t.fields.map((f) => ({ f, v: said(f, r, linked) })).filter((x) => x.v !== "");
     const rest = filled.filter((x) => x.f.name !== t.title && !["choice", "yesno", "long", "file"].includes(x.f.type));
     // The second line: what it belongs to first, then what comes first in the declaration. A bare number or day needs its name.
@@ -237,13 +237,13 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       const choice = settable.find((f) => f.type === "choice" && (f.options ?? []).length <= marks && (f.options ?? []).every((o) => o.length <= markWord));
       for (const o of choice?.options ?? []) if (choice && o !== r[choice.name] && one(o, markWord + 1)) actions.push({ do: "run", title: `Mark as ${one(o, markWord + 1)}`, icon: "check", section: label(choice), action: use.change, input: { id: r.id, [choice.name]: o }, after: "refresh" });
       const yes = settable.find((f) => f.type === "yesno");
-      if (yes) actions.push({ do: "run", title: `Mark as ${r[yes.name] === true ? "not " : ""}${one(tools.say(yes.name), 40)}`, icon: "check", action: use.change, input: { id: r.id, [yes.name]: r[yes.name] !== true }, after: "refresh" });
+      if (yes) actions.push({ do: "run", title: `Mark as ${r[yes.name] === true ? "not " : ""}${one(tools.say(yes), 40)}`, icon: "check", action: use.change, input: { id: r.id, [yes.name]: r[yes.name] !== true }, after: "refresh" });
     }
-    if (name) actions.push({ do: "copy", title: one(`Copy ${tools.say(t.title)}`, 60), icon: "copy", key: "Mod+Shift+C", text: name });
+    if (name) actions.push({ do: "copy", title: one(`Copy ${tools.say(t.fields.find((f) => f.name === t.title) ?? t.title)}`, 60), icon: "copy", key: "Mod+Shift+C", text: name });
     const mail = filled.find((x) => x.f.type === "email" && x.f.name !== t.title);
-    if (mail) actions.push({ do: "copy", title: one(`Copy ${tools.say(mail.f.name)}`, 60), icon: "copy", text: mail.v });
+    if (mail) actions.push({ do: "copy", title: one(`Copy ${tools.say(mail.f)}`, 60), icon: "copy", text: mail.v });
     const site = filled.find((x) => x.f.type === "url");
-    if (site) actions.push(/^https?:\/\/[^\s]+$/i.test(site.v) && site.v.length <= 2000 ? { do: "link", title: one(`Open ${tools.say(site.f.name)}`, 60), icon: "link", url: site.v } : { do: "copy", title: one(`Copy ${tools.say(site.f.name)}`, 60), icon: "copy", text: site.v });
+    if (site) actions.push(/^https?:\/\/[^\s]+$/i.test(site.v) && site.v.length <= 2000 ? { do: "link", title: one(`Open ${tools.say(site.f)}`, 60), icon: "link", url: site.v } : { do: "copy", title: one(`Copy ${tools.say(site.f)}`, 60), icon: "copy", text: site.v });
     if (use) actions.push({ do: "run", title: one(`Delete ${t.one}`, 60), icon: "trash", tone: "danger", action: use.remove, input: { id: r.id }, after: "refresh" });
 
     const short = text.length > cfg.limits.detail ? `${Array.from(text.slice(0, cfg.limits.detail)).slice(0, -1).join("")}\u2026` : text;

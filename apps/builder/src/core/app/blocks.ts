@@ -86,8 +86,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     if (message) f.input.setAttribute("aria-invalid", "true"); else f.input.removeAttribute("aria-invalid");
   };
   for (const name of Object.keys(t.fields)) {
-    const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim()) || [];
-    const type = String(m[1]).toLowerCase(), more = m[3] || "", label = words(name), had = from[name], pick = type === "choice" || type === "link";
+    if (t.hidden && t.hidden.includes(name) && name !== t.title) continue;
+    const called = t.labels && t.labels[name], m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1")) || [];
+    const type = String(m[1]).toLowerCase(), more = m[3] || "", label = called ? (/^.[A-Z]/.test(called) ? called : called.charAt(0).toLowerCase() + called.slice(1)) : words(name), had = from[name], pick = type === "choice" || type === "link";
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "file" && !(host && host.keepFile)) continue;
     fields.count = (fields.count || 0) + 1;
@@ -546,6 +547,55 @@ export const BLOCKS: Readonly<Record<string, string>> = {
 }`,
 };
 
+/**
+ * What the pages Mini composes itself (core/ready) call beside the blocks, and no model is told of: a table's fields as the page's
+ * declaration has them, so one that was added, renamed or hidden by hand (core/fieldsEdit.ts) changes the whole app by itself.
+ */
+export const COMPOSED: Readonly<Record<string, string>> = {
+  tableFields: r`function tableFields(name, say) {
+  const all = tableFields.all = tableFields.all || {}, had = all[name];
+  if (had) return had;
+  const t = JSON.parse(document.querySelector("script[data-mini-tables]").textContent)[name], host = typeof mini === "undefined" ? null : mini;
+  const has = (f) => f in t.fields && !(t.hidden && t.hidden.includes(f)), kind = (f) => /^[a-z]*/.exec(t.fields[f] || "")[0];
+  const renamed = (f) => t.labels && t.labels[f], after = (f) => String(t.fields[f]).replace(/^[^:]*:/, "").split("|").map((w) => w.trim());
+  const label = (f) => renamed(f) || (f.charAt(0).toUpperCase() + f.slice(1).replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
+  const more = (t.added || []).filter(has), long = (f) => kind(f) === "long";
+  const file = (v) => {
+    if (!v || !host || !host.fileUrl) return v ? v.name : "";
+    const a = miniEl("a", "", v.name, { download: v.name });
+    host.fileUrl(v).then((src) => {
+      a.href = src;
+      if (!/^image\//.test(v.type)) return;
+      const img = miniEl("img", "", null, { alt: v.name, src });
+      img.style.cssText = "display:block;max-width:100%;max-height:240px;border-radius:8px";
+      a.replaceChildren(img);
+    }, (e) => { a.textContent = v.name + ": " + e.message; });
+    return a;
+  };
+  const shown = (f, r, plain) => {
+    const v = r[f], k = kind(f);
+    if (k === "yesno") return v ? "Yes" : "No";
+    if (v === null || v === undefined || v === "") return "";
+    if (k === "date") return say.date(v);
+    if (k === "datetime") return new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    if (k === "link") return say.name(after(f)[0], v);
+    if (k === "list") return v.join(", ");
+    if (k === "file") return plain ? v.name : file(v);
+    return k === "url" && !plain ? say.link(v) : String(v);
+  };
+  return all[name] = {
+    has, label, renamed, shown,
+    words: (f) => kind(f) === "choice" ? after(f) : null,
+    added: (r) => more.filter((f) => kind(f) !== "yesno").map((f) => shown(f, r, true)),
+    addedChoices: more.filter((f) => kind(f) === "choice"),
+    lines: (r, own, texts) => {
+      const names = Object.keys(t.fields).filter((f) => has(f) && (own.includes(f) || (more.includes(f) && long(f) === Boolean(texts)))), one = (f) => [label(f), shown(f, r)];
+      return [...own.map((x) => typeof x !== "string" ? [x[0], x[1](r)] : names.length ? one(names.shift()) : ["", ""]), ...names.map(one)].filter((x) => x[1]);
+    },
+  };
+}`,
+};
+
 /** What each block calls. */
 export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   miniCss: ["miniEl"],
@@ -553,6 +603,7 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   board: ["miniEl", "miniCss", "miniKeep"],
   month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide"],
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
+  tableFields: ["miniEl"],
   picker: ["miniEl", "miniCss", "miniKeep"],
   undoToast: ["miniEl"],
 };

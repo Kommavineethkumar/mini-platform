@@ -111,7 +111,8 @@ const desk: ReadySpec = {
 }`),
   helpers: js(`const isOpen = (r) => r.status !== "Done";
 const URGENCY = ["Urgent", "Normal", "Can wait"];
-const mostUrgent = (a, b) => URGENCY.indexOf(a.urgency) - URGENCY.indexOf(b.urgency) || byDate("due")(a, b);`),
+const urgency = (r) => URGENCY.indexOf(r.urgency) + 1 || 99;
+const mostUrgent = (a, b) => urgency(a) - urgency(b) || byDate("due")(a, b);`),
   widget: js(`(own) => {
   const open = own("requests").filter(isOpen).sort(mostUrgent);
   return open.length

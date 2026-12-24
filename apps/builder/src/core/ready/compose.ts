@@ -8,14 +8,12 @@ import { styleOf } from "../app/planread";
 import { sanitize } from "../app/sanitize";
 import { deriveCaps } from "../app/permissions";
 import { readTables, type TableField, TABLES_ATTR, type TableSpec } from "../app/records";
+import { tablesText, WEBSITE } from "./declare";
 import script from "./app.txt?raw";
 import look from "./look.txt?raw";
 import type { Js, ListView, ReadySpec, ReadyView } from "./spec";
 
 const isJs = (v: unknown): v is Js => typeof v === "object" && v !== null && typeof (v as Js).js === "string";
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-/** "dueBack" as a person reads it: "Due back". */
-const words = (field: string) => capital(field.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
 const text = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Data as script: keys without quotes, one entry to a line where it is long, pieces of script as they are. */
@@ -42,18 +40,6 @@ export function partsOf(source: string, uses: ReadonlySet<string>): string {
     .replace(/\/\*#(\w+)\*\/(.*?)\/\*#end\*\//g, (_, name: string, body: string) => (uses.has(name) ? body : ""));
 }
 
-/** How a field's value is shown on a record's page. */
-function shown(f: TableField): string {
-  const r = `r.${f.name}`;
-  switch (f.type) {
-    case "date": return `dateWords(${r})`;
-    case "yesno": return `${r} ? "Yes" : "No"`;
-    case "url": return `website(${r})`;
-    case "link": return `nameOf(${JSON.stringify(f.table)}, ${r})`;
-    default: return r;
-  }
-}
-
 const EMPTY_ART = '<svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg>';
 
 function viewMarkup(name: string, v: ReadyView, first: boolean, many: boolean): string {
@@ -74,7 +60,7 @@ function viewMarkup(name: string, v: ReadyView, first: boolean, many: boolean): 
     ...(v.whose ? [`    <label class="toolbar">Whose list is this?<select class="field" id="${name}-whose" aria-label="Your name"></select></label>`] : []),
     `    <div class="toolbar bar" id="${name}-bar">`,
     `      <input class="field grow" type="search" aria-label="Search" placeholder="Search">`,
-    ...Object.keys(v.filters ?? {}).map((f) => `      <select class="field" aria-label="${text(f)}"></select>`),
+    ...Object.keys(v.filters ?? {}).map((f) => `      <select class="field" data-filter="${text(f)}" aria-label="${text(f)}"></select>`),
     "    </div>",
     `    <div class="panel rows" id="${name}-list"></div>`,
     ...(v.sweep ? [`    <button class="button sweep" type="button" id="${name}-sweep">${text(v.sweep)}</button>`] : []),
@@ -146,38 +132,37 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
   };
   const views = Object.fromEntries(Object.entries(spec.views).map(([name, v]) => {
     const { label: _l, about: _a, empty: _e, ...rest } = v;
-    if (v.kind === "board") return [name, { ...rest, columns: field(v.table, v.by).options }];
-    const { quick: _q, sweep: _s, ...kept } = rest as ListView;
-    return [name, { ...kept, ...(v.kind === "list" && v.sweep ? { sweep: true } : {}), ...(v.kind === "list" && v.quick ? { quick: true } : {}) }];
+    if (v.kind === "board") { field(v.table, v.by); return [name, rest]; }
+    const { quick: _q, sweep: _s, filters, order, ...kept } = rest as ListView;
+    // A filter that goes by one field is that field: it follows a new name, and the words of a choice in their order.
+    const by = filters && Object.fromEntries(Object.entries(filters).map(([k, f]) => { const one = /^\(r\) => r\.(\w+)$/.exec(f.js.trim())?.[1]; return [k, one && fieldsOf(v.table).some((x) => x.name === one) ? one : f]; }));
+    const ordered = order && Object.fromEntries(Object.entries(order).filter(([k]) => typeof by?.[k] !== "string" || field(v.table, by[k] as string).type !== "choice"));
+    return [name, { ...kept, filters: by, order: ordered && Object.keys(ordered).length ? ordered : undefined, ...(v.kind === "list" && v.sweep ? { sweep: true } : {}), ...(v.kind === "list" && v.quick ? { quick: true } : {}) }];
   }));
   const pages = Object.fromEntries(Object.entries(spec.pages).map(([t, p]) => {
-    const pair = (f: ReadySpec["pages"][string]["facts"][number]) => typeof f === "string" ? `[${JSON.stringify(words(f))}, ${shown(field(t, f))}]` : `[${JSON.stringify(f[0])}, ${f[1].js}]`;
+    // A field by its name; a line the app works out, with its words.
+    const named = (f: ReadySpec["pages"][string]["facts"][number]) => (typeof f === "string" ? field(t, f).name : [f[0], { js: `(r) => ${f[1].js}` }]);
     return [t, {
       sub: p.sub,
-      quick: p.quick && Object.fromEntries(p.quick.map((f) => [f, field(t, f).options])),
+      quick: p.quick?.map((f) => field(t, f).name),
       figures: p.figures,
-      facts: { js: `(r) => [${p.facts.map(pair).join(", ")}]` },
-      texts: { js: `(r) => [${p.texts.map(pair).join(", ")}]` },
+      facts: p.facts.map(named),
+      texts: p.texts.map(named),
       lists: p.lists,
     }];
   }));
   const first = firstOf(spec, tables);
   const quick = Object.values(spec.views).find((v): v is ListView => v.kind === "list" && !!v.quick)?.quick;
-  const website = tables.some((t) => t.fields.some((f) => f.type === "url")) ? `/** A web address as a button: Mini shows the address and opens it in the browser. */
-function website(url) {
-  if (!url) return "";
-  const said = make("span", "sub");
-  return make("span", "", button(url.replace(/^https?:\\/\\/(www\\.)?/, ""), "quiet link", async () => { said.textContent = await mini.open(/^https?:/.test(url) ? url : "https://" + url); }), said);
-}` : "";
   const part = (comment: string, name: string, value: unknown) => `// ${comment}\nconst ${name} = ${print(value)};`;
   return [
     "// ---- What this app keeps, and how each thing looks --------------------------------------",
-    `// The tables themselves are declared above, in the ${declared} block.`,
+    `// The tables and their fields are declared above (${declared}). Keep "labels", "hidden", "was" and "added" there: the person's own changes`,
+    '// to the fields. A name in "hidden" is taken. A new field goes there and in PAGES.',
     `const TABLES = {\n${Object.keys(spec.tables).map((t) => `  ${t}: mini.table(${JSON.stringify(t)}),\n`).join("")}};`,
     `const MAIN = ${JSON.stringify(spec.main)};`,
     part("One and many of each, and the field that names it.", "WORDS", Object.fromEntries(Object.entries(spec.tables).map(([t, d]) => [t, { one: d.one, ...(Object.values(first).some((f) => f.table === t) ? { a: `${/^[aeiou]/i.test(d.one) ? "an" : "a"} ${d.one}` } : {}), many: d.many, title: d.title }]))),
     ...(spec.helpers ? [`// What this app works out.\n${spec.helpers.js.trim()}`] : []),
-    ...(website ? [website] : []),
+    ...(tables.some((t) => t.fields.some((f) => f.type === "url")) ? [WEBSITE] : []),
     part("How a record looks in a list: its second line, its label, the date it is due, and what ticking it changes.", "SHOW", spec.show),
     part('Labels that are not in the accent: "hot" needs attention, "wait" is held up, "calm" is over.', "TONES", spec.tones ?? {}),
     part("The views, in the order of their tabs.", "VIEWS", views),
@@ -214,9 +199,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[]): Set<string> {
 
 /** The declaration, with a line for each table's words and one for its fields. */
 function tablesBlock(spec: ReadySpec): string {
-  const all = Object.entries(spec.tables).map(([name, { fields, ...said }]) =>
-    `  ${JSON.stringify(name)}: { ${Object.entries(said).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(", ")},\n    "fields": { ${Object.entries(fields).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(", ")} } }`);
-  return `<script type="application/json" ${TABLES_ATTR}>\n{\n${all.join(",\n")}\n}\n</script>`;
+  return `<script type="application/json" ${TABLES_ATTR}>\n${tablesText(spec.tables)}\n</script>`;
 }
 
 /** The script: small parts first, since the app's own words use them, then what the app keeps, its examples, and what draws it. */

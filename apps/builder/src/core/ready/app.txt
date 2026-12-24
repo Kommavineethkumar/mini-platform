@@ -20,6 +20,10 @@ const short = (words) => (words.length > 48 ? `${words.slice(0, 47).trimEnd()}â€
 /** The parts that say something, on one line. */
 const line = (...parts) => parts.filter(Boolean).join(" Â· ");
 
+/** What a table keeps, as the declaration has it now: kinds, a choice's words, what each field is called, and how
+ * one is shown. tableFields() is Mini's, as fields() and board() are. */
+const keeps = (table) => tableFields(table, { date: dateWords, name: nameOf, link: typeof website === "function" ? website : String });
+
 // Dates are kept as "2026-03-31", so they sort and compare as text.
 const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
@@ -136,6 +140,8 @@ let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 let page = null;
 const DRAW = { list: drawList/*#board*/, board: drawBoard/*#end*//*#month*/, month: drawMonth/*#end*//*#summary*/, summary: drawSummary/*#end*/ };
 
+/** A filter goes by a field, or by what a function says of a record. */
+const filterOf = (by) => (typeof by === "string" ? (r) => r[by] : by);
 /** What is typed and picked above a list, by view, and how many rows it shows. */
 const asked = {};
 const PART = 100;
@@ -158,18 +164,22 @@ function drawList(name, v) {
   const bar = $(`${name}-bar`);
   bar.hidden = all.length < (v.quick ? 15 : 4); // a short list needs no search
   // A filter is worth showing only when there is something to choose between.
-  for (const [words, of] of Object.entries(v.filters || {})) {
-    const select = bar.querySelector(`[aria-label="${words}"]`);
-    const values = v.order?.[words]?.filter((x) => all.some((r) => of(r) === x)) || valuesOf(all, of);
+  for (const [words, by] of Object.entries(v.filters || {})) {
+    const select = bar.querySelector(`[data-filter="${words}"]`);
+    const of = filterOf(by);
+    const order = v.order?.[words] || keeps(v.table).words(by);
+    const values = order ? [...order.filter((x) => all.some((r) => of(r) === x)), ...valuesOf(all, of).filter((x) => !order.includes(x))] : valuesOf(all, of);
+    const name = keeps(v.table).renamed(by) || words;
+    select.setAttribute("aria-label", name);
     if (!values.includes(now.picks[words])) now.picks[words] = "";
-    select.replaceChildren(new Option(`Any ${words.toLowerCase()}`, ""), ...values.map((x) => new Option(x, x)));
+    select.replaceChildren(new Option(`Any ${name.toLowerCase()}`, ""), ...values.map((x) => new Option(x, x)));
     select.value = now.picks[words];
     select.hidden = values.length < 2;
   }
   const typed = now.text.toLowerCase().split(/\s+/).filter(Boolean);
-  const holds = (r) => { const text = v.search(r).join(" ").toLowerCase(); return typed.every((w) => text.includes(w)); };
+  const holds = (r) => { const text = [...v.search(r), ...keeps(v.table).added(r)].join(" ").toLowerCase(); return typed.every((w) => text.includes(w)); };
   const found = all
-    .filter((r) => holds(r) && Object.entries(now.picks).every(([words, x]) => !x || v.filters[words](r) === x))
+    .filter((r) => holds(r) && Object.entries(now.picks).every(([words, x]) => !x || filterOf(v.filters[words])(r) === x))
     .sort(v.sort);
   const box = $(`${name}-list`);
   box.hidden = found.length === 0;
@@ -186,8 +196,14 @@ function startList(name, v) {
   const now = (asked[name] ||= { text: "", picks: {} });
   const bar = $(`${name}-bar`);
   const search = bar.querySelector("input");
+  for (const field of keeps(v.table).addedChoices) {
+    v.filters = { ...v.filters, [field]: field };
+    const select = make("select", "field");
+    select.dataset.filter = field;
+    bar.append(select);
+  }
   search.addEventListener("input", () => { now.text = search.value; draw(); });
-  for (const select of bar.querySelectorAll("select")) select.addEventListener("change", () => { now.picks[select.getAttribute("aria-label")] = select.value; draw(); });
+  for (const select of bar.querySelectorAll("select")) select.addEventListener("change", () => { now.picks[select.dataset.filter] = select.value; draw(); });
   $(`${name}-clear`).addEventListener("click", () => { now.text = search.value = ""; now.picks = {}; draw(); search.focus(); });
 //#whose
   if (v.whose) $(`${name}-whose`).addEventListener("change", (e) => { save("me", e.target.value); draw(); });
@@ -205,7 +221,7 @@ function drawBoard(name, v) {
   $(`${name}-empty`).hidden = all.length > 0;
   $(`${name}-board`).hidden = all.length === 0;
   board($(`${name}-board`), {
-    columns: v.columns, records: all, by: v.by,
+    columns: keeps(v.table).words(v.by), records: all, by: v.by,
     title: (r) => titleOf(v.table, r), sub: (r) => v.sub(r),
     onMove: (id, column) => change(v.table, id, { [v.by]: column }),
     onOpen: (id) => openRecord(v.table, id),
@@ -260,18 +276,20 @@ function drawRecord() {
   $("record-name").textContent = titleOf(table, r);
   $("record-sub").textContent = about.sub ? about.sub(r) : "";
   // The choices people change most are changed right here; the rest is under Edit.
-  $("record-quick").replaceChildren(...Object.entries(about.quick || {}).map(([field, options]) => {
+  $("record-quick").replaceChildren(...(about.quick || []).filter(keeps(table).has).map((field) => {
+    const options = keeps(table).words(field);
+    if (!options.includes(r[field])) options.push(r[field]);
     const select = make("select", "field", ...options.map((x) => new Option(x, x)));
     select.value = r[field];
-    select.title = capital(field);
-    select.setAttribute("aria-label", capital(field));
+    select.title = keeps(table).label(field);
+    select.setAttribute("aria-label", keeps(table).label(field));
     select.dataset.key = `quick ${field}`;
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
     return select;
   }));
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
-  const facts = about.facts(r).filter(([, value]) => value);
-  const texts = about.texts(r).filter(([, words]) => words);
+  const facts = keeps(table).lines(r, about.facts);
+  const texts = keeps(table).lines(r, about.texts, true);
   $("record-facts").replaceChildren(
     ...(facts.length ? [make("dl", "facts", ...facts.flatMap(([words, value]) => [make("dt", "", words), make("dd", "", value)]))] : []),
     ...texts.map(([words, text]) => make("div", "", make("h2", "small", words), make("p", "long", text))),

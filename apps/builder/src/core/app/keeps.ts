@@ -22,7 +22,7 @@ const KIND: Record<FieldType, string> = {
 };
 
 function fieldLoss(t: TableSpec, was: TableField, now: TableField | undefined): Loss | null {
-  const name = words(was.name);
+  const name = was.label ? was.label.charAt(0).toLowerCase() + was.label.slice(1) : words(was.name);
   const each = `The ${name} of each ${t.one}`;
   if (!now) return { what: each, keep: `Keep the field "${was.name}" of "${t.name}" in the tables as it was, and show it.` };
   if (now.type !== was.type && !FITS[was.type]?.includes(now.type)) {
@@ -36,7 +36,7 @@ function fieldLoss(t: TableSpec, was: TableField, now: TableField | undefined): 
   }
   if (was.type === "choice" && now.type === "choice") {
     const has = new Set((now.options ?? []).map((o) => o.trim().toLowerCase()));
-    const gone = (was.options ?? []).filter((o) => !has.has(o.trim().toLowerCase()));
+    const gone = (was.options ?? []).filter((o) => !has.has(o.trim().toLowerCase()) && now.was?.[o] === undefined);
     if (gone.length > 0) {
       const list = gone.map((o) => `“${o}”`).join(", ");
       return { what: `${each} where it says ${list}, which can no longer be chosen`, keep: `Keep ${list} as ${gone.length === 1 ? "a choice" : "choices"} of the field "${was.name}" of "${t.name}".` };

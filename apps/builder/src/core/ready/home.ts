@@ -11,7 +11,7 @@ const shopping: ReadySpec = {
   main: "items",
   views: {
     items: { kind: "list", label: "To buy", about: "what to buy by aisle, with what is in the basket below", table: "items", search: js("(r) => [r.item, r.amount, r.aisle]"),
-      sort: js("(a, b) => a.got - b.got || AISLES.indexOf(a.aisle) - AISLES.indexOf(b.aisle) || a.createdAt - b.createdAt"), group: js('(r) => (r.got ? "In the basket" : r.aisle)'),
+      sort: js("(a, b) => a.got - b.got || aisleAt(a) - aisleAt(b) || a.createdAt - b.createdAt"), group: js('(r) => (r.got ? "In the basket" : r.aisle)'),
       quick: { label: "Add something to buy", hint: "Add something, like 2 lemons", makes: js("fromWords") }, sweep: "Clear the basket", empty: ["Nothing to buy", "Type what you need above. It goes under its aisle by itself."] },
   },
   show: { items: { side: js("(r) => r.amount"), done: js("(r) => r.got"), tick: js("(r) => ({ got: !r.got })"), tickWord: "In the basket" } },
@@ -31,7 +31,8 @@ const AISLE_WORDS = {
   "Drinks": "water juice coffee tea cola beer wine",
   "Household": "soap paper shampoo toothpaste detergent sponge foil battery bulb bag",
 };
-const AISLES = [...Object.keys(AISLE_WORDS), "Other"];
+const AISLES = keeps("items").words("aisle");
+const aisleAt = (r) => AISLES.indexOf(r.aisle);
 function aisleFor(item) {
   const words = item.toLowerCase();
   // Where the same thing was put the last time comes first.
