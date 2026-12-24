@@ -68,6 +68,7 @@ import { useOwnNotes } from "./ui/useOwnNotes";
 import { noteDid, useSharedNote } from "./ui/useSharedNote";
 import type { DeleteReview, LinkReview, Mode, NoteJump, NotesRefs, PurgeChoice, SaveState, Sel } from "./ui/types";
 import type { KeptItem } from "@mini/sdk/kept";
+import { SHOW_NOTE, shownId } from "@mini/sdk/showItem";
 import { focusMore } from "./ui/EditorMenus";
 import { PublishPage, type PublishTarget } from "./ui/PublishPage";
 import { useShelf } from "./shelf/useShelf";
@@ -793,6 +794,9 @@ export function App() {
   /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one; `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `board: true, at`, with "Add to-dos to Board" open), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
+    // Another app asks for one note (`show.note`): the same as opening it by its id, and nothing else it sent is read.
+    const shown = shownId(p, SHOW_NOTE);
+    if (shown) p = { noteId: shown };
     const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; startWith?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; todo?: unknown; ask?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {

@@ -1,0 +1,11 @@
+/* "Before you go" under the person's own row in "Here now" (BeforeYouGo.tsx). While it is up it has the list's place. */
+.people[data-going] > :not(.inbox-head, .people-me) { display: none; }
+.people[data-going] > .people-me { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.people-go { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); padding: var(--sp-2) 0 var(--sp-1); }
+.people-go h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.people-go p { margin: 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.people-go ul { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: var(--sp-1) 0; list-style: none; }
+.people-go li { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.people-go-what { display: flex; flex-direction: column; min-width: 0; }
+.people-go-done { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit); font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+.people-go-off { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }

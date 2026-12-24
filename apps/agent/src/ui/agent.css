@@ -547,7 +547,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .todo li.in_progress .box { box-shadow: inset 0 0 0 var(--bw-md) var(--agent); }
 /* What the agent noticed: its mark level with the first line. */
 .noticed-line { display: flex; gap: var(--sp-15); min-width: 0; }
-.noticed-line > svg { flex: none; margin-top: var(--icon-top-12); }
+.noticed-line > :first-child { flex: none; margin-top: var(--icon-top-12); }
 .todo li .dot { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); }
 
 /* Tasks (H3) */
@@ -718,6 +718,13 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-create-inline { flex: none; width: 60px; font-size: var(--fs-sm); color: var(--ink2); }
 /* Wide enough for its placeholder ("A letter or emoji"), which 84px cut off after "A letter or e". */
 .bot-create-glyph { width: 136px; }
+/* Mini's bot icons to choose from. A chosen one has the selection's ground and line; Classic draws bots as orbs, so it offers none. */
+.bot-icon-grid { display: flex; flex-wrap: wrap; gap: var(--sp-05); margin-bottom: var(--sp-2); }
+.bot-icon-grid button { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid transparent; border-radius: var(--r-md); background: none; cursor: pointer; }
+.bot-icon-grid button:hover { background: var(--hover); }
+.bot-icon-grid button[aria-checked="true"] { background: var(--sel); border-color: var(--sel-strong-line); }
+.bot-icon-grid img { display: block; }
+:root[data-icon-pack="classic"] .bot-icon-grid { display: none; }
 /* The picker's own button is the browser's grey box unless it is dressed as the kit's small button. */
 .bot-create-goal { flex: 1; min-width: 160px; }
 .bot-create-proposal { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }

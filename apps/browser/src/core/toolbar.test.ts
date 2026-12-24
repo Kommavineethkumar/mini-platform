@@ -261,6 +261,15 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
   });
+  it("offers Refresh when files are saved only on a page this computer serves, first, with a check while it is on", () => {
+    expect(ids(base)).not.toContain("menu:refreshOnSave");
+    expect(ids({ ...base, refreshOnSave: false, web: false })).not.toContain("menu:refreshOnSave");
+    expect(toolbarMenu({ ...base, refreshOnSave: false })[0]).toEqual({ id: "menu:refreshOnSave", label: "Refresh when files are saved", icon: "refresh", sub: "Files you save in the Editor" });
+    expect(toolbarMenu({ ...base, refreshOnSave: true })[0]?.check).toBe(true);
+    expect(parseToolbarState(toolbarState({ ...base, refreshOnSave: true }))?.menu[0]).toMatchObject({ id: "menu:refreshOnSave", check: true });
+    const later = (i: Partial<ToolbarInput>) => toolbarState({ ...base, ...i }).items.some((x) => x.id === "readLater");
+    expect([later({}), later({ refreshOnSave: false }), later({ refreshOnSave: false, waitsToBeRead: true })]).toEqual([true, false, true]);
+  });
   it("offers Dark page only where it changes something, with a tick while the page is shown dark", () => {
     const row = (i: Partial<ToolbarInput>) => toolbarMenu({ ...base, ...i }).find((e) => e.id === "menu:darkPage");
     expect(row({})).toBeUndefined();

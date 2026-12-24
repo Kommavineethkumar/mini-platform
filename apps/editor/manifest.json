@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -663,6 +663,11 @@
     {
       "intent": "find.text",
       "title": "Find in files",
+      "view": "main"
+    },
+    {
+      "intent": "commit.message",
+      "title": "Use as commit message",
       "view": "main"
     },
     {

@@ -112,7 +112,7 @@ function FollowUpSheet({ work: first, keep, onClose, save }: {
         <div class="follow-row">
           <span class="follow-cap">Message</span>
           {edited && <Button size="sm" kind="ghost" onClick={() => change({ text: messageText(made) })}>Undo my changes</Button>}
-          <Segmented items={FORMATS} value={format} onChange={(f) => again(off, f)} label="Message format" />
+          <Segmented kind="choice" items={FORMATS} value={format} onChange={(f) => again(off, f)} label="Message format" />
         </div>
         <TextArea ariaLabel="Message" value={text} rows={13} resizable onInput={(v) => change({ text: v })} />
       </div>
