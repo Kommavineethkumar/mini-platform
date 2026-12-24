@@ -131,7 +131,7 @@ export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside
       {status === "unavailable" && <div><p role="alert">Couldn’t load your Read later list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadReadLater(); }}>Try again</Button></div>}
       {(both || all.length > 1) && (
         <div class="rl-tools">
-          {both && <Segmented label="Show" value={view} onChange={setPicked} items={[{ value: "unread", label: "Unread" }, { value: "all", label: "All" }]} />}
+          {both && <Segmented kind="choice" label="Show" value={view} onChange={setPicked} items={[{ value: "unread", label: "Unread" }, { value: "all", label: "All" }]} />}
           {(all.length > LATER_SEARCH_FROM || search) && <ListFilterField value={search} onInput={setSearch} label="Search Read later" placeholder="Search Read later" count={isSearching ? `${rows.length} found` : undefined} />}
           {(rows.length > 1 || isSearching) && <div class="rl-order"><Select ariaLabel="Order of the pages" value={order} onChange={(v) => setLaterPrefs({ order: laterOrderOf(v) })} options={ORDERS} /></div>}
         </div>

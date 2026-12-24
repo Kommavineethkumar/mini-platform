@@ -21,8 +21,9 @@ const retryTabMute = vi.fn(async () => {});
 const activate = vi.fn(async () => {});
 const closeTabWithUndo = vi.fn(async () => true);
 const askingLines = signal<Record<string, string>>({});
+const loads = signal<Record<string, { loading: boolean }>>({});
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
-vi.mock("../pages", () => ({ pages: signal({}), audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
+vi.mock("../pages", () => ({ pages: loads, audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
 vi.mock("../sidebar", () => ({ handleSidebarCommand }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
@@ -30,6 +31,7 @@ vi.mock("../tabActions", () => ({ activate, closeTab: vi.fn(), newTab: vi.fn(), 
 vi.mock("../askPulse", () => ({ askingLines }));
 vi.mock("../closeUndo", () => ({ closeTabWithUndo }));
 const { TabStrip } = await import("./TabStrip");
+const { sharing } = await import("../pageSharing");
 
 let root: HTMLDivElement;
 const tab = (id: string, extra: Record<string, unknown> = {}) => ({ id, url: `https://${id}.example/`, title: id.toUpperCase(), lastActive: 1, ...extra });
@@ -42,7 +44,7 @@ const show = async () => { await act(async () => render(h(TabStrip, {}), root));
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
-  tabs.value = { tabs: [], groups: [] }; audible.value = new Set(); muteStatus.value = {}; askingLines.value = {}; activeTab.value = undefined;
+  tabs.value = { tabs: [], groups: [] }; audible.value = new Set(); muteStatus.value = {}; askingLines.value = {}; loads.value = {}; activeTab.value = undefined;
   context.account = "fixture-account"; quietToast.mockClear();
   owners.value = {}; handleSidebarCommand.mockClear(); setTabMuted.mockClear(); retryTabMute.mockClear(); activate.mockClear(); closeTabWithUndo.mockClear();
 });
@@ -510,6 +512,43 @@ describe("TabStrip options", () => {
     await show();
     await act(() => { openOptions("b"); });
     expect(optionNames()).toContain("Mute tab");
+  });
+});
+
+describe("what a screen reader is given", () => {
+  const names = () => [...root.querySelectorAll('[role="tab"]')].map((t) => t.getAttribute("aria-label"));
+
+  it("names a tab by its title and what its marks show, never by its Close", async () => {
+    tabs.value = { tabs: [tab("plain"), tab("secret", { private: true }), tab("quiet", { muted: true }), tab("loud"), tab("old", { sleeping: true }),
+      tab("slow"), tab("asks"), tab("call"), tab("kept", { group: "g" }), tab("bot", { agent: true })], groups: [{ id: "g", name: "Research", color: "red" }] };
+    activeTab.value = tabs.value.tabs[0];
+    audible.value = new Set(["loud", "quiet"]);
+    loads.value = { slow: { loading: true }, plain: { loading: false } };
+    askingLines.value = { asks: "asks.example asks to use your camera" };
+    sharing.value = new Set(["call"]);
+    try {
+      await show();
+      expect(names()).toEqual(["PLAIN", "Private tab", "QUIET, muted", "LOUD, playing sound", "OLD, asleep", "SLOW, loading",
+        "ASKS, asks.example asks to use your camera", "CALL, sharing your screen", "KEPT, in Research", "BOT, agent tab"]);
+      // The name follows what happens to the page.
+      await act(() => { loads.value = {}; audible.value = new Set(["slow"]); sharing.value = new Set(); });
+      expect(names().slice(3, 8)).toEqual(["LOUD", "OLD, asleep", "SLOW, playing sound", "ASKS, asks.example asks to use your camera", "CALL"]);
+    } finally { sharing.value = new Set(); }
+  });
+
+  it("keeps Mute and Close out of the tab, beside it, and says where each tab stands", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b", { muted: true })], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    expect(root.querySelector('[role="tab"] button')).toBeNull();
+    expect([...boxOf("b").querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Unmute Tab", "Close B"]);
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => `${t.getAttribute("aria-posinset")} of ${t.getAttribute("aria-setsize")}`)).toEqual(["1 of 2", "2 of 2"]);
+    // Many tabs: only some are on the page, and the count is still the whole strip's.
+    tabs.value = { tabs: Array.from({ length: 80 }, (_, i) => tab(`tab-${i}`)), groups: [] };
+    activeTab.value = tabs.value.tabs[79];
+    await show();
+    const last = root.querySelector('[role="tab"][aria-selected="true"]');
+    expect([last?.getAttribute("aria-posinset"), last?.getAttribute("aria-setsize")]).toEqual(["80", "80"]);
   });
 });
 

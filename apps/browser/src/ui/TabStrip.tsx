@@ -321,7 +321,7 @@ export const TabStrip = memo(function TabStrip() {
           const t = shown[index];
           return <Fragment key={t.id}>
             {gap(index - (mounted[i - 1] ?? -1) - 1)}
-            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} pos={virtualized ? index + 1 : undefined} size={virtualized ? shown.length : undefined} onMenu={openMenu} onMoveFocus={moveFocus} onRename={askRename} />
+            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} pos={index + 1} size={shown.length} onMenu={openMenu} onMoveFocus={moveFocus} onRename={askRename} />
           </Fragment>;
         })}
         {gap(shown.length - (mounted.at(-1) ?? -1) - 1)}
@@ -396,9 +396,10 @@ function useTabName(t: Tab, group: Group | undefined, asking: string | null | un
 /**
  * One tab with its Mute and Close. A tab may not hold buttons (a screen reader reads it as one thing and drops what is in it),
  * so the chip is only a box: the tab itself is its face, up to the buttons, and the buttons come after it. The box takes the
- * mouse for all of it. `pos` and `size` say where the tab stands when only a window of the strip is drawn.
+ * mouse for all of it. `pos` and `size` say where the tab stands ("2 of 5"): each tab is alone in its box, and past
+ * `VIRTUAL_TAB_THRESHOLD` most of them are not on the page.
  */
-const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, pos, size, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; pos?: number; size?: number; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
+const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, pos, size, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; pos: number; size: number; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
   const tabIndex = inTabOrder ? 0 : -1;
   const name = useTabName(t, g, asking);
   return (

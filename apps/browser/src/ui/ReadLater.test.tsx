@@ -40,7 +40,7 @@ describe("the page", () => {
     await show();
     expect(root.textContent).toContain("Nothing to read later yet");
     expect(root.textContent).toContain("Shift+B");
-    expect(root.querySelector('[role="tablist"]')).toBeNull();
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
     expect(root.querySelector("select")).toBeNull();
     expect(search()).toBeNull();
   });
@@ -53,7 +53,7 @@ describe("the page", () => {
     expect(lines.slice(0, 2)).toEqual(["harbour.example · 4 min read · Saved today", "harbour.example · Saved yesterday"]);
     expect(lines[2]).toContain("Saved 5 days ago");
     // Nothing has been read, so there is nothing to choose between.
-    expect(root.querySelector('[role="tablist"]')).toBeNull();
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
   });
 
   it("names a link that was saved without a title once the person has been there", async () => {
@@ -80,13 +80,13 @@ describe("the page", () => {
     expect(need(root.querySelector('.rl-said[role="status"]')).textContent).toContain("Marked “Story 0” as read.");
     expect((await stored())[0]?.readAt).toBeGreaterThan(0);
     // Both kinds now, so the choice is there.
-    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Unread", "All"]);
+    expect([...root.querySelectorAll('[role="radiogroup"][aria-label="Show"] [role="radio"]')].map((t) => t.textContent)).toEqual(["Unread", "All"]);
     await press("All");
     expect(titles()).toEqual(["Story 0", "Story 1", "Story 2"]);
     expect(root.textContent).toContain("Read today");
     await press("Undo");
     expect((await stored())[0]).not.toHaveProperty("readAt");
-    expect(root.querySelector('[role="tablist"]')).toBeNull();
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
   });
 
   it("says when nothing waits, and still shows what was read", async () => {
