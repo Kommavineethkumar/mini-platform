@@ -3844,7 +3844,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "videonotes",
     name: "Notes on a video",
-    sentence: "Write notes beside a long video while it plays. Each keeps its time, and a press on the time takes the video there. You can also set the speed for a site, repeat a part, and keep a picture of the moment or what was being said. Notes stay on this device and are there when you come back; Put in Notes makes one note with a link to every moment. A private tab keeps nothing, and the Agent's tabs are never read.",
+    sentence: "Write notes beside a long video while it plays. Each keeps its time, and a press takes the video there. Set the speed, repeat a part, keep a picture, or put it all in Notes. Notes stay on this device; a private tab keeps nothing, and the Agent's tabs are never read.",
     where: "Browser, beside the address while a page has a video longer than three minutes; Browser menu: \"Notes on this video\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsVideoNotes" },
   },
@@ -3889,7 +3889,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "typedkept",
     name: "Keep what you type",
-    sentence: "A long reply, review or application isn't lost when a page reloads, a session ends or a tab closes. What you type in larger text boxes is kept on this device, sealed, for 14 days. Come back and Mini offers to put your words back, copy them or delete them. Never kept: passwords, card and ID numbers, codes, sign-in and payment forms, private tabs and the Agent's tabs. Turning this off deletes what was kept.",
+    sentence: "A long reply isn't lost when a page reloads or a tab closes: Mini offers your words back. Text in larger boxes is kept on this device, sealed, for 14 days. Never passwords, cards, codes, ID numbers, sign-in or payment forms, private tabs or the Agent's tabs. Turning this off deletes what was kept.",
     where: "Browser, beside the address when you come back to a page; Browser menu: \"Things you typed…\"; Site information, for one site",
     switch: { kind: "app", app: BROWSER_APP, key: "labsTyped" },
   },
@@ -3898,7 +3898,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pagewords",
     name: "Find pages by what they said",
-    sentence: "Search History for a phrase you remember, and Mini finds the page that said it, shows the sentence and opens the page there. If the page has changed or is gone, you see Mini's copy from that day. The words of pages you read are kept on this device, sealed, and go when their history goes or when you turn this off. Never from private tabs, the Agent's tabs, sign-in, mail, bank or health pages, sites you signed in to, or sites you exclude. No Agent or other app can read them.",
+    sentence: "Search History for a phrase and open the page that said it. The words of pages you read stay on this device, sealed, and go with their history or when you turn this off. Never from private tabs, the Agent's tabs, sign-in, mail, bank or health pages. No Agent or other app can read them.",
     where: "Browser: History's search, and Site information",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageWords" },
   },
@@ -3907,7 +3907,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "hideparts",
     name: "Hide parts of a site",
-    sentence: "Point at a part of a page, like a bar that follows you, a chat bubble or \"Recommended for you\", and press: it goes away, and stays away on that site or only on that page. A mark by the address lists what is hidden and shows it again. The page itself, password and payment forms, cookie notices with a no, and parts that ask you to subscribe or sign in always stay. Kept on this device; in a private tab only until it closes, and never in the Agent's tabs.",
+    sentence: "Press a bar, a chat bubble or a box on a page, and it stays away on that site. A mark by the address shows it again. Password and payment forms, and parts that ask you to subscribe or sign in always stay. Kept on this device; in a private tab only until it closes.",
     where: "Browser menu: \"Hide parts of this page…\"; the mark by the address, and Site information",
     switch: { kind: "app", app: BROWSER_APP, key: "labsHideParts" },
   },
