@@ -9,6 +9,7 @@ import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCom
 import type { Tab } from "../core/types";
 import { bookmarks, history, searchChoice, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
+import { PAGE_NOT_OPEN, usePageNotOpen } from "../pageNotOpen";
 import { Popup, SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
 import { CutMark } from "./CutMark";
@@ -310,6 +311,8 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
   }, []);
   useEffect(() => { if (focused && selectAfterFocus.current) { selectAfterFocus.current = false; input.current?.select(); } }, [focused, text]);
 
+  // An address whose page never arrived has no connection to call secure or not: neither the lock nor "Not secure" stands beside it.
+  const notOpen = usePageNotOpen(tab?.id);
   const sec = securityOf(url);
   const shown = focused ? text : fieldText(url);
 
@@ -392,15 +395,15 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
 
   /** What the footer says Enter does: ask Mini on the "Ask Mini" row (BRW-02), open at the change on a row that has one, else go. */
   const enterWord = (r: Suggestion | undefined) => r?.site ? `search ${r.site.name}` : r?.kind === "ask" ? "ask Mini" : changeOf(r) ? "open at the change" : "go";
-  const lockLabel = sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
+  const lockLabel = notOpen ? `${PAGE_NOT_OPEN}. Site information` : sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
   return (
     <div ref={box} class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
       <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}`} title={engineBadge && !focused ? `Opened in ${engineBadge}` : undefined}>
         {focused || sec === "none" || blank
           ? <span class="omni-ind" aria-hidden="true"><Icon name={tab?.private && !focused ? "eyeoff" : "search"} size={13} /></span>
-          : <button type="button" class={`omni-ind sec-${sec}`} aria-label={lockLabel} title={lockLabel} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onSite(e.currentTarget as HTMLElement)}>
-              <Icon name={sec === "secure" ? "lock" : sec === "insecure" ? "warn" : sec === "internal" ? "globe" : "globe"} size={13} />
-              {sec === "insecure" && <span class="omni-warn">Not secure</span>}
+          : <button type="button" class={`omni-ind${notOpen ? "" : ` sec-${sec}`}`} aria-label={lockLabel} title={lockLabel} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onSite(e.currentTarget as HTMLElement)}>
+              <Icon name={notOpen ? "info" : sec === "secure" ? "lock" : sec === "insecure" ? "warn" : "globe"} size={13} />
+              {sec === "insecure" && !notOpen && <span class="omni-warn">Not secure</span>}
             </button>}
         {site && <button type="button" class="omni-site" title={`Stop searching ${site.name}`} aria-label={`Stop searching ${site.name}`} onMouseDown={(e) => e.preventDefault()} onClick={leaveSite}><span>{site.name}</span><Icon name="x" size={10} /></button>}
         <input ref={input} type="text" role="combobox" aria-label={site ? `Search ${site.name}` : "Address and search"} aria-expanded={open} aria-controls={open ? "omni-list" : undefined} aria-autocomplete="list"
