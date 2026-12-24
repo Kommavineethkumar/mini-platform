@@ -144,6 +144,21 @@ export function defaultSelection(entries: CatalogEntry[]): string[] {
   return sortFirstParty(entries).filter((e) => !e.installed && DEFAULT_APPS.includes(base(e))).map((e) => e.packageId);
 }
 
+/** What each built-in app is for, in a few plain words: the starter list has one line for each, and an app's own description is a paragraph. */
+const APP_LINES: Record<string, string> = {
+  dashboard: "Your day at a glance", browser: "Tabs, reading and downloads", agent: "Does the work, asks first", notes: "Write, link and share",
+  editor: "Code and text files", terminal: "Command line, kept open", files: "Your folders", sysmon: "What Mini is using", recipes: "Tasks to run again",
+  teamboard: "Tasks, yours or shared", vault: "Passwords and keys", builder: "Make your own app", platform: "Lets the Agent use Mini",
+  canvas: "Sketch together", capital: "Plan your hours", checkin: "Project check-ins", creative: "Brainstorm and vote", focus: "A quiet timer",
+  island: "What is running, up top", moldable: "Look inside a system", portal: "Your organisations", reader: "Read PDFs", remote: "Controls for the app you use",
+  schedule: "Your team's week", "theme-dusk": "A plum theme", voice: "Talk to Mini",
+};
+/** An app's one line on the apps step. One Mini has no words for (an organisation's own) gives the first sentence of its description. */
+export function appLine(e: Pick<CatalogEntry, "packageId" | "name" | "description">): string {
+  const first = (e.description ?? "").split(/(?<=[.!?])\s/)[0]!.replace(/\.$/, "");
+  return APP_LINES[base(e)] ?? first;
+}
+
 /** Order the first-party apps the way the sidebar lists them, then the rest by name. */
 export function sortFirstParty(entries: CatalogEntry[]): CatalogEntry[] {
   const rank = (e: CatalogEntry) => { const i = DEFAULT_APPS.indexOf(base(e)); return i < 0 ? 99 : i; };

@@ -56,9 +56,10 @@ describe("state without colour", () => {
 });
 
 describe("motion", () => {
-  it("stops the welcome screen's words, rings and sheen and the sidebar's light within 5 seconds", () => {
-    const runs = rules(read("onboarding/onboarding.css")).flatMap(({ body: b }) => [...b.matchAll(/animation: (onb-(?:ring|roll|sheen|side-lit|caret)) ([\d.]+)s ([^;]*)/g)]);
-    expect(runs.map((r) => r[1]).sort()).toEqual(["onb-caret", "onb-ring", "onb-roll", "onb-sheen", "onb-side-lit"]);
+  it("stops the sidebar's light and its typing caret within 5 seconds, and nothing in setup's picture loops", () => {
+    expect(read("onboarding/stage.css")).not.toMatch(/animation[^;]*infinite/);
+    const runs = rules(read("onboarding/onboarding.css")).flatMap(({ body: b }) => [...b.matchAll(/animation: (onb-(?:side-lit|caret)) ([\d.]+)s ([^;]*)/g)]);
+    expect(runs.map((r) => r[1]).sort()).toEqual(["onb-caret", "onb-side-lit"]);
     for (const [, name, sec, rest] of runs) {
       expect(rest, name).not.toContain("infinite");
       const times = Number(/(?:^|\s)(\d+)(?=\s|$)/.exec(String(rest).replace(/\([^)]*\)/g, "").replace(/[\d.]+m?s\b/g, ""))?.[1] ?? 1);

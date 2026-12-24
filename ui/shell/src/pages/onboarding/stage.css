@@ -1,0 +1,188 @@
+/* First run's page (docs/design/onboarding-and-tactile-craft.md, section 1.2): one large line and one choice or one form at
+   the left, on Mini's plain ground; at the right a picture of Mini's window that fills in with each choice (Preview.tsx).
+
+   The left side is all kit tokens, so a theme pack, Increase contrast and the rest apply to it as anywhere. Only the
+   picture has colours of its own: a clear sky by day and by night behind the drawn window. */
+
+.onb-stage { --onb-move: cubic-bezier(.3, .9, .25, 1); --onb-r-outer: 20px; --onb-pad: 6px; --onb-r-inner: 14px; --onb-hit: 42px;
+  /* This page's one strong colour is ink: the picture has the colour, and one black button is the next step. */
+  --sys-accent: var(--ink); --accent: var(--ink); --accent-fill: var(--ink-fill); --on-accent: var(--on-ink); --accent-text: var(--ink); --focus-ring: var(--ink);
+  position: relative; z-index: 1; container: onb-page / size; display: block; overflow: hidden; padding: 0; background: transparent; } /* style-ok: the page is the stage; its size decides the two sides */
+.onb-stage > .onb-card { position: absolute; inset-block: 0; inset-inline: 0 auto; width: 49%; max-width: none; max-height: none; box-sizing: border-box; display: flex; flex-direction: column; background: transparent; border: 0; box-shadow: none; border-radius: 0; overflow: hidden; animation: none; /* style-ok: the page is the card */
+  padding: calc(clamp(20px, 5cqh, 48px) + var(--safe-top)) clamp(24px, 3.6cqw, 44px) calc(clamp(16px, 4cqh, 40px) + var(--bottom-inset)) calc(clamp(24px, 5.6cqw, 68px) + var(--safe-left)); } /* style-ok: the margins follow the page's width */
+.onb-stage .onb-step { flex: 1 1 auto; justify-content: center; min-height: 0; }
+/* The welcome page has no fixed row of buttons: in a short window, or with large text, all of it scrolls. */
+.onb-stage[data-step="welcome"] .onb-step { justify-content: flex-start; overflow-y: auto; margin-inline: -8px -14px; padding-inline: 8px 14px; } /* style-ok: room for the focus ring and the scroll bar */
+.onb-stage[data-step="welcome"] .onb-hello { margin-block: auto; }
+
+/* ---------------------------------------------------------------- the picture */
+/* Everything in the drawn window is in em of one size taken from the picture's width, so the drawing keeps its proportions at every
+   window size and does not grow with the person's text size: it is a picture, and the words that matter are beside it. */
+.onb-scene { position: absolute; inset-block: 14px; inset-inline: 49% 14px; forced-color-adjust: none; border-radius: 24px; overflow: hidden; container: onb-scene / size; pointer-events: none; user-select: none; -webkit-user-select: none; /* style-ok: a framed picture beside the words */
+  --w-ground: #fcfcfd; --w-side: #f1f1f4; --w-ink: #17181d; --w-soft: #6d6f7a; --w-line: rgba(20, 22, 40, .11); --w-fill: rgba(20, 22, 40, .06); --w-go: #17181d; --w-on-go: #ffffff; /* style-ok: the drawing's own colours, day */
+  background: linear-gradient(168deg, #6fa3dc 0, #a9cbea 34%, #dfe6ea 62%, #f6dcc0 100%); } /* style-ok: a clear sky */
+.dark .onb-scene { --w-ground: #141417; --w-side: #0c0c0f; --w-ink: #f3f3f6; --w-soft: #9a9aa8; --w-line: rgba(255, 255, 255, .11); --w-fill: rgba(255, 255, 255, .07); --w-go: #f3f3f6; --w-on-go: #17181d; /* style-ok: the drawing's own colours, night */
+  background: linear-gradient(168deg, #101d33 0, #223a5c 40%, #4d4a66 72%, #8a5d56 100%); } /* style-ok: the same sky after sunset */
+.onb-scene::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); } /* style-ok: an edge where the drawn window runs off the picture */
+.onb-win { position: absolute; direction: ltr; left: 9%; top: 11.5%; bottom: 8%; width: 124%; font-size: clamp(8px, 2.24cqw, 15px); display: grid; grid-template-columns: 14em minmax(0, 1fr); overflow: hidden; border-radius: 1.25em; background: var(--w-ground); color: var(--w-ink); line-height: 1.35; /* style-ok: the drawing, in em of the picture */
+  box-shadow: 0 0 0 1px rgba(10, 14, 40, .1), 0 4em 7em -1.5em rgba(16, 20, 60, .45); animation: onb-win-in 800ms var(--onb-move) backwards; } /* style-ok: the drawn window's own shade; it arrives once */
+@keyframes onb-win-in { from { opacity: 0; transform: translate(4%, 3%); } to { opacity: 1; transform: none; } }
+.onb-win :is(h2, p) { margin: 0; } .onb-win em { font-style: normal; } .onb-win small { font-size: .95em; /* style-ok: the drawing is sized in em with its frame */ color: var(--w-soft); }
+.onb-win-art { flex: none; display: block; width: 100%; height: 100%; overflow: hidden; } .onb-win-art > * { width: 100% !important; height: 100% !important; } .onb-win-art > :not(.mini-app-icon) { visibility: hidden; }
+.onb-win-art:empty { display: none; } /* an app that was not picked leaves no gap */
+.onb-win-side { padding: 1.2em 1.1em; background: var(--w-side); min-width: 0; } /* style-ok: the drawing, in em */
+.onb-win-name { display: flex; align-items: center; gap: .55em; font-weight: 650; } /* style-ok: the drawing, in em */
+.onb-win-name > i { flex: none; width: 1.1em; height: 1.1em; border-radius: .3em; background: linear-gradient(135deg, #4f7bff, #2636c9); } /* style-ok: the drawing's own mark */
+.onb-win-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb-win-find { display: flex; align-items: center; gap: .5em; margin-top: 1.1em; height: 2.2em; padding: 0 .7em; border-radius: .6em; background: var(--w-fill); color: var(--w-soft); font-size: .92em; white-space: nowrap; overflow: hidden; } /* style-ok: the drawing, in em */
+.onb-win-pins { display: grid; grid-template-columns: repeat(4, 2.15em); justify-content: space-between; gap: .9em 0; margin-top: 1.3em; } /* style-ok: the drawing, in em */
+.onb-win-pins > span { display: block; width: 2.15em; height: 2.15em; } /* style-ok: the drawing, in em */
+.onb-win-tabs { display: flex; flex-direction: column; gap: .15em; margin-top: 1.4em; color: var(--w-soft); } /* style-ok: the drawing, in em */
+.onb-win-tabs > * { padding: .4em .6em; border-radius: .55em; font-weight: 500; } .onb-win-tabs > b { background: var(--w-ground); color: var(--w-ink); } /* style-ok: the drawing, in em */
+.onb-win-main { min-width: 0; padding: 4.2em 2.6em 0; animation: onb-view-in 520ms var(--onb-move) backwards; } /* style-ok: the drawing, in em; each part of Mini comes in as its step does */
+@keyframes onb-view-in { from { opacity: 0; transform: translateY(1.2em); } to { opacity: 1; transform: none; } }
+.onb-win-main h2 { font-size: 1.9em; font-weight: 650; letter-spacing: -.025em; line-height: 1.2; } /* style-ok: the drawing, in em */
+.onb-win-ask { display: flex; align-items: center; gap: .75em; height: 3.5em; margin-top: 1.5em; padding: 0 1.1em; border-radius: 1em; box-shadow: inset 0 0 0 1px var(--w-line); color: var(--w-soft); font-size: 1.05em; } /* style-ok: the drawing, in em */
+.onb-win-ask > .onb-win-art, .onb-win-list .onb-win-art { width: 1.7em; height: 1.7em; } /* style-ok: the drawing, in em */
+.onb-win-list { margin-top: 1.6em; border-radius: 1em; box-shadow: inset 0 0 0 1px var(--w-line); } /* style-ok: the drawing, in em */
+.onb-win-list > div { display: flex; align-items: center; gap: .8em; padding: .82em 1.1em; border-top: 1px solid var(--w-line); font-weight: 550; } /* style-ok: the drawing, in em */
+.onb-win-list > div:first-child { border-top: 0; }
+.onb-win-list em { margin-left: auto; margin-right: 13.4em; color: var(--w-soft); font-weight: 400; white-space: nowrap; } /* style-ok: clear of the picture's edge, where the window is cut */
+.onb-win-list i { flex: none; width: 1.9em; height: 1.9em; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-weight: 650; font-size: .92em; color: #ffffff; background: hsl(calc(214 + var(--k) * 74), 46%, 46%); } /* style-ok: sample people */
+.onb-win-apps { display: grid; grid-template-columns: repeat(4, 5em); gap: 1.7em 1.1em; margin-top: 1.9em; } /* style-ok: the drawing, in em */
+.onb-win-apps > span { display: flex; flex-direction: column; align-items: center; gap: .6em; text-align: center; font-weight: 550; line-height: 1.2; } /* style-ok: the drawing, in em */
+.onb-win-apps .onb-win-art { width: 3.9em; height: 3.9em; } .onb-win-apps em { font-size: .94em; } /* style-ok: the drawing, in em */
+.onb-win-apps.all > span, .onb-win-pins > span { animation: onb-land 420ms cubic-bezier(.34, 1.45, .5, 1) backwards; } /* style-ok: a picked app lands */
+@keyframes onb-land { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+.onb-win-apps .mini-app-icon, .onb-win-pins .mini-app-icon { transition: opacity var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease); }
+.onb-win [data-state="busy"] .mini-app-icon { opacity: .35; filter: grayscale(1); }
+.onb-scene[data-view="page"] .onb-win-main { padding: 0; }
+.onb-win-bar { display: flex; align-items: center; gap: .9em; height: 3.6em; padding: 0 1.2em; border-bottom: 1px solid var(--w-line); color: var(--w-soft); } /* style-ok: the drawing, in em */
+.onb-win-bar > span { display: flex; align-items: center; gap: .5em; flex: 1; height: 2.2em; margin-right: 15em; padding: 0 .9em; border-radius: .7em; background: var(--w-fill); color: var(--w-ink); } /* style-ok: the drawing, in em */
+.onb-win-doc { display: flex; flex-direction: column; gap: 1em; padding: 3.2em 17em 0 3em; } /* style-ok: the drawing, in em */
+.onb-win-doc > b { height: 1.9em; width: 72%; border-radius: .5em; background: var(--w-ink); opacity: .82; } .onb-win-doc > i { height: .8em; border-radius: .4em; background: var(--w-line); } .onb-win-doc > i.short { width: 64%; } /* style-ok: the drawing, in em */
+.onb-win-doc > div { display: grid; grid-template-columns: 1.6fr 1fr; gap: 1em; margin: .8em 0; } .onb-win-doc u { height: 13em; border-radius: 1em; background: linear-gradient(160deg, #9cc2e6, #e9d9c6); } .onb-win-doc u + u { background: linear-gradient(200deg, #c9dcc4, #7fa58c); } /* style-ok: two sample pictures */
+.dark .onb-win-doc u { opacity: .62; }
+.onb-win-chat { display: flex; flex-direction: column; gap: 1.3em; padding-right: 13.6em; font-size: 1.05em; } /* style-ok: the drawing, in em */
+.onb-win-chat > .you { align-self: flex-end; padding: .7em 1.1em; border-radius: 1.2em 1.2em .35em 1.2em; background: var(--w-fill); font-weight: 550; } /* style-ok: the drawing, in em */
+.onb-win-asks { display: flex; flex-direction: column; gap: .75em; padding: 1.2em; border-radius: 1.1em; box-shadow: 0 0 0 1px var(--w-line), 0 1em 2em -1em rgba(16, 20, 60, .28); } /* style-ok: the drawing, in em */
+.onb-win-asks > span { display: flex; align-items: center; gap: .7em; } .onb-win-asks .onb-win-art { width: 1.9em; height: 1.9em; } /* style-ok: the drawing, in em */
+.onb-win-asks > div { display: flex; gap: .55em; margin-top: .3em; } .onb-win-asks i { padding: .55em 1.2em; border-radius: .7em; font-style: normal; font-weight: 600; box-shadow: inset 0 0 0 1px var(--w-line); } .onb-win-asks i.go { background: var(--w-go); color: var(--w-on-go); box-shadow: none; } /* style-ok: the drawing, in em */
+
+/* ---------------------------------------------------------------- the words */
+.onb-stage :is(.onb-head, .onb-body, .onb-foot, .onb-hello) { padding-inline: 0; }
+.onb-stage .t-head { margin: 0; font-size: calc(clamp(26px, 3cqw, 36px) * var(--text-scale)); line-height: 1.06; letter-spacing: -.035em; font-weight: 640; text-wrap: balance; } /* style-ok: the one large line of each step */
+.onb-stage .onb-hero-title { font-size: calc(clamp(32px, 4.1cqw, 48px) * var(--text-scale)); line-height: 1.02; letter-spacing: -.04em; } /* style-ok: the welcome line */
+.onb-stage .onb-lede { margin: var(--sp-3) 0 0; max-width: 44ch; font-size: var(--fs-lead); line-height: 1.5; text-align: start; }
+.onb-stage .onb-ask { display: inline; }
+.onb-where { margin-bottom: var(--sp-3); font-size: var(--fs-body); font-weight: var(--fw-medium, 500); color: var(--muted); }
+.onb-stage .onb-head { padding-block: 0 var(--sp-1); }
+.onb-stage .onb-body { flex: 0 1 auto; gap: var(--sp-35); padding-block: var(--sp-5) var(--sp-4); margin-inline: -8px -14px; padding-inline: 8px 14px; } /* style-ok: room for the edges and focus rings of what scrolls */
+.onb-stage .onb-body > p { margin: 0; }
+.onb-stage .onb-body .mini-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; } /* four tabs in half a window: they slide on their own, and the page never does */
+.onb-stage .onb-body .mini-seg::-webkit-scrollbar { display: none; }
+.onb-stage .onb-body .mini-seg:has(> button:nth-of-type(4)) > button { flex: none; padding-inline: var(--sp-15); }
+.onb-stage .onb-foot { border-top: 0; background: transparent; justify-content: flex-start; flex-wrap: wrap; gap: var(--sp-15); padding-block: var(--sp-3) var(--sp-1); }
+.onb-stage :is(.onb-foot .btn, .onb-act:not(.sm)) { min-height: var(--onb-hit); padding-inline: 18px; border-radius: var(--c-btn-r, var(--r-xl)); font-size: calc(14px * var(--text-scale)); font-weight: var(--fw-semibold); gap: var(--sp-2); } /* style-ok: the stage's own button size */
+.onb-stage .onb-foot .btn.ghost { padding-inline: var(--sp-3); color: var(--muted); font-weight: var(--fw-medium, 500); }
+.onb-stage .onb-foot .btn.ghost:hover:not(:disabled) { color: var(--ink); }
+.onb-stage .inp { --field-h: 42px; border-radius: var(--c-field-r, var(--r-xl)); padding-inline: var(--sp-35); font-size: var(--fs-title); } /* style-ok: fields at the stage's size */
+.onb-stage[data-step="workspace"] .inp { --field-h: 58px; font-size: calc(21px * var(--text-scale)); font-weight: 600; letter-spacing: -.015em; padding-inline: 18px; border-radius: var(--c-field-r, 16px); } /* style-ok: the one field of its step is as large as what it names */
+
+/* The named steps stay for screen readers; "Step 2 of 5" says it to everyone else. */
+.onb-stage .onb-dots { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } /* style-ok: kept for screen readers only */
+/* The lab's backdrop has no picture: a line across the top says how far along setup is. */
+.onb-progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 2; background: var(--hair); overflow: hidden; } /* style-ok: a hairline of progress */
+.onb-progress > i { display: block; height: 100%; background: var(--sys-accent); transform-origin: left center; transition: transform 700ms var(--onb-move); } /* style-ok: the line grows with each step */
+:root[dir="rtl"] .onb-progress > i { transform-origin: right center; }
+
+/* ---------------------------------------------------------------- choices: one list with hairlines, a row each, the chosen row open */
+.onb-stage .onb-hello { align-items: stretch; text-align: start; gap: 0; padding-block: 0; min-height: 0; }
+.onb-stage .onb-hello > * { animation: none; }
+.onb-stage :is(.onb-bento, .onb-modes, .onb-choices) { display: flex; flex-direction: column; gap: 0; width: 100%; max-width: none; margin: 0; border-top: 1px solid var(--hair); }
+.onb-stage .onb-bento { margin-top: clamp(18px, 3.6cqh, 32px); } /* style-ok: closes up in a short window */
+.onb-stage :is(.onb-mode-card, .onb-engine) { padding: 0; background: transparent; box-shadow: none; border-radius: 0; border-bottom: 1px solid var(--hair); }
+.onb-stage :is(.onb-mode-card, .onb-engine)::after { display: none; }
+.onb-stage .onb-mode-hit { flex: none; gap: var(--sp-35); padding: var(--sp-4) 0; align-items: flex-start; min-height: 0; border-radius: var(--r-md); }
+.onb-stage .onb-engine { gap: var(--sp-35); padding: var(--sp-4) 0; }
+.onb-stage :is(.onb-mode-hit, .onb-engine) :is(.onb-tile, .lead-tile) { display: none; }
+/* The ring stands clear of the mark at the row's edge. */
+.onb-stage :is(.onb-mode-card:has(> .onb-mode-hit:focus-visible), .onb-engine:focus-visible, .onb-app:focus-visible) { outline: none; }
+.onb-stage :is(.onb-mode-card:has(> .onb-mode-hit:focus-visible), .onb-engine:focus-visible, .onb-app:focus-visible)::after { content: ""; display: block; position: absolute; inset: 1px -7px; border: 2px solid var(--focus-ring); border-radius: var(--r-md); box-shadow: none; opacity: 1; pointer-events: none; } /* style-ok: just inside the page's 8px gutter */
+/* The ring that marks the choice leads the row, as on any list of choices, and fills with a dot. */
+.onb-stage .onb-pick { order: -1; margin-top: 2px; } /* style-ok: on the first line's height */
+.onb-stage .onb-pick > svg { display: none; }
+.onb-stage .onb-pick::before { inset: 3px; background: var(--ink); }
+.onb-stage :is(.onb-mode-card.on, .onb-engine[aria-checked="true"]) .onb-pick { border-color: var(--ink); }
+.onb-stage :is(.onb-mode-card:not(.on), .onb-engine:not([aria-checked="true"], [aria-disabled="true"])):hover .onb-pick { border-color: var(--ink); }
+.onb-stage .onb-mode-tx b { font-size: var(--fs-lead); letter-spacing: -.01em; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
+.onb-stage .onb-mode-tx .muted { font-size: var(--fs-body); }
+.onb-stage .onb-lead-tag { font-size: var(--fs-sm); font-weight: var(--fw-regular); letter-spacing: 0; color: var(--muted); }
+.onb-stage .onb-path-more { gap: var(--sp-3); padding: 0 0 var(--sp-5) 32px; } /* style-ok: under the words, past the ring */
+.onb-stage .onb-path-more .onb-fine { display: block; }
+
+/* ---------------------------------------------------------------- the starter apps: a list to tick; the picture answers */
+.onb-stage .onb-apps { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--hair); }
+.onb-stage .onb-app { position: relative; gap: var(--sp-3); min-height: 41px; padding: var(--sp-1) 0; border-radius: 0; background: none; box-shadow: none; border-bottom: 1px solid var(--hair); }
+.onb-stage .onb-app .mini-app-icon { transition: opacity var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }
+.onb-stage .onb-app:not(.on) .mini-app-icon { filter: grayscale(1); opacity: .5; }
+/* The name and its line stand on one row, and the line goes under the name where they do not both fit: it is never cut short. */
+.onb-stage .onb-app .tx { flex-flow: row wrap; align-items: baseline; gap: 0 var(--sp-25); }
+.onb-stage .onb-app .nm { flex: none; font-size: var(--fs-title); }
+.onb-stage .onb-app .ds { display: block; font-size: var(--fs-body); overflow: visible; }
+.onb-stage .onb-app .ck { width: 18px; height: 18px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1.5px var(--ctl-line); color: var(--on-accent); } /* style-ok: the empty box is a control outline, not a shadow */
+.onb-stage .onb-app.on .ck { background: var(--accent-fill); box-shadow: none; }
+.onb-stage .onb-app[aria-disabled="true"] .ck { width: auto; background: none; }
+.onb-stage .onb-body > .btn.ghost.sm { align-self: flex-start; margin-inline-start: calc(-1 * var(--sp-2)); color: var(--muted); }
+
+/* ---------------------------------------------------------------- setting up, then done */
+/* The picture shows each app land, and the line of progress says how many: the rows are for screen readers, and for the eye only when
+   an app needs something (a review, or it failed). The lab's backdrop has no picture, so there every row shows. */
+.onb-stage:not(.has-backdrop) .onb-row:is([data-state="waiting"], [data-state="installing"], [data-state="installed"]) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); } /* style-ok: kept for screen readers only */
+.onb-stage .onb-list:has(.onb-row) { position: relative; }
+.onb-stage .onb-rows { grid-template-columns: repeat(auto-fill, minmax(calc(76px * var(--text-scale)), 1fr)); gap: var(--sp-4) var(--sp-15); } /* style-ok: the pictures' own grid */
+.onb-stage .onb-row { position: relative; flex-direction: column; justify-content: flex-start; gap: var(--sp-15); min-width: 0; min-height: 0; padding: 0; background: none; box-shadow: none; text-align: center; }
+.onb-stage .onb-row-nm { flex: none; max-width: 100%; font-weight: var(--fw-medium, 500); white-space: normal; overflow-wrap: break-word; }
+.onb-stage .onb-row > :first-child { transition: opacity var(--dur-slow) var(--ease), transform 420ms cubic-bezier(.34, 1.45, .5, 1); } /* style-ok: an app lands as it is ready */
+.onb-stage .onb-row[data-state="waiting"] > :first-child { opacity: .35; transform: scale(.86); }
+.onb-stage .onb-row[data-state="installing"] > :first-child { opacity: .7; transform: scale(.92); }
+.onb-stage .onb-row[data-state="installed"] .onb-st > span:first-child { position: absolute; top: -5px; left: calc(50% + 12px); width: 20px; height: 20px; border-radius: var(--r-round); align-items: center; justify-content: center; background: var(--accent-fill); color: var(--on-accent) !important; } /* style-ok: the tick sits on the picture's corner */
+.onb-conn { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; font-size: var(--fs-body); }
+.onb-dest { display: block; }
+
+/* ---------------------------------------------------------------- how a step comes in: the words, then what it holds, then the buttons */
+.onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot) { animation: onb-rise-in 520ms var(--onb-move) backwards; } /* style-ok: stage motion */
+.onb-stage .onb-step .onb-body, .onb-stage .onb-hello > :nth-child(2) { animation-delay: 70ms !important; } /* style-ok: stagger */
+.onb-stage .onb-step .onb-foot, .onb-stage .onb-hello > :nth-child(n + 3) { animation-delay: 140ms; } /* style-ok: stagger */
+@keyframes onb-rise-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+
+/* ---------------------------------------------------------------- narrow windows: the picture becomes a band above the words */
+@container onb-page (max-width: 820px) {
+  .onb-stage > .onb-card { inset: clamp(84px, 23cqh, 200px) 0 0 0; width: auto; padding-block-start: clamp(16px, 3.4cqh, 32px); } /* style-ok: the words take the page's width under the picture */
+  .onb-stage .onb-step { justify-content: flex-start; }
+  .onb-scene { inset: 10px 10px auto 10px; height: calc(clamp(84px, 23cqh, 200px) - 10px); border-radius: 18px; } /* style-ok: the same picture as a band: the top of the window */
+  .onb-win { left: 8%; top: 18%; bottom: auto; width: max(84%, 49em); height: 44em; font-size: clamp(8px, 1.7cqw, 12px); } /* style-ok: the window's top edge, whole from side to side where it fits */
+  .onb-win-main { padding-top: 1.8em; } .onb-win-list em, .onb-win-bar > span { margin-right: 0; } .onb-win-chat { padding-right: 0; } /* style-ok: the drawing, in em; here the window is whole */
+  .onb-stage[data-step="welcome"] .onb-hello { margin-block: 0 auto; }
+}
+/* Too short for a picture and the words: the words have the page. */
+@container onb-page (max-width: 820px) and (max-height: 480px) {
+  .onb-scene { display: none; }
+  .onb-stage > .onb-card { inset: 0; }
+}
+
+/* ---------------------------------------------------------------- reduced motion, forced colours */
+:root[data-motion="reduced"] .onb-win .mini-app-icon { transition: none; }
+:root[data-motion="reduced"] .onb-stage .onb-row > :first-child { transition: none; }
+:root[data-motion="reduced"] .onb-progress > i { transition: none; }
+:root[data-motion="reduced"] :is(.onb-win, .onb-win-main, .onb-win-apps.all > span, .onb-win-pins > span, .onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .onb-win .mini-app-icon { transition: none; }
+  :root:not([data-motion="full"]) .onb-stage .onb-row > :first-child { transition: none; }
+  :root:not([data-motion="full"]) .onb-progress > i { transition: none; }
+  :root:not([data-motion="full"]) :is(.onb-win, .onb-win-main, .onb-win-apps.all > span, .onb-win-pins > span, .onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
+}
+@media (forced-colors: active) {
+  .onb-stage :is(.onb-mode-card.on, .onb-engine[aria-checked="true"]) .onb-pick::before { background: Highlight; forced-color-adjust: none; }
+  .onb-stage .onb-app.on .ck { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+}
