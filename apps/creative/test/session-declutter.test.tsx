@@ -181,7 +181,12 @@ it("offers to put a card on screen to the host of a running session", async () =
   await open();
   expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
   await click(named(cardOf("Hack week"), "More for Hack week"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Send to…", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "More for this card", "Delete"]);
+  // The ways on wait one step behind, and Back returns to the row that opened them.
+  await click(item("More for this card"));
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Make an app from this", "Send to…"]);
+  await click(item("Back"));
+  expect(document.activeElement?.textContent?.trim()).toBe("More for this card");
 });
 
 it("does not label a pending edit to the spotlighted card as what everyone sees", async () => {

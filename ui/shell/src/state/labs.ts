@@ -455,7 +455,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -2512,8 +2512,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "appdates",
     name: "Dates from your apps",
-    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick. Press one to open it in its app. Only you see them.",
-    where: "Schedule, More menu: Dates from your apps…",
+    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick, and when you ask the launcher about a day. Press one to open it in its app. Only you see them.",
+    where: "Schedule, More menu: Dates from your apps…; the launcher: \"friday\", \"next week\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
   },
   {
@@ -2578,6 +2578,13 @@ export const LABS: readonly Lab[] = [
     sentence: "One list of what you said you would do, over all of your meetings: what is due first, then the rest. Tick a step off there or in the event, make it a task, or open the meeting it came from. What others took on in your meetings is below it.",
     where: "Schedule, More, \"Your next steps…\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsNextSteps" },
+  },
+  {
+    id: "findSaid",
+    name: "Find what was said",
+    sentence: "Searching your schedule also finds what was written down in its meetings: decisions, next steps and what there was to talk about. Each line says which meeting it is from, and a press opens it.",
+    where: "Schedule, type in the search at the top",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsFindSaid" },
   },
   {
     id: "todos",
@@ -2841,7 +2848,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "sharedfiles",
     name: "Shared files",
-    sentence: "Put a copy of a file where your team can look at it, comment on it and save their own copy. Your file stays where it is, nothing is shared until you press Share, and you can stop at any time. When you update a shared file, teammates see what changed. You can also ask teammates for a file.",
+    sentence: "Put a copy of a file where your team can look at it, comment on it and save their own copy. Your file stays where it is, nothing is shared until you press Share, and you can stop at any time. Teammates see what changed when you update it, and you can ask them for a file. Send to… in other apps puts words there too.",
     where: "Files, in a team workspace: a file's More, \"Share with …\"; the folder's More, \"Shared files\", with \"Ask for a file…\" in it; and \"Share with …\" under the list with several files picked",
     switch: { kind: "app", app: FILES_APP, key: "labsShelf" },
   },

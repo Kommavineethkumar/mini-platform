@@ -42,8 +42,10 @@ const loadGoal = () => import("./GoalPanel");
 const loadGoalEdit = () => import("./GoalDialog");
 const loadParts = () => import("./DayPartsLine");
 
-/** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
-export const catalogOpen = signal(true);
+/** Beside the grid the catalog takes nothing from it. In a narrow pane it stands above it (styles.css, 700px) and would push the widgets a person came to change out of sight. */
+const besideGrid = (): boolean => { try { return !window.matchMedia("(max-width: 700px)").matches; } catch { return true; } };
+/** The catalog panel in edit mode (open by default where it fits beside the grid; "Add widget" shows or hides it). */
+export const catalogOpen = signal(besideGrid());
 
 /** True when "E" should enter or leave edit mode: a bare E typed outside any text field. */
 export function isEditKey(e: KeyboardEvent): boolean {
@@ -69,7 +71,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       {calmOn && calmMod && <calmMod.CalmToggle store={store} />}
       {editing && !fixed ? (
         <KitToolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns">
-          {store.canUndo.value && <ToolbarButton kind="ghost" icon="history" title="Undo your last change" keyshortcuts="Meta+Z Control+Z" onClick={() => { store.undo(); if (!store.canUndo.value) toBar(); }}>Undo</ToolbarButton>}
+          {store.canUndo.value && <ToolbarButton kind="ghost" icon="undo" title="Undo your last change" keyshortcuts="Meta+Z Control+Z" onClick={() => { store.undo(); if (!store.canUndo.value) toBar(); }}>Undo</ToolbarButton>}
           <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>
           <ToolbarButton kind="plain" title="Done (E)" keyshortcuts="E" onClick={() => { store.editing.value = false; void store.flush(); }}>Done</ToolbarButton>
           <EditMore store={store} />

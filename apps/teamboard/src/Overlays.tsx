@@ -90,7 +90,7 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, lef
   return (
     <Dialog title="Share a snapshot" sub={`A read-only copy of this board for members of ${who}.`} width={440}
       canEscape={canDismissPassively} onClose={() => { if (canDismissPassively()) close(); }}
-      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void share()} disabled={busy || isComposing || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" icon="share" onClick={() => void share()} disabled={busy || isComposing || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
       <div class="tb-share">
         <Field label="Title" value={title} onInput={changeTitle} disabled={busy}
           onCompositionStart={() => { if (!sending.current) { composing.current = true; setComposing(true); } }}

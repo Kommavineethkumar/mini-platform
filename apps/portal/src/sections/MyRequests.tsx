@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { toPortalError } from "../host";
 import { bare, fmtDate, plural } from "../util";
@@ -15,6 +15,7 @@ import { useWaiting } from "../waiting";
 import { MyAiSpend } from "./MyAiSpend";
 import { Fold } from "../fold";
 import { AGENT_STATUS, SUBMISSION_STATUS, statusChoices, statusPicked, type StatusChoice } from "../submissionfilter";
+import type { AgentRequest, Listing } from "../types";
 import { answered, Arrive, Panel, Rows, TableRows } from "../moves";
 
 export function MyRequests() {
@@ -33,6 +34,9 @@ function ScopedMyRequests() {
   const tabs = useRef<HTMLDivElement>(null);
   useEffect(() => { if (tab === "handoffs") tabs.current?.querySelector('[aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [tab]);
   const offered = useWaiting().offers.waiting.length;
+  // Under 600 px what was asked, its state and its button keep the row; the rest goes under the name.
+  const [box, width] = useWidth<HTMLDivElement>();
+  const narrow = width > 0 && width < 600;
   const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
   const rememberWithdrawal = (key: string, notice: string) => setWithdrawalChecks(current => ({ ...current, [key]: notice }));
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
@@ -43,6 +47,9 @@ function ScopedMyRequests() {
     return { access, devices };
   }, [s.account, org], false, ["members"]);
   const nameOf = usePackageNames((subs.data ?? []).filter((l) => !l.name).map((l) => l.packageId));
+  const withdraw = (l: Listing) => l.status === "pending" ? <SubmissionWithdraw key={JSON.stringify([l.id, l.version, l.scopeKind, l.scopeId, l.name])} account={s.account} id={l.id}
+    name={l.name ?? nameOf(l.packageId)} onChanged={subs.reload} /> : null;
+  const agentStatus = (r: AgentRequest) => r.status === "pending" ? <Pill kind="warn" dot>Waiting</Pill> : <StatusPill status={r.status} />;
   const accessFresh = !asked.loading && !asked.error && asked.data?.access;
   const submitted = !subs.loading && !subs.error ? subs.data : undefined;
   const agentRequests = !agent.loading && !agent.error ? agent.data : undefined;
@@ -63,7 +70,7 @@ function ScopedMyRequests() {
       <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."} />
       <div ref={tabs} class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: offered ? `Run handoffs (${offered})` : "Run handoffs" }]} /></div>
       <MyAiSpend org={org} />
-      <Panel shows={tab}>
+      <Panel shows={tab} box={box}>
       {tab === "all" ? (
         <Async res={asked}>
           {(d) => {
@@ -91,16 +98,18 @@ function ScopedMyRequests() {
         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
           {(all) => { const choices = statusChoices(all.map((l) => l.status), SUBMISSION_STATUS), picked = statusPicked(status, choices); const rows = picked ? all.filter((l) => l.status === picked) : all; return (<>
             <StatusChips choices={choices} value={picked} total={all.length} onChange={setStatus} />
-            <TableRows keys={rows.map((l) => l.id)} view={picked}><Table label="My submissions" rows={rows} columns={[
+            <TableRows keys={rows.map((l) => l.id)} view={picked}><Table label="My submissions" rows={rows} columns={narrow ? [
+              { key: "app", title: "App", render: (l: Listing) => <div class="portal-cell"><b>{l.name ?? nameOf(l.packageId)}</b><span class="muted">{l.version} · {scopeLabel(s, l.scopeKind, l.scopeId)} · {ago(l.requestedAt)}</span>{l.note && <span class="muted">Note: {l.note}</span>}</div> },
+              { key: "status", title: "Status", width: 104, render: (l: Listing) => <StatusPill status={l.status} /> },
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: withdraw },
+            ] : [
               { key: "app", title: "App", render: (l) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b> },
               { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
               { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
               { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
               { key: "note", title: "Note from reviewer", render: (l) => <span class="muted">{l.note ?? ""}</span> },
               { key: "at", title: "Sent", width: 100, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
-              { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: (l) => l.status === "pending" ? <SubmissionWithdraw
-                key={JSON.stringify([l.id, l.version, l.scopeKind, l.scopeId, l.name])} account={s.account} id={l.id}
-                name={l.name ?? nameOf(l.packageId)} onChanged={subs.reload} /> : null },
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: withdraw },
             ]} /></TableRows>
           </>); }}
         </Async>
@@ -110,10 +119,14 @@ function ScopedMyRequests() {
         <Async res={agent} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="agent" title="No agent requests" sub="When your agent needs an admin's approval, the request is routed there and shows up here." />}>
           {(all) => { const choices = statusChoices(all.map((r) => r.status), AGENT_STATUS), picked = statusPicked(status, choices); return (<>
             <StatusChips choices={choices} value={picked} total={all.length} onChange={setStatus} />
-            <Table label="Agent requests" rows={picked ? all.filter((r) => r.status === picked) : all} columns={[
+            <Table label="Agent requests" rows={picked ? all.filter((r) => r.status === picked) : all} columns={narrow ? [
+              { key: "what", title: "Request", render: (r: AgentRequest) => <div class="portal-cell"><b>{r.summary}</b><span class="muted">{ago(r.createdAt)}</span>{r.note && <span class="muted">Note: {r.note}</span>}</div> },
+              { key: "risk", title: "Risk", width: 76, render: (r: AgentRequest) => <RiskPill risk={r.risk} /> },
+              { key: "status", title: "Status", width: 104, render: agentStatus },
+            ] : [
               { key: "what", title: "Request", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.summary}</b> },
               { key: "risk", title: "Risk", width: 90, render: (r) => <RiskPill risk={r.risk} /> },
-              { key: "status", title: "Status", width: 120, render: (r) => r.status === "pending" ? <Pill kind="warn" dot>Waiting</Pill> : <StatusPill status={r.status} /> },
+              { key: "status", title: "Status", width: 120, render: agentStatus },
               { key: "note", title: "Note from admin", render: (r) => <span class="muted">{r.note ?? ""}</span> },
               { key: "at", title: "Sent", width: 100, render: (r) => <span class="muted">{ago(r.createdAt)}</span> },
             ]} />
