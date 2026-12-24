@@ -175,6 +175,7 @@ export type LabId =
   | "designpick"
   | "partcode"
   | "yourpage"
+  | "pageafter"
   | "practice"
   | "pagechecks"
   | "testrows"
@@ -3329,6 +3330,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Only you see a chat's board, unless you pick a shared one. The Agent reads what you change there. A chat opens its board when you press Canvas; a setting can start one for longer tasks, or for every task.",
     where: "Agent chats, with Canvas installed",
     switch: { kind: "app", app: AGENT_APP, key: "labsLiveBoard" },
+  },
+  // What a run did to the page the person is building: the Browser keeps how it looked and looks again (`coding.look`,
+  // apps/agent/src/ui/pageafter, apps/browser/src/sites/looks.ts).
+  {
+    id: "pageafter",
+    name: "Your page after a change",
+    sentence: "When the Agent changed files, its chat shows the page you are building before and now, and how many errors it has. Only for a page from this computer that is open in the Browser. The pictures are for you: no model gets them.",
+    where: "Agent, under an answer that changed files",
+    switch: { kind: "app", app: AGENT_APP, key: "labsPageAfter" },
   },
   // The same boards for agents that connect to Mini over MCP. A switch of Canvas's own: it answers them, and cannot read the Agent's settings
   // (apps/canvas/src/outside.ts).

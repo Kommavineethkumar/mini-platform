@@ -17,6 +17,7 @@ import { installLinkOpen } from "./ui/openLink";
 import { installItemOpen } from "./ui/ItemRefLink";
 import { installFileOpen } from "./ui/openPlace";
 import { installToTerminal } from "./ui/toTerminal";
+import { installPageWatch } from "./ui/pageafter/watch";
 import { publishSidebar } from "./ui/sidebar";
 import { watchKinMoved } from "./ui/kinMovedHeard";
 import { offerWhereFrom } from "./ui/whereFromAsk";
@@ -104,6 +105,7 @@ async function boot() {
   // So does an item of the team, in its own app.
   installItemOpen(c);
   installToTerminal(c, runShown);
+  installPageWatch(c);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
   // twenty-two), and the SDK keeps no command for a listener that comes later. It answers whether it followed each, so the

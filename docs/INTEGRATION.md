@@ -383,6 +383,20 @@ last and keeps it in memory. After the next save that a page takes in, `after.lo
 page itself. `picture` with `{ id }` answers that part before and after as two small pictures (`parseSitePicture`), or `{ ok: false }`.
 A provider of 1.0 does not know them, answers `{ ok: false }` and sends no `look`: the Editor then shows words only. `ui/shell/src/state/siteMixed.test.ts` runs the real broker with both sides of the shapes.
 
+## `coding.look`: a frame link for what the Agent did to the page being built
+
+Status: v1.0, 2026-12, part of "Your page after a change" (Labs). The shapes and parsers are `@mini/sdk/page-look`
+(`sdk/js/src/pageLook.ts`). The Browser provides it, the Agent consumes it, `optional`, only while its switch `labsPageAfter` is on;
+any other consumer is `refused`. It is for the person's eyes: the Agent's window draws it, and neither a model nor a tool gets it.
+`hold` with `{ key }` (a chat's id) says that a run begins: the Browser keeps in memory how the two pages from this computer used
+last look. `turn` with `{ key, files }` says that it ended and wrote these files: each page that took the code in, by itself or by
+being loaded again (never one with something typed into it), is compared. `picture` with `{ key }` answers the part that is otherwise
+before and after, and `show` brings the page forward. The state is `{ v: 1, looks }`, one for each key that has something to say:
+`key`, `address` (host and path), `look` (`changed` or `same`), `errors` (a count, never their words) and `at`. Six keys are kept and
+all of it goes when the Agent closes the link. Private tabs, agents' tabs and pages from anywhere else are never in it. A page
+that did not take the code in is not spoken of. No provider, `down` or a timeout: the Agent shows nothing.
+`ui/shell/src/state/lookMixed.test.ts` runs the real broker with both sides of the shapes.
+
 ## `work.cards`: a frame link for the cards a session has now
 
 Status: v1.0, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "New cards from the

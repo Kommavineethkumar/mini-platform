@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { siteScript } from "./live";
+import { siteScript } from "./read";
 
 type Look = { born: number; hot: number; live: boolean; ready: boolean; uses: boolean; moved: number; overlay: { words: string; place: string } | null; blank: boolean };
 // biome-ignore lint/security/noGlobalEval: the script runs as a page runs it

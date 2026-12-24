@@ -3,53 +3,28 @@
 // short script (page/site.js) and the engine's own log; nothing is written into it, and nothing is kept once the Editor is gone.
 import { effect } from "@preact/signals";
 import { fitSites, type Site, type SiteAfter, type SiteError, type SitesState } from "@mini/sdk/site";
-import { onThisComputer } from "../core/onThisComputer";
-import type { Tab } from "../core/types";
 import { mini } from "../mini";
 import { control, evalIn, pages, visible } from "../pages";
-import { asData, bodyOf } from "../partcode/page/raw";
-import realSource from "../partcode/page/real.js?raw";
 import { activeTab, dispatch, tabs } from "../state";
 import { FORM_DIRTY_SCRIPT } from "../tabManager";
 import { wv, type WebviewEvent } from "../webview";
-import { addressOf, errorsOf, type Overlay, type Said, saidSince } from "./core";
-import ringSource from "./page/ring.js?raw";
-import siteSource from "./page/site.js?raw";
-import { type Picture, pictureOf, placeOf, type Seen, seenIn, shoot, type Shot } from "./shots";
+import { addressOf, errorsOf, type Said, saidSince } from "./core";
+import { beside, lookAt, num, ownPages, ringOn, shotOf, siteScript, str } from "./read";
+import { type Picture, pictureOf, type Seen, type Shot } from "./shots";
 
 const MAX = 4, POLL_MS = 120, QUIET_MS = 300;
 /** How long a page that takes in new code by itself may need to build it, and one that cannot may need to be loaded again by its own tool. */
 const BUILD_MS = 4000, ALONE_MS = 500, LOAD_MS = 8000;
 /** How often the page used last, and any with errors, is looked at. */
 const AGAIN_MS = 2000;
-/** What a page needs to draw new code, and how far apart the two pictures are that tell what moves by itself. */
-const DRAW_MS = 350, MOVES_MS = 250;
-/** Longer pages are looked at only where they are in sight: a picture of all of it would take too long. In its own px. */
-const LONG = 7000;
 
-interface Look { born: number; hot: number; live: boolean; ready: boolean; moved: number; uses: boolean; overlay: Overlay | null; blank: boolean; high: number }
 interface Page { wvId: string; url: string; at: number; busy: boolean; errors: SiteError[]; total: number; after?: Site["after"]; /** A read is going, and another one was asked for. */ reading: boolean; again: boolean; /** Reads in a row that the page did not answer. */ missed: number; /** What the build shows over it. */ over: string; /** How it looked when the person began to change a file, and what the last save changed. */ was?: Shot; seen?: Seen }
-
-const REAL = bodyOf(realSource), SCRIPT = bodyOf(siteSource);
-export const siteScript = (ask: Record<string, unknown>): string => `${SCRIPT}(${asData(ask)}, ${ask.do === "find" ? REAL : "null"})`;
-
-const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
-/** What the script answered, checked: a page can patch anything it uses. */
-function lookOf(v: unknown): Look | null {
-  const o = v as Record<string, unknown> | null, over = o?.overlay as Record<string, unknown> | null | undefined;
-  if (!o || typeof o !== "object" || !num(o.born)) return null;
-  const words = str(over?.words, 1000);
-  return { born: num(o.born), hot: num(o.hot), live: o.live === true, ready: o.ready === true, moved: num(o.moved), uses: o.uses === true, overlay: words ? { words, place: str(over?.place, 1000) } : null, blank: o.blank === true, high: num(o.high) };
-}
 
 export interface SitesDeps {
   publish(state: SitesState): void;
   now?(): number;
   sleep?(ms: number): Promise<void>;
 }
-
-const mine = (t: Tab): boolean => !t.private && !t.agent && !!pages.value[t.id]?.wvId && onThisComputer(t.url);
 
 export class Sites {
   private readonly known = new Map<string, Page>();
@@ -101,7 +76,7 @@ export class Sites {
   /** The person begins to change a file: how the page they are building looks now. Of the page used last, and only of one. */
   before(): void {
     const [id, p] = [...this.known][0] ?? [];
-    if (id && p && !p.busy && !p.total) void this.shot(id, p).then((s) => { if (s && this.known.get(id) === p && !this.checking.has(id)) p.was = s; });
+    if (id && p && !p.busy && !p.total) void shotOf(id, p.wvId).then((s) => { if (s && this.known.get(id) === p && !this.checking.has(id)) p.was = s; });
   }
   /** The part the last save changed, before and after. */
   picture(id: string): Picture | null {
@@ -112,7 +87,7 @@ export class Sites {
   // ---- which pages
 
   private follow(): void {
-    const here = tabs.value.tabs.filter(mine).sort((a, b) => b.lastActive - a.lastActive).slice(0, MAX), ids = new Set(here.map((t) => t.id));
+    const here = ownPages(MAX), ids = new Set(here.map((t) => t.id));
     for (const id of this.known.keys()) if (!ids.has(id)) this.known.delete(id);
     // The one used last first.
     for (const t of here) {
@@ -143,10 +118,6 @@ export class Sites {
 
   // ---- how a page is
 
-  private async look(id: string, ask: Record<string, unknown>): Promise<Look | null> {
-    return lookOf(await evalIn<unknown>(id, siteScript(ask)).catch(() => null));
-  }
-
   private readSoon(id: string, ms: number): void {
     clearTimeout(this.soon.get(id));
     this.soon.set(id, setTimeout(() => { this.soon.delete(id); void this.read(id); }, ms));
@@ -159,7 +130,7 @@ export class Sites {
     if (p.reading) { p.again = true; return; }
     p.reading = true;
     try {
-      const now = await this.look(id, { do: "look" });
+      const now = await lookAt(id, { do: "look" });
       // It is still on its way, or runs no scripts.
       if (!now && this.known.get(id) === p && p.missed++ < 5) { this.readSoon(id, 500); return; }
       if (now) p.missed = 0;
@@ -204,35 +175,24 @@ export class Sites {
 
   /** Another tool, or the Agent, may have changed the code: no event says that a page took it in, or that its build broke. */
   private async changed(id: string, p: Page): Promise<void> {
-    const now = await this.look(id, { do: "look" });
+    const now = await lookAt(id, { do: "look" });
     if (now && this.known.get(id) === p && (Math.max(now.born, now.hot) > p.at || (now.overlay?.words ?? "") !== p.over)) this.readSoon(id, QUIET_MS);
   }
 
   // ---- how it looks
 
-  private async shot(id: string, p: Page): Promise<Shot | null> {
-    const now = await this.look(id, { do: "look" });
-    return now && !now.blank && !now.overlay ? shoot(p.wvId, now.high > LONG) : null;
-  }
-
   /** Beside how it looked before the change: said, and shown on the page itself while that is in sight. */
   private async compare(id: string, save: string): Promise<void> {
     const p = this.known.get(id), was = p?.was;
     if (!p || !was) return;
-    const still = () => this.known.get(id) === p && save === this.save && !this.closed;
-    await this.sleep(DRAW_MS);
-    const one = still() ? await this.shot(id, p) : null;
-    if (!one) return;
-    await this.sleep(MOVES_MS);
-    const two = still() ? await this.shot(id, p) : null;
-    if (!still() || !p.after || p.after.save !== save) return;
-    const seen = seenIn(was, one, two), sight = visible.peek() && activeTab.peek()?.id === id;
-    p.was = one;
-    if (seen) p.seen = seen; else delete p.seen;
-    p.after = { ...p.after, look: seen ? "changed" : "same", ...(sight ? { sight: true as const } : {}) };
+    const r = await beside(id, p.wvId, was, () => this.known.get(id) === p && save === this.save && p.after?.save === save && !this.closed, this.sleep);
+    if (!r || !p.after) return;
+    const sight = visible.peek() && activeTab.peek()?.id === id;
+    p.was = r.now;
+    if (r.seen) p.seen = r.seen; else delete p.seen;
+    p.after = { ...p.after, look: r.seen ? "changed" : "same", ...(sight ? { sight: true as const } : {}) };
     this.tell();
-    const at = seen && sight ? placeOf(seen) : null;
-    if (at) void evalIn(id, `${bodyOf(ringSource)}(${asData({ ...at, words: "Your save changed this", color: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() })})`).catch(() => { /* the page went on */ });
+    if (r.seen && sight) ringOn(id, r.seen, "Your save changed this");
   }
 
   // ---- after a save
@@ -249,7 +209,7 @@ export class Sites {
 
   private async after(id: string, save: string, files: readonly string[]): Promise<void> {
     const began = this.now(), going = () => save === this.save && this.known.has(id) && !this.closed, done = (what: SiteAfter) => this.settle(id, save, what);
-    const first = await this.look(id, { do: "watch", files });
+    const first = await lookAt(id, { do: "watch", files });
     if (!going()) return;
     if (!first || (!first.live && !first.uses)) { done("same"); return; }
     const p = this.known.get(id);
@@ -258,7 +218,7 @@ export class Sites {
     let asked = false;
     for (;;) {
       await this.sleep(POLL_MS);
-      const s = await this.look(id, { do: "look", files }), waited = this.now() - began;
+      const s = await lookAt(id, { do: "look", files }), waited = this.now() - began;
       if (!going()) return;
       // Between two documents nothing answers.
       if (!s) { if (waited > LOAD_MS) { done("loaded"); return; } continue; }

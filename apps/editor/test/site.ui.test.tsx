@@ -147,11 +147,11 @@ it("shows what the save changed while the page is out of sight, before and now, 
   expect(card()).toBeNull(); // it is marked on the page itself
   await tell(site({ after: { save: id, what: "updated", look: "changed" } }));
   await vi.waitFor(() => expect(card()).not.toBeNull(), slow);
-  expect(card()?.getAttribute("data-side")).toBe("was");
+  expect(card()?.querySelector(".mini-pageshot")?.getAttribute("data-side")).toBe("was");
   await act(async () => { await new Promise((r) => setTimeout(r, WAS_MS + 100)); });
-  expect(card()?.getAttribute("data-side")).toBe("now");
+  expect(card()?.querySelector(".mini-pageshot")?.getAttribute("data-side")).toBe("now");
   await press([...(card()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Before"));
-  expect(card()?.getAttribute("data-side")).toBe("was");
+  expect(card()?.querySelector(".mini-pageshot")?.getAttribute("data-side")).toBe("was");
   await press(card()?.querySelector('[aria-label="Close"]'));
   expect(card()).toBeNull();
   await type("// z\n"); await save(); await vi.waitFor(() => expect(asked()).toHaveLength(2), slow);

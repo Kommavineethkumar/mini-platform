@@ -133,6 +133,10 @@
       "types": "./src/codingChecks.ts",
       "default": "./src/codingChecks.ts"
     },
+    "./page-look": {
+      "types": "./src/pageLook.ts",
+      "default": "./src/pageLook.ts"
+    },
     "./site": {
       "types": "./src/site.ts",
       "default": "./src/site.ts"
