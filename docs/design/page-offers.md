@@ -1,19 +1,31 @@
 # Add from a page
 
-A page says when the workshop is, what goes into the tart, or how to reach the baker. **Add from this page…** lists those things in plain words, each with one button that hands it, already filled in, to the app that keeps such things. That app shows its own form, and saves only when the person does.
+A page says when the workshop is, what goes into the tart, or how to reach the baker. **Add from this page…** takes such a thing, already filled in, to the app that keeps it: straight to its form when the page holds one, else as a list in plain words, each with one button. That app shows its own form, and saves only when the person does.
 
-Labs switch: **Add from a page: events, people, recipes, bills** (Browser setting `labsPageOffers`, off by default). It works on the device, with no model.
+**One row, two parts.** Dates (to Schedule, `pageDates.ts`) and a booking (to Trips, `pageBooking.ts`) are for everyone. Events, people, places, recipes, bills and tables come with the Labs switch **Add from a page: events, people, recipes, bills** (Browser setting `labsPageOffers`, off by default). All of it works on the device, with no model. Until December 2026 the first two were rows of their own, "Add dates from this page…" and "Add a booking to Trips…"; the command bar still finds the row by those words, and the ids `menu:dates` and `menu:booking` still do what they did.
 
 **Not the same as "Save what's on this page"** (`labsCollect`, `collect/`). That one keeps the page's *files*: its documents, pictures and recordings, many at once, in a folder in Files. This one takes the *things a page tells about*, one at a time, into the app where such a thing belongs. With both on, the two rows stand side by side in the "…" menu.
 
 ## Ways in
 
-The Browser's "…" menu, a page's right-click menu (under More…) and the command bar. The panel is `ui/PageOffersDialog.tsx`. Nothing is read until it opens. With the switch off, the command bar's entry says where to turn it on; nothing else is there.
+The Browser's "…" menu, a page's right-click menu (under More…) and the command bar. The panel is `ui/PageOffersDialog.tsx`. The row is there while Schedule or Trips is here, or with the Labs switch. The page is read on the press and not before, so the row cannot say yet what it holds. With nothing here to take anything, the command bar's entry says what to add or turn on.
+
+## One thing, or a list
+
+`pageAdd.ts` reads the page once for each kind this Mini can take, and counts what is there (`core/pageAdd.ts` `heldOn`):
+
+- *One thing* goes straight to its form. A table does not (it has two ways to go and a row of its own), nor an event that is over or called off, nor a thing no app here takes: those are shown in the list, where they can be copied.
+- *Several* open the list, with what was read already. A booking stands first, then the dates.
+- *Nothing* is said in one line, with what Mini looked for.
+
+A page says the same thing in several ways, so the days of a booking, of an event or of a bill, the day a page was written and days that are over are no "dates" beside such a thing. With two or more events the dates row stays, because Schedule takes all that are ticked in one go. A page that only has words such as "bookings" or "admission" beside its dates holds no booking; its reservation data, a flight or a stay, or words such as "your booking" and "confirmation number" say that it does. Alone on a page, each is what it was as a row of its own.
 
 ## What it finds, and where it goes
 
 | On the page | Button | Sent as |
 |---|---|---|
+| Dates, all at once (no switch needed) | Choose dates | `pick.dates` |
+| A booking (no switch needed) | Add to a trip | `pick.booking` |
 | An event | Add to schedule | `create.event` |
 | A recipe | Save as a dish | `share.text`, with the headings Cookbook reads |
 | A person or business | Add to People | `share.text`, one fact on a line, as People reads a signature |
@@ -23,7 +35,7 @@ The Browser's "…" menu, a page's right-click menu (under More…) and the comm
 | A table, as a second button | Save to Notes | Notes' own "Save to Notes" sheet |
 | An event, as a second button | Add to a task… | `task.link`: the event's name and the page's address; Board asks which task |
 
-Every row can also be copied. The page's main picture is left out: there is no safe way yet to hand a picture to an app the person picks.
+Every row but the first two can also be copied. The page's main picture is left out: there is no safe way yet to hand a picture to an app the person picks.
 
 - *The person picks who gets it.* Everything goes through the intents of CONTRACT § 3.8. Many apps take text, so for text Mini's chooser is always shown: an app chosen once with "Always use this for text" must not get a recipe without a word. Events, tables and links for a task open at once while one app takes them. An app cannot name the app it wants, so a recipe, a person and a place cost one more press.
 - *A row has its button only when an app here takes it.* Mini tells an app which others are installed and their versions, not which intents they handle (`GET /intents` is the shell's), so `KEEPERS` in `pageOffers.ts` names the keeper of each kind and the first version that takes it. Where Mini answers that nothing takes it, the row has Copy from then on.

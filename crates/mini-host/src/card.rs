@@ -844,7 +844,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             if let Some(first) = to.first() {
                 let more = if to.len() > 1 { format!(" +{} others", to.len() - 1) } else { String::new() };
                 let outside = to.iter().filter(|a| !own.inside(a)).count();
-                let sub = (outside > 0).then_some("Outside your organization");
+                let sub = (outside > 0).then_some("Outside your organisation");
                 where_ = cell(&format!("{app} · {}{more}", middle_ellipsis(first, 32)), sub, false, 60);
                 title = Some(format!("Send {} to {}{more}", if noun == "email" { "an email" } else { "a message" }, first));
                 if outside > 0 {
@@ -1609,7 +1609,7 @@ mod tests {
         InstalledApp {
             id: format!("dev.test.{}", name.to_lowercase()),
             version: "1.0.0".into(),
-            manifest,
+            manifest: manifest.into(),
             scope: Scope { kind: ScopeKind::User, id: None },
             enabled: true,
             required: false,
@@ -1835,7 +1835,7 @@ mod tests {
         assert_eq!((c.kind, c.risk, c.undo.state), (ActionKind::Send, Risk::High, UndoState::No), "{c:?}");
         assert_eq!(c.title, "Send an email to accounts@northwind.example");
         assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Send 1 email, 5 words", "Mail · accounts@northwind.example"));
-        assert_eq!(c.r#where.sub.as_deref(), Some("Outside your organization"));
+        assert_eq!(c.r#where.sub.as_deref(), Some("Outside your organisation"));
         assert_eq!(c.undo.sub.as_deref(), Some("It leaves your computer"));
         assert!(c.flags.contains(&CardFlag::OutsideOrg));
         assert_eq!(ids(&c), OD);

@@ -958,7 +958,7 @@ fn wag_fence(cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> MiniResul
     }
     match ctx {
         Some(c) if w.workspaces.iter().any(|x| x == &c.workspace) => Ok(()),
-        _ => Err(MiniError::new(ErrorCode::Forbidden, format!("{} gets no Agent ID for MCP server {} in this workspace. The server only takes agents from the workspaces chosen for it in Settings › MCP servers.", actor.label(), cfg.name))
+        _ => Err(MiniError::new(ErrorCode::Forbidden, format!("{} gets no Agent ID for MCP server {} in this workspace. The server only takes agents from the workspaces chosen for it in Settings › Agent › Tools for the agent.", actor.label(), cfg.name))
             .with_detail(json!({ "reason": "wag_workspace", "server": cfg.name, "workspace": ctx.map(|c| c.workspace.clone()) }))),
     }
 }
@@ -1380,7 +1380,7 @@ impl McpHub {
         InstalledApp {
             id: APP_ID.into(),
             version: "0.0.0".into(),
-            manifest,
+            manifest: manifest.into(),
             scope: Scope { kind: ScopeKind::User, id: None },
             enabled: true,
             required: false,
@@ -1557,10 +1557,10 @@ impl McpHub {
         }
         if let (Some(w), Kind::Http { url }) = (&cfg.wag, &cfg.kind) {
             if !crate::wag::enabled(state) {
-                return Err(MiniError::new(ErrorCode::Conflict, format!("MCP server {} signs agents in with Agent IDs, which is off. Turn it on in Settings › Labs.", cfg.name)).with_detail(json!({ "reason": "wag_off" })));
+                return Err(MiniError::new(ErrorCode::Conflict, format!("MCP server {} signs agents in with Agent IDs, which is off. Turn it on in Settings › Advanced › Labs.", cfg.name)).with_detail(json!({ "reason": "wag_off" })));
             }
             let issuer = crate::wag::issuer(state).ok_or_else(|| {
-                MiniError::new(ErrorCode::Conflict, format!("MCP server {} signs agents in with Agent IDs, but Mini has no issuer address yet. Add one in Settings › MCP servers.", cfg.name)).with_detail(json!({ "reason": "wag_no_issuer" }))
+                MiniError::new(ErrorCode::Conflict, format!("MCP server {} signs agents in with Agent IDs, but Mini has no issuer address yet. Add one in Settings › Agent › Tools for the agent.", cfg.name)).with_detail(json!({ "reason": "wag_no_issuer" }))
             })?;
             let grant = crate::wag::mint(state, &crate::wag::GrantReq {
                 issuer: &issuer, audience: &w.audience, scope: w.scope.as_deref(), actor, server: &cfg.name,
@@ -1725,7 +1725,7 @@ impl McpHub {
         if person {
             self.record_consent(state, name, &cfg.hash());
         } else if !self.consented(state, &cfg) {
-            return Err(MiniError::forbidden(format!("{name} is not allowed yet. Allow it in Settings › Tools for the agent.")).with_detail(json!({ "reason": "needs_consent" })));
+            return Err(MiniError::forbidden(format!("{name} is not allowed yet. Allow it in Settings › Agent › Tools for the agent.")).with_detail(json!({ "reason": "needs_consent" })));
         }
         self.ensure_conn(state, &cfg).await?;
         Ok(self.server_json(state, &cfg))
@@ -2053,7 +2053,7 @@ impl McpHub {
     }
 
     fn changed_error(server: &str) -> MiniError {
-        MiniError::new(ErrorCode::Conflict, format!("The {server} tool now says something else about what this does. It stays off until you have looked at it in Settings › Tools for the agent.")).with_detail(json!({ "reason": "tools_changed", "server": server }))
+        MiniError::new(ErrorCode::Conflict, format!("The {server} tool now says something else about what this does. It stays off until you have looked at it in Settings › Agent › Tools for the agent.")).with_detail(json!({ "reason": "tools_changed", "server": server }))
     }
 
     /// Ask the person to let the server start. `None`: they said yes; `Some`: they have not answered yet.

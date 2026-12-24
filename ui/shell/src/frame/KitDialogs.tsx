@@ -166,7 +166,7 @@ export function KitBrowseDialog() {
         <ErrorNote error={err} />
         {err && <div><Button kind="ghost" onClick={load}>Try again</Button></div>}
         {!kits && !err && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> Loading kits…</div>}
-        {kits && kits.length === 0 && <div role="note">No kits yet. An owner or admin can publish one from the palette: “Publish this workspace as a team kit”.</div>}
+        {kits && kits.length === 0 && <div role="note">No kits yet. An owner or admin can publish one from the command bar: “Publish this workspace as a team kit”.</div>}
         {kits && kits.length > 0 && (
           <ul aria-label="Team kits" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "var(--sp-15)" }}>
             {kits.map((k) => (

@@ -320,7 +320,7 @@ export function QuickStylePanel() {
             <Row label="Motion"><Segmented<MotionPref> label="Motion" value={pref} onChange={chooseMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} /></Row>
             <div class="qs-switches" role="group" aria-label="Switches">
               <Switch label="Reduce motion" on={pref === "reduced" || pref === "off"} onChange={(v) => chooseMotion(v ? "reduced" : "system")} />
-              <Switch label="Reduce transparency" on={transparencyPref.value === "reduced"} onChange={setReduceTransparency} hint="Menus, the palette and the sidebar turn solid" />
+              <Switch label="Reduce transparency" on={transparencyPref.value === "reduced"} onChange={setReduceTransparency} hint="Menus, the command bar and the sidebar turn solid" />
               <Switch label="Increase contrast" on={contrastPref.value === "more"} onChange={(v) => setContrast(v ? "more" : "system")} hint="Stronger borders and secondary text, solid surfaces" />
             </div>
           </Section>

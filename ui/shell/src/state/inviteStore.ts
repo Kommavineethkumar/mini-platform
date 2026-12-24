@@ -1,5 +1,5 @@
 // Bringing somebody into a team's workspace: the way to the Portal's own invite dialog, and the line on Home for a person who is the
-// only one there. Nothing is sent from here. Who comes, as what and for how long is picked in the Portal, which sends the invite.
+// only one there. Nothing is sent from here. Who comes, as what and for how long is picked in the Portal, which makes the invite.
 import { computed, signal } from "@preact/signals";
 import { mayInvite, placeOf, readInvited } from "./comingStore";
 import { PORTAL_APP, bare } from "./inboxLogic";

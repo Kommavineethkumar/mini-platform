@@ -7,7 +7,7 @@ import { RULES_MAX, RUNS_MAX, cleanRule, offFor, offId, ruleId, ruleValue, rules
 import { api } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
-import { appsOf, labelsOf, milestonesOf, placeOf, type Place } from "./ruleDraft";
+import { appsOf, milestonesOf, placeOf, type Place } from "./ruleDraft";
 import { eventIn } from "./itemDiscussions";
 import { randomWord } from "./starterValues";
 import { placePath } from "./starters";
@@ -22,8 +22,8 @@ export async function readPlace(scope: CollabScope): Promise<Place> {
   const [board, milestones] = await Promise.all([get("board?assignee=me"), get("milestones").then(milestonesOf, () => undefined)]);
   return { ...placeOf(board), apps: appsOf(apps.peek().filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.manifest.name }))), ...(milestones ? { milestones } : {}) };
 }
-/** The labels tasks have here, to choose from: only the form asks for them. */
-export const readLabels = async (scope: CollabScope): Promise<string[]> => labelsOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`));
+/** The board with its tasks: only the form asks for them, for their labels and for what a rule would find there. */
+export const readBoard = (scope: CollabScope): Promise<unknown> => api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`);
 
 export interface Rules { rules: Rule[]; runs: Run[]; /** This person has rules off for what they do. */ off: boolean; place: Place }
 export async function readRules(scope: CollabScope): Promise<Rules> {

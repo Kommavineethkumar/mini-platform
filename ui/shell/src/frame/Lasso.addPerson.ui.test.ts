@@ -17,7 +17,7 @@ import { intentAsk } from "./IntentChooser";
 import { Lasso } from "./Lasso";
 
 const NOTES = "dev.mini.notes", PEOPLE = "dev.mini.people";
-const USUAL = ["Summarize", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Send to…", "Ask the Agent"];
+const USUAL = ["Summarise", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Send to…", "Ask the Agent"];
 const ASHA = "Asha Rao\nNorthwind Studio\n+91 98765 43210\nasha@example.com";
 const app = (id: string, name: string, o: Record<string, unknown> = {}) => ({
   id, version: "1.0.0", enabled: true, manifest: { name, entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }], capabilities: [], actions: [], ...o },

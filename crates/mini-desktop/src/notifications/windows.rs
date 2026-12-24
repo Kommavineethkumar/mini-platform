@@ -149,7 +149,7 @@ impl WinBackend {
                                 Ok(s) if s == NotificationSetting::Enabled => Permission::Authorized,
                                 Ok(NotificationSetting::DisabledForApplication) => Permission::Denied,
                                 Ok(NotificationSetting::DisabledForUser) => Permission::Denied,
-                                Ok(NotificationSetting::DisabledByGroupPolicy) => Permission::Unavailable("Notifications are turned off by your organization's group policy.".into()),
+                                Ok(NotificationSetting::DisabledByGroupPolicy) => Permission::Unavailable("Notifications are turned off by your organisation's group policy.".into()),
                                 Ok(NotificationSetting::DisabledByManifest) => Permission::Denied,
                                 Ok(_) => Permission::Unknown,
                                 Err(_) => Permission::Unknown,

@@ -111,7 +111,7 @@ describe("none while locked or Presenting, none against policy", () => {
     }
     expect(shelf(a.state, T0, open)).toHaveLength(1); // and they come back
   });
-  it("shows nothing when the organization says dashboard.proactive: off", () => {
+  it("shows nothing when the organisation says dashboard.proactive: off", () => {
     const gate = { ...open, proactive: false };
     expect(why(offer(emptyState(), c, T0, gate))).toBe("policy");
     expect(shelf(offer(emptyState(), c, T0, open).state, T0, gate)).toEqual([]);

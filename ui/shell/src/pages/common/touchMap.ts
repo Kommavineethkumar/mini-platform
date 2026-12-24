@@ -716,7 +716,7 @@ export function holdText(h: Pick<Holder<unknown>, "how" | "since">, now = Date.n
   switch (h.how) {
     case "auto": return "Automatic. Mini allows this without asking, so there is nothing to revoke.";
     case "install": return `Allowed when you installed it${when}.`;
-    case "request": return `Always allowed when it asked${when}.`;
+    case "request": return `Allowed when it asked${when}.`;
     case "dev": return `Allowed for a linked development folder${when}.`;
     default: return `Allowed${when}.`;
   }

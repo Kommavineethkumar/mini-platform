@@ -23,7 +23,7 @@ describe("a page whose engine could not start", () => {
     const text = document.body.textContent ?? "";
     expect(text).toContain("Chromium could not open this page");
     expect(text).toContain("macOS stopped the engine as it started");
-    expect(text).toContain("Settings › Browser engine");
+    expect(text).toContain("Settings › Advanced › Browser engine");
     await act(async () => { btn("Try again")!.click(); });
     await act(async () => { btn("Open in Built-in")!.click(); });
     expect(retry).toHaveBeenCalledTimes(1);
