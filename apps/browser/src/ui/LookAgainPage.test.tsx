@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs) in the site panel: what Mini kept of the page in front, with Forget this page (asked once more) and Never keep
+// Look again in the site panel: what Mini kept of the page in front, with Forget this page (asked once more) and Never keep
 // this site. Hidden with the switch off, in a private or Agent tab, and for a page with no copy in this tab's profile.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";

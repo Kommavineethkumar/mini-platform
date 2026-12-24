@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs) on the way back to a place: going back to a pinned tab's place whose page Look again read before says, once the
+// Look again on the way back to a place: going back to a pinned tab's place whose page Look again read before says, once the
 // page is read again, whether it changed since the person was there ("Changed since you were here: 2 passages") and offers Show
 // changes, which marks the changed passages in the page and steps through them. Nothing changed says so. With the switch off, with
 // no earlier reading, or for a page on the never-store list, the return is the plain navigation and nothing extra shows.

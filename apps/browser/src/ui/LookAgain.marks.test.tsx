@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), marks in the page: "Show in page" in the diff, or the pin beside the chip, marks the added and changed
+// Look again, marks in the page: "Show in page" in the diff, or the pin beside the chip, marks the added and changed
 // passages in the page through the tab's page-script path, never removed text; Previous / Next (and [ ]) step with each step said
 // to screen readers; Escape clears; a load or an address change drops the marks; with the switch off there is nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

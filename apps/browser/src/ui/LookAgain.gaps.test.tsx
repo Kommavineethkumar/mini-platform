@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), a step for removed paragraphs (browse.html#look-again, "the baseline moves forward only once you have seen every
+// Look again, a step for removed paragraphs (browse.html#look-again, "the baseline moves forward only once you have seen every
 // change (stepping to it …)"): a removed paragraph that replaced nothing is a stop among the marks. Stepping to it scrolls the page to
 // where it stood and says, in Mini only, what was removed there, so stepping alone can settle a page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

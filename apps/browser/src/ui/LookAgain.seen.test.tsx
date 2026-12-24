@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), seen change by change: a row of the diff panel counts as seen once it has been on screen (when the panel
+// Look again, seen change by change: a row of the diff panel counts as seen once it has been on screen (when the panel
 // opens, and as it scrolls); the page's baseline moves forward only once every change has been seen. What was seen stays seen on
 // the next visit, those rows say "Seen", the chip counts what is "not seen yet", and "Mark all as seen" settles the rest.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -90,6 +90,18 @@ beforeEach(async () => {
   await act(async () => { render(h(View, {}), root); });
 });
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
+
+describe("from what changed to watching the page", () => {
+  it("offers to have Mini check the page from now on, where it can, and only then", async () => {
+    await changed();
+    await click(must(chip()));
+    expect(button("Watch this page…", must(panel()))).toBeUndefined();
+    const open = vi.fn();
+    await act(async () => { render(h(LookAgainPanel, { tab: tabs.value.tabs[0], now: () => t, watch: { label: "Watch this page…", open } }), root); });
+    await click(must(button("Watch this page…", must(panel()))));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("seen change by change", () => {
   it("a row counts as seen once it has been on screen, and the baseline moves only when every row has been", async () => {

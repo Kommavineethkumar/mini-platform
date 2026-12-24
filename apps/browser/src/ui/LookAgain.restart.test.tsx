@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), marks kept across a restart (browse.html#look-again: "leaving a page with unseen changes keeps the old baseline
+// Look again, marks kept across a restart (browse.html#look-again: "leaving a page with unseen changes keeps the old baseline
 // and the marks"): marks the person put up and left with changes unseen are written beside the page's kept reading, so after Mini
 // restarts (a new Browser view over the same storage) the next look at that page draws them again quietly, and Next starts at the
 // first change not seen yet. Never after Clear marks, every change seen, forgetting, or with the switch off, and never on a page

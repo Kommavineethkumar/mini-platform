@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs) in place of Reload: on a page with a kept earlier reading the Reload control reads "Look again"; its press (and
+// Look again in place of Reload: on a page with a kept earlier reading the Reload control reads "Look again"; its press (and
 // ⌘R, through reloadOrLookAgain) reloads and then shows what changed since the person last looked, or says nothing changed.
 // Option-click only reloads. With the switch off, on a page with nothing kept or in a private tab it is plain Reload, as always.
 import { altName } from "../core/keyNames";

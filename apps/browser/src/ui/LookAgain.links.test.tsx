@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), the links on a page: once a page has been read, the pages it links to that hold changes the person has not
+// Look again, the links on a page: once a page has been read, the pages it links to that hold changes the person has not
 // looked at are counted by the address bar ("2 linked pages changed") and listed; a press opens one at the change here, ⌘ in a new
 // tab, Option as it is now. Nothing is read in a private tab or with the switch off, nothing is drawn in the page, links to
 // never-store or unkept pages are never read, and forgetting or the next load takes the list away.

@@ -29,7 +29,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   liveboard: "The Agent draws its steps and ideas on a board as it works, and you can change them.",
   // Browser
   hands: "Press the Agent's pointer on a page to pause it.",
-  lookagain: "Keeps the text of pages you visit for 30 days, to show what changed since last time.",
   askwhere: "Answer a site's permission request right under its address.",
   xray: "Lists the other sites a page contacts, and shows what each one added.",
   partcode: "Press a part of a page you are building and land on its lines in the Editor.",

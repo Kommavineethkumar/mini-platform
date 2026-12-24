@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), "Show what it said before" (browse.html#look-again): a toggle in the marks controls says, in Mini and never in
+// Look again, "Show what it said before" (browse.html#look-again): a toggle in the marks controls says, in Mini and never in
 // the page, what the current mark's passage said when the person last looked: the paragraph it rewrote, the paragraph before its
 // figure changed, or that it is new. A rewritten paragraph shown this way counts as seen, so stepping alone can settle a page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

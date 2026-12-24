@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), marks kept until every change is seen (browse.html#look-again: "until then the marks stay"): marks the person
+// Look again, marks kept until every change is seen (browse.html#look-again: "until then the marks stay"): marks the person
 // put up and left with changes unseen are drawn again, quietly (none current, no scroll, nothing counted as seen), on the next
 // look at that page in the tab in front; Next then starts at the first change not seen yet. Never for marks the person cleared,
 // pages where they never put marks up, once every change is seen, after forgetting, or with the switch off.
