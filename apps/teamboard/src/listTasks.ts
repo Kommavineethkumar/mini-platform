@@ -10,6 +10,10 @@ import { addDays, isDay, weekStart } from "./plan";
 export const LIST_MAX = 50;
 /** The longest title the board takes. */
 export const LIST_TITLE_MAX = 200;
+/** The longest notes a board takes. */
+export const LIST_NOTES_MAX = 10_000;
+/** The start of a text, never ending in half a character: an emoji is two units long. */
+const cutTo = (text: string, n: number): string => (text.length > n ? text.slice(0, n).replace(/[\uD800-\uDBFF]$/, "") : text);
 
 export interface ListRow {
   key: number;
@@ -176,9 +180,9 @@ function readLine(raw: string, key: number, c: ListContext): ListRow | null {
   }
   let notes: string | null = null;
   if (title.length > LIST_TITLE_MAX) {
-    notes = whole;
-    title = `${title.slice(0, LIST_TITLE_MAX - 1).replace(/\s+\S*$/, "")}…`;
-    hint = "A long line: the task’s notes keep all of it.";
+    notes = cutTo(whole, LIST_NOTES_MAX);
+    title = `${cutTo(title, LIST_TITLE_MAX - 1).replace(/\s+\S*$/, "")}…`;
+    hint = notes === whole ? "A long line: the task’s notes keep all of it." : "A very long line: the task’s notes keep the start of it, and the end is left out.";
   }
   return { key, line, title, include: !done, done, who, due, notes, hint };
 }
@@ -198,7 +202,7 @@ export function parseList(text: string, c: ListContext): ParsedList {
 /** Puts back into the title what was read as a person or a date. */
 export function putBack(row: ListRow, part: "who" | "due"): ListRow {
   const words = row[part]?.words;
-  return words === undefined ? row : { ...row, title: `${row.title}${words}`.slice(0, LIST_TITLE_MAX), [part]: null };
+  return words === undefined ? row : { ...row, title: cutTo(`${row.title}${words}`, LIST_TITLE_MAX), [part]: null };
 }
 
 /** A row as a line again, with what was edited in it, so going back to the text loses nothing: a long line keeps all its words after a new title. */
