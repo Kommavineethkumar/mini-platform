@@ -62,7 +62,7 @@ export function DuplicateForm({ trip, today, onSave, onClose }: { trip: TripRow;
   const [from, setFrom] = useState(trip.from ? nextTime(trip.from, today) : "");
   const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ name, from }));
   return (
-    <Dialog title="Duplicate trip" sub="With its plan and its packing list. Nothing is ticked, and bookings are left out." width={420} typed={[name, from]} onClose={onClose}
+    <Dialog title="Duplicate trip" sub="With its plan and its packing list. Nothing is ticked. Of the bookings, only what was still to book comes along." width={420} typed={[name, from]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Duplicating…" onClick={save}>Duplicate</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>

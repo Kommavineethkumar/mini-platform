@@ -1,9 +1,11 @@
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import { isNotesActor, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { entryProblem, morningOf as teamMorning, ROOM, type Value } from "./equipment";
+import { thingDates } from "./forSchedule";
 import { comingWidget, findScreen } from "./glances";
 import { addPart, addPhoto, imports, PART_MAX, takeBackImport } from "./importRun";
 import { insuranceList, type InsuranceList } from "./insurance";
@@ -50,6 +52,7 @@ export type Actions = {
   "belongings.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
   "belongings.currency.set.v1": { input: { currency: string }; output: { currency: string; undo: Undo } };
   "belongings.kept.list.v1": { input: KeptListInput; output: KeptList };
+  "belongings.dates.list.v1": { input: DatesInput; output: DatesList };
   "belongings.remind.v1": { input: Record<string, never>; output: { sent: boolean; text?: string } };
   "belongings.shared.v1": { input: { query?: string }; output: SharedList };
   "belongings.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
@@ -352,6 +355,13 @@ export default defineWorker<Actions>({
     if (!isNotesActor(ctx.actor, ctx.task)) return NOTHING_KEPT;
     const day = today();
     return keptList((await readAll(ctx)).map((t) => rowOf(t, day)), input ?? {}, day);
+  },
+
+  // The person's own things alone, never what a team shares: those days are the team's.
+  async "belongings.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input), day = today();
+    return { icon: "box", dates: datesInRange(thingDates((await readAll(ctx)).map((t) => rowOf(t, day)), day), range) };
   },
 
   async "belongings.remind.v1"(_input, ctx) {

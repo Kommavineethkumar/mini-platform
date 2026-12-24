@@ -11,7 +11,7 @@ import type { Someone } from "./people";
 import type { BookingOut } from "./worker";
 
 const TEXT_FIELDS = ["title", "from", "fromTime", "to", "toTime", "code", "place", "phone", "note"] as const;
-export type BookingValues = Record<(typeof TEXT_FIELDS)[number], string> & { type: BookingType; /** On a shared trip: the code and phone number stay with the person. */ onlyMe?: boolean; /** Who booked it, by their id; "" for nobody yet. */ bookedBy?: string; /** Whom it is for, by their ids; none for everyone. */ for?: string[] };
+export type BookingValues = Record<(typeof TEXT_FIELDS)[number], string> & { type: BookingType; /** On a shared trip: the code and phone number stay with the person. */ onlyMe?: boolean; /** Who booked it, by their id; "" for nobody yet. */ bookedBy?: string; /** The same for who will, while nobody did. */ willBook?: string; instead?: boolean; /** Whom it is for, by their ids; none for everyone. */ for?: string[] };
 const TITLES: Record<BookingType, string> = { flight: "Flight to Pisa", train: "Train to Florence", bus: "Airport bus", car: "Rental car", stay: "Hotel Giotto", ticket: "Uffizi Gallery", other: "Table for two" };
 /** What a mail is read for, in the words the person is told in. */
 const SOUGHT = [["title", "the title"], ["from", "the day"], ["fromTime", "the time"], ["code", "the booking code"]] as const;
@@ -36,10 +36,10 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
   /** Until the person picks a kind, a title like "Hotel Giotto" or "Train to Pisa" picks it. */
   const [chosen, setChosen] = useState(!!given?.type);
   // A code that a teammate shared is not this person's to take away from the others.
-  const askWho = !!trip.shared && (!booking?.addedBy || !(booking.code || booking.phone) || !!booking.onlyYou), [onlyMe, setOnlyMe] = useState(!booking || !(booking.code || booking.phone) || !!booking.onlyYou);
-  const me = people.find((p) => p.you)?.id ?? "", was = booking && (booking.open ? "" : (booking.who ?? me)), [by, setBy] = useState(claim ? me : (was ?? me));
+  const still = !!booking?.open && !claim, askWho = !!trip.shared && !still && (!booking?.addedBy || !(booking.code || booking.phone) || !!booking.onlyYou), [onlyMe, setOnlyMe] = useState(!booking || !(booking.code || booking.phone) || !!booking.onlyYou);
+  const me = people.find((p) => p.you)?.id ?? "", was = booking && (still ? (booking.taker ?? "") : booking.open ? "" : (booking.who ?? me)), [by, setBy] = useState(claim ? me : (was ?? me));
   const kept = booking?.for ?? [], [its, setIts] = useState<string[]>(mine ? [me] : kept), were = useRef(its), moved = its.join() !== were.current.join();
-  const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(people.length && by !== was ? { bookedBy: by } : {}), ...(its.join() !== kept.join() ? { for: its } : {}) }));
+  const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(!people.length ? (claim ? { bookedBy: "me" } : {}) : by === was ? {} : still ? { willBook: by, instead: true } : { bookedBy: by }), ...(its.join() !== kept.join() ? { for: its } : {}) }));
   // What was read out of a mail is lost with the form, so it counts as typed from the start.
   const opened = useOpened();
   const codeRow = useRef<HTMLDivElement>(null);
@@ -47,7 +47,7 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
   const set = <K extends keyof BookingValues>(k: K) => (value: BookingValues[K]) => setV((all) => ({ ...all, [k]: value }));
   const words = momentsOf(v.type), missed = found ? SOUGHT.filter(([k]) => !found[k]).map(([, say]) => say) : [];
   return (
-    <Dialog title={claim ? "Mark as booked" : booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} typed={[v, onlyMe, by, its, !!found && opened]} onClose={onClose}
+    <Dialog title={claim ? "Mark as booked" : still ? "Edit what to book" : booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} typed={[v, onlyMe, by, its, !!found && opened]} onClose={onClose}
       footer={<>{onBack && <Button kind="ghost" class="tr-foot-start" onClick={onBack}>Back to the text</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{claim ? "Mark as booked" : booking ? "Save changes" : "Add booking"}</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
@@ -73,8 +73,8 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
           <p class="hint">Leave the day empty when it is the same. Times are local to each place.</p>
         </fieldset>
         <div ref={codeRow} class="tr-row">
-          <Field label="Booking code" value={v.code} onInput={set("code")} onEnter={save} placeholder="HX7K2P" />
-          {people.length > 0 && <WhoField label="Booked by" people={people} value={by} onChange={setBy} />}
+          {!still && <Field label="Booking code" value={v.code} onInput={set("code")} onEnter={save} placeholder="HX7K2P" />}
+          {people.length > 0 && <WhoField label={still ? "Who books it" : "Booked by"} people={people} value={by} onChange={setBy} />}
         </div>
         {people.length > 1 && <ForField people={people} value={its} onChange={setIts} />}
         {askWho && <Checkbox checked={onlyMe} onChange={setOnlyMe} label="Keep the code and phone number to myself" />}

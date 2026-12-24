@@ -5,6 +5,7 @@ import { findScreen, tickScreen, todayWidget } from "./cards";
 import { type Habit, type HabitView, type HistoryView, historyView, reminderText, tally, type Tally } from "./core";
 import { dateText, localDay, longDate } from "./days";
 import { checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, pausedUntil, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
+import { type FileActions, fileActions } from "./fileActions";
 import { follow, type Followed } from "./follow";
 import { remind } from "./remind";
 import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
@@ -13,7 +14,7 @@ type OneHabit = { habit: HabitView };
 export interface Deleted { id: string; name: string; when: string }
 /** Which habit, for an action whose `name` is a new name. */
 type Update = Omit<Details, "name"> & { id?: string; habit?: string; name?: string; paused?: boolean; pausedUntil?: string; stopped?: boolean };
-export type Actions = {
+export type Actions = FileActions & {
   "habits.today.v1": { input: Record<string, never>; output: { date: string; done: number; total: number; skipped: number; text: string; habits: HabitView[]; notToday: HabitView[] } };
   "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[]; deleted: number } };
   "habits.history.v1": { input: Which & { weeks?: number }; output: HistoryView };
@@ -118,6 +119,7 @@ export default defineWorker<Actions>({
       if (same) throw conflict(`You have another habit called ${same.name} now. Give that one another name first, then bring this one back.`);
     }), localDay());
   },
+  ...fileActions(newId, pushWidget),
   async "habits.deleted.v1"(_input, ctx) {
     const today = localDay();
     return { habits: (await deletedHabits(ctx, Date.now())).map(({ habit, at }) => { const day = localDay(new Date(at)); return { id: habit.id, name: habit.name, when: day === today ? "Deleted today" : `Deleted on ${longDate(day, today)}` }; }) };

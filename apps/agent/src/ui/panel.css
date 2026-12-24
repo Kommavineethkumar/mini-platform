@@ -161,11 +161,11 @@
 /* A run that ended with a request still open: a quiet line that points at it, not a card. */
 .ag-panel .pn-left-open { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin: 0; padding: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 
-/* The composer, as the panel wears it: a raised, well-rounded box under a soft shadow, with no line around it. The
+/* The composer, as the panel wears it: a raised, well-rounded box under a soft shadow, with the thin line every field has. The
    send and stop buttons are ink circles; the agent's colour stays out of it. (Its focus and drop states, and its tool
    row, are agent.css's.) */
 .ag-panel .composer:not(.hero) { border-radius: var(--r-3xl); background: var(--raised); padding: var(--sp-25) var(--sp-25) var(--sp-2) var(--sp-3); }
-.ag-panel .composer:not(.hero):not(:focus-within):not(.drag) { box-shadow: var(--card-lift); }
+.ag-panel .composer:not(.hero):not(:focus-within):not(.drag) { box-shadow: var(--field-ring), var(--card-lift); }
 .ag-panel .composer textarea::placeholder { color: var(--faint); opacity: 1; }
 .ag-panel .composer:not(.hero) .send { border-radius: var(--r-round); background: var(--fill-sheen), var(--ink-fill); color: var(--on-ink); box-shadow: var(--fill-shadow); }
 .ag-panel .composer:not(.hero) .send:not(.stop):disabled { background: var(--fill2); color: var(--faint); box-shadow: none; }
