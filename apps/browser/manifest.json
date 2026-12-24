@@ -4200,7 +4200,7 @@
       "key": "labsPageLook",
       "type": "boolean",
       "title": "Labs: Change how it looks",
-      "description": "On a page you are building, served from this computer, right-click a part and choose Change how this looks, or start it from the page menu. A small card has its colors, text size, room and corners; the page changes as you press, with every part that looks the same. Keep writes it into your style sheet, with Undo. When Mini isn't sure which sheet says so, nothing is written. No model is asked. Off by default; also in Settings › Labs.",
+      "description": "On a page you are building, served from this computer, right-click a part and choose Change how this looks, or start it from the page menu. A small card has its colors, text size, room and corners; the page changes as you press, with every part that looks the same. Keep writes it into your style sheet, or into the Tailwind classes in your code, with Undo. When Mini isn't sure where that is, nothing is written. No model is asked. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

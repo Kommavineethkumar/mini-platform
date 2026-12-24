@@ -3594,7 +3594,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pagelook",
     name: "Change how it looks",
-    sentence: "On a page you are building on this computer, right-click a part and change its colors, text size, room or corners. The page shows it as you press, and Keep writes it into your style sheet, with Undo.",
+    sentence: "On a page you are building on this computer, right-click a part and change its colors, text size, room or corners. The page shows it as you press, and Keep writes it into your style sheet, or your Tailwind classes, with Undo.",
     where: "Browser, right-click on your page or its menu",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageLook" },
   },
