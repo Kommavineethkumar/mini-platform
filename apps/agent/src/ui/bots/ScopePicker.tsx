@@ -34,7 +34,7 @@ export function ScopePicker({ actions, scopes, onChange }: { actions: readonly A
     <fieldset class="bs-group">
       <legend class="lbl">Apps it may use</legend>
       <div class="bsx-scope-search">
-        <Icon name="search" size={13} />
+        <Icon name="search" size={14} />
         <input class="inp" type="search" aria-label="Search apps and actions" value={q} placeholder="Search apps and actions" onInput={(e) => setQ(e.currentTarget.value)} />
         <span class="muted" role="status">{scopes.length ? `${scopes.length} ticked` : "None ticked"}</span>
       </div>
@@ -46,7 +46,7 @@ export function ScopePicker({ actions, scopes, onChange }: { actions: readonly A
           return (
             <div class="bsx-scope-family" key={f.id}>
               <div class="bsx-scope-head">
-                <Checkbox checked={scopes.includes(f.id)} disabled={full && !scopes.includes(f.id)} onChange={(on) => toggle(f.id, on)} label={<span class="bs-scope"><Icon name={f.icon} size={13} />{f.label} <code>{f.id}</code></span>} sub={f.sub} />
+                <Checkbox checked={scopes.includes(f.id)} disabled={full && !scopes.includes(f.id)} onChange={(on) => toggle(f.id, on)} label={<span class="bs-scope"><Icon name={f.icon} size={14} />{f.label} <code>{f.id}</code></span>} sub={f.sub} />
                 {mine.length > 0 && (
                   <button type="button" class="bsx-more" aria-expanded={expanded} aria-label={`${expanded ? "Hide" : "Show"} ${f.label} actions`} onClick={() => setOpen(open.includes(f.id) ? open.filter((x) => x !== f.id) : [...open, f.id])}>
                     {single && !all ? `${single} of ${mine.length}` : mine.length} action{mine.length === 1 ? "" : "s"}

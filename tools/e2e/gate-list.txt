@@ -259,6 +259,14 @@ widgets-in-place.e2e.mjs
 # five runs in a row. Needs packed apps and node_modules (`pnpm build`), and no browser. About 5 seconds.
 # builder-reads-apps.e2e.mjs, the same in Mini's window, waits here for a first run on a machine with Chrome.
 builder-reads-apps.api.e2e.mjs
+# Added 2026-12-24 with choosing what a made app reads (docs/design/builder-app-sources.md): pinned notes, one column, one folder and off,
+# chosen in the app's own panel over real notes, tasks and files, and kept by its job in Mini's own worker. 7 of 7 checks, five runs in
+# a row. Needs packed apps and node_modules (`pnpm build`), and no browser. About 5 seconds.
+builder-sources.api.e2e.mjs
+# Added 2026-12-24 with made apps that stay up to date and open a thing where it lives (docs/design/builder-app-opens.md): the same way, an app
+# shows a new note by itself and opens the right note, task, event and file, in 8 checks, about 20 seconds, no browser. Needs packed
+# Builder, Notes, Board, Schedule and Files.
+builder-shows-apps.api.e2e.mjs
 # Added 2026-12-24 with time for a shape on the board (Labs `labsBoardTime`, docs/design/cross-app-flow.md): Canvas and Schedule side by
 # side on the real host, each in a page of its own, then a project in a real Portal with Board's tasks. 13 of 13 checks, seven times in a
 # row against a debug binary. About 45 seconds. Needs packed apps (`pnpm build`).
@@ -268,3 +276,12 @@ canvas-plan-time.e2e.mjs
 # back, a new name, last time's frame, Undo, narrow and dark, and nothing with it off. 9 of 9 checks, three runs in a row. Needs
 # packed apps. About 80 seconds.
 canvas-meeting-board.e2e.mjs
+
+# Added 2026-12-24 with an event for everyone from the board ("Time on the board", Labs): two people at two hosts on one real Portal.
+# Alice makes it from a frame, Bob sees when it is, goes to it and back, it moves and goes; three marks on one note, narrow and dark, and
+# nothing with it off. 8 of 8 checks. Needs packed apps. About 45 seconds.
+canvas-team-event.e2e.mjs
+# Added 2026-12-24 with a timeline on a board ("Time on the board", Labs): made, a note dragged onto a day and moved by hand, key and
+# date, Undo, over several days, other days, Schedule showing it and leading back, forty notes, dark, narrow, far out, and switched off.
+# 10 of 10 checks, three runs in a row. Needs packed apps. About 70 seconds.
+canvas-timeline.e2e.mjs

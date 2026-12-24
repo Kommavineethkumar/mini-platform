@@ -1,10 +1,12 @@
 import { useEffect, useRef } from "preact/hooks";
-import { MenuItem, MenuSep } from "@mini/kit";
+import { MenuItem, MenuSep, useMakeApp } from "@mini/kit";
 import { SEND_TO } from "@mini/sdk/sendTo";
+import { MAKE_APP_LABEL } from "@mini/sdk";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
 import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
 import { FOLLOW_SITE_LABEL, articleMenuOpened, canFollow, followSite } from "../articles";
+import { READ_PAGE_LABEL, readPageAloud } from "../readAloud";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
 import { editSite, revertSite, siteEditCount } from "../siteLayoutLive";
@@ -32,7 +34,7 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
       if (tabs.peek().activeId !== tabId) { quietToast(pageActionChanged); return; }
       editSite();
     }}>{n ? `Change this site's layout… (${n} ${n === 1 ? "edit" : "edits"})` : "Change this site's layout…"}</MenuItem>
-    {!!n && <MenuItem onClick={() => { if (onDone() !== false) revertSite(site); }}>Undo this site's layout changes</MenuItem>}
+    {!!n && <MenuItem icon="undo" onClick={() => { if (onDone() !== false) revertSite(site); }}>Undo this site's layout changes</MenuItem>}
   </>;
 }
 
@@ -45,7 +47,7 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
  * menu has "Send to…" for the page, so there the row says "Send selection to…".
  */
 export function PageActions({ tabId, selection: given, source, at, part = "all", sendAtRest = false, onTranslate, onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all"; sendAtRest?: boolean; onTranslate?(): void; onDone(): boolean | void }) {
-  const used = useRef(false);
+  const used = useRef(false), makeApp = useMakeApp();
   useEffect(() => { void articleMenuOpened(tabId); }, [tabId]);
   const follow = canFollow(tabs.value.tabs.find((t) => t.id === tabId));
   // With Reader open the words are the ones selected there, not in the page behind it; read once, as the menu opens.
@@ -79,24 +81,26 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
   return <>
     {part === "all" && askPage}
     {onTranslate && part === "rest" && <MenuItem icon="globe" onClick={() => { if (claim()) onTranslate(); }}>Translate page</MenuItem>}
-    <MenuItem icon="file" onClick={() => run("notePage")}>Save page to Notes</MenuItem>
+    <MenuItem icon="note" onClick={() => run("notePage")}>Save page to Notes</MenuItem>
     {follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
-    <MenuItem icon="play" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>
-    <MenuItem icon="note" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>
+    {!isPrivate && <MenuItem icon="speaker" onClick={() => { if (claim()) void readPageAloud(tabId, reviewed); }}>{READ_PAGE_LABEL}</MenuItem>}
+    <MenuItem icon="wand" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>
+    {makeApp && <MenuItem icon="puzzle" onClick={() => run("makeApp")}>{MAKE_APP_LABEL}</MenuItem>}
+    <MenuItem icon="sidepanel" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>
     {selectionRows && <>
       {part === "all" && <><MenuSep /><div class="sec-title">{SELECTED_TITLE}</div></>}
       {part === "all" && askSelection}
       {!!selection && offersShortcuts(tabs.value.tabs.find((t) => t.id === tabId)) && SELECTION_SHORTCUTS.map((sc) => (
         <MenuItem key={sc.action} icon={sc.icon} onClick={() => { if (claim()) runSelectionShortcut(sc.action, selection, tabs.value.tabs.find((t) => t.id === tabId), at); }}>{sc.label}</MenuItem>
       ))}
-      <MenuItem icon="file" onClick={() => run("noteSelection")}>Save selection to Notes</MenuItem>
+      <MenuItem icon="note" onClick={() => run("noteSelection")}>Save selection to Notes</MenuItem>
       {part === "rest" && !sendAtRest && !isPrivate && sendSelection}
       {part === "all" && !isPrivate && <MenuItem icon="send" onClick={() => run("sendSelection")}>Send selection to…</MenuItem>}
       <MenuItem icon="copy" onClick={() => copyWords("source")}>Copy with source</MenuItem>
       <MenuItem icon="link" onClick={() => copyWords("link")}>Copy link to this passage</MenuItem>
-      {canAskTeamPage(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="users" onClick={() => { if (claim()) void askTeamPassage(tabId, selection, reviewed); }}>{POINT_OUT_LABEL}</MenuItem>}
+      {canAskTeamPage(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="share" onClick={() => { if (claim()) void askTeamPassage(tabId, selection, reviewed); }}>{POINT_OUT_LABEL}</MenuItem>}
       <MenuItem icon="code" onClick={() => run("editor")}>Open selection in Editor</MenuItem>
-      {(!selection || selection.length <= 2000) && <MenuItem icon="speaker" onClick={() => run("speak")}>Read selection aloud</MenuItem>}
+      <MenuItem icon="speaker" onClick={() => run("speak")}>Read selection aloud</MenuItem>
     </>}
     <PageLayoutItems tabId={tabId} onDone={claim} />
   </>;

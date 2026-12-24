@@ -144,6 +144,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/actions/ui-result", post(ui_result))
         .route("/grants", get(list_grants))
         .route("/grants/{id}", delete(delete_grant))
+        .route("/apps/{id}/grants", post(allow_grant))
         .route("/rules", get(list_rules).post(create_rule))
         .route("/rules/{id}", patch(update_rule).delete(delete_rule))
         .route("/trust", get(list_trust))
@@ -987,6 +988,9 @@ fn app_detail_json(s: &S, id: String) -> Result<Value, ApiError> {
     let (keys, bytes) = s.store.kv_usage(&format!("app:{id}:"))?;
     let mut v = apps::app_json(&app);
     v["grants"] = to_value(&s.store.grant_list(Some(&id))?);
+    if let Some(names) = app.manifest.declares("actions.invoke").and_then(apps::action_names) {
+        v["actionNames"] = names;
+    }
     v["settings"] = apps::app_settings(s, &app)?;
     v["storage"] = json!({ "keys": keys, "bytes": bytes });
     v["installs"] = Value::Array(installs);
@@ -1391,14 +1395,19 @@ fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state
     builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
 }
 
-/// Takes the `input` and `output` schemas off a catalogue entry's actions. They are over half of the list's bytes and grow with
-/// every app, and only a call needs them: an installed app's are in `GET /apps` and `GET /actions`.
-fn without_action_schemas(entry: &mut Value) {
-    let Some(actions) = entry.get_mut("manifest").and_then(|m| m.get_mut("actions")).and_then(Value::as_array_mut) else { return };
-    for action in actions.iter_mut().filter_map(Value::as_object_mut) {
-        action.remove("input");
-        action.remove("output");
-    }
+/// Takes off a catalogue entry what only an installed app needs: its actions' `input` and `output` schemas and its settings'
+/// `description` words. Together they are most of the list's bytes and grow with every app; an installed app's are in `GET /apps`
+/// (its schemas in `GET /actions` too). The settings themselves stay, since a listing says how many there are.
+fn without_installed_only(entry: &mut Value) {
+    let Some(manifest) = entry.get_mut("manifest") else { return };
+    let mut strip = |list: &str, keys: &[&str]| {
+        let rows = manifest.get_mut(list).and_then(Value::as_array_mut);
+        for row in rows.into_iter().flatten().filter_map(Value::as_object_mut) {
+            keys.iter().for_each(|k| drop(row.remove(*k)));
+        }
+    };
+    strip("actions", &["input", "output"]);
+    strip("settings", &["description"]);
 }
 
 async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, Query(q): Q) -> ApiResult<Response> {
@@ -1462,7 +1471,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
                 .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
         });
     }
-    out.iter_mut().for_each(without_action_schemas);
+    out.iter_mut().for_each(without_installed_only);
     let payload = match unchecked {
         Some(unchecked) => json!({"entries": out, "uncheckedUpdates": unchecked}),
         None => Value::Array(out),
@@ -2155,6 +2164,27 @@ async fn list_grants(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Js
     let app = q.get("app").cloned();
     // Every grant (or one app's) from SQLite, serialised: off the worker.
     ok(off_worker(move || Ok(to_value(&s.store.grant_list(app.as_deref())?))).await?)
+}
+
+/// The capability's name and nothing else: a body that brings limits, a scope or a decision is refused, not ignored.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AllowBody {
+    capability: String,
+}
+
+/// The person allows an access they had declined or revoked (`apps::allow_capability`). S only: never the CLI, an app, an
+/// agent run or an external agent, whatever they were granted.
+async fn allow_grant(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<AllowBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || {
+        let (g, changed) = apps::allow_capability(&s, &id, &b.capability)?;
+        if changed {
+            s.log(&Actor::User, Some(&g.app_id), "grant.allowed", None, format!("Allowed {} for {}", g.capability, g.app_id), "ok", json!({ "grant": g.id, "capability": g.capability }), None, None);
+        }
+        Ok(json!({ "grant": g }))
+    })
+    .await?)
 }
 
 async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -3705,6 +3735,20 @@ async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_catalogue_entry_leaves_out_what_only_an_installed_app_needs() {
+        let mut entry = json!({ "packageId": "dev.test.one", "manifest": {
+            "actions": [{ "id": "a.one.v1", "title": "One", "description": "Does one thing", "input": {}, "output": {} }],
+            "settings": [{ "key": "k", "title": "K", "type": "boolean", "description": "What K does" }],
+        } });
+        without_installed_only(&mut entry);
+        assert_eq!(entry["manifest"]["actions"], json!([{ "id": "a.one.v1", "title": "One", "description": "Does one thing" }]));
+        assert_eq!(entry["manifest"]["settings"], json!([{ "key": "k", "title": "K", "type": "boolean" }]));
+        let mut bare = json!({ "packageId": "dev.test.two" });
+        without_installed_only(&mut bare);
+        assert_eq!(bare, json!({ "packageId": "dev.test.two" }));
+    }
+
     /// `GET /models/acp` reads the namespace in one query and answers exactly what the `kv_list` + per-key `kv_get`
     /// loop answered: same rows, same (key) order, nothing outside the `acp_` prefix, for 0, 1 and many rows.
     #[test]
@@ -3752,7 +3796,7 @@ mod tests {
 
     #[test]
     fn a_passed_through_answer_keeps_the_portals_retry_after() {
-        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms });
+        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms, from_app: false });
         let limited = r(429, Some(1500));
         assert_eq!((limited.status().as_u16(), limited.headers()["retry-after"].to_str().unwrap()), (429, "2"));
         assert!(r(200, None).headers().get("retry-after").is_none());

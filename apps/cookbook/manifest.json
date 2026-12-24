@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.13.0",
+  "version": "0.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -83,6 +83,11 @@
         "list",
         "about"
       ]
+    },
+    {
+      "id": "page.links",
+      "version": "1.0.0",
+      "features": []
     }
   ],
   "intents": [
@@ -904,7 +909,7 @@
     {
       "id": "cookbook.team.v1",
       "title": "See what the team shares",
-      "description": "Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks and who eats along, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.",
+      "description": "Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks, who eats along and who brings what, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.",
       "input": {
         "type": "object",
         "properties": {}
@@ -953,6 +958,10 @@
                     "type": "string"
                   }
                 },
+                "readyAbout": {
+                  "type": "string",
+                  "description": "About when it is ready on the person's own clock, like “19:30”, as whoever cooks said. Left out when nobody said"
+                },
                 "eatAlong": {
                   "type": "array",
                   "description": "Who said that they eat along, besides whoever cooks",
@@ -966,6 +975,25 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "brings": {
+                  "type": "array",
+                  "description": "What people bring along, “You” for the person",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "what": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "what"
+                    ]
+                  }
                 }
               },
               "required": [
@@ -974,7 +1002,8 @@
                 "name",
                 "cooks",
                 "eatAlong",
-                "notThisTime"
+                "notThisTime",
+                "brings"
               ]
             }
           },
@@ -2939,6 +2968,35 @@
         },
         "required": [
           "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.page.links.v1",
+      "title": "Pages your dishes came from",
+      "description": "For the Browser's count of what links to the page in front: the dishes that were saved from a web page, and which page. Answers only the Browser acting for you. Everyone else, agents too, hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "sideEffect": "none",

@@ -10,6 +10,7 @@ import { peekText } from "./heading";
 import { MAX_ROWS } from "./limits";
 import type { Raw } from "../types";
 import type { Made, Source } from "./sheet";
+import { askedNumber } from "./typed";
 import { readClock, readNumber, readWhen, readYesNo } from "./values";
 import { colOf, lettersOf } from "./xml";
 
@@ -171,8 +172,17 @@ export class XlsxCells implements Source {
     return style;
   }
 
+  /** A cell whose look says nothing against a number: a day or a share of 100 would then read as something else. */
+  private plain(row: number, col: number): boolean { const f = this.cells.format(row + this.base, col); return (f.is === "number" || f.is === "text") && !f.percent; }
+  asWords(row: number, col: number): boolean {
+    const type = this.cells.type(row + this.base, col);
+    return (type === SHARED || type === OWN) && !this.cells.isFormula(row + this.base, col) && this.plain(row, col);
+  }
+
   /** What the text is stored as: as Excel would take it, but only where that shows what was typed. */
   store(row: number, col: number, typed: string, t: Tally): Stored {
+    const asked = askedNumber(typed);
+    if (asked !== null) return { is: "number", value: asked };
     const text = typed.trim();
     if (!text) return { is: "nothing" };
     const f = this.cells.formats[this.styleFor(row, col)] ?? this.cells.formats[0], was = row < this.rows ? this.cells.type(row + this.base, col) : NONE;
@@ -196,11 +206,12 @@ export class XlsxCells implements Source {
   }
 
   made(row: number, col: number, typed: string, t: Tally): Made {
-    const s = this.store(row, col, typed, t), f = this.cells.formats[this.styleFor(row, col)] ?? this.cells.formats[0], since = this.since1904;
+    // A cell that turns into a number keeps its own look, so it is shown in that and not in the look of its neighbours.
+    const own = askedNumber(typed) !== null && row < this.rows, s = this.store(row, col, typed, t), f = this.cells.formats[own ? this.cells.style(row + this.base, col) : this.styleFor(row, col)] ?? this.cells.formats[0], since = this.since1904;
     if (s.is === "nothing") return { text: "", tally: () => undefined, key: () => null };
     if (s.is === "yesno") return { text: s.value ? "TRUE" : "FALSE", tally: (n, way) => n.yesNo(way), key: (how) => (how.kind === "yesno" ? s.value : null), raw: s.value === 1 };
     if (s.is === "number") return { text: f.show(s.value), tally: (n, way) => tallyNumber(n, s.value, f, way), key: (how) => keyNumber(s.value, f, how, since), raw: s.value };
-    return { text: f.words(s.value), tally: (n, way) => n.text(s.value, way), key: (how) => keyOf(s.value, how), raw: s.value };
+    return { text: f.words(s.value), tally: (n, way) => n.text(s.value, way), key: (how) => keyOf(s.value, how), raw: s.value, words: (f.is === "number" || f.is === "text") && !f.percent };
   }
 }
 

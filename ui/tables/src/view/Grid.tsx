@@ -567,7 +567,7 @@ export function Grid(props: GridProps) {
           <span class="tb-tx">{col?.name}</span>
           {s !== 0 && <Icon name={s === 1 ? "up" : "down"} size={12} />}
         </button>
-        {props.onColumn && <button type="button" class="tb-menu" tabIndex={-1} data-menu={c} aria-haspopup="menu" aria-label={`More for ${col?.name ?? "this column"}`}><Icon name="more" size={14} /></button>}</>}
+        {props.onColumn && <button type="button" class="tb-menu" tabIndex={-1} data-menu={c} aria-haspopup="menu" aria-label={`More for ${col?.name ?? "this column"}`} title={`More for ${col?.name ?? "this column"}`}><Icon name="more" size={14} /></button>}</>}
         <span class="tb-grip" data-grip={c} aria-hidden="true" />
       </span>
     );

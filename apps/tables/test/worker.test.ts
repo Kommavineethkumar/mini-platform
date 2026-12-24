@@ -2,7 +2,7 @@ import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { WidgetData } from "@mini/types";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { FILE_PREFIX, pathKey } from "../src/keep";
@@ -47,6 +47,15 @@ describe("Tables in the launcher", () => {
   });
 });
 
+it("answers the launcher's search with the files opened here, without looking through a folder, and only for the person", async () => {
+  const h = make({ ...recent("money/Budget.xlsx", 5), ...recent("old.csv", 9) });
+  const out = await h.run(worker, "tables.launcher.find.v1", { query: "budget" }) as unknown as Screen;
+  expect([launcherSearchOf(manifest)?.action, checkLauncherScreen(out)]).toEqual(["tables.launcher.find.v1", null]);
+  expect(out.sections.flatMap((s) => s.items).map((i) => [i.title, i.actions?.[0]])).toMatchObject([["old.csv", { do: "open" }], ["Budget.xlsx", { do: "open", params: { path: "money/Budget.xlsx" } }]]);
+  expect(h.calls.filter((c) => c.capability === "host.fs")).toEqual([]);
+  expect(JSON.stringify(await h.run(worker, "tables.launcher.find.v1", {}, { task: "run_1" }))).not.toContain("old.csv");
+});
+
 it("takes a file off the list, but not one with changes that are not saved", async () => {
   const h = make({ ...recent("a.csv", 1), ...recent("b.csv", 2, { unsaved: 1 }) });
   expect(await h.run(worker, "tables.forget.v1", { path: "a.csv" })).toMatchObject({ forgotten: true, undo: { action: "tables.remember.v1" } });
@@ -85,7 +94,7 @@ describe("Recent tables, the widget", () => {
   it("has a preview Mini can draw", () => { expect(checkWidgetData(manifest.widgets[0].preview)).toBeNull(); });
 });
 
-it("declares an action for each handler, and none that answers with what is in a table", () => {
+it("declares an action for each handler, and only two that answer with what is in a table (agentAnswers.test.ts)", () => {
   expect(Object.keys(worker).sort()).toEqual(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort());
-  expect(manifest.actions.map((a) => a.id).sort()).toEqual(["tables.ask.v1", "tables.choose.v1", "tables.find.v1", "tables.forget.v1", "tables.launcher.open.v1", "tables.new.v1", "tables.open.v1", "tables.remember.v1", "tables.widget.recent.v1"]);
+  expect(manifest.actions.map((a) => a.id).sort()).toEqual(["tables.answer.v1", "tables.ask.v1", "tables.choose.v1", "tables.find.v1", "tables.forget.v1", "tables.launcher.find.v1", "tables.launcher.open.v1", "tables.look.v1", "tables.new.v1", "tables.open.v1", "tables.remember.v1", "tables.widget.recent.v1"]);
 });

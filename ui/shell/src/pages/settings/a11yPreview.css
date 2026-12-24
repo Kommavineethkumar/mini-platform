@@ -1,6 +1,6 @@
 /* Accessibility that previews (settings.html#access): the sample of the real UI and the preview bar under the rows. */
 .a11y { display: flex; flex-direction: column; }
-.a11y-sample { margin: var(--sp-3) 0 var(--sp-2); padding: var(--sp-3) var(--sp-4); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: var(--ground); display: flex; flex-direction: column; gap: var(--sp-2); }
+.a11y-sample { margin: var(--sp-3) 0 var(--sp-2); padding: var(--sp-3) var(--sp-4); border: var(--bw) solid var(--hair); border-radius: var(--r-lg); background: var(--ground); display: flex; flex-direction: column; gap: var(--sp-2); }
 .a11y-sample-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .a11y-sample-app { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
 .a11y-sample-muted { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
@@ -8,7 +8,7 @@
 .a11y-sample-acts { display: flex; gap: var(--sp-2); }
 .a11y-target { display: inline-flex; }
 .a11y-bar { position: sticky; bottom: var(--sp-2); z-index: 2; /* style-ok: above the segmented controls' own z-index 1 while the rows scroll under it */
-  margin: var(--sp-2) 0 var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--ground-solid); box-shadow: var(--pop-shadow);
+  margin: var(--sp-2) 0 var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow);
   display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink); }
 .a11y-bar-time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .a11y-bar-nums { margin: 0; display: grid; grid-template-columns: max-content 1fr; column-gap: var(--sp-3); row-gap: var(--sp-1); font-variant-numeric: tabular-nums; }
@@ -18,3 +18,4 @@
 .a11y-bar-note { margin: 0; color: var(--muted); }
 .a11y-bar-acts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 .a11y-bar-kept { position: static; box-shadow: none; background: var(--fill); }
+@media (forced-colors: active) { .a11y-bar { border: 1px solid CanvasText; } }

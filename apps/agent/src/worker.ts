@@ -52,6 +52,7 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
 import { nowOf, nowAfter } from "./core/liveboard/now";
+import { dropPictures, leavePicture, MAX_PICTURE_B64, parsePicture } from "./core/liveboard/pictures";
 import { helperRun, leaveTune, parseTune, tuneChat } from "./core/liveboard/tune";
 import { forkAtMoment, listMoments, type MomentRow } from "./core/liveboard/moments";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
@@ -1043,7 +1044,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
-async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number; file?: { name: string; text: string } }): Promise<void> {
+async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number; file?: { name: string; text: string }; picture?: string }): Promise<void> {
   await updateKv<RemoteCommand>(kv, K.ctl(runId), (cur) => {
     const next = withRemoteSteer(cur, steer);
     return next === cur ? undefined : next;
@@ -2792,8 +2793,8 @@ export default {
       title: conv.title,
       fileName: exportFileName(conv.title),
       markdown: chatMarkdown(conv, runs, { steps: input.steps !== false, date: true, ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}) }),
-      messages: conv.items.filter((it) => it.kind === "user").length,
-      answers: conv.items.filter((it) => it.kind === "run").length,
+      messages: conv.items.filter((it) => it.kind === "user").length + (conv.brought?.turns.filter((t) => t.who === "you").length ?? 0),
+      answers: conv.items.filter((it) => it.kind === "run").length + (conv.brought?.turns.filter((t) => t.who === "them").length ?? 0),
     };
   },
 
@@ -2922,7 +2923,7 @@ export default {
    * Steer a running task with a new message (the CLI, another app). A headless run takes it at its next step, as if the
    * person had typed it in the composer; a pause or steer still waiting is kept. `id` makes a retried call deliver once.
    */
-  async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string; file?: unknown }, ctx: WorkerCtx) {
+  async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string; file?: unknown; picture?: unknown }, ctx: WorkerCtx) {
     const task = trimmed(input?.task, 200);
     if (!task) throw invalid("task is required (the run to steer)");
     const text = typeof input.text === "string" ? input.text.trim() : "";
@@ -2931,14 +2932,21 @@ export default {
     if (input.id !== undefined && (typeof input.id !== "string" || !/^[A-Za-z0-9._:-]{1,100}$/.test(input.id))) throw invalid("id must be letters, digits and . _ : - (at most 100)");
     const file = input.file as { name?: unknown; text?: unknown } | undefined;
     if (file !== undefined && !(file && typeof file === "object" && typeof file.name === "string" && file.name.trim() && file.name.length <= 200 && typeof file.text === "string" && file.text.length <= MAX_STEER_FILE)) throw invalid(`file must be {name, text} (${MAX_STEER_FILE.toLocaleString("en-US")} characters at most)`);
+    const picture = input.picture === undefined ? undefined : parsePicture(input.picture);
+    if (picture === null) throw invalid(`picture must be {name, type, data}: a PNG, JPEG, WebP or GIF in base64 (${MAX_PICTURE_B64.toLocaleString("en-US")} characters at most)`);
     const found = await findRun(ctx, task);
     if ("result" in found) {
       const { cancelled: _c, ...rest } = found.result;
       return { steered: false, ...rest };
     }
     const run = found.run;
-    const id = input.id ?? newId("steer");
-    await writeSteer(createWorkerPlatform(ctx).store, run.id, { id, text, at: Date.now(), ...(file ? { file: { name: String(file.name).trim(), text: String(file.text) } } : {}) });
+    if (picture && (!readSettings(ctx.settings).labsLiveBoard || !run.liveBoard)) return { steered: false, runId: run.id, reason: "off" };
+    if (picture && run.tune?.noPictures) return { steered: false, runId: run.id, reason: "no_pictures" };
+    const id = input.id ?? newId("steer"), kv = createWorkerPlatform(ctx).store;
+    if (picture) await leavePicture(kv, run.id, id, picture);
+    await writeSteer(kv, run.id, { id, text, at: Date.now(), ...(file ? { file: { name: String(file.name).trim(), text: String(file.text) } } : {}), ...(picture ? { picture: picture.name } : {}) });
+    // It ended meanwhile: nothing looks at the picture, so nothing keeps it.
+    if (picture && "result" in await findRun(ctx, run.id)) { await dropPictures(kv, run.id); return { steered: false, runId: run.id, reason: "already_finished" }; }
     return {
       steered: true,
       runId: run.id,

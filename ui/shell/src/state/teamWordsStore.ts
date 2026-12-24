@@ -8,13 +8,13 @@ import type { CoreOp } from "@mini/types/coreRoom";
 import { HostError } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
-import { eventIn } from "./itemDiscussions";
+import { bareId, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { randomWord } from "./starterValues";
 import { connection, eventTaps, paletteOpen, toast } from "./store";
 import { statusScope } from "./teamStatus";
-import { AT_ONCE, PREFIX, WORDS_MAX, already, askedWords, countWords, parseWord, wordValue, type TeamWord } from "./teamWords";
+import { AT_ONCE, WORDS_MAX, already, askedWords, countWords, parseWord, wordValue, type TeamWord, wordId } from "./teamWords";
 
 const session = `words-${randomWord(12)}`;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -83,6 +83,23 @@ function tellOf(scope: CollabScope, place: string, all: readonly TeamWord[]): vo
   else if (asks.length) say(`${countWords(asks.length)} wait for somebody to explain them`, "See them", () => openWords(scope));
 }
 
+// ------------------------------------------------------------------ where they are used
+
+const MARK_KEY = "mini.words.mark.v1";
+/** Whether words are marked where somebody has used them. Kept on this computer: who knows them all may not want the marks. */
+export const marksWords = signal(((): boolean => { try { return ls?.getItem(MARK_KEY) !== "off"; } catch { return true; } })());
+export function setMarksWords(on: boolean): void {
+  marksWords.value = on;
+  try { if (on) ls?.removeItem(MARK_KEY); else ls?.setItem(MARK_KEY, "off"); } catch { /* kept for this window */ }
+}
+/** The words to mark in something that was written in `scope`: another workspace may mean something else by the same word. */
+export function wordsIn(scope: CollabScope | null | undefined): readonly TeamWord[] | null {
+  const here = wordsScope.value;
+  return marksWords.value && scope && here && scope.account === here.account && scope.orgId === here.orgId && bareId(scope.workspaceId) === bareId(here.workspaceId) ? teamWords.value : null;
+}
+/** A marked word was pressed: the list, at that word. */
+export const openWord = (w: { word: string }): void => openWords(undefined, { find: w.word });
+
 // ------------------------------------------------------------------ the list
 
 /** Whose words the dialog shows; null when it is closed. `find`: what is looked for. `explain`: the word to write a meaning for. */
@@ -107,24 +124,27 @@ async function write(scope: CollabScope, ops: CoreOp[]): Promise<Changed[]> {
   } catch (e) { throw e instanceof HostError && e.status === 413 ? new NotKept("This workspace cannot hold more words. Take out some that nobody needs.") : whyNotKept(e, scope); }
 }
 const nameOf = (scope: CollabScope): string => scope.self?.name || "A teammate";
+const newId = (word: string): string => wordId(teamWords.peek() ?? [], word, () => randomWord(12));
+/** Why a word that is there already is not added. */
+const isThere = (w: TeamWord): NotKept => new NotKept(w.means ? `“${w.word}” is in the list already. Change that one instead.` : `Somebody asked about “${w.word}” already. Explain that one instead.`);
 
 /** Add a word, or say what one means. `was`: the word this is about. Throws the reason in words. */
 export async function keepWord(scope: CollabScope, word: string, means: string, was: TeamWord | null): Promise<Changed> {
   const all = teamWords.peek() ?? [], there = already(all, word, was?.id);
-  if (there) throw new NotKept(there.means ? `“${there.word}” is in the list already. Change that one instead.` : `Somebody asked about “${there.word}” already. Explain that one instead.`);
+  if (there) throw isThere(there);
   if (!was && all.length >= WORDS_MAX) throw new NotKept(`${WORDS_MAX} words are the most a list holds.`);
-  const mine = (await write(scope, [{ op: "set", id: was?.id ?? `${PREFIX}${randomWord(12)}`, value: wordValue({ word, means, asked: was?.asked }, nameOf(scope)), ifSeq: was?.seq ?? 0 }]))[0];
+  const mine = (await write(scope, [{ op: "set", id: was?.id ?? newId(word), value: wordValue({ word, means, asked: was?.asked }, nameOf(scope)), ifSeq: was?.seq ?? 0 }]))[0];
   await lookWords(true);
-  if (!mine) throw new NotKept(CHANGED);
+  if (!mine) { const first = was ? undefined : already(teamWords.peek() ?? [], word); throw first ? isThere(first) : new NotKept(CHANGED); }
   return mine;
 }
 /** Ask the team what a word means. */
 export async function askWord(scope: CollabScope, word: string): Promise<Changed> {
-  const there = already(teamWords.peek() ?? [], word);
-  if (there) throw new NotKept(there.means ? `“${there.word}” is in the list already.` : `Somebody asked about “${there.word}” already.`);
-  const mine = (await write(scope, [{ op: "set", id: `${PREFIX}${randomWord(12)}`, value: wordValue({ word, asked: { id: scope.self?.id ?? "", name: nameOf(scope) } }, nameOf(scope)), ifSeq: 0 }]))[0];
+  const have = () => { const w = already(teamWords.peek() ?? [], word); if (w) throw new NotKept(w.means ? `“${w.word}” is in the list already.` : `Somebody asked about “${w.word}” already.`); };
+  have();
+  const mine = (await write(scope, [{ op: "set", id: newId(word), value: wordValue({ word, asked: { id: scope.self?.id ?? "", name: nameOf(scope) } }, nameOf(scope)), ifSeq: 0 }]))[0];
   await lookWords(true);
-  if (!mine) throw new NotKept(CHANGED);
+  if (!mine) { have(); throw new NotKept(CHANGED); }
   return mine;
 }
 /** Add many, and answer what was asked. What somebody else has changed meanwhile stays theirs. */
@@ -133,7 +153,7 @@ export async function addWords(scope: CollabScope, add: readonly { word: string;
   const by = nameOf(scope);
   try {
     return await write(scope, [
-      ...add.map((w): CoreOp => ({ op: "set", id: `${PREFIX}${randomWord(12)}`, value: wordValue(w, by), ifSeq: 0 })),
+      ...add.map((w): CoreOp => ({ op: "set", id: newId(w.word), value: wordValue(w, by), ifSeq: 0 })),
       ...answer.map(({ to, means }): CoreOp => ({ op: "set", id: to.id, value: wordValue({ word: to.word, means, asked: to.asked }, by), ifSeq: to.seq })),
     ]);
   } finally { await lookWords(true); }
@@ -154,4 +174,4 @@ export async function undoWords(scope: CollabScope, made: readonly Changed[]): P
 }
 
 /** For tests: forget everything this window holds. */
-export function resetWordsForTests(): void { for (const s of stops ?? []) s(); stops = null; read.value = null; wordsSheet.value = null; wordsFailed.value = false; held = []; askedAt = 0; turn++; clearTimeout(soon); soon = undefined; }
+export function resetWordsForTests(): void { for (const s of stops ?? []) s(); stops = null; read.value = null; wordsSheet.value = null; wordsFailed.value = false; marksWords.value = true; held = []; askedAt = 0; turn++; clearTimeout(soon); soon = undefined; }

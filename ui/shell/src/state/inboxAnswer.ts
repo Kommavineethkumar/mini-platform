@@ -5,29 +5,34 @@
 // whose answer was lost is looked for on the task before it goes out again.
 import { signal } from "@preact/signals";
 import type { HandoverComment } from "@mini/briefs/handover";
-import { parseConversation, parseMessage, type Message, type OrgNotification } from "@mini/types";
+import { parseConversation, parseMessage, type CollabScope, type Message, type OrgNotification } from "@mini/types";
 import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
+import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, pickable, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
 import { inboxGiven, refreshGiven } from "./inboxGiven";
 import { ASK } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
-import { noteSaid, withNow } from "./itemDiscussions";
+import { noteSaid, teamOfRow, withNow } from "./itemDiscussions";
+import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, type Question } from "./itemQuestionLogic";
+import { selfWindowId } from "./runtimeBus";
 import { contexts } from "./store";
 
 export interface Answer {
   open: boolean;
   text: string;
-  /** `taking`: "I have this" is on its way. `giving`: the task is going back. `nodding`: a thumbs up is. */
-  phase: "idle" | "sending" | "taking" | "giving" | "nodding" | "done";
+  /** `taking`: "I have this" is on its way. `looking`: "Looks good" is. `giving`: the task is going back. `nodding`: a thumbs up is. `picking`: an answer of their question is. */
+  phase: "idle" | "sending" | "taking" | "looking" | "giving" | "nodding" | "picking" | "done";
   /** Why it did not go, or why it cannot be answered here. */
   notice: string;
   target?: Target | undefined;
   /** What was said around it, read with who can read the answer. */
   lines?: readonly Line[] | undefined;
   /** Said in the row once it is done. */
-  done?: "Replied" | "You have this" | "Given back" | "Thanks sent" | "Got it" | "Asked" | undefined;
+  done?: "Replied" | "You have this" | "Said it looks good" | "Given back" | "Thanks sent" | "Got it" | "Asked" | `You picked ${string}` | undefined;
+  /** The question was closed before the reader picked: what came of it, where its answers were. */
+  over?: string | undefined;
   /** Giving the task back was tried, and may have gone through. */
   tried?: boolean | undefined;
   /** The last try, whose end may not be known. */
@@ -107,7 +112,7 @@ export const typeAnswer = (key: string, text: string): void => set(key, { text }
 const unclear = (e: unknown): boolean => !(e instanceof HostError) || e.status === 0 || e.status === 408 || e.status >= 500;
 
 /** Send one answer. `body` is made from what was just read, so an answer never goes to somebody the row only remembered. */
-async function send(key: string, phase: "sending" | "taking", done: "Replied" | "You have this", bodyOf: (n: Note, t: Target) => string): Promise<boolean> {
+async function send(key: string, phase: "sending" | "taking" | "looking", done: "Replied" | "You have this" | "Said it looks good", bodyOf: (n: Note, t: Target) => string): Promise<boolean> {
   const it = itemAt(key), me = it && readerOf(it.account), before = now(key);
   if (!it || !me || before.phase !== "idle") return false;
   set(key, { phase, notice: "" });
@@ -115,7 +120,7 @@ async function send(key: string, phase: "sending" | "taking", done: "Replied" | 
   const finish = (): true => {
     const held = givenAt(key);
     set(key, { ...NEW, phase: "done", done: held ? "Asked" : done });
-    announce(held ? `${held.who.name} is asked.` : done === "Replied" ? "Reply sent." : "They know you have this.");
+    announce(held ? `${held.who.name} is asked.` : done === "Replied" ? "Reply sent." : done === "Said it looks good" ? "They know it looks good to you." : "They know you have this.");
     // The row says itself that they were asked once it is read again, and can be asked about another day.
     if (held) { void refreshGiven().then((ok) => { if (ok) set(key, NEW); }); return true; }
     // Something newer about the same work came while this was written: nobody has seen it yet.
@@ -125,7 +130,7 @@ async function send(key: string, phase: "sending" | "taking", done: "Replied" | 
   try {
     const { target, known } = await look(it, me);
     if (target.closed) return stop(target.closed, { target });
-    if (phase === "taking" && target.taken) return finish();
+    if (phase !== "sending" && target.taken) return finish();
     if (phase === "taking" && target.moved) return stop(target.moved, { target });
     const body = bodyOf(it.note, target), again = before.sent?.body === body ? before.sent : undefined;
     if (it.note.kind === "message") {
@@ -155,6 +160,9 @@ export const sendAnswer = async (key: string): Promise<boolean> => { const { tex
 export const sendWords = (key: string, text: string): Promise<boolean> => (text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : Promise.resolve(false));
 /** "I have this": whoever gave it is told. The task or the item is read first, so nobody takes what has moved on. */
 export const takeIt = (key: string): Promise<boolean> => send(key, "taking", "You have this", haveBody);
+
+/** "Looks good": whoever asked for a look is told, once. The task stays where it is. */
+export const saysGood = (key: string): Promise<boolean> => send(key, "looking", "Said it looks good", (_, t) => goodBody(t));
 
 /** Gives the task to whoever asked for it back. The task is read first, so one that somebody else has by now stays with them. */
 export async function giveBack(key: string): Promise<boolean> {
@@ -217,6 +225,45 @@ export async function nod(key: string): Promise<boolean> {
     // An older Portal keeps none on a message.
     if (n.kind === "message" && e instanceof HostError && e.status === 404) return stop("A thumbs up can't be left on this message. Reply instead.");
     return stop(unclear(e) ? `Mini could not confirm that this went. ${explain(e)}` : `Not sent. ${explain(e)}`);
+  }
+}
+
+/** The answers a row offers to pick, and the team that sees who picked. Null for any other row, and for whoever may only read there. */
+export function picksIn(it: InboxItem): { q: Question; scope: CollabScope } | null {
+  const q = "title" in it.note && it.note.kind === "message" ? pickable(it.note) : null, scope = q && teamOfRow(it);
+  return q && scope?.self && scope.capabilities.canWrite ? { q, scope } : null;
+}
+const list = new Intl.ListFormat("en");
+/** Picks answers of the question a row is about, as a press in its discussion does. The question is read first: one that is closed, or says something else by now, is not answered. */
+export async function pickAnswer(key: string, picked: readonly number[]): Promise<boolean> {
+  const it = itemAt(key), at = it && picksIn(it), me = at?.scope.self?.id;
+  if (!it || !at || !me || it.note.kind !== "message" || !picked.length || now(key).phase !== "idle") return false;
+  const n = it.note, { scope } = at, stop = (notice: string): false => { set(key, { phase: "idle", notice }); return false; };
+  set(key, { phase: "picking", notice: "" });
+  try {
+    const slots = ((await readCoreRoom(scope, "picks"))?.entries ?? []).map(parsePickSlot);
+    // Whoever asked says where it is, however much was said since.
+    const place = slots.flatMap((s) => (s.kind === "ask" && s.message === n.messageId ? [s.place] : []))[0];
+    const page = await api.portal<{ messages?: unknown[] }>(it.account, "GET", `${talkPath(it, n.conversationId)}/messages?${place ? `since=${place - 1}&limit=1` : "limit=100"}`);
+    const m = (Array.isArray(page?.messages) ? page.messages : []).map(parseMessage).find((x) => x?.id === n.messageId), q = m && parseQuestion(m);
+    if (!m || !q || m.body !== n.body) return stop("Open the item to answer this. The question is not what it was.");
+    const tally = tallyOf(m, q, slots, Date.now());
+    if (!tally.open) {
+      const over = resultWords(q, tally);
+      set(key, { phase: "idle", over });
+      announce(over);
+      return false;
+    }
+    const r = await writeCoreRoom(scope, "picks", `inbox-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100), [{ op: "set", id: pickId(m.id, me), value: pickValue(m, picked) }]);
+    if (!r?.applied.length) return stop("Not picked. Try again.");
+    const words = list.format(picked.map((i) => q.answers[i]));
+    set(key, { ...NEW, phase: "done", done: `You picked ${words}` });
+    announce(`You picked ${words}.`);
+    void markInboxRead(key, n.createdAt);
+    return true;
+  } catch (e) {
+    // Pressed twice it is still one pick, so a try whose answer was lost can go again.
+    return stop(unclear(e) ? `Mini could not confirm that this went. ${explain(e)}` : `Not picked. ${explain(e)}`);
   }
 }
 

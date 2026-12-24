@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { apps, toasts } from "../../state/store";
 import { invalidateLoadCache } from "../common/hooks";
 import type { PageProps } from "../common/shell";
+import * as reminderOpen from "../../state/reminderOpen";
 import { RemindersPage } from "../reminders";
 
 let root: HTMLElement, list: { id: string; text: string; when: string; nextAt: number | null }[];
@@ -81,6 +82,51 @@ it("changes how often one repeats, and puts one back as it was", async () => {
   await settle();
   expect(calls.at(-1)).toMatchObject({ action: "platform.reminder.set.v1", input: { id: "vit", text: "Vitamins", daily: "09:00" } });
 });
+it("changes the days one comes on, and says them", async () => {
+  list = [{ id: "bins", text: "Bins out", when: "Thu at 19:00", nextAt: new Date(2030, 0, 3, 19).getTime(), daily: "19:00", days: [4] }] as never;
+  await mount();
+  expect(root.querySelector(".rem-when")!.textContent).toMatch(/^Every Thursday at 7:00.PM, next /);
+  await press("Change Bins out");
+  const save = async () => { act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
+  expect(button("Thursday").getAttribute("aria-pressed")).toBe("true");
+  await press("Thursday");
+  await save();
+  expect(root.querySelector('[role="alert"]')!.textContent).toContain("at least one day");
+  await press("Monday"); await press("Friday");
+  await save();
+  expect(calls.at(-1)).toMatchObject({ action: "platform.reminder.set.v1", input: { id: "bins", daily: "19:00", days: [1, 5] } });
+});
+it("makes a one-time reminder come every month, and says so", async () => {
+  const at = new Date(new Date().getFullYear() + 1, 0, 31, 9).getTime();
+  list = [{ id: "rent", text: "Pay rent", when: "Once", nextAt: at }];
+  await mount();
+  await press("Change Pay rent");
+  const often = async (v: string) => { act(() => { const s = root.querySelector('select[aria-label="Repeats"]') as HTMLSelectElement; s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
+  const save = async () => { act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
+  await often("month"); await save();
+  expect(calls.at(-1)?.input).toMatchObject({ id: "rent", at: new Date(at).toISOString(), repeats: "month", day: 31 });
+  list = [{ id: "rent", text: "Pay rent", when: "Every month", nextAt: at, repeats: "month", day: 31 }] as never;
+  invalidateLoadCache(); act(() => { render(null, root); });
+  await mount();
+  expect(root.querySelector(".rem-when")!.textContent).toMatch(/^Every month on the last day at 9:00.AM$/);
+  await press("Change Pay rent");
+  await often("week"); await save();
+  expect(calls.at(-1)?.input).toMatchObject({ id: "rent", daily: "09:00", days: [new Date(at).getDay()] });
+  expect(calls.at(-1)?.input).not.toHaveProperty("repeats");
+});
+it("opens what one is about, and keeps that when it is changed", async () => {
+  const about = { app: "dev.mini.notes", params: { noteId: "n1" } };
+  const open = vi.spyOn(reminderOpen, "openAbout").mockReturnValue(true);
+  list = [{ id: "b", text: "Budget", when: "Once", nextAt: Date.now() + 3 * 86_400_000, about }] as never;
+  await mount();
+  await press("Open what Budget is about");
+  expect(open).toHaveBeenCalledWith(about);
+  await press("Change Budget");
+  type("What", "Budget again");
+  act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await settle();
+  expect(calls.at(-1)?.input).toMatchObject({ id: "b", text: "Budget again", about });
+});
 it("refuses a time that has passed, in words", async () => {
   await mount();
   await press("Change 5-minute timer");
@@ -111,4 +157,11 @@ it("without Platform tools it says so and where to go", async () => {
   expect(root.textContent).toContain("Reminders need Platform tools");
   await press("Open in the Library");
   expect(navigate).toHaveBeenCalledWith("library", { appId: "dev.mini.platform" });
+});
+it("opened at one of them, marks its row and takes the keyboard there", async () => {
+  apps.value = [{ id: "dev.mini.platform", enabled: true, manifest: { name: "Platform tools", views: [] } }] as never;
+  act(() => { render(h(RemindersPage, { params: { sub: "water" }, navigate, openApp: () => {}, toast: () => {} } as unknown as PageProps), root); });
+  await settle();
+  expect([...root.querySelectorAll<HTMLElement>("[data-here]")].map((r) => r.dataset.row)).toEqual(["water"]);
+  expect((document.activeElement as HTMLElement).dataset.row).toBe("water");
 });

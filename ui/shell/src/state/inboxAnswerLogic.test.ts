@@ -4,7 +4,7 @@ import type { MailItem, Message, OrgNotification } from "@mini/types";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { handoverBody as itemHandover } from "./itemThreadLogic";
 import { itemLine } from "@mini/sdk/conversations";
-import { answerBody, answersFor, arrived, commentTarget, givenTarget, handedOver, haveBody, linesOfTalk, linesOfTask, linkedIn, messageTarget, plainWords, requestIn, saidIn } from "./inboxAnswerLogic";
+import { answerBody, answersFor, arrived, commentTarget, givenTarget, handedOver, haveBody, isQuestion, linesOfTalk, linesOfTask, linkedIn, messageTarget, pickable, plainWords, requestIn, saidIn } from "./inboxAnswerLogic";
 
 const base = { id: "n1", sender: "Ana", title: "Plan", workspaceId: "ws_1", projectId: null, createdAt: 100, readAt: null };
 type Msg = Extract<OrgNotification, { kind: "message" }>;
@@ -48,8 +48,11 @@ it("offers a reply to words and I have this for what was given", () => {
   expect(answersFor(msg("hi"), undefined).reply).toBe(false);
   expect(answersFor(task("Can I have this back? @{me}"), "me")).toEqual({ reply: true, take: true, back: true });
   expect(answersFor(task("Can I have this back? @{zed}"), "me").back).toBe(false);
+  expect(answersFor(task("Ready for review. @{me}\nThe second page"), "me")).toEqual({ reply: true, take: false, back: false, good: true });
+  expect(answersFor(task("Ready for review. @{zed} and @{me}"), "zed").good).toBe(true);
+  expect(answersFor(task("Ready for review. @{zed}\ncc @{me}"), "me").good).toBeUndefined();
   const nod = (body: string) => answersFor(task(body), "me").nod;
-  expect([nod("@{me} the room is booked"), nod("Finished. @{me}\nIt is printed")]).toEqual(["Got it", "Thanks"]);
+  expect([nod("@{me} the room is booked"), nod("Finished. @{me}\nIt is printed"), nod("Looks good. @{me}")]).toEqual(["Got it", "Thanks", "Thanks"]);
   for (const asks of ["Can I have this back? @{me}", "Ready for review. @{me}", "Handed over to @{me}.", "I have this. @{me}", "Giving this back. @{me}"]) expect(nod(asks), asks).toBeUndefined();
   expect(nod("@{me} is it booked?")).toBeUndefined();
   expect([msg("hi"), msg("Is 3 fine? "), msg("hi", "canvas:r1"), msg("hi", "comments:dev.mini.canvas:c1")].map((n) => answersFor(n, "me").nod)).toEqual(["Got it", undefined, undefined, undefined]);
@@ -139,4 +142,12 @@ it("knows the place a message is about by the link on its last line, and a reque
   expect(requestIn(msg(`Please\n${link}`, read))).toEqual({ to: "read", what: "the note “Plan”" });
   expect([requestIn(msg("Please", read)), requestIn(msg(`Please\n${link}`, "requests"))]).toEqual([null, null]);
   expect(saidIn(msg(`Please read “Plan”: @{user:me}\n${link}`), "me")).toBe("Please read “Plan”");
+});
+
+it("offers answers to pick only for a question in an item's discussion that has them all", () => {
+  const body = "@{user:me} Blue or green?\n1. Blue\n2. Green", about = discussionTitle("dev.mini.canvas", "c_1");
+  const asked = { ...msg(body, about), question: true as const };
+  expect(pickable(asked)).toEqual({ text: "@{user:me} Blue or green?", answers: ["Blue", "Green"], several: false });
+  expect(isQuestion({ ...asked, body: "@{user:me} Pick a color\n1. Blue\n2. Green" })).toBe(true);
+  for (const no of [msg(body, about), { ...asked, title: "general" }, { ...asked, workspaceId: null }, { ...asked, body: "Blue or green?" }]) expect(pickable(no as OrgNotification)).toBeNull();
 });

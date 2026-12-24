@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { K } from "../src/core/store";
 import { type BotLooks, LOOK_TRIGGER_ID } from "../src/core/bot-looks";
 import { broughtBlock, type BotUpdate, botUpdatesKey, updatesOf } from "../src/core/bot-updates";
+import { type BotJob, botJobsKey, jobsOf } from "../src/core/bot-jobs";
 import type { Conversation } from "../src/core/types";
 import { BotsHome } from "../src/ui/bots/Home";
 import { backAtAfter, clock, dayLine, hoursLine, lookLine, modelLine } from "../src/ui/bots/lookWords";
@@ -82,7 +83,7 @@ describe("the first meeting", () => {
     expect(offer.textContent).toContain("Notes, Tasks and Schedule");
     expect(offer.textContent).toContain("I never send, change or buy anything without your yes.");
     expect(offer.textContent).toContain("all your bots together stop at $0.25 a day");
-    expect(offer.textContent).toContain("A closer look costs $0.06 at most with small");
+    expect(offer.textContent).toContain("A closer look costs $0.07 at most with small");
     expect(t.conv().botLooks).toBeUndefined();
     expect(t.invoked.filter((x) => x.action === "agent.bot.trigger.v1")).toEqual([]);
     await press("Start");
@@ -223,5 +224,23 @@ describe("the words", () => {
     expect(dayLine({ byId: { a: { updates: [], state: { day: "d", looks: 3, usd: 0.02, lastAt: 0, last: "looked" } } }, models: [], capUsd: 0.25, looking: [] }, "d")).toBe("Your bots looked 3 times today and used $0.02 of AI.");
     expect(backAtAfter(TERMS, NOW, offset)).toBe(NOW + 3 * 3_600_000);
     expect(backAtAfter({ ...TERMS, from: 480, to: 660 }, NOW, offset)).toBe(new Date(2026, 11, 25, 8).getTime());
+  });
+});
+
+describe("a longer job in its chat", () => {
+  const job = (p: Partial<BotJob> = {}): BotJob => ({ id: "job_1", title: "Get 500 boxes here", due: "2026-04-02", state: "going", startedAt: 1, updatedAt: 1, steps: [{ text: "Ask both suppliers", who: "you", done: true, note: "You sent both on Friday" }, { text: "Choose one", who: "you" }, { text: "Write the order", who: "me" }], ...p });
+  it("shows its steps and whose turn it is, and stops on a press", async () => {
+    const t = await setup({ looks: TERMS });
+    t.data.set(botJobsKey(t.id), { v: 1, list: [job(), job({ id: "old", title: "Done before", state: "done" })] });
+    await act(async () => { await t.c.loadBotLooks(); });
+    await settle();
+    const card = document.querySelector<HTMLElement>(".look-job")!;
+    expect(document.querySelectorAll(".look-job")).toHaveLength(1);
+    expect(card.textContent).toContain("1 of 3 steps done · your turn · by");
+    expect(card.textContent).toContain("You sent both on Friday");
+    expect(card.querySelector('[aria-current="step"]')?.textContent).toBe("Choose oneYour turn");
+    await press("Stop: Get 500 boxes here");
+    expect(jobsOf(t.data.get(botJobsKey(t.id)))[0]).toMatchObject({ id: "job_1", state: "stopped" });
+    expect(document.querySelector(".look-job")).toBeNull();
   });
 });

@@ -1,7 +1,8 @@
 // What is asked of one sheet and which rows that leaves on screen. The table's own conditions and the question's are one list
 // (`only`), so a chip over the table and a word of the sentence can never disagree. Pure: the desk holds it, the view draws it.
 import type { Answer, Filter, Group, Question, Sheet } from "@mini/tables";
-import { fits } from "./parts";
+// Straight from the engine, not through parts.ts: the worker takes this file too, and has no use for what draws.
+import { fits } from "@mini/tables/ask";
 
 export type Asked = Omit<Question, "only">;
 /** The group whose rows are shown. By its name, for its place changes when a cell does. */

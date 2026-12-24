@@ -3,10 +3,10 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { datesInRange, type DatesInput, type DatesList, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
-import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
+import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "./currencies";
-import { dayInWords, dayOf } from "./days";
+import { dayInWords, dayOf, isDay } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, tally } from "./group";
 import { costDates } from "./forSchedule";
@@ -44,7 +44,7 @@ export type Actions = FileActions & {
   "sharedcosts.entry.delete.v1": { input: { id: string }; output: Saved };
   "sharedcosts.entry.restore.v1": { input: { id: string; /** False: its share was not in Spending when it was deleted. */ share?: boolean }; output: Saved };
   "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string; trip?: string }; output: GroupSaved };
-  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; trip?: string }; output: GroupSaved };
+  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; trip?: string; settleBy?: string }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
   "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string }; output: GroupSaved };
@@ -55,6 +55,7 @@ export type Actions = FileActions & {
   "sharedcosts.myname.set.v1": { input: { name: string }; output: { name: string } };
   "sharedcosts.dates.list.v1": { input: DatesInput; output: DatesList };
   "sharedcosts.launcher.balances.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "sharedcosts.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "sharedcosts.widget.balances.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -89,6 +90,12 @@ function currencyFrom(given: unknown): string {
 function tripFrom(given: unknown): string | undefined {
   if (given === undefined || given === "") return undefined;
   if (!isTripId(given)) throw refuse("trip is a trip's id, as trips.list.v1 gives it.");
+  return given;
+}
+/** The day a group agrees to settle up by. An empty one takes it away. */
+function settleFrom(given: unknown): string | undefined {
+  if (given === "") return undefined;
+  if (!isDay(given)) throw refuse("The day to settle up by is a date like 2027-01-31.");
   return given;
 }
 function groupName(given: unknown): string {
@@ -375,6 +382,12 @@ export default defineWorker<Actions>({
         before.trip = linked ?? "";
         d.group = trip ? { ...rest, trip } : rest;
       }
+      if (input.settleBy !== undefined) {
+        const day = settleFrom(input.settleBy), { settleBy: had, ...rest } = d.group;
+        before.settleBy = had ?? "";
+        d.group = day ? { ...rest, settleBy: day } : rest;
+        said = day ? `To settle by ${dayInWords(day, today())}:` : "No day to settle up by any more:";
+      }
       if (input.intoSpending !== undefined) {
         const { spend, ...rest } = d.group;
         before.intoSpending = spend !== undefined;
@@ -467,6 +480,11 @@ export default defineWorker<Actions>({
     const drafts = [];
     for (const g of groups) drafts.push(await open(ctx, g.id));
     return balancesScreen(drafts, today());
+  },
+
+  // Every group in use, by what is kept of its sums: Mini picks the ones that have the words, and no group's costs are read for it.
+  async "sharedcosts.launcher.find.v1"(_input, ctx) {
+    return findScreen((await listGroups(ctx)).filter((g) => !g.archived));
   },
 
   async "sharedcosts.widget.balances.v1"(_input, ctx) {

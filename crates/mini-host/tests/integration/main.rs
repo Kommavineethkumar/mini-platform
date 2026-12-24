@@ -50,6 +50,7 @@ mod schedule;
 mod schedule_catchup;
 mod schedule_durable;
 mod schedule_routines;
+mod schedule_versions;
 mod schedule_when;
 mod security;
 mod service;
@@ -58,6 +59,8 @@ mod sidebar;
 mod skills;
 mod starter_workspace;
 mod surfaces;
+#[cfg(target_os = "linux")]
+mod team_server;
 mod trust;
 mod trust_surfaces;
 mod uninstall_owned_work;

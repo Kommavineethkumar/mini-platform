@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { awayId, doneId, factsId, handId, thanksId, turnId } from "../src/shared";
+import { awayId, doneId, factsId, handId, noteId, onItId, partsId, thanksId, turnId } from "../src/shared";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
 import { createTeam } from "./teamRoom";
@@ -185,6 +185,74 @@ describe("while the shared list is in front", () => {
   });
 });
 
+describe("a chore with parts", () => {
+  const kitchen = (more = {}) => bins({ name: "Clean the kitchen", parts: ["Counters", "Floor"], ...more });
+  const box = (label: string) => { const b = [...document.querySelectorAll<HTMLInputElement>(".ch-parts input")].find((i) => i.closest("label")?.textContent?.startsWith(label)); if (!b) throw new Error(`No part “${label}”`); return b; };
+  const flip = async (label: string) => { await act(async () => { box(label).click(); }); await settle(); };
+  const asha = (...parts: string[]) => put("asha", partsId("bins1", "asha"), { name: "Asha", round: "2026-12-10", parts });
+  const open = async (more = {}) => { await put("asha", factsId("bins1"), kitchen(more)); await mount(); await press("Clean the kitchen"); };
+  it("gets them when it is added, one on each line, and changes them later without losing what else it is", async () => {
+    await mount();
+    await press("Add shared chore"); await type("What needs doing", "Clean the kitchen"); await press("More details");
+    await type("Parts, one on each line", "Counters\n- Floor\n\nfloor");
+    await press("Add chore");
+    const id = ids()[0] ?? "", now = () => team.all("chores").find((e) => e.id === id)?.value;
+    expect(now()).toMatchObject({ name: "Clean the kitchen", parts: ["Counters", "Floor"] });
+    await press("More for Clean the kitchen"); await press("Edit");
+    await type("Notes", "Mop is in the hall"); await press("Save changes");
+    expect(now()).toMatchObject({ notes: "Mop is in the hall", parts: ["Counters", "Floor"] });
+    await press("More for Clean the kitchen"); await press("Edit");
+    await type("Parts, one on each line", ""); await press("Save changes");
+    expect(now()).toMatchObject({ notes: "Mop is in the hall" }); expect(now().parts).toBeUndefined();
+    await press("Undo");
+    expect(now().parts).toEqual(["Counters", "Floor"]);
+  });
+  it("keeps the form with what to put right when a part is too long", async () => {
+    await mount();
+    await press("Add shared chore"); await type("What needs doing", "Clean the kitchen"); await press("More details");
+    await type("Parts, one on each line", "x".repeat(61)); await press("Add chore");
+    expect(dialog()).toContain("A part can be 60 letters long at most."); expect(ids()).toEqual([]);
+  });
+  it("shows everyone how far it is, and lets each person untick only what they did", async () => {
+    await open(); await asha("Counters");
+    expect(row("bins1")).toContain("1 of 2 parts done");
+    expect([box("Counters").checked, box("Counters").disabled, box("Floor").checked, box("Floor").disabled]).toEqual([true, true, false, false]);
+    expect(dialog()).toContain("CountersAsha");
+    await put("asha", factsId("bins1"), kitchen({ parts: ["Counters", "Floor", "Bin"] }));
+    await flip("Floor");
+    expect(dialog()).toContain("FloorYou"); expect(row("bins1")).toContain("2 of 3 parts done");
+    expect(shell.did.mock.calls.map(([w]) => w)).toEqual(["did a part of it"]);
+    await flip("Floor");
+    expect(ids()).not.toContain(partsId("bins1", "me1")); expect(row("bins1")).toContain("1 of 3 parts done");
+  });
+  it("is done with the last part, by everyone who did one, and Undo takes that back", async () => {
+    await open(); await asha("Counters"); await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1 });
+    await flip("Floor");
+    expect(dialog()).toContain("Ashalast did it today");
+    expect(text() + document.body.textContent).toContain("Marked done: Clean the kitchen");
+    expect(team.all("chores").find((e) => e.id === doneId("bins1", TODAY, "me1"))?.value).toEqual({ name: "Ben", with: [{ id: "asha", name: "Asha" }] });
+    expect(dialog()).toContain("You, with Asha"); expect(row("bins1")).toContain("last done today by Asha and you");
+    expect([box("Floor").checked, box("Floor").disabled]).toEqual([true, true]);
+    await press("Undo");
+    expect(ids()).not.toContain(doneId("bins1", TODAY, "me1")); expect([box("Counters").checked, box("Floor").checked]).toEqual([true, false]);
+    expect(row("bins1")).toContain("1 of 2 parts done");
+  });
+  it("counts whoever did a part when Done is pressed with some left, and says so when it was not saved", async () => {
+    await open(); await asha("Counters");
+    team.state.refuse = Object.assign(new Error("room says no"), { collabCode: "collab_offline" });
+    await flip("Floor");
+    expect(document.body.textContent).toContain("Mini cannot reach your team just now."); expect(ids()).not.toContain(partsId("bins1", "me1"));
+    team.state.refuse = undefined;
+    await press("Mark Clean the kitchen done");
+    expect(team.all("chores").find((e) => e.id === doneId("bins1", TODAY, "me1"))?.value.with).toEqual([{ id: "asha", name: "Asha" }]);
+  });
+  it("can only be looked at by a viewer", async () => {
+    team.say(team.scope({ role: "viewer" }));
+    await open(); await asha("Counters");
+    expect([box("Counters").disabled, box("Floor").disabled]).toEqual([true, true]); expect(dialog()).toContain("CountersAsha");
+  });
+});
+
 describe("sharing one's own", () => {
   const add = async () => {
     const r = await run("chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months", notes: "White vinegar" }) as { chore: { id: string } };
@@ -274,6 +342,63 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("Your turn");
     await press("Leave the turns");
     expect(ids()).not.toContain(turnId("bins1", "me1"));
+  });
+  it("says who is on it, so that nobody else begins, until it is done", async () => {
+    await put("asha", factsId("bins1"), bins()); await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1 }); await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 2 });
+    await mount(); expect(row("bins1")).toContain("Asha's turn");
+    await press("More for Take out the bins"); await press("I’m on it");
+    expect(row("bins1")).toContain("You are on it"); expect(row("bins1")).not.toContain("Asha's turn");
+    expect(shell.did.mock.calls.at(-1)?.[0]).toBe("is on a chore");
+    expect(document.body.textContent).toContain("You are on it: Take out the bins");
+    await press("Undo"); expect(row("bins1")).toContain("Asha's turn"); expect(ids()).not.toContain(onItId("bins1", "me1"));
+    // From the chore's own page, and back.
+    await press("Take out the bins"); await press("I’m on it"); expect(document.querySelector(".ch-state")?.textContent).toContain("You are on it");
+    await press("I’m not on it"); expect(document.querySelector(".ch-state")?.textContent).toContain("Asha's turn");
+    await press("I’m on it"); await press("Done"); expect(row("bins1")).not.toContain("on it");
+  });
+  it("offers nothing while a teammate is on it, and says so to whoever presses a moment too late", async () => {
+    await put("asha", factsId("bins1"), bins()); await mount();
+    await press("More for Take out the bins");
+    team.put("chores", "asha", onItId("bins1", "asha"), { name: "Asha", day: TODAY, round: "2026-12-10" });
+    await press("I’m on it"); expect(document.body.textContent).toContain("Asha is on it already."); expect(ids()).not.toContain(onItId("bins1", "me1"));
+    await settle(); expect(row("bins1")).toContain("Asha is on it");
+    await press("More for Take out the bins"); expect(has("I’m on it")).toBe(false); expect(has("I’m not on it")).toBe(false);
+  });
+  it("leaves a note for next time once it is done, which the others read until someone does it again", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    await press("Take out the bins");
+    expect(has("Leave a note")).toBe(false);
+    await press("Done"); await press("Leave a note");
+    expect(document.body.textContent).toContain("Whoever does “Take out the bins” next sees it.");
+    await press("Leave note");
+    expect(document.body.textContent).toContain("Write what the next person should know.");
+    await type("What they should know", "x".repeat(400)); await press("Leave note");
+    expect(document.body.textContent).toContain("The note can be"); // too long: it stays, with what was typed
+    await type("What they should know", "The bags are nearly gone"); await press("Leave note");
+    expect(team.all("chores").find((e) => e.id === noteId("bins1", "me1"))?.value).toEqual({ name: "Ben", day: TODAY, note: "The bags are nearly gone" });
+    expect(shell.did.mock.calls.at(-1)?.[0]).toBe("left a note for next time");
+    expect(dialog()).toContain("The bags are nearly gone"); expect(dialog()).toContain("You, today"); expect(row("bins1")).not.toContain("Note from");
+    await press("Edit note"); await type("What they should know", "New bags are in the hall"); await press("Save changes");
+    expect(dialog()).toContain("New bags are in the hall"); expect(dialog()).not.toContain("nearly gone");
+    await press("Edit note"); await press("Take away");
+    expect(ids()).not.toContain(noteId("bins1", "me1"));
+    await press("Undo");
+    expect(dialog()).toContain("New bags are in the hall");
+  });
+  it("names whoever left a note in the list, and shows no way to change theirs", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", noteId("bins1", "asha"), { name: "Asha", day: TODAY, note: "The lid is loose" });
+    await mount();
+    expect(row("bins1")).toContain("Note from Asha");
+    await press("Take out the bins");
+    expect(dialog()).toContain("The lid is loose"); expect(has("Change your note for next time")).toBe(false);
+    await press("More for Take out the bins"); await press("Note for next time…"); await type("What they should know", "It is fixed"); await press("Leave note");
+    expect(dialog()).toContain("It is fixed");
+    team.state.refuse = new Error("No.");
+    await press("Change your note for next time"); await type("What they should know", "Hm"); await press("Save changes");
+    expect(document.body.textContent).toContain("No."); expect(has("Save changes")).toBe(true);
+    team.state.refuse = undefined;
   });
   it("asks for a hand with a word, and hears who does it", async () => {
     await put("asha", factsId("bins1"), bins());
@@ -541,5 +666,25 @@ describe("when it cannot be changed or reached", () => {
     await act(async () => { team.setStatus("offline"); }); await settle();
     expect(root.querySelector('.ch-notice > [role="status"]')).toBe(region);
     expect(region?.textContent).toMatch(/^You are offline/);
+  });
+});
+
+describe("the days on a shared chore's page, with the keyboard alone", () => {
+  it("are one stop for Tab, with the arrows and End between them, Say thanks as well", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    await put("asha", factsId("bins1"), bins({ log: [] }));
+    for (const day of ["2026-12-20", "2026-12-21", "2026-12-22"]) await put("me1", doneId("bins1", day, "me1"), { name: "Ben" });
+    await put("asha", doneId("bins1", "2026-12-23", "asha"), { name: "Asha" });
+    await mount();
+    await press("Take out the bins");
+    const all = () => [...document.querySelectorAll<HTMLElement>(".ch-history button")];
+    expect(all().map(nameOf)[0]).toBe("Say thanks to Asha");
+    expect(all()).toHaveLength(4);
+    expect(all().filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    all()[0]?.focus();
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(all().at(-1));
+    expect(all().filter((b) => b.tabIndex === 0)).toEqual([document.activeElement]);
+    vi.restoreAllMocks();
   });
 });

@@ -38,14 +38,10 @@ export const shortWeekday = (weekday: number): string => weekdayName(weekday).sl
 export const shortMonth = (day: number): string => (MONTHS[utc(day).getUTCMonth()] ?? "").slice(0, 3);
 export const dateOfMonth = (day: number): number => utc(day).getUTCDate();
 
-/** "Thursday 24 December", with the year when it is not this one. */
-export function longDate(day: number, today: number): string {
-  const year = yearOf(day) === yearOf(today) ? "" : ` ${yearOf(day)}`;
-  return `${weekdayName(weekdayOf(day))} ${dateOfMonth(day)} ${MONTHS[utc(day).getUTCMonth()]}${year}`;
-}
-
-/** "5 January", with the year only when it is so far off that it could be another. */
-export const shortDate = (day: number, today: number): string => `${dateOfMonth(day)} ${MONTHS[utc(day).getUTCMonth()]}${Math.abs(day - today) > 300 ? ` ${yearOf(day)}` : ""}`;
+/** "5 January", with the year only for one of another year that is so far off that it could be meant for this one. */
+export const shortDate = (day: number, today: number): string => `${dateOfMonth(day)} ${MONTHS[utc(day).getUTCMonth()]}${yearOf(day) !== yearOf(today) && Math.abs(day - today) > 300 ? ` ${yearOf(day)}` : ""}`;
+/** "Thursday 24 December", and the year as above. */
+export const longDate = (day: number, today: number): string => `${weekdayName(weekdayOf(day))} ${shortDate(day, today)}`;
 
 /** "Mon, Wed and Fri" for a list of words. */
 export function wordList(words: readonly string[]): string {

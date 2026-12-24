@@ -257,7 +257,7 @@ export function BoardMentions({
       const opened = await onOpen(item.taskId, active);
       if (!active() || opened === false) return;
       if (opened === "routed") {
-        if (!item.readAt) setNotice("Asked Mini to open the other board. This stays unread until you open the mention from that board.");
+        if (!item.readAt) setNotice("Asked Mini to show the other board beside this one. This stays unread until you open the mention from that board.");
         return;
       }
       if (item.readAt || readUpdateSent(item)) return;

@@ -2,6 +2,7 @@
 // read-mode filtering, and the agent's own actions excluded.
 import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
 import { RECIPES_APP, RECIPE_LOOKUPS } from "./recipeOffer";
+import { isTableRead } from "./tableAsks";
 import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
 
 const MAX_NAME = 64;
@@ -76,6 +77,8 @@ export interface ToolFilter {
    * exception: its reads (activity log, scratch storage, git) must match too, and only its guide is always offered.
    */
   allowedActions?: string[];
+  /** Offer what Tables answers from a file: only in a run of the person's own message (core/tableAsks.ts). Left out: never. */
+  tables?: boolean;
 }
 
 /** `notes.create.v1` (or its tool name) is that action; a trailing `*` is any action starting so (`notes.*`); `*` alone is any. */
@@ -128,6 +131,11 @@ export function initialActiveTools(offered: ActionInfo[], allTools: ToolMap, his
         const used = allTools.byName.get(block.name);
         if (used) usedIds.add(used.id);
       }
+      // One that was loaded and not used stays loaded, or the list would change with the next message.
+      if (block.type === "tool_result") for (const name of block.tools ?? []) {
+        const loaded = allTools.byName.get(name);
+        if (loaded) usedIds.add(loaded.id);
+      }
     }
   }
   const activeActionIds = new Set(offered.filter((a) => usedIds.has(a.id) || alwaysActive(a)).map((a) => a.id));
@@ -139,6 +147,11 @@ export function initialActiveTools(offered: ActionInfo[], allTools: ToolMap, his
       nameOf: new Map([...allTools.nameOf].filter(([id]) => activeActionIds.has(id))),
     },
   };
+}
+
+/** What a run may load on the way: every tool that is not there from the start. The same list whatever was loaded so far. */
+export function laterTools(allTools: ToolMap): ToolSpec[] {
+  return allTools.specs.filter((s) => { const a = allTools.byName.get(s.name); return !!a && !alwaysActive(a); });
 }
 
 /** Activate all tools in `requested` namespaces into `tools`, returning the newly loaded tool names. */
@@ -209,6 +222,7 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
     }
     // A run draws on its own board with its own tools (core/liveboard/). These are how the apps carry that, how agents from outside draw, and how a person keeps their kits.
     if (/^canvas\.((live)?board|kit)\./.test(a.id)) return false;
+    if (isTableRead(a) && f.tables !== true) return false;
     if (isConnectAction(a)) {
       // Starting a program is not a read, and its side effect is "none" only because the host asks the person itself.
       // So read mode never offers it and an allowlist has to name it, or a bot or mail run would get it for free.

@@ -215,7 +215,7 @@ describe("TaskGraphCard as node boxes", () => {
     expect(box(read.id).querySelector("details")?.textContent ?? "").toContain("Attempt 2 (current): interrupted");
     expect(box(apply.id).querySelector("details")).toBeNull();
     expect(buttons("Retry", box(apply.id))).toHaveLength(0);
-    expect(box(apply.id).textContent).toContain("outcome unknown");
+    expect(box(apply.id).textContent).toContain("Outcome unknown");
 
     retryNode(graph, read.id);
     show(<TaskGraphCard graph={{ ...graph }} />);
@@ -234,7 +234,7 @@ describe("TaskGraphCard as node boxes", () => {
     expect([...root.querySelectorAll(".tg-link")].every((l) => l.getAttribute("aria-hidden") === "true")).toBe(true);
     expect(box("read").getAttribute("aria-label")).toBe("Read data: done");
     expect(box("read").dataset.tone).toBe("ok");
-    expect(box("review").textContent).toContain("needs your decision");
+    expect(box("review").textContent).toContain("Needs your decision");
     expect(box("draft").querySelector(".tg-node-waits")?.textContent).toBe("Waits on “Review: figures”");
     expect(box("read").querySelector(".tg-node-waits")).toBeNull();
   });

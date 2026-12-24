@@ -24,7 +24,7 @@ async function openCards(mini: Mini) {
   return {
     root, button, press, menu: (name: string) => press(name, document.body),
     confirm: async (name: string) => { const d = await until("the dialog", () => document.querySelector("[role=dialog]")); await press(name, d); await until("the dialog closed", () => !document.querySelector("[role=dialog]")).catch(() => { throw new Error(`It stays open: ${document.querySelector("[role=dialog]")?.textContent}`); }); },
-    says: (words: string) => until(`“${words}”`, () => root.textContent?.includes(words)).catch((e) => { throw new Error(`${(e as Error).message}\n${root.textContent}`); }),
+    says: (words: string) => until(`“${words}”`, () => root.textContent?.replaceAll(" · , ", " · ").includes(words)).catch((e) => { throw new Error(`${(e as Error).message}\n${root.textContent}`); }),
     close: () => { render(null, root); root.remove(); },
   };
 }
@@ -78,6 +78,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await ben.says("260 cards left to begin: that takes 33 a day."); await vic.says("261 cards left to begin: that takes 33 a day.");
     await ben.press("Learn 33 a day"); await ben.says("260 cards left to begin, 33 a day."); expect((await act("Ben", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.ready).toBeGreaterThanOrEqual(32);
     expect((await act("Asha", "flashcards.deck.get.v1", { deck: "Spanish" })).deck.team).not.toHaveProperty("by");
+    // Two say one right after the other that they know it: both are named, and Vic, who may only look, has nothing to say it with.
+    for (const p of [asha, ben]) { await p.press("More for this day"); await p.menu("I know it"); }
+    await until("both named on Vic's page", () => /(Asha and Ben|Ben and Asha) know it\./.test(vic.root.textContent ?? "")); await asha.says("You and Ben know it."); expect(vic.button("More for this day")).toBeUndefined();
 
     // Asha leaves a way to remember it: Ben and Vic have it with the answer, and Vic can only read it.
     await asha.press("More for w0, too"); await asha.menu("A way to remember it");
@@ -96,9 +99,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await until("Asha's words", () => room.entries().some((e) => JSON.stringify(e.value).includes("from Asha")));
     const b2 = await openCards(ben.mini);
     await has("Ben", [...many.slice(1), "from Asha", "tres"]); await has("Vic", [...many.slice(1), "from Asha", "tres"]);
+    // Ben's words are not gone: the card has them among what it said before.
+    const was = await vic.mini.collab.room<{ was: { by: string; front: string }[]; gone?: true }>(`was-${id}`, { presenceMs: 0 });
+    await until("Ben's words", () => was.entries().some((e) => e.value.was[0]?.front === "from Ben" && e.value.was[0].by === "Asha"));
 
     // Ben takes a card out by mistake and is gone. Asha sees who it was, and it is back for everyone, Ben's reviews of it too.
-    const was = await vic.mini.collab.room<{ was: { by: string }[]; gone?: true }>(`was-${id}`, { presenceMs: 0 });
     await act("Ben", "flashcards.cards.delete.v1", { deck: "Spanish", cards: [w0] });
     await has("Asha", [...many.slice(1), "tres"]); await has("Vic", [...many.slice(1), "tres"]);
     await until("what was taken out", () => was.entries().some((e) => e.value.gone && e.value.was[0]?.by === "Ben"));
@@ -108,6 +113,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await has("Ben", [...many.slice(1), "from Asha", "tres"]); await has("Vic", [...many.slice(1), "from Asha", "tres"]);
     await a2.press("All decks");
 
+    // Asha knows only the front of a card. Ben writes its back, and it is a card for everyone; Vic only sees that one is asked for.
+    const write = async (field: () => HTMLTextAreaElement | null | undefined, value: string) => { const f = await until("the field", field); f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); };
+    await vic.press("All decks"); await vic.press("Spanish");
+    await a2.press("Spanish"); await a2.press("Add cards"); await write(() => a2.root.querySelectorAll("textarea")[0], "cuatro"); await a2.press("Ask "); await a2.says("is asked.");
+    await b2.press("Spanish"); await b2.says("Asha asks for the answer to a card."); await vic.says("Asha asks for the answer to a card."); expect(vic.button("Answer it")).toBeUndefined();
+    await b2.press("Answer it"); await write(() => document.querySelector<HTMLTextAreaElement>("[role=dialog] textarea"), "four"); await b2.confirm("Add card");
+    for (const who of ["Asha", "Ben", "Vic"]) await until(`the answer at ${who}`, async () => (await cards(who)).some((c) => c.front === "cuatro" && c.back === "four"));
+    await until("nothing asked for", () => !ways.entries().some((e) => e.id.startsWith("n:")));
+    await a2.press("Go back"); await a2.press("All decks"); await b2.press("All decks");
+
     // What is in the rooms: the words of this deck, and nothing of the other one or of anyone's reviews.
     expect(JSON.stringify([...room.entries(), ...list.entries(), ...was.entries()].map((e) => e.value))).not.toMatch(/secret|Private|plan|paused|reps/);
 
@@ -115,7 +130,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await a2.press("Spanish"); await a2.press("More"); await a2.menu("Stop sharing"); await a2.confirm("Stop sharing");
     await until("empty rooms", () => room.entries().length === 0 && list.entries().length === 0 && ways.entries().length === 0 && was.entries().length === 0);
     await b2.says("Spanish is no longer shared with"); await vic.says("Spanish is no longer shared with");
-    for (const who of ["Asha", "Ben", "Vic"]) expect(await cards(who), who).toHaveLength(261);
+    for (const who of ["Asha", "Ben", "Vic"]) expect(await cards(who), who).toHaveLength(262);
     room.close(); list.close(); ways.close(); was.close();
     for (const p of [a2, b2, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
@@ -142,7 +157,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
     // A time for it, set by one and called off by another.
     await asha.press("More"); await asha.menu("Answer cards together"); await asha.press("Set a time for a live round"); await asha.confirm("Set the time");
     for (const p of all) await p.says("Live round tomorrow at 10:00");
-    await cy.says("Set by Asha."); await cy.press("More for the live round of Spanish"); await cy.menu("Call it off");
+    await asha.says("set by Asha."); await cy.press("More for the live round of Spanish"); await cy.menu("Call it off");
     await until("no time on Asha's page", () => !asha.root.textContent?.includes("Live round tomorrow"));
     await asha.press("More"); await asha.menu("Answer cards together"); await asha.press("Start a live round"); await asha.says("Only you are here so far.");
     for (const p of [ben, cy]) { await p.says("Live round. Started by Asha."); await p.press("Join the live round of Spanish"); await p.says("Asha starts the round."); }

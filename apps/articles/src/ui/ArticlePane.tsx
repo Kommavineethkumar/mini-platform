@@ -1,6 +1,6 @@
 // The article: site and date, title, byline, the text at a comfortable measure, and a way on to the next post.
-import { BusyButton, Button, ErrorNote, formatShortcut, Icon, MenuItem, MenuSep, useDelayed } from "@mini/kit";
-import { mini } from "@mini/sdk";
+import { BusyButton, Button, ErrorNote, formatShortcut, Icon, MenuItem, MenuSep, useDelayed, useMakeApp } from "@mini/kit";
+import { MAKE_APP_LABEL, makeAppRequest, mini } from "@mini/sdk";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain, noConnection, openAddress, readSpeed } from "../api";
 import { readingMinutes } from "../core/cadence";
@@ -12,8 +12,9 @@ import { Blocks } from "./Blocks";
 import { FindBar, useFinding } from "./FindBar";
 import { ListenBar, ListenLight } from "./ListenBar";
 import { canListen, Listener, passagesOf, useListening } from "./listening";
+import { makeAppFrom } from "./makeAppFrom";
 import { Sun } from "./marks";
-import { MoreMenu } from "./Menu";
+import { MoreMenu, MoreRows } from "./Menu";
 import { growTitle, type From } from "./motion";
 import { useOrigin } from "./origin";
 import type { Reading } from "./params";
@@ -32,6 +33,8 @@ const WHY: Record<Short, string> = {
   bare: "The text of this post is on its site.",
 };
 const DONE = 0.97;
+/** The most rows a menu shows at once (docs/dev/SIMPLE_FIRST.md). */
+const MENU_MOST = 10;
 /** How far down the text the pane is, 0 to 1. A text that fits is read. */
 export function progressOf(el: { scrollTop: number; scrollHeight: number; clientHeight: number }): number {
   const way = el.scrollHeight - el.clientHeight;
@@ -173,6 +176,12 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const bare = got?.short === "bare";
   useLayoutEffect(() => { if (bare) void getWhole(); }, [bare]);
   const copy = async () => { try { await navigator.clipboard.writeText(url); store.toast({ text: "Link copied." }); } catch { store.toast({ text: "Could not copy the link.", kind: "danger", icon: "warn" }); } };
+  const makesApp = useMakeApp(), seed = useMemo(() => (makesApp && got ? makeAppFrom(reading, name, got.blocks) : null), [makesApp, got, name]);
+  const makeApp = () => {
+    const failed = (e: unknown) => store.failed("Could not make an app from this article.", e);
+    // The shell says every outcome but a send that breaks.
+    if (seed) try { mini.intents.send(makeAppRequest(seed)).catch(failed); } catch (e) { failed(e); }
+  };
 
   return (
     <section class="pane" aria-label="Article" data-text={textStep}>
@@ -187,11 +196,14 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           {tight && <MenuItem icon="globe" shortcut="O" disabled={!url} onClick={() => { close(); open(); }}>Open page</MenuItem>}
           {post && <MenuItem icon="mail" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{post.readAt ? "Mark as unread" : "Mark as read"}</MenuItem>}
           {canListen() && <MenuItem icon={listening ? "stop" : "speaker"} shortcut={listening ? undefined : "L"} disabled={!got} onClick={() => { close(); if (listening) listener.stop(); else void listen(); }}>{listening ? "Stop reading aloud" : "Listen"}</MenuItem>}
-          {post && site && <MenuItem icon="minus" shortcut="F" onClick={() => { close(); store.set({ fewer: post }); }}>Fewer like this</MenuItem>}
+          {post && site && <MenuItem icon="filter" shortcut="F" onClick={() => { close(); store.set({ fewer: post }); }}>Fewer like this</MenuItem>}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} disabled={!got} onClick={() => { close(); finding.start(); }}>Find in this article</MenuItem>
           {marked > 0 && <MenuItem icon="edit" sub={String(marked)} onClick={() => { close(); onHighlights(); }}>Highlights</MenuItem>}
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
-          {savedHere && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
+          <MoreRows long={makesApp && [tight, post, canListen(), post && site, true, marked > 0, true, savedHere, true, true, true].filter(Boolean).length > MENU_MOST}>
+            {savedHere && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
+            {makesApp && <MenuItem icon="puzzle" disabled={!seed} onClick={() => { close(); makeApp(); }}>{MAKE_APP_LABEL}</MenuItem>}
+          </MoreRows>
           <MenuSep />
           <MenuItem icon="plus" shortcut="+" disabled={textStep >= 3} onClick={() => onTextStep(1)}>Larger text</MenuItem>
           <MenuItem icon="minus" shortcut="-" disabled={textStep <= -1} onClick={() => onTextStep(-1)}>Smaller text</MenuItem>

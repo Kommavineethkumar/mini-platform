@@ -17,6 +17,7 @@ import { rowHere } from "../../state/desktopWords";
 import { reduceTransparency, transparencyReduced } from "../../state/glass";
 import { chooseMotion, textSizePref } from "../../state/looks";
 import { ENABLED_KEY } from "../../state/notificationsLogic";
+import { NEXT_UP_OFF_KEY, nextUpOn, showNextUp } from "../../state/nextUp";
 import { OPENED_OFF_KEY, keepOpened, openedOn } from "../../state/openedLately";
 import { isDesktop } from "../../state/popWindows";
 import { dnd, dndEnds, dndNow, setDnd, setDndUntil } from "../../state/proactive";
@@ -80,7 +81,7 @@ const background = (e: Omit<OnOff, "on" | "turn" | "stored" | "here">, key: Back
 const ALL: readonly SettingEntry[] = [
   // ------------------------------------------------------------ look
   {
-    id: "command:toggleTheme", title: "Dark mode", icon: "wand", names: ["theme", "light or dark", "appearance", "dark theme", "night mode", "toggle theme", "toggle light or dark theme", "wipe to dark theme", "wipe to light theme"],
+    id: "command:toggleTheme", title: "Dark mode", icon: "sunmoon", names: ["theme", "light or dark", "appearance", "dark theme", "night mode", "toggle theme", "toggle light or dark theme", "wipe to dark theme", "wipe to light theme"],
     at: { section: "appearance", row: "theme" }, stored: { core: "appearance" }, covers: ["system:toggleTheme", "command:theme.wipe"],
     about: "Draws Mini in dark colours, or in light ones while it is off.",
     value: () => themePref.value,
@@ -94,7 +95,7 @@ const ALL: readonly SettingEntry[] = [
     now: () => `${resolvedTheme.value === "dark" ? "On" : "Off"}${themePref.value === "system" ? ", like your system" : ""}`,
   },
   {
-    id: "command:setting.accent", title: "Accent colour", icon: "wand", names: ["accent", "accent color", "highlight colour"],
+    id: "command:setting.accent", title: "Accent colour", icon: "sun", names: ["accent", "accent color", "highlight colour"],
     at: { section: "appearance", row: "accent" }, stored: { core: ACCENT_KEY }, about: "The colour of buttons, the selection and focus rings.",
     value: () => accentPref.value,
     options: () => ACCENTS.map((a) => ({ value: a.id, label: a.label, ...(ACCENT_WORDS[a.id] ? { words: ACCENT_WORDS[a.id] } : {}) })),
@@ -249,6 +250,11 @@ const ALL: readonly SettingEntry[] = [
     id: "command:setting.pick-up", title: "Pick up again", icon: "history", names: ["recent things in the launcher"], loses: true,
     at: { section: "general", row: "launcher-pick-up" }, stored: { device: OPENED_OFF_KEY }, about: "Before you type, the launcher shows the last few things you opened from it. Turning it off empties the list.",
     on: () => openedOn.value, turn: keepOpened, off: { label: "Off, and empty the list", said: "Off. The list is empty" },
+  }),
+  onOff({
+    id: "command:setting.next-up", title: "Show what is next", icon: "clock", names: ["next event in the launcher", "missed reminders"],
+    at: { section: "general", row: "launcher-next-up" }, stored: { device: NEXT_UP_OFF_KEY }, about: "Before you type, the launcher shows an event that is about to start, or a reminder you have not answered.",
+    on: () => nextUpOn.value, turn: showNextUp,
   }),
 ];
 

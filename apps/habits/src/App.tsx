@@ -23,7 +23,7 @@ import { goalNow, type Group, isOver, meetsNow, names, newsOf, type Person, same
 import { AwayDialog, EndDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
 import { type Followed, followedText } from "./follow";
 import { useFollow } from "./useFollow";
-import { useTogether } from "./useTogether";
+import { type Together, useTogether } from "./useTogether";
 import { explain, useHabits } from "./useHabits";
 
 type Page = { at: "today" } | { at: "stopped" } | { at: "habit"; id: string; back: "today" | "stopped" };
@@ -159,6 +159,7 @@ export function App() {
     focus.current = null;
     if (await run("habits.order.v1", { ids })) { await load(); focus.current = { id: h.id, on: ".mini-ib[aria-haspopup]" }; setSaid(`${h.name} moved ${by < 0 ? "up" : "down"}, now ${beside.indexOf(h) + by + 1} of ${beside.length}.`); }
   }
+  const toJoin = (name: string) => together?.groups.find((g) => !together.habitOf(g.id) && g.habit.name.toLowerCase() === name.toLowerCase());
   const commands: Record<Command, (h: HabitView) => unknown> = {
     amount: (h) => setCounting({ habit: h, date: lists?.date ?? "", was: h.today.amount }),
     edit: (h) => setForm(h),
@@ -172,7 +173,7 @@ export function App() {
     restart: async (h) => { if (await update(h, { stopped: false })) { await load(); setSaid(`${h.name} is tracked again.`); } },
     delete: async (h) => { if (await run("habits.delete.v1", { id: h.id })) { if (page.at === "habit") go({ at: page.back }); await load(); toast(`${h.name} deleted.`, () => run("habits.restore.v1", { id: h.id })); } },
     // One that others keep here by the same name is joined, not shared a second time.
-    keep: (h) => setKeeping({ habit: h, group: together?.groups.find((g) => !together.habitOf(g.id) && g.habit.name.toLowerCase() === h.name.toLowerCase()) }),
+    keep: (h) => setKeeping({ habit: h, group: toJoin(h.name) }),
     away: () => setLeaving(true),
     goal: (h) => setAiming(together?.of.get(h.id)?.group?.id ?? null),
     end: (h) => setEnding(together?.of.get(h.id)?.group?.id ?? null),
@@ -185,6 +186,9 @@ export function App() {
       toast(!mayKeep ? `${h.name} is not kept together any more. You may only look in ${place}, so what you did until now stays there.` : behind ? `${h.name} is only yours once ${place} can be reached again.` : `${h.name} is only yours again.`, () => together.relink(link));
     },
   };
+  /** For the team's "What changed": what was agreed about a habit kept together. Never who did it or did not, nor who is away. Its name
+   *  is said once somebody else keeps it too: that list stays when the habit is taken back. */
+  const tellTeam = (id: string, words: string, group?: Group) => mini.shared?.did(words, { key: id, title: group?.people.some((p) => !p.me) ? group.habit.name : "A habit to keep together" });
   /** After the dialog said what others will see. A shared habit is added first, unless the person has one of that name. */
   async function keep() {
     if (!together || !keeping) return;
@@ -196,11 +200,16 @@ export function App() {
       added = true;
     } else if (habit?.status === "stopped") await send("habits.update.v1", { id: habit.id, stopped: false });
     if (!habit) return;
-    const own = habit, link = await together.keep(own, group?.id);
-    await load();
+    await share(together, habit, group, added);
     setKeeping(null);
-    if (group) focus.current = { id: own.id, on: ".habit-open" };
-    toast(group ? `You keep ${own.name} too.` : `${own.name} is kept together in ${together.place}.`, async () => { await together.leave(link); if (added) await run("habits.delete.v1", { id: own.id }); });
+    if (group) focus.current = { id: habit.id, on: ".habit-open" };
+  }
+  /** `added`: it is a new one, which Undo takes away too. */
+  async function share(t: Together, own: HabitView, group: Group | undefined, added: boolean) {
+    const link = await t.keep(own, group?.id);
+    tellTeam(link.id, group ? "joined in" : "shared it", group);
+    await load();
+    toast(group ? `You keep ${own.name} too.` : `${own.name} is kept together in ${t.place}.`, async () => { await t.leave(link); if (added) await run("habits.delete.v1", { id: own.id }); });
   }
   const onKeep = (group: Group) => setKeeping({ group, habit: sameName(all, group.habit.name) });
   async function cheer(group: Group, person: Person) {
@@ -211,23 +220,26 @@ export function App() {
   async function setGoal(group: Group, times: number | null) {
     if (!(await together?.setGoal(group, times))) return false;
     setAiming(null);
+    if (times !== null) tellTeam(group.id, "set a goal for the week", group);
     setSaid(times === null ? "The goal is removed." : `Your goal is ${times} times a week, between you.`);
     return true;
   }
   async function setEnd(group: Group, until: number | null) {
     if (!(await together?.setEnd(group, until === null ? null : { from: group.end?.from ?? today, until }))) return false;
     setEnding(null);
+    if (until !== null) tellTeam(group.id, "set a last day", group);
     setSaid(until === null ? "The last day is removed." : `You keep ${group.habit.name} together until ${longDate(until, today)}.`);
     return true;
   }
   async function goOn(group: Group) {
     const was = group.end;
-    if (was && (await together?.setEnd(group, null))) toast(`You go on with ${group.habit.name} together.`, async () => { await together?.setEnd(group, was); });
+    if (was && (await together?.setEnd(group, null))) toast(`You go on with ${group.habit.name} together.`, async () => { if (!(await together?.setEnd({ ...group, end: undefined }, was))) toast("The last day was not put back. Somebody may have set another one."); });
     else toast("It was not saved. Try again.");
   }
   async function suggest(group: Group, suggested: Suggested | null) {
     if (!(await together?.meet(group, suggested))) return false;
     setMeeting(null);
+    if (suggested) tellTeam(group.id, "suggested a time to do it together", group);
     const rest = names(group.people.filter((p) => !p.me).map((p) => p.name));
     if (!suggested) setSaid("Called off.");
     // Nobody gets a message by themselves. The discussion is one press away, where naming somebody tells them.
@@ -281,7 +293,7 @@ export function App() {
     const skipped = (await Promise.all(left.map((h) => change("habits.skip.v1", { id: h.id, date: lists?.date })))).filter((h) => h !== null);
     if (skipped.length) toast(`Skipped ${skipped.length} for today. Your runs stay as they are.`, () => Promise.all(skipped.map((h) => run("habits.skip.v1", { id: h.id, date: lists?.date, skip: false }))));
   }
-  async function save(details: Details): Promise<string> {
+  async function save(details: Details, withOthers: boolean): Promise<string> {
     const at = form === "new" ? null : form;
     try {
       const { habit } = at ? await send("habits.update.v1", { id: at.id, ...details }) : await send("habits.add.v1", details);
@@ -289,11 +301,14 @@ export function App() {
       setForm(null);
       if (!at) focus.current = { id: habit.id, on: ".habit-open" };
       setSaid(at ? `${habit.name} saved.` : `${habit.name} added.`);
+      if (withOthers && together) await share(together, habit, toJoin(habit.name), true).catch(() => toast(`${habit.name} is added, and only yours for now. “Keep it together” in its menu tries again.`));
       // What was done earlier today counts too.
       if (habit.ticksWith) void look().then((ticked) => { if (ticked.length) onFollowed(ticked); }, () => {});
       return "";
     } catch (e) { return explain(e); }
   }
+  /** "Ben and Cy keep one of that name", for a habit that others keep here and the person does not. */
+  const whose = (name: string) => { const who = toJoin(name)?.people.map((p) => p.name) ?? []; return who.length ? `${names(who)} ${who.length === 1 ? "keeps" : "keep"} one of that name` : ""; };
   async function start(name: string) { const out = await run("habits.add.v1", { name }); if (out) { await load(); setSaid(`${name} added, every day.`); } }
 
   return (
@@ -322,7 +337,7 @@ export function App() {
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
-      {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} today={lists?.date ?? ""} save={save} onClose={() => { clearError(); setForm(null); }} />}
+      {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} today={lists?.date ?? ""} save={save} team={form === "new" && together?.mayKeep ? { place: together.place, whose } : undefined} onClose={() => { clearError(); setForm(null); }} />}
       {importing && <ImportHabits send={send} onClose={() => setImporting(false)} onFail={failed} onDone={async (message, undo) => {
         await load();
         // What stayed because it was changed since is said after an undo too.

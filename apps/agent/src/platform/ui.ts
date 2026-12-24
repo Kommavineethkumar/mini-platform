@@ -1,8 +1,10 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
+import { bgOperation } from "../core/bg-tasks";
 import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
+import { askedHere, tableInput } from "../core/tableAsks";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
 export { islandText };
@@ -67,7 +69,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     runHealthSetting: () => runHealthSettingOf(mini.settings?.runHealth, platform.store, Date.now),
     selfReportScope: async () => reportScopeOf({ runHealth: mini.settings?.runHealth !== false, reportIssueChats: mini.settings?.reportIssueChats === true }),
     runHookCommand: async (input, scope) => mini.cap("host.process", "run", { ...input, context: scope }),
-    bgStart: (input, scope) => mini.cap("host.process", "start", { ...input, context: scope }),
+    bgStart: (start, scope) => { const { op, input } = bgOperation(start); return mini.cap("host.process", op, { ...input, context: scope }); },
     bgStatus: (taskId) => mini.cap("host.process", "status", { taskId }),
     bgRead: (taskId, cursor) => mini.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
     bgKill: (taskId) => mini.cap("host.process", "kill", { taskId }),
@@ -134,7 +136,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return asActions(await mini.actions.list());
       }
     },
-    async invoke(action, input, task, mode?: Mode, context?: RunContext, extra?: InvokeExtra, signal?: AbortSignal): Promise<InvokeResponse> {
+    async invoke(action, given, task, mode?: Mode, context?: RunContext, extra?: InvokeExtra, signal?: AbortSignal): Promise<InvokeResponse> {
+      const input = tableInput(action, given, extra?.askedByPerson ? askedHere() : undefined);
       // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
       const stain = extra?.stain ? { stain: extra.stain } : {};
       // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.

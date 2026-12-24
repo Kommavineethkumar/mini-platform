@@ -46,7 +46,7 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.min
 import { TaskSheet } from "../src/TaskSheet";
 
 const task: Task = {
-  id: "t1", boardId: "b1", workspaceId: "w1", projectId: null, title: "Release checklist", notes: "Ask Priya about the invoice",
+  id: "t1", boardId: "b1", workspaceId: "w1", projectId: "p1", title: "Release checklist", notes: "Ask Priya about the invoice",
   column: "todo", order: 0, assignee: null, assigneeLabel: null, due: "2026-12-04", labels: [], fields: {},
   createdBy: { id: "p", name: "Priya" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
 };
@@ -112,7 +112,7 @@ it("offers open times, those before the due date first, and books one with a pre
   expect(asked(ADD_EVENT)).toEqual([]);
   await press("Today 2:00 – 3:00 PM");
   expect(panel()).toBeNull();
-  expect(asked(ADD_EVENT)).toEqual([{ title: "Release checklist", date: "2026-12-03", time: "14:00", minutes: 60, about: { app: "dev.mini.teamboard", task: "t1", title: "Release checklist" } }]);
+  expect(asked(ADD_EVENT)).toEqual([{ title: "Release checklist", date: "2026-12-03", time: "14:00", minutes: 60, about: { app: "dev.mini.teamboard", task: "t1", title: "Release checklist", project: "p1" } }]);
   expect(JSON.stringify(sched.calls)).not.toContain("invoice");
   expect(line()).toContain("Planned today 2:00 – 3:00 PM");
   expect(button("Undo planning this time")).toBeDefined();
@@ -129,8 +129,8 @@ it("takes that one event back, and only while Schedule still has it as it was", 
   await press("Plan time"); await press("Today 2:00 – 3:00 PM");
   sched.answer = { [UNDO_EVENT]: { status: "ok", output: { removed: false, message: "That event changed after it was added, so it was left on your schedule." } } };
   await press("Undo planning this time");
-  expect(line()).toContain("Planned today 2:00 – 3:00 PM");
   expect(line()).toContain("it was left on your schedule");
+  expect(root.querySelector('[aria-label="About this task"] .plan-line')?.textContent).toBe("Planned today 2:00 – 3:00 PMOpen");
   expect(button("Undo planning this time")).toBeUndefined();
 });
 
@@ -193,7 +193,7 @@ it("opens Schedule's own form at the first open time for any other time", async 
   await show();
   await press("Plan time"); await press("Pick a time in Schedule");
   expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.schedule", view: "main",
-    params: { planFor: { app: "dev.mini.teamboard", task: "t1", title: "Release checklist", minutes: 60, start: "2026-12-03T14:00" }, at: NOW } });
+    params: { planFor: { app: "dev.mini.teamboard", task: "t1", title: "Release checklist", project: "p1", minutes: 60, start: "2026-12-03T14:00" }, at: NOW } });
   expect(asked(ADD_EVENT)).toEqual([]);
 });
 
@@ -228,7 +228,7 @@ it("says why when it was not added, in Schedule's words or its own", async () =>
 
 it("is there for someone who can only read the task, without a due date too, and not on a finished one", async () => {
   await show({ due: null }, false);
-  expect(root.querySelector(".plan-line")?.textContent).toBe("Plan time");
+  expect(button("Plan time")).toBeDefined();
   act(() => render(null, root));
   await show({ column: "done" });
   expect(button("Plan time")).toBeUndefined();

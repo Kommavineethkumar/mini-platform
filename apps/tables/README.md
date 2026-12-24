@@ -8,10 +8,13 @@ src/desk.ts       the files open in one view: opening, sheets, order, typing, sa
 src/edits.ts      what was typed, step by step; the file as opened stays the ground, so Undo also works past a save
 src/made.ts       tables that are no file yet, and the check on one another app hands over; paste.ts is the clipboard, Making.tsx their dialogs
 src/Working.tsx   working a column out: the menu of the "+", and the dialog; works.ts is what is said of such columns
+src/Tidy.tsx      "Tidy up": the panel over ui/tables/src/tidy, what the person left as it is, and the one line beside an answer
 src/shifted.ts    a question and its conditions after a column came or went
+src/Bring.tsx     a second table beside this one: add its columns, or compare the two; others.ts reads that table and never writes to it
 src/disk.ts       saving over a file and to a new name, with every way that can fail; hostDisk.ts is Mini's host behind it
 src/asking.ts     what is asked of a sheet: one list of conditions for the table and the question, the chosen group, what is kept of it
 src/asker.ts      plain words to a question: read here first, then by the person's model when that is not sure; hostModel.ts is the model
+src/agentAnswers.ts what Mini's Agent may be told of a file, and who else is refused (worker only)
 src/answerFile.ts an answer as a CSV file of its own
 src/keep.ts       what is remembered on this device: recent files with the place left, and changes not saved
 src/walk.ts       the bounded look through the workspace for table files (the start screen and the launcher)
@@ -39,6 +42,18 @@ tables, array formulas or protection. Then the person is offered a CSV copy. `Ta
 **A table that is no file yet** (New table, Paste cells, the `open.table` intent) lives under a key on this device (`keep.ts`, `tables:new:`) until it is saved
 as CSV or .xlsx in the workspace folder, and then goes on as that file. What another app hands over is text: cut to size, no hidden characters, never a formula
 in the file that is written, and the address it came from is shown and never opened. The Browser sends one from "Get a table from this page".
+
+**Tidy up** (`ui/tables/src/tidy/`, no model) looks a table over in short turns: figures that are read as words or that a workbook keeps as text, rows
+that are there twice, one word written in several ways, dates written in several ways, stray spaces, empty rows and columns. Certain things start
+ticked, look-alikes ("Travell") never do, and what can be read two ways (3/4/2026, 1,200 beside 12,50) is told about and left. Codes with noughts in
+front, ids, units, shares, signs that differ, joiners of Tamil and Persian and spaces that set a line in are not touched. A fix is one step of `edits.ts`.
+In a workbook a figure kept as text reads the same as the number it should be, so `asNumber` (`file/typed.ts`) marks the typed text; the cell keeps its look.
+
+**A second table** (More › "Add columns from another table…", "Compare with another table…") is matched by a column of each (`ui/tables/src/match/`). Capital
+letters, spaces at the ends and the way a number or a date is written do not count, and the dialog says when that mattered. Nothing else is
+forgiven: "00731" is not 731, and it says so. An empty cell matches nothing, a key that stands several times takes the first row, and a row here never
+becomes two. Two lists without a column that names their rows are compared whole. Both are worked through in steps of 12 ms, and closing the
+dialog stops them. Added columns are one step in `edits.ts`: their cells are held as the column's own (`fills`), so 200,000 of them are one change and typing on stays quick.
 
 **A column that works itself out** ("+" after the headings, or a column's menu) is kept as what it says, never as cells: `Work` in
 `ui/tables/src/types.ts`, on the column, naming others by the numbers they keep. `ui/tables/src/work/` reads the plain words, says the sentence, reckons a row
@@ -69,7 +84,7 @@ offers shares, the average and the last two months to whoever does not know that
 through `mended()`, which drops what no longer fits. While "the 5 biggest" are shown the table has their order; the order the person had
 chosen waits and comes back.
 
-**A model never sees a row and never gives a figure.** `read()` runs on this device first. Only when it is not sure, and the setting
+**No model ever gives a figure, and a question typed here shows no model a row.** `read()` runs on this device first. Only when it is not sure, and the setting
 "Use my model when a question is not clear" is on, `modelRequest()` goes to the person's model with the question, the headings, how far
 numbers and dates run and a few common values. What comes back counts only if `modelAnswer()` finds a question this very sheet can be
 asked. The view says so every time a model was asked.
@@ -77,5 +92,19 @@ asked. The view says so every time a model was asked.
 Slow work on a long table (questions to start with, the first reading, counting again after a change) waits until the table is drawn
 and nobody is typing in a cell (`calmly` in `desk.ts`).
 
-**The Agent cannot read or change a table through this app.** Its actions open the view and list file names for the person's own
-launcher. Reading or changing tables by an agent waits for the person's decision; do not add such an action without it.
+**Mini's Agent may answer from a table when the person asks it, and nobody else may** (the person's words, 24 December 2026: "Yes, when I
+ask"). `tables.look.v1` tells the shape of a table, `tables.answer.v1` counts an answer with the same `answer()` as the view and gives at
+most 10 of the rows behind it. When the words are not clear it says which it could not place and never guesses. `mustBeAsked()` in
+`agentAnswers.ts` runs before anything is read. It wants all three:
+
+- the caller is a run of Mini's Agent: not another app, not an outside agent, not the person's own command line;
+- `asked` is true. The Agent takes that word out of everything a model writes and puts it in only for the person's own message in their own
+  chat (`apps/agent/src/core/tableAsks.ts`), so bots, schedules, mail, board tasks, playbooks, helpers and resumed runs have none;
+- "Let the Agent answer from my tables when I ask" is on.
+
+A file the person did not name in that message or earlier in the chat gets a card first. Nothing is written and nothing is kept here. The
+chat keeps the answer and its step. `private: true` on both keeps the run out of the Agent's memory, background summaries and other
+chats, and the rows go to the model for that one question only (`apps/agent/src/core/one-question.ts`). The file as saved is what counts, up to 4 MB, and at most as many cells as
+a worker's memory holds. `open` in the answer is what `desk.openAt()` takes, so a press under the Agent's answer shows it here with its rows.
+
+**The Agent cannot change a table through this app.** Do not add an action that does, or give these two a wider door, without the person's word.

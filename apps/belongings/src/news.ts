@@ -1,7 +1,9 @@
 // What teammates did that is for me, told while another app is in front (useNews.ts). Pure: it compares the list as it was with the list
 // as it is. What was my own doing, on whichever computer, is no news.
 import { checkOf, looker } from "./check";
+import { dateText } from "./days";
 import { askWhom, type Entry, type Me, mayTake, type Row, rowsOf } from "./equipment";
+import { askedBack, recallText } from "./recall";
 
 export interface News { key: string; text: string }
 
@@ -15,8 +17,13 @@ function newsOfThing(row: Row, old: Row | undefined, by: string, me: Me, today: 
   if (asker) return `${asker.name} asks for ${thing}`;
   if (mine?.no && old?.mine && !old.mine.no) return `${mine.no} said not now to your ask for ${thing}`;
   if (row.last?.not && old && !old.last?.not && item.owner.id === me.id && row.last.id !== me.id) return `${row.last.name} did not find ${thing}`;
+  if (row.recall && askedBack(row, me) && (old?.recall?.id !== row.recall.id || old.recall.by !== row.recall.by)) return recallText(row, me, today).replace("asks for it back", `asks for ${thing} back`);
   if (!old || by === me.id || row.seq === old.seq) return;
+  if (old.item.owner.id === me.id && item.owner.id !== me.id) return `${item.owner.name} looks after ${thing} now`;
   if (item.holder?.id === me.id && old.item.holder?.id !== me.id) return `${nameOf(by, entries) ?? "A teammate"} handed you ${thing}`;
+  // What I asked back: it is here, or its holder says when it will be.
+  if (old.recall?.id === me.id && !item.holder) return `${thing} is back, as you asked`;
+  if (row.recall?.id === me.id && item.holder?.back && item.holder.back !== old.item.holder?.back) return `${item.holder.name} brings ${thing} back by ${dateText(item.holder.back, today)}`;
   if (item.fault && !old.item.fault && item.owner.id === me.id) return `${item.fault.name} says ${thing} does not work`;
   if (mine && !mine.no && old.item.holder && mayTake(item, me, today)) return `${thing}, which you asked for, is free now`;
 }

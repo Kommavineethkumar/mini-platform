@@ -66,6 +66,8 @@ export interface FileSheet extends Sheet {
   raw?(row: number, col: number): Raw;
   /** Whether some of `formulas` are not of the kind that Tables works out again by itself (`Column.work`). Left out: as `formulas`. */
   readonly foreign?: boolean;
+  /** Whether a workbook keeps this cell as text though it could keep a number there: "1200" that nothing adds up. Left out for a file that keeps everything as text. */
+  asWords?(row: number, col: number): boolean;
 }
 export type Raw = number | string | boolean | null | undefined;
 

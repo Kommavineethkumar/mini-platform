@@ -2,9 +2,11 @@
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { bgOperation } from "../core/bg-tasks";
 import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
+import { tableInput } from "../core/tableAsks";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
 
@@ -46,7 +48,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
     runHealthSetting: () => runHealthSettingOf(ctx.settings?.runHealth, platform.store, Date.now),
     selfReportScope: async () => reportScopeOf({ runHealth: ctx.settings?.runHealth !== false, reportIssueChats: ctx.settings?.reportIssueChats === true }),
     runHookCommand: async (input, scope) => bounded(ctx.cap("host.process", "run", { ...input, context: scope })),
-    bgStart: (input, scope) => ctx.cap("host.process", "start", { ...input, context: scope }),
+    bgStart: (start, scope) => { const { op, input } = bgOperation(start); return ctx.cap("host.process", op, { ...input, context: scope }); },
     bgStatus: (taskId) => ctx.cap("host.process", "status", { taskId }),
     bgRead: (taskId, cursor) => ctx.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
     bgKill: (taskId) => ctx.cap("host.process", "kill", { taskId }),
@@ -96,7 +98,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
     async listTools() {
       return asActions(await ctx.cap("actions.invoke", "list", { connect: true }));
     },
-    async invoke(action, input, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+    async invoke(action, given, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+      // Nobody asked in a run without a view: Tables is never told that somebody did.
+      const input = tableInput(action, given);
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
       // Labs (Stain): a stained call carries its stain, so the host asks (TRUST-HOST.md Part 2).
       // The retry key goes along, so a call sent twice (a resumed run) runs once.
