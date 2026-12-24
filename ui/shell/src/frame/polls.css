@@ -11,6 +11,7 @@
 .poll-over > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .poll-over > .btn { align-self: flex-start; }
 .poll-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.poll-form > .seg { align-self: flex-start; }
 .poll-part .idisc-answers { gap: var(--sp-15); }
 .poll-part .btn { margin-block-start: var(--sp-1); }
 
