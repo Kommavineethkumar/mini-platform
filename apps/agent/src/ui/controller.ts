@@ -33,7 +33,7 @@ import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mi
 import { besideChipId, besideRows, noteChip } from "./besideChips";
 import { findNotes, noteChipId } from "./noteMentions";
 import { clearSelection, readSelection, writeSelection } from "./restore";
-import { estimateTokens, shouldCompact } from "../core/compact";
+import { editKept, estimateTokens, keptLines, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
@@ -8585,6 +8585,21 @@ export class Controller {
       if (list.length >= MAX_PINS) throw new Error(`A chat can pin at most ${MAX_PINS} items; unpin one first.`);
       c.pinnedContext = [...list, { ...item, label: item.label.trim().slice(0, 120) || "Pinned", id: partId("pin"), addedAt: Date.now() }];
     });
+  }
+
+  /**
+   * Changes what a chat keeps of its summarized messages: a line gets `text`, goes without it, or `text` alone is added.
+   * `was` is the line as the person saw it, so that a summary made since is never changed by mistake.
+   */
+  async changeKeptLine(id: string, o: { line?: number; was?: string; text?: string }): Promise<void> {
+    const text = o.text?.replace(/\s+/g, " ").trim().slice(0, 500);
+    if (o.line === undefined && !text) return;
+    await this.editConv((c) => {
+      if (o.line !== undefined && keptLines(c.history)?.[o.line] !== o.was) throw new Error("These notes have changed since. Look at them again.");
+      const own = editKept(c.history, o.line === undefined ? { add: [text!] } : text ? { change: [{ line: o.line, text }] } : { drop: [o.line] }, c.tune?.own);
+      if (!own) return false;
+      c.tune = { ...c.tune, own };
+    }, id);
   }
 
   async unpinContext(id: string): Promise<void> {

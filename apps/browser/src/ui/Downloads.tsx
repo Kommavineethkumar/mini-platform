@@ -26,6 +26,16 @@ const FILTERS_FROM = 4;
 const pagesOf = (d: Download): readonly (string | undefined)[] => (d.private ? [] : [d.url, d.pageUrl]);
 const hasLocation = (d: Download) => !!d.path && d.state === "completed";
 
+/** The letters of a long name that always show: its ending, which says what kind of file it is and which of several. */
+const NAME_END = 14;
+/** A file's name on one line. A long one gives way in its middle: "a very long file na…2026 final 2.docx". */
+function FileName({ name }: { name: string }) {
+  const letters = [...name];
+  if (letters.length <= 2 * NAME_END) return <div class="dl-name" dir="auto" title={name}>{name}</div>;
+  // Two parts for the eye; one unbroken name for a screen reader, a search in the page and a copy.
+  return <div class="dl-name dl-name-long" dir="auto" title={name}><span>{letters.slice(0, -NAME_END).join("")}</span><span>{letters.slice(-NAME_END).join("")}</span></div>;
+}
+
 /** What left the list, in words. The files themselves stay where they were saved. */
 export const takenText = (rows: readonly Download[]): string =>
   rows.length === 1 && rows[0] ? `Removed “${rows[0].name}” from the list.` : `Cleared ${rows.length} downloads from the list.`;
@@ -321,7 +331,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           }}>
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : KIND_ICON[downloadKind(d.name)]} size={16} /></span>
           <div class="dl-main">
-            <div class="dl-name" dir="auto" title={d.name}>{d.name}</div>
+            <FileName name={d.name} />
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{size ?? statusLine(d, now)}{d.private ? " · Private" : ""}</div>
             {from && <div class="dl-sub dl-from" data-download-from="" title={from}>{from}</div>}
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
