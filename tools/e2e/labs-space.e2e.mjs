@@ -84,7 +84,7 @@ try {
   await check("opens a file in its folder", async () => {
     await sheet(frame).getByRole("region", { name: "Biggest files" }).getByRole("button", { name: "Interview, harbour cafe.m4a", exact: false }).first().click();
     await sheet(frame).waitFor({ state: "detached" });
-    await frame.locator(".preview-title strong", { hasText: "Interview, harbour cafe.m4a" }).waitFor();
+    await frame.locator(".preview-title h2", { hasText: "Interview, harbour cafe.m4a" }).waitFor();
     assert.deepEqual((await frame.locator(".file-list .file-name").allInnerTexts()).sort(), ["Interview, bakery.m4a", "Interview, harbour cafe.m4a"]);
     await page.close();
   });

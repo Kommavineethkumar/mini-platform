@@ -313,7 +313,9 @@ it("keeps a new workspace's pin controls unknown until rereading its saved place
     reads++;
     return reads === 1 ? first : retry;
   });
-  const writes = kvHost.set.mock.calls.length;
+  // (What is kept about the file itself, home/, is another key.)
+  const pinWrites = () => kvHost.set.mock.calls.filter(([key]) => key === aKey || key === bKey).length;
+  const writes = pinWrites();
   const published = sidebar.set.mock.calls.length;
   const noPinControl = () => {
     expect(item("Pin to the sidebar")).toBeUndefined();
@@ -349,7 +351,7 @@ it("keeps a new workspace's pin controls unknown until rereading its saved place
     expect(item("Retry reading saved places")).toBeUndefined();
     expect(stub.props?.gen).toBe(generation);
     expect(sidebar.set.mock.calls).toHaveLength(published);
-    expect(kvHost.set.mock.calls).toHaveLength(writes);
+    expect(pinWrites()).toBe(writes);
     expect(kvHost.data.get(`${a}|${aKey}`)).toEqual(aPins);
     expect(kvHost.data.get(`${b}|${bKey}`)).toEqual(bPins);
   } finally {
@@ -533,8 +535,8 @@ it("opens a pinned PDF from its row, marks one that left the folder, and gives t
   await act(async () => { must(fx.listeners.get("context"))({} as never); });
   await flush();
   expect(lastRows()[0]?.subtitle).toBe("Not in the folder now · papers");
-  // seam.* commands come only from the shell (no manifest declares them, CONTRACT section 5), so the Agent cannot call them.
-  expect(fx.handled.every((id) => /^(reader|seam)\./.test(id))).toBe(true);
+  // seam.* commands and file.bring come only from the shell (no manifest declares them, CONTRACT section 5), so the Agent cannot call them.
+  expect(fx.handled.every((id) => (/^(reader|seam)\./.test(id) || id === "file.bring"))).toBe(true);
   expect(fx.handled.some((id) => /place|pin|spot/i.test(id))).toBe(false);
 }, 30_000);
 

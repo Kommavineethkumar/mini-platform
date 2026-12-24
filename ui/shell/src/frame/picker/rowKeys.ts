@@ -26,6 +26,6 @@ export function rowEntries(s: LauncherSettings, overrides: Overrides, asked: rea
     const cmd = cmdForRow(row, (c) => have.has(c));
     if (!cmd.startsWith(ROW_KEY)) return [];
     const { name, listed } = pinName(row, titles), alias = s.aliases[row];
-    return [{ cmd, title: own.get(row) ?? name, sub: alias ? `Alias: ${alias}` : titles.size && !listed && !own.has(row) ? "Not in the launcher right now" : undefined, keywords: ["launcher", "alias", row], group: LAUNCHER_GROUP, target: { kind: "window" } }];
+    return [{ cmd, title: own.get(row) ?? name, sub: alias ? `Your word: ${alias}` : titles.size && !listed && !own.has(row) ? "Not in the launcher right now" : undefined, keywords: ["launcher", "alias", "word", row], group: LAUNCHER_GROUP, target: { kind: "window" } }];
   });
 }

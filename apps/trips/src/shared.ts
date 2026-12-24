@@ -1,13 +1,81 @@
 // What the parts of the view share: the calls to the worker, the data as it is now, and what a part may ask App for.
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { addBring, giveBring, tickBring, updateBring, type BringFields } from "./bring";
+import { problem } from "./core";
+import { suggestDates } from "./dates";
 import { localDay } from "./days";
-import type { Actions, TripList, TripOut, Undo } from "./worker";
+import { shownOf } from "./team";
+import type { Made, TeamTrips } from "./teamRooms";
+import worker, { type Actions, type TripList, type TripOut, type Undo } from "./worker";
 
-export const trips = mini.typed<Actions>();
+let team: TeamTrips | null = null;
+/** From now on a change to a shared trip goes through `rooms`. */
+export const through = (rooms: TeamTrips | null): void => { team = rooms; };
+/** A trip that was changed a moment before it came on screen, like one just shared, is told once Mini knows that it is there. */
+const SOON_MS = 5000;
+let shown: string | null = null, soon: { id: string; words: string; at: number } | null = null;
+/** Says which shared trip is on screen, for Mini to offer to others. Null for one that is not shared: that is never named. */
+export function showing(item: { key: string; title: string } | null): void {
+  shown = item?.key ?? null;
+  mini.shared?.show(item);
+  if (shown === null || !soon) return;
+  if (soon.id === shown && Date.now() - soon.at < SOON_MS) mini.shared?.did(soon.words);
+  soon = null;
+}
+/** Puts a change in the team's "What changed" list. */
+export function did(id: string, words: string): void {
+  if (id === shown) mini.shared?.did(words);
+  else soon = { id, words, at: Date.now() };
+}
+
+/** The actions that change what a team sees of a trip. The packing list is the person's own, so those run where they always do. */
+const CHANGES = /^trips\.(plan|booking)\.|^trips\.(update|remove|putback)\./;
+const own = mini.typed<Actions>();
+/** Calls the worker. Only this view reaches the team's rooms, so a change to a shared trip runs the same action right here. */
+export const trips = {
+  async call<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
+    const run = worker[action] as (input: Actions[K]["input"], ctx: ReturnType<TeamTrips["ctx"]>) => Promise<Actions[K]["output"]>, { trip } = (input ?? {}) as { trip?: unknown };
+    return team && typeof trip === "string" && CHANGES.test(action) && await team.owns(trip) ? run(input, team.ctx(made)) : own.call(action, input);
+  },
+  /** For a form that shows `thing`: on a shared trip its change gives way when a teammate made one meanwhile. `row`: the entry of the trip's room. */
+  reading: (row: string, thing: object): Made => ({ read: { id: row, was: shownOf(row, thing) } }),
+};
+const roomOf = async (trip: string): Promise<TeamTrips> => { if (!team || !(await team.owns(trip))) throw problem("This trip is not shared with you any more.", "conflict"); return team; };
+/** The things that one person brings for everyone on a shared trip. */
+export const bring = {
+  add: async (trip: string, typed: string) => addBring((await roomOf(trip)).ctx(), trip, typed),
+  update: async (trip: string, id: string, f: BringFields, made?: Made) => updateBring((await roomOf(trip)).ctx(made), trip, id, f),
+  tick: async (trip: string, id: string, packed: boolean) => tickBring((await roomOf(trip)).ctx(), trip, id, packed),
+  give: async (trip: string, id: string) => giveBring((await roomOf(trip)).ctx(), trip, id),
+};
+/** Says whether the person wants to do an idea of a shared trip. */
+export const want = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).want(trip, item, yes);
+/** The dates that people suggest for a shared trip. */
+export const dates = {
+  /** Whoever suggests dates can make them. Where that cannot be said just now, the suggestion still stands and they press it themselves. */
+  suggest: async (trip: string, from: string, to: string) => {
+    const rooms = await roomOf(trip), r = await suggestDates(rooms.ctx(), trip, from, to);
+    await rooms.can(trip, r.id, true, true).catch(() => {});
+    return r;
+  },
+  can: async (trip: string, id: string, yes: boolean): Promise<void> => (await roomOf(trip)).can(trip, id, yes),
+};
+/** What the person may do with trips in the team this view is in. */
+export interface Sharing {
+  /** "Mini HQ", or "the project Launch". */
+  place: string;
+  canWrite: boolean; offline: boolean;
+  /** The trip on screen is theirs to take out again. */
+  canStop: boolean;
+  share: (codes: boolean) => Promise<void>;
+  stop: () => Promise<void>;
+  going: (yes: boolean) => Promise<void>;
+}
 export const explain = (e: unknown): string => (e as { message?: string } | null)?.message || "That did not work. Try again.";
 
-export type Tab = "plan" | "bookings" | "packing";
+/** "costs" only shows while Shared costs is here. */
+export type Tab = "plan" | "bookings" | "packing" | "costs";
 export interface Place { trip: string; tab: Tab }
 
 /** What a part of the view asks App for. */
@@ -17,6 +85,8 @@ export interface Desk {
   fail: (e: unknown) => void;
   /** Reads everything again. Null when a later read is on its way. */
   reload: () => Promise<TripOut | null>;
+  /** The trip on screen is shared, and the person can look at it but not change it. Their packing list is still theirs. */
+  fixed: boolean;
 }
 /** Runs a change made outside a dialog, where a problem has no form to show in. */
 export const attempt = async (desk: Desk, work: () => Promise<void>): Promise<void> => { try { await work(); } catch (e) { desk.fail(e); } };
@@ -28,22 +98,27 @@ const GATHER_MS = 60;
 export interface Loaded { list: TripList | null; trip: TripOut | null; /** What was asked for: an id, or the name another app gave. */ asked: string | null; error: string }
 
 /** The list of trips and the one that is open, read again whenever they may have changed: another window or the Agent wrote, the
- *  pane came back into sight, or the day turned while it was open. */
-export function useTrips(open: string | null, onGone: () => void): Loaded & { reload: () => Promise<TripOut | null> } {
+ *  pane came back into sight, a teammate changed something, or the day turned while it was open. While `alone`, what a team shares stays
+ *  out of sight. */
+export function useTrips(open: string | null, alone: () => boolean, onGone: (was: TripOut | null) => void): Loaded & { reload: () => Promise<TripOut | null> } {
   const [state, setState] = useState<Loaded>({ list: null, trip: null, asked: null, error: "" });
-  const turn = useRef(0), day = useRef(""), wanted = useRef(open), gone = useRef(onGone);
-  wanted.current = open; gone.current = onGone;
+  const turn = useRef(0), day = useRef(""), wanted = useRef(open), gone = useRef(onGone), solo = useRef(alone), last = useRef<TripOut | null>(null);
+  wanted.current = open; gone.current = onGone; solo.current = alone;
   const reload = useCallback(async (): Promise<TripOut | null> => {
     const mine = ++turn.current, id = wanted.current;
     try {
-      const [list, trip] = await Promise.all([
+      const [every, one] = await Promise.all([
         trips.call("trips.list.v1", {}),
         id ? trips.call("trips.get.v1", { trip: id, bookings: true }).catch((e) => { if ((e as { code?: string }).code === "not_found") return null; throw e; }) : null,
       ]);
       if (mine !== turn.current) return null; // a later read is on its way
+      const seen = (t: { shared?: unknown }) => !t.shared || !solo.current(), list = { ...every, trips: every.trips.filter(seen) }, trip = one && seen(one.trip) ? one : null;
+      if (list.next && !list.trips.some((t) => t.id === list.next?.id)) delete list.next;
       day.current = list.today;
       setState({ list, trip, asked: id, error: "" });
-      if (id && !trip) gone.current();
+      const was = last.current;
+      last.current = trip;
+      if (id && !trip) gone.current(was?.trip.id === id ? was : null);
       return trip;
     } catch (e) {
       if (mine === turn.current) setState((s) => ({ ...s, error: explain(e) }));
@@ -81,7 +156,7 @@ export async function copyText(text: string): Promise<boolean> {
   try { return document.execCommand("copy"); } catch { return false; } finally { box.remove(); back?.focus(); }
 }
 
-/** Up and Down go to the same control of the row above or below; Tab still visits every one. */
+/** Up and Down go to the same control of the row above or below (rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");

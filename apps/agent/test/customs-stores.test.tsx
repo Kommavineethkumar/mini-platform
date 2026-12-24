@@ -272,7 +272,7 @@ describe("the chip for items in another app", () => {
     document.body.appendChild(root);
     await act(async () => { render(<StepRow step={stop} c={c} />, root); });
     expect(root.textContent).toContain("1 item in Board written in Client Atlas stays there. The agent did not see it.");
-    expect(root.querySelector('[aria-label="Customs: items in Board kept in another room"]')).not.toBeNull();
+    expect(root.querySelector('[aria-label="Items in Board kept in another room"]')).not.toBeNull();
     const labels = [...root.querySelectorAll("button")].map((b) => b.textContent);
     expect(labels).toContain("Ask in Client Atlas instead");
     expect(labels.some((l) => l?.startsWith("Bring"))).toBe(false);

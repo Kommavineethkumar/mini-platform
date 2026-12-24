@@ -57,6 +57,27 @@ A press on the head sends `menubar.drag` and then the window op `startDrag` (`pa
 - What waits stays in the window's own page and nowhere else. On a Mac a closed window is let go after a minute, and the main shell keeps the words for the next one; so while something waits the page says so (`menubar.hold`) and the desktop holds on to the closed window. Only critical memory still takes it, and the next window then says that what was added is gone (`keep.files`), so the words are never sent alone unnoticed.
 - The clipboard is read when the person presses the button, never before. When the system refuses, the box says which keys paste.
 
+## Files, with a message (D160)
+
+- Three ways in: let go of files anywhere on the window while the box is there, paste files copied in a folder window, or + › Files. Pasted ones win over the names a folder window copies with them.
+- What a file is, is told by its bytes (`attachFile` in `pages/menubar/attach.ts`, `readFileWords` in `ui/filetext`). A picture goes as a picture, redrawn as PNG or JPEG when it is of another kind the window can open. Everything else goes as its words, as `text/plain` under the file's own name, so the act, the desktop's limit and the Agent's checks are those of copied text.
+- A PDF is read page by page under `[Page N]` headings and stops between two pages; pages without words are named. A long file ends with a line that says it was cut, for the Agent, and the chip says how much of it goes.
+- Refused, each by name and in one sentence: empty, larger than the readers take (24 MB, Office 15 MB), locked with a password, damaged, a PDF without words, a kind Mini cannot read, a folder, no longer there. More than three: the ones left out are named.
+- `menubar.files` opens the system's dialog, for the menu bar window only (`crates/mini-desktop/src/menubar_files.rs`). The window steps aside as it does for a picture of the screen and comes back where it was. The desktop reads up to three files off the main thread and hands each over by itself (`menubarFiles`): a name and bytes, or a name and a reason. A lock meanwhile drops them.
+- On Linux WebKitGTK tells a page that something was dropped and hands it no file, so there the desktop takes the drop (`menubar_files::drops`) and hands the files over the same way. Words and links let go on the window stay the page's.
+- On a Mac the window closes when a click elsewhere takes the keyboard. A file dragged straight out of a folder window behind it should not do that (still to be tried on a Mac); a window that is kept open (D131) stays either way.
+
+## Talking (D159)
+
+The microphone in the box and Talk in the control panel begin a talk; the bar (`pages/menubar/TalkBar.tsx`) stands where the box is until it ends. One round button does what comes next: send now, talk, talk over the answer, stop the work, try again. Escape, the X, Back or simply typing ends it.
+
+- `state/glanceTalk.ts` is the talk: whose turn it is and what comes next. The words are an ordinary `ask` in the window's chat, so approvals, Stop, bots and going on by typing are unchanged. An answer that is one more question for the person ("I need your answer first") is said once.
+- **Voice does the listening and the speaking.** Its session frame in the main window gets `voice.sayit {on, recorded}`, `voice.listen`, `voice.send`, `voice.say {text}`, `voice.retry` and `voice.end`, and answers with its `voice.session` state (`hearing` is new). `recorded` means the sound comes as a recording, so the browser's own recogniser is not used.
+- **The window records.** The main window is often hidden, and `state/mic.ts` lets nothing listen in a hidden window. So while a talk is on in the open window, the microphone Voice asks for is opened there: the model carries `talk.mic {id, deviceId?, stop?}`, and the window answers with the act `mic` (`open`, `level`, `clip`, `error`; `state/micElsewhere.ts`, `pages/menubar/talkMic.ts`). Voice's grant, the one recording at a time, the length cap and the "Mic in use" sign are the same code as before. The recording passes through the desktop, which takes a long `glance.act` only for this and for a message with files.
+- **The system's question.** Asking for the microphone can put the system's own question in front of the window and take its keyboard. The page says so first (`menubar.asking`), and for at most a minute losing the keyboard does not close the window. When Mac or Windows refuses, the bar opens the system's list (`menubar.mic.settings`).
+- **Closing** ends the talk. With words in the air, what was recorded is still read, and the words wait in the box (`said`), not sent. A lock forgets them; Presenting ends the talk.
+- Hands-free, 12 seconds of quiet before the microphone goes off, and at most 700 characters read out (the rest is on screen) are my calls.
+
 ## Privacy
 
 Locked: counts only, and what was asked and made is forgotten. Presenting: no titles, chats, notes or box; the switches stay, so Presenting can be turned off. A private sidebar row is never named. An answer's links are shown as words. The island can neither ask nor switch.

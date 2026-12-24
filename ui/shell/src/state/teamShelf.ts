@@ -5,19 +5,20 @@
 // A change is written before it shows: what a person sees here is what the team sees. When it does not go through they are told so,
 // and nothing is sent later behind their back.
 import { computed, effect, signal, untracked } from "@preact/signals";
-import type { CollabScope, MiniEvent } from "@mini/types";
+import { collabScopeKey, type CollabScope, type ContextsTree, type MiniEvent } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { DID_SHELF } from "@mini/types/teamActivity";
 import { HostError, explain } from "../api/client";
 import { announce } from "./announce";
-import { parseCoreDoc, readCoreRoom, writeCoreRoom, type CoreOp } from "./coreRooms";
+import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, openItemOf } from "./itemDiscussions";
-import { missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { afterRead, missedOps, patchEntries } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
-import { sharedViews, type SharedView } from "./sharedItems";
+import { itemDid, sharedViews, type SharedView, onShowIn } from "./sharedItems";
 import { appById, connection, contexts, eventTaps, toast } from "./store";
-import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
+import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
 
 // ---------------------------------------------------------------- the sheet
 
@@ -52,10 +53,21 @@ function lastSeen(s: CollabScope): ReadonlyMap<string, ShelfEntry> {
   const was = readLast()[lastKey(s)]?.entries;
   return new Map((Array.isArray(was) ? was : []).map((e) => (e && typeof e === "object" ? parseShelfEntry(e) : null)).filter((e) => e !== null).map((e) => [e.id, e]));
 }
-/** An account that is no longer on this computer leaves nothing of its team's here. */
-function forgetGone(accounts: readonly { id: string; status?: string }[]): void {
-  const here = new Set(accounts.filter((a) => a.status !== "signed_out").map((a) => a.id));
-  const was = readLast(), kept = Object.entries(was).filter(([, l]) => here.has(l?.account));
+/**
+ * An account that is no longer on this computer leaves nothing of its team's here, and nor does a workspace or project the person is
+ * no longer in. Which those are is known only while the account is online.
+ */
+function forgetGone(accounts: ContextsTree["accounts"]): void {
+  const here = new Map(accounts.filter((a) => a.status !== "signed_out").map((a) => [a.id, a]));
+  const inside = (l: Last[string] | undefined, key: string): boolean => {
+    const a = here.get(l?.account ?? "");
+    if (a?.status !== "online") return !!a;
+    return a.orgs.some((o) => o.workspaces.some((w) => {
+      const ids = { account: a.id, orgId: o.id, workspaceId: w.id };
+      return key.endsWith(`|${collabScopeKey("workspace", ids)}`) || w.projects.some((p) => key.endsWith(`|${collabScopeKey("project", { ...ids, projectId: p.id })}`));
+    }));
+  };
+  const was = readLast(), kept = Object.entries(was).filter(([key, l]) => inside(l, key));
   if (kept.length !== Object.keys(was).length) writeLast(Object.fromEntries(kept));
 }
 
@@ -90,16 +102,16 @@ export function loadShelf(scope: CollabScope): Promise<void> {
   else if (whole && !have.entries.size) put(scope, { status: "loading" });
   const read = (async () => {
     try {
-      const doc = await readCoreRoom(scope, "shelf", whole ? 0 : have.head);
+      const since = whole ? 0 : have.head, doc = await readCoreRoom(scope, "shelf", since);
       const cur = shelves.peek().get(scope.key);
       if (!doc || !cur) return;
       // What was known from before a failure or from this computer is older than any whole read, whatever its numbers say.
-      put(scope, { status: "ready", head: whole ? doc.head : Math.max(cur.head, doc.head), entries: patchEntries(whole ? new Map() : cur.entries, doc, parseShelfEntry) });
+      put(scope, { status: "ready", ...afterRead(whole ? { head: 0, entries: new Map() } : cur, since, doc, parseShelfEntry) });
     } catch (e) {
       const cur = shelves.peek().get(scope.key);
       if (!cur) return;
       // No longer this person's to see. Anything else is a Portal that did not answer: what is known stays.
-      const closed = e instanceof HostError && (e.status === 403 || e.status === 404);
+      const closed = roomClosed(e);
       if (closed) remember(scope, null);
       put(scope, { status: "failed", ...(closed ? { entries: new Map() } : {}) });
     } finally { reads.delete(scope.key); }
@@ -111,7 +123,7 @@ export function loadShelf(scope: CollabScope): Promise<void> {
 const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.then(() => loadShelf(scope)) ?? loadShelf(scope);
 
 /** Whether the Portal of this scope can be asked, as far as this window knows. */
-const reachable = (scope: Pick<CollabScope, "account">): boolean =>
+export const reachable = (scope: Pick<CollabScope, "account">): boolean =>
   connection.value === "online" && contexts.value?.accounts.find((a) => a.id === scope.account)?.status !== "offline";
 /** Shown from memory: a teammate may have changed it since. */
 export const shelfIsOld = (scope: CollabScope): boolean => shelfOf(scope)?.status === "failed" || !reachable(scope);
@@ -150,9 +162,11 @@ async function change(scope: CollabScope, plan: (now: ReadonlyMap<string, ShelfE
     if (!ops.length) return;
     const r = await writeCoreRoom(scope, "shelf", session, ops);
     if (r?.applied.length) {
-      const entries = new Map(shelves.peek().get(scope.key)?.entries);
+      const cur = shelves.peek().get(scope.key), entries = new Map(cur?.entries);
       for (const a of r.applied) {
         const e = set[a.i];
+        // Its own event was quicker, and maybe a teammate's after it.
+        if (a.seq <= (cur?.head ?? 0)) continue;
         if (!e) entries.delete(ops[a.i]?.id ?? ""); else if ((entries.get(e.id)?.seq ?? 0) < a.seq) entries.set(e.id, { ...e, seq: a.seq });
       }
       // Its head stays: a change between ours and the last one read has still to arrive.
@@ -185,8 +199,26 @@ export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewI
       return { set: [{ id, app: v.appId, view: v.viewId, key: v.key, title: v.title, by, at, pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
     });
   } catch (e) { refused("Not kept.", e); return false; }
+  if (!there) itemDid(v, DID_SHELF);
   toast(there ? "It is on the team shelf already" : `${v.title} is on the team shelf`, shelfSheet.peek() ? {} : { action: "Show shelf", onAction: () => openShelf(v.scope) });
   return true;
+}
+
+/** As above without a word to the person, for something larger that says it itself (starterMake.ts). False when it is not there after. */
+export async function keepQuietly(scope: CollabScope, item: { appId: string; viewId?: string; key: string; title: string }): Promise<boolean> {
+  const id = itemId(item), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
+  try {
+    await change(scope, (now) => {
+      if (now.has(id)) return {};
+      if (now.size >= SHELF_MAX) throw new Told("The team shelf is full.");
+      return { set: [{ id, app: item.appId, view: item.viewId, key: item.key, title: item.title, by, at: Date.now(), pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
+    });
+    return true;
+  } catch { return false; }
+}
+/** Take off what `keepQuietly` put on. */
+export async function dropQuietly(scope: CollabScope, item: { appId: string; key: string }): Promise<boolean> {
+  try { await change(scope, (now) => { const del = now.get(itemId(item)); return del ? { del } : {}; }); return true; } catch { return false; }
 }
 
 /** Take an item off, with Undo, which puts back what was there: its line, its place, and who kept it. */
@@ -223,6 +255,10 @@ export async function setShelfNote(scope: CollabScope, id: string, text: string,
   } catch (e) { return { why: whyNot(e), ...(newer ? { newer } : {}) }; }
 }
 
+/** The item was renamed (state/titleFollow.ts): its new title, if the shelf still says `from`. Quiet, and thrown when it does not go through. */
+export const retitleOnShelf = (v: Pick<SharedView, "scope" | "appId" | "key" | "title">, from: string): Promise<void> =>
+  change(v.scope, (now) => ({ set: retitled(now.get(itemId(v)), from, v.title) }));
+
 /** Move an item one step up (-1) or down (1). */
 export async function moveOnShelf(scope: CollabScope, id: string, step: -1 | 1): Promise<void> {
   try { await change(scope, (now) => ({ set: moved(shelfOrder(now.values()), id, step) })); }
@@ -242,12 +278,14 @@ function shownTitle(scope: Pick<CollabScope, "key">, e: ShelfEntry): string {
 
 export interface ShelfRow {
   id: string;
+  /** The item's own key in its app, to tell whether another list has it too. */
+  key: string;
   title: string;
   appId: string;
   /** The app's name, when it is here. */
   app?: string;
   note?: string;
-  /** Who kept it: "you", or a teammate's name. */
+  /** Who kept it: "you", or a teammate's name, and the agent that did it for them: "Asha via Claude". */
   by: string;
   at: number;
   /** Why it cannot be opened here, as a sentence; absent when it can. */
@@ -256,21 +294,28 @@ export interface ShelfRow {
   open: () => boolean;
 }
 
+/** Why an item of this app cannot be opened here, as a sentence; undefined when it can. */
+export const blockedWords = (app: { enabled: boolean; manifest: { name: string } } | undefined): string | undefined =>
+  !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : undefined;
+
+/** Until the shelf was asked for, what this computer saw last, so that a page drawn at the start has it from its first paint. */
 export function rowsOf(scope: CollabScope): ShelfRow[] {
-  return shelfOrder(shelfOf(scope)?.entries.values() ?? []).map((e) => {
+  return shelfOrder((shelfOf(scope)?.entries ?? lastSeen(scope)).values()).map((e) => {
     const app = appById.value.get(e.app), title = shownTitle(scope, e);
-    const blocked = !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : undefined;
+    const blocked = blockedWords(app);
     return {
-      id: e.id, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
-      by: e.by.id === scope.self?.id ? "you" : e.by.name, at: e.at, ...(blocked ? { blocked } : {}),
+      id: e.id, key: e.key, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
+      by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),
       open: () => {
-        if (!blocked && openItemOf({ appId: e.app, key: e.key, viewId: e.view })) return true;
+        if (!blocked && openItemOf({ appId: e.app, key: e.key, viewId: e.view }, scope)) return true;
         toast(`${title} cannot be opened. ${blocked ?? "Its app did not open it."}`, { icon: "warn" });
         return false;
       },
     };
   });
 }
+/** The workspace or project in words: "Design". */
+export const placeName = (s: Pick<CollabScope, "kind" | "label">): string => (s.kind === "project" ? s.label.project : undefined) ?? s.label.workspace;
 /** The shelf of the workspace or project on screen, in order, for any page that shows it. Empty in a personal workspace. */
 export const shelfRows = computed<readonly ShelfRow[]>(() => (activeTeamScope.value ? rowsOf(activeTeamScope.value).slice(0, SHELF_MAX) : []));
 
@@ -319,7 +364,7 @@ export function wireShelf(): void {
   // One sheet at the window's edge at a time, and none for a workspace the person has left.
   effect(() => { if (shelfSheet.value) untracked(closeDiscussions); });
   effect(() => { if (discussionSheet.value) untracked(closeShelf); });
-  effect(() => { const s = shelfSheet.peek(), key = activeTeamScope.value?.key; if (s && s.key !== key && ![...sharedViews.peek().values()].some((v) => v.scope.key === s.key)) untracked(closeShelf); });
+  effect(() => { const s = shelfSheet.peek(), key = activeTeamScope.value?.key; if (s && s.key !== key && !untracked(() => onShowIn(s.key))) untracked(closeShelf); });
 }
 
 /** For tests: forget everything this window holds. */

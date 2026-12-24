@@ -1,5 +1,6 @@
 // One of this app's shared rooms, kept open while a view needs it, and what to call the people who wrote in it. The replies
-// (useTalk.ts), the release checklist (useSignoffs.ts), the round (useRound.ts) and what is in the way (useOpenBlockers.ts) each have their own room.
+// (useTalk.ts), the release checklist (useSignoffs.ts), the round (useRound.ts), what is in the way (useOpenBlockers.ts), the check-in days (useCheckinDays.ts) and the team's own questions
+// (useQuestions.ts) each have their own room.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { authorId } from "./checkinBody";

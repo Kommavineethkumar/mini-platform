@@ -36,6 +36,14 @@ describe("the Focus widget", () => {
     expect(w.actions.map((a) => [a.id, a.label])).toEqual([["focus.session.pause.v1", "Pause"], ["focus.session.extend.v1", "Add 5 min"], ["focus.session.complete.v1", "Finish"]]);
     expect(w.actions[1]).toMatchObject({ input: { minutes: 5, ...here }, undo: { id: "focus.session.extend.v1", input: { minutes: -5, ...here } } });
   });
+  it("says when the running block ends, so Mini counts it down, and not while it is paused", () => {
+    const endsAt = 1_800_000_000_000;
+    const on = at({ status: "active", remainingSeconds: 12 * 60, plannedMin: 25, endsAt });
+    expect(on).toMatchObject({ endsAt });
+    expect(checkWidgetData(on)).toBeNull();
+    expect(at({ status: "paused", remainingSeconds: 12 * 60, plannedMin: 25, endsAt })).not.toHaveProperty("endsAt");
+    expect(at()).not.toHaveProperty("endsAt");
+  });
   it("offers Resume first while paused, and no more time than a block may have", () => {
     const w = at({ status: "paused", remainingSeconds: 179 * 60 + 5, plannedMin: 180 });
     expect(w.actions.map((a) => a.label)).toEqual(["Resume", "Finish"]);
@@ -91,7 +99,7 @@ describe("the Focus widget", () => {
     await call(more.undo.id, more.undo.input, c);
     expect((await call("focus.widget.active.v1", {}, c)).progress.max).toBe(25);
     await press("Finish");
-    expect((await call("focus.widget.active.v1", {}, c)).glance.text).toBe("Idle");
+    expect((await call("focus.widget.active.v1", {}, c)).glance.text).toBe("Not started");
   });
   it("counts only the blocks finished today", async () => {
     const { c, store } = ctx();

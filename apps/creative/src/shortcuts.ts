@@ -22,6 +22,11 @@ export const KEYS = {
   label: "l",
   /** On a card that asks something. */
   answer: "a",
+  /** On a card, where the Board is installed: its task. */
+  task: "t",
+  pick: "x",
+  /** On a card that came from somewhere: opens the place. */
+  source: "o",
 } as const;
 
 /** On a card: these keys delete it (the key a Mac calls "delete" is Backspace). Undo is offered, as from the card's menu. */
@@ -37,8 +42,13 @@ export function laneOfKey(key: string, lanes: number): number | null {
  *  Comment pins (Labs), and this works for people who can only read the board too. */
 export const COPY_KEYS = "Mod+C";
 
-/** A key as this keyboard prints it, for the sheet: "Mod+C" is "⌘C" on a Mac and "Ctrl+C" elsewhere. */
-export const keyLabel = (key: string): string => (key.startsWith("Mod+") ? formatShortcut(key) : key);
+/** On a card: selects every card of its lane. */
+export const PICK_ALL_KEYS = "Mod+A";
+/** Outside a field, while a notice offers Undo: takes the latest step back. */
+export const UNDO_KEYS = "Mod+Z";
+
+/** A key as this keyboard prints it, for the sheet: "Mod+C" is "⌘C" on a Mac and "Ctrl+C" elsewhere, "Alt+Up" "⌥↑" there. */
+export const keyLabel = (key: string): string => (/^(Mod|Alt)\+/.test(key) ? formatShortcut(key) : key);
 
 export interface Shortcut {
   /** The keys as they are written on the screen ("Shift+Enter", "V"). Two or more are alternatives. */
@@ -61,6 +71,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.search)], what: "Go to Find a card, when it shows" },
       { keys: [KEYS.help], what: "Show these keyboard shortcuts" },
       { keys: [shown(KEYS.full)], what: "Open or close Full view, while a card is on screen" },
+      { keys: [UNDO_KEYS], what: "Undo the latest step, while its notice shows", writes: true },
     ],
   },
   {
@@ -69,11 +80,17 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ["Up", "Down"], what: "Previous or next card in the lane" },
       { keys: ["Left", "Right"], what: "Nearest card in the next lane" },
       { keys: [COPY_KEYS], what: "Copy the words of the card" },
+      { keys: [shown(KEYS.pick)], what: "Select the card, or let it go; the keys below then act on every selected card" },
+      { keys: ["Shift+Up", "Shift+Down"], what: "Select from this card to the next ones, one at a time" },
+      { keys: [shown(KEYS.source)], what: "Open where the card came from, when it says" },
+      { keys: [PICK_ALL_KEYS], what: "Select every card in the lane" },
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
       { keys: [shown(KEYS.answer)], what: "Answer a question, or change your answer", writes: true },
+      { keys: [shown(KEYS.task)], what: "Make a task from the card, or open its task, with the Board installed" },
       { keys: ["1", "2", "3"], what: "Move the card to the first, second or third lane", writes: true },
+      { keys: ["Alt+Up", "Alt+Down"], what: "Put the card one place up or down in its lane", writes: true },
       { keys: DELETE_KEYS, what: "Delete the card; Undo shows for a few seconds", writes: true },
     ],
   },
@@ -90,7 +107,21 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: ["F2"], what: "Rename the session, on its title", writes: true },
       { keys: ["Left", "Right", "Home", "End"], what: "Show another lane, on the lane tabs of a narrow window" },
-      { keys: ["Escape"], what: "Put back a card being dragged, close Full view or leave People" },
+      { keys: ["Escape"], what: "Clear the selection, put back a card being dragged, close Full view or leave People" },
+    ],
+  },
+];
+
+/** Session commands (Labs, commands.ts): the keys the lab adds, shown in the sheet only while it is on. */
+export const COMMAND_SHORTCUTS: readonly ShortcutGroup[] = [
+  {
+    title: "Labs: Session commands",
+    rows: [
+      { keys: ["K"], what: "Open commands: find any action, a card or a person, or write a card" },
+      { keys: ["1", "2", "3", "4", "5"], what: "React to everyone: Agree, Applause, Love, Laugh, Not sure, while a session runs" },
+      { keys: ["H"], what: "Raise or lower your hand, while a session runs" },
+      { keys: ["N"], what: "Add a card to this card's lane, on a card", writes: true },
+      { keys: ["@"], what: "List the people here, in commands" },
     ],
   },
 ];
@@ -103,6 +134,7 @@ export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.create)], what: "Go to New session, to name one", writes: true },
       { keys: [KEYS.find], what: "Go to Search sessions, when it shows" },
       { keys: ["F2"], what: "Rename the session, on its row", writes: true },
+      { keys: [UNDO_KEYS], what: "Undo the latest step, while its notice shows", writes: true },
       { keys: ["Escape"], what: "Clear the search" },
       { keys: ["Arrow keys"], what: "Choose another kind of session" },
       { keys: ["Enter"], what: "Open the session named in New session", writes: true },

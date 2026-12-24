@@ -171,7 +171,7 @@ describe("alerts", () => {
 
   it("waiting alerts at once, even when it is the first thing seen", () => {
     const r = run([[at(agent({ status: "waiting", reason: "permission", tool: "Bash", since: 2_000 }))]]);
-    expect(r.alerts).toEqual([{ name: "agent.waiting", key: "p1:2000", data: { agent: "Claude Code", session: "zsh · work", what: "Permission needed: Bash" }, fallback: { title: "Claude Code needs you", priority: "high" } }]);
+    expect(r.alerts).toEqual([{ name: "agent.waiting", key: "p1:2000", data: { agent: "Claude Code", session: "zsh · work", what: "Permission needed: Bash", sessionId: "p1" }, fallback: { title: "Claude Code needs you", priority: "high" } }]);
   });
   it("nothing alerts while the person is looking at the session", () => {
     expect(run([[at(working, "viewed")], [at(agent({ status: "waiting", since: 2_000 }), "viewed")], [at(agent({ status: "working", since: 3_000 }), "viewed")], [at(agent({ status: "done", since: 90_000 }), "viewed")]]).all).toEqual([]);
@@ -182,7 +182,7 @@ describe("alerts", () => {
   });
   it("done after a long turn alerts when Terminal is not on screen", () => {
     const r = run([[at(working, "front")], [at(done(DONE_MIN_TURN_MS), "front")]]);
-    expect(r.alerts).toEqual([{ name: "agent.done", key: `p1:${1_000 + DONE_MIN_TURN_MS}`, data: { agent: "Claude Code", session: "zsh · work", what: "Fix the build" }, fallback: { title: "Claude Code finished", priority: "normal" } }]);
+    expect(r.alerts).toEqual([{ name: "agent.done", key: `p1:${1_000 + DONE_MIN_TURN_MS}`, data: { agent: "Claude Code", session: "zsh · work", what: "Fix the build", sessionId: "p1" }, fallback: { title: "Claude Code finished", priority: "normal" } }]);
   });
   it("a turn is measured from when the work began, through a wait for permission", () => {
     const looks = [[at(working, "front")], [at(agent({ status: "waiting", since: 4_000 }), "viewed")], [at(agent({ status: "working", since: 9_000 }), "front")], [at(agent({ status: "done", since: 12_000 }), "front")]];

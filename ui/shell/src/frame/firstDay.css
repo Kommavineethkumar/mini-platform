@@ -1,0 +1,9 @@
+/* Someone joined (frame/FirstDayCard.tsx) and getting them started (frame/FirstDayDialog.tsx). The card is one of Home's suggestions:
+   the others wait behind it, and it waits behind this person's own welcome. */
+.new-here ~ .first-day, .first-day ~ :is(.season-card, .mise, .next-thing, .starter-offer) { display: none; }
+.first-day-said { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.4; list-style: none; overflow-wrap: anywhere; }
+.first-day-pick { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+.first-day-pick legend { padding: 0; }
+.first-day-pick p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+.first-day-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-4); }
+@media (max-width: 560px) { .first-day-times { grid-template-columns: minmax(0, 1fr); } }

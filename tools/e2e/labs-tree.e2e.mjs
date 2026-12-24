@@ -56,7 +56,7 @@ try {
     await arrow(frame, "To file");
     await row(frame, "To file").getByText("Empty").waitFor();
     await row(frame, "Stall plan.md").click();
-    await frame.locator(".preview-title strong", { hasText: "Stall plan.md" }).waitFor();
+    await frame.locator(".preview-title h2", { hasText: "Stall plan.md" }).waitFor();
     assert.deepEqual(await names(frame), ["Events", "Spring fair", "Photos", "Costs.csv", "Stall plan.md", "Summer supper", "Calendar.md", "Suppliers", ".env", "Bakery.md", "Prices from every supplier we asked in the spring.csv", "To file", "tokens", "Opening checklist.md", "Weekly notes.md"]);
     assert.ok((await crumbs(frame)).startsWith("Workspace"));
     await snap(page, "tree-open-light-wide");
@@ -71,7 +71,7 @@ try {
     await page.keyboard.press("ArrowRight");
     await row(frame, "Guest list.csv").waitFor();
     await page.keyboard.press("ArrowRight");
-    await frame.locator(".preview-title strong", { hasText: "Guest list.csv" }).waitFor();
+    await frame.locator(".preview-title h2", { hasText: "Guest list.csv" }).waitFor();
     await page.keyboard.press("Home");
     assert.match(await frame.locator('[role="treeitem"][aria-selected="true"]').textContent(), /^Events/);
     await snap(page, "tree-keyboard-light-wide");

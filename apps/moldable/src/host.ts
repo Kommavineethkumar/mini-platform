@@ -81,9 +81,23 @@ export async function makeServices(): Promise<Services> {
   await session.loadTools(tools);
   let saved = session.listTools();
   session.onToolsChange(() => { const now = session.listTools(); void syncTools(store, saved, now); saved = now; });
+  const team: Services["team"] = {
+    where: () => {
+      try {
+        const s = mini.collab.scope();
+        return s.kind === "personal" || !s.self ? null : { key: s.key, name: s.label.project || s.label.workspace };
+      } catch { return null; }
+    },
+    onWhere: (f) => mini.collab.onScope(f),
+    open: async () => (await import("./teamBook")).openTeamBook(mini.collab),
+    openViews: async () => (await import("./teamViews")).openTeamViews(mini.collab),
+    openPins: async () => (await import("./teamPins")).openTeamPins(mini.collab),
+    session: () => new Session(hostGlobals(ws, listActions)),
+    items: { show: (item) => mini.shared.show(item), onOpen: (f) => mini.shared.onOpen(f), onInfo: (f) => mini.shared.onInfo(f), discuss: () => mini.shared.discuss(), onActive: (f) => mini.onActive(f) },
+  };
   // `kind` is an extra field of create.note's data: Notes' intent map passes it to notes.create.v1 (a handler that does not
   // know it leaves it out, and the note is a plain one).
   const keepInNotes = async (markdown: string) =>
     (await mini.intents.send({ intent: "create.note", data: { text: markdown, kind: "notebook" } })).ok === true;
-  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder, openPages: openRows(store, ws), onStored };
+  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder, openPages: openRows(store, ws), team, onStored };
 }

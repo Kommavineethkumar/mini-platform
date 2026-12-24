@@ -7,19 +7,30 @@ import { msOf } from "./todos/list";
 /** One answer holds at most this many notes, and about this many bytes of them (one note always fits). */
 export const BACKUP_MOST = 200;
 export const BACKUP_BYTES = 1_000_000;
+/** The most one answer holds when it is asked for by `limit`: enough for a whole library in one go for nearly everybody. */
+export const BACKUP_ALL = 2000;
+export const BACKUP_ALL_BYTES = 8_000_000;
 
-export interface BackupInput { sinceMs?: number; limit?: number; cursor?: string }
+/** Which notes, in words, for a recipe's choice. `sinceMs` says it to the moment. */
+const CHANGED: Readonly<Record<BackupChanged, number>> = { anyTime: 0, last7Days: 7, last30Days: 30 };
+export type BackupChanged = "anyTime" | "last7Days" | "last30Days";
+export interface BackupInput { sinceMs?: number; changed?: BackupChanged; limit?: number; cursor?: string; /** Adds a file that says so when not all of them fit, for a caller that asks once. */ sayWhatIsLeft?: boolean }
 export interface BackupFile { name: string; content: string }
 export interface BackupAnswer { files: BackupFile[]; count: number; text: string; cursor?: string }
-export interface BackupAsk { since: number; limit: number; cursor?: string }
+export interface BackupAsk { since: number; limit: number; cursor?: string; sayLeft?: true }
+/** Named so that it stands first in the folder. */
+export const LEFT_FILE = "0 Not all notes are here.md";
 
-export function backupAsk(input: BackupInput | undefined): BackupAsk {
+export function backupAsk(input: BackupInput | undefined, now: number): BackupAsk {
   const cursor = input?.cursor;
   // The cursor is the last note of the call before; an empty one is where a recipe starts.
   if (cursor !== undefined && cursor !== null && cursor !== "") {
     try { requireId(cursor); } catch { throw new Error('"cursor" must be the cursor of the answer before'); }
   }
-  return { since: msOf(input?.sinceMs, "sinceMs") ?? 0, limit: clampLimit(input?.limit, BACKUP_MOST, BACKUP_MOST), ...(cursor ? { cursor } : {}) };
+  const changed = input?.changed;
+  if (changed !== undefined && changed !== null && !Object.hasOwn(CHANGED, changed)) throw new Error('"changed" must be anyTime, last7Days or last30Days');
+  const days = changed ? CHANGED[changed] : 0;
+  return { since: msOf(input?.sinceMs, "sinceMs") ?? (days ? now - days * 86_400_000 : 0), limit: clampLimit(input?.limit, BACKUP_MOST, BACKUP_ALL), ...(cursor ? { cursor } : {}), ...(input?.sayWhatIsLeft === true ? { sayLeft: true as const } : {}) };
 }
 
 /** Bytes as UTF-8, which is how a file is saved (the worker's runtime has no encoder to ask). */
@@ -45,14 +56,15 @@ export function backupFile(note: Note): BackupFile {
 }
 
 /** Takes notes in turn until the answer is full; `offer` says false for the first one that has to wait for the next call. */
-export function backupPage(ask: BackupAsk) {
+export function backupPage(ask: BackupAsk, fileOf: (note: Note) => BackupFile = backupFile) {
   const files: BackupFile[] = [];
+  const room = ask.limit > BACKUP_MOST ? BACKUP_ALL_BYTES : BACKUP_BYTES;
   let bytes = 0, last = "", more = false;
   return {
     offer(note: Note): boolean {
-      const file = backupFile(note);
+      const file = fileOf(note);
       const size = byteLength(file.content);
-      if (files.length >= ask.limit || (files.length > 0 && bytes + size > BACKUP_BYTES)) { more = true; return false; }
+      if (files.length >= ask.limit || (files.length > 0 && bytes + size > room)) { more = true; return false; }
       files.push(file);
       bytes += size;
       last = note.id;
@@ -62,7 +74,8 @@ export function backupPage(ask: BackupAsk) {
       const n = files.length;
       const text = !n ? (ask.since ? "No notes changed since then." : ask.cursor ? "No more notes." : "There are no notes to back up.")
         : `${n} ${n === 1 ? "note" : "notes"} as Markdown files.${more ? " There are more: ask again with the cursor." : ""}`;
-      return { files, count: n, text, ...(more ? { cursor: last } : {}) };
+      const says: BackupFile[] = more && ask.sayLeft ? [{ name: LEFT_FILE, content: `This folder holds ${n} notes, as many as one backup takes. There are more notes in Mini that are not here.\n` }] : [];
+      return { files: [...says, ...files], count: n, text, ...(more ? { cursor: last } : {}) };
     },
   };
 }

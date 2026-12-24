@@ -5,7 +5,9 @@ import type { CopyRoom, OpenRoom } from "./copy";
 
 /** Missing in an older Mini, where there is simply nothing to share with. */
 const collab = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
-const scopeNow = (): CollabScope | undefined => { try { return collab()?.scope(); } catch { return undefined; } };
+export const scopeNow = (): CollabScope | undefined => { try { return collab()?.scope(); } catch { return undefined; } };
+/** Hears every change of the team or of what the person may do in it. */
+export const watchScope = (cb: (scope: CollabScope) => void): (() => void) | undefined => collab()?.onScope(cb);
 type Check = (id: string, value: unknown) => string | null;
 
 export const openRoom: OpenRoom = async (name, check) => {
@@ -20,7 +22,7 @@ export function useTeam(on: boolean): CollabScope | undefined {
   useEffect(() => {
     if (!on) return;
     setScope(scopeNow());
-    return collab()?.onScope((next) => setScope(next));
+    return watchScope(setScope);
   }, [on]);
   return on && scope && scope.kind !== "personal" && scope.capabilities.canRead ? scope : undefined;
 }

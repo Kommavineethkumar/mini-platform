@@ -58,7 +58,7 @@ export function changedFiles(status: GitStatus, diff?: GitDiff): ChangedFile[] {
 
 export const kindWords = (f: ChangedFile): string => {
   if (f.kind === "renamed") return f.from && dirname(f.from) === dirname(f.path) ? `Renamed from ${basename(f.from)}` : f.from ? `Moved from ${f.from}` : "Renamed";
-  return { changed: "Changed", new: "New", deleted: "Deleted", conflict: "Two versions to settle", folder: "New folder" }[f.kind];
+  return { changed: "Changed", new: "New", deleted: "Deleted", conflict: "Conflict", folder: "New folder" }[f.kind];
 };
 /** Whether the Editor can open it as a file. */
 export const opens = (f: ChangedFile): boolean => f.kind !== "deleted" && f.kind !== "folder";
@@ -117,7 +117,7 @@ const bare = (name: string): string[] => (name[1] === "/" ? [name, name.slice(2)
  * The `ask.agent` hand-off: the question filled in, not sent, and the patch attached as far as it fits. A part about a file
  * that may hold secrets is left out here too, whatever the host answered. Null when nothing is left to look at.
  */
-export function reviewAsk(patch: string, files: readonly ChangedFile[]) {
+export function reviewAsk(patch: string, files: readonly ChangedFile[], question = "Review these changes before I commit.") {
   const parts = readPatch(patch).filter((p) => ![p.old, p.now].some((n) => n !== undefined && bare(n).some(maySecret)));
   const taken: string[] = [], named = new Set<string>();
   let room = MAX_REVIEW_CHARS, clipped = "";
@@ -142,7 +142,7 @@ export function reviewAsk(patch: string, files: readonly ChangedFile[]) {
   return {
     intent: "ask.agent" as const,
     data: {
-      prompt: ["Review these changes before I commit.", ...notes].join(" "),
+      prompt: [question, ...notes].join(" "),
       attachments: [{ kind: "file", title: "Changes since the last commit", text: fenced(taken.join("\n"), "diff") }],
     },
   };

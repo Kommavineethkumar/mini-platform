@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { KEY, type RunRecord, type StepResult } from "../src/core";
-import { canUndo, didLine, didOf, readLine, undoPlan, undoneText, withUndone } from "../src/runDid";
+import { canUndo, didLine, didOf, readLine, undoBack, undoPlan, undoStays, undoneText, withUndone } from "../src/runDid";
 import { RUN_HINTS_MAX, RUN_UNDO, UNDO_INPUT_MAX, lettingGo, madeOf, undoHintOf, withHints } from "../src/runHints";
 import { NEEDS_YES, ONLY_YOU, undoTarget } from "../src/runUndo";
 import worker from "../src/worker";
@@ -101,14 +101,25 @@ describe("what is said about it", () => {
     expect(readLine(did)).toBe("Read 1 thing");
     expect(didLine(did)).toBe("Changed 3 things");
     expect(canUndo(did).map((c) => [c.step, !!c.deletes])).toEqual([[3, false], [1, true]]);
-    expect(undoPlan(did)).toBe("Puts “today.md” back as it was before the write. Moves “Standup” to Trash. “Fix login” stays: it was shared with your team.");
+    expect(undoPlan(did)).toBe("Puts “today.md” back as it was before the write. Moves “Standup” to Trash. A note or file edited since the run is left as it is. “Fix login” stays: your team may have seen it.");
     expect(didOf(run, [], NOW)).toBeNull();
     expect(canUndo(must(didOf({ ...run, at: NOW - 31 * 86_400_000 }, ACTIONS as never, NOW)))).toEqual([]);
   });
 
   it("says several that stay together, and that the agent's part stays", async () => {
     const run = { ...(await kept([step("files.write.v1", fileOut), step("teamboard.task.create.v1", taskOut), step("teamboard.task.create.v1", { task: { id: "t_2", title: "Fix logout" } })])), text: "Done." };
-    expect(undoPlan(must(didOf(run, ACTIONS as never, NOW)))).toBe("Puts “today.md” back as it was before the write. “Fix login” and “Fix logout” stay: they were shared with your team. What Mini’s agent did after these steps stays too.");
+    expect(undoPlan(must(didOf(run, ACTIONS as never, NOW)))).toBe("Puts “today.md” back as it was before the write. A file edited since the run is left as it is. “Fix login” and “Fix logout” stay: your team may have seen them. What Mini’s agent did after these steps stays too.");
+  });
+
+  it("says why a command, a mail and an old run stay as they are", async () => {
+    const listed = [...ACTIONS, { id: "terminal.run.v1", appId: "dev.mini.terminal", title: "Run a command", sideEffect: "destructive" }, { id: "mail.send.v1", appId: "com.other.mail", title: "Send a mail", sideEffect: "external" }];
+    const run = await kept([step("terminal.run.v1", { exitCode: 0 }, { label: "Build" }), step("terminal.run.v1", { exitCode: 0 }, { label: "Test" }), step("mail.send.v1", { sent: true }, { label: "Send it" })], listed as never);
+    const did = must(didOf(run, listed as never, NOW));
+    expect(canUndo(did)).toEqual([]);
+    expect(undoBack(did)).toBe("");
+    expect(undoStays(did)).toBe("“Build” and “Test” stay: the commands have already run. “Send it” stays: it reached something outside Mini.");
+    const old = must(didOf({ ...(await kept([step("notes.create.v1", noteOut)])), at: NOW - 31 * 86_400_000 }, ACTIONS as never, NOW));
+    expect(undoStays(old)).toBe("“Standup” stays: it ran more than 30 days ago.");
   });
 
   it("marks what was undone, forgets its way back, and never offers what can't be undone again", async () => {

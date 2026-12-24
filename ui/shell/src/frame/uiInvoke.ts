@@ -8,8 +8,8 @@ import { appById, contexts, focused, hiddenFrames, hooks, layout, openView } fro
 import { shellAppActions } from "../state/nativeAppMenu";
 import { columnSlots } from "../state/layout";
 import { mountedFrames, visibleFrames } from "../state/frames";
-import { hiddenViewFor, isNoHandler, orderFrames } from "../state/uiFrames";
-import { callFrame, frameById, framesOf, waitReady, type FrameCtx } from "./bridge";
+import { hiddenViewFor, isNoHandler, orderFrames, saysNoHandler } from "../state/uiFrames";
+import { AGAIN_MS, callFrame, frameById, framesOf, starting, waitReady, type FrameCtx } from "./bridge";
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 let n = 0;
@@ -55,6 +55,15 @@ async function readyFrame(id: string, requireVisible = false): Promise<FrameCtx 
   return null;
 }
 
+/** Run `action` in a view, asking one that only just opened again until it has registered what it answers. */
+async function callOnceUp(ctx: FrameCtx, action: string, input: unknown, task: string | undefined, meta: Meta): Promise<FrameCommandReply> {
+  for (;;) {
+    const res = await callFrame(ctx, action, input, 30_000, task, meta);
+    if (res.handled || !saysNoHandler(res.error) || !starting(ctx)) return res;
+    await new Promise((r) => setTimeout(r, AGAIN_MS));
+  }
+}
+
 type Meta = { actor?: unknown; context?: unknown };
 
 function sameContext(context: Context | undefined, requested: unknown): boolean {
@@ -91,14 +100,26 @@ async function answer(appId: string, action: string, input: unknown, task: strin
     return { res };
   }
   const tried = new Set<string>();
+  /** Views that only just opened and said no: asked again once every other has been. */
+  const again = new Set<string>();
   let refused: FrameCommandReply | undefined;
   for (;;) {
     const next = orderFrames(matching(), opts).find((f) => !tried.has(f.ctx.itemId));
-    if (!next) break;
+    if (!next) {
+      if (!again.size) break;
+      await new Promise((r) => setTimeout(r, AGAIN_MS));
+      for (const id of again) tried.delete(id);
+      again.clear();
+      continue;
+    }
     tried.add(next.ctx.itemId);
     if (!(await waitReady(next.ctx, 8000)) || !sameContext(next.ctx.context, requested)) continue;
     const res = await callFrame(next.ctx, action, input, 30_000, task, meta);
-    if (!res.handled && isNoHandler(res.error)) { refused = res; continue; }
+    if (!res.handled && isNoHandler(res.error)) {
+      refused = res;
+      if (saysNoHandler(res.error) && starting(next.ctx)) again.add(next.ctx.itemId);
+      continue;
+    }
     // A hidden copy that answered stays warm for the next call, so its pages (an agent's background tabs) live on.
     return next.slot === "hidden" ? { res, hiddenId: next.instance, warm: true } : { res };
   }
@@ -115,7 +136,7 @@ async function answer(appId: string, action: string, input: unknown, task: strin
   if (!sameContext(h.ctx.context, requested)) {
     throw Object.assign(new Error("The workspace changed before the app could run the action."), { hiddenId: h.hiddenId });
   }
-  return { res: await callFrame(h.ctx, action, input, 30_000, task, meta), hiddenId: h.hiddenId, warm: true };
+  return { res: await callOnceUp(h.ctx, action, input, task, meta), hiddenId: h.hiddenId, warm: true };
 }
 
 export async function runUiInvoke(ev: MiniEvent) {
@@ -134,7 +155,9 @@ export async function runUiInvoke(ev: MiniEvent) {
     hiddenId = out.hiddenId;
     warm = out.warm === true;
     const res = out.res;
-    if (res.error) await api.uiResult(invocation, { error: { code: ((res.error.code as ErrorCode) ?? "worker_error"), message: res.error.message ?? "The action failed." } });
+    // The SDK's own words for "no such handler" name the action by its id: say it plainly instead.
+    if (saysNoHandler(res.error)) await api.uiResult(invocation, { error: { code: "not_found", message: `${appById.value.get(appId)?.manifest.name ?? "The app"} could not do that from the view that is open.` } });
+    else if (res.error) await api.uiResult(invocation, { error: { code: ((res.error.code as ErrorCode) ?? "worker_error"), message: res.error.message ?? "The action failed." } });
     else await api.uiResult(invocation, { output: res.output });
   } catch (e) {
     hiddenId = (e as { hiddenId?: string }).hiddenId ?? hiddenId;

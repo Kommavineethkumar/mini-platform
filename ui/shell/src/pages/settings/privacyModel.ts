@@ -1,7 +1,7 @@
 // Settings, Privacy and data: the words and rules that do not need a screen (unit tested in tests/privacy.model.test.ts).
 import { platformKind, type PlatformKind } from "@mini/kit";
 import { keyKeeper } from "../onboarding/recoveryModel";
-import type { AutoLock, BackupInfo, DataProtectionStatus, RestoreReport } from "../../api/client";
+import type { AutoLock, BackupInfo, DataProtectionStatus } from "../../api/client";
 import { keychainWord } from "../onboarding/recoveryModel";
 
 type Keystore = DataProtectionStatus["keystore"];
@@ -129,32 +129,6 @@ export function backupNeeds(info: BackupInfo): string {
   return info.wrap === "recovery"
     ? `This backup is sealed with a recovery key${info.recoveryFingerprint ? ` (key check ${info.recoveryFingerprint})` : ""}. Enter that recovery key.`
     : "This backup is sealed with a passphrase. Enter the passphrase you chose when you made it.";
-}
-
-/** The result of a restore in one sentence. */
-export function restoreSummary(r: RestoreReport): string {
-  const n = (k: keyof RestoreReport) => r[k]?.restored ?? 0;
-  const skipped = (["kv", "activity", "requests", "history", "vault"] as const).reduce((t, k) => t + (r[k]?.skipped ?? 0), 0);
-  const parts = [
-    [n("kv"), "items"], [n("history"), "history entries"], [n("activity"), "activity entries"], [n("requests"), "requests"], [n("vault"), "vault items"],
-  ].filter(([c]) => (c as number) > 0).map(([c, w]) => `${c} ${w}`);
-  const added = parts.length ? `Added ${parts.join(", ")}.` : "Nothing new was added.";
-  return skipped > 0 ? `${added} ${skipped} already here and left as they are.` : added;
-}
-
-/** The restore report as Added / Skipped / Changed rows. Restore never overwrites, so Changed is always 0. */
-export function restoreRows(r: RestoreReport): { label: "Added" | "Skipped" | "Changed"; detail: string; count: string }[] {
-  const n = (k: keyof RestoreReport) => r[k]?.restored ?? 0;
-  const keys = ["kv", "activity", "requests", "history", "vault"] as const;
-  const added = keys.reduce((t, k) => t + n(k), 0);
-  const skipped = keys.reduce((t, k) => t + (r[k]?.skipped ?? 0), 0);
-  const parts = [[n("kv"), "items"], [n("history"), "history entries"], [n("activity"), "activity entries"], [n("requests"), "requests"], [n("vault"), "vault items"]]
-    .filter(([c]) => (c as number) > 0).map(([c, w]) => `${c} ${w}`);
-  return [
-    { label: "Added", detail: parts.length ? parts.join(", ") : "Nothing new", count: added > 0 ? `+${added}` : "0" },
-    { label: "Skipped", detail: "Already here with the same id", count: String(skipped) },
-    { label: "Changed", detail: "Nothing was overwritten", count: "0" },
-  ];
 }
 
 // ---------------------------------------------------------------- bytes <-> base64 (no big strings in one call)

@@ -8,9 +8,9 @@ const WAITING: PictureState = { kind: "waiting" };
 /**
  * A picture as a blob address, for as long as it is on screen: the address is taken back when the picture changes or goes away,
  * and a read that finishes after that is dropped. `path` null reads nothing. `small` waits its turn in the queue and keeps a
- * small copy. `turn` changes to read again.
+ * small copy. `turn` changes to read again. `held`: the picture's bytes, when it is not a file of the workspace (zip/).
  */
-export function usePicture(path: string | null, size?: number, { small = false, turn = 0 }: { small?: boolean; turn?: number } = {}): [PictureState, () => void] {
+export function usePicture(path: string | null, size?: number, { small = false, turn = 0, held }: { small?: boolean; turn?: number; held?: { blob: Blob; measured: boolean } } = {}): [PictureState, () => void] {
   const [state, setState] = useState<PictureState>(WAITING);
   useEffect(() => {
     setState(WAITING);
@@ -20,7 +20,7 @@ export function usePicture(path: string | null, size?: number, { small = false, 
     const run = async () => {
       if (!live) return;
       try {
-        const read = await readPicture(path, size, workspace);
+        const read = held ?? await readPicture(path, size, workspace);
         const blob = small && live ? await shrink(read.blob).catch(() => read.blob) : read.blob;
         if (!live) return;
         url = URL.createObjectURL(blob);
@@ -32,7 +32,7 @@ export function usePicture(path: string | null, size?: number, { small = false, 
     const takeBack = small ? pictureQueue.add(run) : undefined;
     if (!small) void run();
     return () => { live = false; takeBack?.(); if (url) URL.revokeObjectURL(url); };
-  }, [path, size, small, turn]);
+  }, [path, size, small, turn, held]);
   /** The bytes came, but the browser could not draw them. */
   const undrawable = () => setState((s) => s.kind === "ready" ? { kind: "failed", message: "The file may be damaged, or in a format Mini can't draw.", retry: false } : s);
   return [state, undrawable];

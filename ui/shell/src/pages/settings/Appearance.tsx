@@ -26,6 +26,7 @@ import { GlassHereSetting, LiquidGlassGroup, LookSetting } from "./LiquidGlass";
 import { Loading } from "../common/ui";
 import { MoreOptions, Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { AutoLookSettings } from "../../frame/AutoLookSettings";
+import { LookBefore } from "./LookBefore";
 import { AppLooksSettings } from "./AppLooks";
 import { appLooks } from "../../state/appLooks";
 import { autoPref } from "../../state/autoLook";
@@ -41,7 +42,7 @@ import { MaterialTray } from "../../frame/MaterialTray";
 export function MaterialSetting() {
   if (!labMaterials.value) return null;
   return (
-    <Setting id="material" title="Material" sub="Paper, slate or linen for Mini's sidebar, top band and pane heads, in every window. Apps keep their own colours."
+    <Setting id="material" title="Material" sub="Paper, slate or linen for Mini's own bars and heads. Apps keep their colours."
       help={`Each material has a light and a dark face, and Theme picks which. Theme from a photo is read on this device and never uploaded; only the colours taken from it are kept, once every text on them passes a contrast check. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
       control={<div class="mt-set"><MaterialTray place="settings" /></div>} />
   );
@@ -104,26 +105,34 @@ export function Appearance(props: PageProps) {
   return (
     <>
       <SectionHead title="Appearance" sub="Theme, text, colours and the sidebar." />
-      <SettingGroup>
-        {/* Linux draws no system glass, so neither row could ever change anything there. */}
-        {rowHere("appearance", "look") && <LookSetting />}
-        {rowHere("appearance", "glass-here") && <GlassHereSetting />}
-        <MaterialSetting />
+      <SettingGroup title="Colours">
         <Setting id="theme" title="Theme" sub="Light, dark, or follow your system."
           control={<Segmented<ThemePref> kind="choice" label="Theme" value={themePref.value} onChange={switchTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
+        <Setting id="accent" title="Accent colour" sub="Buttons, selection and focus rings." help={`System follows your system's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
+          control={<Select<Accent> popup ariaLabel="Accent colour" width={220} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
+        {/* Linux draws no system glass, so this row could never change anything there. */}
+        {rowHere("appearance", "look") && <LookSetting />}
+        <MaterialSetting />
+        {/* Last in the card: its "More options" (your own packs, save a pack as a file) follows it and closes the card. */}
+        <ThemePackSetting />
+      </SettingGroup>
+      <SettingGroup title="Text, icons and spacing">
         {!a11yLab && <>
-          <Setting id="motion" title="Motion" sub={pref === "system" ? `Follows your system: ${motion === "reduced" ? "Reduced" : "Full"} now.` : pref === "off" ? "Nothing animates." : "Reduced keeps fades, drops movement."} help="Reduced keeps fades and drops movement, pulses and shimmer. Off makes every change instant. Mini starts from your system's Reduce motion setting."
-            control={<Segmented<MotionPref> kind="choice" label="Motion" value={pref} onChange={pickMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} />} />
           <Setting id="text-size" title="Text size" sub="Scales Mini's text on this device." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
             control={<Segmented<TextSize> kind="choice" label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
         </>}
         <Setting id="font" title="Font" sub="The typeface Mini's text is set in, on this device." help="Mini uses your system's font by default. You can switch to Google Sans, which comes with Mini, or to one of the well-known fonts installed on this device. Code keeps its own monospaced font."
           control={<Select<TextFont> ariaLabel="Font" value={textFont} onChange={setTextFont} options={fonts} width={220} />} />
-        <Setting id="accent" title="Accent colour" sub="Buttons, selection and focus rings." help={`System follows your system's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
-          control={<Select<Accent> popup ariaLabel="Accent colour" width={220} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
+        <Setting id="icon-pack" title="App icons" sub={ICON_PACKS.find((p) => p.id === iconPack.value)?.about ?? ""}
+          help="Changes the icon every app is drawn with, everywhere in Mini. An app the chosen set has no icon for keeps its own."
+          control={<Segmented<IconPack> kind="choice" label="App icons" value={iconPack.value} onChange={setIconPack} items={ICON_PACKS.map((p) => ({ value: p.id, label: p.name }))} />} />
         <Setting id="density" title="Density" sub="Compact tightens controls for a mouse." help={`Compact makes buttons, rows and fields a little smaller under a mouse or ${trackpadName()}. With touch, targets stay finger-sized.`}
           control={<Segmented<Density> kind="choice" label="Density" value={densityPref.value} onChange={setDensity} items={DENSITIES.map((d) => ({ value: d.id, label: d.label }))} />} />
-        {!a11yLab && <>
+      </SettingGroup>
+      {!a11yLab && (
+        <SettingGroup title="Easier to see">
+          <Setting id="motion" title="Motion" sub={pref === "system" ? `Follows your system: ${motion === "reduced" ? "Reduced" : "Full"} now.` : pref === "off" ? "Nothing animates." : "Reduced keeps fades, drops movement."} help="Reduced keeps fades and drops movement, pulses and shimmer. Off makes every change instant. Mini starts from your system's Reduce motion setting."
+            control={<Segmented<MotionPref> kind="choice" label="Motion" value={pref} onChange={pickMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} />} />
           <Setting id="transparency" title="Reduce transparency" sub="Menus, the palette and glass turn solid." help="System follows your system's Reduce transparency. On always turns them solid. Off keeps the glass even when your system's Reduce transparency is on."
             control={<Segmented<Transparency> kind="choice" label="Reduce transparency" value={transparencyPref.value} onChange={setTransparency} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }, { value: "full", label: "Off" }]} />} />
           <Setting id="contrast" title="Increase contrast" sub="Stronger borders and secondary text." help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
@@ -132,16 +141,14 @@ export function Appearance(props: PageProps) {
             control={<Segmented<Targets> kind="choice" label="Bigger targets" value={targetsPref.value} onChange={setTargets} items={[{ value: "default", label: "Off" }, { value: "large", label: "On" }]} />} />}
           {colorFilterPref.value !== "none" && <Setting id="color-filter" title="Colour filter" sub="Draw all of Mini, apps included, in greyscale."
             control={<Segmented<ColorFilter> kind="choice" label="Colour filter" value={colorFilterPref.value} onChange={setColorFilter} items={[{ value: "none", label: "Off" }, { value: "greyscale", label: "Greyscale" }]} />} />}
-        </>}
-        <Setting id="icon-pack" title="App icons" sub={ICON_PACKS.find((p) => p.id === iconPack.value)?.about ?? ""}
-          help="Changes the icon every app is drawn with, everywhere in Mini. An app the chosen set has no icon for keeps its own."
-          control={<Segmented<IconPack> kind="choice" label="App icons" value={iconPack.value} onChange={setIconPack} items={ICON_PACKS.map((p) => ({ value: p.id, label: p.name }))} />} />
-        {/* Last in the card: its "More options" (your own packs, save a pack as a file) follows it and closes the card. */}
-        <ThemePackSetting />
-      </SettingGroup>
+        </SettingGroup>
+      )}
+      <LookBefore font={textFont} textSize={a11yLab ? undefined : textSize} />
       {a11yLab && <AccessibilityGroup />}
       <LiquidGlassGroup />
       <MoreOptions groups name="look-more" summary="More options · change the look automatically, a look for one app" open={autoOn || appLooksSet}>
+        {/* What this computer can draw, to read and not to choose. */}
+        {rowHere("appearance", "glass-here") && <SettingGroup><GlassHereSetting /></SettingGroup>}
         <AutoLookSettings />
         <AppLooksSettings />
       </MoreOptions>
@@ -155,7 +162,8 @@ export function Appearance(props: PageProps) {
             hideSidebarOnCollapse.value = v === "hidden";
             if (sidebarCollapsed.value || sidebarHidden.value) setSidebarCollapsed(true);
           }} items={[{ value: "rail", label: "Show icons" }, { value: "hidden", label: "Hide completely" }]} />} />}
-        {can("collapse") && <Setting id="sidebar-motion" title="Sidebar toggle style" sub="Instant snaps the page in one frame; Overlay floats the sidebar without resizing the page, until you press Keep sidebar open; Slide glides both."
+        {can("collapse") && <Setting id="sidebar-motion" title="Sidebar toggle style" sub="How the page moves when the sidebar opens or closes."
+          help="Instant changes it at once. Overlay floats the sidebar over the page until you press Keep sidebar open. Slide moves both."
           control={<Segmented<SidebarToggleStyle> kind="choice" label="Sidebar toggle style" value={sidebarToggleStyle.value} onChange={(v) => {
             sidebarToggleStyle.value = v;
             if (v === "overlay") setSidebarCollapsed(true);
@@ -166,7 +174,7 @@ export function Appearance(props: PageProps) {
         {windows && <Setting id="window-backdrop" title="Window backdrop" sub={backdropNote(backdropState.value, backdropPref.value) ?? "What shows behind the sidebar. Takes effect the next time Mini starts."} help="Mica needs Windows 11; Acrylic lags while the window is moved or resized."
           control={<Segmented<WindowBackdrop> kind="choice" label="Window backdrop" value={backdropPref.value} onChange={setWindowBackdrop} items={[{ value: "none", label: "None" }, { value: "mica", label: "Mica" }, { value: "acrylic", label: "Acrylic" }]} />} />}
         <MoreOptions name="sidebar-more" summary="More options · show on hover, colour, separate windows, what each row shows" open={sidebarExtrasSet}>
-        {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe."
+        {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge. Off while presenting, locked or hiding details from others."
           control={<Segmented<"on" | "off"> kind="choice" label="Sidebar hover reveal" value={sidebarHoverReveal.value ? "on" : "off"} onChange={(v) => { sidebarHoverReveal.value = v === "on"; }} items={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />} />}
         {can("colour") && <Setting id="sidebar-color" title="Sidebar colour" sub="Tint the glass."
           control={<Select ariaLabel="Sidebar colour" width={220} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />}
@@ -187,13 +195,13 @@ export function Appearance(props: PageProps) {
         {topBar && <>
           <Setting id="topbar-search" title="Search entry" sub={`Shows Search and ${formatShortcut("Mod+K")} in the top bar.`} help={`It opens the same bar as ${formatShortcut("Mod+K")} and the sidebar's search.`}
             control={<Toggle label="Search entry" on={topbarSearchEntry.value} onChange={(v) => { topbarSearchEntry.value = v; }} />} />
-          <Setting id="topbar-relay" title="Relay chip" sub="Connected Mini Relay sessions at a glance." help="Hidden, Mini Relay is still in the top bar's Controls menu while it runs."
-            control={<Toggle label="Relay chip" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />
+          <Setting id="topbar-relay" title="Remote access button" sub="Shows how many devices are connected while remote access is on." help="Hidden, Use Mini remotely is still in the top bar's Controls menu while remote access is on."
+            control={<Toggle label="Remote access button" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />
           <Setting id="topbar-voice" title="Voice button" sub="Starts Voice from the top bar." help="Hidden, the talk shortcut in Settings › Voice still starts Voice, and the top bar still says when the microphone is in use."
             control={<Toggle label="Voice button" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
         </>}
         {topBar && <Setting id="island" title="Live activity in the top bar" sub={island.text}
-          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Get Island"}</Button>} />}
+          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Install Island"}</Button>} />}
       </SettingGroup>
       <ErrorNote error={cs.error} />
     </>

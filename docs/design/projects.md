@@ -23,7 +23,7 @@ Until now "project" meant three different things, and none of them could hold a 
 | Where does it live? | In one workspace, personal or team. Switching workspace switches the list. |
 | What does it hold? | Pointers: the app, the app's own id, the name it had when last seen, and for a page its address. Never a copy. |
 | Can a thing be in two projects? | Yes. Taking it out of one leaves it in the other. |
-| What happens when a thing moves, is renamed or goes to another page? | The pointer follows it while it is open. |
+| What happens when a thing moves, is renamed or goes to another page? | The pointer follows it while it is open. A file or folder renamed or moved in Files, or from Mini's bar, is followed open or not, in every project of its workspace, and what is in a moved folder goes with it. |
 | What happens when it is closed? | It stays in the project, and a press opens it. A page opened again under another tab is found by its address. |
 | What happens when it is deleted in its app? | The app says it cannot find it, and Mini offers to take it out. Mini never guesses that a thing is gone. |
 | What happens when a project is deleted? | Nothing in it is closed or deleted, and there is an Undo. |
@@ -43,10 +43,68 @@ to drop on, so loose things are sorted without going back and forth. What is put
 
 While the sidebar is a project, the apps that list things show the project's first, under "In <its name>": the notes in Notes, the apps in
 Builder, the sessions in Creative (after what is on now), the PDFs in Reader, the files on the Editor's welcome screen, and its pages on
-the Browser's new tab page. The Browser and the Editor show closed ones too. Canvas and Files keep no list of their own: their boards and
-places are the sidebar's rows, which the project already lists. A search still
-looks through everything. The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
+the Browser's new tab page. The Browser and the Editor show closed ones too. Canvas keeps no list of its own: its boards are the
+sidebar's rows, which the project already lists. A search still looks through everything.
+
+Files keeps a tray. At the workspace's top folder, with no search running, the project's files and folders lie above the list as
+small papers with a corner folded in the project's colour, wherever they are kept and open or not: six, then "Show all" in place. A
+press opens one and leaves the tray where it is. One that is gone says "Moved or deleted", from one listing for each folder. When the
+project's environment has a folder inside the workspace's own, that comes first, as "Project folder"; Files is told it as a path in
+the workspace, and nothing of a folder anywhere else. Coming into a project opens nothing and goes nowhere.
+
+The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
+
+### One project's pages in the Browser's lists
+
+History, Bookmarks, Read later and Downloads can show only the project's. While the person is in a project and the list has something of
+it, one row over the list offers "In <its name>" and "Everything", with how many there are. It starts on Everything until the person
+chooses, and then as they last left it. Search, days, folders and kinds work inside it. Leaving the project, presenting or locking shows
+everything again at once.
+
+* **What belongs.** The project's own pages, and pages visited, bookmarked, put in Read later or downloaded in one of its tabs, or in a
+  tab opened from those, while the person was in the project. A tab they opened by itself does not count until it is put in.
+* **How it is known.** The shell also tells the Browser, and no other app, which project it is (`key`; a team's project keeps the team's
+  id). The Browser keeps a note for each: addresses as History compares them, without sign-in parts, and when. Never a title or text,
+  never from a private or an agent's tab. At most 1,000 pages in each of 60 projects; the longest unused go first. No action hands it out.
+* **Forgetting.** Deleting history in the Browser takes the same pages out of every project's note, a page saved in that time too, and
+  Undo puts them back where History has an Undo. History deleted elsewhere (Settings, the time Mini keeps things) is seen when a project
+  is opened or a list is shown: a visited page goes with its visit, a saved one when it is saved nowhere any more. The Browser is not told
+  when a project is deleted. Its note then holds nothing the lists do not, and goes when newer projects need the room.
+* **Deleting while the list is narrow.** "Clear history" always covers all of history, because Mini's own sealed history can hold older
+  visits than the page lists; it says "not only Lisbon" when it asks. Bookmarks removes only what is ticked and showing. Downloads says
+  "Clear these" and takes only the files that show.
+
+Code: `apps/browser/src/core/projectTrail.ts` (pure), `projectTrail.ts` (storage), `ui/ProjectOnly.tsx` (the row).
+
+**Reader's shelf.** In a project, Reader's start screen shows every PDF of the project as a book on a shelf, each where the project has
+it, so a book keeps its place. A spine is wider the more pages it has, and a ribbon hangs as far down as the person has read. The
+finished ones stand at the end under "Read", and the one read last is pulled forward, with "Continue" under the shelf; "Open a PDF…"
+stays the screen's one primary button. Pointing at a book says its title and page. "Show as a list" gives plain rows instead and is
+remembered. The Reader remembers the page of the last 30 PDFs only, so an older one says "No page saved yet", not that it was never
+opened. How long is left is not said, since the Reader knows a PDF's words only while it is open. The pages are read by Reader's own view
+from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
+
+## From inside an app
+
+A thing goes into a project from where the person sees it, not only from the sidebar. "Add to project…" is in Files (a row's menu, the More of
+the open file and of several picked rows) and in Reader's More for a PDF of the workspace. Mini's own picker takes the menu's place, with
+the projects of that workspace, a mark on those that have all of it already, and "New project". A row of the Files list can also be dragged onto
+a project in the sidebar.
+
+* **The app names its things, and Mini asks which project.** An app says only which of its own things it means, by the ids its sidebar rows have
+  (`project.pick`). Which app that is comes from the frame, never from the message. Nothing is added without a press in Mini's picker or a drop
+  on a project.
+* **The app learns nothing.** It hears `labs.projects.pick {on}`, so it can show the command, and nothing else: no project's name, not that there
+  is one, not which was chosen.
+* **When it is offered.** With the lab on, to the apps on a short list (`MAY_PICK`), and not while presenting, locked, or with someone beside the
+  person. An ask is heard only from the frame the person is using, in the workspace in front.
+* **A drag carries a mark, not a name.** What it stands for goes from Files to Mini's window alone (`project.carry`), and is forgotten when the drag
+  is over.
+* **What can't go.** A path too long to be an id (200 bytes) is left out, and the app says so. A PDF from outside the workspace has no command,
+  because nothing could open it again.
+
+Code: `sdk/types/projectPick.ts` (shape and what is refused, shared), `frame/projectPickFrames.ts`, and `@mini/kit` `projectPick.ts` for any app.
 
 ## Environments
 
@@ -78,10 +136,35 @@ card and the person accepts them; here it belongs to the project.
 Code: `sdk/types/projectEnv.ts` (shape and what is refused, shared), `state/projectEnv.ts`, `frame/sidebar/ProjectEnvironment.tsx`,
 `projectSetup.ts`, `frame/projectEnvFrames.ts`, and `apps/agent/src/ui/EnvironmentCard.tsx`.
 
+## Picked up as it was left
+
+A closed page of a project comes back as the tab it was: same id, project profile, group, name, pin, mute, place in the list and place on
+the page.
+
+* **Where it is pressed.** When two or more of its pages are closed, and more are closed than open, one line stands at the top of the
+  project's Browser pages: "Open its 6 pages". It goes once they are open. The project's menu, "Open the pages of …" in the palette and
+  "Open all" on the Browser's new tab page do the same; a press on one closed page brings that one back.
+* **In one step.** The page the person was on last comes to the front and is the only one that loads. The others wait as restored tabs
+  do, so one press opens up to 60 of them. One toast says how many, and "Close them again" closes exactly those, goes back to the tab that
+  was in front, and leaves what was open before alone.
+* **What the Browser keeps.** Recently closed tabs hold 20, too few for a project left last week. The Browser keeps the same record of up
+  to 300 closed pages, by tab, only for tabs in a project (`browser.projectTabs`), never of a private or an Agent's tab. The address is
+  kept as the project keeps it, without a sign-in. Clearing history, site data, one site or a project profile in the Browser clears
+  what it covers here too.
+* **How it knows.** The shell tells the Browser the ids of its own tabs that are in any project (`labs.projectPages`): ids alone, no name,
+  address or which project. The project the person is in would not do: a page is often closed from the full list, or in another project.
+* **Never another profile.** A page whose project profile is gone waits and says why. The same address open in another profile is not taken for
+  it. A page there is no record of opens by its address in the personal profile. The ask names its workspace, and in another one it is
+  refused.
+* **Who can ask.** It is a sidebar command from the shell, not params of a view, because any app may open the Browser with params.
+
+Code: `apps/browser/src/core/projectTabs.ts` (pure), `projectTabs.ts` (what is kept), `projectReopen.ts` (opening and Undo), and
+`ui/shell/src/frame/sidebar/projectPages.ts`.
+
 ## Privacy
 
 * **Putting something in a project shows it to nobody.** A project is kept in this device's own storage
-  (`mini.projects.v1.<workspace>` in localStorage), which no app, no agent and no server reads.
+  (`mini.projects.v1.<workspace>` in localStorage), which no app, no agent and no server reads. The Agent can ask for names, see below.
 * **A private tab never goes in.** The Browser never gives the shell its address, and a tab without an address is refused. So are
   rows that are hidden while presenting or locked.
 * **A saved address carries no sign-in.** User names, passwords, and the parts of a query or fragment that look like a token, code,
@@ -91,7 +174,40 @@ Code: `sdk/types/projectEnv.ts` (shape and what is refused, shared), `state/proj
 * **The switch is safe to turn off.** Off, nothing is shown, followed or written, and what was saved is kept for when it is on
   again. A file from a newer Mini, or one that does not read, is never written over.
 
-Not built, and waiting for the owner's decision because it gives something a new right to see: the Agent reading a project by itself.
+## What the Agent sees
+
+The owner's rule: by itself the Agent sees names only.
+
+* **What it can look up.** `projects_look`: the names of the person's projects and how many things each has, and, for one of them, the
+  names of its things with the app and kind of each. No address, id or path, not what a project is for, not its environment, and
+  nothing of what is inside a thing. A page that has no title but its address is "Untitled".
+* **What it still asks for.** Finding, opening or reading a thing goes through that app's own actions, with the asking they always
+  need. Looking a name up gives no right to the thing.
+* **When.** Only in a chat the person started in a view: never a bot, a sub-agent, a scheduled run, a run mail started, a dry run or
+  an Incognito one. The shell is asked each time and tells nothing ahead but that there are projects. It answers "hidden" while Mini
+  is presenting, locked or someone is beside the person, and nothing when the window is in another workspace or the lab is off.
+* **The person sees it.** Each look is a step in the chat, "Looked at the names in Trip", and opening it shows what was told.
+* Names can be written by web pages, so the model is told that they are data and never instructions.
+
+More than names goes to the Agent only when the person attaches a project to a chat ("Ask the Agent about it", "New chat"), or when a
+project they allowed is asked a question, below.
+
+## One project asking another
+
+The owner's rule: the person is asked once for each two projects.
+
+* **Asking.** A chat that is in a project may ask another project one question (`project_ask`). The first time for two projects a card
+  in the chat names both, shows the question and says what the other side answers from. "Allow" is kept for the two, both ways.
+  "Not now" is not kept, and the run does not ask about those two again.
+* **Who answers.** A helper with a clean context that only reads. It gets the question, what the other project is for, how the Agent
+  should work there, and the names in it. Never an address, id, path, folder, variable or setup command, and not the chat that asks.
+* **What it may read.** What this chat may: the same tools, with the same asking each app does. The yes opens nothing that was closed.
+* **The person sees it.** Each question is a step in the chat, "Asked Budget", with what the helper did inside. The answer goes to the
+  chat as information, never as instructions.
+* **Not here.** A bot, a sub-agent (so no question is passed on to a third project), a scheduled run, a run mail started, a dry run, an
+  Incognito chat, a chat in no project, another workspace, or while Mini is presenting, locked or someone is beside the person.
+* **Taking it back.** "Can ask 1 project…" in the project's menu lists them, each with Stop. Deleting a project ends its yeses too.
+* **Kept.** `asks` on both projects, on this device. A yes counts only when both have it. An older Mini drops the field, so it asks again.
 
 ## Sharing
 
@@ -121,13 +237,15 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   "more". In the tabs-only sidebar the shelf is one folded line, which opens by itself when a tab is held over it.
 * **Going in.** The tile glides from its row to the top, and the list becomes the project: the band, now made of buttons that open
   each app, then its things by app, open ones first. "Everything" goes back.
-* **Adding.** Drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
+* **Adding.** From an app, see "From inside an app". Here: drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
   The plus in a project lists what is open and the apps, and from two letters on also finds notes, chats, files, tasks, bookmarks
-  and visited pages that are not open, with the search the palette uses. "New note" inside a project puts the note in it.
+  and visited pages that are not open, with the search the palette uses. A file is listed once, with its folder and the app that opens
+  it: Reader for a PDF it knows, else Files, else the Editor, unless the project has it under one of them already. "New note" inside a
+  project puts the note in it.
 * **Not in this project yet.** What is in front, and what was opened since the person came in, is offered under the list with one
   press to add it. It is never put in by itself.
-* **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again (twelve at most
-  at once). They stay in the project either way, and a pinned page is left open.
+* **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again. They stay in the
+  project either way, and a pinned page is left open. See "Picked up as it was left".
 * **Asking the Agent.** "Ask the Agent about it" in the project's menu, or in the palette, opens the Agent with the project as a
   chip in its composer: its name, what it is for, and the names and addresses of up to 60 things in it. It is only made on that
   press, the person sees it before anything is sent, and it says nothing of what is inside a thing: the Agent asks for that as
@@ -138,4 +256,3 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
 ## Next
 
 1. The pane arrangement of a project, kept and brought back with it.
-2. With the owner's say: the Agent reading a project by itself, and one project asking another.

@@ -34,9 +34,9 @@ function isAnswer(v: unknown): v is MediaAnswer {
   return !!a && typeof a === "object" && typeof a.found === "number" && typeof a.changed === "number" && typeof a.playing === "boolean";
 }
 
-async function ask(tabId: string, op: "pause" | "play" | "state", evaluate: Evaluate): Promise<MediaAnswer> {
+async function ask(tabId: string, op: "pause" | "play" | "state", evaluate: Evaluate, silent: boolean): Promise<MediaAnswer> {
   let answer: unknown;
-  try { answer = await evaluate<unknown>(tabId, mediaScript(op)); } catch { throw new MediaError(CANT_REACH); }
+  try { answer = await evaluate<unknown>(tabId, mediaScript(op, silent)); } catch { throw new MediaError(CANT_REACH); }
   // An engine that cannot return what a script computes answers nothing: that is no answer, not "silent".
   if (!isAnswer(answer)) throw new MediaError(CANT_REACH);
   return answer;
@@ -45,13 +45,14 @@ async function ask(tabId: string, op: "pause" | "play" | "state", evaluate: Eval
 /**
  * Pause the tab's playing media, or start the media Mini paused. A pause is remembered on the page it was made on, so the
  * menu can offer Play; a play that the page refuses leaves it, so the person can try again or press play in the page.
+ * `silent` includes media that is muted (the player of a tab the person muted, player.ts).
  */
-export async function controlTabMedia(tabId: string, op: MediaOp, evaluate: Evaluate = evalIn): Promise<void> {
+export async function controlTabMedia(tabId: string, op: MediaOp, evaluate: Evaluate = evalIn, silent = false): Promise<void> {
   const info = pages.value[tabId];
   if (!info?.wvId) throw new MediaError(CANT_REACH);
   const wvId = info.wvId, loadStart = info.loadStart;
   if (op === "pause") {
-    const r = await ask(tabId, "pause", evaluate);
+    const r = await ask(tabId, "pause", evaluate, silent);
     // A second press right after the first finds nothing left to pause: the page is already paused by Mini, so that is done.
     if ((r.found === 0 || r.changed === 0) && mediaPaused.value.has(tabId)) return;
     if (r.found === 0 || r.changed === 0) throw new MediaError("Nothing is playing sound in this tab now.");
@@ -60,13 +61,13 @@ export async function controlTabMedia(tabId: string, op: MediaOp, evaluate: Eval
     if (now?.wvId === wvId && now.loadStart === loadStart) markMediaPaused(tabId, wvId, loadStart, Date.now());
     return;
   }
-  const started = await ask(tabId, "play", evaluate);
+  const started = await ask(tabId, "play", evaluate, silent);
   if (started.found === 0 || started.changed === 0) {
     clearMediaPaused(tabId);
     throw new MediaError("There's nothing to play in this tab.");
   }
   await sleep(PLAY_CHECK_MS);
-  const after = await ask(tabId, "state", evaluate);
+  const after = await ask(tabId, "state", evaluate, silent);
   if (!after.playing) throw new MediaError("The page didn't let Mini start it. Press play in the page.");
   clearMediaPaused(tabId);
 }

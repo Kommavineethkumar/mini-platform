@@ -2,7 +2,8 @@
 // question on the board, and marks the notes that the run has taken. Read from the run alone, so a drawing and `agent.run.get.v1`
 // say the same.
 import { numbersMasked } from "../stain-number";
-import type { Run, Step } from "../types";
+import type { Conversation, Run, Step } from "../types";
+import { MAX_GATES } from "./gates";
 import { helpersOf, MARK, type NowHelper } from "./tune";
 
 export interface RunNow {
@@ -21,6 +22,10 @@ export interface RunNow {
   /** How many helpers work at once. Absent: this run can have none. */
   atOnce?: number;
   helpers?: NowHelper[];
+  /** The stop points, by the cable they stand on. Absent: this run cannot hold at one. */
+  gates?: { from: string; to: string; title: string; state: "shut" | "asking" | "open" }[];
+  /** What it has cost, in USD, and at which amount it asks. `about`: from an estimated price. */
+  spend?: { usd: number; at?: number; about?: true };
   /** Ids of the newest asks from the board (`agent.run.tune.v1`) it has acted on, and of those that came too late or could not be done. */
   heard?: string[];
   late?: string[];
@@ -38,16 +43,23 @@ function question(s: Step & { ask: NonNullable<Step["ask"]>; request: string }):
   return { request, prompt: cut(ask.prompt, NOW_MAX.prompt), choices, ...(ask.allowText && !elsewhere ? { words: true as const } : {}), ...(elsewhere ? { elsewhere: true as const } : {}) };
 }
 
-function tuned(run: Run): Pick<RunNow, "memory" | "kept" | "atOnce" | "helpers" | "heard" | "late" | "failed"> {
+function tuned(run: Run): Pick<RunNow, "memory" | "kept" | "atOnce" | "helpers" | "gates" | "spend" | "heard" | "late" | "failed"> {
   const t = run.tune, helpers = helpersOf(run), heard = t?.heard.filter((id) => !t.doing?.includes(id));
   return {
     ...(t?.full !== undefined ? { memory: { full: t.full, mark: t.mark ?? MARK.usual, ...(t.mark === undefined ? { usual: true as const } : {}) } } : {}),
     ...(t?.kept ? { kept: t.kept } : {}), ...(t?.atOnce !== undefined ? { atOnce: t.atOnce } : {}), ...(helpers.length ? { helpers } : {}),
+    ...(t?.gates ? { gates: t.gates.slice(-MAX_GATES).map(({ from, to, title, open, asking }) => ({ from, to, title: cut(title, NOW_MAX.title), state: open ? "open" as const : asking ? "asking" as const : "shut" as const })) } : {}),
+    ...(t?.spend ? { spend: { ...t.spend, ...(t.spendNext !== undefined ? { at: t.spendNext } : {}) } } : {}),
     ...(heard?.length ? { heard: heard.slice(-NOW_MAX.taken) } : {}), ...(t?.failed?.length ? { failed: t.failed.slice(-NOW_MAX.taken) } : {}), ...(t?.late?.length ? { late: t.late.slice(-NOW_MAX.taken) } : {}),
   };
 }
 
 export const nowOf = (run: Run): RunNow => ({ ...standing(run), ...tuned(run) });
+/** A run that has ended, as its board shows it: the stop points and the limit are the chat's by now, for its next task. */
+export function nowAfter(run: Run, chat: Conversation["tune"]): RunNow {
+  const { gates, spend, ...rest } = nowOf(run);
+  return { ...rest, ...(gates ? { gates: (chat?.gates ?? []).map((g) => ({ ...g, title: cut(g.title, NOW_MAX.title), state: "shut" as const })) } : {}), ...(spend ? { spend: { usd: spend.usd, ...(spend.about ? { about: true as const } : {}), ...(chat?.spendAt !== undefined ? { at: chat.spendAt } : {}) } } : {}) };
+}
 function standing(run: Run): RunNow {
   const ids = run.segments.flatMap((s) => (s.type === "steer" && s.id ? [s.id] : [])).slice(-NOW_MAX.taken), taken = ids.length ? { taken: ids } : {};
   const ended = over[run.status];

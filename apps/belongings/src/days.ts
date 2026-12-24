@@ -2,6 +2,7 @@
 // clock change neither skips nor repeats one. The words are written here, not by Intl: the worker's runtime has none.
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const DAY_MS = 86_400_000;
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
@@ -44,6 +45,9 @@ export function dateText(day: string, today: string): string {
 export const fullDate = (day: string): string => `${parts(day)[2]} ${monthName(day)} ${yearOf(day)}`;
 /** "Mar 2028": exact enough for something years away. */
 export const monthText = (day: string): string => `${monthName(day).slice(0, 3)} ${yearOf(day)}`;
+
+/** "Friday". */
+export const weekday = (day: string): string => WEEKDAYS[new Date(serial(day) * DAY_MS).getUTCDay()] ?? "";
 
 /** "today", "tomorrow", "in 9 days". */
 export function aheadText(day: string, today: string): string {

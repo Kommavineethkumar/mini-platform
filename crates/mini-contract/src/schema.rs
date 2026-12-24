@@ -122,7 +122,7 @@ pub fn manifest_json_schema() -> Value {
             "requires": { "type": "array", "uniqueItems": true, "items": { "enum": CAPABILITIES }, "description": "The app's own capabilities it cannot do its job without, for example host.pty. Each one is also listed in capabilities. The Library says so before an install when this computer does not offer one." },
             "minHost": { "type": "string", "pattern": SEMVER, "description": "The oldest Mini this app works with (inclusive)." },
             "maxHost": { "type": "string", "pattern": SEMVER, "description": "The newest Mini this app works with (inclusive)." },
-            "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused." },
+            "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused. An app with its own confined server changes its data itself; the number tells Mini to give the earlier version the copy from before the update when the person goes back." },
             "hostApi": string("Supported Mini versions (Rust semver requirement)."),
             "widgets": { "type": "array", "items": {
                 "type": "object", "required": ["id", "title"],
@@ -154,11 +154,12 @@ pub fn manifest_json_schema() -> Value {
                     "title": { "type": "string", "minLength": 1, "maxLength": 100 },
                     "action": { "type": "string" }, "view": { "type": "string" },
                     "map": { "type": "object" },
+                    "result": { "type": "object", "required": ["view"], "description": "Only with action: which own view shows what the action made. params values are $.path or templates into the action's output.", "properties": { "view": { "type": "string" }, "params": { "type": "object", "maxProperties": 50 } } },
                     "schemes": { "type": "array", "maxItems": 10, "items": { "type": "string", "pattern": r"^[a-z0-9+.-]{1,32}$" } },
                     "types": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": r"^[A-Za-z0-9-]+/(\*|[A-Za-z0-9.+-]+)$" } },
                     "extensions": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": r"^\.?[A-Za-z0-9._-]{1,32}$" } }
                 },
-                "oneOf": [ { "required": ["action"], "not": { "required": ["view"] } }, { "required": ["view"], "not": { "anyOf": [ { "required": ["action"] }, { "required": ["map"] } ] } } ]
+                "oneOf": [ { "required": ["action"], "not": { "required": ["view"] } }, { "required": ["view"], "not": { "anyOf": [ { "required": ["action"] }, { "required": ["map"] }, { "required": ["result"] } ] } } ]
             } },
             "surfaces": crate::surfaces::json_schema(),
             "topbar": crate::topbar::topbar_schema(),

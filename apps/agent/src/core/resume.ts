@@ -5,7 +5,7 @@ import { stricterMode } from "./guard";
 import type { RunGuard } from "./guard";
 import { parseModelKey } from "./tools";
 import { verifiedResumeSkills } from "./skillUse";
-import { READ_ONLY_VIRTUAL } from "./virtual-names";
+import { BOARD_TOOLS, PLAN_STEP_UPDATE, READ_ONLY_VIRTUAL, TODO_TOOL } from "./virtual-names";
 import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, KvStore, ResumePoint, ResumeTool, Run, RunOptions, RunSummary } from "./types";
 import type { TurnResult } from "./loop";
 import { chatScope, provideResume } from "./session";
@@ -184,8 +184,10 @@ export class ExecutionCheckpoint {
   }
 }
 
+/** What only sets down how things stand is simply called again: at a stop point of the board the person gets its own question. */
+const SET_DOWN = new Set([...BOARD_TOOLS, TODO_TOOL, PLAN_STEP_UPDATE]);
 function readOnly(tool: ResumeTool, actions: readonly ActionInfo[]): boolean {
-  return tool.readOnly === true && (READ_ONLY_VIRTUAL.has(tool.name) || actions.some((a) => a.id === tool.action && a.sideEffect === "none"));
+  return SET_DOWN.has(tool.name) || tool.readOnly === true && (READ_ONLY_VIRTUAL.has(tool.name) || actions.some((a) => a.id === tool.action && a.sideEffect === "none"));
 }
 
 export async function recoveryResult(
@@ -402,6 +404,7 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
 /**
  * The host cannot query an external agent for a definitive outcome. Ask before claiming, so an
  * unanswered question leaves the exact interrupted record available for inspection or discard.
+ * A model that Mini only asks for words cannot have acted: its lost reply is simply asked for again.
  * Older checkpoints have no attempt ID but may have saved model or agent steps past the boundary.
  */
 async function reconcileProvider(p: AgentPlatform, run: Run & { resume: ResumePoint }, signal?: AbortSignal) {
@@ -410,6 +413,14 @@ async function reconcileProvider(p: AgentPlatform, run: Run & { resume: ResumePo
   // An older local agent could already be running before it saved its first report.
   if (!point.providerAttempt && !observed.length && !(run.provider?.startsWith("acp_") && !point.turn)) return run;
   const reports = observed.filter(s => s.kind === "agent");
+  // Outside agents are registered under acp_*. A call that names no provider went to the host's own choice, which may be one.
+  const asked = point.providerAttempt?.provider;
+  if (asked && !asked.startsWith("acp_") && !reports.length && point.providerAttempt?.state === "dispatched") {
+    const resume = { ...point };
+    delete resume.providerAttempt;
+    delete resume.turn;
+    return { ...run, resume };
+  }
   const last = reports.at(-1);
   const detail = last ? ` The last external action was reported as ${last.status}. Review its details in the run.` : "";
   const prompt = `The provider turn stopped before Mini saved a complete reply. Its outcome is unknown.${detail} Check for changes outside Mini. Retrying could repeat work. If it already ran, keep this run interrupted and discard it after review.`;

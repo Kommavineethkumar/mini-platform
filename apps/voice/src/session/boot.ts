@@ -4,29 +4,35 @@ import type { Mini } from "@mini/sdk";
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { parseTalkMarks, TALK_MARKS_COMMAND } from "@mini/types/talkPoint";
 import type { AccessChange } from "@mini/types/accessChange";
-import { parseSayIt, SAYIT_COMMAND } from "@mini/types/sayIt";
+import { LISTEN_COMMAND, parseSayIt, RETRY_COMMAND, SAY_COMMAND, SAYIT_COMMAND, SEND_COMMAND } from "@mini/types/sayIt";
 import { MIC_CAP as MICROPHONE } from "../accessTaken";
 import { VoiceController } from "../controller";
 import { MESSAGES_KEY, readMessages } from "../core/messages";
 import { readSettings } from "../core/settings";
+import { READ_OUT_MAX, toSpeakable } from "../core/speechText";
 import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
 import { Messenger } from "./messenger";
-import { SessionProvider, type ActivityApi } from "./provider";
+import { READING_ACTIVITY_ID, SessionProvider, type ActivityApi } from "./provider";
+import { waitsForReading } from "./yieldVoice";
 
 const text = (v: unknown, n = 2000) => (typeof v === "string" ? v.slice(0, n) : "");
 
 export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSettings }) {
   const messenger = new Messenger({ store: mini.kv, now: () => Date.now(), after: host.platform.after, ask: (prompt, id, mustExist) => host.platform.ask!(prompt, id, mustExist), notify: (t) => mini.ui.toast(t) });
   host.platform.leave = (to, words) => messenger.leave(to, words);
+  // Mini's own words wait for a text that is being read aloud to stop, so the two never talk at once.
+  let provider: SessionProvider | null = null;
+  host.platform.tts = waitsForReading(host.platform.tts, () => provider?.voiceFree() ?? null);
   const ctl = new VoiceController(host.platform);
   let shortcut: VoiceSessionState["shortcut"] = { accelerator: settings.current.shortcut, supported: true, registered: false };
-  const provider = new SessionProvider({
-    ctl, settings: () => settings.current, now: () => Date.now(), shortcut: () => shortcut,
+  const session = new SessionProvider({
+    after: host.platform.after, ctl, settings: () => settings.current, now: () => Date.now(), shortcut: () => shortcut,
     kept: { forget: host.forgetOne, putBack: host.putBackOne },
     provide: (link, o) => mini.link.provide(link, o),
     activities: mini.activities as unknown as ActivityApi,
   });
+  provider = session;
   void host.refreshAgent();
   void ctl.refreshChoice();
   // Messages kept from before (Mini was closed, or another view asked to send one again) are looked at now and whenever the list changes.
@@ -45,13 +51,14 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   if (!settings.current.keepRecent) void host.forgetRecent();
 
   mini.on("settings", (s: Record<string, unknown>) => {
-    const kept = settings.current.keepRecent;
+    const { keepRecent: kept, keepCount: many } = settings.current;
     settings.current = readSettings(s);
     // Turned off: what was kept is deleted at once.
     if (kept && !settings.current.keepRecent) void host.forgetRecent();
+    else if (settings.current.keepCount < many) void host.trimRecent?.(settings.current.keepCount);
     shortcut = { ...shortcut, accelerator: settings.current.shortcut };
     void ctl.refreshChoice();
-    provider.refresh();
+    session.refresh();
   });
 
   // What it can touch (Labs): the person took the microphone away on Mini's map, or put it back. The shell sends this only with
@@ -72,11 +79,16 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   // Talk and point (Labs): the shell's marks for the sentence being spoken; sent with the words when they go to the Agent.
   mini.handle(TALK_MARKS_COMMAND, (a: unknown) => { ctl.setMarks(parseTalkMarks(a)); return { ok: true }; });
   // Say it, see it (Labs): the shell's command bar takes the words while it is open; anything malformed gives them back to the Agent.
-  mini.handle(SAYIT_COMMAND, (a: unknown) => { ctl.setSayIt(parseSayIt(a)?.on === true); return { ok: true }; });
+  mini.handle(SAYIT_COMMAND, (a: unknown) => { const m = parseSayIt(a); ctl.setSayIt(m?.on === true, m?.recorded); return { ok: true }; });
+  mini.handle(LISTEN_COMMAND, (a: unknown) => { void ctl.listen(source(a)); return { ok: true }; });
+  mini.handle(SEND_COMMAND, () => { void ctl.stop(); return { ok: true }; });
+  mini.handle(RETRY_COMMAND, () => { ctl.retry(); return { ok: true }; });
+  // The menu bar window has its answer read out, whole up to a length that is good to listen to: the rest is there to read.
+  mini.handle(SAY_COMMAND, (a: unknown) => ctl.say(toSpeakable(text((a as { text?: unknown } | null)?.text, 8000), READ_OUT_MAX)));
   mini.handle("voice.shortcutStatus", (a: unknown) => {
     const x = (a ?? {}) as { accelerator?: unknown; supported?: unknown; registered?: unknown; reason?: unknown };
     shortcut = { accelerator: text(x.accelerator, 64) || settings.current.shortcut, supported: x.supported !== false, registered: x.registered === true, ...(typeof x.reason === "string" && x.reason ? { reason: x.reason.slice(0, 200) } : {}) };
-    provider.refresh();
+    session.refresh();
     return { ok: true };
   });
 
@@ -87,11 +99,11 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   };
   mini.handle("voice.speak.v1", say);
   mini.handle("voiceisland.say.v1", say); // the retired Voice Island's name, so callers keep working
-  const stop = () => { const was = ctl.open; ctl.end(); return { stopped: was }; };
+  const stop = () => { const was = ctl.open, read = session.stopReading(); ctl.end(); return { stopped: was || read }; };
   mini.handle("voice.stop.v1", stop);
   mini.handle("voiceisland.stop.v1", stop);
 
-  // ---- the entry in the island: its End button
-  mini.activities.onAction((e) => { if (e.action === "end") ctl.end(); return { ok: true }; });
-  return { ctl, provider };
+  // ---- the entries in the island: the session's End button, and Stop while a text is read aloud
+  mini.activities.onAction((e) => { if (e.id === READING_ACTIVITY_ID) session.stopReading(); else if (e.action === "end") ctl.end(); return { ok: true }; });
+  return { ctl, provider: session };
 }

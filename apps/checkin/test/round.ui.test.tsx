@@ -88,6 +88,15 @@ it("moves nobody's page: one quiet line, then joining and leaving are one press 
   expect(round.update).not.toHaveBeenCalled();
 });
 
+it("one thing above the form at a time: while a round goes on, what my last check-in left waits", async () => {
+  state.updates = [post("m1", NOW - 60_000, body("", "- Plan the launch", ""), me), ...state.updates];
+  await mount(App, { labsLeftOff: true });
+  expect(root.textContent).toContain("Pick up where you left off");
+  await goes();
+  expect(line()).toBe("Asha is going round the check-ins. Join");
+  expect(root.textContent).not.toContain("Pick up where you left off");
+});
+
 it("is led from the keyboard, and only by whoever leads", async () => {
   await mount(App);
   await goes();
@@ -169,6 +178,22 @@ it("a start that is refused before the other round is here goes into that round 
   await inRoom(() => round.put("round", theirs(), "u1", NOW));
   expect(page()?.textContent).toContain("Asha is");
   expect(round.update).toHaveBeenCalledTimes(1);
+});
+
+it("a start while the end of the last round is still on its way is not lost", async () => {
+  await mount(App);
+  await click("Go round together");
+  const first = must(saved(), "round").id;
+  let done: () => void = () => {};
+  const real = must(round.update.getMockImplementation(), "update");
+  round.update.mockImplementationOnce(async (...a) => { const went = await real(...a); await new Promise<void>(r => { done = r; }); return went; });
+  await tap(inPage("End the round"));
+  await tap(inPage("Back to check-ins"));
+  await click("Go round together");
+  expect(saved()?.id).toBe(first);
+  await act(async () => { done(); }); await settle();
+  expect(saved()?.id).not.toBe(first);
+  expect(page()?.textContent).toContain("You are leading");
 });
 
 it("a start in the moment the last round is ended is a new round", async () => {

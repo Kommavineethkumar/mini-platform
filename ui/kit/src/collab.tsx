@@ -182,7 +182,7 @@ export function collabPillState(scope: CollabScopeLike, personalCopy = false): C
 const scopeName = (scope: CollabScopeLike) => (scope.kind === "project" ? scope.label.project ?? scope.label.workspace : scope.label.workspace);
 const scopeWords = (scope: CollabScopeLike) =>
   scope.kind === "personal" ? `Personal workspace ${scope.label.workspace}`.trim() : `Team ${scope.kind === "project" ? "project" : "workspace"} ${scopeName(scope)}`;
-const peopleWords = (n: number) => (n === 0 ? "no one else here" : n === 1 ? "1 person here" : `${n} people here`);
+const peopleWords = (n: number) => (n === 0 ? "no one else has this open" : n === 1 ? "1 person here" : `${n} people here`);
 
 /** The short text drawn in the pill: "Personal", "Design review · Can edit", "… · Offline". */
 export function collabPillText(scope: CollabScopeLike, o: { personalCopy?: boolean; offline?: boolean } = {}): string {
@@ -203,6 +203,9 @@ export function collabPillSentence(scope: CollabScopeLike, o: { personalCopy?: b
   if (o.offline) parts.push("offline");
   return parts.join(", ");
 }
+
+/** "You are an admin here." A role is a word of the Portal's, so its article follows its first letter. */
+const collabRoleWords = (role: string) => `You are ${/^[aeiou]/i.test(role) ? "an" : "a"} ${role} here.`;
 
 /** What the role allows, in words. */
 export function collabCapabilityWords(c: CollabCapabilitiesLike): string {
@@ -280,7 +283,7 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
         aria-expanded={open ? "true" : "false"}
         aria-controls={open ? popId : undefined}
         aria-label={collabPillSentence(scope, { personalCopy, offline, people: peers.length })}
-        title={compact ? collabPillText(scope, { personalCopy, offline }) : undefined}
+        title={compact && !open ? collabPillText(scope, { personalCopy, offline }) : undefined}
         onClick={() => setOpen(!open)}
       >
         <span class="collab-pill-icon">
@@ -302,20 +305,20 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(p.onClose);
   close.current = p.onClose;
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Under the pill, kept inside the window. Placed from the first draw: a panel still hidden while it waits for its place cannot
+  // take focus, so the keyboard stayed on the pill and nothing was read out.
+  const under = () => {
+    const r = anchor.current?.getBoundingClientRect();
+    const w = Math.min(POP_WIDTH, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r?.left ?? 8, window.innerWidth - w - 8));
+    return { left, top: Math.max((r?.bottom ?? 0) + 6, minTopBelowTraffic(left, w)) };
+  };
+  const [pos, setPos] = useState(under);
   const titleId = useId();
   useOverlayHold("dialog");
   useFocusScope(ref, { onEscape: () => close.current(), trap: true });
-  // Under the pill, kept inside the window.
   useLayoutEffect(() => {
-    const place = () => {
-      const r = anchor.current?.getBoundingClientRect();
-      if (!r) return;
-      const w = Math.min(POP_WIDTH, window.innerWidth - 16);
-      const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-      setPos({ left, top: Math.max(r.bottom + 6, minTopBelowTraffic(left, w)) });
-    };
-    place();
+    const place = () => setPos(under());
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, []);
@@ -333,11 +336,11 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
   const readOnly = state === "readonly";
   const ask = p.askWhom ?? (scope.kind === "project" ? "Ask a project manager for edit access." : "Ask a workspace admin for edit access.");
   return (
-    <div ref={ref} id={p.id} class="collab-pop" role="dialog" aria-labelledby={titleId} tabIndex={-1} style={pos ? { left: pos.left, top: pos.top } : { left: 8, top: 8, visibility: "hidden" }}>
+    <div ref={ref} id={p.id} class="collab-pop" role="dialog" aria-labelledby={titleId} tabIndex={-1} style={{ left: pos.left, top: pos.top }}>
       <div class="collab-pop-title" id={titleId}>{scopeWords(scope)}</div>
       {state === "personal"
         ? <p>Only you can see and change this workspace.</p>
-        : <p>Your role is {scope.role}. {collabCapabilityWords(scope.capabilities)}</p>}
+        : <p>{collabRoleWords(scope.role)} {collabCapabilityWords(scope.capabilities)}</p>}
       {state === "copy" && <p>You are working in your personal copy. Your changes stay with you until you go back to the team.</p>}
       {offline && <p>You are offline. Changes are kept here and sent when the connection is back.</p>}
       {readOnly && <p class="collab-pop-ask">{ask}</p>}
@@ -359,7 +362,7 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
                 })}
               </ul>
             )
-            : <p class="collab-pop-none">No one else is here.</p>}
+            : <p class="collab-pop-none">No one else has this open.</p>}
         </>
       )}
       {state !== "personal" && (p.onPersonalCopy || p.onFork) && (

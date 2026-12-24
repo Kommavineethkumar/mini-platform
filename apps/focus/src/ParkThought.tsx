@@ -2,6 +2,7 @@
 import { mini } from "@mini/sdk";
 import { LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { copyText } from "./copyText";
 import { actionIds, placeOf, samePlace } from "./focusTasks";
 import { MAKE_ACTION, makeInput, makeKey, readFailure, readMade, THOUGHT_MAX, type Made, type Make, type Thought } from "./parkedThoughts";
 import type { Parked } from "./useParked";
@@ -215,19 +216,4 @@ async function answerTo(request: string, waiting: () => boolean): Promise<"allow
     if (r?.status !== "pending") return "none";
   }
   return "none";
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* a frame without the clipboard permission: the older way */ }
-  const area = document.createElement("textarea"), had = document.activeElement;
-  area.value = text;
-  area.setAttribute("aria-hidden", "true");
-  area.className = "sr-only";
-  document.body.append(area);
-  area.select();
-  let ok = false;
-  try { ok = document.execCommand("copy"); } catch { /* not copied */ }
-  area.remove();
-  if (had instanceof HTMLElement) had.focus();
-  return ok;
 }

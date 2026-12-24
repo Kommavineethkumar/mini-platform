@@ -4,11 +4,15 @@
 //
 //   - it can only open a view. It never runs an action or picks a slot or a window. It may name the workspace it was
 //     copied in (LINK_PLACE): the view then opens there when the reader is in that workspace, and nowhere when not,
-//     with one refusal that is the same whether or not the workspace exists. Naming a workspace grants nothing;
+//     with one refusal that is the same whether or not the workspace exists. Naming a workspace grants nothing. A teammate's
+//     Mini writes it with its own account's id in front, so it is looked up by the Portal's id behind that (`linkContext`);
 //   - the app must be installed, switched on and have a UI here, and the view must be one its manifest declares;
 //   - it carries only the view params listed for that app in LINK_PARAMS below, each matching its own pattern. An app
 //     that lists none still opens from a link that carries none. View params reach an app as its own input, and most
 //     apps were not written to take them from a stranger, so nothing is passed that was not listed on purpose;
+//   - a link with `item` names a shared item instead (sdk/types/itemLink.ts): its key, and beside it only `ws` and `prj`, the
+//     Portal's own ids of where it is. No other param goes with it, whatever the app lists. The key reaches the app as
+//     `{ sharedItem: key }` through `openShared`, the way any teammate's key does, and only in a view the app lists;
 //   - every size is bounded, a name appears once, and nothing is guessed: a link Mini cannot use says why and opens
 //     nothing.
 //
@@ -23,10 +27,12 @@
 // the launcher and `mini.ui.openView` take (CONTRACT § 5): a view already open is focused and gets `view.params`.
 
 import type { Context, ContextsTree } from "@mini/types";
+import { ITEM_LINK_PARAM, ITEM_LINK_PLACE, LINK_APP_ID as APP_ID, LINK_MAX_LENGTH, LINK_UNSEEN as UNSEEN, LINK_VIEW_ID as VIEW_ID, parseLinkKey } from "@mini/types/itemLink";
+import { PERSONAL_ACCOUNT_ID } from "@mini/types/workspace";
 import { resolveContext } from "./contextSwitch";
 
 /** The longest text read as a link. Canvas's longest (24 shapes, a board, a workspace and a project) is under 1000 characters. */
-export const LINK_MAX_LENGTH = 2048;
+export { LINK_MAX_LENGTH, LINK_NOT_YOURS } from "@mini/types/itemLink";
 /** No more params than this beside `app` and `view`. */
 export const LINK_MAX_PARAMS = 8;
 /** The longest value of one param, after decoding. */
@@ -50,14 +56,9 @@ function agentLink(text: string): string | null {
   if (!m) return null;
   return `mini://open?app=${AGENT_LINK_APP}&view=main${m[1] ? `&conversationId=${m[1]}` : ""}${m[2] ? `&${m[2]}` : ""}`;
 }
-const APP_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+){1,7}$/;
-const VIEW_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const PARAM_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 /** `%` not followed by two hex digits: URLSearchParams would keep it as text, which hides what the sender meant. */
 const BAD_ESCAPE = /%(?![0-9A-Fa-f]{2})/;
-/** Control characters, and the ones that reorder or hide text on screen. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing them is the point
-const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
 
 const CANVAS_SHAPE = "[a-z0-9]{1,16}:\\d{1,9}";
 /**
@@ -110,14 +111,11 @@ export const LINK_PLACE: Readonly<Record<string, { workspace: string; project?: 
 /** Where a link says it was copied. */
 export interface LinkPlace { workspace: string; project?: string }
 
-/** The one thing said about a link for somewhere the reader is not: the same whether or not that place exists. */
-export const LINK_NOT_YOURS = "That link is for a workspace you are not in.";
-
 /** What the parser needs to know about an installed app (a ShellApp fits). */
 export interface LinkApp {
   id: string;
   enabled: boolean;
-  manifest: { name?: string; views?: readonly { id: string; outsideLinks?: boolean }[]; entry?: { ui?: string } };
+  manifest: { name?: string; views?: readonly { id: string; outsideLinks?: boolean; unlisted?: boolean }[]; entry?: { ui?: string } };
 }
 
 /**
@@ -134,7 +132,7 @@ export type LinkRefusal =
   | "not_from_outside" | "bad_section";
 
 export type OpenLink =
-  | { ok: true; appId: string; appName: string; viewId: string; params: Record<string, string>; place?: LinkPlace }
+  | { ok: true; appId: string; appName: string; viewId: string; params: Record<string, string>; place?: LinkPlace; /** The shared item it names. `place` then holds the Portal's own ids. */ item?: string }
   | { ok: false; code: LinkRefusal; reason: string };
 
 const no = (code: LinkRefusal, reason: string): OpenLink => ({ ok: false, code, reason });
@@ -168,7 +166,8 @@ export function parseOpenLink(text: unknown, installed: ReadonlyMap<string, Link
   for (const [k, v] of pairs) {
     if (seen.has(k)) return no("repeated", `That link says "${show(k)}" twice.`);
     if (!PARAM_NAME.test(k)) return no("malformed", "That link is damaged. Copy it again.");
-    if (v.length > LINK_MAX_VALUE || UNSEEN.test(v)) return no("bad_value", `That link's "${k}" is not something Mini can pass on.`);
+    // An item's key may hold a character people do not see (a joined emoji in a file's name): nobody is shown it, and it has a check of its own.
+    if (v.length > LINK_MAX_VALUE || (k !== ITEM_LINK_PARAM && UNSEEN.test(v))) return no("bad_value", `That link's "${k}" is not something Mini can pass on.`);
     seen.set(k, v);
   }
 
@@ -196,6 +195,9 @@ export function parseOpenLink(text: unknown, installed: ReadonlyMap<string, Link
     return no("not_from_outside", `${appName} does not open this view from a link clicked outside Mini. Paste the link into Mini's search to open it.`);
   }
 
+  const said = seen.get(ITEM_LINK_PARAM);
+  if (said !== undefined) return itemOf(said, seen, { appId, appName, viewId, unlisted: target.unlisted === true });
+
   // Own keys only: "constructor" and the like are names a link may say, and never ones an app listed.
   const allowed = (Object.hasOwn(LINK_PARAMS, appId) ? LINK_PARAMS[appId] : undefined) ?? {};
   const params: Record<string, string> = {};
@@ -213,19 +215,72 @@ export function parseOpenLink(text: unknown, installed: ReadonlyMap<string, Link
   return { ok: true, appId, appName, viewId, params, ...(place ? { place } : {}) };
 }
 
+/** The rest of a link that names a shared item. */
+function itemOf(said: string, seen: ReadonlyMap<string, string>, at: { appId: string; appName: string; viewId: string; unlisted: boolean }): OpenLink {
+  const { appId, appName, viewId } = at, item = parseLinkKey(said);
+  if (!item) return no("bad_value", `That link's "${ITEM_LINK_PARAM}" is not something ${appName} can open.`);
+  // `openShared` would show another view in its place, which nobody asked for and the check for links from outside did not see.
+  if (at.unlisted) return no("unknown_view", `${appName} has no view called ${viewId}.`);
+  for (const [k, v] of seen) {
+    if (k === ITEM_LINK_PARAM) continue;
+    const shape = k === "ws" || k === "prj" ? ITEM_LINK_PLACE[k] : undefined;
+    if (!shape) return no("param_refused", `${appName} does not take "${k}" from a link.`);
+    if (!shape.test(v)) return no("bad_value", `That link's "${k}" is not something ${appName} can open.`);
+  }
+  const workspace = seen.get("ws"), project = seen.get("prj");
+  if (project !== undefined && workspace === undefined) return no("no_workspace", "That link names a project without its workspace. Copy it again.");
+  return { ok: true, appId, appName, viewId, params: {}, item, ...(workspace === undefined ? {} : { place: { workspace, ...(project === undefined ? {} : { project }) } }) };
+}
+
 const tail = (id: string) => id.slice(id.lastIndexOf("/") + 1);
+
+/** A team's workspace as a link writes it: the Portal's id, alone or with the id the sender's Mini gave the account in front. */
+const TEAM_PLACE = /^(?:([A-Za-z0-9][A-Za-z0-9_.-]*)\/)?([A-Za-z0-9][A-Za-z0-9_.-]*)$/;
 
 /**
  * The reader's own context that a link's place names, or null when it is not one of theirs: the workspace is not in
  * their tree, or the project is not one they see in it. A link is never moved to the workspace's own board when its
  * project is missing. With no tree to look in, only the place the reader is already in is theirs.
+ *
+ * A place exactly as this computer writes it comes first. One written on another computer has another account id in front of
+ * the same workspace, so it is found by the Portal's own ids (`itemLinkContext`). A personal workspace is on one computer only
+ * and is never found this way.
  */
 export function linkContext(tree: ContextsTree | null | undefined, active: Context | null | undefined, place: LinkPlace): Context | null {
-  const found = resolveContext(tree, { workspace: place.workspace, ...(place.project ? { project: place.project } : {}) });
-  // Only the full id a link is written with: the Canvas compares the same text with its own place.
-  if (found) return found.workspace !== place.workspace || (place.project ?? "") !== (found.project ? tail(found.project) : "") ? null : found;
-  if (tree || !active || active.workspace !== place.workspace) return null;
-  return (place.project ?? "") === (active.project ? tail(active.project) : "") ? active : null;
+  const isPlace = (c: Context | null | undefined): c is Context => !!c && c.workspace === place.workspace && (c.project ? tail(c.project) : "") === (place.project ?? "");
+  const own = resolveContext(tree, { workspace: place.workspace, ...(place.project ? { project: place.project } : {}) });
+  if (isPlace(own)) return own;
+  if (!tree && isPlace(active)) return active;
+  const [, account, workspace] = TEAM_PLACE.exec(place.workspace) ?? [];
+  return workspace && account !== PERSONAL_ACCOUNT_ID ? itemLinkContext(tree, active, { ...place, workspace }) : null;
+}
+
+/**
+ * The same for a place written with the Portal's own ids, as a link to a shared item has it: a teammate's Mini has another account id
+ * in front of the same workspace. For someone with two accounts in one workspace, the place they are in comes first, then the
+ * account they work in.
+ */
+export function itemLinkContext(tree: ContextsTree | null | undefined, active: Context | null | undefined, place: LinkPlace): Context | null {
+  if (active?.account && active.account !== PERSONAL_ACCOUNT_ID && tail(active.workspace) === place.workspace && (active.project ? tail(active.project) : "") === (place.project ?? "")) return active;
+  const accounts = (tree?.accounts ?? []).filter((a) => a.id !== PERSONAL_ACCOUNT_ID);
+  for (const a of [...accounts.filter((x) => x.id === active?.account), ...accounts.filter((x) => x.id !== active?.account)]) {
+    for (const o of a.orgs) {
+      const w = o.workspaces.find((x) => tail(x.id) === place.workspace);
+      const p = place.project ? w?.projects.find((x) => tail(x.id) === place.project) : undefined;
+      if (w && (p || !place.project)) return { account: a.id, org: o.id, workspace: w.id, ...(p ? { project: p.id } : {}) };
+    }
+  }
+  return null;
+}
+
+/**
+ * A link's params with the place in them as this computer writes it: an app compares it with the place it is open in, and would
+ * turn away a link that still had the sender's account id.
+ */
+export function placeParams(appId: string, params: Readonly<Record<string, string>>, at: Context): Record<string, string> {
+  const names = Object.hasOwn(LINK_PLACE, appId) ? LINK_PLACE[appId] : undefined;
+  if (!names) return { ...params };
+  return { ...params, [names.workspace]: at.workspace, ...(names.project && at.project ? { [names.project]: tail(at.project) } : {}) };
 }
 
 /** A name from the link, short enough and plain enough to say back. */

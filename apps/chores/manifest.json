@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.1.0",
+  "version": "0.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Remembers when you last did the things that come round again, and says what is due.",
+  "description": "Remembers when you last did the things that come round again, and says what is due. In a team, share chores and take turns.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -182,6 +182,163 @@
           "chores",
           "places",
           "deleted"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "chores.team.v1",
+      "title": "See the shared chores",
+      "description": "Lists the chores the team in front shares: when each is due, whose turn it is, who did it last and who is away. Use this when the person asks whose turn it is, what is due for the team or who did something last. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: a shared chore is marked done in Chores itself. The person's own chores are in “chores.list.v1”.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The answer in a sentence or two"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project that shares them"
+          },
+          "readOn": {
+            "type": "string",
+            "description": "The day the list was last read on this computer, YYYY-MM-DD"
+          },
+          "chores": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "due",
+                    "soon",
+                    "later"
+                  ]
+                },
+                "when": {
+                  "type": "string",
+                  "description": "In words, like “due 3 days ago”"
+                },
+                "howOften": {
+                  "type": "string",
+                  "description": "Like “every week”"
+                },
+                "due": {
+                  "type": "string",
+                  "description": "The day it is next due, YYYY-MM-DD"
+                },
+                "lastDone": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "lastDoneBy": {
+                  "type": "array",
+                  "description": "“You” for the person",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "turn": {
+                  "type": "string",
+                  "description": "Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away"
+                },
+                "asksForHand": {
+                  "type": "object",
+                  "description": "Whoever has the turn asks someone else to do it this time, and nobody has offered yet",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "Their own words with it"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                },
+                "doneFor": {
+                  "type": "string",
+                  "description": "Who asked, when “turn” does it for them this time"
+                },
+                "takeTurns": {
+                  "type": "array",
+                  "description": "Everyone who takes turns, whoever is next first",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "away": {
+                  "type": "array",
+                  "description": "Those who take turns but are away now",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "back": {
+                        "type": "string",
+                        "description": "The day they are back, YYYY-MM-DD"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "back"
+                    ]
+                  }
+                },
+                "place": {
+                  "type": "string",
+                  "description": "Like Kitchen"
+                },
+                "notes": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "status",
+                "when",
+                "howOften"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "chores",
+          "count"
         ]
       },
       "sideEffect": "none",
@@ -1724,6 +1881,105 @@
       "handler": "worker"
     },
     {
+      "id": "chores.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: the day each chore is next due. Schedule asks only when the person picked Chores there; other apps and assistants are refused. To answer a question, use chores.list.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "chores.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, also when it is their turn on a shared one, at most once a day. Only Chores itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you how many chores are due"
+      }
+    },
+    {
       "id": "chores.widget.due.v1",
       "title": "Chores widget",
       "description": "What the Due chores widget shows. To read the chores, use chores.list.v1.",
@@ -1766,9 +2022,39 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "chores.launcher.find.v1",
+      "title": "Find a chore in the launcher",
+      "description": "The chores as a screen of Mini's launcher, opened first and marked done second. To read them, use chores.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "chores.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "done",
@@ -1780,7 +2066,9 @@
           "due",
           "did",
           "household",
-          "maintenance"
+          "maintenance",
+          "turn",
+          "team"
         ],
         "mode": "screen",
         "action": "chores.launcher.done.v1"
@@ -1898,18 +2186,110 @@
         "items": [
           {
             "title": "Change the water filter",
-            "subtitle": "Due 3 days ago",
-            "icon": "bell"
+            "subtitle": "Overdue 3 days",
+            "icon": "bell",
+            "action": {
+              "id": "chores.done.v1",
+              "label": "Mark done",
+              "icon": "check",
+              "input": {
+                "id": "chore-1"
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "chores.entry.remove.v1",
+                "input": {
+                  "id": "chore-1",
+                  "date": "2026-12-24"
+                }
+              }
+            },
+            "more": [
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a day",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-1",
+                  "to": "2026-12-25"
+                },
+                "done": "Put off a day"
+              },
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a week",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-1",
+                  "by": "week"
+                },
+                "done": "Put off a week"
+              }
+            ]
           },
           {
             "title": "Wash the bed sheets",
             "subtitle": "Due today",
-            "icon": "bell"
+            "icon": "bell",
+            "action": {
+              "id": "chores.done.v1",
+              "label": "Mark done",
+              "icon": "check",
+              "input": {
+                "id": "chore-2"
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "chores.entry.remove.v1",
+                "input": {
+                  "id": "chore-2",
+                  "date": "2026-12-24"
+                }
+              }
+            },
+            "more": [
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a day",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-2",
+                  "to": "2026-12-25"
+                },
+                "done": "Put off a day"
+              },
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a week",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-2",
+                  "by": "week"
+                },
+                "done": "Put off a week"
+              }
+            ]
           },
           {
             "title": "Service the car",
             "subtitle": "Due in 9 days",
-            "icon": "clock"
+            "icon": "clock",
+            "action": {
+              "id": "chores.done.v1",
+              "label": "Mark done",
+              "icon": "check",
+              "input": {
+                "id": "chore-3"
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "chores.entry.remove.v1",
+                "input": {
+                  "id": "chore-3",
+                  "date": "2026-12-24"
+                }
+              }
+            }
           }
         ]
       }
@@ -1919,6 +2299,47 @@
     {
       "id": "storage.kv",
       "reason": "Keep your chores and when they were done on this device"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning when something is due"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Show the time you set aside for a chore in Schedule",
+      "actions": [
+        "schedule.about.list.v1"
+      ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open Schedule when you set time aside for a chore"
+    }
+  ],
+  "provides": [
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says how many chores are due, also when it is your turn on a shared one. Nothing on other days. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
     }
   ],
   "roles": [

@@ -24,6 +24,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.useRealTimers
 
 describe("off", () => {
   it("asks Board nothing and leaves no trace", async () => {
+    host.finishedBefore(); // someone new is offered a few things to focus on (suggest.ui.test.tsx)
     host.state.actions.set(LIST, () => board(3));
     await mount();
     await press("Start 25m");
@@ -142,7 +143,8 @@ describe("on", () => {
     expect(host.state.calls.slice(before).every((c) => c.name.startsWith("focus.") || c.name === "actions.list")).toBe(true);
     await act(async () => host.setLab(LAB, true)); await flush();
     expect(button("Open task")).toBeTruthy();
-    expect(rows()).toHaveLength(2);
+    // The finished block's own task has its buttons above, so the list has the other one.
+    expect(rows().map((r) => r.querySelector(".lab-task-t")?.textContent)).toEqual(["Task 1"]);
   });
 
   it("drops a slow answer from the board of the workspace that was left", async () => {

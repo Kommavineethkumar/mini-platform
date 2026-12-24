@@ -45,7 +45,7 @@ describe("Library › Installed", () => {
     vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
     apps.value = [installed("Notes"), installed("Timer", { enabled: false })] as never;
     await show("installed");
-    expect(heads()).toEqual(["App", "Installed for", "Enabled"]);
+    expect(heads()).toEqual(["App", "Installed for", "Enabled", "Open or remove"]);
     const notes = must([...root.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("Notes")));
     expect(notes.textContent).toContain(" · 1.0.0");
     expect(notes.querySelector(".pill")).toBeNull();
@@ -55,7 +55,7 @@ describe("Library › Installed", () => {
     vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
     apps.value = [installed("Notes"), installed("Timer", { required: true })] as never;
     await show("installed");
-    expect(heads()).toEqual(["App", "Installed for", "Status", "Enabled"]);
+    expect(heads()).toEqual(["App", "Installed for", "Status", "Enabled", "Open or remove"]);
     expect(root.querySelector("tbody")?.textContent).toContain("Required");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addTalk, birthdayText, changeTalk, circlesOf, comingAll, comingFor, cut, dateOfParts, findByName, helloDay, matches, newPerson, notNowUntil, otherDateText, rowOf, summaryText, TALKS_MAX, withFields, wordsOf, type Card, type Person } from "../src/core";
+import { addTalk, birthdayText, changeTalk, circlesOf, comingAll, comingFor, cut, dateOfParts, findByName, helloDay, matches, newPerson, notNowUntil, otherDateText, passedAll, rowOf, summaryText, TALKS_MAX, withFields, wordsOf, type Card, type Person } from "../src/core";
 import { addDays, addMonths, afterRhythm, agoText, dayInYear, daysBetween, isDay, isMonthDay, localDay, nextYearly, weekday } from "../src/days";
 import { readCard, readPage, stepsBetween, takeBack } from "../src/store";
 
@@ -59,6 +59,18 @@ describe("coming up", () => {
     expect(comingAll([card({ dates })], TODAY, 30).map((c) => c.text)).toEqual(["Moves to Pune (Ravi), Tuesday 5 Jan", "Wedding anniversary (Ravi), Monday 11 Jan, 13 years"]);
     expect(dates.map((d) => otherDateText(d, TODAY))).toEqual(["11 January 2014 · 13 years in 18 days", "5 January 2027 · in 12 days", "1 December 2026", "3 January 2028 · in 375 days"]);
     expect(comingFor(card({ dates: [{ title: "A", date: "2026-01-11", yearly: true }] }), TODAY, 30)[0]?.years).toBe("1 year");
+  });
+  it("keeps a birthday that went by in sight for a week, until they talk", () => {
+    const of = (x: Partial<Card>, on = TODAY) => passedAll([card(x)], on).map((p) => [p.title, p.date, p.when, p.years].filter(Boolean).join(", "));
+    expect(of({ birthday: "1986-12-21" })).toEqual(["Ravi's birthday, 2026-12-21, 3 days ago, turned 40"]);
+    expect(of({ birthday: "12-23" })).toEqual(["Ravi's birthday, 2026-12-23, yesterday"]);
+    expect(of({ birthday: "12-24" })).toEqual([]);
+    expect([of({ birthday: "12-17" }).length, of({ birthday: "12-16" }).length]).toEqual([1, 0]);
+    expect(of({ birthday: "1986-12-30" }, "2027-01-02")).toEqual(["Ravi's birthday, 2026-12-30, 3 days ago, turned 40"]);
+    expect(of({ birthday: "1992-02-29" }, "2027-03-01")).toEqual(["Ravi's birthday, 2027-02-28, yesterday, turned 35"]);
+    expect([of({ birthday: "12-21", last: "2026-12-20" }).length, of({ birthday: "12-21", last: "2026-12-21" }).length]).toEqual([1, 0]);
+    expect(of({ birthday: "2026-12-21" })).toEqual([]); // the day they were born
+    expect(passedAll([card({ id: "a", name: "B", birthday: "12-20" }), card({ id: "b", name: "Z", birthday: "12-22" }), card({ id: "c", name: "A", birthday: "12-20" })], TODAY).map((p) => p.name)).toEqual(["Z", "A", "B"]);
   });
   it("sums up in one calm line", () => {
     const of = (...b: string[]) => comingAll(b.map((birthday, i) => card({ id: `${i}`, birthday })), TODAY, 30);

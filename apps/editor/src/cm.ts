@@ -7,6 +7,7 @@ import { Compartment, EditorState, type Extension, Prec, type Text } from "@code
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
+import { conflictsSlot } from "./conflicts/slot";
 import { guidesSlot } from "./guides/slot";
 import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
 import { editKeys } from "./keys/editKeys";
@@ -14,6 +15,7 @@ import { matchCount } from "./matchCount";
 import { namesSlot } from "./names/namesField";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
+import { runErrorsSlot } from "./runerrors/runErrorsField";
 import { rewindGhostExtension } from "./rewindGhostField";
 import { type TextMark, toggleMark } from "./textMarks";
 import { runSlot } from "./run/runField";
@@ -46,7 +48,8 @@ const theme = EditorView.theme({
   ".cm-selectionMatch": { backgroundColor: "var(--fill2)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "var(--fill2)", outline: "1px solid var(--hair2)" },
   ".cm-foldPlaceholder": { backgroundColor: "var(--fill2)", border: "none", color: "var(--muted)" },
-  ".cm-panels": { backgroundColor: "var(--wash)", color: "var(--ink)", fontFamily: "inherit" },
+  // Over the text and no higher: CodeMirror's own 300 drew the find bar and Go to line over Mini's dialogs.
+  ".cm-panels": { zIndex: "1", backgroundColor: "var(--wash)", color: "var(--ink)", fontFamily: "inherit" }, /* style-ok: inside the text's own pane, over its first line */
   ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--hair)" },
   ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--hair)" },
   ".cm-panel.cm-search": { padding: "var(--sp-2) var(--sp-10) var(--sp-2) var(--sp-25)", fontSize: "var(--fs-sm)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" },
@@ -70,7 +73,9 @@ const theme = EditorView.theme({
   // Go to line is a CodeMirror dialog: the same padding, type size and close button as the find bar.
   ".cm-panel.cm-dialog": { padding: "var(--sp-2) var(--sp-8) var(--sp-2) var(--sp-25)", fontSize: "var(--fs-sm)" },
   ".cm-panel.cm-dialog form": { display: "flex", alignItems: "center", gap: "var(--sp-15)" },
-  ".cm-panel.cm-dialog label": { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", color: "var(--muted)" },
+  ".cm-panel.cm-dialog label": { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", color: "var(--muted)", whiteSpace: "nowrap" },
+  // Room for a line number. As wide as it liked, it pushed Go under the close button in a narrow window.
+  ".cm-panel.cm-dialog .cm-textfield": { width: "12ch", minWidth: "0" },
   ".cm-panel.cm-dialog .cm-dialog-close": { top: "50%", right: "var(--sp-2)", transform: "translateY(-50%)" },
   // Found text is marked in the notice yellow: orange means the AI is acting. The current one is solid, so the blue of the
   // selection under it does not turn it grey.
@@ -109,12 +114,16 @@ export interface EditorCallbacks extends IndentCallbacks {
   /** Living seams: the document changed in the view, `edits` (in order) turning `from` into `to`. Called before `onChange`. */
   onEdits?(view: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text): void;
   onSelection(view: EditorView): void;
+  /** What the code area is called for a screen reader ("Contents of notes.md"); asked again at every change, so a renamed file reads right. */
+  label?(): string;
   onSave(): void;
   onQuickOpen(): void;
   /** Tab was switched between leaving the code (`leaves`) and indenting, from the keyboard. */
   onTabOut?(leaves: boolean): void;
   /** Format document (Alt+Shift+F). */
   onFormat?(): void;
+  /** The caret was put on another line by a jump (Go to line, a part, a problem), not by the arrows, the mouse or an edit. */
+  onJump?(from: { line: number; column: number; text: string }): void;
   /** Whether the file takes Markdown's marks (Mod+B, Mod+I); elsewhere the keys do what they did. */
   marks?(): boolean;
 }
@@ -194,12 +203,14 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
     indentCompartment.of(opts.indent ?? indentExtension({ indent: { tabs: false, size: 2 }, lang: null })),
     theme, sideScrolled,
-    EditorView.contentAttributes.of({ "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." }),
+    EditorView.contentAttributes.of(() => ({ "aria-label": cb.label?.() || "File contents", "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." })),
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
+    runErrorsSlot.of([]),
     guidesSlot.of([]),
+    conflictsSlot.of([]),
     runSlot.of([]),
     namesSlot.of([]),
     langCompartment.of([]),
@@ -222,6 +233,10 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
         cb.onEdits(u.view, edits, u.startState.doc, u.state.doc);
       }
       if (u.docChanged) cb.onChange(u.view);
+      if (cb.onJump && u.selectionSet && !u.docChanged && u.transactions.some((tr) => tr.selection && !tr.isUserEvent("select"))) {
+        const at = u.startState.selection.main.head, line = u.startState.doc.lineAt(at);
+        if (line.number !== u.state.doc.lineAt(u.state.selection.main.head).number) cb.onJump({ line: line.number, column: at - line.from + 1, text: line.text.trim() });
+      }
       if (u.selectionSet || u.docChanged) cb.onSelection(u.view);
     }),
     indentListener(cb),

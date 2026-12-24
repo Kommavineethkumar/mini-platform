@@ -36,7 +36,7 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.run", key: 3 })).toBeNull();
     expect(ok({ mini: 1, type: "shell.run" })).toBeNull();
   });
-  it("accepts a forwarded lab key only by its name (the cue sheet's, the Commons' and the desk's keys)", () => {
+  it("accepts a forwarded lab key only by its name (the plan's, the Commons' and the desk's keys)", () => {
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+G" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+G" });
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+H", key: "h", code: "KeyH" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+H" });
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+D" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+D" });
@@ -377,6 +377,25 @@ describe("stain.forgot (the Agent's memory sheet forgot a value it put into Mini
   });
 });
 
+describe("what a built app could not save", () => {
+  const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
+  it("takes `unsaved` with a yes or no only", () => {
+    expect(m("unsaved", { on: true })).toEqual({ type: "unsaved", on: true });
+    expect(m("unsaved", { on: false })).toEqual({ type: "unsaved", on: false });
+    expect(m("unsaved", { on: "yes" })).toBeNull();
+    expect(m("unsaved", {})).toBeNull();
+  });
+  it("hears an app made before 1.8.0, whose message is no envelope, and keeps none of its words", () => {
+    const win = {}, old = (data: unknown, source: unknown = win, origin = "null") => parseAppMessage({ data, source, origin }, win, "http://127.0.0.1:7410");
+    expect(old({ type: "app-storage-error", message: "Could not save: <b>x</b>" })).toEqual({ type: "old.unsaved", reading: false });
+    expect(old({ type: "app-storage-error", message: "Could not load saved data: offline" })).toEqual({ type: "old.unsaved", reading: true });
+    expect(old({ type: "app-storage-error" })).toBeNull();
+    expect(old({ type: "app-error", message: "x" })).toBeNull();
+    expect(old({ type: "app-storage-error", message: "Could not save" }, {})).toBeNull();
+    expect(old({ type: "app-storage-error", message: "Could not save" }, win, "https://example.net")).toBeNull();
+  });
+});
+
 describe("app.error", () => {
   const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
   it("takes a kind, a blank flag and a short plain message", () => {
@@ -480,7 +499,31 @@ describe("selection", () => {
     expect(sel({ editable: true })).toMatchObject({ editable: true });
     expect(sel({ editable: "yes" })).toEqual({ type: "selection", text: "hi" });
   });
+  it("keeps whereFrom only as true, with words that are not private", () => {
+    expect(sel({ whereFrom: true })).toEqual({ type: "selection", text: "hi", whereFrom: true });
+    expect(sel({ whereFrom: "yes" })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ whereFrom: true, text: "" })).toEqual({ type: "selection", text: "" });
+    expect(sel({ whereFrom: true, private: true })).toEqual({ type: "selection", text: "", private: true });
+  });
   it("forces the text empty when private", () => {
     expect(sel({ text: "secret", private: true, url: "https://a.example" })).toEqual({ type: "selection", text: "", url: "https://a.example", private: true });
+  });
+});
+
+// Your events from other workspaces (labs; state/otherSchedulesMsg.ts). Who may send them is the frame's (frame/otherScheduleFrames.ui.test.ts).
+describe("schedule.others", () => {
+  const place = "p0123456789abcdef";
+  it("reads the days shown, at most 42 of them, and nothing sent along", () => {
+    expect(ok({ mini: 1, type: "schedule.others", from: "2026-12-21", to: "2026-12-27", workspace: "ws" })).toEqual({ type: "schedule.others", from: "2026-12-21", to: "2026-12-27" });
+    expect(ok({ mini: 1, type: "schedule.others", from: "2026-01-01", to: "2026-02-11" })).not.toBeNull();
+    for (const bad of [{}, { from: "2026-12-21" }, { from: "2026-12-27", to: "2026-12-21" }, { from: "2026-01-01", to: "2026-02-12" }, { from: "2026-02-30", to: "2026-03-01" }, { from: "2026-1-1", to: "2026-01-02" }, { from: 1, to: 2 }]) {
+      expect(ok({ mini: 1, type: "schedule.others", ...bad })).toBeNull();
+    }
+  });
+  it("opens only by a place's key, an event's id and a day", () => {
+    expect(ok({ mini: 1, type: "schedule.others.open", place, id: "e1", day: "2026-12-24", app: "dev.mini.notes" })).toEqual({ type: "schedule.others.open", place, id: "e1", day: "2026-12-24" });
+    for (const bad of [{ place: "local:me" }, { place: `${place}0` }, { id: "" }, { id: "a\nb" }, { id: "x".repeat(257) }, { day: "today" }, { day: undefined }]) {
+      expect(ok({ mini: 1, type: "schedule.others.open", place, id: "e1", day: "2026-12-24", ...bad })).toBeNull();
+    }
   });
 });

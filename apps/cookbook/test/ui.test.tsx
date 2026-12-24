@@ -10,14 +10,16 @@ import worker from "../src/worker";
 
 const h = vi.hoisted(() => ({
   host: null as unknown as TestHost, title: "" as string | undefined, params: {} as Record<string, unknown>, listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
+  apps: [] as unknown, notes: [] as { text: string }[], opened: [] as unknown[], handoff: undefined as unknown, answer: null as Promise<void> | null,
 }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
     if (h.refuse && action.includes(h.refuse)) throw new Error("Mini is not answering. Try again in a moment.");
+    if (action === "notes.create.v1") { await h.answer; h.notes.push(input as { text: string }); return { id: `n_${h.notes.length}` }; }
     return JSON.parse(JSON.stringify(await h.host.run(worker, action, input)));
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
-  return { mini: { call, typed: () => ({ call }), on, onViewParams: (fn: (p: unknown) => void) => { fn(h.params); return on("params", fn); }, ui: { setTitle: (_name: string, state?: string) => { h.title = state; } } } };
+  return { mini: { call, typed: () => ({ call }), on, onViewParams: (fn: (p: unknown, handoff?: unknown) => void) => { fn(h.params, h.handoff); return on("params", fn); }, context: { workspace: "local:ws_1" }, request: async () => h.apps, ui: { setTitle: (_name: string, state?: string) => { h.title = state; }, openView: (o: unknown) => { h.opened.push(o); } } } };
 });
 import { App } from "../src/App";
 
@@ -32,7 +34,7 @@ const add = async (name: string, ingredients: string[] = ["2 onions"], over = {}
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
-  Object.assign(h, { title: "", params: {}, refuse: null, copied: "" }); h.listeners.clear();
+  Object.assign(h, { title: "", params: {}, refuse: null, copied: "", apps: [], notes: [], opened: [], handoff: undefined, answer: null }); h.listeners.clear();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { h.copied = t; } } });
 });
 afterEach(async () => { await act(async () => { render(null, root); }); restore(); });
@@ -161,6 +163,13 @@ describe("dishes", () => {
 });
 
 describe("cooking", () => {
+  it("brings the next step into sight below a long list of ingredients", async () => {
+    await open({ dish: await add("Dal", ["1 cup dal"]), cook: true });
+    const shown: (string | null | undefined)[] = [];
+    const was = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { shown.push(this.querySelector(".cook-text")?.textContent); };
+    try { await press("1 cup dal"); expect(shown).toEqual([]); await press("Next step"); expect(shown).toEqual(["Fry for 10 minutes."]); } finally { HTMLElement.prototype.scrollIntoView = was; }
+  });
   it("goes step by step with the arrow keys, ticks ingredients, and keeps its place", async () => {
     await open({ dish: await add("Dal", ["1 cup dal", "2 onions"]), cook: true });
     expect(text()).toContain("Step 1 of 3");
@@ -242,16 +251,16 @@ describe("the week", () => {
     await press("Add this week to shopping");
     expect(text()).toContain("Left out, because you always have it: salt.");
     await press("Add 1 dish");
-    expect(text()).toContain("Added 2 things for Dal."); expect(text()).toContain("On the list");
+    expect(text()).toContain("Added 2 things for Dal."); expect(text()).toContain("Added to shopping");
     await run("cookbook.week.plan.v1", { dish: "Pie", date: "2026-12-25" }); await emit("storage.changed", {});
     await press("Add this week to shopping");
-    expect(text()).toContain("Today, for 4. Already on your list");
-    expect((find("Dal Today, for 4. Already on your list".replace("Dal ", "Dal")) as HTMLInputElement).checked).toBe(false);
+    expect(text()).toContain("Today, for 4. Added to your list already");
+    expect((find("Dal Today, for 4. Added to your list already".replace("Dal ", "Dal")) as HTMLInputElement).checked).toBe(false);
     await press("Add the rest: 1 dish");
     await press("Show list");
     expect(items()).toEqual(["Onions, 5", "Dal, 1 cup"]);
     await press("This week"); await press("Add this week to shopping");
-    expect(text()).toContain("Everything planned here is on your list already.");
+    expect(text()).toContain("Everything planned here was added to your list already.");
   });
 });
 
@@ -312,4 +321,94 @@ it("says when the cookbook cannot be read, and tries again", async () => {
   h.refuse = null;
   await press("Try again");
   expect(h1()).toBe("No dishes yet");
+});
+
+describe("handed over by another app", () => {
+  const RECIPE = { intent: "share.text", from: "dev.mini.browser", data: { text: "Ingredients\n200 g paneer\nMethod\nFry it.", title: "Palak paneer | Good Kitchen", url: "https://example.com/palak" } };
+  const PAGE = { intent: "share.url", from: "dev.mini.browser", data: { url: "https://example.com/dal", title: "Dal" } };
+  const value = (name: string): string => (find(name) as HTMLInputElement).value;
+  it("opens a recipe as it was read, keeps nothing until it is saved, and saves it with its page", async () => {
+    await open(RECIPE);
+    expect(h1()).toBe("Save as a dish"); expect(text()).toContain("This is what was read. Check it, then save.");
+    expect([value("Name"), value("Ingredients, one on each line"), value("Link")]).toEqual(["Palak paneer", "200 g paneer", "https://example.com/palak"]);
+    expect([...h.host.kv.keys()]).toEqual([]);
+    await press("Save dish");
+    expect((await run<{ dish: object }>("cookbook.dish.get.v1", { name: "palak" })).dish).toMatchObject({ source: "https://example.com/palak", steps: ["Fry it."] });
+  });
+  it("can be left without a question when nothing was changed", async () => {
+    await open(RECIPE);
+    await press("Go back");
+    expect(h1()).toBe("No dishes yet");
+  });
+  it("says that a page came without its recipe, and reads the recipe once it is pasted", async () => {
+    await open(PAGE);
+    expect(text()).toContain("Only the page's name and address came along");
+    expect([value("Name"), value("Link")]).toEqual(["Dal", "https://example.com/dal"]);
+    await press("Paste the recipe");
+    expect(focused()).toBe("The whole recipe");
+    await write("The whole recipe", "1 cup dal\n2 tomatoes\n\nBoil for 20 minutes.");
+    await press("Read it");
+    expect([value("Name"), value("Ingredients, one on each line"), value("Link")]).toEqual(["Dal", "1 cup dal\n2 tomatoes", "https://example.com/dal"]);
+  });
+  it("does not take the place of a dish that is being written before asking", async () => {
+    await open(); await press("Add a dish"); await write("Name", "Soup");
+    await emit("params", PAGE);
+    expect(value("Name")).toBe("Soup"); expect(text()).toContain("Open the new dish?");
+    await press("Keep writing");
+    expect(value("Name")).toBe("Soup"); expect(text()).not.toContain("Open the new dish?");
+    await emit("params", RECIPE); await press("Discard and open");
+    expect(value("Name")).toBe("Palak paneer");
+    await emit("params", PAGE);
+    expect(value("Name")).toBe("Dal");
+  });
+  it("opens as usual with something it cannot use, and once only when its pane is drawn again", async () => {
+    await open({ intent: "share.url", data: { url: "javascript:x" } });
+    expect(h1()).toBe("No dishes yet");
+    await act(async () => { render(null, root); }); h.handoff = { resume: true };
+    await open(RECIPE);
+    expect(h1()).toBe("No dishes yet");
+  });
+});
+
+describe("into a note", () => {
+  const WITH_NOTES = [{ id: "dev.mini.notes", enabled: true }];
+  it("is offered only while Notes is there and on", async () => {
+    await run("cookbook.week.plan.v1", { text: "Leftovers" }); await run("cookbook.shopping.add.v1", { text: "milk" });
+    for (const apps of [[], [{ id: "dev.mini.notes", enabled: false }], null]) {
+      h.apps = apps;
+      await open({ tab: "week" }); await press("More"); expect(has("Put this week in a note")).toBe(false);
+      await emit("params", { tab: "shopping" }); await press("More"); expect(has("Put the list in a note")).toBe(false);
+      await act(async () => { render(null, root); });
+    }
+  });
+  it("offers the shopping list every week with Recipes there too, on one's own list, and opens it filled in", async () => {
+    h.apps = WITH_NOTES;
+    await open({ tab: "shopping" }); await press("More"); expect(has("Put this in a note every week…")).toBe(false);
+    await act(async () => { render(null, root); });
+    h.apps = [...WITH_NOTES, { id: "dev.mini.recipes", enabled: true }];
+    await open({ tab: "shopping" }); await press("More"); await press("Put this in a note every week…");
+    expect(h.opened).toEqual([{ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "shopping-for-week", routine: { onlyOne: true } } }]);
+    expect(h.notes).toEqual([]);
+  });
+  it("makes one note of the week, however often it is pressed meanwhile, and opens it", async () => {
+    h.apps = WITH_NOTES;
+    await run("cookbook.week.plan.v1", { text: "Leftovers" });
+    await open({ tab: "week" });
+    let done = (): void => {};
+    h.answer = new Promise((ok) => { done = ok; });
+    await press("More"); await press("Put this week in a note"); await press("More"); await press("Put this week in a note");
+    done(); await settle();
+    expect(h.notes).toHaveLength(1); expect(h.notes[0]).toMatchObject({ text: "Dinners, 24 to 30 December\n\n- Thursday 24 December: Leftovers", app: "Cookbook", expectedWorkspace: "local:ws_1" });
+    await press("Open note");
+    expect(h.opened).toEqual([{ app: "dev.mini.notes", view: "main", params: { noteId: "n_1" } }]);
+  });
+  it("puts the shopping list in one, and says when Notes would not", async () => {
+    h.apps = WITH_NOTES;
+    await run("cookbook.shopping.add.v1", { text: "2 onions" });
+    await open({ tab: "shopping" });
+    h.refuse = "notes.create"; await press("More"); await press("Put the list in a note");
+    expect(text()).toContain("Mini is not answering."); expect(h.notes).toEqual([]);
+    h.refuse = null; await press("More"); await press("Put the list in a note");
+    expect(h.notes[0]?.text).toContain("- [ ] Onions, 2");
+  });
 });

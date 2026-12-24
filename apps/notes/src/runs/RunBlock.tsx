@@ -4,7 +4,7 @@
 // rules and keeps its runs and schedule. This block keeps answers in memory only, and runs or schedules nothing unless the
 // person presses Run or Schedule.
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Field, Icon, IconButton, Pill, Select, Spinner, ago } from "@mini/kit";
+import { Button, Checkbox, Field, Icon, IconButton, Pill, Select, Spinner, TextArea, ago } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   RUN_ACTIONS, definitionDigest, parseNotebookNote, parseRecipeNote,
@@ -349,6 +349,7 @@ function RecipeParts({ recipe, inputValue, setValue, stepOf, busy }: {
             const label = `${i.label}${i.required ? "" : " (optional)"}`;
             return i.type === "choice"
               ? <Select key={i.name} label={label} value={inputValue(i.name)} disabled={busy} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={(v) => setValue(i.name, v)} />
+              : i.multiline ? <TextArea key={i.name} label={label} value={inputValue(i.name)} disabled={busy} rows={4} onInput={(v) => setValue(i.name, v)} />
               : <Field key={i.name} label={label} value={inputValue(i.name)} disabled={busy} type={i.type === "url" ? "url" : "text"} mono={i.type === "path"} placeholder={i.type === "url" ? "https://…" : ""} onInput={(v) => setValue(i.name, v)} />;
           })}
         </fieldset>

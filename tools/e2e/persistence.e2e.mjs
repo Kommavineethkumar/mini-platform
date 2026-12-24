@@ -455,6 +455,32 @@ const CASES = {
       await frame.locator(".lk-t", { hasText: title }).waitFor({ timeout: 10000 });
     },
   },
+  "dev.mini.tables": {
+    row: "TABLES", persisted: "a cell saved to a CSV file in the workspace folder (host.fs), and one typed after it and not saved (storage.kv)", kind: "host.fs + storage.kv", w: 1000,
+    // The file is there before Tables looks through the folder.
+    prepare({ host }) {
+      const name = `${token("kept").replace(/\s+/g, "-")}.csv`;
+      writeFileSync(join(host.workspace, name), "Item,Cost\npear,10\nfig,9\n");
+      return { name };
+    },
+    async create({ frame, host, prepared: { name } }) {
+      await frame.getByRole("button", { name }).first().click();
+      const type = async (was, text) => { await frame.getByText(was, { exact: true }).first().dblclick(); await frame.page().keyboard.press("ControlOrMeta+a"); await frame.page().keyboard.type(text); await frame.page().keyboard.press("Enter"); };
+      await type("pear", "plum");
+      await frame.getByRole("button", { name: "Save", exact: true }).click();
+      await until("the change to reach the file on disk", async () => readFileSync(join(host.workspace, name), "utf8") === "Item,Cost\nplum,10\nfig,9\n");
+      await type("fig", "kiwi");
+      await frame.getByText("1 change", { exact: true }).waitFor();
+      await new Promise((ok) => setTimeout(ok, 1500)); // changes that are not saved are kept half a second after the last one
+      return { name };
+    },
+    async check({ frame }, { name }) {
+      await frame.getByRole("button", { name }).first().click();
+      await frame.getByText("plum", { exact: true }).first().waitFor();
+      await frame.getByText("kiwi", { exact: true }).first().waitFor();
+      await frame.getByText("Your 1 change from last time is back.").waitFor();
+    },
+  },
   "dev.mini.files": {
     row: "AP-45", persisted: "a file edited in Files (written to the workspace folder through host.fs) and a folder bookmark (storage.kv)", kind: "host.fs + storage.kv", w: 1180, h: 760,
     // A file the person already has in their workspace folder before opening Files (Files has no refresh

@@ -13,12 +13,12 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
 import { audienceContext, lockedNow } from "../state/audience";
-import { deskHourOn } from "../state/deskHourStore";
+import { deskHourOn, listedAbove } from "../state/deskHourStore";
 import { glanceRequest } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
 import { showHomeRequests } from "../state/homeShown";
-import { sameThing } from "../state/homeTeam";
+import { sameThing, shelfShown, type Thing } from "../state/homeTeam";
 import { columns, CORE } from "../state/layout";
 import { openList } from "../state/openApps";
 import { pageIcon, resolvePage } from "../state/pages";
@@ -26,14 +26,26 @@ import { waitText } from "../state/requestSnooze";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/resumeModel";
 import { appName, entries, now, wireSidebar } from "../state/sidebar";
+import { shelfRows } from "../state/teamShelf";
+import { askSentence } from "../state/askWords";
 import { agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeSection } from "./HomeSection";
+import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
+import { ComingCard } from "./ComingCard";
+import { CoverCard } from "./CoverCard";
+import { FirstDayCard } from "./FirstDayCard";
+import { FirstStepsCard } from "./FirstStepsCard";
+import { FinishedCard, ReadyCard } from "./FinishedCard";
+import { HandedWorkCard } from "./HandedWorkCard";
+import { WorkLeftCard } from "./WorkLeftCard";
+import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
+import { StarterCard } from "./StarterCard";
 import { sidebarCommand } from "./sidebar/commands";
 import { EntryIcon, EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SnoozePicker } from "./sidebar/SnoozePicker";
@@ -91,13 +103,14 @@ function AskLine({ column }: { column: number }) {
   }, []);
   const agent = agentApp.value;
   if (!agent) return null;
-  const name = agent.manifest.name;
+  // Mini's own is "the Agent"; another goes by its name.
+  const name = agent.manifest.name === "Agent" ? "the Agent" : agent.manifest.name;
   const ready = text.trim() !== "";
   const ask = () => { if (ready && askHere(column, text.trim())) setText(""); };
   return (
     <form class="home-ask" onSubmit={(e) => { e.preventDefault(); ask(); }}>
       <span class="home-ask-icon"><AppIcon src={api.iconUrl(agent.id)} size={18} fallback="agent" /></span>
-      <textarea ref={box} class="home-ask-input" rows={1} value={text} aria-label={`Ask the ${name}`} placeholder={`Ask the ${name} to do something`} autocomplete="off" enterkeyhint="send"
+      <textarea ref={box} class="home-ask-input" rows={1} value={text} aria-label={`Ask ${name}`} placeholder={`Ask ${name} to do something`} autocomplete="off" enterkeyhint="send"
         onInput={(e) => setText(e.currentTarget.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing) { e.preventDefault(); ask(); } }} />
       <Button type="submit" kind={ready ? "primary" : ""} size="sm" class="home-ask-go" disabled={!ready}>Ask</Button>
@@ -124,12 +137,21 @@ function menuProps(e: SbEntry, onMenu: OnMenu) {
 
 const STATE_WORDS: Record<EntryRowKind, string> = { needs: "Waiting on you", stopped: "Stopped early", done: "Finished", working: "Working" };
 
+/** The second line after the app's name: the step, the kind of session and the time left, or how long ago it finished. */
+function nowLine(row: Exclude<NowRow, { kind: "request" }>): string {
+  const says = row.kind === "done" ? row.at && ago(row.at, now.value)
+    : row.kind === "live" ? [row.entry.subtitle, row.words].filter(Boolean).join(" · ") : row.kind === "soon" ? row.entry.subtitle : entryDoing(row.entry, now);
+  return [appName(row.entry.appId), says].filter(Boolean).join(" · ");
+}
+/** The words at the end of a row. What is about to start says when there, so the line above does not say it as well. */
+const nowState = (row: Exclude<NowRow, { kind: "request" }>): string => (row.kind === "live" ? "Join" : row.kind === "soon" ? row.words : STATE_WORDS[row.kind]);
+
 function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
   if (row.kind === "request") {
     const r = row.request;
     const from = r.actor.kind === "agent" || r.actor.kind === "app" ? r.actor.appId : null;
-    const who = from ? appName(from) : askerName(r.actor);
-    const seen = glanceRequest({ summary: r.summary, actor: who, kindLabel: "Request" }, glanceAudience.value);
+    const who = r.actor.kind === "agent" ? appName(r.actor.appId) : askerName(r.actor);
+    const seen = glanceRequest({ summary: askSentence(r), actor: who, kindLabel: "Request" }, glanceAudience.value);
     return (
       <li>
         <button type="button" class="home-row" data-state="needs" onClick={() => review(r)}>
@@ -150,9 +172,9 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
         <span class="home-row-icon"><EntryIcon e={e} size={18} agentMark={false} /></span>
         <span class="home-row-text">
           <span class="home-row-title">{entryTitle(e)}</span>
-          <span class="home-row-sub">{[appName(e.appId), row.kind === "done" ? row.at && ago(row.at, now.value) : entryDoing(e)].filter(Boolean).join(" · ")}</span>
+          <span class="home-row-sub">{nowLine(row)}</span>
         </span>
-        <span class="home-state">{STATE_WORDS[row.kind]}</span>
+        <span class="home-state">{nowState(row)}</span>
       </button>
     </li>
   );
@@ -277,13 +299,18 @@ export function Home({ column, note }: { column: number; /** A line about this p
   const t = now.value;
   // Titles stay off the page while Mini is locked or the person is presenting; the page itself stays.
   const quiet = lockedNow.value || audienceContext.value.presenting;
-  const live = quiet ? null : nowRows(entries.value, pendingRequests.value, t);
+  const live = quiet ? null : nowRows(entries.value, pendingRequests.value, t, new Set(layout.value.items.map((i) => i.appId)));
   const atWork = live ? entries.value.filter((e) => live.covers.has(keyOf(e))) : [];
-  const news = useTeamNews(!quiet, (thing) => atWork.some((e) => sameThing(thing, { ...e, title: entryTitle(e) })), t, page);
-  // One thing, one row: what "With your team" shows is not in "Pick up" as well.
-  const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => news.things.some((thing) => thing.key === key || sameThing(thing, row));
-  const covers = live && news.things.length ? new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && withTeam(e)).map(keyOf)]) : live?.covers;
-  const recent = covers ? recentRows(entries.value, closedViews().filter((v) => !withTeam({ appId: v.appId, id: "", title: v.name }, sharedKeyOf(v.params) ?? undefined)), covers, t, appName) : [];
+  const working = (thing: Thing) => atWork.some((e) => sameThing(thing, { ...e, title: entryTitle(e) }));
+  const news = useTeamNews(!quiet, working, t, page);
+  // One thing, one row: what "With your team" shows is not on the shelf here, and what either shows is not in "Pick up" as well, and neither is
+  // what the next thing's card or the day's list shows.
+  const above = listedAbove.value;
+  const shelf = shelfShown(quiet ? [] : shelfRows.value, (r) => working(r) || news.things.some((n) => n.appId === r.appId && n.key === r.key));
+  const things: readonly Thing[] = [...news.things, ...shelf.rows];
+  const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => things.some((thing) => (thing.appId === row.appId && thing.key === key) || sameThing(thing, row));
+  const covers = live && new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && (withTeam(e) || above.entry(e))).map(keyOf)]);
+  const recent = covers ? recentRows(entries.value, closedViews().filter((v) => !above.view(v) && !withTeam({ appId: v.appId, id: "", title: v.name }, sharedKeyOf(v.params) ?? undefined)), covers, t, appName) : [];
   const waits = live?.rows.filter((r) => r.kind === "request" || r.kind === "needs").length ?? 0;
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const user = frameUserName.value;
@@ -301,14 +328,25 @@ export function Home({ column, note }: { column: number; /** A line about this p
         </header>
         {note}
         <AskLine column={column} />
+        <NewHereCard quiet={quiet === true} />
+        <CoverCard quiet={quiet === true} />
+        <HandedWorkCard quiet={quiet === true} />
+        <FinishedCard quiet={quiet === true} />
+        <FirstStepsCard quiet={quiet === true} />
+        <FirstDayCard quiet={quiet === true} />
+        <WorkLeftCard quiet={quiet === true} />
+        <ReadyCard quiet={quiet === true} />
+        <ComingCard quiet={quiet === true} />
         <SeasonCard />
         <MiseCard />
         <NextThingCard />
+        <StarterCard />
         {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
         <div class="home-main">
           <div class="home-side">
             {live && <RightNow rows={live.rows} onMenu={setMenu} />}
             <WithTeam news={news} />
+            <HomeShelf {...shelf} />
             {desk && <DeskToday column={column} />}
           </div>
           <Recent rows={recent} column={column} onMenu={setMenu} />

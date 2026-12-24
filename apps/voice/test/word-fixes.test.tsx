@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // A name Voice gets wrong is corrected once: after Fix and send again it offers to remember it, and from then on the words are right
-// before they are sent. Nothing is kept without a yes, and nothing at all in a team's workspace.
+// before they are sent. Nothing is kept without a yes, and nothing at all where it is not known whose it would be.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -85,7 +85,7 @@ describe("before the words are sent", () => {
     expect(await hear(() => new Promise(() => {}))).toBe("Email Pria");
     expect(await hear()).toBe("Email Pria");
   });
-  it("the list is not even read in a team's workspace", async () => {
+  it("the list is not even read in a team's workspace while it is not known who is signed in", async () => {
     const get = vi.fn(async () => [fix("Pria", "Priya")]);
     const at = (workspace: string) => createHost({ kv: { get }, context: { workspace } } as unknown as Mini, () => DEFAULTS).platform;
     expect(await at("acct/ws_team").wordFixes?.()).toEqual([]);
@@ -133,7 +133,7 @@ describe("on screen", () => {
     expect(must(el.querySelector(".hist-status")).textContent).toMatch(/Priya.*Voice settings/);
     await vi.waitFor(() => expect(document.activeElement).toBe(el.querySelector(".hist-more button")));
   });
-  it("goes away on Not now, and is not there after another kind of change or in a team's workspace", async () => {
+  it("goes away on Not now, and is not there after another kind of change or where nobody is known to be signed in", async () => {
     const el = await correct("Email Priya");
     await press(button("Not now"));
     expect([el.querySelector(".fix-offer"), sdk.kv.size]).toEqual([null, 0]);
@@ -162,7 +162,7 @@ describe("on screen", () => {
     expect(must(el.querySelector(".fix-said")).textContent).toMatch(/could not be saved/);
     expect(el.querySelector("li")).not.toBeNull();
   });
-  it("is not in Settings in a team's workspace", async () => {
+  it("is not in Settings in a team's workspace while it is not known who is signed in", async () => {
     sdk.context = { workspace: "acct/ws_team" };
     expect((await mount(<Settings />)).textContent).toBe("");
   });

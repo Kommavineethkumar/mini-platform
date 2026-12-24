@@ -13,7 +13,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- head */
 .bl-head > :not(.bl-sum) { flex: none; }
 .bl-head { display: flex; align-items: center; gap: var(--sp-2); }
-.bl-sum { flex: 1; min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.bl-sum { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
 .bl-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .bl-filters > :first-child:has(input) { flex: 1 1 120px; }
 .bl-filters > .mini-chips { flex-basis: 100%; }
@@ -47,9 +47,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .bl-page { display: flex; flex-direction: column; gap: var(--sp-4); }
 .bl-state { font-size: var(--fs-lead); overflow-wrap: anywhere; }
+.bl-top { display: flex; align-items: center; gap: var(--sp-3); }
+.bl-top > div { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .bl-state:not([data-first]) { margin-top: calc(-1 * var(--sp-3)); color: var(--ink2); font-size: var(--fs-body); }
 .bl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.bl-acts > :last-child { margin-inline-start: auto; }
+.bl-acts > [aria-haspopup="menu"] { margin-inline-start: auto; }
 .bl-facts { display: grid; gap: var(--sp-2); margin: 0; }
 .bl-facts > div { display: grid; align-items: baseline; grid-template-columns: 8.5em minmax(0, 1fr); gap: var(--sp-2); }
 .bl-facts dt { color: var(--muted); }
@@ -64,9 +66,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: var(--sp-2); max-width: 400px; padding-bottom: var(--sp-2); }
 .bl-photo, .bl-picked { position: relative; aspect-ratio: 1; overflow: hidden; padding: 0; border: 0; border-radius: var(--r-md); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair-0); }
 .bl-photo { cursor: zoom-in; }
+.bl-show { display: flex; align-items: center; gap: var(--sp-3); }
+.bl-top > .bl-picked, .bl-show > .bl-picked { flex: none; width: 76px; }
 .bl-photo:hover img { opacity: .88; }
 .bl-photo:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.bl-picked > .ib { position: absolute; top: var(--sp-05); right: var(--sp-05); background: var(--raised); color: var(--ink); }
+.bl-picked > .ib { position: absolute; top: var(--sp-05); right: var(--sp-05); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
 .bl-view { display: flex; align-items: center; gap: var(--sp-1); }
 .bl-large { position: relative; flex: 1; min-width: 0; height: calc(50 * var(--dvh)); border-radius: var(--r-md); background: var(--fill2); overflow: hidden; }
 .bl-large-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -97,3 +101,21 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-ins-rows { display: grid; gap: var(--sp-2); }
 .bl-ins-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-3); overflow-wrap: anywhere; }
 .bl-ins-sub { grid-column: 1; font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- the team's things */
+.bl-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.bl-note:empty { display: none; }
+.bl-note { margin-top: calc(-1 * var(--sp-2)); }
+.bl-wait { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* Out with somebody: only the outline is left where the thing would be. */
+.bl-thumb[data-out] { background: none; box-shadow: inset 0 0 0 1px var(--hair); }
+.bl-team { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.bl-asks { display: grid; gap: var(--sp-3); }
+.bl-asker { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.bl-ask { display: flex; flex-direction: column; flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.bl-ask b { font-weight: var(--fw-semibold); }
+.bl-booked { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.bl-booked > .bl-ask { flex-flow: row wrap; gap: 0 var(--sp-2); }
+.bl-booked > .bl-ask > span { color: var(--muted); }
+.bl-book { padding-top: var(--sp-2); }
+.bl-asks + .hint { padding-top: var(--sp-2); }

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A view whose default slot is the full page must not collapse a split the person chose (state/store.ts `openView`).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apps, closeView, focusedId, layout, openBeside, openView, setMode, slotsOf, winW, withPane } from "./store";
+import { apps, closeView, focusedId, handleEvent, layout, openBeside, openView, setMode, slotsOf, winW, withPane } from "./store";
 import { columns, type ShellLayout, type ViewItem } from "./layout";
 import { appSlotsOf, arrangeOptions } from "./launcherArrange";
 import { arrangeApp } from "./launcher";
@@ -104,6 +104,14 @@ describe("opening a full-page view", () => {
     expect(layout.value.mode).toBe(2);
     expect(cols()).toHaveLength(2);
     expect(cols()).toContain("vault:pane");
+  });
+  it("keeps the split when the host opens it in its own default place, as after Send to…", () => {
+    openView({ appId: "notes" });
+    setMode(2);
+    openView({ appId: "term", placement: "beside" });
+    handleEvent({ type: "view.open", at: 0, appId: "dash", viewId: "main", slot: "full-page", params: { intent: "share.text" } } as never);
+    expect(layout.value.mode).toBe(2);
+    expect(cols()).toEqual(["notes:pane", "dash:pane"]);
   });
   it("honours an explicit full-page request", () => {
     openView({ appId: "notes" });

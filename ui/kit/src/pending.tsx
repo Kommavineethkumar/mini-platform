@@ -3,8 +3,9 @@
 // does not pick its own threshold. `pendingStage` is the rule, `usePending` runs it on a clock, `BusyButton` draws
 // it, and `useDelayed` holds back a spinner or skeleton while what was on screen stays.
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Spinner } from "./components";
+import { focusFree } from "./focusPlace";
 
 /** The feedback ladder, in ms since the work started. Documented in developer/ui-guidelines.md "Loading". */
 export const FEEDBACK_MS = { quiet: 100, spin: 1000, stage: 3000, reveal: 200 } as const;
@@ -61,6 +62,32 @@ export function useDelayed(active: boolean, delayMs: number = FEEDBACK_MS.reveal
 
 const swallow = (e: MouseEvent) => e.preventDefault();
 
+/**
+ * A button that turns itself off while its work runs loses the keyboard in some engines, and the next Tab starts from the top of
+ * the page. Once it is on again the keyboard goes back to it, unless the person has gone on meanwhile (another control, a press
+ * on the page) or the button left with the work.
+ */
+function useFocusBack(off: boolean): void {
+  const was = useRef(false);
+  const from = useRef<Element | null>(null);
+  // Read before this render turns the button off.
+  if (off && !was.current) from.current = document.activeElement;
+  useLayoutEffect(() => {
+    if (!off) return;
+    const press = (e: Event) => { if (!from.current?.contains(e.target as Node)) from.current = null; };
+    document.addEventListener("pointerdown", press, true);
+    return () => document.removeEventListener("pointerdown", press, true);
+  }, [off]);
+  useLayoutEffect(() => {
+    const over = was.current && !off;
+    was.current = off;
+    if (!over) return;
+    const back = from.current;
+    from.current = null;
+    if (back instanceof HTMLElement && back !== document.body && back.isConnected && document.hasFocus() && focusFree()) back.focus({ preventScroll: true });
+  }, [off]);
+}
+
 // The label slot once a stage label shows: both labels in one grid cell, so the slot is as wide as the wider and
 // the button never shrinks at the swap. The original stays in the DOM, unseen and unread.
 function StackedLabel({ was, now }: { was: ComponentChildren; now: string }) {
@@ -86,9 +113,11 @@ export function BusyButton(props: Parameters<typeof Button>[0] & {
   const stage = usePending(busy);
   const working = stage !== "idle";
   const spinning = stage === "spin" || stage === "stage";
+  const off = working && stage !== "quiet";
+  useFocusBack(off);
   return (
     // A swallowed press is also `preventDefault`ed, so a submit button does not send its form twice.
-    <Button {...rest} busy={working} icon={spinning ? undefined : icon} onClick={working ? swallow : onClick} disabled={disabled || (working && stage !== "quiet")}>
+    <Button {...rest} busy={working} icon={spinning ? undefined : icon} onClick={working ? swallow : onClick} disabled={disabled || off}>
       {/* Hidden from screen readers: aria-busy and the label already say it, and the spinner's own "Working" would join the button's name. */}
       {spinning && <span aria-hidden="true" style={{ display: "inline-flex" }}><Spinner size={12} color="currentColor" /></span>}
       {stage === "stage" && busyLabel ? <StackedLabel was={children} now={busyLabel} /> : children}

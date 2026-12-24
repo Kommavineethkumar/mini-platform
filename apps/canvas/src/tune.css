@@ -57,3 +57,28 @@
 :root[data-motion="reduced"] .canvas-app :is(.tune-robot, .tune-line i, .tune-says) { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app :is(.tune-helper img, .tune-tray) { animation: none; } :root:not([data-motion="full"]) .canvas-app :is(.tune-robot, .tune-line i, .tune-says) { transition: none; } }
 @media (forced-colors: active) { .canvas-app :is(.tune-knob, .tune-says, .tune-robot, .tune-line) { border: 1px solid ButtonText; } .canvas-app .tune-line i { background: Highlight; } }
+/* Where it stops and asks (useStops.tsx): a small barrier on a cable, and a tray with the amount and the list of cables. */
+.canvas-app .stop-point { position: absolute; z-index: 4; display: grid; place-items: center; width: 50px; height: 44px; margin: -22px 0 0 -25px; padding: 0; border: 0; background: none; cursor: pointer; animation: canvas-fade var(--dur-fast) var(--ease); } /* style-ok: over the cables, under the robots and the pill */
+.canvas-app .stop-point img { display: block; transition: translate var(--dur-fast) var(--ease); }
+.canvas-app .stop-point:hover img { translate: 0 -2px; }
+.canvas-app .stop-point i { width: 18px; height: 18px; border: 3px solid #17181c; border-radius: var(--r-round); background: #ffc91f; box-shadow: 0 0 0 3px #fbf7e6; transition: scale var(--dur-fast) var(--ease); } /* style-ok: the kit's yellow and ink, in both themes */
+.canvas-app .stop-point:hover i { scale: 1.25; }
+.canvas-app .stop-point[data-state="open"] { opacity: .75; }
+.canvas-app .stop-point[data-state="asking"] img { animation: tune-bob 1.2s ease-in-out infinite; } /* style-ok: a slow bob, while it waits */
+.canvas-app .stop-point:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-lg); }
+.canvas-app .stop-line { margin: var(--sp-1) 0 var(--sp-15); }
+.canvas-app .stop-line i[data-near] { background: var(--agent); }
+.canvas-app .stop-amount.stop-amount { min-height: 34px; margin: 0; padding: 0; border-radius: 0; background: none; outline: none; }
+.canvas-app .stop-amount.stop-amount input { flex: none; width: 84px; min-height: 32px; border-bottom: 1px dashed var(--hair3); text-align: center; font-size: var(--fs-title); font-variant-numeric: tabular-nums; }
+.canvas-app .stop-amount.stop-amount input:focus { border-bottom: 1px solid var(--accent); }
+.canvas-app .stop-spend + .stop-list { margin-top: var(--sp-2); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.canvas-app .stop-list ul { list-style: none; margin: var(--sp-05) 0 0; padding: 0; }
+.canvas-app .stop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); width: calc(100% + 2 * var(--sp-2)); min-height: 36px; margin: 0 calc(var(--sp-2) * -1); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: left; }
+.canvas-app .stop-row:hover { background: var(--fill2); }
+.canvas-app .stop-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.canvas-app .stop-row > span { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow: hidden; white-space: nowrap; }
+.canvas-app .stop-row small { flex: none; color: var(--muted); font-size: var(--fs-body); }
+.canvas-app .stop-row small:is([data-state="shut"], [data-state="asking"]) { color: var(--ink); font-weight: 600; }
+:root[data-motion="reduced"] .canvas-app :is(.stop-point, .stop-point img) { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app :is(.stop-point, .stop-point img) { animation: none; transition: none; } }
+@media (forced-colors: active) { .canvas-app .stop-point i { border-color: ButtonText; background: Highlight; } }

@@ -70,6 +70,23 @@ export function islandText(text: string, runs: Iterable<Run>): string {
   return last.status === "running" ? `${title} · ${clip(last.title)}` : `${title} · deciding the next step`;
 }
 
+const ENDED = / · (?:done|failed|stopped)$/;
+/**
+ * The last line of a run whose chat is on screen names that chat, not the message that started the run. The shell holds back
+ * its "Agent finished" notice for the chat in front, and knows that chat by the title of its view (ui/shell
+ * state/agentAttention.ts `chatInFront`); a chat's second message has other words than its title. `nameOnScreen` answers the
+ * title of the run's chat while the person can see it. Any other line is as it came.
+ */
+export function endedText(text: string, runs: Iterable<Run>, nameOnScreen: (run: Run) => string | undefined): string {
+  const m = ENDED.exec(text);
+  if (!m) return text;
+  const title = text.slice(0, m.index);
+  let run: Run | undefined;
+  for (const r of runs) if (r.title === title) run = r;
+  const name = run && nameOnScreen(run);
+  return name ? `${name}${m[0]}` : text;
+}
+
 export function asActions(v: unknown): ActionInfo[] {
   const list = Array.isArray(v) ? v : v && typeof v === "object" && Array.isArray((v as { actions?: unknown }).actions) ? (v as { actions: unknown[] }).actions : [];
   return list.filter((a): a is ActionInfo => !!a && typeof (a as ActionInfo).id === "string" && typeof (a as ActionInfo).appId === "string");
@@ -105,11 +122,12 @@ export function asProviderGroups(v: unknown): ProviderGroup[] {
 
 export { modelKey, parseModelKey } from "../core/tools";
 
-/** The context window of the model a run will use: the chosen one, else the host's default model. */
-export function windowFor(models: ModelInfo[], provider?: string, model?: string): number | undefined {
-  const m = model ? models.find((x) => x.id === model && (!provider || x.provider === provider)) ?? models.find((x) => x.id === model) : models.find((x) => x.default) ?? models[0];
-  return m?.contextWindow;
+/** The model a run will use: the chosen one, else the host's default model. */
+export function modelFor(models: ModelInfo[], provider?: string, model?: string): ModelInfo | undefined {
+  return model ? models.find((x) => x.id === model && (!provider || x.provider === provider)) ?? models.find((x) => x.id === model) : models.find((x) => x.default) ?? models[0];
 }
+/** Its context window. */
+export const windowFor = (models: ModelInfo[], provider?: string, model?: string): number | undefined => modelFor(models, provider, model)?.contextWindow;
 
 /** The request id out of what `actions.invoke/ask` returns (`{request}`: an id or the request itself). */
 export function requestId(v: unknown): string | undefined {

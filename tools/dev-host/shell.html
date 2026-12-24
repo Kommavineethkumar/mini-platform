@@ -6,6 +6,8 @@
   #bar{padding:6px 10px;display:flex;gap:10px;align-items:center;height:28px}
   #frame{border:0;display:block;margin:0 10px;border-radius:11px;box-shadow:0 0 0 1px rgba(0,0,0,.1);background:#fff}
   #log{margin:8px 10px;font:11px ui-monospace,monospace;white-space:pre-wrap;max-height:90px;overflow:auto}
+  /* Inside the page at / (tools/dev-host/workbench): that page has the title, the size and the log. */
+  body.bare{background:none} .bare #bar,.bare #log{display:none} .bare #frame{width:100vw;height:100vh;margin:0;border-radius:0;box-shadow:none}
 </style></head>
 <body><div id="bar"><b id="title">Mini dev shell</b><span id="sub"></span></div>
 <iframe id="frame" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"></iframe>
@@ -16,9 +18,11 @@ const q = new URLSearchParams(location.search);
 const appId = q.get("app"), view = q.get("view") || "main", slot = q.get("slot") || "pane";
 let theme = q.get("theme") || "light";
 const frame = document.getElementById("frame");
-frame.style.width = (q.get("w") || 900) + "px"; frame.style.height = (q.get("h") || 560) + "px";
 const log = (...a) => { const l = document.getElementById("log"); l.textContent += a.map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" ") + "\n"; l.scrollTop = 1e9; };
 window.__shell = { messages: [], toasts: [] };
+const bare = q.get("bare") === "1" && parent !== window;
+document.body.classList.toggle("bare", bare);
+if (!bare) { frame.style.width = (q.get("w") || 900) + "px"; frame.style.height = (q.get("h") || 560) + "px"; }
 document.body.classList.toggle("dark", theme === "dark");
 (async () => {
   const { token: shellToken } = await (await fetch("/api/v1/dev/shell-token")).json();
@@ -26,10 +30,14 @@ document.body.classList.toggle("dark", theme === "dark");
   const app = apps.find((a) => a.id === appId);
   if (!app) { log("unknown app", appId, apps.map((a) => a.id)); return; }
   const { token } = await (await fetch(`/api/v1/apps/${appId}/token`, { method: "POST", headers: { Authorization: "Bearer " + shellToken } })).json();
-  const init = () => ({ mini: 1, type: "init", hostUrl: location.origin, token, app: { id: app.id, version: app.version }, view: { id: view, instance: "i1", slot, params: q.get("params") ? JSON.parse(q.get("params")) : undefined }, context: { workspace: "local:dev" }, sidebarVisible: false, theme, settings: {} });
+  // The page at / shows an app as a person would find it: its settings start at their defaults.
+  const saved = bare ? { ...Object.fromEntries((app.manifest.settings ?? []).map((d) => [d.key, d.default])), ...(await (await fetch(`/api/v1/apps/${appId}/settings`, { headers: { Authorization: `Bearer ${shellToken}` } })).json()) } : {};
+  const init = () => ({ mini: 1, type: "init", hostUrl: location.origin, token, app: { id: app.id, version: app.version }, view: { id: view, instance: "i1", slot, params: q.get("params") ? JSON.parse(q.get("params")) : undefined }, context: { workspace: "local:dev" }, sidebarVisible: false, theme, settings: saved });
   window.addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow || !e.data || e.data.mini !== 1) return;
     const m = e.data; window.__shell.messages.push(m);
+    if (bare && ["setTitle", "toast", "openView"].includes(m.type)) parent.postMessage({ devShell: m }, location.origin);
+    if (m.type === "hello" && bare) theme = parent.document.documentElement.classList.contains("dark") ? "dark" : "light"; // it may have changed while this loaded
     if (m.type === "hello") frame.contentWindow.postMessage(init(), "*");
     else if (m.type === "setTitle") { document.getElementById("title").textContent = m.title; document.getElementById("sub").textContent = m.subtitle || ""; }
     else if (m.type === "requestRect") { const r = frame.getBoundingClientRect(); frame.contentWindow.postMessage({ mini: 1, type: "rect", x: r.x, y: r.y, w: r.width, h: r.height, re: m.id }, "*"); }
@@ -40,7 +48,7 @@ document.body.classList.toggle("dark", theme === "dark");
   window.__shell.setTheme = (t) => { theme = t; document.body.classList.toggle("dark", t === "dark"); frame.contentWindow.postMessage({ mini: 1, type: "theme", theme: t }, "*"); };
   window.__shell.send = (m) => frame.contentWindow.postMessage({ mini: 1, ...m }, "*");
   const ws = new WebSocket(location.origin.replace("http", "ws") + "/api/v1/events?token=" + shellToken);
-  ws.onmessage = (e) => { const ev = JSON.parse(e.data); if ((ev.type === "__command" || ev.type === "action.ui_invoke") && ev.appId === appId) frame.contentWindow.postMessage({ mini: 1, type: "command", name: ev.name ?? ev.action, args: ev.args ?? ev.input, id: "c" + Math.random().toString(36).slice(2), invocation: ev.invocation }, "*"); /* __command: the dev host; action.ui_invoke: the Rust host */ else if (ev.type === "view.open") { window.__shell.opened = ev; log("view.open", ev); } };
+  ws.onmessage = (e) => { const ev = JSON.parse(e.data); if ((ev.type === "__command" || ev.type === "action.ui_invoke") && ev.appId === appId) frame.contentWindow.postMessage({ mini: 1, type: "command", name: ev.name ?? ev.action, args: ev.args ?? ev.input, actor: ev.actor, context: ev.context, id: "c" + Math.random().toString(36).slice(2), invocation: ev.invocation }, "*"); /* __command: the dev host; action.ui_invoke: the Rust host */ else if (ev.type === "view.open") { window.__shell.opened = ev; log("view.open", ev); } };
   frame.src = `/apps/${app.id}/${app.version}/ui/index.html?view=${view}&instance=i1`;
 })();
 </script></body></html>

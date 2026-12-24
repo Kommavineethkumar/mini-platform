@@ -11,7 +11,7 @@ const ev = (o: Partial<ActivityEvent>): ActivityEvent => ({ id: "e", at: 0, acto
 describe("connect blocks per client (AGT-53)", () => {
   const h = mcpHelp("http://127.0.0.1:7410/");
   it("has a tab for Claude Code, Codex, Cursor and any client", () => {
-    expect(MCP_CLIENTS.map((c) => c.label)).toEqual(["Claude Code", "Codex", "Cursor", "Any client"]);
+    expect(MCP_CLIENTS.map((c) => c.label)).toEqual(["Claude Code", "Codex", "Cursor", "Another one"]);
   });
   it("builds every block from the same command and endpoint", () => {
     expect(h.claudeCode).toBe('claude mcp add mini -- mini mcp --name "Claude Code"');

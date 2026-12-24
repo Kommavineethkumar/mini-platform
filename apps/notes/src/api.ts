@@ -1,15 +1,19 @@
 // The UI talks to the same actions an agent would: one code path (src/worker.ts) for both.
 import { mini } from "@mini/sdk";
 import type { AgentAccess, NoteKind, NotesActions } from "./core";
-import type { ImportFile } from "./portable";
+import type { AddInput } from "./bring/model";
 
+// region client
 const notes = mini.typed<NotesActions>();
 
 export const api = {
-  /** `kind`: only notes of that kind (clips, recipes and so on); left out, every kind. `limit`: more than the usual 200 (at most 500). */
+  /** `kind`: only notes of that kind (clips, recipes and so on); left out, every kind. `limit`: more than the usual 200 (at most 2,000). */
   list: (kind?: NoteKind, limit?: number) => notes.call("notes.list.v1", { ...(kind ? { kind } : {}), ...(limit ? { limit } : {}) }).then((r) => r.notes),
+  /** How many notes there are; `undefined` where Mini cannot say. */
+  count: () => notes.call("notes.list.v1", { limit: 1, total: true }).then((r) => r.total),
   /** One note as it is stored now. Rejects when it is gone or in Trash. */
   get: (id: string, expectedWorkspace?: string) => notes.call("notes.get.v1", { id, expectedWorkspace }).then((r) => r.note),
+  // endregion
   search: (query: string, kind?: NoteKind) => notes.call("notes.search.v1", { query, limit: 100, ...(kind ? { kind } : {}) }).then((r) => r.notes),
   /** `forkOf`: Passing paper's Copy only, the note the new one is a copy of (Notes' own id; the worker keeps it only from Notes itself). */
   create: (text: string, pinned = false, expectedWorkspace?: string, forkOf?: string, kind?: NoteKind) => notes.call("notes.create.v1", {
@@ -19,14 +23,22 @@ export const api = {
   update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess }, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) }).then((r) => r.note),
   /** Moves the note to Trash; `permanent` deletes it for good. */
   remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),
+  /** To Trash and back for a job over many notes (picknotes/): only while the note is as it was then. `toTrash` answers when it went, which `fromTrash` names. */
+  toTrash: (id: string, expectedWorkspace: string | undefined, expectedUpdatedAt: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, expectedUpdatedAt }).then((r) => ({ deleted: r.deleted, trashedAt: r.undo?.input.expectedTrashedAt })),
+  fromTrash: (id: string, expectedWorkspace: string | undefined, expectedTrashedAt: number) => notes.call("notes.restore.v1", { id, expectedWorkspace, expectedTrashedAt }).then((r) => r.note),
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
   trash: (kind?: NoteKind) => notes.call("notes.trash.list.v1", kind ? { kind } : {}).then((r) => r.notes),
   revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
-  /** Adds `.md` files as notes; answers what became a note and what was skipped, each with why (portable.ts). */
-  importFiles: (files: ImportFile[], duplicates?: "keep", expectedWorkspace?: string) => notes.call("notes.import.v1", { files, ...(duplicates ? { duplicates } : {}), expectedWorkspace }),
+  /** Notes from other tools (bring/): which are here already and what the last import was, add some, take the last import back. */
+  importCheck: (marks: string[], expectedWorkspace?: string) => notes.call("notes.import.check.v1", { marks, expectedWorkspace }),
+  importAdd: (input: AddInput) => notes.call("notes.import.add.v1", input),
+  importUndo: (id: string, expectedWorkspace?: string) => notes.call("notes.import.undo.v1", { import: id, expectedWorkspace }),
+  /** Every note as files that import brings back exactly, a piece at a time. */
+  exportAll: (cursor?: string) => notes.call("notes.export.all.v1", cursor ? { cursor } : {}),
   restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
 };
 
+// region errors
 /** Say what went wrong in plain words. */
 export function explain(e: unknown): string {
   const code = (e as { code?: string })?.code;
@@ -43,3 +55,4 @@ export function explain(e: unknown): string {
     default: return msg;
   }
 }
+// endregion

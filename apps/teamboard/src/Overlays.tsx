@@ -2,17 +2,17 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Kbd, modKey } from "@mini/kit";
 import type { Board, Task } from "./core";
 import type { BoardApi } from "./portal";
-import { SELECT_SHORTCUTS, SHORTCUTS } from "./keys";
+import { PLAN_SHORTCUTS, SELECT_SHORTCUTS, SHORTCUTS } from "./keys";
 import { TITLE_MAX, buildSnapshot, describeFilter, snapshotError, snapshotTitle } from "./snapshot";
 import type { SnapshotFilter, SnapshotRequest } from "./snapshot";
 import { mini } from "@mini/sdk";
 
 /** The keyboard shortcuts, as a dialog. */
-export function ShortcutsDialog({ canWrite, select = false, onClose }: { canWrite: boolean; select?: boolean; onClose: () => void }) {
+export function ShortcutsDialog({ canWrite, select = false, plan = false, onClose }: { canWrite: boolean; select?: boolean; plan?: boolean; onClose: () => void }) {
   return (
     <Dialog title="Keyboard shortcuts" sub="They work when you are not typing in a field." width={400} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <dl class="tb-keys">
-        {[...SHORTCUTS, ...(select ? SELECT_SHORTCUTS : []), { keys: [modKey(), "Enter"], label: "Save the open task, also while typing", write: true }].filter((s) => canWrite || !s.write).map((s) => (
+        {[...SHORTCUTS, ...(select ? SELECT_SHORTCUTS : []), ...(plan ? PLAN_SHORTCUTS : []), { keys: [modKey(), "Enter"], label: "Save the open task, also while typing", write: true }].filter((s) => canWrite || !s.write).map((s) => (
           <div class="tb-key" key={s.label}>
             <dt>{s.label}</dt>
             <dd>{s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</dd>

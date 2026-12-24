@@ -52,13 +52,15 @@
   --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); --hero-rim: var(--hair); --hero-top: transparent; }
 .ag-hero.ag-plain .pick.hero-ib, .ag-hero.ag-plain .hero-skills-h, .ag-hero.ag-plain .ag-head .crumb,
 .ag-hero.ag-plain .ag-head .crumb-sep, .ag-hero.ag-plain .ag-head .title { filter: none; text-shadow: none; }
+/* On the plain page a picked tool is the accent's own wash: the dark glass is for the artwork, and its icon was lost on it. */
+.ag-hero.ag-plain .pick.hero-ib:is([aria-pressed="true"], .ensemble.on) { background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); }
 .ag-hero.ag-plain .ag-head .ib, .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled) { background: transparent; }
 /* Under a look the plain page's header buttons take the hover wash, so hover differs from rest (no look: stays transparent). */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
   :where(:root[data-look]:not([data-contrast="more"])) .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled) { background: var(--hover); }
 }
-.ag-hero.ag-plain .composer.hero { box-shadow: 0 0 0 1px var(--hair), var(--card-shadow); }
-.ag-hero.ag-plain .composer.hero:focus-within { box-shadow: 0 0 0 1.5px var(--agent-line), var(--card-shadow); } /* style-ok: the focus ring width is hairline-specific, no ring token */
+.ag-hero.ag-plain .composer.hero { box-shadow: var(--card-lift); }
+.ag-hero.ag-plain .composer.hero:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--agent-line), var(--card-lift); }
 
 /* ---- the column edge (ColumnResizer) */
 .ag-resizer { flex: none; width: 0; position: relative; z-index: 5; touch-action: none; outline: none; } /* style-ok: the resizer sits above the panes it divides */

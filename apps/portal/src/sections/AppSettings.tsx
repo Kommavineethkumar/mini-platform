@@ -1,7 +1,7 @@
 // Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
 // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, NumberField, Pill, Segmented, Select, TextArea, Toggle, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, NumberField, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { Fold } from "../fold";
@@ -47,7 +47,7 @@ function AppRow({ app, selected, onPick }: { app: AppWithSettings; selected: boo
     <button type="button" onClick={onPick} aria-current={selected ? "true" : undefined}
       style={{ display: "flex", flexDirection: "column", gap: 3, textAlign: "left", border: 0, borderRadius: "var(--r-lg)", padding: "9px var(--sp-3)", background: selected ? "var(--raised)" : "transparent", color: "var(--ink)", boxShadow: selected ? "0 0 0 1px var(--hair2)" : "none", cursor: "pointer" }}>
       <span style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{app.name}</span>
-      <span class="muted" style={{ fontSize: textPx(11.5) }}>{app.schema.length} {app.schema.length === 1 ? "setting" : "settings"}{n > 0 ? ` · ${n} ${n === 1 ? "level" : "levels"} customised` : " · defaults only"}</span>
+      <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{app.schema.length} {app.schema.length === 1 ? "setting" : "settings"}{n > 0 ? ` · ${n} ${n === 1 ? "level" : "levels"} customised` : " · defaults only"}</span>
     </button>
   );
 }
@@ -98,7 +98,7 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
           {level === "project" && (
             projects.length ? <Select<string> label="Project" value={project ? projectId : ""} onChange={v => { if (v !== projectId) selectScope(() => setProjectId(v)); }} width={240}
               options={[...(!project ? [{ value: "", label: "Choose a project…" }] : []), ...projects.map(p => ({ value: bare(p.id), label: p.name }))]} />
-              : <div class="muted" style={{ alignSelf: "end", fontSize: textPx(12.5), paddingBottom: "var(--sp-2)" }}>This workspace has no projects yet.</div>
+              : <div class="muted" style={{ alignSelf: "end", fontSize: "var(--pt-fs-sm)", paddingBottom: "var(--sp-2)" }}>This workspace has no projects yet.</div>
           )}
         </div>
       )}
@@ -225,7 +225,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
     }
     setProblems(bad);
     if (Object.keys(bad).length) { toast("Fix the highlighted settings first.", "error"); return; }
-    await commit(out, `Saved for ${scopeName ?? "this scope"}`, () => setEdits({}));
+    await commit(out, `Saved for ${scopeName ?? "this place"}`, () => setEdits({}));
   };
   const reset = async (def: OrgSetting) => {
     if (!writable || writing.current) return;
@@ -296,7 +296,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
 
       {writable && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", position: "sticky", bottom: 0, padding: "var(--sp-25) 0", background: "var(--ground)" }}>
-          <Button kind="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : `Save for ${scopeName ?? "this scope"}`}</Button>
+          <Button kind="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : `Save for ${scopeName ?? "this place"}`}</Button>
           <Button disabled={!dirty || busy} onClick={() => { setEdits({}); setProblems({}); }}>Discard changes</Button>
           {dirty && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{Object.keys(pending).length} {Object.keys(pending).length === 1 ? "change" : "changes"} not saved</span>}
         </div>
@@ -353,7 +353,7 @@ function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; valu
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-      <div style={{ fontSize: textPx(12.5) }}>{summarize(def, value)}</div>
+      <div style={{ fontSize: "var(--pt-fs-sm)" }}>{summarize(def, value)}</div>
       {text === null && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show} title="Edit this setting as JSON">Advanced: edit as code</Button></div>}
       {text !== null && (
         <>
@@ -412,7 +412,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
       <div class="adm-tpl-head">
         <div>
           <div style={{ fontWeight: 650, fontSize: "var(--fs-title)" }}>{cfg.values.onboarded === false ? "Choose a template for your boards" : "Board templates"}</div>
-          <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>
+          <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-05)" }}>
             {cfg.values.onboarded === false
               ? "Pick the columns and fields your teams work with. Everything stays editable in the Board's settings."
               : <>Boards here use <b>{templateName(current)}</b>. Applying a template replaces the columns and fields set for {where}. Tasks and their values are kept.</>}
@@ -423,7 +423,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
       </div>
       {open && (
         <>
-          {writable && <div style={{ fontSize: textPx(12.5) }} class="muted">Applies to {where}. Change the level above to apply to a workspace or a single project instead.</div>}
+          {writable && <div style={{ fontSize: "var(--pt-fs-sm)" }} class="muted">Applies to {where}. Change the level above to apply to a workspace or a single project instead.</div>}
           {writable && level !== "project" && <Checkbox checked={resetBelow} onChange={setResetBelow} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
           <Async res={res} rows={2}>
             {(list) => (
@@ -432,7 +432,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
                   <div key={t.id} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--wash)", boxShadow: current === t.id ? "inset 0 0 0 2px var(--ink)" : "inset 0 0 0 1px var(--hair)", minWidth: 0 }}>
                     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><b style={{ fontSize: "var(--fs-body)" }}>{t.name}</b>{!t.builtin && <Pill kind="agent">Yours</Pill>}{current === t.id && <Pill kind="ok">In use</Pill>}</div>
                     {t.description && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{t.description}</div>}
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 3, alignItems: "center", fontSize: textPx(11.5) }} aria-label="Columns">
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 3, alignItems: "center", fontSize: "var(--pt-fs-sm)" }} aria-label="Columns">
                       {t.columns.map((c, i) => <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>{i > 0 && <Icon name="right" size={10} color="var(--faint)" />}{c.name}</span>)}
                     </div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)", flex: 1, alignContent: "flex-start" }} aria-label="Fields">
@@ -452,7 +452,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
           footer={<><Button onClick={() => setAsk(null)}>Cancel</Button><Button kind="primary" disabled={busy !== null} onClick={() => void apply(ask.tpl, true)}>Move tasks and apply</Button></>}>
           <div style={{ fontSize: "var(--fs-body)" }}>{ask.tpl.name} does not have the columns these tasks are in:</div>
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--fs-body)" }}>{ask.lines.map((l) => <li key={l}>{l}</li>)}</ul>
-          <div class="muted" style={{ fontSize: textPx(12.5) }}>They move to {ask.first}, keeping their order. Nothing is deleted and field values are kept.</div>
+          <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>They move to {ask.first}, keeping their order. Nothing is deleted and field values are kept.</div>
         </Dialog>
       )}
     </section>

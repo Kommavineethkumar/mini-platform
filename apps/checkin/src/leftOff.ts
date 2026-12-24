@@ -4,7 +4,7 @@
 // Whose check-in it is must be certain. In a shared project only the author id the portal gives counts, never a name; when the
 // signed-in person is not known, or a newer update does not say who wrote it, nothing is offered.
 import { mergeDraft, type Draft, type Update } from "./core";
-import { authorId, newestFirst, parseCheckin, sameWords, type Entry } from "./checkinBody";
+import { authorId, hasLine, newestFirst, parseCheckin, type Entry } from "./checkinBody";
 
 export type Field = "done" | "next" | "blockers";
 export type Choice = "done" | "keep" | "drop";
@@ -44,7 +44,7 @@ export function leftItems(u: Update | null): LeftItem[] {
 export const boxFor = (item: LeftItem, choice: Choice): Field | null => choice === "drop" ? null : choice === "done" ? "done" : item.from;
 
 const rows = (text: string) => text.split("\n");
-const says = (text: string, item: LeftItem) => { const words = sameWords(item.text); return rows(text).some(l => l.trim() && sameWords(l) === words); };
+const says = (text: string, item: LeftItem) => hasLine(text, item.text);
 
 /** Put a line where its choice says, by mergeDraft's rules: added at the end, never twice, and only that box is touched. */
 export function putIn<T extends Text>(draft: T, item: LeftItem, choice: Choice): { draft: T; held: Held } {

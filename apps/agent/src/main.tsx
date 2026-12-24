@@ -14,16 +14,22 @@ import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { installLinkOpen } from "./ui/openLink";
+import { installItemOpen } from "./ui/ItemRefLink";
 import { installFileOpen } from "./ui/openPlace";
 import { installToTerminal } from "./ui/toTerminal";
 import { publishSidebar } from "./ui/sidebar";
 import { watchKinMoved } from "./ui/kinMovedHeard";
+import { offerSelectionWords } from "./ui/selectionWords";
+import { offerWhereFrom } from "./ui/whereFromAsk";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
+import { watchPageDrops } from "./ui/pageDrop";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
 import { watchCopyCall } from "./ui/copyCall";
 import { watchGravity } from "./ui/gravity";
+import { watchProjectNames } from "./ui/projectNames";
 import { watchLook } from "./ui/look";
+import { seamItemOf } from "./ui/chatPlace";
 
 /** The views whose component is, or holds, a <main> element (the chat beside its list, and two that are one). */
 const OWN_MAIN: ReadonlySet<string> = new Set(["main", "handoff-preview", "task-proposal"]);
@@ -46,6 +52,8 @@ async function boot() {
   watchCopyCall(mini);
   // Gravity (labs): the shell says whether the lab is on; with it on, the sidebar tells it where pinned chats' spots are.
   watchGravity(mini);
+  // Projects (labs): the shell says whether there are projects whose names the Agent may look up.
+  watchProjectNames(mini);
   // The look (settings `look*`): on the root before any view draws, and followed from then on.
   watchLook(mini, init.settings);
   const view = init.view?.id ?? viewParam ?? "main";
@@ -94,6 +102,8 @@ async function boot() {
   // A file named in an answer opens in the Editor at its line, and a command can be put at a terminal's prompt.
   const runShown = view === "run" ? (init.view?.params as { runId?: string } | undefined)?.runId : undefined;
   installFileOpen(c, runShown);
+  // So does an item of the team, in its own app.
+  installItemOpen(c);
   installToTerminal(c, runShown);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
@@ -120,7 +130,7 @@ async function boot() {
   if (view === "nightcrew") {
     const { nightCrewOn } = await import("./core/nightcrew");
     if (!nightCrewOn(init.settings)) {
-      render(<Empty icon="kanban" title="The night crew is off" sub="Turn it on in Settings › Labs › Overnight tasks for helpers." />, root);
+      render(<Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Labs › Overnight tasks for helpers." />, root);
       return;
     }
     const { NightCrew } = await import("./ui/NightCrew");
@@ -166,14 +176,24 @@ async function boot() {
   watchSeams(undefined, answerSeams(mini, c).landing);
   // Round seventy: a copy or drag out of a chat names the chat and the message (ids only), so the seam's ledger can lead back.
   placeChatSeams(c);
+  // Words selected in an answer that read something can be asked where they come from, on the shell's card beside them.
+  offerWhereFrom(mini);
+  // And "Send to…" there sends them as the answer keeps them, with the way back to it.
+  offerSelectionWords(mini);
+  // A Browser tab dropped on the chat waits on the message as a chip, as its "@" pick does. Nothing is sent.
+  watchPageDrops(c, mini.pages);
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
   // Customs (labs), round fifty-nine: a crossing from another Room is used once, so a Room reopened later does not put the
   // question back; a fresh start from there opens an empty new chat.
   const handed = await c.claimArrival(launch);
-  await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(handed) || !!params.conversationId });
-  c.applyLaunch(handed);
+  // "Tell the Agent it still fails", from Terminal: in the chat that worked on it.
+  const ownChat = params.conversationId ?? (await c.chatOfLaunch(handed));
+  await c.load({ conversationId: ownChat, openLast: !hasLaunch(handed) || !!params.conversationId });
+  if (handed.chat && ownChat) c.applyResult(handed); else c.applyLaunch(handed);
+  if (!ownChat) c.sayNewChat(handed);
+  c.showAnswer(init.view?.params);
   // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
   c.applyReplayParams(init.view?.params);
   // Replay (labs): opened from a rewind tick in the Trust ledger, at that run's chat and turn. It only looks.
@@ -187,6 +207,9 @@ async function boot() {
   if (keptNote) void c.openMemory(keptNote);
   // Opened by the bar's "Browse skills" when no Agent was open (view param `skills`): the Skills sheet.
   if ((init.view?.params as { skills?: unknown } | undefined)?.skills === true) void c.openSkills();
+  // Opened from what "Send to…" sent on (ui/sendTo.ts), with no Agent open yet: the chat is shown, now at that answer.
+  const sentFrom = seamItemOf(init.view?.params);
+  if (sentFrom) void c.seamGoBack(sentFrom.convId, sentFrom.item);
   c.watchHandoffs();
   publishSidebar(mini, c, { kinMoves });
   // Top-bar action "New chat" (AK17).

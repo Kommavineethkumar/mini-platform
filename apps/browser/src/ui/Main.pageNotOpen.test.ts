@@ -57,3 +57,16 @@ it("answers for the tab in front, not the one before it", async () => {
   await act(() => { tabs.value = { ...tabs.peek(), activeId: "t" }; });
   expect(lock().getAttribute("aria-label")).toBe("This page isn’t open. Site information");
 });
+
+it("says a page is still opening until its site answers, and never calls it secure before that", async () => {
+  await show("https://slow.fixture.invalid/");
+  await act(() => { pages.value = { t: { loading: true, unanswered: true, loadStart: Date.now() } }; });
+  expect(lock().getAttribute("aria-label")).toBe("This page is still opening. Site information");
+  await act(() => { lock().click(); });
+  expect(state()).toBe("This page is still opening. Its connection can be checked once the site answers");
+  // The site answered: what is left to load does not change what the connection is.
+  await act(() => { pages.value = { t: { loading: true, loadStart: Date.now() } }; });
+  expect(state()).toBe("Connection is secure");
+  await act(() => { pages.value = { t: { loading: false, stopped: true } }; });
+  expect(lock().getAttribute("aria-label")).toBe("This page isn’t open. Site information");
+});

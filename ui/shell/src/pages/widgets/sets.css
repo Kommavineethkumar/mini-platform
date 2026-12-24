@@ -1,0 +1,20 @@
+/* Ready-made sets (Sets.tsx): the Widget Gallery's card, holding a small picture of each widget it adds. Tokens only. */
+.wsets { display: flex; flex-direction: column; gap: var(--sp-25); margin: var(--sp-1) 0 var(--sp-4); }
+.wsets > h2, .wg-all-h { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.wg-all-h { margin-bottom: var(--sp-25); }
+.wsets-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--sp-4); }
+.wset { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-3xl)); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.wset-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-2); }
+.wset-head h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.wset-head p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.wset-stage { border-radius: var(--r-2xl); padding: var(--sp-3); display: grid; grid-template-columns: repeat(2, auto); justify-content: center; align-content: center; gap: var(--sp-25); flex: 1; background: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%), radial-gradient(120% 100% at 100% 100%, color-mix(in srgb, var(--agent) 14%, transparent), transparent 60%), var(--wash); box-shadow: inset 0 0 0 .5px var(--hair); }
+.wset-pv { position: relative; }
+/* A set of three: the last one sits in the middle, not beside a hole. */
+.wset-pv:last-child:nth-child(odd) { grid-column: 1 / -1; justify-self: center; }
+/* A widget of an app that is not here yet: the words under the picture say which. */
+.wset-pv[data-missing] .wg-pv { opacity: .5; }
+.wset-tick { position: absolute; top: var(--sp-1); right: var(--sp-1); display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-round); background: var(--ok-fill); color: var(--on-accent); }
+.wset-foot { display: flex; flex-direction: column; gap: var(--sp-2); }
+.wset-note { margin: 0; font-size: var(--fs-meta); color: var(--muted); outline: none; }
+.wset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); }
+.wset-done { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ok-ink, var(--ink)); }

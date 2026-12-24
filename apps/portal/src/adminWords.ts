@@ -125,6 +125,70 @@ export function auditAbout(r: AuditRow, appName: (id: string) => string = (id) =
   return KIND[r.targetKind] ?? sentence(r.targetKind.replace(/_/g, " "));
 }
 
+const bareId = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
+const isSelf = (r: AuditRow, id: unknown): boolean => r.actorKind === "user" && !!r.actorUserId && typeof id === "string" && bareId(id) === bareId(r.actorUserId);
+
+/** What an activity row was about, for the row itself, where Who already names the person: "" when they acted on their own
+ *  account, and only the workspace or project when they added themselves to it. */
+export function auditBeyond(r: AuditRow, appName?: (id: string) => string, known: AuditNames = () => ""): string {
+  if (r.targetKind === "user" && isSelf(r, r.targetId)) return "";
+  // Their own id names nobody new, wherever in the row it was recorded.
+  return auditAbout(r, appName, (kind, id) => (kind === "user" && isSelf(r, id) ? "" : known(kind, id)));
+}
+
+/** The person an activity row was done to, and what else the row names ("Kofi", "Design"), or undefined when it was not
+ *  about someone else this page can name. */
+export function auditPerson(r: AuditRow, known: AuditNames): { id: string; name: string; also: string } | undefined {
+  const id = r.targetKind === "user" ? r.targetId : r.targetKind === "workspace" || r.targetKind === "project" ? r.detail?.userId : undefined;
+  if (typeof id !== "string" || !id || isSelf(r, id)) return undefined;
+  const name = known("user", id);
+  // A row with a label of its own ("Kofi, now an admin") keeps it whole.
+  const about = auditAbout(r, undefined, known);
+  if (!name || (about !== name && !about.startsWith(`${name} · `))) return undefined;
+  return { id, name, also: about.slice(name.length + 3) };
+}
+
+/** One row of the log, or several the same in a row by one person, which the page shows as one line. */
+export interface AuditRun { key: string; /** The newest of `rows`. */ first: AuditRow; rows: AuditRow[] }
+/** Two of the same are still read at a glance; from three on they push everything else off the page. */
+const RUN = 3;
+const sameDeed = (a: AuditRow, b: AuditRow): boolean => a.action === b.action && a.actorKind === b.actorKind && (a.actorUserId ?? "") === (b.actorUserId ?? "");
+
+/** Rows with every run of `RUN` or more equal actions by one person put together, in the order given. The oldest row names
+ *  the run, so one that is open stays open when a newer event joins it. */
+export function auditRuns(rows: readonly AuditRow[]): AuditRun[] {
+  const same: { first: AuditRow; last: AuditRow; rows: AuditRow[] }[] = [];
+  for (const r of rows) {
+    const run = same[same.length - 1];
+    if (run && sameDeed(run.first, r)) { run.rows.push(r); run.last = r; } else same.push({ first: r, last: r, rows: [r] });
+  }
+  return same.flatMap(({ first, last, rows: run }): AuditRun[] => (run.length >= RUN ? [{ key: `run ${last.id}`, first, rows: run }] : run.map((r) => ({ key: r.id, first: r, rows: [r] }))));
+}
+
+/** Words for one thing that have a simple plural: "a task" and "tasks". The rest are counted with "times". */
+const MANY: Record<string, string> = {
+  "a bot": "bots", "a conversation": "conversations", "a decision": "decisions", "a deliverable": "deliverables", "a device": "devices", "a document review": "document reviews",
+  "a knowledge entry": "knowledge entries", "a member": "members", "a message": "messages", "a milestone": "milestones", "a page": "pages", "a playbook": "playbooks", "a policy": "policies",
+  "a project": "projects", "a project update": "project updates", "a skill": "skills", "a task": "tasks", "a webhook": "webhooks", "a work order": "work orders", "a workspace": "workspaces",
+  "an access review": "access reviews", "an agent request": "agent requests", "an app listing": "app listings", "an app package": "app packages", "an app rollout": "app rollouts",
+  "an app template": "app templates", "an invitation": "invitations", someone: "people",
+};
+/** "Created 12 tasks" for a run about 12 different things, "Updated a task 12 times" for one thing again and again. */
+export function runWords(run: AuditRun): string {
+  const n = run.rows.length, words = auditWords(run.first.action);
+  if (n === 1) return words;
+  if (new Set(run.rows.map((r) => `${r.targetKind} ${r.targetId}`)).size === n) {
+    const one = Object.keys(MANY).find((w) => words.endsWith(` ${w}`));
+    if (one) return `${words.slice(0, -one.length)}${n} ${MANY[one]}`;
+  }
+  return `${words} ${n} times`;
+}
+/** What a run was about: the names in it, the first two in full ("Fix sign-in, Write the guide and 10 more"). */
+export function runAbout(names: readonly string[]): string {
+  const all = [...new Set(names.filter(Boolean))];
+  return all.length <= 2 ? all.join(" and ") : `${all.slice(0, 2).join(", ")} and ${all.length - 2} more`;
+}
+
 /** "12 min ago" on the day it happened, the date and time after that. */
 const DAY = 86_400_000;
 const dayStart = (at: number): number => new Date(at).setHours(0, 0, 0, 0);

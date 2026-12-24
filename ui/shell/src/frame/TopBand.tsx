@@ -30,8 +30,11 @@ import { strip as topbarStrip } from "../state/topbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { RelayIndicator } from "./RelayIndicator";
 import { RecdoPill } from "./Recdo";
+import { lazyComponent } from "./lazy";
+import { playerOn } from "../state/playerLab";
 import { lockedNow, presenting, setPresenting } from "../state/audience";
 import { labPremended } from "../state/labSignals";
+import { hostQuiet } from "../state/hostQuiet";
 import { offlineSince } from "../state/offline";
 import { appUpdate } from "../state/appUpdate";
 import { GlanceChip } from "./GlanceSafe";
@@ -59,6 +62,9 @@ import { EdIcon } from "./layoutEdit/icons";
 import { centredRoom } from "./voice/geometry";
 import { SeasonChip } from "./SeasonChip";
 import { TabletRoomsButton } from "./TabletRooms";
+
+/** Controls for what's playing (Labs, the Browser's `labsPlayer`): loads with the switch (docs/design/player.md). */
+const PlayerPill = lazyComponent(() => import("./player/PlayerPill").then((m) => m.PlayerPill));
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -349,7 +355,7 @@ export function TopBand() {
   // One status slot: an app's status item shows only while nothing more urgent already shows in the band; the rest wait in
   // Controls › Now behind "N more".
   const above = ([
-    (connection.value === "reconnecting" || (labPremended.value && offlineSince.value != null)) && "offline",
+    (connection.value === "reconnecting" || hostQuiet.value || (labPremended.value && offlineSince.value != null)) && "offline",
     !!appUpdate.value?.available && "update",
     !relayIdle && relayChip && relayLive && "relay",
     !!collab && "collab",
@@ -442,8 +448,11 @@ export function TopBand() {
       <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} data-rest-scope="" data-mini-region="shell.topband.centre" data-mini-region-label="Island"><IslandView /></div>
       <span ref={spaceRef} class="window-drag-space" style={{ flex: 1 }} />
       <div ref={rightRef} class="tb-right" data-rest-scope="" data-glass="" data-glass-id="band-right" data-glass-depth="1" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls">
+      {/* First in the group, so nothing in it moves when a tab starts to play. */}
+      {playerOn.value && !voiceUp && <PlayerPill />}
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
-      {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
+      {connection.value === "reconnecting" && <span class="conn" role="status" title="Mini on this computer is not answering. This window connects again by itself.">Reconnecting…</span>}
+      {connection.value === "online" && hostQuiet.value && <span class="conn host-quiet" role="status" title="What you do now waits until Mini answers. This goes away by itself.">Mini is not answering</span>}
       <OfflineChip />
       <BandSearch />
       {!(bv && stripApp === bv.appId) && <TopbarActions />}

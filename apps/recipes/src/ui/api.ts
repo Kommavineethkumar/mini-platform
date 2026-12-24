@@ -9,6 +9,7 @@ import {
   type BotInfo,
   botsFromConversations,
   botsFromList,
+  hostOn,
   hostSchedule as planHost,
   FIRE_ACTION,
   KEY,
@@ -23,6 +24,8 @@ import {
   defaultCatchUp,
 } from "../core";
 
+import { chainProblem, mayOf } from "../chain";
+import { FINISHED } from "../events";
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
 import { KEPT_RECIPE, type KeptRoutine } from "../undo";
 import { type EarlierVersion, earlierVersions } from "../versions";
@@ -97,10 +100,22 @@ export const api = {
     return resumed;
   },
   save: (recipe: Recipe) => recipes.call("recipes.save.v1", { recipe }).then((r) => r.recipe),
+  /** Keep a ready-made recipe as the person's own, and answer how to take it back, leaving nothing: they never made it. */
+  keepNew: async (recipe: Recipe): Promise<() => Promise<unknown>> => {
+    const r = await api.save(recipe);
+    return () => mini.kv.delete(KEY.recipe + r.id);
+  },
+  /** Save over one of your recipes. `back` puts the version it replaced there again; Mini keeps that one for a while. */
+  replace: async (recipe: Recipe): Promise<{ recipe: Recipe; back?: () => Promise<unknown> }> => {
+    const { recipe: saved, undo } = await recipes.call("recipes.save.v1", { recipe });
+    return { recipe: saved, ...(undo ? { back: () => mini.call(undo.action, undo.input) } : {}) };
+  },
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
   /** `confirmed`: the steps that ask first which the person said yes to for this run. */
   run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = []): Promise<RunOutput> =>
     recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}) }),
+  /** Stop a run that is going, from its entry in the island: the step under way still ends. */
+  stopRun: (runId: string) => recipes.call("recipes.run.stop.v1", { runId }),
   /** "Undo this run" (../runUndo.ts), on the person's press. `confirmed`: the steps whose undo deletes something, said yes to. */
   undoRun: (run: RunRecord, steps: number[], confirmed: number[]) =>
     recipes.call("recipes.run.undo.v1", { runId: run.id, ...(run.routineId ? { routineId: run.routineId } : { recipeId: run.recipeId }), steps, confirmed }),
@@ -118,6 +133,9 @@ export const api = {
 
   /** Run now through the host's scheduler, so it cannot overlap a run already going; older hosts run it in the worker. */
   runNow: (id: string) => recipes.call("recipes.routine.run.v1", { id, wait: true }) as Promise<{ started: boolean; skipped?: boolean; reason?: string; record?: RunRecord }>,
+
+  /** "Run again" on what a run that did not finish was for (../whenAgain.ts), on the person's press. */
+  runAgain: (id: string, runId: string) => mini.call<{ record: RunRecord }>("recipes.routine.again.v1", { id, runId }).then((r) => r.record),
 
   /** The current visible action list and each action’s side effect (not an app installation check). */
   actions: async ({ verified = false, onCatalogueChecked }: { verified?: boolean; onCatalogueChecked?: (checked: boolean) => void } = {}): Promise<ActionInfo[]> => {
@@ -140,9 +158,10 @@ export const api = {
   /**
    * (Re)schedule the routine with the host, then keep it in kv. The host fires recipes.routine.fire.v1. Scheduling goes
    * first, so a schedule the host refuses (or a Mini that cannot run routines) leaves no routine behind; if keeping it
-   * fails, the host's schedule goes back to what it was.
+   * fails, the host's schedule goes back to what it was. One that waits for something is the worker's to register
+   * (`registerWhen`), and leaves as little behind.
    */
-  saveRoutine: async (row: Routine): Promise<HostSchedule> => {
+  saveRoutine: async (row: Routine): Promise<HostSchedule | undefined> => {
     const id = row.id;
     if (savingRoutines.has(id)) throw new Error("This routine is already being saved. Wait for it to finish, then try again.");
     savingRoutines.add(id);
@@ -150,9 +169,15 @@ export const api = {
       // Rows carry their history and host entry for display; only the routine itself is stored.
       const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
       if (r.enabled) delete r.pausedReason;
+      // Checked against what is there now, whatever the sheet knew: another window may have made the other half of a circle.
+      if (r.enabled && r.triggerOnEvent === FINISHED) {
+        const circle = chainProblem(r, await api.routines(), mayOf(await api.list()));
+        if (circle) throw new Error(circle);
+      }
       const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => {
         throw new Error("Could not check the saved routine. No schedule was changed.");
       });
+      if (r.when) { await registerWhen(r, before ?? undefined); return undefined; }
       const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
       if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
       else delete r.nextSlot;
@@ -162,6 +187,7 @@ export const api = {
         await (before ? mini.cap("schedule", "set", hostSchedule(before)) : mini.cap("schedule", "remove", { id: r.id })).catch(() => {});
         throw e;
       }
+      if (before?.when) await arm(r.id).catch(() => {}); // it has a time now: what it waited for is let go
       return res.schedule;
     } finally { savingRoutines.delete(id); }
   },
@@ -229,10 +255,36 @@ export const api = {
     await mini.cap("schedule", "remove", { id });
     await mini.cap("schedule", "remove", { id: `${id}:retry` }).catch(() => {}); // a run held back by Focus
     await mini.kv.delete(KEY.deferral + id).catch(() => {});
+    const was = await mini.kv.get<Routine>(KEY.routine + id).catch(() => null);
     await mini.kv.delete(KEY.routine + id);
     await mini.kv.delete(KEY.history + id);
+    if (was?.when) await arm(id).catch(() => {}); // it is gone, so this only tidies up (the worker does it later otherwise)
   },
 };
+
+/** Have the worker register a stored routine with the host, as it is stored (worker.ts `recipes.routine.arm.v1`). */
+const arm = (id: string) => mini.call("recipes.routine.arm.v1", { id });
+
+/**
+ * Keep a routine that waits for something and register it: the worker knows what the host needs for each kind, and reads the
+ * stored one, so it is kept first. If it can't be registered, the one before it goes back, with its schedule, or nothing stays.
+ */
+async function registerWhen(r: Routine, before: Routine | undefined): Promise<void> {
+  delete r.nextSlot;
+  await mini.kv.set(KEY.routine + r.id, r);
+  try {
+    await arm(r.id);
+  } catch (e) {
+    if (!before) {
+      await mini.kv.delete(KEY.routine + r.id).catch(() => {});
+      await arm(r.id).catch(() => {});
+    } else {
+      await mini.kv.set(KEY.routine + r.id, before).catch(() => {});
+      await (before.when ? arm(r.id) : mini.cap("schedule", "set", hostSchedule(before))).catch(() => {});
+    }
+    throw e;
+  }
+}
 
 /** The host's `schedule/set` input for a routine (the same as the worker's `hostSet`). */
 function hostSchedule(r: Routine) {
@@ -245,7 +297,7 @@ function hostSchedule(r: Routine) {
     action: FIRE_ACTION,
     input: { routineId: r.id },
     label: r.label,
-    enabled: r.enabled,
+    enabled: hostOn(r),
     pauseAfterFailures: PAUSE_AFTER_FAILURES,
   };
 }

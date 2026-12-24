@@ -20,7 +20,7 @@ export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "work", description: "Work: does the job and asks before it changes anything", argumentHint: "[request]", category: "mode" },
   { name: "vibe", description: "Vibe: keeps going in Mini, asks only before something leaves Mini or is deleted", argumentHint: "[request]", category: "mode" },
   { name: "plan", description: "Plan first: investigate read-only and propose a plan to approve", argumentHint: "[what to plan]", category: "mode" },
-  { name: "act", description: "Act: carry out the request (or the approved plan)", argumentHint: "[request]", category: "mode" },
+  { name: "act", description: "Work: carry out the request (or the approved plan)", argumentHint: "[request]", category: "mode" },
   { name: "review", description: "Review read-only and report findings", argumentHint: "[what to review]", category: "mode" },
   { name: "compact", description: "Summarize earlier messages to free up context", argumentHint: "[focus]", category: "context" },
   { name: "fork", description: "Copy this chat into a new one", argumentHint: "[title]", category: "session" },

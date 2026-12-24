@@ -28,7 +28,7 @@ export function selectionOrigin(tab: Pick<Tab, "url" | "title" | "private"> | nu
   return { url: tab.url, ...(tab.title ? { title: tab.title } : {}) };
 }
 
-/** Say it for this view. Returns a function that stops it. A shell double without the hook has nothing to tell. */
-export function watchReaderSelection(m: { ui?: { selectionFrom?(fn: (sel: { editable: boolean }) => SelectionOrigin | null): () => void } }): () => void {
-  return m.ui?.selectionFrom?.((sel) => selectionOrigin(activeTab.peek(), sel.editable)) ?? (() => {});
+/** Say it for this view. `pageOf` answers the page a tab shows: a saved copy on the Read later page is text of the page it was saved from (readLater.ts). Returns a function that stops it. A shell double without the hook has nothing to tell. */
+export function watchReaderSelection(m: { ui?: { selectionFrom?(fn: (sel: { editable: boolean }) => SelectionOrigin | null): () => void } }, pageOf: (t: Tab | null | undefined) => Tab | null | undefined = (t) => t): () => void {
+  return m.ui?.selectionFrom?.((sel) => selectionOrigin(pageOf(activeTab.peek()), sel.editable)) ?? (() => {});
 }

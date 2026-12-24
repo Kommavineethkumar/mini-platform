@@ -1,4 +1,5 @@
 import { Button, Checkbox, Icon, LinkButton, Pill, Popover } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { FileSnapshot, RewindConflict, RunCheckpoint } from "../core/types";
 import { runReceipt } from "../core/rewind-files";
@@ -162,7 +163,7 @@ export function receiptWords(files: readonly FileSnapshot[], n: number): { these
  * Review"), set as the run footer is (muted meta text, quiet links, middle dots). Undo asks once, naming what it will put
  * back as the receipt names it ("this note"); Review shows the plan item by item first. Things edited since are left alone.
  */
-export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
+export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCheckpoint; locked: boolean; /** One more link, and a line below, both gone once the changes are undone (afterChanges.tsx). */ see?: ComponentChildren; after?: ComponentChildren }) {
   const [at, setAt] = useState<{ x: number; y: number; id: string; controller: Controller; key: number } | null>(null);
   const openAt = useRef<typeof at>(null);
   const openNumber = useRef(0);
@@ -252,7 +253,7 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
   const question = !doable ? `Nothing can be put back.${leftAlone}`
     : edited ? `Put back ${doable} of ${words.counted(n)}?${leftAlone}`
       : `Put ${words.these} back to before this turn?`;
-  return (
+  return <>
     <div class="ag-rewind-row" ref={row}>
       <span class="ag-receipt">
         {what}
@@ -281,13 +282,15 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
               const next = { x: r.left, y: r.bottom + 4, id: cp.id, controller: c, key: ++openNumber.current };
               openAt.current = next; setAt(next);
             }}>Review</LinkButton>
+          {see}
         </>
       )}
       {note && <span class="muted" role="status">{note}</span>}
-      {at && at.id === cp.id && at.controller === c && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={closeReview}>
+      {at && at.id === cp.id && at.controller === c && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" role="dialog" modal onClose={closeReview}>
         <RewindPanel key={at.key} c={c} cp={cp} locked={locked}
           active={(writing = false) => openAt.current === at && (!writing || !active.current.locked)} />
       </Popover>}
     </div>
-  );
+    {!undone && after}
+  </>;
 }

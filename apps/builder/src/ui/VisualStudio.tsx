@@ -314,23 +314,25 @@ export function VisualStudio({
             <ToolbarButton kind="plain" onClick={() => setShowCode(!showCode)} pressed={showCode}>
               Code
             </ToolbarButton>
-            <ToolbarButton
-              kind="plain"
-              label="Zoom out"
-              onClick={() => setZoom(Math.max(25, zoom - 10))}
-            >
-              −
-            </ToolbarButton>
-            <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
-              {zoom}%
-            </ToolbarButton>
-            <ToolbarButton
-              kind="plain"
-              label="Zoom in"
-              onClick={() => setZoom(Math.min(200, zoom + 10))}
-            >
-              +
-            </ToolbarButton>
+            <span class="canvas-zoom">
+              <ToolbarButton
+                kind="plain"
+                label="Zoom out"
+                onClick={() => setZoom(Math.max(25, zoom - 10))}
+              >
+                −
+              </ToolbarButton>
+              <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
+                {zoom}%
+              </ToolbarButton>
+              <ToolbarButton
+                kind="plain"
+                label="Zoom in"
+                onClick={() => setZoom(Math.min(200, zoom + 10))}
+              >
+                +
+              </ToolbarButton>
+            </span>
             <ToolbarButton
               kind="primary"
               onClick={() => {

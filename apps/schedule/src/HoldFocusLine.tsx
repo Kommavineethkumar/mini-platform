@@ -2,6 +2,7 @@
 // offers one, and a press writes it as an Only me block, in the room the River's planned blocks go to. The undo is the River's
 // too: it takes the block back only while it is exactly as it was written.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import type { CollabRoom } from "@mini/sdk";
 import { Button, Icon, MenuItem, Popover } from "@mini/kit";
 import { FOCUS_LISTED, FOCUS_TITLE, bestStretch, focusBlock, focusStretches, holdLabel, stretchesSaid } from "./holdFocus";
@@ -27,9 +28,13 @@ export interface HoldFocusProps {
   hour12: boolean;
   /** Where a held block is written now: the Only me room, or the schedule itself when it is a local one. Null when neither is open. */
   roomNow: () => Room | null;
+  /** Another line has the place above the grid. This one gives way, unless it has something to say about its own last press. */
+  quiet?: boolean;
+  /** That line, when it is drawn in this place. */
+  instead?: ComponentChildren;
 }
 
-export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, othersSeeBusy, now, hour12, roomNow }: HoldFocusProps) {
+export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, othersSeeBusy, now, hour12, roomNow, quiet, instead }: HoldFocusProps) {
   const [held, setHeld] = useState<Held | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -93,6 +98,7 @@ export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, oth
     return { held: null, note: `Took “${FOCUS_TITLE}” back off, ${h.when}.` };
   }, "The block could not be taken back");
 
+  if (quiet && !held && !note) return <>{instead}</>;
   // A week that has passed has nothing left to hold.
   if (!held && !note && weekEnd <= today) return null;
   return (

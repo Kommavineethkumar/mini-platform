@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Field, Pill, Section, Select, Stat, Table, TextArea, ago, textPx } from "@mini/kit";
+import { Button, Card, Field, Pill, Section, Select, Stat, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, PageHead, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { can } from "../perms";
@@ -261,7 +261,7 @@ function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, j
           <span class="muted"> · {pool.queueDepth} waiting across all teams</span>
         </div>
         {full && <Note icon="clock">Your team's waiting share is full. This only depends on your team's own jobs, so another team's burst cannot cause it.</Note>}
-        <div class="muted" style={{ fontSize: textPx(12.5) }}>
+        <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>
           Runners: {pool.runners.length === 0 ? "none yet. Jobs wait until one is added." : pool.runners.map((r) => `${r.name} (${runnerState({ status: r.status, online: r.online }).label.toLowerCase()})`).join(", ")}
         </div>
         <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -300,7 +300,7 @@ function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, j
 }
 
 function JobTable({ jobs, stale, onCancel }: { jobs: ComputeJob[]; stale: boolean; onCancel: (j: ComputeJob) => void }) {
-  if (jobs.length === 0) return <div class="muted" style={{ fontSize: textPx(12.5) }}>{stale ? "No jobs in the last confirmed check." : "No jobs from your team yet."}</div>;
+  if (jobs.length === 0) return <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{stale ? "No jobs in the last confirmed check." : "No jobs from your team yet."}</div>;
   return (
     <Table label="Jobs" rows={jobs} columns={[
       { key: "k", title: "Kind", width: 130, render: (j) => <span class="mono">{j.kind}</span> },
@@ -370,7 +370,7 @@ function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; is
           { key: "l", title: "Seen", width: 90, render: (r) => <span class="muted">{r.lastSeen ? ago(r.lastSeen) : "never"}</span> },
           { key: "a", title: <span class="sr-only">Actions</span>, width: 90, align: "right" as const, render: (r) => r.status === "ready" ? <Button size="sm" onClick={() => run({ done: "Runner draining" }, () => api.drainComputeRunner(account, pool.id, r.id), onChange)}>Drain</Button> : null },
         ]} />
-        {pool.runners.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>No runners yet. Jobs wait until one is added.</div>}
+        {pool.runners.length === 0 && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No runners yet. Jobs wait until one is added.</div>}
         <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <b style={{ fontSize: "var(--fs-body)" }}>Add a runner</b>
           <Field label="Name" value={runnerName} onInput={setRunnerName} />

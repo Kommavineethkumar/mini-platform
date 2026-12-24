@@ -1,13 +1,17 @@
-// Even gaps (Labs, `labsGaps`, off by default): while a shape is moved among others in a row or a column, it also snaps
-// to the place where the space beside it matches a space already there: halfway between two neighbours, or one step
-// further along a row whose shapes are already evenly spaced. The equal spaces are marked while it is held, each with
-// its size, so a row of cards can be laid out evenly by hand without opening Distribute. Snapping only: nothing is
-// written to the board but where the shape is let go, as with any other snap.
+// Distances while moving (`labsGaps`, on unless turned off): while a shape is moved, the space to the nearest shape on each
+// side is marked with its size, and among others in a row or a column it also snaps to the place where the space beside
+// it matches a space already there: halfway between two neighbours, or one step further along a row whose shapes are
+// already evenly spaced. All the equal spaces of that row are then marked, so a row of cards can be laid out evenly by
+// hand without opening Distribute. Snapping only: nothing is written to the board but where the shape is let go.
+import { measureAround, type MeasureSpan } from "./measure";
 import type { Rect } from "./model";
 
-/** The Canvas app's own Labs switch (manifest setting `labsGaps`): only an explicit `true` turns it on. */
+/** The Canvas app's own switch (manifest setting `labsGaps`): only an explicit `false` turns it off. */
 export const gapsLab = (settings: unknown): boolean =>
-  !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsGaps === true;
+  !(settings && typeof settings === "object" && (settings as Record<string, unknown>).labsGaps === false);
+
+/** How far away, in screen pixels, a shape beside the one in hand still has its distance shown. */
+export const NEAR_PX = 240;
 
 /** A row or column with more shapes than this beside the one in hand is not looked at for gaps. */
 export const GAP_MAX_ROW = 200;
@@ -66,5 +70,30 @@ export function gapSnap(others: readonly Rect[], box: Rect, axis: Axis, reach: n
     offer(b.hi + gap, gap, [{ from: a.hi, to: b.lo, at: between }, { from: b.hi, to: b.hi + gap, at: midAcross(me, b) }]);
     offer(a.lo - gap - size, gap, [{ from: a.lo - gap, to: a.lo, at: midAcross(me, a) }, { from: a.hi, to: b.lo, at: between }]);
   }
-  return best;
+  return best && { ...best as GapSnap, spans: evenRun(row, me, best as GapSnap) };
+}
+
+/** Two spaces that differ by less than this read as the same one. */
+const SAME = 0.5;
+
+/** The spaces of the whole run the box joins, when its row goes on in the same step past the pair it matched; else that pair's. */
+function evenRun(row: readonly Seen[], me: Seen, g: GapSnap): GapSpan[] {
+  const at: Seen = { ...me, lo: me.lo + g.shift, hi: me.hi + g.shift };
+  const all = [...row, at].sort((a, b) => a.lo - b.lo || a.hi - b.hi), mine = all.indexOf(at), spans: GapSpan[] = [];
+  const even = (i: number): boolean => {
+    const a = all[i], b = all[i + 1];
+    if (!a || !b || Math.abs(b.lo - a.hi - g.size) >= SAME) return false;
+    spans.push({ from: a.hi, to: b.lo, at: b === at ? midAcross(b, a) : midAcross(a, b) });
+    return true;
+  };
+  for (let i = mine - 1; even(i); i--);
+  spans.reverse();
+  for (let i = mine; even(i); i++);
+  return spans.length > g.spans.length ? spans : g.spans;
+}
+
+/** The spaces from `box` to the nearest of `others` on each side, those within `reach`; none along an axis in `not`, which has its own marks. */
+export function nearSpans(others: readonly Rect[], box: Rect, reach: number, not: { x: boolean; y: boolean }): MeasureSpan[] {
+  const round = others.filter((o) => o.x < box.x + box.w + reach && o.x + o.w > box.x - reach && o.y < box.y + box.h + reach && o.y + o.h > box.y - reach);
+  return measureAround(box, round).filter((s) => s.size >= GAP_MIN && s.size <= reach && !(s.side === "left" || s.side === "right" ? not.x : not.y));
 }

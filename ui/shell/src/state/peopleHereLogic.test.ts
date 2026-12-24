@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { must } from "../testSupport";
 import { PRESENCE_TTL_MS, type PresenceEvent } from "./inboxLogic";
-import { FOLLOW_IDLE_MS, PEOPLE_TARGET, SESSIONS_MAX, applyPeople, followFront, followNext, followNote, followSays, idleWait, liveOf, mayName, parseLive, peopleIn, placeOf, prunePeople, startFollowing, wasLed, type Following, type Mine, type PeopleBook, type Person } from "./peopleHereLogic";
+import { FOLLOW_IDLE_MS, NAME_MAX, PEOPLE_TARGET, SESSIONS_MAX, applyPeople, followFront, followNext, followNote, followSays, idleWait, liveOf, mayName, openSays, parseLive, peopleAt, peopleIn, placeOf, prunePeople, reachedIn, startFollowing, wasLed, type Following, type Mine, type PeopleBook, type Person } from "./peopleHereLogic";
 
 const CANVAS = "dev.mini.canvas", NOW = 1_000_000;
 const NAMES: Record<string, string> = { [CANVAS]: "Canvas", "dev.mini.terminal": "Terminal", "dev.mini.off": "Off" };
@@ -22,6 +22,9 @@ describe("what this window says", () => {
   it("sends an item only as the app shared it, and nothing else about the pane", () => {
     expect(liveOf(mine({ item: { ...item, params: { path: "/home/me" }, url: "https://x" } as never }))).toEqual({ v: 1, since: 5, app: CANVAS, view: "main", key: "plan", title: "Sprint plan" });
     expect(liveOf(mine())).toEqual({ v: 1, since: 5, app: CANVAS });
+  });
+  it("sends nothing of who draws the faces", () => {
+    expect(Object.keys(liveOf(mine({ item: { appId: CANVAS, viewId: "main", key: "plan", title: "Sprint plan", ownPresence: true } as Mine["item"] })))).toEqual(["v", "since", "app", "view", "key", "title"]);
   });
   it("names no app that is private, personal, or not the team's", () => {
     for (const id of ["core", "dev.mini.vault", "dev.mini.capital"]) expect(liveOf(mine({ app: { id } }))).toEqual({ v: 1, since: 5 });
@@ -98,11 +101,42 @@ describe("who is here", () => {
     }
     expect(placeOf({})).toBe("Online");
   });
+  it("reaches only those in exactly this place, and only while they are heard from", () => {
+    const b = bookOf(beat({}), beat({ id: "bo", project: "acc/p1" }), beat({ id: "cy", ws: "acc/ws2" }), beat({ id: "di", org: "org2" }));
+    const reached = (ctx: object | undefined, at = NOW) => [...reachedIn(b, ctx as never, at)];
+    expect(reached(active)).toEqual(["priya"]);
+    expect(reached({ ...active, project: "acc/p1" })).toEqual(["bo"]);
+    expect(reached(active, NOW + PRESENCE_TTL_MS + 1)).toEqual([]);
+    for (const none of [undefined, { workspace: "personal" }]) expect(reached(none)).toEqual([]);
+  });
   it("adds teammates heard from elsewhere once, by name", () => {
     const got = peopleIn(bookOf(beat({ live: live() })), active as never, NOW, appOf, [{ id: "priya", name: "Priya", seenAt: 1 }, { id: "bo", name: "Bo", seenAt: 1 }]);
     expect(got.map((p) => [p.name, placeOf(p)])).toEqual([["Bo", "Online"], ["Priya", "Sprint plan in Canvas"]]);
   });
-  it("gives a person without a name a plain one", () => { expect(here(bookOf(beat({ name: "  " })))[0]?.name).toBe("A teammate"); });
+  it("gives a person without a name a plain one, and cuts one without end", () => {
+    expect(here(bookOf(beat({ name: "  " })))[0]?.name).toBe("A teammate");
+    expect(here(bookOf(beat({ name: "x".repeat(5000) })))[0]?.name).toHaveLength(NAME_MAX);
+  });
+});
+
+describe("who is at an item", () => {
+  const plan = { appId: CANVAS, key: "plan" };
+  const all = () => here(bookOf(beat({ live: live() }), beat({ id: "leo", name: "Leo", live: live() }), beat({ id: "bo", name: "Bo", live: live({ key: "budget" }) }), beat({ id: "cy", name: "Cy", live: { v: 1, since: 1 } })));
+  it("is whoever has that key open in that app, and nobody whose heartbeat does not say", () => {
+    expect(peopleAt(all(), plan).map((p) => p.name)).toEqual(["Leo", "Priya"]);
+    expect(peopleAt(all(), { ...plan, appId: "dev.mini.terminal" })).toEqual([]);
+  });
+  it("is the last answer again while the same people are there", () => {
+    const first = peopleAt(all(), plan);
+    expect(peopleAt(all(), plan, first)).toBe(first);
+    expect(peopleAt(all().slice(0, 2), plan, first)).not.toBe(first);
+  });
+  it("reads as a sentence, with three names at most", () => {
+    const say = (...names: string[]) => openSays(names.map((name) => ({ name })));
+    expect([say("Priya"), say("Priya", "Leo"), say("Priya", "Leo", "Ana"), say("Priya", "Leo", "Ana", "Bo"), say("Priya", "Leo", "Ana", "Bo", "Cy")]).toEqual([
+      "Priya has this open", "Priya and Leo have this open", "Priya, Leo and Ana have this open", "Priya, Leo, Ana and 1 other have this open", "Priya, Leo, Ana and 2 others have this open",
+    ]);
+  });
 });
 
 describe("following", () => {

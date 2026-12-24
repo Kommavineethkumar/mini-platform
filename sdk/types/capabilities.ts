@@ -7,7 +7,7 @@ export const CAPABILITY_IDS = [
   "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher",
+  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "web.pdf",
 ] as const;
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
@@ -33,12 +33,15 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "host.process": return { id, title: "Run programs", sentence: cmds.length ? `Run programs on this computer: ${join(cmds)}` : "Run programs on this computer", sensitive: true };
     case "net.fetch": {
       const wide = hosts.some((h) => h === "*" || h === "*.*");
-      return { id, title: "Network", sentence: hosts.length ? `Send and receive data with ${wide ? "any website" : join(hosts)}` : "Send and receive data over the internet", sensitive: wide || !hosts.length };
+      return { id, title: "Network", sentence: `${hosts.length ? `Send and receive data with ${wide ? "any website" : join(hosts)}` : "Send and receive data over the internet"}${k.askLocal === true ? " and, if you say yes each time, addresses on your own network" : ""}`, sensitive: wide || !hosts.length };
     }
+    // Not capabilities an app can ask for: what a person said always to while using one (crates/mini-host/src/net_ask.rs).
+    case "net.fetch.local": return { id, title: "An address on your own network", sentence: typeof k.at === "string" ? `Reach ${k.at} on your own network` : "Reach an address on your own network", sensitive: true };
+    case "vault.send": return { id, title: "Send a saved key", sentence: `Send ${typeof k.item === "string" && k.item ? `“${k.item}”` : "a saved key or password"}${typeof k.origin === "string" ? ` to ${k.origin.replace(/^https:\/\/(.*?)(?::443)?$/, "$1").replace(/^(http:.*):80$/, "$1")}` : ""}. It is never shown to the app`, sensitive: true };
     case "host.webview": return { id, title: "Web pages", sentence: "Show web pages inside Mini", sensitive: false };
     case "vault": return { id, title: "Vault", sentence: "Use saved logins and keys when you or a rule allows it. Secrets are never shown to the app", sensitive: true };
     case "model": return { id, title: "AI models", sentence: "Ask your connected AI models, using your keys", sensitive: false };
-    case "condense": return { id, title: "Shorten text", sentence: "Shorten text it shows you with your AI model, for display only", sensitive: false };
+    case "condense": return { id, title: "Shorten or translate text", sentence: "Shorten or translate text it shows you with your AI model, for display only", sensitive: false };
     case "actions.invoke": {
       // Narrowed with `actions` (mini_contract::invoke_scope): the same words as the host's install review.
       const only = list(k.actions);
@@ -48,6 +51,8 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
     case "shell.views": return { id, title: "Other apps", sentence: "Open other apps and hand them what to do", sensitive: false };
     case "schedule": return { id, title: "Schedule", sentence: "Run its own actions on a schedule while Mini is open", sensitive: false };
+    // The same words as the host's install review (crates/mini-host/src/apps.rs).
+    case "web.pdf": return { id, title: "PDFs from the web", sentence: "Save a PDF you choose, from a public web address or your Downloads, into the PDFs folder of your workspace", sensitive: false };
     case "speech": return { id, title: "Speech on this device", sentence: "Download speech models to this computer when you ask, and remove them", sensitive: false };
     case "device.microphone": return { id, title: "Microphone", sentence: "Use your microphone while you talk to it", sensitive: true };
     case "activity.read": return { id, title: "Activity log", sentence: "Read the activity log", sensitive: true };
@@ -77,9 +82,10 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "channels.send": return { id, title: "Messages to your chats", sentence: "Send you messages through your connected chat channels", sensitive: true };
     case "skills.write": return { id, title: "Save skills", sentence: "Save and change skills in your skills folder after you approve it", sensitive: true };
     case "shell.launcher": return { id, title: "Launcher", sentence: "Arrange your launcher and add commands to it. You are asked before one first runs", sensitive: false };
-    case "storage.person": return { id, title: "Your own data, across workspaces", sentence: "Keep data for you that other apps and the Agent can also reach, in every workspace", sensitive: true };
+    case "storage.person": return { id, title: "Your own data, across workspaces", sentence: "Keep its own data for you, the same in every workspace. Other apps cannot open it", sensitive: true };
     case "shell.sidebar": return { id, title: "Sidebar", sentence: "Add entries to Mini's sidebar", sensitive: false };
-    case "host.service": return { id, title: "Helper program", sentence: cmds.length ? `Keep a helper program running on this computer while you use it: ${join(cmds)}` : "Keep a helper program running on this computer while you use it", sensitive: true };
+    case "host.service": if (k.confined === true) return { id, title: "Its own program", sentence: `Run its own program on this computer${cmds.length ? ` with ${join(cmds)}` : ""}, kept to this app's own files and data, with no internet`, sensitive: true };
+      return { id, title: "Helper program", sentence: cmds.length ? `Keep a helper program running on this computer while you use it: ${join(cmds)}` : "Keep a helper program running on this computer while you use it", sensitive: true };
     // A name this version of Mini does not know (a newer app): say so and light it, so it is never shown as ordinary.
     default: return { id, title: id, sentence: `Not recognised by this version of Mini, so it cannot say what this reaches${reason ? `. The app says: ${reason}` : ""}`, sensitive: true };
   }
@@ -112,6 +118,8 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "skills.write": { local: true, programs: true },
   // A command it adds may run another app's action, which may hold a terminal, once the person agreed to it.
   "shell.launcher": { local: true, programs: true },
+  // It asks a site for a file. What it writes is a PDF under a new name, never a script.
+  "web.pdf": { local: false, programs: false },
 };
 const reachOf = (id: string) => (Object.hasOwn(CAPABILITY_REACH, id) ? CAPABILITY_REACH[id as CapId] : undefined);
 /** Whether nothing this request allows sends data over the network. False for an id this version does not know. */

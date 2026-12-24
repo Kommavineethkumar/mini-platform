@@ -1,5 +1,6 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx, Waiting } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
@@ -16,7 +17,7 @@ import { appTags, missingFor, missingLine } from "./appTags";
 import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
 import { agentInstalled, openAgentToBuild } from "../../state/builderHook";
-import { openApp } from "../../state/launcher";
+import { launcher, openApp } from "../../state/launcher";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { updateIsIn } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
@@ -37,7 +38,7 @@ import { ProbationNotes } from "./ProbationNotes";
 import { CatalogSources, CatalogSourcesDialog } from "./CatalogSources";
 import { LibraryMenu } from "./LibraryMenu";
 import { forgetViewed, readRecentViewed, rememberViewed } from "./recentViewed";
-import { SORT_OPTIONS, countLine, readSort, readView, saveSort, saveView, sortCatalog, type CatalogSort, type CatalogView } from "./catalogSort";
+import { INSTALLED_SORT_OPTIONS, SORT_OPTIONS, countLine, readInstalledSort, readSort, saveInstalledSort, sortInstalled, type InstalledSort, readView, saveSort, saveView, sortCatalog, type CatalogSort, type CatalogView } from "./catalogSort";
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
 import { activeContext, appInventoryRefresh, contexts, relaySessionId } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
@@ -52,8 +53,12 @@ import { blockLine, installedBlockNote } from "./blockLine";
 import { BlockWords } from "./BlockWords";
 import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
+import { InstalledRowActs } from "./InstalledRowActs";
 import { InstalledUseLine } from "./InstalledUseLine";
 import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { matchesPurpose, purposeChips, type PurposeFilter } from "./purposes";
+import { bestFirst, findIn, hitsIn, whyFound } from "./findApps";
+import { noteSeen } from "./newApps";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { labGroupId } from "../settings/labsGroups";
 
@@ -206,9 +211,16 @@ export function LibraryPage(props: PageProps) {
   };
   const [scope, setScope] = useState("all");
   const [kind, setKind] = useState<KindFilter>("all");
+  // One choice between what an app is for and what kind of thing it is: picking one lets go of the other.
+  const [purpose, setPurposeState] = useState<PurposeFilter>("all");
+  const pickPurpose = (v: PurposeFilter) => { setPurposeState(v); setKind("all"); };
+  const pickKind = (v: KindFilter) => { setKind(v); setPurposeState("all"); };
+  const [moreKinds, setMoreKinds] = useState(false);
   const [query, setQuery] = useState("");
   const [sort, setSortState] = useState<CatalogSort>(readSort);
   const setSort = (v: CatalogSort) => { setSortState(v); saveSort(v); };
+  const [installedSort, setInstalledSortState] = useState<InstalledSort>(readInstalledSort);
+  const setInstalledSort = (v: InstalledSort) => { setInstalledSortState(v); saveInstalledSort(v); };
   const [view, setViewState] = useState<CatalogView>(readView);
   const setView = (v: CatalogView) => { setViewState(v); saveView(v); };
   const [recentViewed, setRecentViewed] = useState<string[]>(readRecentViewed);
@@ -245,7 +257,7 @@ export function LibraryPage(props: PageProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   // A chip, a scope or another order puts other cards in the same places, so the panel settles for those too; a search never moves it.
-  useSettleSm(panel, tab === "installed" ? tab : [tab, streetMode, kind, scope, sort].join("|"));
+  useSettleSm(panel, tab === "installed" ? tab : [tab, streetMode, kind, purpose, scope, sort].join("|"));
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
   useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
@@ -303,7 +315,7 @@ export function LibraryPage(props: PageProps) {
   const unchecked = catalog.data?.uncheckedUpdates ?? [];
   const scopeOptions = scopeFilterOptions(tree.data);
   const scopeUnavailable = !!tree.data && scope.startsWith("org:") && !scopeOptions.some(o => o.value === scope);
-  const filtersActive = !!query.trim() || scope !== "all" || kind !== "all";
+  const filtersActive = !!query.trim() || scope !== "all" || kind !== "all" || purpose !== "all";
   const updates = useMemo(() => entries.filter(e => e.packageId === BROWSER_ID ? !!browserUpdate : e.updateAvailable)
     .map(e => e.packageId === BROWSER_ID && browserUpdate ? browserUpdate : e), [entries, browserUpdate]);
   const counts = useMemo(() => kindCounts(entries), [entries]);
@@ -324,7 +336,7 @@ export function LibraryPage(props: PageProps) {
     getNow(packToGet);
   }, [packToGet, props.params]); // eslint-disable-line react-hooks/exhaustive-deps
   // `library {tab: "apps", show: <package id>}` (Settings › Connected agents' "Add Platform tools") opens that app's details
-  // once the catalogue has it and it is not installed here. Nothing is installed: the person presses Get there.
+  // once the catalogue has it and it is not installed here. Nothing is installed: the person presses Install there.
   const showId = typeof p.show === "string" ? p.show : undefined;
   const shownFor = useRef<unknown>();
   useEffect(() => {
@@ -351,15 +363,27 @@ export function LibraryPage(props: PageProps) {
   }, [addId, entries, catalog.data, catalog.loading, checkingContext, props.params]); // eslint-disable-line react-hooks/exhaustive-deps
   // A kind with nothing in it is not a filter yet: its chip shows once it has apps, or while it is the one pressed.
   const kindChips = KIND_CHIPS.filter((c) => c.value === "all" || counts[c.value] > 0 || kind === c.value);
+  // What an app is for comes first in a long catalogue; its kinds (Services, Packs, Themes) wait behind "More kinds" in the same row.
+  const forChips = useMemo(() => purposeChips(entries), [entries]);
+  const kindRow = !forChips.length ? kindChips : moreKinds || kind !== "all" ? kindChips.filter((c) => c.value !== "all" && c.value !== "app") : [];
+  const hasMoreKinds = forChips.length > 0 && kindChips.some((c) => c.value !== "all" && c.value !== "app");
   const tabEntries = tab === "updates" ? updates : entries;
-  const shown = useMemo(() => filterCatalog(tabEntries, { tab: tab === "installed" ? "apps" : tab, scope, query, kind, tree: tree.data }) as RichEntry[], [tabEntries, tab, scope, query, kind, tree.data]);
+  const shown = useMemo(() => (filterCatalog(tabEntries, { tab: tab === "installed" ? "apps" : tab, scope, query, kind, tree: tree.data }) as RichEntry[]).filter((e) => matchesPurpose(e, purpose)), [tabEntries, tab, scope, query, kind, purpose, tree.data]);
   // Library › Apps: the order the person chose (kept on this device), and how many show out of how many.
   useEffect(() => { if (sort === "used") void loadUsage(); }, [sort]);
   const opens = useMemo(() => new Map((usageInfo.value?.apps ?? []).map((u) => [u.app, u.opens])), [usageInfo.value]); // eslint-disable-line react-hooks/exhaustive-deps
-  const listed = useMemo(() => (tab === "apps" ? sortCatalog(shown, sort, opens) : shown), [shown, sort, opens, tab]);
+  const listed = useMemo(() => (tab !== "apps" ? shown : sort === "suggested" && query.trim() ? bestFirst(shown, query) : sortCatalog(shown, sort, opens)), [shown, sort, opens, tab, query]);
   // Apps people here share that are not added yet: on top of the Apps tab, where someone told about one looks first.
-  const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" ? listed.filter((e) => isShared(e) && !e.installed && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, tree.data]);
-  const restListed = sharedHere.length ? listed.filter((e) => !sharedHere.includes(e)) : listed;
+  const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => isShared(e) && !e.installed && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, purpose, tree.data]);
+  // What came to the catalogue since this device first saw it: read from a full answer only, never from the quick local preview.
+  const newHere = useMemo(() => (catalog.data ? noteSeen(catalog.data.entries.map((e) => e.packageId)) : new Set<string>()), [catalog.data]);
+  const isNew = (e: RichEntry) => !e.installed && newHere.has(e.packageId);
+  const rest = sharedHere.length ? listed.filter((e) => !sharedHere.includes(e)) : listed;
+  // In the suggested order, what a person does not have yet comes first (the newest of it on top) and what they have follows. Another
+  // order, or a search, is one list. "Shared with you" has its own place above.
+  const split = tab === "apps" && sort === "suggested" && !query.trim() && rest.some((e) => e.installed) && rest.some((e) => !e.installed);
+  const toGet = split ? [...rest.filter(isNew), ...rest.filter((e) => !e.installed && !isNew(e))] : [];
+  const have = split ? rest.filter((e) => e.installed) : [];
   const appsTotal = useMemo(() => filterCatalog(entries, { tab: "apps", scope: "all", query: "", kind: "all", tree: tree.data }).length, [entries, tree.data]);
   // Recently viewed: an app whose details open goes to the front of the row (kept on this device).
   useEffect(() => { if (selected && tab === "apps" && entries.some((e) => catalogKey(e) === selected)) setRecentViewed(rememberViewed(selected)); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -373,7 +397,7 @@ export function LibraryPage(props: PageProps) {
     // "Change it by pointing" opens an app's settings at a section, with a row to light (frame/layoutEdit/pointFrame.ts).
     // Round one hundred and forty-five: Open in Library on a stopped widget also names the areas it stopped for (ids, never shown).
     const focus = typeof p.section === "string" ? { section: p.section, row: typeof p.row === "string" ? p.row : undefined, at: p.at, areas: focusAreas(p.areas) } : undefined;
-    // A wilted tile's "Remove…" (Apps that grow) opens the app's own Uninstall confirmation; nothing is removed without its press.
+    // A wilted tile's "Uninstall…" (Apps that grow) opens the app's own Uninstall confirmation; nothing is removed without its press.
     const askUninstall = p.ask === "uninstall" ? (p.at ?? true) : undefined;
     // Opened from a part that names rows of the app's settings: only those rows show until the person shows all (labs.point).
     const part = labPoint.value ? appPartFilterFrom(p) ?? undefined : undefined;
@@ -394,9 +418,9 @@ export function LibraryPage(props: PageProps) {
     getNow(e);
   };
   const getNow = (e: RichEntry, just = false) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e), missing: missingLine(missingFor(e, hostStatus.value?.capabilityAvailability)),
-    ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }) }),
+    ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }), about: e.summary || e.description }),
     // Someone here shared it: added for the person alone, without asking who it is for. Whoever may add it for a whole workspace still chooses.
-    ...(!e.installed && isShared(e) && (just || installScopes(tree.data).filter((o) => !o.disabled).length < 2) ? { shared: { by: e.publisher || "someone here" }, about: e.summary || e.description } : {}) });
+    ...(!e.installed && isShared(e) && (just || installScopes(tree.data).filter((o) => !o.disabled).length < 2) ? { shared: { by: e.publisher || "someone here" } } : {}) });
   const update = (e: RichEntry) => {
     if (catalog.error || !mayStartUpdate(e)) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
@@ -416,13 +440,14 @@ export function LibraryPage(props: PageProps) {
     return s.text === "On" || s.text === "Disabled" ? undefined : s;
   };
   const installedAll = dedupedApps(tree.data);
-  const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
+  const removeApp = (id: string) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() });
+  const installedApps = sortInstalled(installedAll.filter(({ app: a }) => findIn({ name: a.manifest.name, description: a.manifest.description, id: a.id, manifest: a.manifest }, query)), installedSort, launcher.recent.value, opens);
   const notices = installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => ({ a, n })));
 
   // With a search typed, the one next step is clearing it; with none, getting a first app.
   const installedEmpty = inventory ? null : query.trim()
     ? <Empty icon="search" title={`No installed apps match “${query.trim().length > 40 ? `${query.trim().slice(0, 39)}…` : query.trim()}”`} sub="Check the spelling, or look in the Apps tab." action={<Button onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}>Clear search</Button>} />
-    : <Empty icon="grid" title="No apps installed yet" sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
+    : <Empty icon="grid" title="No apps installed yet" sub="Install one from the Apps tab, or from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
   const body = () => {
     if (tab === "installed") {
       if (apps.loading && !apps.data) return <Loading />;
@@ -444,13 +469,20 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" kind={growView === "list" ? "" : "ghost"} pressed={growView === "list"} onClick={() => setGrowView("list")}>List</Button>
           </fieldset>}
           {growOn && growView === "garden" ? (installedApps.length ? <Garden list={installedApps} tiles={growTiles.value} preview={growPreview} counting={usageInfo.value?.enabled !== false}
-            onOpen={openSettings} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })}
+            onOpen={openSettings} onRemove={removeApp}
             onNotNow={snoozeGrowNudge} onStartOver={forgetGrow} /> : installedEmpty) :
-          (installedApps.length > 0 || !inventory) && <div class="lib-installed"><Table rows={installedApps}
+          (installedApps.length > 0 || !inventory) && <>
+          {/* One or two apps have no order to choose. */}
+          {installedApps.length > 2 && <div class="lib-meta">
+            <span class="lib-count muted" role="status" data-testid="installed-count">{countLine(installedApps.length, installedAll.length, !!query.trim())}</span>
+            <span style={{ flex: 1 }} />
+            <span class="lib-sort"><span class="muted" aria-hidden="true">Sort</span><Select<InstalledSort> width={140} ariaLabel="Sort installed apps" value={installedSort} onChange={setInstalledSort} options={INSTALLED_SORT_OPTIONS} /></span>
+          </div>}
+          <div class={`lib-installed${installedApps.every((x) => x.installs.length === 1) ? " is-plain" : ""}`}><Table rows={installedApps}
             empty={installedEmpty}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
-              { key: "app", title: "App", render: ({ app: a }) => <span data-app-row={a.id} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })} /></span></span> },
+              { key: "app", title: "App", render: ({ app: a }) => <span data-app-row={a.id} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={removeApp} /></span></span> },
               { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>{e.installs.map((i) => {
                 const blocked = i.active && !!blockedHostNotice(e.app);
                 // One copy that runs here is the usual case: plain words, so a coloured pill still means something needs a look.
@@ -463,7 +495,8 @@ export function LibraryPage(props: PageProps) {
               // With nothing to say about any app, the column is not there.
               ...(installedApps.some(({ app: a }) => statusOf(a)) ? [{ key: "status", title: "Status", render: ({ app: a }: (typeof installedApps)[number]) => { const s = statusOf(a); return s && <Pill kind={s.kind}>{s.text}</Pill>; } }] : []),
               { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span class="lib-on" role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
-            ]} /></div>}
+              { key: "acts", title: <span class="sr-only">Open or remove</span>, width: 110, align: "right", render: ({ app: a }) => <InstalledRowActs app={a} onSettings={openSettings} onRemove={removeApp} /> },
+            ]} /></div></>}
           {installedAll.some((e) => e.installs.length > 1) && <details class="set-disc"><summary>Some apps are installed more than once</summary>
             <p class="muted" style={{ fontSize: "var(--fs-sm)", margin: "var(--sp-1) 0 0" }}>Mini selects the most specific copy that is turned on. An incompatible copy stays selected but cannot run. Removing one copy never removes the others.</p></details>}
         </>
@@ -487,10 +520,10 @@ export function LibraryPage(props: PageProps) {
       if (unavailable) return unavailable;
       // One clear next step: with only a search typed, clearing the search; with a scope or kind picked too, clearing them all.
       const q = query.trim();
-      const onlySearch = !!q && scope === "all" && kind === "all";
+      const onlySearch = !!q && scope === "all" && kind === "all" && purpose === "all";
       return <Empty icon="search" title={filtersActive ? (q ? `No apps match “${q.length > 40 ? `${q.slice(0, 39)}…` : q}”` : "Nothing matches") : "The catalogue is empty"}
             sub={filtersActive ? (onlySearch ? "Check the spelling, or try a shorter word." : "Try another search, scope or kind.") : "No apps are available in this context yet."}
-            action={filtersActive ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); searchBox.current?.querySelector("input")?.focus(); }}>{onlySearch ? "Clear search" : "Clear filters"}</Button> : undefined} />;
+            action={filtersActive ? <Button onClick={() => { setQuery(""); setScope("all"); pickKind("all"); searchBox.current?.querySelector("input")?.focus(); }}>{onlySearch ? "Clear search" : "Clear filters"}</Button> : undefined} />;
     }
     if (tab === "updates") {
       const batchContext = !checkingContext && !catalog.loading && !catalog.error ? ctxKey : undefined;
@@ -502,11 +535,13 @@ export function LibraryPage(props: PageProps) {
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={listed} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={query} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
-    if (!sharedHere.length) return grid(listed);
+    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={query} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} isNew={isNew} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
+    const part = (id: string, title: string, list: RichEntry[]) => list.length > 0 && <section class="lib-shared" aria-labelledby={id}><h3 id={id}>{title}</h3>{grid(list, title)}</section>;
+    if (!sharedHere.length && !split) return grid(listed);
     return <>
-      <section class="lib-shared" aria-labelledby="lib-shared-h"><h3 id="lib-shared-h">Shared with you</h3>{grid(sharedHere, "Shared with you")}</section>
-      {restListed.length > 0 && <section class="lib-shared" aria-labelledby="lib-rest-h"><h3 id="lib-rest-h">Everything else</h3>{grid(restListed)}</section>}
+      {part("lib-shared-h", "Shared with you", sharedHere)}
+      {split ? <>{part("lib-get-h", "Apps you can add", toGet)}{part("lib-have-h", "Apps you have", have)}</>
+        : part("lib-rest-h", "Everything else", rest)}
     </>;
   };
 
@@ -535,9 +570,9 @@ export function LibraryPage(props: PageProps) {
             listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />
         </div></div>
         {/* The chips count the whole catalog, so on Updates ("26 apps" over "Everything is up to date") they only mislead; they stay while a kind is picked, to undo it. */}
-        {tab !== "installed" && (tab !== "updates" || kind !== "all") && (kindChips.length > 2 || kind !== "all") && (
+        {tab !== "installed" && (tab !== "updates" || kind !== "all" || purpose !== "all") && (forChips.length > 0 || kindChips.length > 2 || kind !== "all") && (
           // Left and Right (Home, End) move between the chips, so a keyboard person need not Tab through each one.
-          <div class="kind-chips" role="group" aria-label="Kind" onKeyDown={(ev) => {
+          <div class="kind-chips" role="group" aria-label={forChips.length ? "What the apps are for" : "Kind"} onKeyDown={(ev) => {
             const chips = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>(".kind-chip")];
             const at = chips.indexOf(ev.target as HTMLButtonElement);
             if (at < 0) return;
@@ -549,7 +584,10 @@ export function LibraryPage(props: PageProps) {
             ev.preventDefault();
             chips[next]?.focus();
           }}>
-            {kindChips.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num"> {counts[c.value]}</span></button>)}
+            {forChips.length > 0 && <button type="button" class="kind-chip" aria-pressed={purpose === "all" && kind === "all"} onClick={() => pickPurpose("all")}>All<span class="num"> {counts.all}</span></button>}
+            {forChips.map((c) => <button key={c.value} type="button" class="kind-chip" aria-pressed={purpose === c.value} onClick={() => pickPurpose(c.value)}>{c.label}<span class="num"> {c.count}</span></button>)}
+            {kindRow.map((c) => <button key={c.value} type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => pickKind(c.value)}>{c.label}<span class="num"> {counts[c.value]}</span></button>)}
+            {hasMoreKinds && kind === "all" && <button type="button" class="kind-chip lib-more-kinds" aria-expanded={moreKinds} onClick={() => setMoreKinds(!moreKinds)}>{moreKinds ? "Fewer kinds" : "More kinds"}</button>}
           </div>
         )}
         {/* A standing notice is part of the page, not news: a note, so it is not read out on every visit. Its button names the app. */}
@@ -642,14 +680,16 @@ export function LibraryPage(props: PageProps) {
 /**
  * The catalogue as a grid of cards (NU7): one Tab stop, the arrows move in two dimensions over the rows as laid out (the
  * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
- * details. Tab from the focused card reaches its own Get or Update button, then leaves the grid.
+ * details. Tab from the focused card reaches its own Install or Update button, then leaves the grid.
  */
-export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query, label, view = "cards" }: {
+export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query, label, isNew, view = "cards" }: {
   label?: string;
   /** Cards, or one app to a line. The keys and what a row says and does are the same. */
   view?: CatalogView;
   /** The search typed in the Library: the part of each name it matches is marked. */
   query?: string;
+  /** Came to the catalogue in the last week (newApps.ts). */
+  isNew?: (e: RichEntry) => boolean;
   /** Every entry, filters aside: an add-on's foot names its host app from them (LIB-14). */
   all?: RichEntry[];
   /** The host's engines list (EUX1): an engine pack's card takes its size and availability from it. */
@@ -667,7 +707,7 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
       <div {...grid.props} class={view === "list" ? "lib-grid is-list" : "lib-grid"} role="list" aria-label={label ?? "Apps"}>
         {visible.map((e, i) => (
           <CatalogCard key={catalogKey(e)} list={view === "list"} entry={e} engine={enginePackView(e, engines)} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
-            query={query} tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
+            query={query} fresh={isNew?.(e)} tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
         ))}
       </div>
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}
@@ -675,11 +715,12 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
   );
 }
 
-/** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Get and Update sit above. */
-function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate, query }: {
+/** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Install and Update sit above. */
+function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate, query, fresh }: {
   /** One line of the list: a smaller icon. */
   list?: boolean;
   query?: string;
+  fresh?: boolean;
   entry: WithSaved<RichEntry>; engine?: EnginePackView; all: RichEntry[]; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
   mayStartUpdate?: () => boolean;
 }) {
@@ -691,10 +732,11 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
   // An app that is here and has a screen opens from its own card; only one without a screen, or switched off, just says Installed.
   const openButton = installedApp?.enabled && installedApp.manifest.views?.length
     ? <Button size="sm" label={`Open ${e.name}`} tabIndex={tabIndex} onClick={() => openApp(installedApp)}>Open</Button> : null;
-  // LIB-23 (labs.libblocked): Blocked or Yanked with who and when, and a plain line in place of Get.
+  // LIB-23 (labs.libblocked): Blocked or Yanked with who and when, and a plain line in place of Install.
   const block = labLibBlocked.value && !dev ? blockLine(e, installedApp) : undefined;
   // An engine pack's card already says what it is and whether it runs here; its asks are on the details sheet.
   const can = engine ? undefined : canSummary(e);
+  const why = whyFound(e, query);
   const tags = appTags(e, hostStatus.value?.capabilityAvailability);
   // One update control per card: when the "Update" button (review flow) shows, the one-click icon steps aside.
   // It is still on the launcher tile, the sidebar and the Updates tab rows; UpdateStatus below still shows progress and retry.
@@ -706,7 +748,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={list ? 28 : 40} />
         <div class="lib-name">
           <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t"><Hit text={engine?.label ?? e.name} query={query} /></span></button>
-          <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
+          <div id={`${id}-by`} class="lib-by muted">{fresh && <><span class="lib-new">New</span> · </>}{entryByline(e, tree)}</div>
         </div>
         {showUpdate && !updateButton && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} quiet="failure" />}
         {block ? <>
@@ -721,10 +763,10 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
             : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
             : engine ? <Button size="sm" label={`Set up ${engine.label} in Settings, Browser engine`} tabIndex={tabIndex} onClick={onGet}>Set up</Button>
             : e.savedAt ? <Pill kind="warn">Offline</Pill>
-            : <Button size="sm" label={`Get ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Get</Button>}
+            : <Button size="sm" label={`Install ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Install</Button>}
         </>}
       </div>
-      <div id={`${id}-sum`} class="lib-sum muted">{e.summary || e.description}</div>
+      <div id={`${id}-sum`} class="lib-sum muted">{why && <span class="lib-why"><Hit text={why} query={query} />. </span>}<Hit text={e.summary || e.description || ""} query={query} /></div>
       {engine && <EngineFacts engine={engine} />}
       {e.installed && !dev && showUpdate && <UpdateStatus appId={e.packageId} name={e.name} offer={offer} mayStart={mayStartUpdate} />}
       {block && <BlockWords id={`${id}-blk`} block={block} />}
@@ -762,10 +804,10 @@ function CardsLoading() {
   );
 }
 
-/** A name with the first part the search matches marked, so a person sees why a card is in the results. */
+/** A text with the parts the search meets marked, so a person sees why a card is in the results. */
 function Hit({ text, query }: { text: string; query?: string }) {
-  const q = query?.trim().toLowerCase();
-  const at = q ? text.toLowerCase().indexOf(q) : -1;
-  if (!q || at < 0) return <>{text}</>;
-  return <>{text.slice(0, at)}<mark class="lib-hit">{text.slice(at, at + q.length)}</mark>{text.slice(at + q.length)}</>;
+  const out: ComponentChildren[] = [];
+  let at = 0;
+  for (const [from, to] of hitsIn(text, query)) { out.push(text.slice(at, from), <mark key={from} class="lib-hit">{text.slice(from, to)}</mark>); at = to; }
+  return <>{out}{text.slice(at)}</>;
 }

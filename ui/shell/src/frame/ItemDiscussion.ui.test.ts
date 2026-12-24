@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Item discussions end to end in the shell, against a small stand-in for the Portal: the sheet (read, write, mention, resolve, hand
-// over, the list), the count in a pane's header, live changes from teammates, a viewer, a lost connection, and the inbox.
+// over, what comes of a comment, a question with answers, the list), the count in a pane's header, live changes from teammates, a viewer, a lost connection, and the inbox.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -10,8 +10,11 @@ import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsFo
 import { inboxItems, openInboxItem } from "../state/inbox";
 import { toItems } from "../state/inboxLogic";
 import { apps, contexts, eventTaps, focusedId, layout, toasts } from "../state/store";
+import { askId, askValue, pickId, pickValue } from "../state/itemQuestionLogic";
+import { resetQuestionsForTests } from "../state/itemQuestions";
+import { resetStatusForTests, wireStatus } from "../state/teamStatus";
 import { DiscussionButton } from "./DiscussionButton";
-import { DISCUSS, HAND_OVER, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
+import { COPY_LINK, DISCUSS, HAND_OVER, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
 import { ItemDiscussion } from "./ItemDiscussion";
 
 const CANVAS = "dev.mini.canvas";
@@ -23,6 +26,8 @@ const NO_BODY = { title: "", scope: { kind: "", id: "" }, body: "", ops: [] } as
 const portal = vi.hoisted(() => ({
   convs: [] as Conv[], room: new Map<string, { value: unknown; seq: number }>(), head: 0, log: [] as string[],
   offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
+  tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>,
+  picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false,
 }));
 /** What must be there, or the test stops here. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -40,6 +45,13 @@ vi.mock("../api/client", async (orig) => {
     const people = /people\?limit=20(?:&q=(.*))?$/.exec(path);
     if (people) return { people: Object.entries(NAMES).map(([a, name]) => ({ userId: a.slice(5), name })).filter((p) => p.name.toLowerCase().includes(decodeURIComponent(people[1] ?? "").toLowerCase())) };
     if (path.includes("/notifications")) return {};
+    if (path.startsWith("workspaces/ws/board")) return json({ tasks: [], people: portal.people });
+    if (path === "workspaces/ws/tasks" && method === "POST") {
+      if (portal.noTasks === "refused") throw new m.HostError(400, { code: "invalid_input", message: "Priya cannot work on this board: Priya is not a member of it." } as never);
+      if (portal.noTasks === "lost") throw new m.HostError(502, { code: "upstream_error", message: "no answer" } as never);
+      portal.tasks.push(json(body));
+      return { task: { id: `tsk_${portal.tasks.length}` } };
+    }
     if (path === "orgs/org/conversations" && method === "POST") {
       if (portal.viewer) throw readOnly();
       let c = portal.convs.find((x) => x.title === body.title && x.scope.id === body.scope.id);
@@ -62,6 +74,19 @@ vi.mock("../api/client", async (orig) => {
   };
   const req = async (method: string, path: string, body = NO_BODY) => {
     if (portal.offline) throw new TypeError("Failed to fetch");
+    if (path.includes("/status")) return json({ head: 1, entries: portal.status });
+    if (path.includes("/picks")) {
+      if (portal.noPicks) throw new TypeError("Failed to fetch");
+      if (method === "GET") return json({ head: portal.picksHead, entries: Object.fromEntries(portal.picks) });
+      if (portal.viewer) throw readOnly();
+      const out = { applied: [] as unknown[], rejected: [] as unknown[] };
+      for (const [i, op] of (body.ops as { op: string; id: string; value?: unknown; ifSeq?: number }[]).entries()) {
+        if (op.ifSeq !== undefined && op.ifSeq !== (portal.picks.get(op.id)?.seq ?? 0)) { out.rejected.push({ i, code: "conflict" }); continue; }
+        if (op.op === "del") { portal.picks.delete(op.id); portal.picksHead++; } else portal.picks.set(op.id, { value: json(op.value), seq: ++portal.picksHead, by: "u_me", at: Date.now() });
+        out.applied.push({ i, seq: portal.picksHead });
+      }
+      return out;
+    }
     if (!path.includes("/items")) return {};
     if (method === "GET") return json({ head: portal.head, entries: Object.fromEntries([...portal.room].map(([id, e]) => [id, { ...e, by: "u_priya", at: 1 }])) });
     portal.conflict?.(); portal.conflict = null;
@@ -122,17 +147,17 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null });
+  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, picks: new Map(), picksHead: 0, noPicks: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
-  apps.value = [{ id: CANVAS, enabled: true, scope: { kind: "local" }, manifest: { id: CANVAS, name: "Canvas", capabilities: [], views: [{ id: "main", title: "Canvas", slots: ["pane"] }] } }] as never;
+  apps.value = [{ id: CANVAS, enabled: true, scope: { kind: "local" }, manifest: { id: CANVAS, name: "Canvas", entry: { ui: "ui/index.html" }, capabilities: [], views: [{ id: "main", title: "Canvas", slots: ["pane"] }] } }] as never;
   toasts.value = [];
 });
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = [];
-  await act(async () => { resetDiscussionsForTests(); contexts.value = null; });
+  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); resetQuestionsForTests(); contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
 });
@@ -246,6 +271,23 @@ describe("writing", () => {
     expect(said()).toEqual(["Over to @Priya"]);
   });
 
+  it("opened to mention somebody, puts them in the comment being written, once for each time it was asked", async () => {
+    const priya = { id: "u_priya", name: "Priya" };
+    await show(); await open({ mention: priya });
+    expect([box().value, document.activeElement, box().selectionStart]).toEqual(["@Priya ", box(), 7]);
+    await type(box(), "@Priya see page 2,");
+    await open({ mention: priya });
+    expect(box().value).toBe("@Priya see page 2,");
+    await open({ mention: { id: "u_dev", name: "Dev" } });
+    expect([box().value, box().selectionStart]).toEqual(["@Priya see page 2, @Dev ", 24]);
+    await press(box(), "Enter");
+    expect(portal.convs[0].messages[0].body).toBe("@{user:u_priya} see page 2, @{user:u_dev}");
+    expect(box().value).toBe("");
+    // From the hand-over it comes back to writing.
+    await open({ hand: true }); await open({ mention: priya });
+    expect(box().value).toBe("@Priya ");
+  });
+
   it("keeps the words when it could not be sent, and sends them once on Try again", async () => {
     await show(); await open();
     await type(box(), "Keep me");
@@ -270,6 +312,65 @@ describe("writing", () => {
     await type(box(), "Mine");
     await press(box(), "Enter");
     expect(entry()).toMatchObject({ lastSeq: 2, count: 2, lastBy: "u_me", resolved: { by: "u_priya" } });
+  });
+});
+
+describe("a link to an item in a comment", () => {
+  const to = (key: string, more = "&ws=ws") => `mini://open?app=${CANVAS}&item=${key}${more}`;
+  const chips = () => [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-text .idisc-item")];
+  const openItems = () => layout.value.items.map((i) => i.params).filter(Boolean);
+
+  it("reads as the item, by the name this computer has for it, and opens it with its key alone", async () => {
+    talk("budget", ["x"], "Budget 2027");
+    talk("launch", [`See ${to("budget")}, then ${to("launch")}.`]);
+    await show(); await open();
+    expect(said()).toEqual(["See Budget 2027 · Canvas, then Launch plan · Canvas."]);
+    expect(chips().map((b) => [b.type, b.getAttribute("aria-label")])).toEqual([["button", "Open Budget 2027 in Canvas"], ["button", "Open Launch plan in Canvas"]]);
+    await click(chips()[0]);
+    expect(openItems()).toEqual([{ sharedItem: "budget" }]);
+    expect(toasts.value).toEqual([]);
+  });
+
+  it("says only which app when nobody here knows the name, and never shows the key", async () => {
+    talk("launch", [to("brd_9f2")]);
+    await show(); await open();
+    expect(said()).toEqual(["An item in Canvas"]);
+    expect(chips()[0].getAttribute("aria-label")).toBe("Open an item in Canvas");
+    expect(must(sheet().querySelector(".idisc-text")).outerHTML).not.toContain("brd_9f2");
+  });
+
+  it("refuses a workspace the reader is not in when pressed, and gives no name for it", async () => {
+    talk("launch", [to("launch", "&ws=ws_other")]);
+    await show(); await open();
+    expect(said()).toEqual(["An item in Canvas"]);
+    await click(chips()[0]); await flush();
+    // What opens a link is loaded on the first press, which takes longer than a flush on a busy computer
+    await vi.waitFor(() => expect(toasts.value.map((t) => t.text)).toEqual(["That link is for a workspace you are not in."]), 4000);
+    expect(openItems()).toEqual([]);
+  });
+
+  it.each([
+    ["too long", to("k".repeat(121))],
+    ["a control character", to("a%00b")],
+    ["a param said twice", `${to("a")}&ws=ws2`],
+    ["a param of the app's own", to("a", "&go=s1:2")],
+    ["a page of Mini", "mini://open?app=core&item=a"],
+    ["markup round it", `<a href=x onclick=y>mini://open?app=${CANVAS}</a>`],
+  ])("stays the text it was when it is not a right link: %s", async (_what, text) => {
+    talk("launch", [text]);
+    await show(); await open();
+    expect(chips()).toEqual([]);
+    expect(said()).toEqual([text]);
+    expect(must(sheet().querySelector(".idisc-text")).querySelector("a, b, img")).toBeNull();
+  });
+
+  it("goes in the box as plain text", async () => {
+    await show(); await open();
+    await type(box(), to("launch"));
+    expect(box().value).toBe(to("launch"));
+    await press(box(), "Enter");
+    expect(portal.convs[0].messages[0].body).toBe(to("launch"));
+    expect(said()).toEqual(["Launch plan · Canvas"]);
   });
 });
 
@@ -349,6 +450,28 @@ describe("resolving and handing over", () => {
     expect(must(entry()).with).toBeUndefined();
   });
 
+  it("says under the choice what the person says of themselves, and stops nobody", async () => {
+    portal.status = { "status:u_priya": { value: { v: 1, text: "Back on Monday", at: 1 }, seq: 1, by: "u_priya", at: 1 }, "status:u_dev": { value: { v: 1, text: "Gone", at: 1 }, seq: 1, by: "u_priya", at: 1 } };
+    const hint = () => must(sheet().querySelector(".idisc-says")).textContent;
+    await show(); await act(async () => { wireStatus(); }); await open({ hand: true });
+    await flush(200);
+    const pick = (name: string) => click([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")?.textContent === name));
+    expect(hint()).toBe("");
+    await pick("Priya");
+    expect(hint()).toBe("Priya says: Back on Monday");
+    // Dev's was written by somebody else.
+    await pick("Dev");
+    expect(hint()).toBe("");
+    await pick("Priya");
+    await click(button("Hand over", sheet()));
+    expect(entry()).toMatchObject({ with: { to: "u_priya" } });
+    // The same beside a mention, while the name is in the words.
+    await type(box(), "Over to @pri"); await flush(200); await press(box(), "Tab");
+    expect(hint()).toBe("Priya says: Back on Monday");
+    await type(box(), "Over to nobody");
+    expect(hint()).toBe("");
+  });
+
   it("lets the one who has it say Done, and posts nothing for it", async () => {
     const c = talk("launch", ["Hi"]);
     note("launch", { conversation: c.id, with: { to: "u_me", toName: "Sara", by: "u_priya", byName: "Priya", at: 1 } });
@@ -365,6 +488,17 @@ describe("resolving and handing over", () => {
     await click([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")?.textContent === "Omar"));
     await click(button("Hand over", sheet()));
     expect(toasts.value[0].text).toBe("Omar cannot open this workspace, so they were not told.");
+    expect(entry()).toMatchObject({ title: "Launch plan", count: 1 });
+    expect(entry()?.with).toBeUndefined();
+  });
+
+  it("says who a mention did not reach", async () => {
+    await show(); await open();
+    await type(box(), "Hi @Om"); await flush(200);
+    await press(box(), "Enter");
+    await press(box(), "Enter");
+    expect(portal.convs[0].messages[0].body).toBe("Hi @{user:u_out}");
+    expect(toasts.value.map((t) => t.text)).toEqual(["Omar cannot open this workspace, so they were not told."]);
   });
 
   it("keeps the choice and the note when it fails, and a retry tells them once", async () => {
@@ -380,12 +514,380 @@ describe("resolving and handing over", () => {
   });
 });
 
+const messages = () => [...sheet().querySelectorAll<HTMLElement>(".idisc-msg")];
+/** Open a comment's menu and press a row in it. */
+const choose = async (n: number, words: string) => {
+  await click(must(messages()[n].querySelector<HTMLButtonElement>(".idisc-more")));
+  await click([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.querySelector(".t")?.textContent?.startsWith(words)));
+  await flush(10);
+};
+const lines = () => [...sheet().querySelectorAll<HTMLElement>(".idisc-dec")].map((x) => x.textContent?.trim());
+const decision = (id: string, seq: number, text: string, at = Date.now(), over = {}) => ({ id, seq, text, by: "u_priya", byName: "Priya", at, ...over });
+const today = () => new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
+describe("what was decided", () => {
+  it("names the agent that marked it for somebody, and keeps that through Undo", async () => {
+    const c = talk("launch", ["Ship on Friday"]);
+    note("launch", { conversation: c.id, decided: [decision("mcnv_11", 1, "Ship on Friday", Date.now(), { via: "Claude" })] });
+    await show(); await open();
+    expect(lines()).toEqual([`Decided: Ship on Friday Priya via Claude, ${today()}`]);
+    await choose(0, "Not decided any more");
+    toasts.value.at(-1)?.onAction?.(); await flush(10);
+    expect(entry()).toMatchObject({ decided: [{ id: "mcnv_11", by: "u_priya", via: "Claude" }] });
+  });
+  it("is marked from a comment's menu, stands at the top for everyone, and leads back to the comment", async () => {
+    talk("launch", ["When?", "Ship on Friday, @{user:u_me}.\nReally."]);
+    await show(); await open();
+    expect(sheet().querySelector(".idisc-decs")).toBeNull();
+    await choose(1, "Mark as decided");
+    expect(entry()).toMatchObject({ count: 2, decided: [{ id: "mcnv_12", seq: 2, text: "Ship on Friday, @Sara. Really.", by: "u_me", byName: "Sara" }] });
+    expect(lines()).toEqual([`Decided: Ship on Friday, @Sara. Really. You, ${today()}`]);
+    expect(messages()[1].textContent).toContain("Decided");
+    await click(must(sheet().querySelector<HTMLButtonElement>("button.idisc-dec")));
+    expect(document.activeElement).toBe(messages()[1]);
+    expect(messages()[1].hasAttribute("data-lit")).toBe(true);
+    await act(async () => { box().focus(); });
+    expect(messages()[1].hasAttribute("data-lit")).toBe(false);
+    expect(messages()[1].hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("is taken off again, with Undo that puts back who marked it and when", async () => {
+    const c = talk("launch", ["Ship on Friday"]);
+    note("launch", { conversation: c.id, decided: [decision("mcnv_11", 1, "Ship on Friday", 1000)] });
+    await show(); await open();
+    await choose(0, "Not decided any more");
+    expect(must(entry())).not.toHaveProperty("decided");
+    expect(lines()).toEqual([]);
+    expect(toasts.value.at(-1)).toMatchObject({ text: "No longer marked as decided.", action: "Undo", undo: true });
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(); await flush();
+    expect(entry()).toMatchObject({ decided: [{ id: "mcnv_11", by: "u_priya", at: 1000 }] });
+  });
+
+  it("goes on top of a teammate's change that came first, and a full list takes no more", async () => {
+    const c = talk("launch", ["1", "2", "3", "4", "5", "6"]);
+    await show(); await open();
+    portal.conflict = () => { note("launch", { conversation: c.id, count: 6, lastSeq: 6, decided: [decision("mcnv_11", 1, "1", 1000)] }); };
+    await choose(1, "Mark as decided");
+    expect(entry()).toMatchObject({ decided: [{ id: "mcnv_12" }, { id: "mcnv_11" }] });
+    for (const n of [2, 3, 4]) await choose(n, "Mark as decided");
+    await choose(5, "Mark as decided");
+    expect((must(entry()) as { decided?: unknown[] }).decided).toHaveLength(5);
+    expect(toasts.value.at(-1)?.text).toBe("Not changed. This item has 5 decisions already. Take one off first.");
+    // Two in view, the rest a press away.
+    expect(lines()).toHaveLength(2);
+    await click(button("Show all 5 decisions", sheet()));
+    expect(lines()).toHaveLength(5);
+  });
+
+  it("shows the comment's own words, not what a teammate's Mini wrote in the index", async () => {
+    const c = talk("launch", ["We ship on Friday"]);
+    note("launch", { conversation: c.id, decided: [decision("mcnv_11", 1, "We never ship")] });
+    await show(); await open();
+    expect(lines()).toEqual([`Decided: We ship on Friday Priya, ${today()}`]);
+  });
+
+  it("looks for an older comment, goes back to it when pressed, and drops one that is not there", async () => {
+    const c = talk("launch", Array.from({ length: 170 }, (_, i) => `c${i + 1}`));
+    note("launch", { conversation: c.id, count: 170, lastSeq: 170, decided: [decision("mcnv_13", 3, "old"), decision("made-up", 4, "Pay Dev double")] });
+    await show(); await open(); await flush();
+    expect(lines()).toEqual([`Decided: c3 Priya, ${today()}`]);
+    expect((must(entry()) as { decided?: { id: string }[] }).decided?.map((d) => d.id)).toEqual(["mcnv_13"]);
+    expect(said()).toHaveLength(50);
+    await click(must(sheet().querySelector<HTMLButtonElement>("button.idisc-dec"))); await flush(); await flush(); await flush();
+    expect(said()[0]).toBe("c1");
+    expect((document.activeElement as HTMLElement).dataset.id).toBe("mcnv_13");
+  });
+
+  it("is read by a viewer, who cannot change it, and says it is a note where the comment cannot be read", async () => {
+    portal.viewer = true;
+    const c = talk("launch", ["Ship on Friday"]);
+    note("launch", { conversation: c.id, decided: [decision("mcnv_11", 1, "Ship on Friday")] });
+    await show("viewer"); await open();
+    expect(lines()).toEqual([`Decided: Ship on Friday Priya, ${today()}. This is a note of it; the comment itself cannot be read here.`]);
+    expect(sheet().querySelector("button.idisc-dec")).toBeNull();
+    const m = say(c, "user:u_priya", "Come in, @{user:u_me}");
+    await act(async () => { spoke(c, m); }); await flush(); await flush(); await flush();
+    expect(lines()).toEqual([`Decided: Ship on Friday Priya, ${today()}`]);
+    expect(sheet().querySelector(".idisc-more")).toBeNull();
+  });
+
+  it("has one stop for Tab on the comments, and the arrow keys go to the others", async () => {
+    talk("launch", ["a", "b", "c"]);
+    await show(); await open();
+    const all = [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-more")];
+    expect(all.map((b) => b.tabIndex)).toEqual([-1, -1, 0]);
+    expect(all[2].getAttribute("aria-label")).toBe("Options for Priya's comment");
+    await act(async () => { all[2].focus(); });
+    await press(all[2], "ArrowUp");
+    expect(document.activeElement).toBe(all[1]);
+    expect(all.map((b) => b.tabIndex)).toEqual([-1, 0, -1]);
+  });
+});
+
+describe("a question with answers", () => {
+  const BODY = "Blue or green?\n1. Blue\n2. Green";
+  const asks = (c: Conv, from = "user:u_priya", body = BODY) => say(c, from, body, { subject: "question" }) as { id: string; seq: number; conversation: string };
+  const answers = () => [...sheet().querySelectorAll<HTMLElement>(".idisc-ans")];
+  const names = () => answers().map((a) => a.getAttribute("aria-label"));
+  const field = (label: string) => must(sheet().querySelector<HTMLInputElement>(`[aria-label="${label}"]`));
+  /** A teammate's Mini writes in the room. */
+  const wrote = async (by: string, id: string, value: unknown) => {
+    const e = { value, seq: ++portal.picksHead, by, at: Date.now() };
+    portal.picks.set(id, e);
+    await act(async () => { emit("portal.collab.ops", { target: { kind: "room", id: "core/picks" }, data: { head: e.seq, ops: [{ op: "set", id, ...e }] } }); }); await flush();
+  };
+  const strip = () => [...sheet().querySelectorAll<HTMLButtonElement>("button.idisc-dec")].map((x) => x.textContent?.trim());
+
+  it("is asked from the composer: what was typed is the question, a third answer appears, and one message is sent", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await type(box(), "Blue or green?");
+    await click(button("Ask with answers", sheet()));
+    expect(document.activeElement).toBe(field("Question"));
+    expect(field("Question").value).toBe("Blue or green?");
+    expect(sheet().textContent).toContain("Everyone in Design sees who picked what.");
+    expect(must(button("Ask", sheet())).disabled).toBe(true);
+    await press(field("Question"), "Enter");
+    expect(document.activeElement).toBe(field("Answer 1"));
+    await type(field("Answer 1"), "Blue"); await type(field("Answer 2"), "blue");
+    expect(sheet().textContent).toContain("Two answers are the same.");
+    await type(field("Answer 2"), "Green");
+    expect(field("Answer 3").value).toBe("");
+    await click(button("Ask", sheet()));
+    expect(portal.convs[0].messages.at(-1)).toMatchObject({ body: BODY, subject: "question", from: "user:u_me" });
+    expect(portal.convs[0].messages).toHaveLength(2);
+    expect(entry()).toMatchObject({ count: 2 });
+    expect(portal.picks.get(askId("mcnv_12"))?.value).toEqual({ v: 1, conversation: "cnv_1", place: 2 });
+    expect(names()).toEqual(["Blue, no one yet", "Green, no one yet"]);
+    expect(box().value).toBe("");
+    // One's own question does not wait for oneself.
+    expect(strip()).toEqual([]);
+  });
+
+  it("keeps the words when it was not sent, sends them once, and gives a question without answers back as a comment", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await type(box(), "Blue?");
+    await click(button("Ask with answers", sheet()));
+    await press(field("Question"), "Escape");
+    expect(box().value).toBe("Blue?");
+    await click(button("Ask with answers", sheet()));
+    await type(field("Answer 1"), "Yes"); await type(field("Answer 2"), "No");
+    await click(button("Several", sheet()));
+    portal.offline = true;
+    await click(button("Ask", sheet()));
+    expect(sheet().querySelector('[role="alert"], .mini-error-note')?.textContent).toContain("Not asked.");
+    portal.offline = false;
+    await click(button("Cancel", sheet()));
+    expect(box().value).toBe("");
+    await click(button("Ask with answers", sheet()));
+    expect(field("Answer 2").value).toBe("No");
+    await click(button("Ask", sheet()));
+    expect(portal.convs[0].messages.map((m) => m.body)).toEqual(["Hi", "Blue?\n1. Yes\n2. No\nPick one or several."]);
+  });
+
+  it("stands first while it waits, is picked with one press, changed, and taken back", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c);
+    say(c, "user:u_priya", "And another thing");
+    note("launch", { conversation: c.id, count: 3, lastSeq: 3 });
+    await show(); await open();
+    expect(strip()).toEqual(["Priya asks: Blue or green?"]);
+    expect(said()).toEqual(["Hi", "Blue or green?", "And another thing"]);
+    expect(sheet().textContent).toContain("Pick one. Everyone in Design sees who picked what.");
+    await click(must(sheet().querySelector<HTMLButtonElement>("button.idisc-dec")));
+    expect((document.activeElement as HTMLElement).dataset.id).toBe(q.id);
+    await click(answers()[0]);
+    expect(portal.picks.get(pickId(q.id, "u_me"))?.value).toEqual({ v: 1, conversation: c.id, place: 2, picks: [0] });
+    expect(names()).toEqual(["Blue, 1: you", "Green, no one yet"]);
+    expect(answers().map((a) => a.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+    expect(strip()).toEqual([]);
+    expect(sheet().textContent).not.toContain("sees who picked what");
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1]));
+    await click(answers()[1]);
+    expect(names()).toEqual(["Blue, no one yet", "Green, 2: you and Priya"]);
+    await click(answers()[1]);
+    expect(names()).toEqual(["Blue, no one yet", "Green, 1: Priya"]);
+    expect(strip()).toEqual(["Priya asks: Blue or green?"]);
+    // It counts as the one comment it is.
+    expect(entry()).toMatchObject({ count: 3 });
+    expect(button("Close the question", sheet())).toBeUndefined();
+  });
+
+  it("ends as the last of several quick presses, and says so when a pick did not go through", async () => {
+    const c = talk("launch", []), q = asks(c);
+    note("launch", { conversation: c.id });
+    await show(); await open();
+    await act(async () => { answers()[0].click(); }); await act(async () => { answers()[1].click(); }); await flush(); await flush();
+    expect(portal.picks.get(pickId(q.id, "u_me"))?.value).toMatchObject({ picks: [1] });
+    portal.noPicks = true;
+    await click(answers()[0]);
+    expect(names()).toEqual(["Blue, no one yet", "Green, 1: you"]);
+    expect(sheet().textContent).toContain("Not changed. Mini cannot reach your team right now.");
+  });
+
+  it("does not believe an entry that says what somebody else picked, nor a closing by somebody else", async () => {
+    const c = talk("launch", []), q = asks(c);
+    note("launch", { conversation: c.id });
+    await show(); await open();
+    await wrote("u_dev", pickId(q.id, "u_priya"), pickValue(q, [0]));
+    await wrote("u_dev", askId(q.id), askValue(q, { people: 0 }));
+    expect(names()).toEqual(["Blue, no one yet", "Green, no one yet"]);
+    await wrote("u_dev", pickId(q.id, "u_dev"), pickValue(q, [0]));
+    expect(names()[0]).toMatch(/^Blue, 1: /);
+  });
+
+  it("is closed by whoever asked, says the result, and is marked as decided with the answer", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c, "user:u_me");
+    note("launch", { conversation: c.id, count: 2, lastSeq: 2 });
+    await show(); await open();
+    await click(answers()[1]);
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1]));
+    await wrote("u_dev", pickId(q.id, "u_leo"), pickValue(q, [0]));
+    expect(button("Mark as decided", sheet())).toBeUndefined();
+    await act(async () => { button("Close the question", sheet())?.focus(); });
+    await click(button("Close the question", sheet()));
+    expect(portal.picks.get(askId(q.id))?.value).toMatchObject({ closed: 2 });
+    expect(portal.picks.has(pickId(q.id, "u_leo"))).toBe(false);
+    expect(sheet().textContent).toContain("This question is closed. Green has the most: 2 of 2 people.");
+    expect(answers().map((a) => a.tagName)).toEqual(["DIV", "DIV"]);
+    expect(answers()[1].textContent).toBe("Green2You and Priya");
+    expect(document.activeElement).toBe(button("Mark as decided", sheet()));
+    await click(button("Mark as decided", sheet()));
+    expect(entry()).toMatchObject({ decided: [{ id: q.id, text: "Blue or green? Green" }] });
+    expect(strip()).toEqual([`Decided: Blue or green? Green You, ${today()}`]);
+    expect(button("Mark as decided", sheet())).toBeUndefined();
+    await act(async () => { toasts.value.find((x) => x.text === "The question is closed.")?.onAction?.(); }); await flush(); await flush();
+    expect(names()).toEqual(["Blue, no one yet", "Green, 2: you and Priya"]);
+  });
+
+  it("is found when many comments came after it, and what is left of one that is gone is taken out", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c);
+    for (let i = 0; i < 80; i++) say(c, "user:u_priya", `c${i}`);
+    note("launch", { conversation: c.id, count: 82, lastSeq: 82 });
+    const put = (id: string, value: unknown) => portal.picks.set(id, { value, seq: ++portal.picksHead, by: "u_priya", at: Date.now() });
+    put(askId(q.id), askValue(q as never));
+    put(askId("gone"), askValue({ ...q, id: "gone", seq: 5 } as never));
+    put(pickId("gone", "u_priya"), pickValue({ ...q, id: "gone", seq: 5 } as never, [0]));
+    await show(); await open(); await flush(); await flush();
+    expect(strip()).toEqual(["Priya asks: Blue or green?"]);
+    expect([...portal.picks.keys()]).toEqual([askId(q.id)]);
+    await click(must(sheet().querySelector<HTMLButtonElement>("button.idisc-dec"))); await flush(); await flush();
+    expect((document.activeElement as HTMLElement).dataset.id).toBe(q.id);
+  });
+
+  it("is read by a viewer, with the names in view and nothing to press", async () => {
+    portal.viewer = true;
+    const c = talk("launch", ["@{user:u_me}"]), q = asks(c);
+    note("launch", { conversation: c.id, count: 2, lastSeq: 2 });
+    portal.picks.set(pickId(q.id, "u_priya"), { value: pickValue(q as never, [0]), seq: ++portal.picksHead, by: "u_priya", at: Date.now() });
+    await show("viewer"); await open();
+    expect(answers().map((a) => a.textContent)).toEqual(["Blue1Priya", "Green0"]);
+    expect(sheet().querySelector("button.idisc-ans")).toBeNull();
+    expect(strip()).toEqual([]);
+    expect(button("Ask with answers", sheet())).toBeUndefined();
+  });
+
+  it("shows the question and says so when the picks cannot be read, and reads them on Try again", async () => {
+    const c = talk("launch", []); asks(c);
+    note("launch", { conversation: c.id });
+    portal.noPicks = true;
+    await show(); await open();
+    expect(answers().map((a) => a.textContent)).toEqual(["Blue", "Green"]);
+    expect(sheet().textContent).toContain("Mini cannot show what people picked right now.");
+    portal.noPicks = false;
+    await click(button("Try again", sheet()));
+    expect(names()).toEqual(["Blue, no one yet", "Green, no one yet"]);
+  });
+
+  it("is plain text when it was not sent as a question", async () => {
+    talk("launch", [BODY]);
+    await show(); await open();
+    expect(said()).toEqual([BODY]);
+    expect(answers()).toEqual([]);
+  });
+});
+
+describe("a task from a comment", () => {
+  const board = () => { apps.value = [...apps.value, { id: "dev.mini.teamboard", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.teamboard", name: "Team Board", entry: { ui: "ui/index.html" }, capabilities: [], views: [{ id: "main", title: "Board", slots: ["pane"] }] } }] as never; };
+  const title = () => must(sheet().querySelector<HTMLInputElement>('input[aria-label="Task"]'));
+  const person = (name: string) => [...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((x) => x.closest("label")?.textContent === name);
+
+  it("is not offered where Team Board is not on", async () => {
+    talk("launch", ["Do it"]);
+    await show(); await open();
+    await click(must(messages()[0].querySelector<HTMLButtonElement>(".idisc-more")));
+    expect([...document.querySelectorAll('[role="menuitem"] .t')].map((x) => x.textContent)).toEqual(["Mark as decided, Everyone in Design sees it"]);
+  });
+
+  it("asks first, makes one task with the way back to the item, and offers to open it", async () => {
+    board();
+    talk("launch", ["Draw the poster, @{user:u_me}\nIn two sizes"]);
+    await show(); await open();
+    await choose(0, "Make a task");
+    expect(document.activeElement).toBe(title());
+    expect(title().value).toBe("Draw the poster, @Sara In two sizes");
+    expect(person("No one yet")?.checked).toBe(true);
+    expect([...sheet().querySelectorAll('.idisc-pick label')].map((x) => x.textContent)).toEqual(["No one yet", "Sara (you)", "Priya"]);
+    expect(portal.tasks).toEqual([]);
+    await type(title(), "Draw the poster");
+    await click(person("Priya"));
+    await click(button("Make task", sheet()));
+    expect(portal.tasks).toEqual([{ title: "Draw the poster", assignee: "user:u_priya", notes: `From a comment by Priya on Launch plan in Canvas.\n\nDraw the poster, @Sara\nIn two sizes\n\nmini://open?app=${CANVAS}&item=launch&ws=ws` }]);
+    expect(messages()[0].textContent).toContain("Task made");
+    await flush(30);
+    expect(document.activeElement).toBe(messages()[0].querySelector(".idisc-more"));
+    await click(button("Open the task Draw the poster", sheet()));
+    expect(layout.value.items.find((i) => i.appId === "dev.mini.teamboard")?.params).toMatchObject({ workspace: "ws", task: "tsk_1" });
+  });
+
+  it("gives it to no one unless asked to, and Escape puts the form away and leaves the sheet", async () => {
+    board();
+    talk("launch", ["Do it"]);
+    await show(); await open();
+    await choose(0, "Make a task");
+    await press(title(), "Escape");
+    expect(sheet().querySelector('input[aria-label="Task"]')).toBeNull();
+    expect(discussionSheet.value).not.toBeNull();
+    await choose(0, "Make a task");
+    await click(button("Make task", sheet()));
+    expect(portal.tasks).toEqual([expect.not.objectContaining({ assignee: expect.anything() })]);
+  });
+
+  it("says why it was not made, and does not call a lost answer a failure", async () => {
+    board();
+    talk("launch", ["Do it now"]);
+    await show(); await open();
+    await choose(0, "Make a task");
+    portal.noTasks = "refused";
+    await click(button("Make task", sheet()));
+    expect(must(sheet().querySelector('[role="alert"]')).textContent).toBe("Not made. Priya cannot work on this board: Priya is not a member of it.");
+    expect(title().value).toBe("Do it now");
+    portal.noTasks = "lost";
+    await click(button("Make task", sheet()));
+    expect(must(sheet().querySelector('[role="alert"]')).textContent).toContain("may have been made");
+  });
+});
+
+describe("an item whose app has its own place to talk", () => {
+  it("offers no button, count, command to talk or hand-over, only the link, also where a discussion was started before", async () => {
+    talk("launch", ["Hi"]);
+    await show();
+    expect(button("Discuss Launch plan") ?? root.querySelector("button")).toBeTruthy();
+    expect(discussionPaletteCommands().length).toBeGreaterThan(0);
+    await act(async () => { sharedSaid("p", { appId: CANVAS, viewId: "main", key: "launch", title: "Launch plan", bound: team as never, discussion: false }); });
+    await flush();
+    expect(sharedInfoOf(view())).toEqual({ available: false, comments: 0, unread: 0, resolved: false });
+    expect(root.querySelector("button")).toBeNull();
+    expect(discussionPaletteCommands().map((c) => c.name)).toEqual(["discuss.copyLink"]);
+  });
+});
+
 describe("who may only look", () => {
-  it("is offered nothing on an item without a discussion", async () => {
+  it("is offered no discussion on an item without one, only the link to it", async () => {
     portal.viewer = true;
     await show("viewer");
     expect(sharedInfoOf(view()).available).toBe(false);
-    expect(discussionPaletteCommands()).toEqual([]);
+    expect(discussionPaletteCommands().map((r) => r.name)).toEqual([COPY_LINK]);
   });
 
   it("reads a discussion once mentioned, with no composer, and is told calmly before that", async () => {
@@ -400,7 +902,7 @@ describe("who may only look", () => {
     expect(sheet().textContent).toContain("You can read this discussion but not write in it.");
     expect(sheet().querySelector('textarea[aria-label="Comment"]')).toBeNull();
     for (const b of ["Resolve", "Hand over…"]) expect(button(b, sheet()), b).toBeUndefined();
-    expect(discussionPaletteCommands().map((r) => r.name)).toEqual([DISCUSS]);
+    expect(discussionPaletteCommands().map((r) => r.name)).toEqual([DISCUSS, COPY_LINK]);
   });
 });
 
@@ -426,12 +928,12 @@ describe("the list", () => {
     note("d", { conversation: d.id, resolved: { by: "u_priya", byName: "Priya", at: 1 } }, "Done thing");
     await show();
     await act(async () => { openDiscussionList(); }); await flush();
-    const rows = () => [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-row")];
-    expect(rows().map((r) => must(r.querySelector(".idisc-who")).textContent)).toEqual(["Copy", "Budget"]);
+    const rows = () => [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-list .mini-lr")];
+    expect(rows().map((r) => must(r.querySelector(".mini-lr-title")).textContent)).toEqual(["Copy", "Budget"]);
     expect(rows()[0].textContent).toContain("With you, from Priya");
     expect(rows()[0].textContent).toContain("2 comments, 2 unread");
     await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Resolved"));
-    expect(rows().map((r) => must(r.querySelector(".idisc-who")).textContent)).toEqual(["Done thing"]);
+    expect(rows().map((r) => must(r.querySelector(".mini-lr-title")).textContent)).toEqual(["Done thing"]);
     await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Open"));
     await click(rows()[0]);
     expect(layout.value.items.some((i) => i.appId === CANVAS && (i.params as { sharedItem?: string })?.sharedItem === "c")).toBe(true);
@@ -440,12 +942,31 @@ describe("the list", () => {
     expect(rows()).toHaveLength(2);
   });
 
+  it("shows what was decided, newest first, resolved items too, and only once there is something", async () => {
+    const choice = (words: string) => [...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === words);
+    talk("b", ["x"], "Budget");
+    await show();
+    await act(async () => { openDiscussionList(); }); await flush();
+    expect(choice("Decisions")).toBeUndefined();
+    const c = talk("c", ["Blue it is"], "Copy"), d = talk("d", ["Friday"], "Done thing");
+    note("c", { conversation: c.id, decided: [decision("mcnv_21", 1, "Blue it is", 2000)] }, "Copy");
+    await act(async () => { emit("portal.collab.ops", { target: { kind: "collab", id: "core/items" }, data: note("d", { conversation: d.id, resolved: { by: "u_priya", byName: "Priya", at: 1 }, decided: [decision("mcnv_31", 1, "Friday", 3000, { by: "u_me", byName: "Sara" })] }, "Done thing") }); }); await flush(); await flush();
+    await click(choice("Decisions"));
+    const rows = () => [...sheet().querySelectorAll<HTMLButtonElement>(".team-list .mini-lr")];
+    expect(rows().map((r) => must(r.querySelector(".mini-lr-title")).textContent)).toEqual(["Done thing", "Copy"]);
+    expect(rows()[0].textContent).toMatch(/Friday You, /);
+    expect(rows()[1].textContent).toMatch(/Blue it is Priya, /);
+    await click(rows()[1]);
+    expect(layout.value.items.some((i) => (i.params as { sharedItem?: string })?.sharedItem === "c")).toBe(true);
+    expect(said()).toEqual(["Blue it is"]);
+  });
+
   it("drops an entry a teammate's Mini wrote wrong", async () => {
     portal.room.set("junk", { value: { v: 1, app: CANVAS, key: "k", title: "<img>", conversation: "c", count: 1, lastSeq: 1, lastAt: 1, lastBy: "u" }, seq: ++portal.head });
     portal.room.set("junk2", { value: "nope", seq: ++portal.head });
     await show();
     await act(async () => { openDiscussionList(); }); await flush();
-    expect(sheet().querySelectorAll(".idisc-row")).toHaveLength(0);
+    expect(sheet().querySelectorAll(".idisc-list .mini-lr")).toHaveLength(0);
     expect(sheet().textContent).toContain("No open discussions");
   });
 });
@@ -457,7 +978,7 @@ describe("ways in", () => {
     expect(discussionSheet.value).toMatchObject({ mode: "item", hand: true, item: { key: "launch" } });
     expect(sharedAsked.value).toBeNull();
     await act(async () => { discussionSheet.value = null; focusedId.value = "p"; });
-    expect(discussionPaletteCommands().map((r) => r.title)).toEqual(["Discuss Launch plan", "Hand Launch plan to a teammate…"]);
+    expect(discussionPaletteCommands().map((r) => r.title)).toEqual(["Discuss Launch plan", "Hand Launch plan to a teammate…", "Copy link to Launch plan"]);
     await act(async () => { expect(runDiscussionCommand(DISCUSS)).toBe(true); });
     expect(discussionSheet.value).toMatchObject({ mode: "item" });
     await act(async () => { expect(runDiscussionCommand(HAND_OVER)).toBe(true); }); await flush();
@@ -471,6 +992,26 @@ describe("ways in", () => {
     expect(must(sheet().querySelector("h2")).textContent).toBe("Launch plan");
     expect(said()).toEqual(["Hi"]);
     expect(button("Open in Canvas", sheet())).toBeTruthy();
+  });
+
+  it("keeps the name of an item that is only known from its channel when the index lags behind", async () => {
+    const c = talk("elsewhere", ["One"], "Budget");
+    say(c, "user:u_priya", "Two");
+    await show();
+    await act(async () => { openDiscussion({ appId: CANVAS, key: "elsewhere", title: "", scope: view().scope }); }); await flush(); await flush();
+    expect(entry("elsewhere")).toMatchObject({ title: "Budget", lastSeq: 2 });
+  });
+
+  it("closes for a workspace that is only kept running out of sight, and says an item there is not on show", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    expect(button("Open in Canvas", sheet())).toBeUndefined();
+    await act(async () => {
+      layout.value = { mode: 1, items: [] } as never;
+      contexts.value = { ...contexts.value, active: { workspace: "home" }, local: [{ id: "home", name: "Home" }] } as never;
+    });
+    expect(sharedViews.value.has("p")).toBe(true);
+    expect(discussionSheet.value).toBeNull();
   });
 
   it("opens the item and its discussion from the inbox", async () => {

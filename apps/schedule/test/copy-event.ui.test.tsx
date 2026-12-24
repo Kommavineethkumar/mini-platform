@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, button, click, event, field, lab, me, press, root, row, setUp, tearDown, type } from "./labsHarness";
+import { asha, button, click, event, field, lab, me, need, press, root, row, setUp, tearDown, type } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -37,6 +37,7 @@ it("starts on the same day of the next week still to come, or beside a series on
 it("opens a new event with everything filled in, saves nothing until Create, and shows it", async () => {
   await start();
   await click(card("plan"), "Planning");
+  await press("More", need(document.querySelector(".mini-dialog"), "the dialog"));
   await press("Duplicate");
   expect(lab.shared.update).not.toHaveBeenCalled();
   expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
@@ -53,6 +54,7 @@ it("opens a new event with everything filled in, saves nothing until Create, and
 it("keeps a copy of an Only me event for the person alone, and of one they can only look at too", async () => {
   await start();
   await click(card("dentist"), "Dentist");
+  await press("More", need(document.querySelector(".mini-dialog"), "the dialog"));
   await press("Duplicate");
   await press("Create event");
   expect(lab.mine.rows).toHaveLength(2);
@@ -61,6 +63,7 @@ it("keeps a copy of an Only me event for the person alone, and of one they can o
   await vi.waitFor(() => expect(button("Previous week")).toBeTruthy());
   await press("Previous week");
   await click(card("plan"), "Planning");
+  await press("More", need(document.querySelector(".mini-dialog"), "the dialog"));
   await press("Duplicate");
   await press("Create event");
   expect(lab.mine.rows).toHaveLength(3);

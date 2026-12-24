@@ -101,6 +101,21 @@ SHOTS=/tmp/mini-desktop-shots KEEP=1 tools/desktop-check.sh
 
 Starts Xvfb and the real desktop app (WRY + WebKitGTK), opens a login page from a tiny local server, drives a native page in the Browser pane, opens the palette over it and checks the page is still shown and the pop-up is visible (occlusion), and **fails when WebKit logs a console error or security refusal** in the shell or any app frame. When `/usr/bin/google-chrome` exists it also installs the Chromium engine pack and checks that a signed-in cookie survives a switch from Built-in to Chromium and back; that step needs this real window, because under `mini serve` the Built-in engine is `available: false` (CONTRACT § 3.6). Use it for anything that touches CSP, the sandbox, native pages or window code, because headless Chrome behaves differently from WebKit. Screenshots go to `$SHOTS`. CI runs it on Linux with `WEBKIT_DISABLE_COMPOSITING_MODE=1`.
 
+### Looking at team features: `tools/team-window.mjs`
+
+```sh
+pnpm build && cargo build -p mini
+xvfb-run -a -s "-screen 0 1440x900x24" node tools/team-window.mjs --shot /tmp/team.png   # one picture
+DISPLAY=:0 node tools/team-window.mjs --apps dev.mini.notes,dev.mini.schedule            # stays open until Ctrl+C
+```
+
+Who is here, discussions, the team shelf and Home's team news draw nothing for a person alone, so they are easy to change without ever seeing them. This opens the real window for one person of a three-person workspace on a Portal of its own: two teammates are online, one of them in a note, with open and resolved discussions, something handed over and two things on the shelf. `--empty` gives the team with nothing shared yet, for the empty states. It is for looking, not a check, and it needs no Chrome.
+
+* A machine without a screen needs `xvfb-run` and the window's packages from `SETUP.md`. `mini` built without them has no window.
+* An official app's package must be the one built into the binary: after `pnpm build` changed one, run `cargo build -p mini` again, or its install is refused with `reserved_namespace`. A shell change alone needs only `MINI_DEV_UI=ui/shell/dist` and a rebuilt shell.
+* To read or press things from a script, start it with `WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:7990`. That address then lists the shell and every app frame, and each takes `Runtime.evaluate` over a WebSocket. `xdotool` gives real keys, presses and window sizes.
+* A test that needs the window beside its teammates can pass `window: true` for one person of `tools/e2e/two-people.ts`.
+
 There is no automated check of the macOS and Windows windows yet; verify those by hand when you change `mini-desktop` (`crates/mini-desktop/README.md` lists what to look at on each platform).
 
 ## 6. Shell quality checks

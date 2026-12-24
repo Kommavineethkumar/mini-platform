@@ -38,9 +38,9 @@ export function quarterFrom(ts: number): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), Math.ceil((d.getMinutes() + over) / STEP) * STEP).getTime();
 }
 
-/** The parts of a weekday's working hours that no span covers, none of them before `from`. A weekend has none. */
-export function openStretches(busy: Span[], dayStart: number, from: number): Span[] {
-  if (isWeekend(dayStart)) return [];
+/** The parts of a weekday's working hours that no span covers, none of them before `from`. A weekend has none, unless it was asked for (`anyDay`). */
+export function openStretches(busy: Span[], dayStart: number, from: number, anyDay = false): Span[] {
+  if (!anyDay && isWeekend(dayStart)) return [];
   const day = workDay(dayStart);
   const out: Span[] = [];
   let at = Math.max(day.from, from);

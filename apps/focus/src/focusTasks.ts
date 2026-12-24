@@ -3,6 +3,8 @@
 // FocusTasksView.tsx draws and asks, and this list only reads the board. What a block that ends does with its task is in
 // taskDone.ts.
 
+import { taskIdOf } from "./planned";
+
 export const TASKS_ACTION = "teamboard.tasks.list.v1";
 /** The `storage.kv` key that says which task the current block came from. */
 export const LINK_KEY = "focus.taskLink";
@@ -133,6 +135,12 @@ export function parseLink(v: unknown): TaskLink | undefined {
   return { startedAt: str(o.startedAt), taskId: str(o.taskId), place };
 }
 
+/** The link a block carries by itself, when it was started for a task by the Team board, Schedule or this screen. */
+export function linkOf(block: { startedAt?: string; linkedTaskId?: unknown; linkedPlace?: unknown } | undefined, fallback: TaskPlace | undefined): TaskLink | undefined {
+  const place = placeOf(block?.linkedPlace) ?? fallback, taskId = taskIdOf(block?.linkedTaskId);
+  return block?.startedAt && place && taskId ? { startedAt: block.startedAt, taskId, place } : undefined;
+}
+
 /**
  * What a link is to the block the timer reads: `yours` when it is that block's, `over` when that block was cancelled or a
  * later one has started (the link is then forgotten), and `wait` while the timer still reads an earlier block, or none.
@@ -145,16 +153,23 @@ export function linkTo(link: TaskLink, block: { startedAt?: string; status: stri
 
 // ------------------------------------------------------------------ a block set up from a task elsewhere in Mini
 
-/** The task a hand-off names. `place` is left out when it is not on a board of the workspace in front, so it gets no link. */
-export interface HandedTask { title: string; taskId: string; place?: TaskPlace }
+/**
+ * The task a hand-off names. `place` is left out when it is not on a board of the workspace in front, so it gets no link.
+ * `until` is when the time planned for it ends.
+ */
+export interface HandedTask { title: string; taskId: string; place?: TaskPlace; until?: number }
 
 const TITLE_MAX = 200;
 /** A hand-off older than this came back with a restored window, and the person did not just ask for it. */
 export const HANDED_MS = 10 * 60_000;
 
+/** The minutes a hand-off may ask for. */
+const isLength = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 10 && v <= 180;
+
 /**
- * View params that start from a task: `{ task: { id, title, place? }, at? }`, `at` being when it was sent (ms). Only these
- * fields are read. Null for anything else: a wrong id, no title, a place that is not one, or one sent more than 10 minutes ago.
+ * View params that start from a task: `{ task: { id, title, place? }, minutes?, at? }`, `at` being when it was sent (ms) and
+ * `minutes` how long from then a block for it should last. Only these fields are read, and `minutes` only when it is a length a
+ * block may have. Null for anything else: a wrong id, no title, a place that is not one, or one sent more than 10 minutes ago.
  */
 export function handedTask(params: unknown, here: TaskPlace | undefined, now: number): HandedTask | null {
   const p = rec(params), t = rec(p?.task);
@@ -165,5 +180,8 @@ export function handedTask(params: unknown, here: TaskPlace | undefined, now: nu
   const place = t.place === undefined ? here : placeOf(t.place);
   if (!place) return null;
   const cut = title.length <= TITLE_MAX ? title : title.slice(0, TITLE_MAX).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
-  return { title: cut, taskId: id, ...(place.workspace === here.workspace ? { place } : {}) };
+  return {
+    title: cut, taskId: id, ...(place.workspace === here.workspace ? { place } : {}),
+    ...(isLength(p.minutes) && typeof p.at === "number" ? { until: p.at + p.minutes * 60_000 } : {}),
+  };
 }

@@ -46,6 +46,17 @@ export function isBlocked(t: Pick<Task, "blocked" | "blockedBy" | "labels">): bo
   return blockedByServer(t) || hasBlockedLabel(t);
 }
 
+/**
+ * What another app hears about it: nothing where the board does not know (no word from the portal and no "blocked" label), and
+ * never that a finished task is held up.
+ */
+export function blockedFacts(t: Pick<Task, "blocked" | "blockedBy" | "labels" | "column">, doneColumn?: string): { blocked?: boolean; blockedBy?: string[] } {
+  const known = t.blocked !== undefined || t.blockedBy !== undefined || hasBlockedLabel(t);
+  if (!known) return {};
+  const blocked = t.column !== doneColumn && isBlocked(t), by = blocked ? openBlockers(t).map((b) => b.title) : [];
+  return { blocked, ...(by.length ? { blockedBy: by } : {}) };
+}
+
 export function isOverdue(t: Pick<Task, "due">, today: string): boolean {
   const d = daysUntil(t.due, today);
   return d !== null && d < 0;

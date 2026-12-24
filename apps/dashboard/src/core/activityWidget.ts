@@ -9,8 +9,8 @@ export function activityWidget(rows: unknown, limit = 5, now = Date.now()): Widg
   const items = parseActivity(list).filter((r) => r.kind !== "heartbeat").slice(0, Math.max(1, Math.min(20, limit)));
   if (!items.length) return { kind: "empty", title: "Recent activity", updatedAt: now, empty: { text: "Nothing has happened yet." } };
   return {
-    kind: "list", title: "Recent activity", updatedAt: now,
-    items: items.map((r) => ({ id: r.id, title: activityTitle(r), time: r.at, icon: r.result === "ok" ? "history" : "warn", ...(r.result === "ok" ? {} : { tint: "warn" as const }), private: true, open: { app: "core", view: "activity" } })),
+    kind: "list", title: "Recent activity", updatedAt: now, value: items.length, unit: "latest",
+    items: items.map((r) => ({ id: r.id, title: activityTitle(r), time: r.at, icon: r.result === "ok" ? "history" : "warn", ...(r.result === "ok" ? {} : { tint: "warn" as const }), private: true, open: { app: "core", view: "activity", params: { id: r.id } } })),
     footer: { text: "All activity", open: { app: "core", view: "activity" } },
   };
 }

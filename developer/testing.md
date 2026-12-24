@@ -6,7 +6,7 @@ Test an app in four layers, from fast and many to slow and few. The examples on 
 | --- | --- | --- | --- |
 | 1. Pure logic | Your rules are right | vitest | milliseconds |
 | 2. Worker actions with a fake `ctx` | Actions validate, store and return what the manifest promises | vitest | milliseconds |
-| 3. The view in a fake shell | The UI works in the sandboxed iframe with the real bridge | Headless Chrome + the dev host | seconds |
+| 3. The dev host | The UI works in the sandboxed iframe with the real bridge | Headless Chrome + the dev host | seconds |
 | 4. The real host | The package installs, the permissions review is right, `mini call` works | The real `mini` binary | tens of seconds |
 
 ## 1. Pure logic
@@ -80,16 +80,38 @@ Widget actions return a plain object, so test them like any action, and addition
 
 The Dashboard drops data that does not fit, so a shape error shows up as an empty card with no explanation. Catch it here. Also test the cases a card must survive: nothing stored yet, a huge value, and an empty list (return `kind: "empty"`).
 
-## 3. The view in a fake shell
+## 3. The dev host
 
-`tools/dev-host/server.mjs` is a stand-in for the host and the shell. It unpacks your `.minipkg`, serves it with the real Content-Security-Policy in the same sandboxed iframe, does the `hello` and `init` handshake, runs your worker's actions in Node, and implements `storage.kv`, `host.fs` and `host.pty`. It does not do approvals, `net.fetch`, `model`, `vault`, `host.webview`, accounts or the portal.
+`tools/dev-host/server.mjs` is a stand-in for the host and the shell. It unpacks your `.minipkg`, serves it with the real Content-Security-Policy in the same sandboxed iframe, does the `hello` and `init` handshake, runs your worker's actions in Node, and implements `storage.kv`, `host.fs`, `host.pty` and `net.fetch`, with a made-up `vault`. It does not do approvals, `model`, `host.webview`, accounts or the portal.
 
 ```sh
-pnpm --filter @mini-app/water build
-node tools/pack-apps.mjs --apps water
-node tools/dev-host/server.mjs --port 7411
-# open http://127.0.0.1:7411/shell?app=dev.acme.water&theme=dark&slot=pane
+node tools/dev-host/server.mjs --app apps/water --build "pnpm watch"
+# open http://127.0.0.1:7411
 ```
+
+It shows the app again after every save that builds. `--app` takes any folder, also one [outside the repository](outside.md). The page has four parts:
+
+* **Screen**: your view, wide, narrow or as a side panel, in light or dark. Toasts work, with their buttons.
+* **Widgets**: each widget at each of its sizes, drawn with Mini's own cards. What Mini could not draw is said in words.
+* **Launcher**: your commands with their arguments, and the screens they answer with.
+* **Data and access**: turn a capability off to see your app when the person said no, write what another app's action or a service answers, and read, change or reset what is stored.
+
+The log at the bottom has every action with its time, every error and your `ctx.log` lines.
+
+To start from the same scene every time, put a `dev.json` next to `manifest.json`. It is never part of the package.
+
+```json
+{
+  "data": { "item:a1": { "id": "a1", "title": "The Dispossessed" } },
+  "answers": {
+    "schedule.events.list.v1": { "events": [] },
+    "net.fetch/request": { "$error": { "code": "upstream_error", "message": "The site did not answer." } }
+  },
+  "refused": ["host.fs"]
+}
+```
+
+For a script there is a bare page with one view: `/shell?app=dev.acme.water&theme=dark&slot=pane`. Its query accepts `app`, `view`, `slot`, `theme`, `w`, `h` and `params` (JSON).
 
 The query takes `app`, `view`, `slot` (try `sidebar-panel` for the narrowest), `theme`, `w`, `h` and `params`. Use it to see your view in both themes and at narrow widths.
 

@@ -1,7 +1,7 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, EmptyPanel, Icon, IconButton, useAutoChunk, useListMotion } from "@mini/kit";
-import { canOpenInReader, canRetry, inProgress, nameWarning, sourceLine, statusLine, type Download } from "../core/downloads";
+import { canOpenInReader, canRetry, inProgress, nameWarning, sourceAddress, sourceLine, statusLine, type Download } from "../core/downloads";
 import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, restoreDownloads, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
 import { control, pages } from "../pages";
 import { pageLeftBy } from "../lookAgainPageSignIn";
@@ -12,6 +12,7 @@ import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
+import { ProjectOnlyRow, useProjectOnly } from "./ProjectOnly";
 import { fileSize, groupByDay, isFreshDownload } from "../core/downloadDays";
 import { DOWNLOAD_FILTERS, downloadFilterCounts, downloadKind, emptyFilterTitle, filterDownloads, type DownloadFilter } from "../core/downloadKinds";
 
@@ -21,18 +22,24 @@ const KIND_ICON = { documents: "doc", images: "image", media: "play", archives: 
 /** The search and kind chips show once the list is long enough to need them. */
 const FILTERS_FROM = 4;
 
+/** The addresses a download is of: the file's, and the page it started from while that is known. One from a private tab is in no project. */
+const pagesOf = (d: Download): readonly (string | undefined)[] => (d.private ? [] : [d.url, d.pageUrl]);
+const hasLocation = (d: Download) => !!d.path && d.state === "completed";
+
 /** What left the list, in words. The files themselves stay where they were saved. */
 export const takenText = (rows: readonly Download[]): string =>
   rows.length === 1 && rows[0] ? `Removed “${rows[0].name}” from the list.` : `Cleared ${rows.length} downloads from the list.`;
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
+  // Labs, Projects: only what was downloaded in the project the person is in. The search and the kinds then work inside it.
+  const project = useProjectOnly(list, pagesOf);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<DownloadFilter>("all");
   const searchBox = useRef<HTMLInputElement>(null);
   const filtering = list.length >= FILTERS_FROM;
-  const counts = downloadFilterCounts(list, filtering ? query : "");
-  const shown = filtering ? filterDownloads(list, kind, query) : list;
+  const counts = downloadFilterCounts(project.list, filtering ? query : "");
+  const shown = filtering ? filterDownloads(project.list, kind, query) : project.list;
   const chips = DOWNLOAD_FILTERS.filter(f => f.id === "all" || f.id === kind || counts[f.id] > 0);
   // Rows close up when one is removed; another kind is another list. Every match is named, not only those drawn so far.
   const rowsBox = useRef<HTMLDivElement>(null);
@@ -53,7 +60,11 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [filtering]);
-  const finished = list.filter(d => d.state !== "started");
+  // The row whose "More" is open. It opens in the row itself: the list is a menu, and a second menu over it would close it.
+  const [more, setMore] = useState<string>();
+  const closeMore = (id: string) => { setMore(undefined); rowsBox.current?.querySelector<HTMLElement>(`[data-more-for="${CSS.escape(id)}"] button`)?.focus({ preventScroll: true }); };
+  // Clear takes the whole list, or, while only the project's downloads show, just the ones that show.
+  const finished = (project.on ? shown : list).filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
   const retrying = retryingDownloads.value;
@@ -98,7 +109,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     (restore.neighbours.find(row => row.isConnected) ?? heading.current)?.focus();
   }, [list]);
   const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
-  useListMotion(rowsBox, [...shown.map((d) => d.id), "foot"], { ready: history !== "loading", view: `${kind}\u0001${filtering ? query : ""}` });
+  useListMotion(rowsBox, [...shown.map((d) => d.id), "foot"], { ready: history !== "loading", view: `${kind}\u0001${filtering ? query : ""}\u0001${project.on}` });
   const historyError = useRef<HTMLDivElement>(null);
   const retryFocus = useRef<{ from: HTMLElement; atHeading?: boolean }>();
   const retryButton = () => historyError.current?.querySelector("button");
@@ -229,9 +240,17 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     clearDownloads(finished);
     const after = downloads.peek();
     noteTaken(before);
-    if (focused && after !== before && after.every(d => d.state === "started")) {
+    if (focused && after !== before && (project.on || after.every(d => d.state === "started"))) {
       dismissFocus.current = { trigger, neighbours: [] };
     }
+  };
+  const copyLocation = (d: Download) => {
+    const path = live.current && reviewedDownload(d)?.path;
+    if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
+  };
+  const copySource = (d: Download) => {
+    const address = live.current && sourceAddress(d);
+    if (address) void copyAndToast(address, "Address copied", "Couldn't copy the address", () => live.current);
   };
   const now = Date.now();
   // Day headings ("Today", "Yesterday", a date) only once the list spans more than one day.
@@ -243,7 +262,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         <h2 ref={heading} tabIndex={-1}
           onBlur={() => { if (retryFocus.current?.atHeading) retryFocus.current = undefined; }}>Downloads</h2>
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
-        {finished.length > 0 && <Button size="sm" kind="ghost" onClick={clearFrom}>Clear</Button>}
+        {finished.length > 0 && <Button size="sm" kind="ghost" label={project.on ? `Clear these: ${finished.length.toLocaleString()} from ${project.name}` : undefined} onClick={clearFrom}>{project.on ? "Clear these" : "Clear"}</Button>}
       </div>
       {taken && <p class="dl-undo" role="status">
         <span class="dl-undo-t">{takenText(taken.rows)}</span>
@@ -255,6 +274,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
           action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory(retryButton()) }} />
       </div>}
+      <ProjectOnlyRow project={project} noun={["download", "downloads"]} />
       {filtering && <div class="dl-filter">
         <span class="dl-find">
         <input ref={searchBox} type="search" class="dl-search" placeholder="Search downloads" aria-label="Search downloads by file name or site"
@@ -268,7 +288,9 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           </button>)}
         </fieldset>}
       </div>}
-      {filtering && shown.length === 0 && <EmptyPanel size="compact" icon="search" title={emptyFilterTitle(kind, query)}
+      {project.on && shown.length === 0 && <EmptyPanel size="compact" icon="download" title={project.list.length ? emptyFilterTitle(kind, query) : project.emptyTitle}
+        body={project.emptySub(project.list.length > 0)} action={{ label: "Show everything", onClick: project.showAll }} />}
+      {!project.on && filtering && shown.length === 0 && <EmptyPanel size="compact" icon="search" title={emptyFilterTitle(kind, query)}
         action={{ label: "Show all downloads", onClick: () => { setQuery(""); setKind("all"); } }} />}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       <div ref={rowsBox}>
@@ -305,19 +327,19 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" class="dl-do" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {retryable && <Button size="sm" kind="ghost" class="dl-do" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
+            {more === d.id && <div class="dl-more">
+              {hasLocation(d) && <Button size="sm" kind="ghost" icon="copy" onClick={() => { closeMore(d.id); copyLocation(d); }}>Copy file location</Button>}
+              {sourceAddress(d) && <Button size="sm" kind="ghost" icon="link" onClick={() => { closeMore(d.id); copySource(d); }}>Copy address it came from</Button>}
+            </div>}
             {d.state === "started" && <div class="dl-bar" role="progressbar" aria-label={d.name} aria-valuenow={percent}>
               <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
             </div>}
           </div>
           {isFreshDownload(d, now) && <Badge kind="progress">New</Badge>}
           {d.state === "started" && <Button size="sm" kind="ghost" class="dl-cancel" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
-          {/* Copy and Remove rest hidden and show on hover or keyboard focus (styles.css .row-acts). */}
+          {/* More and Remove rest hidden and show on hover or keyboard focus (styles.css .row-acts). */}
           <span class="row-acts">
-          {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={() => {
-            if (!live.current) return;
-            const path = reviewedDownload(d)?.path;
-            if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
-          }} />}
+          {(hasLocation(d) || sourceAddress(d)) && <span data-more-for={d.id}><IconButton icon="more" label={`More for ${d.name}`} size={14} expanded={more === d.id} onClick={() => setMore(more === d.id ? undefined : d.id)} /></span>}
           <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />
           </span>
         </fieldset>

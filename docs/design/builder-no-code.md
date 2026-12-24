@@ -85,6 +85,19 @@ its own at once. A field's words are in the picture; a password never is.
 
 Under 720 px, and with the no-code view off, the app and the chat keep their old places. A narrow window has Map on its bar.
 
+## Publish and About this app
+
+Both were a small icon over a column of words, beside a working screen that shows the app itself. They now open on the app
+(`ui/AppHero.tsx`): its screens stand on a card tinted with its icon's colour, the open one in front.
+
+- **Publish** is the app, its name and whether this Mini has it, what it will do in Mini, and one wide button. The words and the
+  rules of what it warns about are as they were (`docs/design/builder-updates.md`).
+- **About this app** shows each screen as it looks, two beside each other. Pressing one opens it, `Change` starts an ask about it,
+  and the last place is `Add a screen`, so an app with one screen shows where the second would go. What a list keeps is one chip
+  for each detail. The order is what the app does, what is in it, what it does in Mini, what it can use, then check and keep.
+- **The same pictures** as the list of screens, so opening either costs nothing new, and an app of one screen has its picture taken
+  as well. With the no-code view off both keep their list in words.
+
 ## Edit mode
 
 The ways to change an app by hand came one at a time, each with a switch in Labs. The no-code view brings them together
@@ -130,4 +143,5 @@ Each part merges alone.
 4. **Change it by hand:** the no-code view gathers its Labs tools into one Edit mode.
 5. **Room for a big app:** long histories, the app's screens and what it keeps.
 6. **App first:** the app fills the window, its screens in pictures, and the map.
+7. **Publish and About this app in the same look:** the app on top, its screens as pictures.
 

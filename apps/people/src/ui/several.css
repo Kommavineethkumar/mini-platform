@@ -1,0 +1,30 @@
+/* Several people at once (SeveralPeople.tsx): the box in a row, what can be done with who is selected, and the box for a tag. */
+.pp-pick { position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; }
+.pp-pick.mini-check > .box { display: grid; place-items: center; box-sizing: border-box; width: 16px; height: 16px; margin: 0; }
+.pp-row[aria-checked="true"] { background: var(--sel); }
+.pp-row[aria-checked="true"] :is(.pp-row-under, .pp-row-nick) { color: var(--ink2); }
+
+.pp-main[hidden] { display: none; }
+.pp-several { gap: var(--sp-3); }
+.pp-several-names { font-size: var(--fs-lg); letter-spacing: var(--track-title); line-height: var(--lh); overflow-wrap: anywhere; text-wrap: pretty; }
+.pp-several-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.pp-several > .pp-several-acts { margin-top: var(--sp-2); }
+
+/* In one column the same things are a bar under the list. */
+.pp-several-bar { flex: none; display: grid; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3) var(--sp-3); border-top: var(--bw) solid var(--hair); background: var(--side); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.pp-several-head { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
+.pp-several-head > h2 { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.pp-several-bar .pp-several-names { display: block; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
+.pp-several-bar .pp-several-acts > * { flex: 1 1 auto; }
+.pp-several-bar [data-tag] { display: grid; }
+.pp[data-narrow]:has(.pp-several-bar) { --toast-bottom: calc(var(--hit) * 3 + var(--sp-12)); }
+
+/* The box for a tag is drawn in the overlay, outside the app's own element. */
+.pp-tag-form { display: grid; gap: var(--sp-25); padding: var(--sp-2); font-family: var(--font); }
+.pp-tag-form > label { display: grid; gap: var(--sp-15); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.pp-tag-form > .btn { justify-self: end; }
+
+:root[data-motion="reduced"] .pp-several-bar { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pp-several-bar { animation-name: mini-fade; } }
+@media (prefers-contrast: more) { .pp-row[aria-checked="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ink); } }
+@media (forced-colors: active) { .pp-row[aria-checked="true"] { outline: var(--bw) solid Highlight; } }

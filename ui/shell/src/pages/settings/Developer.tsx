@@ -133,7 +133,7 @@ export function Developer(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Developer" sub="Build, link and publish your own apps" />
+      <SectionHead title="Developer" sub="Build, link and publish your own apps." />
       <DeveloperMode toast={props.toast} />
       <SettingGroup id="install-group">
         <Setting id="install-file" title="Install from file" sub="A .minipkg you built: drop it, choose it or type its path." help="Mini shows what it is and the permissions it asks for before it installs." />

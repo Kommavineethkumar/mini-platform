@@ -10,8 +10,9 @@ import type { Desk, Elsewhere, Here, Snap, Unsent } from "./desk";
 import type { Anchor } from "./anchor";
 import { appliedWords, count, countWords, drawn, linesWords, MAX_TEXT, nameOf, type Note, notesOf, type Reader, type Thread } from "./model";
 import { mayHoldSecret } from "./policy";
+import { notHere } from "./sharedFile";
 import { linesOf, noteOn, ONLY_SUGGESTED, rowsOf, toSend, WHY } from "./suggest";
-import { COMMENT_KEY, NEXT_KEY, PREVIOUS_KEY } from "./useComments";
+import { COMMENT_KEY, NEXT_KEY, NEXT_NEW_KEY, PREVIOUS_KEY } from "./useComments";
 
 function useSnap(desk: Desk): Snap {
   const [snap, set] = useState(desk.snap);
@@ -28,10 +29,10 @@ function Lines({ text, cut, dim, label }: { text: string; cut?: boolean | undefi
 }
 
 /** A box for words, with its buttons: a new comment, a reply, an edit. Mod+Enter sends; Escape is the caller's. */
-function Writing({ label, value, onInput, verb, busy, onSend, onCancel, placeholder, rows = 3, blocked, optional, children }: {
+function Writing({ label, value, onInput, verb, busy, onSend, onCancel, placeholder, rows = 3, blocked, optional, beside, children }: {
   label: string; value: string; onInput(text: string): void; verb: string; busy: boolean; onSend(): void; onCancel?: () => void; placeholder?: string; rows?: number; blocked?: boolean;
   /** There is something to send without words too: a suggestion. */
-  optional?: boolean; children?: ComponentChildren;
+  optional?: boolean; /** Another button for the same row, at its start. */ beside?: ComponentChildren; children?: ComponentChildren;
 }) {
   const left = MAX_TEXT - value.length, ready = (optional || !!value.trim()) && left >= 0 && !busy && !blocked;
   return (
@@ -43,6 +44,7 @@ function Writing({ label, value, onInput, verb, busy, onSend, onCancel, placehol
       <TextArea ariaLabel={label} value={value} rows={rows} maxLength={MAX_TEXT} onInput={onInput} {...(placeholder ? { placeholder } : {})} {...(left < 200 ? { hint: `${count(Math.max(0, left), "letter")} left` } : {})} />
       {children}
       <div class="ed-cm-acts">
+        {beside}
         {onCancel && <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>}
         <Button size="sm" kind="primary" disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={onSend}>{busy ? "Sending…" : verb}</Button>
       </div>
@@ -146,13 +148,14 @@ function ThreadCard({ desk, snap, here, onDelete }: { desk: Desk; snap: Snap; he
   const { thread: t } = here, on = snap.active === t.id, id = useId(), notes = notesOf(t);
   const [reply, setReply] = useState(() => desk.draft("reply", t.id));
   const first = t.first ? drawn(t.first.text) : "This comment was deleted";
+  const settle = <span class="ed-cm-end"><Button size="sm" icon={t.resolved ? "refresh" : "check"} disabled={snap.busy} onClick={() => void desk.resolve(t, !t.resolved)}>{t.resolved ? "Reopen" : "Resolve"}</Button></span>;
   return (
     <li class="ed-cm-thread" data-on={on ? "true" : undefined} data-thread={t.id}>
       <button type="button" class="ed-cm-head" aria-expanded={on} aria-controls={on ? id : undefined} onClick={() => desk.toggle(t.id)}>
         <span class="ed-cm-top">
           <span class="ed-cm-line">{here.line === null ? `Was ${linesWords(t.anchor.line, t.anchor.to).toLowerCase()}` : linesWords(here.line, here.to)}</span>
           {here.fresh > 0 && !on && <span class="ed-cm-tag">{here.fresh === 1 ? "New" : `${here.fresh} new`}</span>}
-          <span class="ed-cm-who">{t.first?.mine ? "You" : nameOf(t.by)}</span>
+          {/* Open, each person's words say who wrote them. */}{!on && <span class="ed-cm-who">{t.first?.mine ? "You" : nameOf(t.by)}</span>}
         </span>
         {!on && <span class="ed-cm-peek">{first}</span>}
         {!on && t.suggest !== null && first !== ONLY_SUGGESTED && <span class="ed-cm-more">{ONLY_SUGGESTED}</span>}
@@ -169,9 +172,9 @@ function ThreadCard({ desk, snap, here, onDelete }: { desk: Desk; snap: Snap; he
           {notes.map((n) => <Said key={n.key} desk={desk} snap={snap} here={here} note={n} first={n === t.first ? t : undefined} onDelete={() => onDelete(n)} />)}
         </ol>
         {t.resolved && <p class="ed-cm-note">Resolved by {nameOf(t.resolved.by)}, {ago(t.resolved.at)}</p>}
-        {snap.canWrite && !t.resolved && <Writing label="Your reply" rows={2} value={reply} placeholder="Write a reply" verb="Reply" busy={snap.busy} blocked={snap.full}
+        {snap.canWrite && !t.resolved && <Writing label="Your reply" rows={2} value={reply} placeholder="Write a reply" verb="Reply" busy={snap.busy} blocked={snap.full} beside={settle}
           onInput={(text) => { setReply(text); desk.keepDraft("reply", t.id, text); }} onSend={() => void desk.reply(t.id, reply).then((ok) => { if (ok) setReply(""); })} />}
-        {snap.canWrite && <div class="ed-cm-acts ed-cm-end"><Button size="sm" icon={t.resolved ? "refresh" : "check"} disabled={snap.busy} onClick={() => void desk.resolve(t, !t.resolved)}>{t.resolved ? "Reopen" : "Resolve"}</Button></div>}
+        {snap.canWrite && t.resolved && <div class="ed-cm-acts">{settle}</div>}
       </div>}
     </li>
   );
@@ -181,11 +184,16 @@ function Threads({ list, ...rest }: { desk: Desk; snap: Snap; list: Here[]; labe
   return <ul class="ed-cm-list" aria-label={rest.label}>{list.map((h) => <ThreadCard key={h.thread.id} desk={rest.desk} snap={rest.snap} here={h} onDelete={(n) => rest.onDelete(h, n)} />)}</ul>;
 }
 
-function Others({ list, desk }: { list: Elsewhere[]; desk: Desk }) {
+const NextNew = ({ desk }: { desk: Desk }) => <Button size="sm" kind="ghost" title={formatShortcut(NEXT_NEW_KEY)} onClick={() => desk.nextNew()}>Next new comment</Button>;
+
+function Others({ list, fresh, desk }: { list: Elsewhere[]; fresh: number; desk: Desk }) {
   if (!list.length) return null;
   return (
     <section>
-      <h3>In other files</h3>
+      <div class="ed-cm-others">
+        <h3>In other files</h3>
+        {fresh > 0 && <><span class="ed-cm-tag">{fresh} new</span><NextNew desk={desk} /></>}
+      </div>
       <ul class="ed-cm-files">
         {list.map((o) => {
           const at = o.path.lastIndexOf("/");
@@ -233,7 +241,7 @@ export function CommentsPanel({ desk, compact }: { desk: Desk; compact: boolean 
   }, [snap.asked]);
 
   const away = snap.away, open = snap.here.filter((h) => !h.thread.resolved), resolved = snap.here.filter((h) => h.thread.resolved);
-  const list = away ? away.list.filter((h) => !h.thread.resolved) : snap.tab === "resolved" && resolved.length ? resolved : open;
+  const list = away ? away.list.filter((h) => !h.thread.resolved || h.fresh > 0 || snap.active === h.thread.id) : snap.tab === "resolved" && resolved.length ? resolved : open;
   const placed = list.filter((h) => h.line !== null), missing = list.filter((h) => h.line === null);
   const onDelete = (here: Here, note: Note) => setAsk({ what: "delete", here, note });
   const keys = (e: JSX.TargetedKeyboardEvent<HTMLElement>) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); e.stopPropagation(); desk.closePanel(); } };
@@ -253,8 +261,9 @@ export function CommentsPanel({ desk, compact }: { desk: Desk; compact: boolean 
     <NotSent list={snap.unsent} desk={desk} busy={snap.busy} />
     {away ? <section>
       <h3>{drawn(basename(away.path))}</h3>
-      <p class="ed-cm-note">This file isn't in your copy of the project, so it can't be opened here. These are its comments.</p>
+      <p class="ed-cm-note">{notHere(away.path)}. {list.length ? "These are its comments." : "It has no open comments."}</p>
       <Threads desk={desk} snap={snap} list={list} label={`Comments on ${drawn(basename(away.path))}`} onDelete={onDelete} />
+      {(snap.elsewhere > 0 || snap.here.some((h) => h.fresh > 0)) && <div class="ed-cm-acts"><NextNew desk={desk} /></div>}
     </section> : <>
       {resolved.length > 0 && !snap.compose && <Segmented label="Which comments" items={[{ value: "open", label: `Open ${open.length}` }, { value: "resolved", label: `Resolved ${resolved.length}` }]} value={snap.tab} onChange={(v) => desk.pickTab(v)} />}
       {placed.length > 0 && <Threads desk={desk} snap={snap} list={placed} label={`Comments on ${file}`} onDelete={onDelete} />}
@@ -266,8 +275,8 @@ export function CommentsPanel({ desk, compact }: { desk: Desk; compact: boolean 
         <p class="ed-cm-note">The lines these are about are different here, or not here at all.</p>
         <Threads desk={desk} snap={snap} list={missing} label="Comments on lines that are not in your copy" onDelete={onDelete} />
       </section>}
-      <Others list={snap.others} desk={desk} />
-      {snap.here.length > 0 && <p class="ed-cm-note ed-cm-foot">Teammates can see that you have this file open, and which line you are on.</p>}
+      <Others list={snap.others} fresh={snap.elsewhere} desk={desk} />
+      {snap.here.length > 0 && <p class="ed-cm-note ed-cm-foot">Teammates can see that you have this file open, and which line you are on. Its name can also show beside yours in Here now.</p>}
     </>}
   </>;
 
@@ -317,10 +326,11 @@ export function CommentPeople({ desk, max = 3 }: { desk: Desk; max?: number }) {
 /** "3 comments, 1 new" in the status bar, which opens the panel. Also says, once, what arrived. */
 export function CommentCount({ desk }: { desk: Desk }) {
   const snap = useSnap(desk);
-  const open = snap.here.filter((h) => !h.thread.resolved).length, fresh = snap.here.reduce((n, h) => n + h.fresh, 0), other = snap.others.reduce((n, o) => n + o.fresh, 0);
+  const open = snap.here.filter((h) => !h.thread.resolved).length, fresh = snap.here.reduce((n, h) => n + h.fresh, 0), other = snap.elsewhere;
   const words = open || fresh ? (open ? countWords(open, fresh) : `${fresh} new`) : other ? `${count(other, "new comment")} in other files` : null;
+  const more = (open || fresh) && other ? `, ${other} new in other files` : "";
   return <>
-    {words && <button type="button" class="sb ed-comments-count" aria-expanded={snap.open} title={snap.open ? "Close comments" : "Show comments"} onClick={() => desk.togglePanel()}>{words}</button>}
+    {words && <button type="button" class="sb ed-comments-count" aria-expanded={snap.open} title={`${snap.open ? "Close comments" : "Show comments"}${more}`} onClick={() => desk.togglePanel()}>{words}<span class="ed-cm-else">{more}</span></button>}
     <span class="sr-only" role="status">{snap.said}</span>
   </>;
 }

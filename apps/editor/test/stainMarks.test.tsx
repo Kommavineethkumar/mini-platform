@@ -12,7 +12,7 @@ const ADDR: StainMark = { value: "pay@harbourferries.example", origin: SITE };
 const LINK: StainMark = { value: "https://harbourferries.example/pay", origin: SITE };
 const AMOUNT: StainMark = { value: "€22", origin: "fares.example" };
 const WORDS = "From harbourferries.example: the Agent wrote this here from a web page.";
-const PRESS_WORDS = `${WORDS} Press to see what Stain kept.`;
+const PRESS_WORDS = `${WORDS} Press to see what Mini kept from web pages.`;
 
 describe("the shell's word", () => {
   afterEach(() => { stainLab.set([]); });

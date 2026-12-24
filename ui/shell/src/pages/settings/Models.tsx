@@ -1,8 +1,9 @@
 // Models (V2): providers (keys go to the host's vault), routing per task type.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, Pill, Select, Table, Toggle } from "@mini/kit";
-import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
-import { contexts, modelsTick } from "../../state";
+import { HostError, api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
+import { contexts, modelsTick, vaultTick } from "../../state";
+import { appById } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { labPremended } from "../../state/labSignals";
 import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
@@ -11,17 +12,22 @@ import { hasModel } from "../onboarding/logic";
 import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { PROVIDER_KINDS, ROUTING_TASKS, assistantSteps, assistantSub, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type AssistantStep, type ProviderForm, type ProviderKind } from "./modelsLogic";
+import { PROVIDER_KINDS, ROUTING_TASKS, assistantSteps, assistantSub, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, modelsText, hasSpeech, providerBody, validateProvider, type AssistantStep, type ProviderForm, type ProviderKind } from "./modelsLogic";
+import { plainReason } from "./assistantWords";
+import { AppMissing } from "./AppMissing";
 import { AcpRegistry } from "./AcpRegistry";
 import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, ownDetails, protocolOf, technicalError, type RuntimePreset } from "./harnessLogic";
 import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
+import { ProviderKeyDialog } from "./ProviderKeyDialog";
+import { ProviderModelsDialog } from "./ProviderModelsDialog";
+import { canRestore, clearRoutes, movesOnRemoval, restoreProvider, routesLost, voiceUse } from "./providerUse";
+import { VOICE_APP_ID } from "./voiceModel";
+import { keyWhen, takesKey } from "./providerKey";
 import { QuotaMeters } from "./QuotaMeters";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
 
-/** The host marks its default provider with `true`; an older one names the default model. `true` alone drew an empty cell. */
-const defaultText = (d: unknown): string | undefined => (d === true ? "Yes" : typeof d === "string" && d ? d : undefined);
 
 export function Models(props: PageProps) {
   const providers = useLoad(() => api.providers(), []);
@@ -36,6 +42,12 @@ export function Models(props: PageProps) {
   const [removing, setRemoving] = useState<ModelProvider | undefined>();
   // A preset picked under Agent harness › Set up another opens the Add an assistant dialog with it filled in.
   const [preset, setPreset] = useState<RuntimePreset>();
+  const [keying, setKeying] = useState<ModelProvider | undefined>();
+  const [editing, setEditing] = useState<ModelProvider | undefined>();
+  // When each key was last changed is in the vault's own list, which names no key; a locked vault says nothing.
+  const anyKey = !!providers.data?.some((p) => p.apiKeyItem);
+  const keys = useLoad(() => (anyKey ? api.vaultItems().catch(() => []) : Promise.resolve([])), [anyKey]);
+  useWatch(() => vaultTick.value, () => { void keys.reload(); });
   const rm = useAction();
   const route = useAction();
   const opts = [
@@ -50,6 +62,27 @@ export function Models(props: PageProps) {
   const seen = labPremended.value && providers.data && registrations.data && routing.data
     ? { routing: routing.data, providers: providers.data, registrations: registrations.data } : undefined;
   const inOrg = !!contexts.value?.active?.org;
+  const moves = removing ? movesOnRemoval(removing.id, providers.data ?? [], routing.data ?? {}, inOrg) : [];
+  // Voice can be told to use one provider for speech. Read when a removal is asked for; not known, nothing is said of it.
+  const voice = useLoad(() => (removing && appById.peek().has(VOICE_APP_ID) ? api.settings(VOICE_APP_ID).catch(() => undefined) : Promise.resolve(undefined)), [removing?.id]);
+  const spoken = removing ? voiceUse(removing.id, voice.data) : undefined;
+  const remove = async (gone: ModelProvider) => {
+    const before = providers.data ?? [], routes = routing.data ?? {}, name = kindLabel(gone.kind);
+    const lost = routesLost(routes, before, before.filter((p) => p.id !== gone.id));
+    const ok = await rm.run(async () => {
+      await api.deleteProvider(gone.id);
+      // The host leaves the routes to it as they are, and they would fail: they go back to the default.
+      await clearRoutes(lost);
+    });
+    if (ok === undefined) return;
+    setRemoving(undefined);
+    const again = () => { void providers.reload(); void routing.reload(); };
+    again();
+    if (!canRestore(gone)) { props.toast(`${name} was removed.`); return; }
+    props.toast(`${name} was removed.`, { label: "Undo", run: () => {
+      void restoreProvider(gone, before, Object.fromEntries(lost.map((k) => [k, routes[k] ?? ""]))).then(() => props.toast(`${name} is back.`), () => props.toast(`${name} could not be put back. Add it again with Add provider.`, undefined, "error")).then(again);
+    } });
+  };
   const updateRouting = async (change: (current: Record<string, string>) => Record<string, string>) => {
     const next = change(await api.routing()); await api.saveRouting(next); routing.set(next);
   };
@@ -88,10 +121,10 @@ export function Models(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Models" sub="Providers and which model handles what" />
+      <SectionHead title="Models" sub="Providers and which model handles what." />
       <SettingGroup id="providers" title="Providers" sub="Keys are stored in the vault. The agent never sees them.">
         <Setting id="add-provider" title="Add provider" sub="Connect a model so the agent can think."
-          help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
+          help="You can use several providers and choose which does what. When you join an organisation, the ones it sets appear here too, locked."
           control={<Button icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
         <div ref={table} class="set-list">
           {labPremended.value && connectFix && <ErrorState title="No model is connected" error={connectFix.message} safe="Apps that do not need a model keep working." fix={connectFix} />}
@@ -101,23 +134,25 @@ export function Models(props: PageProps) {
               <Table<ModelProvider> rows={providers.data ?? []}
                 empty={<SettingsNone icon="cpu" title="No model connected" sub="Use one provider, or several and choose which does what below." />}
                 columns={[
-                  { key: "p", title: "Provider", render: (p) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{kindLabel(p.kind)}</b> },
+                  { key: "p", title: "Provider", render: (p) => <span class="set-row-acts"><b style={{ fontWeight: "var(--fw-semibold)" }}>{kindLabel(p.kind)}</b>{p.default && (providers.data?.length ?? 0) > 1 && <Pill>Default</Pill>}</span> },
                   { key: "s", title: "Sign-in", render: (p) => p.kind === "ollama" ? <span>Local <span class="muted">{p.baseUrl?.replace(/^https?:\/\//, "")}</span></span>
-                    : p.apiKeyItem ? <span>API key <Pill kind="ok" dot>Connected</Pill></span>
+                    : p.apiKeyItem ? <span>API key <Pill kind="ok" dot>Connected</Pill>{keyWhen(p, keys.data) && <span class="muted" data-key-when="" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{keyWhen(p, keys.data)}</span>}</span>
                     : <span>{p.baseUrl?.replace(/^https?:\/\//, "") ?? "No key"} {p.kind === "openai_compatible" ? <Pill>No key</Pill> : <Pill kind="warn">Key missing</Pill>}</span> },
-                  { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{p.models.join(", ")}</span> },
-                  { key: "d", title: "Default", render: (p) => defaultText(p.default) ?? <span class="muted">None</span> },
-                  { key: "x", title: "", align: "right", width: 90, render: (p) => <Button size="sm" kind="ghost" onClick={() => { rm.setError(undefined); setRemoving(p); }}>Remove</Button> },
+                  { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{modelsText(p.models)}</span> },
+                  { key: "x", title: "", align: "right", width: 150, render: (p) => <span class="set-row-acts">
+                    {takesKey(p) && <Button size="sm" label={`${p.apiKeyItem ? "Change key" : "Add key"} for ${kindLabel(p.kind)}`} onClick={() => setKeying(p)}>{p.apiKeyItem ? "Change key" : "Add key"}</Button>}
+                    <RowMenu label={`More for ${kindLabel(p.kind)}`} items={[{ text: "Edit models", icon: "edit", run: () => setEditing(p) }, { text: "Remove", icon: "trash", danger: true, run: () => { rm.setError(undefined); setRemoving(p); } }]} />
+                  </span> },
                 ]} />
             )}
         </div>
       </SettingGroup>
 
-      <SettingGroup id="routing" title="Which model does what" sub="The model Mini uses for each kind of task (routing). A chat can override it.">
-        {labPremended.value && routeFix ? <ErrorState title="Some tasks are routed to a model that is gone" error={routeFix.message} fix={routeFix} />
-          : routeErr ? <ErrorState title="Some tasks are routed to a model that is gone" error={routeErr.message} todo="Pick a model for each task below." /> : null}
+      <SettingGroup id="routing" title="Which model does what" sub="The model Mini uses for each kind of task. A chat can pick another.">
+        {labPremended.value && routeFix ? <ErrorState title="Some tasks use a model that is gone" error={routeFix.message} fix={routeFix} />
+          : routeErr ? <ErrorState title="Some tasks use a model that is gone" error={routeErr.message} todo="Pick a model for each task below." /> : null}
         {labPremended.value && keyFix ? <ErrorState title="A task uses a provider with no key" error={keyFix.message} fix={keyFix} />
-          : keyErr ? <ErrorState title="A task uses a provider with no key" error={keyErr.message} todo="Pick a model from a provider that has a key below, or add the provider again with its key." /> : null}
+          : keyErr ? <ErrorState title="A task uses a provider with no key" error={keyErr.message} todo="Pick a model from a provider that has a key below, or press Add key beside the provider above." /> : null}
         {routing.loading && !routing.data ? <Loading rows={3} /> : ROUTING_TASKS.map((t) => (
           <Setting id={`routing-${t.key}`} title={t.title} sub={t.sub}
             control={<Select ariaLabel={t.title} width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}
@@ -130,19 +165,34 @@ export function Models(props: PageProps) {
           Mini's own. Open by itself once an assistant is registered or one is being set up. */}
       <MoreOptions groups name="models-more" summary="More options · which assistant runs your chats, assistants on this computer, add an assistant" open={!!registrations.data?.length || !!preset}>
         <AgentHarness providers={providers.data} registrations={registrations.data} toast={props.toast}
-          onChanged={() => void registrations.reload()} onSetUp={setPreset} onLibrary={() => props.navigate("library", { tab: "apps", sub: "" })} />
+          onChanged={() => void registrations.reload()} onSetUp={setPreset} navigate={props.navigate} />
 
-        <DetectedAgents openApp={props.openApp} toast={props.toast} onChanged={() => void registrations.reload()} />
+        <DetectedAgents openApp={props.openApp} navigate={props.navigate} toast={props.toast} onChanged={() => void registrations.reload()} />
 
-        <AcpRegistrations registrations={registrations} openApp={props.openApp} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
+        <AcpRegistrations registrations={registrations} openApp={props.openApp} navigate={props.navigate} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
       </MoreOptions>
 
       {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); props.toast("Provider added. Its key is in the vault."); void providers.reload(); }} />}
+      {keying && <ProviderKeyDialog provider={keying} onClose={() => setKeying(undefined)} onSaved={() => {
+        props.toast(keying.apiKeyItem ? `The ${kindLabel(keying.kind)} key was changed.` : `${kindLabel(keying.kind)} has a key now.`);
+        setKeying(undefined);
+        void providers.reload(); void keys.reload();
+      }} />}
+      {editing && <ProviderModelsDialog provider={editing} providers={providers.data ?? []} routing={routing.data ?? {}} onClose={() => setEditing(undefined)} onSaved={() => {
+        props.toast(`The models from ${kindLabel(editing.kind)} are saved.`);
+        setEditing(undefined);
+        void providers.reload(); void routing.reload();
+      }} />}
       {removing && (
-        <ConfirmDialog title={`Remove ${kindLabel(removing.kind)}?`} sub="Tasks routed to its models fall back to another provider." confirm="Remove" danger
+        <ConfirmDialog title={`Remove ${kindLabel(removing.kind)}?`} sub={moves.length || spoken ? undefined : "No kind of task uses it now."} confirm="Remove" danger
           busy={rm.busy} error={rm.error} onClose={() => setRemoving(undefined)}
-          onConfirm={async () => { const ok = await rm.run(() => api.deleteProvider(removing.id)); if (ok !== undefined) { setRemoving(undefined); props.toast("Provider removed"); void providers.reload(); void routing.reload(); } }}>
-          <div style={{ fontSize: "var(--fs-body)" }}>The key stays in the vault until you delete it there.</div>
+          onConfirm={() => void remove(removing)}>
+          {moves.length > 0 && <div style={{ fontSize: "var(--fs-body)" }}>
+            <p style={{ margin: "0 0 var(--sp-1)" }}>{moves.some((m) => m.to) || inOrg ? "It answers these now. Afterwards they use:" : "It answers these now. No other provider is set up, so they stop working until you add one:"}</p>
+            <ul class="pm-moves" aria-label="What uses it">{moves.map((m) => <li key={m.key}><span>{m.title}</span>{(m.to || inOrg) && <span class="muted">{m.to ?? "Your organisation's default"}</span>}</li>)}</ul>
+          </div>}
+          {spoken && <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>Voice uses it to {spoken}. Afterwards Voice picks another way by itself, if there is one.</p>}
+          {removing.apiKeyItem && <div style={{ fontSize: "var(--fs-body)" }}>Its key is deleted from the vault too.</div>}
         </ConfirmDialog>
       )}
     </>
@@ -202,32 +252,45 @@ function RemoveAssistantDialog({ name, busy, error, onClose, onConfirm }: { name
   );
 }
 
+const TERMINAL_APP = "dev.mini.terminal";
+/** Opens an assistant's own sign-in, which runs in Terminal. Without Terminal nothing failed: "terminal" says what to get first. */
+async function openSignIn(id: string) {
+  try { return await api.signInAcp(id); } catch (e) { if (e instanceof HostError && e.code === "unsupported_role" && !appById.peek().has(TERMINAL_APP)) return "terminal"; throw e; }
+}
+/** What a press on Sign in says where Terminal is not installed. */
+function NeedsTerminal({ navigate }: Partial<Pick<PageProps, "navigate">>) {
+  return <div role="status"><AppMissing id="sign-in-terminal" appId={TERMINAL_APP} name="Terminal" to="sign in to an assistant" navigate={navigate} /></div>;
+}
+
 /** Coding agents found on this computer (signed-in ones are on by default) and providers read live from env keys. */
-export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "openApp" | "toast"> & { onChanged?: () => void }) {
+export function DetectedAgents({ openApp, navigate, toast, onChanged }: Pick<PageProps, "openApp" | "toast"> & Partial<Pick<PageProps, "navigate">> & { onChanged?: () => void }) {
   const detected = useLoad(api.detected, []);
   useWatch(() => modelsTick.value, () => { void detected.reload(); });
   const action = useAction();
   const [removing, setRemoving] = useState<{ id: string; name: string }>();
+  const [noTerminal, setNoTerminal] = useState(false);
   const apply = (view: DetectedView | undefined) => { if (view) { detected.set(view); onChanged?.(); } };
   const after = async (ok: unknown) => { if (ok !== undefined) { await detected.reload(); onChanged?.(); } };
   const signIn = async (a: DetectedAgent) => {
     // Not signed in means not registered yet: register it the ordinary way, then use the existing sign-in.
     const id = a.registration?.id ?? (await action.run(() => api.registerAcp({ name: a.name, command: a.command, args: a.args, profile: a.profile })))?.id;
     if (!id) return;
-    const result = await action.run(() => api.signInAcp(id));
+    const result = await action.run(() => openSignIn(id));
+    setNoTerminal(result === "terminal");
     if (!result) return;
-    openApp("dev.mini.terminal", undefined, { sessionId: result.sessionId });
+    if (result === "terminal") { await after(true); return; }
+    openApp(TERMINAL_APP, undefined, { sessionId: result.sessionId });
     toast(result.instruction ?? "After signing in, press Rescan.");
     await after(true);
   };
   const view = detected.data;
 
-  return <SettingGroup id="detected" title="Found on this computer" sub="Coding assistants you're signed in to, and API keys in your environment (detected agents). Nothing is copied into the vault.">
-    <Setting id="detected-rescan" title="Look again" sub={view?.locked ? "Mini is locked. Unlock it to use detected agents." : "Finds newly installed or signed-in agents."}
+  return <SettingGroup id="detected" title="Found on this computer" sub="Coding assistants you are signed in to, and API keys set up outside Mini. Nothing is copied into the vault.">
+    <Setting id="detected-rescan" title="Look again" sub={view?.locked ? "Mini is locked. Unlock it to use what was found." : "Finds assistants you installed or signed in to since."}
       control={<Button icon="refresh" disabled={action.busy || view?.locked} onClick={async () => apply(await action.run(api.rescanDetected))}>Rescan</Button>} />
-    {detected.error && !view ? <ErrorState error={detected.error} cause={detected.cause} onRetry={detected.reload} title="Mini cannot look for agents" safe="Nothing was connected or changed." />
+    {detected.error && !view ? <ErrorState error={detected.error} cause={detected.cause} onRetry={detected.reload} title="Mini cannot look for assistants" safe="Nothing was connected or changed." />
       : detected.loading && !view ? <Loading rows={2} />
-      : !view?.agents.length && !view?.envProviders.length ? <p class="muted" style={{ margin: "var(--sp-1) 0 var(--sp-3)" }}>No coding agents or API keys found.</p>
+      : !view?.agents.length && !view?.envProviders.length ? <p class="muted" style={{ margin: "var(--sp-1) 0 var(--sp-3)" }}>No coding assistants or API keys found.</p>
       : <>
         {view.agents.map((a) => {
           const chip = detectedChip(a);
@@ -248,11 +311,12 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
         {view.envProviders.filter((p) => !p.coveredByOwn).map((p) => (
           <Setting key={p.id} id={`env-${p.id}`} title={p.name}
             sub={p.reason ?? (p.models.length ? `${p.models.length} model${p.models.length === 1 ? "" : "s"} · from $${p.envVar}` : `From $${p.envVar}`)}
-            control={<Pill kind={p.reason ? "danger" : "ok"} dot>{p.reason ? "Unreachable" : "From environment"}</Pill>} />
+            control={<Pill kind={p.reason ? "danger" : "ok"} dot>{p.reason ? "Unreachable" : "Key found"}</Pill>} />
         ))}
       </>}
-    <ErrorNote error={removing ? undefined : action.error} />
-    {removing && <RemoveAssistantDialog name={removing.name} busy={action.busy} error={action.error} onClose={() => setRemoving(undefined)} onConfirm={async () => {
+    {noTerminal && <NeedsTerminal navigate={navigate} />}
+    <ErrorNote error={removing ? undefined : plainReason(action.error)} />
+    {removing && <RemoveAssistantDialog name={removing.name} busy={action.busy} error={plainReason(action.error)} onClose={() => setRemoving(undefined)} onConfirm={async () => {
       const ok = await action.run(() => api.removeAcp(removing.id));
       if (ok === undefined) return;
       setRemoving(undefined);
@@ -265,7 +329,7 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
 /** How often an open Models page looks for a quota reading that has gone out of date. */
 const QUOTA_LOOK_MS = 60_000;
 
-export function AcpRegistrations({ registrations, openApp, toast, preset, onPresetOpened }: Pick<PageProps, "openApp" | "toast"> & {
+export function AcpRegistrations({ registrations, openApp, navigate, toast, preset, onPresetOpened }: Pick<PageProps, "openApp" | "toast"> & Partial<Pick<PageProps, "navigate">> & {
   registrations: ReturnType<typeof useLoad<AcpRegistration[]>>;
   /** A preset to open the Register dialog with (Agent harness › Set up another). */
   preset?: RuntimePreset;
@@ -287,6 +351,7 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
   const [removing, setRemoving] = useState<AcpRegistration>();
   // The assistant whose sign-in was opened from here: what it needs next is to be read again.
   const [signingIn, setSigningIn] = useState<string>();
+  const [noTerminal, setNoTerminal] = useState(false);
   const [showRegistry, setShowRegistry] = useState(false);
   // Quota goes out of date while this page is open, so one stale reading at a time is read again unasked. Each read
   // starts the provider's CLI: it only happens while the page can be seen, and `needsQuotaRefresh` spaces the attempts.
@@ -349,11 +414,12 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       setChecking(undefined);
     } },
     signIn: { text: "Sign in", icon: "key", run: async (row) => {
-      const result = await action.run(() => api.signInAcp(row.id));
-      if (!result) return;
+      const result = await action.run(() => openSignIn(row.id));
+      setNoTerminal(result === "terminal");
+      if (!result || result === "terminal") return;
       setSigningIn(row.id);
-      openApp("dev.mini.terminal", undefined, { sessionId: result.sessionId });
-      toast(result.instruction ?? "After signing in, refresh the provider in Settings.");
+      openApp(TERMINAL_APP, undefined, { sessionId: result.sessionId });
+      toast(result.instruction ?? "After signing in, press Refresh here.");
     } },
     enable: { text: "Enable in Agent", icon: "check", run: (row) => { action.setError(undefined); setEnabling(row); } },
     disable: { text: "Disable in Agent", icon: "pause", run: (row) => setTurns(row, false) },
@@ -372,19 +438,19 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
   };
 
   const technical = <>
-    <Field label="Executable" value={command} onInput={setCommand} placeholder="hermes" mono />
+    <Field label="Command" value={command} onInput={setCommand} placeholder="hermes" mono />
     {args.map((arg, i) => <Field key={i} label={`Argument ${i + 1}`} value={arg} mono
       onInput={(value) => setArgs((current) => current.map((item, index) => index === i ? value : item))} />)}
     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
       <Button size="sm" disabled={args.length >= 32} onClick={() => setArgs((current) => [...current, ""])}>Add argument</Button>
       {args.length > 0 && <Button size="sm" kind="ghost" onClick={() => setArgs((current) => current.slice(0, -1))}>Remove last argument</Button>}
     </div>
-    {profileKey && <Field label="Account profile directory" value={profilePath} onInput={setProfilePath} mono
-      hint="Optional absolute path. Use a different profile directory for each account." />}
+    {profileKey && <Field label="Account folder" value={profilePath} onInput={setProfilePath} mono
+      hint="Optional. The full path of the folder that keeps its sign-in. Give each account its own." />}
   </>;
 
-  return <SettingGroup boxRef={list} id="acp" title="Other assistants" sub="Assistants installed on this computer that Mini can start and use (agent providers).">
-    <Setting id="add-acp" title="Add an assistant" sub="Add one that is installed on this computer, or find more in the ACP Registry." control={<>
+  return <SettingGroup boxRef={list} id="acp" title="Other assistants" sub="Assistants installed on this computer that Mini can start and use.">
+    <Setting id="add-acp" title="Add an assistant" sub="Add one that is installed on this computer, or find more in the public list." control={<>
       <Button size="sm" icon="plus" label="Add an assistant" disabled={action.busy} onClick={() => {
         action.setError(undefined);
         setAdding(true);
@@ -411,11 +477,11 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       <QuotaMeters row={row} refreshing={checking === row.id || auto === row.id} />
       {row.status && <details class="mdl-use" style={{ margin: "0 0 var(--sp-3)" }}>
         <summary>Models and usage</summary>
-        {row.status.authMethodsOffered && !row.canSignIn && <p>Use the agent’s own sign-in flow on the runtime host.</p>}
+        {row.status.authMethodsOffered && !row.canSignIn && <p>To sign in, open the assistant itself on this computer.</p>}
         {!!row.status.models.length && <p>{row.status.models.join(", ")}</p>}
         {!quotaReading(row, Date.now()) && <p>{quotaExpired(row, Date.now())
-          ? "The last quota reading is more than a day old. Press Refresh to read it again."
-          : "Account quota unavailable."}</p>}
+          ? "The last reading of your plan's use is more than a day old. Press Refresh to read it again."
+          : "This assistant does not say how much of your plan is used."}</p>}
         {!!row.history.length && <>
           <strong>Recent usage</strong>
           <ul>{row.history.slice().reverse().map((sample, index) => <li key={index}>
@@ -427,31 +493,32 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       </details>}
       </div>;
     })}
-    <ErrorNote error={registrations.error ?? (!adding && !enabling && !removing ? action.error : undefined)} />
-    {removing && <RemoveAssistantDialog name={removing.name} busy={action.busy} error={action.error} onClose={() => setRemoving(undefined)} onConfirm={async () => {
+    {noTerminal && <NeedsTerminal navigate={navigate} />}
+    <ErrorNote error={registrations.error ?? (!adding && !enabling && !removing ? plainReason(action.error) : undefined)} />
+    {removing && <RemoveAssistantDialog name={removing.name} busy={action.busy} error={plainReason(action.error)} onClose={() => setRemoving(undefined)} onConfirm={async () => {
       if (await action.run(() => api.removeAcp(removing.id)) === undefined) return;
       setRemoving(undefined);
       toast(`${removing.name} removed.`);
       await registrations.reload();
     }} />}
-    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={action.error} confirm="Enable"
+    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={plainReason(action.error)} confirm="Enable"
       onCancel={() => setEnabling(undefined)} onConfirm={() => void setTurns(enabling, true)} />}
     {adding && <Dialog title="Add an assistant" width={520} onClose={() => setAdding(false)} footer={<>
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>
       <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>{action.busy ? "Adding…" : "Add"}</Button>
     </>}>
-      <Select label="Provider preset" value={picked?.label ?? ""} options={[{ value: "", label: "Choose a preset or enter a command" },
+      <Select label="Assistant" value={picked?.label ?? ""} options={[{ value: "", label: "Another one, by its command" },
         ...RUNTIME_PRESETS.map((preset) => ({ value: preset.label, label: preset.label }))]} onChange={(value) => {
         const chosen = RUNTIME_PRESETS.find((item) => item.label === value);
         if (chosen) applyPreset(chosen);
         else setPicked(undefined);
       }} />
       {command.trim() && <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{HARNESS_LINES[protocolOf(command.trim(), args)]}</p>}
-      <Field label="Account name" value={name} onInput={setName} placeholder="Hermes personal" />
+      <Field label="Name" value={name} onInput={setName} placeholder="Hermes personal" />
       {/* A preset fills these in, so they wait under "More details" unless the person changed one or one is wrong. */}
       {picked ? <MoreOptions key={picked.label} name="assistant-details" summary="More details · how Mini starts it"
         open={ownDetails(picked, { command, args, profilePath }) || technicalError(action.error)}><div class="set-disc-form">{technical}</div></MoreOptions> : technical}
-      <ErrorNote error={action.error} />
+      <ErrorNote error={plainReason(action.error)} />
     </Dialog>}
   </SettingGroup>;
 }

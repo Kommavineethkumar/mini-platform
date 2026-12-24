@@ -39,14 +39,23 @@ export function receiveActivity(ev: Record<string, unknown>, now = Date.now()): 
 /** Who is looking when nothing says otherwise (tests, and a presenter that was not told). */
 const CALM: AudienceContext = { locked: false, presenting: false, widgetsWhenLocked: "redact", policy: {} };
 
+/** Whether a button that runs an action as the person works now, for whoever is looking. */
+const mayRun = (ctx: AudienceContext): boolean => !ctx.locked && !ctx.presenting;
+
 /**
  * What a proactive activity looks like to whoever is looking (AK18): the shared redaction function decides, so while Mini is locked
  * or Presenting is on a private alert says "Details hidden" and its buttons are off, and a secret one is not drawn at all.
  * The card has no `surface` of its own: it is as private as the person's screen is (the band's short `compact` text is a glance by
- * definition and is kept by `present`). Activities an app started itself are not touched here: they have always been the app's to word.
+ * definition and is kept by `present`). The words of an activity an app started itself are not touched here: they have always been the
+ * app's. Its buttons that name an action lose that action, since a presenter only draws them, and are off while Mini is locked or
+ * Presenting, as a widget's are: such a press runs as the person.
  */
 export function forAudience(a: LiveActivity, ctx: AudienceContext): LiveActivity | null {
-  if (!a.proactive) return a;
+  if (!a.proactive) {
+    if (!a.actions?.some((x) => x.action !== undefined)) return a;
+    const off = !mayRun(ctx);
+    return { ...a, actions: a.actions.map(({ id, label, action }) => ({ id, label, ...(off && action !== undefined ? { disabled: true } : {}) })) };
+  }
   return ta.present(a as never, { ...ctx, surface: undefined }) as unknown as LiveActivity | null;
 }
 
@@ -72,15 +81,17 @@ export interface RouteEnv {
   openApp(appId: string): void;
   dropLegacy(appId: string): void;
   toast(text: string): void;
-  /** Run an app action as the person (a proactive activity's button). Absent: the press goes to the app as `activity.action`. */
+  /** Run an app action as the person (a button that names one). Absent: the press goes to the app as `activity.action`. */
   invoke?(appId: string, action: string, input: unknown): Promise<unknown>;
+  /** Whether the app itself declares this action. The host refuses a live entry that names another's; this checks it again. */
+  declares?(appId: string, action: string): boolean;
 }
 
 /** Activities the shell made itself, by owner name: what the person does with one is answered here and reaches no app. */
-export const shellActivities = new Map<string, (op: "open" | "dismiss" | "action", action?: string) => void>();
-/** The registry without them, for whatever leaves this window: a paired device, the menu bar's popover. */
-export function withoutShellActivities(st: ActivityState): ActivityState {
-  const own = Object.values(st.items).filter((a) => shellActivities.has(a.appId));
+export const shellActivities = new Map<string, (op: "open" | "dismiss" | "action", action: string | undefined, id: string) => void>();
+/** The registry without them, for whatever leaves this window: a paired device, the menu bar's popover. `keep`: owners that may. */
+export function withoutShellActivities(st: ActivityState, keep: readonly string[] = []): ActivityState {
+  const own = Object.values(st.items).filter((a) => shellActivities.has(a.appId) && !keep.includes(a.appId));
   if (!own.length) return st;
   const items = { ...st.items };
   for (const a of own) delete items[a.key];
@@ -91,6 +102,9 @@ export function withoutShellActivities(st: ActivityState): ActivityState {
 export function routeAct(env: RouteEnv, op: string, key: string, action?: string, st = activityState.value, legacy: readonly IslandEntry[] = [], ctx: AudienceContext = CALM): "ok" | "ignored" {
   const a = st.items[key];
   if (!a) {
+    // Something a shell-owned kind can start (`core.timer/@new`): its owner decides what the press means.
+    const start = /^(.+)\/@new$/.exec(key), starter = start?.[1] ? shellActivities.get(start[1]) : undefined;
+    if (starter) { if (op !== "open" && op !== "action") return "ignored"; starter(op, action, "@new"); return "ok"; }
     // an old-style entry: its key is `appId/@island` (apps) or `core.requests/@island`
     const m = /^(.+)\/@island$/.exec(key);
     const e = m && legacy.find((x) => x.appId === m[1]);
@@ -102,7 +116,7 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
   const own = shellActivities.get(a.appId);
   if (own) {
     if (op !== "open" && op !== "dismiss" && !(op === "action" && a.actions?.some((x) => x.id === action))) return "ignored";
-    own(op, action);
+    own(op, action, a.id);
     return "ok";
   }
   if (op === "action") {
@@ -114,6 +128,10 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
       if (!shown || shown.interactive !== true) return "ignored";
       // The manifest named an action of the app: it runs as the person, so the usual approvals and rules apply.
       if (def.action && env.invoke) { void env.invoke(a.appId, def.action, def.input); return "ok"; }
+    } else if (def.action) {
+      if (!mayRun(ctx)) return "ignored";
+      // Runs as the person, with the usual approvals, and opens nothing: Pause pauses.
+      if (env.invoke && env.declares?.(a.appId, def.action)) { void env.invoke(a.appId, def.action, def.input); return "ok"; }
     }
     // The press must reach the app even when it has no open view (a worker-started Cancel): open its main view, as `open` does,
     // and say so when nothing took it, since the island has already closed.

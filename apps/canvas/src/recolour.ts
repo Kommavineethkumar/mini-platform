@@ -78,33 +78,29 @@ export function screenBounds(rects: readonly ScreenRect[], vp: Viewport): Screen
 export const BAR_GAP = 10, BAR_MARGIN = 8;
 
 /**
- * Where the bar goes: centred above the selection, below it when there is no room above, and always inside the stage
- * (a selection reaching past an edge keeps the bar in sight at that edge). `clear` says whether a place leaves the
- * shapes next to the selection in sight: above is taken when it is clear, else below, else beside it on the right, else
- * on the left, each only where it fits in the stage; with none of those clear it goes above as before (on a crowded
- * board something is covered either way, and above is where the eye looks first).
+ * Where the bar goes: centred above the selection, below it when there is no room above, beside it when it reaches past
+ * both the top and the foot of the stage, and always inside the stage (a selection reaching past every edge has the bar
+ * at its foot, in sight). `clear` says whether a place leaves the shapes next to the selection in sight: of the places
+ * with room, above, below, right and left, the first one that is clear is taken; with none clear it goes above or below as
+ * if none had been asked about (on a crowded board something is covered either way, and above is where the eye looks first).
  */
 export function placeBar(sel: ScreenRect, bar: { w: number; h: number }, stage: { w: number; h: number }, clear?: (r: ScreenRect) => boolean): { x: number; y: number; below: boolean } {
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
   const x = clamp(sel.x + sel.w / 2 - bar.w / 2, BAR_MARGIN, stage.w - bar.w - BAR_MARGIN);
-  const above = sel.y - BAR_GAP - bar.h;
-  const under = sel.y + sel.h + BAR_GAP;
-  const roomAbove = above >= BAR_MARGIN, roomBelow = under + bar.h <= stage.h - BAR_MARGIN;
-  const at = (y: number) => ({ x, y, w: bar.w, h: bar.h });
-  let below = !roomAbove;
-  if (clear && roomAbove && !clear(at(above))) {
-    if (roomBelow && clear(at(under))) below = true;
-    else {
-      // Beside the selection, level with its middle.
-      const sy = clamp(sel.y + sel.h / 2 - bar.h / 2, BAR_MARGIN, stage.h - bar.h - BAR_MARGIN);
-      const right = sel.x + sel.w + BAR_GAP, left = sel.x - BAR_GAP - bar.w;
-      const side = (sx: number) => ({ x: sx, y: sy, w: bar.w, h: bar.h });
-      if (right + bar.w <= stage.w - BAR_MARGIN && clear(side(right))) return { x: Math.round(right), y: Math.round(sy), below: false };
-      if (left >= BAR_MARGIN && clear(side(left))) return { x: Math.round(left), y: Math.round(sy), below: false };
-    }
-  }
-  const y = clamp(below ? under : above, BAR_MARGIN, stage.h - bar.h - BAR_MARGIN);
-  return { x: Math.round(x), y: Math.round(y), below };
+  // Beside the selection it is level with the middle of the part that shows.
+  const top = Math.max(0, sel.y), foot = Math.min(stage.h, sel.y + sel.h);
+  const level = clamp((top + foot) / 2 - bar.h / 2, BAR_MARGIN, stage.h - bar.h - BAR_MARGIN);
+  const above = sel.y - BAR_GAP - bar.h, under = sel.y + sel.h + BAR_GAP, right = sel.x + sel.w + BAR_GAP, left = sel.x - BAR_GAP - bar.w;
+  // A place off the far side of the stage has no room either: the selection is scrolled out of sight that way.
+  const fits = (y: number) => y >= BAR_MARGIN && y + bar.h <= stage.h - BAR_MARGIN;
+  const over = [...(fits(above) ? [{ x, y: above, below: false }] : []), ...(fits(under) ? [{ x, y: under, below: true }] : [])];
+  const beside = [...(right >= BAR_MARGIN && right + bar.w <= stage.w - BAR_MARGIN ? [right] : []), ...(left >= BAR_MARGIN && left + bar.w <= stage.w - BAR_MARGIN ? [left] : [])]
+    .map((at) => ({ x: at, y: level, below: false }));
+  const spots = clear || !over.length ? [...over, ...beside] : over;
+  const roomAbove = above >= BAR_MARGIN;
+  const at = spots.find((p) => !clear || clear({ x: p.x, y: p.y, w: bar.w, h: bar.h })) ?? over[0] ?? beside[0]
+    ?? { x, y: clamp(roomAbove ? above : under, BAR_MARGIN, stage.h - bar.h - BAR_MARGIN), below: !roomAbove };
+  return { x: Math.round(at.x), y: Math.round(at.y), below: at.below };
 }
 
 /** The bar's size in pixels, as styles.css draws it: six 28px swatches 2px apart inside 4px of padding. */

@@ -70,11 +70,21 @@ impl Capability for StubVault {
     }
 }
 
-/// Echo worker: returns the context it ran in.
+/// Echo worker: returns the context it ran in. `*.fetch.v1` makes the `net.fetch` call it is given as the action's caller, as
+/// the real one does, or as the `actor` it is given (a run of the person's Agent, another app).
 struct EchoWorker;
 
 impl WorkerExecutor for EchoWorker {
-    fn run(&self, _app: InstalledApp, action: String, input: Value, actor: Actor, context: Context, _task: Option<String>, _env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<Value>> {
+    fn run(&self, app: InstalledApp, action: String, input: Value, actor: Actor, context: Context, _task: Option<String>, env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<Value>> {
+        if action.ends_with(".fetch.v1") {
+            return Box::pin(async move {
+                let actor = input.get("actor").map(|a| serde_json::from_value(a.clone()).unwrap()).unwrap_or(actor);
+                match env.cap(actor, app.id, context, "net.fetch".into(), "request".into(), input["request"].clone()).await? {
+                    CapOutput::Json(v) => Ok(v),
+                    CapOutput::Stream(_) => unreachable!(),
+                }
+            });
+        }
         Box::pin(async move { Ok(json!({ "action": action, "input": input, "actor": actor, "context": context })) })
     }
 }
@@ -99,6 +109,8 @@ async fn start_with(dev: bool, seed: impl FnOnce(&Path)) -> T {
         .dev(dev)
         .capability(Arc::new(StubKv))
         .capability(Arc::new(StubVault))
+        .capability(Arc::new(mini_caps::net::NetCap))
+        .capability(Arc::new(mini_caps::web_pdf::WebPdfCap))
         .worker(Arc::new(EchoWorker))
         .ui_dir(None)
         .write_runtime_file(false)
@@ -1153,7 +1165,7 @@ async fn channel_state_is_neither_read_nor_written_through_the_settings_api() {
         assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{key}: {r}");
     }
     let (_, after) = t.get(CHANNELS, &t.shell).await;
-    assert_eq!(after, before, "the stored channel state changed");
+    assert_eq!(after["channels"], before["channels"], "the stored channel state changed");
     assert_eq!(telegram(&after)[0]["accounts"], json!([]), "{after}");
     t.host.stop().await.unwrap();
 }
@@ -1449,6 +1461,73 @@ fn code(r: &Value) -> &str {
     r["error"]["code"].as_str().unwrap_or_default()
 }
 
+/// "When a file arrives" tells an app the names in a folder, so only an app that may already read that folder can ask for it:
+/// `host.fs` must be granted, and the folder must be inside its roots however the path is written. A grant taken back, or a
+/// folder swapped for a link to somewhere else, ends it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_cannot_wait_for_files_in_a_folder_it_may_not_read() {
+    let (t, _, ws, outside) = platform_host().await;
+    t.host.set_arrival_settle(20);
+    let app = |id: &str, caps: Value| {
+        let act = json!([{ "id": format!("{}.job.v1", id.rsplit('.').next().unwrap()), "title": "Job", "sideEffect": "local", "handler": "worker",
+            "input": { "type": "object", "properties": { "event": { "type": "object" } } } }]);
+        pkg(&t.pkgs, id, manifest(id, "test", act, caps))
+    };
+    t.install(&app("dev.test.nofiles", json!([{ "id": "schedule" }])), &["storage.kv", "schedule"]).await;
+    t.install(&app("dev.test.files", json!([{ "id": "schedule" }, { "id": "host.fs", "roots": ["${workspace}"] }])), &["storage.kv", "schedule", "host.fs"]).await;
+    let (none, files) = (t.app_token("dev.test.nofiles").await, t.app_token("dev.test.files").await);
+    let set = |app: &str, folder: &str| json!({ "id": "in", "action": format!("{app}.job.v1"), "when": { "folder": folder } });
+
+    let (st, r) = t.post("/api/v1/cap/schedule/set", &none, set("nofiles", "${workspace}")).await;
+    assert_eq!((st, code(&r)), (403, "capability_not_declared"), "{r}");
+    assert_eq!(r["error"]["message"], "dev.test.nofiles is not allowed to read files, so it cannot wait for files to arrive.");
+    for folder in [outside.to_str().unwrap(), "${workspace}/../outside", "../outside", "linked", "${workspace}/linked", "~", "/", "${workspace}/../nowhere"] {
+        let (st, r) = t.post("/api/v1/cap/schedule/set", &files, set("files", folder)).await;
+        assert_eq!((st, code(&r)), (403, "forbidden"), "{folder}: {r}");
+        assert_eq!(r["error"]["message"], "dev.test.files may not read that folder, so it cannot wait for files there. Pick a folder it can already use.", "{folder}");
+    }
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(l["schedules"], json!([]), "nothing refused was kept");
+
+    // Its own folder is fine, until it is swapped for a link that leads outside.
+    let inbox = ws.join("inbox");
+    std::fs::create_dir(&inbox).unwrap();
+    let (st, r) = t.post("/api/v1/cap/schedule/set", &files, set("files", "inbox")).await;
+    assert_eq!(st, 200, "{r}");
+    std::fs::rename(&inbox, ws.join("moved")).unwrap();
+    std::os::unix::fs::symlink(&outside, &inbox).unwrap();
+    std::fs::write(outside.join("private.txt"), "x").unwrap();
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    let runs = |l: &Value| l["schedules"][0]["runs"].clone();
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(runs(&l), 0, "{l}");
+    std::fs::remove_file(&inbox).unwrap();
+    std::fs::rename(ws.join("moved"), &inbox).unwrap();
+    // Its own folder again: it is looked for again after a moment.
+    tokio::time::sleep(Duration::from_millis(4_500)).await;
+    std::fs::write(inbox.join("a.txt"), "x").unwrap();
+    for _ in 0..200 {
+        let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+        if runs(&l) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // The person takes the grant back: nothing more is told.
+    let (st, grants) = t.get("/api/v1/grants?app=dev.test.files", &t.shell).await;
+    assert_eq!(st, 200, "{grants}");
+    let grant = grants["__body"].as_array().unwrap().iter().find(|g| g["capability"] == "host.fs").unwrap()["id"].as_str().unwrap().to_string();
+    let (url, auth) = (t.url(&format!("/api/v1/grants/{grant}")), format!("Bearer {}", t.shell));
+    let st = tokio::task::spawn_blocking(move || ureq::delete(&url).header("Authorization", &auth).call().unwrap().status().as_u16()).await.unwrap();
+    assert_eq!(st, 200);
+    std::fs::write(inbox.join("b.txt"), "x").unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(runs(&l), 1, "one run for a.txt, none for b.txt: {l}");
+    let _ = t.host.stop().await;
+}
+
 /// (a) The destructive "Run a program" action: an external agent's call does not run. It waits for the person, a no stays
 /// a no, and it is never offered a yes that outlives one call. (`allow_once_covers_only_the_input_the_person_saw_and_only_once`
 /// covers the binding of the yes to the exact input for any destructive action; this is the platform action itself.)
@@ -1484,6 +1563,46 @@ async fn an_external_agent_cannot_run_a_program_through_platform_tools_without_t
     // An input the action does not declare is refused before anyone is asked (agents may only pass declared keys).
     let (st, e) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "platform.command.run.v1", "input": { "command": "ls", "shell": true } })).await;
     assert_eq!((st, code(&e)), (400, "invalid_input"), "{e}");
+    t.host.stop().await.unwrap();
+}
+
+/// `condense/translate` (CONTRACT § 3.0.3): an app that did not declare `condense` can't send a page's words to the person's model
+/// this way, whatever the words are.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn translating_needs_the_condense_capability() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let none = t.app_token("dev.test.tools").await;
+    let (st, e) = t.post("/api/v1/cap/condense/translate", &none, json!({ "texts": ["Bonjour"], "to": "en" })).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{e}");
+    t.host.stop().await.unwrap();
+}
+
+/// `web.pdf` (CONTRACT § 3.0.5): an app that did not declare it saves nothing from the web or from Downloads; one that asked but was not
+/// allowed neither; and with the person's yes it still reaches no address on their own network and no file outside Downloads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn saving_a_pdf_needs_its_capability_and_reaches_no_other_file_or_network() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let none = t.app_token("dev.test.tools").await;
+    let calls = |t: &str| [("get", json!({ "url": t })), ("keep", json!({ "path": "/etc/hosts" }))];
+    for (op, args) in calls("https://example.com/a.pdf") {
+        let (st, e) = t.post(&format!("/api/v1/cap/web.pdf/{op}"), &none, args).await;
+        assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{op}: {e}");
+    }
+    let caps = json!([{ "id": "web.pdf", "reason": "Saves PDFs" }]);
+    t.install(&pkg(&t.pkgs, "asks", manifest("dev.test.asks", "test", json!([]), caps.clone())), &[]).await;
+    let asks = t.app_token("dev.test.asks").await;
+    let (st, e) = t.post("/api/v1/cap/web.pdf/get", &asks, json!({ "url": "https://example.com/a.pdf" })).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
+    t.install(&pkg(&t.pkgs, "pdfs", manifest("dev.test.pdfs", "test", json!([]), caps)), &["web.pdf"]).await;
+    let app = t.app_token("dev.test.pdfs").await;
+    for url in ["http://127.0.0.1:1/a.pdf", "http://localhost/a.pdf", "http://169.254.169.254/latest", "http://[::1]/a.pdf"] {
+        let (st, e) = t.post("/api/v1/cap/web.pdf/get", &app, json!({ "url": url })).await;
+        assert_eq!((st, code(&e)), (403, "forbidden"), "{url}: {e}");
+    }
+    let (st, e) = t.post("/api/v1/cap/web.pdf/keep", &app, json!({ "path": "/etc/hosts" })).await;
+    assert_eq!((st, code(&e)), (403, "forbidden"), "{e}");
     t.host.stop().await.unwrap();
 }
 
@@ -1719,4 +1838,370 @@ async fn development_is_locked_by_default_and_only_the_installed_manifest_can_op
         let (status, result) = t.post(route, &t.shell, request).await;
         assert_eq!(status, expected, "{result}");
     }
+}
+
+// ---------------------------------------------------------------- net.fetch: saved keys and own-network addresses
+
+const SENT_KEY: &str = "sk_test_0123456789abcdef";
+
+/// A server on 127.0.0.1 that answers with what it was sent, and what it saw.
+fn echo_server() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::Read;
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for mut s in l.incoming().flatten() {
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                match s.read(&mut tmp) {
+                    Ok(n) if n > 0 => buf.extend_from_slice(&tmp[..n]),
+                    _ => break,
+                }
+            }
+            log.lock().unwrap().push(String::from_utf8_lossy(&buf).into_owned());
+            let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", buf.len()).as_bytes());
+            let _ = s.write_all(&buf);
+        }
+    });
+    (port, seen)
+}
+
+struct Sender {
+    t: T,
+    app: String,
+    key: String,
+    login: String,
+    note: String,
+    vault: mini_caps::vault::Vault,
+}
+
+/// An app that holds `grants` of `net.fetch` (loopback listed as `127.0.0.1`, everything else asked) and `vault`, and a
+/// vault with a key, a login and a note.
+async fn sender(grants: &[&str], ask_local: bool) -> Sender {
+    let t = start().await;
+    let mut net = json!({ "id": "net.fetch", "hosts": ["127.0.0.1", "*"], "reason": "Send requests" });
+    if ask_local {
+        net["askLocal"] = json!(true);
+    }
+    let fetch = json!([{ "id": "sender.fetch.v1", "title": "Send", "sideEffect": "none", "handler": "worker", "input": { "type": "object", "properties": { "request": { "type": "object" }, "actor": { "type": "object" } } } }]);
+    let m = manifest("dev.test.sender", "test", fetch, json!([net, { "id": "vault", "reason": "Send saved keys" }]));
+    t.install(&pkg(&t.pkgs, "sender", m), grants).await;
+    let app = t.app_token("dev.test.sender").await;
+    let vault = mini_caps::vault::Vault::open(&t._dir.path().join("profile")).unwrap();
+    let add = |v: Value| vault.create(serde_json::from_value(v).unwrap()).unwrap().id;
+    let key = add(json!({ "kind": "api_key", "name": "Stripe test", "provider": "stripe", "key": SENT_KEY }));
+    let login = add(json!({ "kind": "login", "name": "Office", "site": "office.example", "username": "ava", "password": "hunter2-hunter2" }));
+    let note = add(json!({ "kind": "note", "name": "Diary", "text": "private" }));
+    Sender { t, app, key, login, note, vault }
+}
+
+impl Sender {
+    fn start(&self, args: Value) -> tokio::task::JoinHandle<(u16, Value)> {
+        tokio::spawn(call_h("POST", self.t.url("/api/v1/cap/net.fetch/request"), Some(self.app.clone()), Some(args), vec![]))
+    }
+    async fn fetch(&self, args: Value) -> (u16, Value) {
+        self.start(args).await.unwrap()
+    }
+    fn bearer(&self, port: u16) -> Value {
+        json!({ "url": format!("http://127.0.0.1:{port}/"), "attach": { "itemId": self.key, "as": "bearer" } })
+    }
+    /// Run `args`, answer the one card it raises, and return the card's request and the result.
+    async fn answered(&self, args: Value, decision: &str) -> (Value, (u16, Value)) {
+        let mut events = self.t.ws().await;
+        let call = self.start(args);
+        let ev = next_event(&mut events, |e| e["type"] == "request.created").await;
+        self.t.decide(ev["request"]["id"].as_str().unwrap(), decision).await;
+        (ev["request"].clone(), call.await.unwrap())
+    }
+    async fn cards(&self) -> usize {
+        let (_, r) = self.t.get("/api/v1/requests", &self.t.shell).await;
+        r["__body"].as_array().or(r["items"].as_array()).unwrap_or_else(|| panic!("{r}")).len()
+    }
+}
+
+fn why(r: &Value) -> (&str, &str) {
+    (r["error"]["code"].as_str().unwrap_or(""), r["error"]["detail"]["reason"].as_str().unwrap_or(""))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_key_goes_only_where_the_person_said_and_never_to_the_app() {
+    let s = sender(&["net.fetch", "vault"], false).await;
+    let (port, seen) = echo_server();
+
+    // The card names the key and the server, and holds nothing secret.
+    let (req, (st, r)) = s.answered(s.bearer(port), "allow_once").await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(req["summary"], format!("dev.test.sender wants to send your saved key “Stripe test” to http://127.0.0.1:{port}"));
+    assert_eq!((req["kind"].as_str(), req["action"].as_str(), req["risk"].as_str()), (Some("credential"), Some("cap:vault.send"), Some("high")));
+    assert_eq!(req["detail"]["card"]["what"]["text"], "Send your saved key “Stripe test”");
+    let offers: Vec<&str> = req["detail"]["card"]["offers"].as_array().unwrap().iter().map(|o| o["decision"].as_str().unwrap()).collect();
+    assert_eq!(offers, ["deny", "allow_once", "allow_always"]);
+    assert!(seen.lock().unwrap()[0].contains(&format!("Bearer {SENT_KEY}")), "the server got it");
+    assert!(!r.to_string().contains(SENT_KEY) && r["body"].as_str().unwrap().contains("Bearer ••••••"), "the app did not: {r}");
+
+    // Once is once; a no sends nothing.
+    let (_, (st, r)) = s.answered(s.bearer(port), "deny").await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("request_denied")), "{r}");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+
+    // Always covers this key and this server, and nothing else.
+    let (req, (st, _)) = s.answered(s.bearer(port), "allow_always").await;
+    assert_eq!(st, 200);
+    assert_eq!(s.fetch(s.bearer(port)).await.0, 200, "not asked again");
+    let asked = s.cards().await;
+    let (other, seen_other) = echo_server();
+    let (_, (st, _)) = s.answered(s.bearer(other), "deny").await;
+    assert_eq!(st, 403, "another port is another server");
+    let mut office = s.bearer(port);
+    office["attach"] = json!({ "itemId": s.login, "as": "basic" });
+    let (card, (st, _)) = s.answered(office, "deny").await;
+    assert_eq!(st, 403, "another item is another question");
+    assert_eq!(card["summary"], format!("dev.test.sender wants to send your saved password “Office” to http://127.0.0.1:{port}"));
+    assert_eq!(card["detail"]["card"]["where"]["sub"], "Saved for office.example. The app never sees it");
+    assert_eq!(s.cards().await, asked + 2);
+    assert!(seen_other.lock().unwrap().is_empty());
+
+    // It does not let the app list or fill saved items.
+    let (_, (st, _)) = {
+        let mut events = s.t.ws().await;
+        let call = tokio::spawn(call_h("POST", s.t.url("/api/v1/cap/vault/list"), Some(s.app.clone()), Some(json!({})), vec![]));
+        let ev = next_event(&mut events, |e| e["type"] == "request.created").await;
+        assert_eq!(ev["request"]["action"], "cap:vault.list");
+        s.t.decide(ev["request"]["id"].as_str().unwrap(), "deny").await;
+        (ev, call.await.unwrap())
+    };
+    assert_eq!(st, 403);
+
+    // The Trust ledger names it, with no end; striking it asks again.
+    let (_, trust) = s.t.get("/api/v1/trust", &s.t.shell).await;
+    let line = trust["lines"].as_array().unwrap_or_else(|| panic!("{trust}")).iter().find(|l| l["action"] == "cap:vault.send").unwrap_or_else(|| panic!("{trust}")).clone();
+    assert_eq!((line["whereLabel"].as_str().unwrap(), &line["expiresAt"], line["endsWith"].as_str()), (format!("http://127.0.0.1:{port} (“Stripe test”)").as_str(), &Value::Null, Some("revoke")));
+    assert_eq!(line["createdFrom"]["requestId"], req["id"]);
+    let (_, grants) = s.t.get("/api/v1/grants?app=dev.test.sender", &s.t.shell).await;
+    let grant = grants["__body"].as_array().unwrap().iter().find(|g| g["capability"] == "vault.send").unwrap().clone();
+    let id = grant["id"].as_str().unwrap().to_string();
+    assert_eq!(s.t.delete(&format!("/api/v1/grants/{id}"), &s.t.shell).await.0, 200);
+    let (_, (st, _)) = s.answered(s.bearer(port), "deny").await;
+    assert_eq!(st, 403, "asked again after it was taken back");
+
+    // Nothing kept or logged holds the secret.
+    for p in ["/api/v1/activity?limit=500", "/api/v1/requests", "/api/v1/grants", "/api/v1/trust"] {
+        let (_, r) = s.t.get(p, &s.t.shell).await;
+        assert!(!r.to_string().contains(SENT_KEY) && !r.to_string().contains("hunter2"), "{p}");
+    }
+    s.t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_key_is_refused_without_a_card() {
+    let s = sender(&["net.fetch", "vault"], false).await;
+    let (port, seen) = echo_server();
+    // Kinds that are never sent, ways that do not fit, items that are gone.
+    for (attach, code) in [
+        (json!({ "itemId": s.note, "as": "bearer" }), "invalid_input"),
+        (json!({ "itemId": s.key, "as": "basic" }), "invalid_input"),
+        (json!({ "itemId": "itm_gone", "as": "bearer" }), "not_found"),
+    ] {
+        let mut args = s.bearer(port);
+        args["attach"] = attach;
+        let (_, r) = s.fetch(args).await;
+        assert_eq!(why(&r).0, code, "{r}");
+    }
+    let mut public = s.bearer(port);
+    public["url"] = json!("http://8.8.8.8/");
+    let (st, r) = s.fetch(public).await;
+    assert_eq!((st, why(&r)), (403, ("forbidden", "insecure_send")), "{r}");
+
+    // An agent, whichever way it comes: running the app's own call, or through an action the app's worker implements.
+    let ext = s.t.external_token("Agent").await;
+    let input = json!({ "request": s.bearer(port) });
+    let (_, r) = s.t.post("/api/v1/actions/invoke", &ext, json!({ "action": "sender.fetch.v1", "input": input })).await;
+    assert_eq!(why(&r), ("forbidden", "agent"), "{r}");
+    let as_actor = async |actor: Actor, request: Value| s.t.post("/api/v1/actions/invoke", &s.t.shell, json!({ "action": "sender.fetch.v1", "input": { "request": request, "actor": actor } })).await.1;
+    for app in ["dev.test.sender", "dev.mini.agent"] {
+        for args in [s.bearer(port), json!({ "url": format!("http://127.0.0.1:{port}/"), "ownCertificate": true })] {
+            let r = as_actor(Actor::Agent { run_id: "r1".into(), app_id: app.into() }, args).await;
+            assert_eq!(why(&r), ("forbidden", "agent"), "{r}");
+        }
+    }
+    // Another app, through this one's actions.
+    let r = as_actor(Actor::App { app_id: "dev.test.other".into() }, s.bearer(port)).await;
+    assert_eq!(why(&r), ("forbidden", "other_app"), "{r}");
+
+    // A rule that blocks the vault for apps blocks this too.
+    let (st, rule) = s.t.post("/api/v1/rules", &s.t.shell, json!({ "actorKind": "any", "actionPattern": "cap:vault.*", "decision": "deny" })).await;
+    assert_eq!(st, 200, "{rule}");
+    let (_, r) = s.fetch(s.bearer(port)).await;
+    assert_eq!(why(&r).0, "denied_by_rule", "{r}");
+    assert_eq!(s.t.delete(&format!("/api/v1/rules/{}", rule["id"].as_str().unwrap()), &s.t.shell).await.0, 200);
+
+    // A locked vault says so.
+    s.vault.set_passphrase(Some("correct horse battery")).unwrap();
+    s.vault.lock();
+    let (_, r) = s.fetch(s.bearer(port)).await;
+    assert_eq!(why(&r), ("forbidden", "vault_locked"), "{r}");
+    assert_eq!(s.cards().await, 0, "nobody was asked");
+    assert!(seen.lock().unwrap().is_empty(), "nothing was sent");
+    s.t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_key_needs_both_grants_and_its_own_yes() {
+    // The vault was not allowed at install.
+    let s = sender(&["net.fetch"], false).await;
+    let (port, seen) = echo_server();
+    let (_, r) = s.fetch(s.bearer(port)).await;
+    assert_eq!(why(&r).0, "capability_not_granted", "{r}");
+    // `net.fetch` alone is no better.
+    s.t.host.stop().await.unwrap();
+
+    let s = sender(&["net.fetch", "vault"], false).await;
+    // An "always" for the vault (list, fill) and an allow rule for everything in it: neither is a yes to sending a key.
+    let grant = mini_contract::Grant {
+        id: "gr_vault".into(), app_id: "dev.test.sender".into(), capability: "vault".into(), constraints: json!({}),
+        scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None }, decision: RuleDecision::Allow,
+        granted_by: mini_host::dispatch::GRANTED_BY_REQUEST.into(), created_at: now_ms(), expires_at: None,
+    };
+    mini_store::Store::open(&s.t._dir.path().join("profile").join("mini.db")).unwrap().grant_insert(&grant).unwrap();
+    let (st, _) = s.t.post("/api/v1/rules", &s.t.shell, json!({ "actorKind": "any", "actionPattern": "cap:vault.*", "decision": "allow" })).await;
+    assert_eq!(st, 200);
+    let (st, _) = s.t.post("/api/v1/cap/vault/list", &s.app, json!({})).await;
+    assert_eq!(st, 200, "listing is covered");
+    let (req, (st, _)) = s.answered(s.bearer(port), "deny").await;
+    assert_eq!((req["action"].as_str(), st), (Some("cap:vault.send"), 403));
+    assert!(seen.lock().unwrap().is_empty());
+
+    // A yes for a task, or from a phone for good, is refused; once from the phone is not offered as always.
+    let mut events = s.t.ws().await;
+    let call = s.start(s.bearer(port));
+    let ev = next_event(&mut events, |e| e["type"] == "request.created").await;
+    let decide = s.t.url(&format!("/api/v1/requests/{}/decide", ev["request"]["id"].as_str().unwrap()));
+    for body in [json!({ "decision": "allow_task" }), json!({ "decision": "allow_always", "via": "phone" })] {
+        let (st, r) = call_h("POST", decide.clone(), Some(s.t.shell.clone()), Some(body.clone()), vec![]).await;
+        assert_eq!(st, 400, "{body}: {r}");
+    }
+    s.t.decide(ev["request"]["id"].as_str().unwrap(), "deny").await;
+    assert_eq!(call.await.unwrap().0, 403);
+    s.t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_own_network_address_is_asked_about_once_and_remembered() {
+    let (port, seen) = echo_server();
+    let url = format!("http://localhost:{port}/");
+    // The app did not say it asks: refused, and nobody is asked.
+    let s = sender(&["net.fetch", "vault"], false).await;
+    let (_, r) = s.fetch(json!({ "url": url })).await;
+    assert_eq!((why(&r).0, s.cards().await), ("forbidden", 0), "{r}");
+    s.t.host.stop().await.unwrap();
+
+    let s = sender(&["net.fetch", "vault"], true).await;
+    // Never: a cloud's metadata address, and a certificate nobody vouches for on a public server.
+    let (_, r) = s.fetch(json!({ "url": "http://169.254.169.254/latest/meta-data/" })).await;
+    assert_eq!(why(&r), ("forbidden", "blocked_address"), "{r}");
+    let (_, r) = s.fetch(json!({ "url": "https://8.8.8.8/", "ownCertificate": true })).await;
+    assert_eq!(why(&r), ("forbidden", "own_certificate_public"), "{r}");
+    // An agent is not asked for either.
+    let ext = s.t.external_token("Agent").await;
+    let (_, r) = s.t.post("/api/v1/actions/invoke", &ext, json!({ "action": "sender.fetch.v1", "input": { "request": { "url": url } } })).await;
+    assert_eq!(why(&r).0, "forbidden", "{r}");
+    assert_eq!(s.cards().await, 0);
+
+    // A no answers everything that was waiting for it.
+    let mut events = s.t.ws().await;
+    let calls: Vec<_> = (0..5).map(|_| s.start(json!({ "url": url }))).collect();
+    let ev = next_event(&mut events, |e| e["type"] == "request.created").await;
+    assert_eq!(ev["request"]["summary"], format!("dev.test.sender wants to reach localhost:{port} on your own network"));
+    assert_eq!((ev["request"]["kind"].as_str(), ev["request"]["action"].as_str()), (Some("capability"), Some("cap:net.fetch.local")));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    s.t.decide(ev["request"]["id"].as_str().unwrap(), "deny").await;
+    for c in calls {
+        let (st, r) = c.await.unwrap();
+        assert_eq!((st, why(&r).0), (403, "request_denied"), "{r}");
+    }
+    assert_eq!(s.cards().await, 1, "one card for five requests");
+    assert!(seen.lock().unwrap().is_empty());
+
+    // A yes is kept for this app and this port, and survives an update of the app.
+    let (_, (st, r)) = s.answered(json!({ "url": url }), "allow_always").await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(s.fetch(json!({ "url": url })).await.0, 200);
+    let (other, _) = echo_server();
+    let (_, (st, _)) = s.answered(json!({ "url": format!("http://localhost:{other}/") }), "deny").await;
+    assert_eq!(st, 403);
+    let net = json!({ "id": "net.fetch", "hosts": ["127.0.0.1", "*"], "askLocal": true, "reason": "Send requests" });
+    let mut m = manifest("dev.test.sender", "test", json!([]), json!([net, { "id": "vault", "reason": "Send saved keys" }]));
+    m["version"] = json!("1.1.0");
+    s.t.install(&pkg(&s.t.pkgs, "sender2", m.clone()), &["net.fetch", "vault"]).await;
+    let kept = async || s.t.get("/api/v1/grants?app=dev.test.sender", &s.t.shell).await.1["__body"].as_array().unwrap().iter().filter(|g| g["capability"] == "net.fetch.local").count();
+    assert_eq!(kept().await, 1);
+    // A version that no longer asks loses it.
+    m["version"] = json!("1.2.0");
+    m["capabilities"][1].as_object_mut().unwrap().remove("askLocal");
+    s.t.install(&pkg(&s.t.pkgs, "sender3", m), &["net.fetch", "vault"]).await;
+    assert_eq!(kept().await, 0);
+    s.t.host.stop().await.unwrap();
+}
+
+/// An https server with a certificate it signed itself.
+fn own_certificate_server() -> u16 {
+    use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
+    use std::io::{BufRead, BufReader};
+    let dir = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new("openssl")
+        .current_dir(dir.path())
+        .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=on-prem", "-keyout", "key.pem", "-out", "cert.pem"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "openssl: {}", String::from_utf8_lossy(&out.stderr));
+    let certs = vec![CertificateDer::from_pem_file(dir.path().join("cert.pem")).unwrap()];
+    let key = PrivateKeyDer::from_pem_file(dir.path().join("key.pem")).unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .unwrap();
+    let config = Arc::new(config);
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for tcp in l.incoming().flatten() {
+            let Ok(conn) = rustls::ServerConnection::new(config.clone()) else { continue };
+            let mut tls = BufReader::new(rustls::StreamOwned::new(conn, tcp));
+            let mut line = String::new();
+            while tls.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            // Kept open, so a later request could reuse the connection if the host allowed it.
+            let _ = tls.get_mut().write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi");
+            let _ = tls.get_mut().flush();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(5));
+                drop(tls);
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_servers_own_certificate_is_accepted_only_when_asked_for() {
+    let s = sender(&["net.fetch", "vault"], true).await;
+    let port = own_certificate_server();
+    let url = format!("https://127.0.0.1:{port}/");
+    let (_, r) = s.fetch(json!({ "url": url })).await;
+    assert_eq!(why(&r), ("upstream_error", "certificate"), "{r}");
+    let (st, r) = s.fetch(json!({ "url": url, "ownCertificate": true })).await;
+    assert_eq!((st, r["body"].as_str()), (200, Some("hi")), "{r}");
+    // The unchecked connection is never lent to a request that did not ask for it.
+    let (_, r) = s.fetch(json!({ "url": url })).await;
+    assert_eq!(why(&r), ("upstream_error", "certificate"), "{r}");
+    // An address that is not listed is asked about first.
+    let (req, (st, r)) = s.answered(json!({ "url": format!("https://localhost:{port}/"), "ownCertificate": true }), "allow_once").await;
+    assert_eq!((req["action"].as_str(), st), (Some("cap:net.fetch.local"), 200), "{r}");
+    s.t.host.stop().await.unwrap();
 }

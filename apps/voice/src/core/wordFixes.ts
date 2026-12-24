@@ -1,9 +1,11 @@
 // Words Voice gets wrong ("Pria" for "Priya"), and what the person wants instead. Speech models do not know the names around a person,
 // so the same one is misheard every day. Only what the person adds is kept: one `storage.kv` key, `voice.fixes`, sealed at rest, until
-// they take it out. It is read by Voice alone, changes the words before they are sent, and goes nowhere by itself. Pure, apart from
-// `changeFixes`, which takes the store it writes to.
+// they take it out. It is read by Voice alone, changes the words before they are sent, and goes nowhere by itself; in a team's workspace
+// a person can share one (core/teamWords.ts). Pure, apart from `changeFixes`, which takes the store it writes to.
 
 export const FIXES_KEY = "voice.fixes";
+/** In a team's workspace more than one person may use this computer, so each has a list of their own. */
+export const fixesKeyFor = (person: string): string => `${FIXES_KEY}:${encodeURIComponent(person)}`;
 export const FIXES_MAX = 50;
 /** The longest word or name, in characters. */
 export const FIX_TEXT_MAX = 60;
@@ -11,7 +13,9 @@ export const FIX_TEXT_MAX = 60;
 export interface WordFix { /** What Voice hears. */ from: string; /** What to write instead. */ to: string }
 
 const tidy = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, FIX_TEXT_MAX) : "");
-const key = (s: string): string => s.toLowerCase();
+/** The same for one word however it is capitalised. */
+export const wordKey = (s: string): string => s.toLowerCase();
+const key = wordKey;
 
 /** What is kept, checked: newest first, each heard word once. */
 export function readFixes(raw: unknown): WordFix[] {
@@ -43,16 +47,39 @@ const WORD = /[\p{L}\p{N}\p{M}]/u;
 const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+");
 
-/** The words with every fix made, each once: whole words only, however they were capitalised, the longest first. */
-export function applyFixes(text: string, fixes: readonly WordFix[]): string {
-  if (!fixes.length || !text) return text;
+interface Piece { text: string; /** A fix wrote this. */ made?: true }
+
+/** A text in pieces, with every fix made once: whole words only, however they were capitalised, the longest first. */
+function pieces(text: string, fixes: readonly WordFix[]): Piece[] {
+  if (!fixes.length || !text) return [{ text }];
+  const out: Piece[] = [];
+  let done = 0;
   const byWord = new Map(fixes.map((f) => [key(f.from), f.to]));
   const any = new RegExp([...fixes].sort((a, b) => b.from.length - a.from.length).map((f) => escaped(f.from)).join("|"), "giu");
-  return text.replace(any, (m: string, at: number) => {
+  for (const { 0: m, index: at } of text.matchAll(any)) {
     const to = byWord.get(key(m.replace(/\s+/g, " ")));
     const edge = NO_SPACES.test(m) || (!WORD.test(text.charAt(at - 1)) && !WORD.test(text.charAt(at + m.length)));
-    return to !== undefined && edge ? to : m;
-  });
+    if (to === undefined || !edge) continue;
+    out.push({ text: text.slice(done, at) }, { text: to, made: true });
+    done = at + m.length;
+  }
+  return [...out, { text: text.slice(done) }];
+}
+const joined = (list: readonly Piece[]): string => list.map((p) => p.text).join("");
+/** The pieces nothing was changed in yet, taken apart again with more fixes. */
+const further = (list: readonly Piece[], fixes: readonly WordFix[]): Piece[] => list.flatMap((p) => (p.made ? [p] : pieces(p.text, fixes)));
+
+export const applyFixes = (text: string, fixes: readonly WordFix[]): string => joined(pieces(text, fixes));
+
+/**
+ * The person's own fixes first, then the team's on the words those left alone. The team's never touch a word the person has a fix
+ * for, nor one they fix to, and never change the whole of what was said: a bare answer ("Yes") stays the person's own.
+ */
+export function applyAllFixes(text: string, own: readonly WordFix[], team: readonly WordFix[]): string {
+  const mine = pieces(text, own);
+  if (!team.length) return joined(mine);
+  const kept = further(mine, own.map(({ to }) => ({ from: to, to }))), all = further(kept, team);
+  return kept.some((p) => p.made) || all.some((p) => !p.made && WORD.test(p.text)) ? joined(all) : joined(mine);
 }
 
 const bare = (w: string): string => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
@@ -83,9 +110,9 @@ export interface FixStore {
   delete(key: string): Promise<unknown>;
 }
 /** Changes the list from what is kept now. Rejects when that failed; answers false when `change` had nothing to do. */
-export async function changeFixes(store: FixStore, change: (list: WordFix[]) => WordFix[] | null): Promise<boolean> {
-  const next = change(readFixes(await store.get(FIXES_KEY)));
+export async function changeFixes(store: FixStore, at: string, change: (list: WordFix[]) => WordFix[] | null): Promise<boolean> {
+  const next = change(readFixes(await store.get(at)));
   if (!next) return false;
-  await (next.length ? store.set(FIXES_KEY, next) : store.delete(FIXES_KEY));
+  await (next.length ? store.set(at, next) : store.delete(at));
   return true;
 }

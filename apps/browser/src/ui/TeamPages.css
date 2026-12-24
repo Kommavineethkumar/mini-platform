@@ -1,0 +1,65 @@
+/* The team's reading list (TeamPages.tsx), its dialog and the line over a page. The rows are Read later's (ReadLater.css). Tokens only. */
+/* Always one line under another: the history page puts a narrow row on a grid of two (styles.css), which has no place for a third line. */
+.hist-row.tp-row .lnk { display: flex; gap: 1px; }
+/* The reason is why the row is there, so it is read in full on two lines before it is cut. */
+.tp-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tp-row.read .tp-why { color: var(--muted); }
+.tp-ask { display: flex; flex-direction: column; gap: var(--sp-3); }
+.tp-url { margin-top: var(--sp-1); max-height: 4.5em; overflow-y: auto; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tp-look { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
+.tp-look li { display: flex; gap: var(--sp-2); }
+.tp-look svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink); }
+.tp-has { display: flex; flex-direction: column; gap: var(--sp-15); overflow-wrap: anywhere; }
+.tp-has p { margin: 0; }
+.tp-note .prompt-t { overflow-wrap: anywhere; }
+.tp-note .prompt-t b { font-weight: var(--fw-semibold); }
+.tp-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
+/* The tab groups the team shares (TeamGroups.tsx): the reading list's row, with its pages under it when it is opened up. */
+.int-in .tp-sec { margin: var(--sp-2) 0 0; padding-inline: 0; font-size: var(--fs-title); color: var(--ink); }
+.tg-fold { width: 16px; flex: none; display: inline-flex; justify-content: center; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
+.tg-fold.open { transform: rotate(90deg); }
+.tg-pages { padding: 0 0 var(--sp-2) calc(16px + var(--sp-25) + var(--sp-2)); display: flex; flex-direction: column; gap: var(--sp-1); } /* style-ok: lines up under the group's name, past its 16px arrow */
+.tg-pages ul { list-style-type: ""; margin: 0; padding: 0; }
+.tg-pages li { display: flex; align-items: center; gap: var(--sp-1); }
+.tg-lnk { flex: 1; min-width: 0; min-height: var(--hit); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.tg-lnk:hover { background: var(--hover); }
+.tg-lnk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tg-pages .ti { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-pages .ho { flex: 0 9 auto; min-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.tg-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); font-size: var(--fs-sm); white-space: nowrap; }
+.tg-star { flex: none; justify-content: center; min-width: 40px; font-variant-numeric: tabular-nums; } /* style-ok: the star and one digit, so the column holds still when a count comes or goes */
+.tg-gap { flex: none; width: var(--icon-hit); } /* where a page of one’s own has its remove button, so the stars stand in a column */
+.tg-star[aria-pressed="true"] svg { fill: currentColor; }
+.tg-pages p { margin: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); }
+.tg-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.tg-pick { margin: 0; padding: var(--sp-1) 0; border: 0; min-width: 0; max-height: 44vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-25); }
+.tg-pick label > span:last-child { min-width: 0; flex: 1; }
+.tg-ti, .tg-url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-warn { display: block; color: var(--warn-ink); }
+.tg-note { margin: 0; font-size: var(--fs-sm); }
+/* In a narrow pane the line's buttons are a row of their own (styles.css), and wrap rather than run out of it. */
+@media (max-width: 520px) { .tp-note .tp-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; } }
+@media (prefers-reduced-motion: reduce) { .tg-fold { transition: none; } }
+/* What teammates point out on a page: under its row on the list, and in the line over the page. The rule at its side marks a quote. */
+.tl-page b { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.tp-ask > [role="status"]:empty { position: absolute; }
+.tl-has { margin: 0; font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+.tl-go { font-weight: var(--fw-semibold); color: var(--ink); }
+.ts-has { list-style-type: ""; margin: 0; padding: 0; max-height: 9.5em; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ts-has b { font-weight: var(--fw-semibold); }
+.tp-row .ts-text { -webkit-line-clamp: 4; }
+.tp-quote { margin: 0; max-height: 9.5em; overflow-y: auto; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--accent); overflow-wrap: anywhere; }
+.tp-small { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tp-small p, p.tp-small { margin: var(--sp-1) 0 0; }
+.tp-at { margin-inline: var(--sp-1); white-space: nowrap; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tp-q { color: var(--ink2); }
+.tq-list { list-style-type: ""; margin: 0; padding: 0 0 var(--sp-2) calc(16px + var(--sp-25) + var(--sp-1)); display: flex; flex-direction: column; gap: var(--sp-05); } /* style-ok: lines up with the page's name, past its 16px icon */
+.tq-list li { display: flex; align-items: center; gap: var(--sp-1); }
+.tq-lnk { flex: 1; min-width: 0; min-height: var(--hit); display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-25); border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; position: relative; }
+.tq-lnk::before { content: ""; position: absolute; inset-block: var(--sp-15); inset-inline-start: var(--sp-05); width: 2px; background: var(--hair3); }
+.tq-lnk:hover { background: var(--hover); }
+.tq-lnk:hover::before { background: var(--accent); }
+.tq-lnk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tq-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.tq-say { color: var(--muted); overflow-wrap: anywhere; }
+.tq-say b { font-weight: var(--fw-semibold); }

@@ -53,6 +53,22 @@ export function focusFrontView(ms = 1000, mayFocus = () => true): void {
   }, ms, mayFocus);
 }
 
+/**
+ * The same for the view of `appId` that a hand-off just opened for the person: the host opens it a moment after it answers, so
+ * this waits until that app is the one in front. An app may take the keyboard to its own place (a line, a prompt, the message
+ * box) only once its frame has it, so the frame gets it as soon as there is one. Left alone when the person has gone to
+ * another control of the shell meanwhile, or when the frame has the keyboard already. `from`: the control the hand-off was started
+ * with (the launcher's button), which has the keyboard again once the chooser closed: that is not somewhere they went since.
+ */
+export function focusAppView(appId: string, ms = 2000, from: Element | null = null): void {
+  const left = () => { const a = document.activeElement; return !a || a === document.body || a === from || a.tagName === "IFRAME" || !!a.closest('[aria-modal="true"]'); };
+  focusOnceDrawn(() => {
+    const it = focused.peek();
+    // A web page drawn by the system keeps the keyboard itself.
+    return it?.appId === appId ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(it.id)}"]:not([data-native])`) : null;
+  }, ms, left);
+}
+
 /** Move focus to the home page's question (its first tile when there is no Agent), the same way. */
 export function focusHome(): void {
   focusOnceDrawn(() => document.querySelector<HTMLElement>(".home-ask-input") ?? document.querySelector<HTMLElement>(".home-app"));
@@ -63,7 +79,7 @@ function focusOnceDrawn(find: () => HTMLElement | null, ms = 1000, mayFocus = ()
   const step = () => {
     if (!mayFocus()) return;
     const el = document.querySelector('[aria-modal="true"]') ? null : find();
-    if (el) el.focus({ preventScroll: true });
+    if (el) { if (document.activeElement !== el) el.focus({ preventScroll: true }); }
     else if (Date.now() < until) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);

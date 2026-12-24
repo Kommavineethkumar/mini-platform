@@ -46,11 +46,17 @@ export function waitsOn(task: Task): string[] {
   return !Array.isArray(by) ? [] : by.flatMap((b: { title?: unknown; done?: unknown } | null) => (b && b.done !== true && text(b.title) ? [text(b.title)] : []));
 }
 
+/** "waiting on “Keys” and “Budget”", when the board names what a blocked task waits on; else nothing. */
+export function waitWords(task: Task): string {
+  const on = waitsOn(task), more = on.length - 2;
+  return on.length ? `waiting on ${on.slice(0, 2).map(t => `“${t}”`).join(more > 0 ? ", " : " and ")}${more > 0 ? ` and ${more} more` : ""}` : "";
+}
+
 function taskReasons(task: Task, doneColumn: string, today: string): { why: Why; reasons: string[] } | null {
   const finished = doneTask(task, doneColumn), found: [Why, string][] = [];
   if (!finished && isBlocked(task)) {
-    const on = waitsOn(task), more = on.length - 2;
-    found.push(["blocked", on.length ? `Blocked, waiting on ${on.slice(0, 2).map(t => `“${t}”`).join(more > 0 ? ", " : " and ")}${more > 0 ? ` and ${more} more` : ""}` : "Blocked"]);
+    const on = waitWords(task);
+    found.push(["blocked", on ? `Blocked, ${on}` : "Blocked"]);
   }
   if (overdue(task, today, doneColumn)) {
     const late = daysLate(task.due, today);

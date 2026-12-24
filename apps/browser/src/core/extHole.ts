@@ -82,7 +82,7 @@ export interface Kind {
 const LAB = {
   xray: { key: "labsXray", id: "xray", name: "X-ray" },
   downloads: { key: "labsDownloads", id: "downloads", name: "Downloads land" },
-  lookagain: { key: "labsLookAgain", id: "lookagain", name: "Look again" },
+  lookagain: { key: "labsLookAgain", id: "lookagain", name: "What changed on a page" },
   gathered: { key: "labsGathered", id: "gathered", name: "Gathered highlights" },
   rewrite: { key: "labsRewrite", id: "rewrite", name: "The web, rewritten for you" },
 } as const satisfies Record<string, LabRef>;
@@ -147,7 +147,7 @@ export const KINDS: readonly Kind[] = [
     does: "saves pages to read later",
     words: ["read later", "read it later", "reading list", "pocket", "raindrop", "instapaper", "bookmark manager", "bookmarks"],
     offers: [
-      { via: "builtin", name: "Read later", get how() { return `${shiftModChord("B")} puts a page on your Read later list, so its tab can close. Read later is in More.`; }, target: { kind: "readlater" } },
+      { via: "builtin", name: "Read later", get how() { return `${shiftModChord("B")} puts a page on your Read later list with its words, so its tab can close and you can read it offline. Read later is in More.`; }, target: { kind: "readlater" } },
       { via: "recipe", name: "Read later digest", how: "A recipe that groups your bookmarks by topic in one note, to read when you have time.", target: { kind: "recipe", id: "read-later-digest" } },
     ],
   },
@@ -168,7 +168,7 @@ export const KINDS: readonly Kind[] = [
     does: "tells you when a web page changes",
     words: ["page monitor", "website monitor", "change detection", "page changes", "website changes", "distill", "visualping", "monitor changes", "watch a page"],
     offers: [
-      { via: "lab", name: "Look again", how: "Look again keeps the text of pages you visit on this device and shows what changed since you last looked.", target: { kind: "lab", lab: LAB.lookagain } },
+      { via: "lab", name: "What changed", how: "Mini keeps the text of pages you visit on this device and shows what changed since you last looked.", target: { kind: "lab", lab: LAB.lookagain } },
       { via: "recipe", name: "Watch a web page", how: "A recipe that compares a page's text on a schedule while the Browser is open.", target: { kind: "recipe", id: "watch-page" } },
     ],
   },

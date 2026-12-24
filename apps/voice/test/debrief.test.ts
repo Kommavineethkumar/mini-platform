@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildDraft, buildPreview, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee,
+  buildDraft, buildPreview, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee,
   type Member,
 } from "../src/core/debrief";
 import { DebriefSession, localDay, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
@@ -416,6 +416,55 @@ describe("debrief session", () => {
 });
 
 it("names a debrief by the day on the person's own calendar", () => {
-  expect(localDay(new Date(2026, 11, 24, 0, 30).getTime())).toBe("2026-12-24");
-  expect(localDay(new Date(2026, 0, 5, 23, 30).getTime())).toBe("2026-01-05");
+  expect(localDay(new Date(2026, 11, 24, 0, 30).getTime(), "en-GB")).toBe("24 December 2026");
+  expect(localDay(new Date(2026, 0, 5, 23, 30).getTime(), "en-US")).toBe("January 5, 2026");
+});
+
+describe("the debrief as text for another app", () => {
+  it("is clean markdown: a summary, open questions and tasks to tick", () => {
+    const d = setTaskAssignee(buildDraft({ id: "d1", transcript: FIXTURE, today: "2026-11-21", members: MEMBERS, project: PROJECT }), "t2", "u2");
+    expect(debriefMarkdown(d)).toEqual({
+      title: "Debrief 2026-11-21",
+      blocked: [],
+      text: `## Summary
+
+- We finished the export pipeline and it is running on the staging data.
+- The retry logic held up under the synthetic load test.
+
+## Open questions
+
+- Do we know if the vendor supports the new format?
+- who owns the on-call rota.
+
+## Tasks
+
+- [ ] Priya will write the rollback runbook (Priya Nair)
+- [ ] Sam should check the dashboards on Monday (Sam Lee)
+- [ ] Assign the cleanup of old buckets to Marta (Marta Gomez)
+- [ ] We need to update the readme before the demo`,
+    });
+  });
+
+  it("works without a project, and holds exactly the lines the project preview would", () => {
+    let d = buildDraft({ id: "d1", transcript: FIXTURE, today: "2026-11-21" });
+    d = editLine(d, "tasks", "t1", { included: false });
+    d = editLine(d, "summary", "s1", { text: "  The export\n is done.  " });
+    d = setExcerptRemoved(d, d.questions[0]?.from ?? "", true);
+    for (const keep of [false, true]) {
+      d = setKeepTranscript(d, keep);
+      const text = debriefMarkdown(d).text, preview = buildPreview(setProject(d, PROJECT, []));
+      const lines = text.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.replace(/^- (\[ \] )?/, ""));
+      const shared = [...(preview?.items[0]?.notes ?? "").split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2)), ...(preview?.items ?? []).slice(1).map((i) => i.title)];
+      expect(lines).toEqual(shared);
+      expect(text.includes("## Transcript")).toBe(keep);
+      for (const gone of ["hunter2", "4111", "vendor", "rollback"]) if (gone !== "rollback" || !keep) expect(text).not.toContain(gone);
+    }
+  });
+
+  it("is held back when nothing is left, or when something that looks like a secret is in it", () => {
+    let d = buildDraft({ id: "d1", transcript: "All done.", today: "2026-11-21" });
+    expect(debriefMarkdown(editLine(d, "summary", "s1", { included: false })).blocked).toEqual(["There is nothing to share: every line was removed."]);
+    d = editLine(d, "summary", "s1", { text: "Call +1 415 555 0100 22" });
+    expect(debriefMarkdown(d).blocked).toHaveLength(1);
+  });
 });

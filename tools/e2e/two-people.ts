@@ -13,16 +13,24 @@
 // secret is printed.
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
-import { createServer } from "node:net";
+import { connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { capabilitiesFor, collabScopeKey, effectiveRole, type CollabScope, type ContextsTree } from "../../sdk/types";
 import { createMini, type Mini } from "../../sdk/js/src/mini";
 
 const ROOT = resolve(import.meta.dirname, "../..");
-type Person = string | { name: string; /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. */ role?: "viewer" | "guest" | "member" | "admin" };
+type Person = string | {
+  name: string;
+  /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. */
+  role?: "viewer" | "guest" | "member" | "admin";
+  /** In another workspace of the same organisation, and not in the team's. */
+  elsewhere?: true;
+  /** Their Mini is the real window, not a headless host (`tools/team-window.ts`). Linux, on the display of DISPLAY. */
+  window?: boolean;
+};
 // biome-ignore lint/suspicious/noExplicitAny: answers of the host and the Portal, read field by field
 type Json = any;
 
@@ -41,6 +49,21 @@ export async function until<T>(what: string, read: () => T | Promise<T>, ms = 15
     if (Date.now() > end) throw new Error(`Timed out waiting for ${what}${problem}`);
     await new Promise(r => setTimeout(r, 40));
   }
+}
+/** One person's way to the Portal, which can be cut and mended: `cut` is what a lost network looks like from their computer. */
+async function wayTo(portal: string) {
+  const target = Number(new URL(portal).port), port = await freePort(), open = new Set<Socket>();
+  const keep = (s: Socket) => { open.add(s); s.on("error", () => s.destroy()); s.once("close", () => open.delete(s)); };
+  const server = createServer(near => {
+    const far = connect(target, "127.0.0.1");
+    keep(near); keep(far);
+    near.pipe(far); far.pipe(near);
+    near.once("close", () => far.destroy()); far.once("close", () => near.destroy());
+  });
+  const mend = () => new Promise<void>((ok, no) => { if (server.listening) return ok(); server.once("error", no); server.listen(port, "127.0.0.1", () => { server.off("error", no); ok(); }); });
+  const cut = () => new Promise<void>(ok => { if (!server.listening) return ok(); server.close(() => ok()); for (const s of open) s.destroy(); });
+  await mend();
+  return { url: `http://127.0.0.1:${port}`, cut, mend };
 }
 /**
  * `fetch` over plain HTTP. In happy-dom the global one is a browser's: it sends the test page's origin, which a host refuses,
@@ -61,8 +84,8 @@ const plainFetch = (url: string, init: RequestInit = {}) => new Promise<Response
   if (init.body) req.write(init.body as string | Uint8Array);
   req.end();
 });
-const json = async (method: string, url: string, token: string | null, body?: unknown): Promise<Json> => {
-  const r = await plainFetch(url, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+const json = async (method: string, url: string, token: string | null, body?: unknown, headers: Record<string, string> = {}): Promise<Json> => {
+  const r = await plainFetch(url, { method, headers: { ...headers, ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${new URL(url).pathname}: ${r.status} ${text.slice(0, 400)}`);
   return text ? JSON.parse(text) : null;
@@ -72,10 +95,10 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
   const binary = process.env.MINI_E2E_BINARY;
   if (!binary) throw new Error("Set MINI_E2E_BINARY to a mini binary.");
   const tmp = mkdtempSync(join(tmpdir(), "mini-two-people-"));
-  const procs: ChildProcess[] = [];
-  const mini = (args: string[], home: string) => {
+  const procs: ChildProcess[] = [], ways: { cut: () => Promise<void> }[] = [];
+  const mini = (args: string[], home: string, env: Record<string, string> = {}) => {
     mkdirSync(home, { recursive: true });
-    const p = spawn(resolve(ROOT, binary), args, { env: { ...process.env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(resolve(ROOT, binary), args, { env: { ...process.env, ...env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
     const said = { text: "", p };
     for (const s of [p.stdout, p.stderr]) s.on("data", d => { said.text += d; });
     procs.push(p);
@@ -88,7 +111,7 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
     setTimeout(() => p.kill("SIGKILL"), 4000).unref();
   });
   const end = async () => {
-    await Promise.all(procs.map(stop));
+    await Promise.all([...procs.map(stop), ...ways.map(w => w.cut())]);
     rmSync(tmp, { recursive: true, force: true });
   };
 
@@ -106,29 +129,51 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
     /** A Portal call as the person who set it up. */
     const admin = (method: string, path: string, body?: unknown) => json(method, `${portal}/portal/v1${path}`, operator, body);
     const org: string = (await admin("POST", "/orgs", { name: "Acme", slug: "acme" })).org.id;
-    const workspace: string = (await admin("POST", `/orgs/${org}/workspaces`, { name: "Studio" })).workspace.id;
-    const projectId: string | undefined = project ? (await admin("POST", `/workspaces/${workspace}/projects`, { name: project })).project.id : undefined;
+    const team1: string = (await admin("POST", `/orgs/${org}/workspaces`, { name: "Studio" })).workspace.id;
+    const teamProject: string | undefined = project ? (await admin("POST", `/workspaces/${team1}/projects`, { name: project })).project.id : undefined;
 
+    let other: Promise<string> | undefined;
+    const elsewhereId = () => (other ??= admin("POST", `/orgs/${org}/workspaces`, { name: "Elsewhere" }).then((r: Json) => r.workspace.id as string));
     const join1 = async (who: Person) => {
-      const { name, role } = typeof who === "string" ? { name: who, role: undefined } : who;
+      const { name, role, elsewhere, window }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
+      // A guest is one in the whole organisation; the other roles are the workspace's own.
+      const guest = role === "guest", workspaceRole = guest ? undefined : role;
+      const workspace = elsewhere ? await elsewhereId() : team1, projectId = elsewhere ? undefined : teamProject;
       const email = `${name.toLowerCase()}@e2e.test`, secret = password();
-      const inviteToken: string = (await admin("POST", `/orgs/${org}/invites`, { email, role: "member", workspaceIds: [workspace] })).token;
-      const port = await freePort(), url = `http://127.0.0.1:${port}`, home = join(tmp, name);
-      const host = mini(["serve", "--dev", "--port", String(port), "--profile", join(home, "profile")], home);
-      await until(`${name}'s Mini`, () => /Mini host running/.test(host.text), 30000);
-      const shell: string = (await json("GET", `${url}/api/v1/dev/shell-token`, null)).token;
+      const inviteToken: string = (await admin("POST", `/orgs/${org}/invites`, { email, role: guest ? "guest" : "member", workspaceIds: [workspace] })).token;
+      const home = join(tmp, name), profile = join(home, "profile");
+      let url: string, shell: string;
+      if (window) {
+        // The window picks its own port and says it, with the shell's token, in the profile's runtime.json.
+        const ran = mini(["--profile", profile], home, { GDK_BACKEND: "x11", MINI_WEBVIEW_CONSOLE: "1" });
+        const run = await until(`${name}'s window`, async () => {
+          if (ran.p.exitCode !== null) throw new Error(ran.text.slice(-800));
+          const r = JSON.parse(readFileSync(join(profile, "runtime.json"), "utf8")) as { port: number; shellToken: string };
+          await json("GET", `http://127.0.0.1:${r.port}/api/v1/contexts`, r.shellToken);
+          return r;
+        }, 30000);
+        url = `http://127.0.0.1:${run.port}`; shell = run.shellToken;
+      } else {
+        const port = await freePort();
+        url = `http://127.0.0.1:${port}`;
+        const host = mini(["serve", "--dev", "--port", String(port), "--profile", profile], home);
+        await until(`${name}'s Mini`, () => /Mini host running/.test(host.text), 30000);
+        shell = (await json("GET", `${url}/api/v1/dev/shell-token`, null)).token;
+      }
       const call = (method: string, path: string, body?: unknown) => json(method, `${url}/api/v1${path}`, shell, body);
-      const account: string = (await call("POST", "/accounts", { portalUrl: portal, email, name, password: secret, inviteToken })).id;
+      const way = await wayTo(portal);
+      ways.push(way);
+      const account: string = (await call("POST", "/accounts", { portalUrl: way.url, email, name, password: secret, inviteToken })).id;
       const member = (await admin("GET", `/orgs/${org}/members`)).members.find((m: Json) => (m.email ?? m.user?.email) === email);
       const id: string = member.userId ?? member.user?.id ?? member.id;
-      if (role) await admin("POST", `/workspaces/${workspace}/members`, { userId: id, role });
-      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: role === "admin" ? "manager" : role ?? "member" });
+      if (workspaceRole) await admin("POST", `/workspaces/${workspace}/members`, { userId: id, role: workspaceRole });
+      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: role === "admin" ? "manager" : guest ? "viewer" : role ?? "member" });
       const context = { account, org, workspace: `${account}/${workspace}`, ...(projectId ? { project: projectId } : {}) };
       /** The tree the shell reads, with the role just given in it. */
       const tree = async (): Promise<ContextsTree> => { await call("POST", `/accounts/${account}/refresh`, {}).catch(() => {}); return call("GET", "/contexts"); };
       await until(`${name}'s workspace`, async () => {
-        const ws = (await tree()).accounts.find(a => a.id === account)?.orgs.find(o => o.id === org)?.workspaces.find(w => w.id === context.workspace);
-        return ws && (!role || ws.role === role) && (!projectId || ws.projects.some(p => p.id === projectId));
+        const o = (await tree()).accounts.find(a => a.id === account)?.orgs.find(x => x.id === org), ws = o?.workspaces.find(w => w.id === context.workspace);
+        return ws && (!guest || o?.role === "guest") && (!workspaceRole || ws.role === workspaceRole) && (!projectId || ws.projects.some(p => p.id === projectId));
       }, 30000);
       await call("PUT", "/contexts/active", context);
       for (const app of apps) {
@@ -150,9 +195,19 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
       };
       let views = 0;
       return {
-        name, id, url, account, context, call,
+        name, id, url, account, context, call, home,
+        /** Their network goes away, and comes back. Their own Mini runs on. */
+        offline: way.cut, online: way.mend,
         /** Runs an action of an installed app as this person, the way another app or the Agent would. */
         action: async (action: string, input: unknown = {}): Promise<Json> => { const r = await call("POST", "/actions/invoke", { action, input }); return r.output ?? r.result ?? r; },
+        /**
+         * The same, asked for by an agent working for this person, as `mini call --as-agent` does it: the whole answer, so
+         * `{ status: "pending", request }` when the person has to decide first (`call("POST", `/requests/${id}/decide`, …)`).
+         */
+        asAgent: async (agent: string, action: string, input: unknown = {}): Promise<Json> => {
+          const { cliToken } = JSON.parse(readFileSync(join(home, "profile/runtime.json"), "utf8"));
+          return json("POST", `${url}/api/v1/actions/invoke`, cliToken, { action, input, context }, { "x-mini-as-agent": agent });
+        },
         /** `mini` for a new view of `app`, connected to this person's host. `settings`: what the app's settings say. */
         mini: async (app: string, settings: Record<string, unknown> = {}): Promise<Mini> => {
           const instance = `view-${++views}`;
@@ -176,7 +231,9 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
       };
     };
     const all = await Promise.all(people.map(join1));
-    return { people: all, of: (name: string) => { const p = all.find(x => x.name === name); if (!p) throw new Error(`No ${name} here.`); return p; }, org, workspace, project: projectId, admin, end,
+    /** Somebody who joins once the others are at it. */
+    const joinLate = async (who: Person) => { const p = await join1(who); all.push(p); return p; };
+    return { people: all, join: joinLate, of: (name: string) => { const p = all.find(x => x.name === name); if (!p) throw new Error(`No ${name} here.`); return p; }, org, workspace: team1, project: teamProject, admin, end,
       /** The Portal goes away for everyone, as when the network does, and comes back with all it had. */
       portal: { stop: () => stop(ran.p), start: async () => { ran = await startPortal(); } } };
   } catch (e) { await end(); throw e; }

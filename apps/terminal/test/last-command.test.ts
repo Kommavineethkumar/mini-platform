@@ -76,6 +76,15 @@ describe("what the Agent is asked", () => {
       expect(a.text).not.toContain("Errors it named");
     }
   });
+  it("says apart from the text which command failed and where, for the Agent to offer it again", () => {
+    const ran = (e: CmdEntry) => (askLastIntent({ entry: e, output: null, title: "t", session: "s1" }).data.attachments[0] as { ran?: unknown }).ran;
+    expect(ran(entry({ command: "npm test" }))).toEqual({ command: "npm test", cwd: "/w", session: "s1" });
+    expect(ran(entry({ command: "npm test", exit: 0 }))).toBeUndefined();
+    expect(ran(entry({ command: "npm test", exit: 130 }))).toBeUndefined();
+    expect(ran(entry({ command: null }))).toBeUndefined();
+    expect(ran(entry({ command: "for f in *\ndo\ndone" }))).toBeUndefined();
+    expect(ran(entry({ command: "API_TOKEN=sk-abcdefghijklmnopqrstuvwx npm test" }))).toBeUndefined();
+  });
   it("lists twenty errors at most", () => {
     const { a } = ask(entry({ command: "make" }), Array.from({ length: 30 }, (_, i) => `a.c:${i + 1}:1: error: e${i}`));
     expect(a.text.split("Output:")[0]?.match(/^a\.c:/gm)).toHaveLength(20);

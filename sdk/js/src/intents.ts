@@ -11,9 +11,11 @@
 //
 //   mini.on("intent", ({ intent, data }) => { if (intent === "create.note") startNote(data.text); });
 //
+// `data.back`, when a sender gave one, is the way back to what was sent: read it with `parseIntentBack`.
+//
 // The listener gets the intent the view was opened with (`init.view.params`) and every later hand-off
 // (`command view.params`). Action handlers need nothing: the intent's data is the action's input.
-import type { IntentDataMap, IntentResult, MiniError, StandardIntent } from "@mini/types";
+import type { IntentBack, IntentDataMap, IntentResult, MiniError, StandardIntent } from "@mini/types";
 import { parseSeamPlace, type SeamPlace } from "@mini/types/seam";
 import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
@@ -23,6 +25,11 @@ export interface IntentRequest<K extends string = string> {
   data: K extends StandardIntent ? IntentDataMap[K] : unknown;
   /** Show the chooser even when the person picked "Always use this" for this intent. */
   choose?: boolean;
+  /**
+   * The app this answers: the `from` of an intent this view was given. Only that app gets it, with no chooser when it opens a view
+   * for the intent. An app that has handed this one nothing since Mini's window opened is not found (`status: "none"`).
+   */
+  replyTo?: string;
 }
 
 /** What a view handler receives. */
@@ -51,6 +58,23 @@ export function intentOf(params: unknown): IntentDelivery | null {
   return { intent: params.intent, data: data as any, from: typeof params.from === "string" ? params.from : undefined };
 }
 
+/** The largest way back the host delivers (JSON bytes). */
+export const INTENT_BACK_MAX_BYTES = 4096;
+
+/**
+ * Read the `back` of a received intent (`data.back`): the view params that open the thing again in the app that sent it. It comes
+ * from another app, so anything that is not one is null, and what is returned is a plain copy of `view` and `params` alone. Open
+ * it only in the app the host named as the sender: `mini.ui.openView({ app: from, view: back.view, params: back.params })`.
+ */
+export function parseIntentBack(value: unknown): IntentBack | null {
+  if (!isRecord(value) || typeof value.view !== "string" || !value.view.trim() || value.view.length > 64) return null;
+  if (!isRecord(value.params)) return null;
+  try {
+    const text = JSON.stringify({ view: value.view, params: value.params });
+    return new TextEncoder().encode(text).length <= INTENT_BACK_MAX_BYTES ? (JSON.parse(text) as IntentBack) : null;
+  } catch { return null; }
+}
+
 type Requester = (type: string, payload: Record<string, unknown>, timeoutMs: number) => Promise<Record<string, unknown>>;
 
 /**
@@ -71,7 +95,7 @@ export function makeIntents(request: Requester, initialParams: () => unknown, pl
       }
       if (!isRecord(req.data)) throw new MiniApiError("invalid_input", "data must be an object");
       const place = placeOf(placeNow);
-      const m = await request("intent.send", { intent: req.intent, data: req.data, ...(req.choose ? { choose: true } : {}), ...(place ? { place } : {}) }, INTENT_TIMEOUT_MS);
+      const m = await request("intent.send", { intent: req.intent, data: req.data, ...(req.choose ? { choose: true } : {}), ...(req.replyTo ? { replyTo: req.replyTo } : {}), ...(place ? { place } : {}) }, INTENT_TIMEOUT_MS);
       const error = isRecord(m.error) ? (m.error as unknown as MiniError) : undefined;
       return {
         ok: m.ok === true,

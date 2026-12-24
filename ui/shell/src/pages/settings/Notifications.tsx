@@ -130,7 +130,7 @@ export function Notifications(props: PageProps) {
       )}
       </>}
       <AgentSound />
-      <TopbarAlerts />
+      <TopbarAlerts toast={props.toast} />
       <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
     </>
   );

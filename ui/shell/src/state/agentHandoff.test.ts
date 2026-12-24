@@ -13,6 +13,17 @@ describe("a hand-off to the Agent is used once", () => {
     expect(withoutHandoff(AGENT, { skills: true })).toBeUndefined();
   });
 
+  it("so is something sent to the phone: Remote's view keeps nothing of it, and nothing saved is ever sent", () => {
+    const REMOTE = "dev.mini.remote", sent = { intent: "share.url", data: { url: "https://a.test" }, from: "dev.mini.browser" };
+    expect(withoutHandoff(REMOTE, sent)).toBeUndefined();
+    expect(withoutHandoff(REMOTE, { ...sent, pairAt: 1 })).toEqual({ pairAt: 1 });
+    expect(restingParams(REMOTE, sent)).toBeUndefined();
+    const at = { pairAt: 1 };
+    expect(restingParams(REMOTE, at)).toBe(at);
+    // The Browser's own hand-offs are its own to read.
+    expect(withoutHandoff("dev.mini.browser", sent)).toBe(sent);
+  });
+
   it("does not touch params without a hand-off, or another app's", () => {
     const at = { conversationId: "c1", agents: "1", agentRun: "r1" }, note = { text: "hello", prompt: "x" };
     expect(withoutHandoff(AGENT, at)).toBe(at);
@@ -55,9 +66,57 @@ describe("a tab another app asked for in the Terminal is opened once", () => {
     const l = fromLayout(toLayout({ mode: 1, items: [{ id: "a", appId: TERMINAL, viewId: "main", slot: "pane", params: asked }] }));
     expect(l.items[0]?.params).toBeUndefined();
   });
+  it("shows the changes another app asked for once, too", () => {
+    const changes = { intent: "show.changes", data: { paths: ["/w/a.ts"] }, from: "dev.mini.agent" };
+    expect(withoutHandoff("dev.mini.editor", changes)).toBeUndefined();
+    expect(restingParams("dev.mini.editor", { ...changes, path: "b.ts" })).toEqual({ path: "b.ts" });
+  });
+  it("hands a table over once: Tables keeps it itself, and a reload must not make another", () => {
+    const table = { intent: "open.table", data: { name: "Prices", columns: ["a"], rows: [["1"]] }, from: "dev.mini.browser" };
+    expect(withoutHandoff("dev.mini.tables", table)).toBeUndefined();
+    expect(restingParams("dev.mini.tables", table)).toBeUndefined();
+  });
   it("does not touch a file or link another app opened", () => {
     const file = { intent: "open.file", data: { path: "/w/a.ts" }, from: TERMINAL };
     expect(withoutHandoff("dev.mini.editor", file)).toBe(file);
     expect(restingParams("dev.mini.editor", file)).toBe(file);
+  });
+});
+
+describe("someone's details sent to People are used once", () => {
+  const PEOPLE = "dev.mini.people", text = { intent: "share.text", data: { text: "Asha Rao, asha@example.com" }, from: "dev.mini.browser" };
+  it("leaves the pane once its frame has them, and is not kept in anything saved", () => {
+    expect(withoutHandoff(PEOPLE, text)).toBeUndefined();
+    expect(withoutHandoff(PEOPLE, { intent: "share.file", data: { name: "a.vcf", mime: "text/vcard", base64: "QQ==" }, from: "dev.mini.files" })).toBeUndefined();
+    const l = toLayout({ mode: 1, items: [{ id: "a", appId: PEOPLE, viewId: "main", slot: "pane", params: text }] });
+    expect(fromLayout(l).items[0]?.params).toBeUndefined();
+  });
+  it("does not touch who was open, or text sent to another app", () => {
+    const who = { person: "c_1" };
+    expect(withoutHandoff(PEOPLE, who)).toBe(who);
+    expect(withoutHandoff("dev.mini.notes", text)).toBe(text);
+    expect(restingParams("dev.mini.notes", text)).toBe(text);
+  });
+});
+
+describe("a link to put on a task is asked about once", () => {
+  const BOARD = "dev.mini.teamboard";
+  const link = { intent: "task.link", data: { title: "plan.md", back: { view: "main", params: { path: "docs/plan.md" } } }, from: "dev.mini.files" };
+  const page = { intent: "share.url", data: { url: "https://example.com/a", title: "A" }, from: "dev.mini.browser" };
+  it("leaves the pane once its frame has it, and is not kept in anything saved", () => {
+    for (const sent of [link]) {
+      expect(withoutHandoff(BOARD, sent)).toBeUndefined();
+      expect(restingParams(BOARD, { ...sent, task: "tsk_1" })).toEqual({ task: "tsk_1" });
+      const l = toLayout({ mode: 1, items: [{ id: "a", appId: BOARD, viewId: "main", slot: "pane", params: sent }] });
+      expect(JSON.stringify(l)).toContain(sent.intent);
+      expect(fromLayout(l).items[0]?.params).toBeUndefined();
+    }
+    // Any app may take links for its own tasks.
+    expect(withoutHandoff("com.acme.tasks", link)).toBeUndefined();
+  });
+  it("does not touch the task that was open, or a page sent to another app", () => {
+    const open = { task: "tsk_1" };
+    expect(withoutHandoff(BOARD, open)).toBe(open);
+    expect(withoutHandoff("dev.mini.notes", page)).toBe(page);
   });
 });

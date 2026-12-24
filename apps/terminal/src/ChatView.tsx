@@ -9,6 +9,7 @@ import { copyToClipboard } from "./live";
 import { composeInput, parseTranscript, type ChatItem } from "./chat-view";
 import { parseClaudeJsonl } from "./chatTranscript";
 import { choiceQuestion, parseChoices, type Choice } from "./chatChoices";
+import type { FileRef } from "@mini/kit/src/fileRefs";
 import { Markdown } from "./chatMarkdown";
 
 /** What starts Claude Code, as a person would type it. */
@@ -30,7 +31,7 @@ export interface ChatSource {
 
 const sameItems = (a: ChatItem[], b: ChatItem[]) => a.length === b.length && a.every((x, i) => x.kind === b[i].kind && x.text === b[i].text && x.detail === b[i].detail);
 
-export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended: boolean; busy?: boolean; style: Record<string, string | number>; onTerminal: () => void }) {
+export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended: boolean; busy?: boolean; style: Record<string, string | number>; onTerminal: () => void; /** Open a file a reply names. */ onFile?: (file: FileRef) => void }) {
   const [screen, setScreen] = useState<ChatItem[]>(() => parseTranscript(p.source.read()));
   // The agent's own record is exact and complete; the screen is the fallback (an older host, another agent, no file yet).
   const [record, setRecord] = useState<ChatItem[] | null>(null);
@@ -141,7 +142,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
               : it.kind === "assistant"
                 ? (
                   <div key={i} class="chat-msg assistant">
-                    <div class="chat-text"><Markdown text={it.text} /></div>
+                    <div class="chat-text"><Markdown text={it.text} onFile={p.onFile} /></div>
                     <span class="chat-copy"><IconSwapButton icon="copy" activeIcon="check" label="Copy this reply" activeLabel="Copied" size={14} onClick={() => copyToClipboard(it.text)} /></span>
                   </div>
                 )

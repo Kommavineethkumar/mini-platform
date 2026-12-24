@@ -1,0 +1,125 @@
+/* "How your notes connect" (labs): the way in, the page in the editor's place, and the line at the foot of the app. */
+.notes .links-way { flex: none; padding: 0 var(--sp-15) var(--sp-05); }
+.notes .links-way .rail-row { min-height: 30px; padding: 0 var(--sp-25); }
+.notes .links-way .rail-row[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
+.notes .links-way .rail-row[aria-pressed="true"] .rail-count { color: var(--ink2); }
+/* To-dos, Connections and Today are one short list. */
+.notes .todo-way:has(+ .links-way) { padding-bottom: 1px; }
+.notes .links-way:has(+ .day-way) { padding-bottom: 1px; }
+.notes .links-way + .tags, .notes .links-way + .pad { margin-top: var(--sp-1); }
+
+.notes .links-page { container: links / inline-size; }
+.notes .links-page:focus, .notes .links-tidy:focus { outline: none; }
+.notes .links-page .bar { gap: var(--sp-1) var(--sp-2); }
+.notes:not(.compact) .links-page .bar { padding-left: var(--sp-35); }
+.notes .links-page .bar h2 { flex: 1 0 auto; margin: 0; }
+.notes .links-n { margin-left: var(--sp-15); font-weight: var(--fw-regular); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes .links-find { position: relative; flex: 0 1 200px; min-width: 150px; }
+.notes .links-find > svg { position: absolute; left: var(--sp-2); top: 0; bottom: 0; margin: auto; color: var(--faint); pointer-events: none; }
+.notes .links-find .inp { width: 100%; height: 30px; padding-left: calc(var(--sp-6) + var(--sp-1)); font-size: var(--fs-sm); }
+.notes .links-found { position: absolute; z-index: 5; /* style-ok: above the cards and lines of this page, below kit dialogs */ top: calc(100% + var(--sp-1)); right: 0; width: 280px; max-width: calc(100cqw - 2 * var(--sp-3)); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--pop-shadow); }
+.notes .links-found > * { margin: 0; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .links-found > [role="option"] { cursor: pointer; }
+.notes .links-found > [aria-selected="true"] { background: var(--sel); }
+.notes .links-found > p { color: var(--muted); }
+
+.notes .links-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-4) max(var(--sp-5), calc((100% - 940px) / 2)) var(--sp-6); } /* style-ok: centres the three columns at a readable width */
+.notes .links-skel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0; }
+
+.notes .links-trail { display: flex; align-items: center; gap: var(--sp-2); margin: calc(-1 * var(--sp-1)) 0 var(--sp-3) calc(-1 * var(--sp-2)); min-width: 0; }
+.notes .links-trail > .btn { flex: none; }
+.notes .links-trail ol { display: flex; min-width: 0; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-sm); }
+.notes .links-trail li { display: flex; align-items: center; min-width: 0; }
+.notes .links-trail li + li::before { content: "›"; padding: 0 var(--sp-1); color: var(--faint); }
+.notes .links-trail li button { min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: none; color: inherit; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.notes .links-trail li button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+
+/* The middle, then the notes that link to it, then the ones it links to: read in that order, and drawn left to right. */
+.notes .links-around { position: relative; display: grid; gap: var(--sp-5); }
+.notes .links-lines { display: none; }
+.notes .links-around h3, .notes .links-belong h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.notes .links-side { min-width: 0; }
+.notes .links-side ul { list-style-type: ""; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; }
+.notes .links-none { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); }
+.notes .links-rest { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
+.notes .links-middle { min-width: 0; padding: var(--sp-35) var(--sp-4) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.notes .links-middle h3 { font-size: var(--fs-lead); line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.notes .links-middle p { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.notes .links-middle .links-opening { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; margin-top: var(--sp-2); line-height: 1.45; color: var(--ink2); overflow-wrap: anywhere; }
+.notes .links-middle .btn { margin-top: var(--sp-3); }
+
+.notes .links-card { position: relative; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.notes .links-go { display: block; width: 100%; padding: var(--sp-2) var(--sp-3) var(--sp-25); border: 0; border-radius: inherit; background: none; font: inherit; text-align: start; color: var(--ink); cursor: pointer; }
+.notes .links-go:hover { background: var(--hover); }
+.notes .links-title { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .links-said { font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.notes .links-card .links-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: var(--sp-05); }
+.notes .links-said b { font-weight: var(--fw-medium); color: var(--ink); }
+.notes .links-more { display: block; margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+/* Open is beside the title while the card is pointed at or has the keyboard; always, where nothing can point. */
+.notes .links-open { position: absolute; top: var(--sp-15); right: var(--sp-15); opacity: 0; }
+.notes .links-card:hover .links-open, .notes .links-card:focus-within .links-open { opacity: 1; }
+@media (hover: none) { .notes .links-open { opacity: 1; } .notes .links-card .links-title { padding-right: calc(var(--sp-12) + var(--sp-1)); } }
+
+.notes .links-belong { margin-top: var(--sp-6); padding-top: var(--sp-4); border-top: 1px solid var(--hair); }
+.notes .links-belong ul { list-style-type: ""; margin: var(--sp-1) calc(-1 * var(--sp-2)) 0; padding: 0; }
+.notes .links-belong li { display: flex; align-items: center; gap: var(--sp-2); padding-right: var(--sp-2); }
+.notes .links-belong .links-go { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); }
+.notes .links-belong .links-title { flex: 0 1 auto; max-width: 55%; font-weight: var(--fw-medium); }
+.notes .links-belong .links-said { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .links-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-5) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.notes .links-foot:empty { display: none; }
+
+@container links (max-width: 559.9px) { .notes .links-page .links-find { flex: 1 1 100%; margin-bottom: var(--sp-1); } }
+@container links (min-width: 560px) {
+  .notes .links-around { grid-template-columns: minmax(0, 1fr) minmax(0, .92fr) minmax(0, 1fr); gap: 0 clamp(var(--sp-8), 7cqw, 72px); align-items: start; } /* style-ok: the room the lines run in, up to 72px */
+  .notes .links-middle { grid-column: 2; grid-row: 1; }
+  .notes .links-side.into { grid-column: 1; grid-row: 1; }
+  .notes .links-side.out { grid-column: 3; grid-row: 1; }
+  .notes .links-lines { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; pointer-events: none; }
+  .notes .links-lines path { fill: none; stroke: color-mix(in srgb, var(--ink) 26%, var(--ground-solid)); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: stroke var(--dur-base) var(--ease); }
+  .notes .links-lines path.lit { stroke: var(--ink2); }
+}
+
+/* ---- To tidy */
+.notes .links-tidy { padding-inline: max(var(--sp-5), calc((100% - 680px) / 2)); } /* style-ok: a 680px reading column */
+.notes .links-group { margin-bottom: var(--sp-8); }
+.notes .links-group > h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -0.01em; }
+.notes .links-group > p { margin: var(--sp-05) 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.notes .links-group ul { list-style-type: ""; margin: 0; padding: 0; }
+.notes .links-item { padding: var(--sp-3) 0; border-top: 1px solid var(--hair); }
+.notes .links-item h4 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.notes .links-name { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.notes .links-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+.notes .links-place { display: block; width: calc(100% + 2 * var(--sp-2)); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; font: inherit; text-align: start; cursor: pointer; }
+.notes .links-place:hover { background: var(--hover); }
+.notes .links-in { display: block; font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); }
+.notes .links-place .links-in { color: var(--faint); }
+.notes .links-twin { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-1) 0; }
+.notes .links-twin .links-in { flex: 1; min-width: 0; }
+.notes .links-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); }
+.notes .links-acts .btn { max-width: 100%; }
+.notes .links-to { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .links-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.notes .links-head h4 { flex: 1; min-width: 0; padding: var(--sp-05) 0; }
+.notes .links-leave { flex: none; margin-right: calc(-1 * var(--sp-2)); color: var(--muted); }
+.notes .links-opens { display: block; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .links-why { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); }
+
+.notes.compact .links-scroll { padding: var(--sp-3) var(--sp-4) var(--sp-6); }
+.notes.compact .links-page .bar .mini-seg { order: 1; }
+.notes.compact .links-page .links-find { order: 2; flex: 1 1 160px; margin-inline: var(--sp-1); }
+.notes :is(.links-go, .links-place, .links-name, .links-trail li button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+
+/* ---- the line at the foot of the app */
+.notes .links-notice { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: 40px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-35); border-top: 1px solid var(--hair); background: var(--raised); font-size: var(--fs-sm); color: var(--ink2); }
+.notes .links-notice p { flex: 1; min-width: 0; margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.notes .links-notice .btn { flex: none; }
+@media (forced-colors: active) {
+  .notes .links-way .rail-row[aria-pressed="true"] { outline: 1px solid Highlight; }
+  .notes .links-card, .notes .links-middle { border: 1px solid CanvasText; }
+  .notes .links-lines path { stroke: CanvasText; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .notes .links-card.fresh { animation: mini-fade var(--dur-slow) var(--ease); }
+}

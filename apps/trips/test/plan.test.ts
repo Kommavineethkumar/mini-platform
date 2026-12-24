@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Booking, PlanItem } from "../src/core";
 import { groupsOf, missing, progressText, suggest, usualGroup, type Answers } from "../src/packs";
-import { layOut, nextEntries, planText, whenText } from "../src/plan";
+import { bookingEvent, itemEvent, layOut, nextEntries, planText, whenText } from "../src/plan";
 
 const TRIP = { from: "2027-05-14", to: "2027-05-17" };
 const hotel: Booking = { id: "h", type: "stay", title: "Hotel Giotto", from: "2027-05-14", fromTime: "15:00", to: "2027-05-17", toTime: "11:00", code: "HX7", place: "Via Roma 12", phone: "+39 1", note: "Breakfast" };
@@ -22,6 +22,13 @@ describe("the plan", () => {
     expect(moved.days.every((d) => !d.entries.length)).toBe(true);
     expect(moved.outside).toHaveLength(7);
     expect(layOut({}, { plan, bookings: [] }, "2027-05-15")).toMatchObject({ days: [], outside: { length: 4 }, ideas: { length: 1 } });
+  });
+  it("has the ideas that most of a team want first, and says who until they are on a day", () => {
+    const ASHA = { id: "u1", name: "Asha" }, BEN = { id: "u2", name: "Ben" };
+    const ideas: PlanItem[] = [{ id: "1", text: "Museum" }, { id: "2", text: "Fado", wants: [ASHA] }, { id: "3", text: "Beach", wants: [ASHA, BEN] }, { id: "4", text: "Castle", wants: [BEN] }, { id: "5", text: "Tram", day: "2027-05-14", wants: [BEN] }];
+    const l = layOut(TRIP, { plan: ideas, bookings: [] }, "2027-05-15", "u1");
+    expect(l.ideas).toEqual([{ kind: "item", id: "3", text: "Beach", iWant: true, wants: ["Ben"] }, { kind: "item", id: "2", text: "Fado", iWant: true }, { kind: "item", id: "4", text: "Castle", wants: ["Ben"] }, { kind: "item", id: "1", text: "Museum" }]);
+    expect(l.days[0]?.entries).toEqual([{ kind: "item", id: "5", text: "Tram", day: "2027-05-14" }]);
   });
   it("knows what comes next at any time of the day", () => {
     const next = (today: string, now: string) => nextEntries(layOut(TRIP, { plan, bookings: [hotel, flight] }, today), today, now)[0]?.text;
@@ -104,5 +111,19 @@ describe("packing", () => {
     expect(usualGroup("passport")).toBe("Papers and money");
     expect(usualGroup("Kite")).toBe("Other");
     expect([progressText({ packed: 12, total: 30 }), progressText({ packed: 30, total: 30 })]).toEqual(["12 of 30 packed", "All 30 packed"]);
+  });
+});
+
+describe("an event for Schedule", () => {
+  const b = (x: object) => bookingEvent({ id: "b", type: "train", title: "Train to Florence", from: "2027-05-14", fromTime: "10:15", code: "HX7K2P", ...x });
+  it("lasts until its own end on that day, else an hour, and never holds the code", () => {
+    expect(b({ toTime: "12:40" })).toEqual({ title: "Train to Florence", date: "2027-05-14", time: "10:15", minutes: 145 });
+    expect(b({})).toMatchObject({ minutes: 60 });
+    expect(b({ toTime: "09:50" })).toMatchObject({ minutes: 60 });
+    expect(b({ type: "stay", title: "Hotel Giotto", to: "2027-05-17", toTime: "11:00" })).toMatchObject({ title: "Hotel Giotto: check in", minutes: 60 });
+    expect(itemEvent({ text: "Uffizi, until 11:00", day: "2027-05-15", time: "09:00" })).toEqual({ title: "Uffizi", date: "2027-05-15", time: "09:00", minutes: 120 });
+  });
+  it("needs a day and a time", () => {
+    expect([b({ fromTime: undefined }), b({ from: undefined }), itemEvent({ text: "Dinner", day: "2027-05-15" }), itemEvent({ text: "Dinner", time: "19:00" })]).toEqual([null, null, null, null]);
   });
 });

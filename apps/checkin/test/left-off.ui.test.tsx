@@ -50,7 +50,7 @@ it("puts each line where it was sent, takes a press back, and never touches type
 });
 
 it("works with the task draft: choices are kept, nothing is doubled, and a line said twice is pointed out", async () => {
-  state.tasks = [{ id: "1", title: "Plan the launch", columnId: "todo", column: "todo" }, { id: "2", title: "New task", columnId: "todo", column: "todo" }];
+  state.tasks = [{ id: "1", title: "Plan the launch", columnId: "todo", column: "todo" }, { id: "2", title: "New task", columnId: "todo", column: "todo", due: "2026-12-18" }];
   await mount(App, ON);
   await click("Still going: Plan the launch");
   await click("Done: Write the guide");

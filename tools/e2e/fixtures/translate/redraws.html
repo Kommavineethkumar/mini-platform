@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Tableau vivant</title><style>body{font:17px/1.6 sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem}</style></head>
+<body><h1>Tableau vivant</h1>
+<p id="count">Bateaux au port : <b id="n">3</b></p>
+<p id="own">La page garde ses mots.</p>
+<div id="feed"><p>Première nouvelle</p></div>
+<p id="whole">Tout est redessiné.</p>
+<script>
+// Redraws itself the ways pages do: a count that moves on, words put back over ours, new rows, and a block made anew.
+(() => {
+  let ticks = 0;
+  window.redraw = () => {
+    ticks++;
+    document.getElementById("n").firstChild.data = String(3 + ticks);
+    const own = document.getElementById("own"); own.firstChild.data = "La page garde ses mots.";
+    const p = document.createElement("p"); p.textContent = `Nouvelle numéro ${ticks + 1}`; if (ticks < 6) document.getElementById("feed").appendChild(p);
+    const w = document.createElement("p"); w.id = "whole"; w.textContent = "Tout est redessiné."; document.getElementById("whole").replaceWith(w);
+  };
+  if (!/still/.test(location.search)) setInterval(window.redraw, 2500);
+})();
+</script></body></html>

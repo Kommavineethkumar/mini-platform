@@ -55,6 +55,10 @@ describe("capabilityInfo", () => {
   });
   it("describes the network and files from the request", () => {
     expect(capabilityInfo("net.fetch", { hosts: [] })).toMatchObject({ sentence: "Send and receive data over the internet", sensitive: true });
+    expect(capabilityInfo("net.fetch", { hosts: ["*"], askLocal: true }).sentence).toBe("Send and receive data with any website and, if you say yes each time, addresses on your own network");
+    expect(capabilityInfo("vault.send", { constraints: { itemId: "i", item: "Stripe test", origin: "https://api.stripe.com:443" } }).sentence).toBe("Send “Stripe test” to api.stripe.com. It is never shown to the app");
+    expect(capabilityInfo("vault.send", { constraints: { origin: "http://10.0.0.5:8080" } }).sentence).toBe("Send a saved key or password to http://10.0.0.5:8080. It is never shown to the app");
+    expect(capabilityInfo("net.fetch.local", { constraints: { at: "10.0.0.5:8080" } }).sentence).toBe("Reach 10.0.0.5:8080 on your own network");
     expect(capabilityInfo("net.fetch", { hosts: ["*"] })).toMatchObject({ sentence: "Send and receive data with any website", sensitive: true });
     expect(capabilityInfo("net.fetch", { hosts: ["a.com", "b.com", "c.com", "d.com", "e.com"] }).sentence).toBe("Send and receive data with a.com, b.com, c.com and 2 more");
     expect(capabilityInfo("host.fs", { roots: ["/work"], mode: "rw" })).toMatchObject({ title: "Files (read and change)", sensitive: true });

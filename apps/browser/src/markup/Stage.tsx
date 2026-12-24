@@ -5,7 +5,7 @@ import { forwardRef } from "preact/compat";
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton } from "@mini/kit";
 import type { Shot } from "./live";
-import { addMarks, arrowShape, BADGE, badgePlaces, clamp, clampPoint, covers, fitScale, HALO, handlesOf, isNoted, LINE, markFrom, meet, MIN_DRAG, moveMark, numbered, pullHandle, rectOf, replaceMark, type Doc, type Handle, type Mark, type Point, type Rect, type Tool } from "./model";
+import { addMarks, arrowShape, BADGE, BADGE_TEXT, badgePlaces, clamp, clampPoint, covers, fitScale, HALO, handlesOf, isNoted, LINE, markFrom, meet, MIN_DRAG, moveMark, numbered, pullHandle, rectOf, replaceMark, type Doc, type Handle, type Mark, type Point, type Rect, type Tool } from "./model";
 
 export interface StageHandle {
   /** What of the picture is in sight, and one screen pixel in page pixels. */
@@ -16,7 +16,9 @@ export interface StageHandle {
   show(m: Mark): void;
 }
 interface Props {
-  shot: Shot; doc: Doc; area: Rect; tool: Tool; picked: string | null; hint: string; still: boolean; narrow: boolean;
+  shot: Shot; doc: Doc; area: Rect; tool: Tool; picked: string | null; /** The part to keep, while the arrow keys choose it. */ part?: Rect | null; hint: string; still: boolean; narrow: boolean;
+  /** Without them a box is only a ring (guide/). */
+  numbers?: boolean;
   newId(): string;
   onPick(id: string | null): void;
   onChange(doc: Doc, tag?: string): void;
@@ -29,7 +31,7 @@ let drags = 0;
 /** The least a cut keeps, on each side, in screen pixels. */
 const MIN_CUT = 24;
 
-export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, area, tool, picked, hint, still, narrow, newId, onPick, onChange, onMade, onRemove, onCut }, ref) {
+export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, area, tool, picked, part, hint, still, narrow, numbers = true, newId, onPick, onChange, onMade, onRemove, onCut }, ref) {
   const box = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const drag = useRef<Drag | null>(null);
@@ -108,7 +110,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
   const list = numbered(doc, area), places = badgePlaces(list, area, u), chosen = doc.marks.find((m) => m.id === picked && tool !== "cut");
   const hidden = covers(doc).flatMap((c) => { const r = meet(c.rect, view); return r ? [{ c, r }] : []; });
   const drawn = draft && tool !== "none" && tool !== "cut" ? markFrom(tool, "draft", draft.a, draft.b, area, u) : null;
-  const cutting = tool === "cut" ? (draft ? rectOf(draft.a, draft.b) : doc.cut ? meet(doc.cut, view) : null) : null;
+  const cutting = tool === "cut" ? (draft ? rectOf(draft.a, draft.b) : part ? meet(part, view) : doc.cut ? meet(doc.cut, view) : null) : null;
   const W = view.w * s, H = view.h * s;
   const line = (m: Mark, key: string) => {
     if (m.kind === "cover") return <g key={key}><rect class="mkp-cover" x={x(m.rect.x)} y={y(m.rect.y)} width={m.rect.w * s} height={m.rect.h * s} /><rect class="mkp-cover-edge" x={x(m.rect.x) + .5} y={y(m.rect.y) + .5} width={Math.max(0, m.rect.w * s - 1)} height={Math.max(0, m.rect.h * s - 1)} /></g>;
@@ -124,7 +126,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
     ? <path class="mkp-grip" d={`M${x(m.from.x)} ${y(m.from.y)}L${x(m.to.x)} ${y(m.to.y)}`} stroke-width={18} />
     : <rect class="mkp-grip" data-solid={m.kind === "cover" ? "" : undefined} x={x(m.rect.x)} y={y(m.rect.y)} width={m.rect.w * s} height={m.rect.h * s} stroke-width={16} />;
   const bin = chosen ? trashPlace(chosen, x, y, W, H) : null;
-  const named = (m: Mark) => { const n = list.find((l) => l.mark.id === m.id)?.n; return m.kind === "cover" ? "A covered place" : `${m.kind === "arrow" ? "Arrow" : "Box"} ${n}${m.note ? `: ${m.note}` : ""}`; };
+  const named = (m: Mark) => { if (!numbers && m.kind !== "cover") return "The ring around what to press"; const n = list.find((l) => l.mark.id === m.id)?.n; return m.kind === "cover" ? "A covered place" : `${m.kind === "arrow" ? "Arrow" : "Box"} ${n}${m.note ? `: ${m.note}` : ""}`; };
 
   return (
     <div ref={box} class="mkp-stage">
@@ -140,9 +142,9 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
             // biome-ignore lint/a11y/useSemanticElements: a mark in a drawing cannot be an HTML button
             <g key={m.id} data-mark={m.id} class="mkp-mark" role="button" tabIndex={still ? -1 : 0} aria-label={named(m)} aria-pressed={picked === m.id} onFocus={() => { if (!drag.current) onPick(m.id); }}>
               {grip(m)}
-              {isNoted(m) && (() => {
+              {numbers && isNoted(m) && (() => {
                 const p = places.get(m.id), n = list.find((l) => l.mark.id === m.id)?.n;
-                return p && <g class="mkp-badge" transform={`translate(${x(p.x)} ${y(p.y)})`}><circle class="ring" r={BADGE + HALO} /><circle r={BADGE} /><text dy=".36em">{n}</text></g>;
+                return p && <g class="mkp-badge" transform={`translate(${x(p.x)} ${y(p.y)})`}><circle class="ring" r={BADGE + HALO} /><circle r={BADGE} /><text dy=".36em" font-size={BADGE_TEXT}>{n}</text></g>;
               })()}
             </g>
           ))}
@@ -151,7 +153,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
               {chosen.kind !== "arrow" && <rect class="mkp-frame" x={x(chosen.rect.x) - 4} y={y(chosen.rect.y) - 4} width={chosen.rect.w * s + 8} height={chosen.rect.h * s + 8} rx={6} />}
               {handlesOf(chosen).map((h) => {
                 // The number sits on this corner or end: a ring around it says it can be taken hold of, and the number stays readable.
-                const on = isNoted(chosen) && (h.at === "nw" || h.at === "from") ? places.get(chosen.id) : undefined;
+                const on = numbers && isNoted(chosen) && (h.at === "nw" || h.at === "from") ? places.get(chosen.id) : undefined;
                 const near = on && Math.hypot(on.x - h.x, on.y - h.y) < BADGE * u;
                 return <g key={h.at} class="mkp-handle" data-handle={h.at} transform={near ? `translate(${x(on.x)} ${y(on.y)})` : `translate(${x(h.x)} ${y(h.y)})`}><circle class="hit" r={near ? BADGE + 6 : 13} />{near ? <circle class="ring" r={BADGE + HALO + 2} /> : <circle r={5} />}</g>;
               })}
@@ -160,7 +162,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
           {tool === "cut" && cutting && <path class="mkp-dim" fill-rule="evenodd" d={`M0 0H${W}V${H}H0ZM${x(cutting.x)} ${y(cutting.y)}h${cutting.w * s}v${cutting.h * s}h${-cutting.w * s}Z`} />}
           {tool === "cut" && cutting && <rect class="mkp-cut" x={x(cutting.x)} y={y(cutting.y)} width={cutting.w * s} height={cutting.h * s} />}
         </svg>
-        {bin && chosen && !still && !draft && <div class="mkp-bin" style={bin}><IconButton icon="trash" size={14} label={chosen.kind === "cover" ? "Uncover this place" : "Remove this mark"} onClick={() => onRemove(chosen.id)} /></div>}
+        {bin && chosen && !still && !draft && <div class="mkp-bin" style={bin}><IconButton icon="trash" size={14} label={chosen.kind === "cover" ? "Uncover this place" : numbers ? "Remove this mark" : "Remove the ring"} onClick={() => onRemove(chosen.id)} /></div>}
       </div>
       {hint && !draft && !picked && (
         <div class="mkp-hint">

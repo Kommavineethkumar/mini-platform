@@ -275,7 +275,8 @@
               "channels.send",
               "host.desktop",
               "skills.write",
-              "shell.launcher"
+              "shell.launcher",
+              "web.pdf"
             ]
           },
           "reason": {
@@ -331,7 +332,7 @@
       "type": "object"
     },
     "dataVersion": {
-      "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused.",
+      "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused. An app with its own confined server changes its data itself; the number tells Mini to give the earlier version the copy from before the update when the person goes back.",
       "minimum": 0,
       "type": "integer"
     },
@@ -496,6 +497,11 @@
                   "required": [
                     "map"
                   ]
+                },
+                {
+                  "required": [
+                    "result"
+                  ]
                 }
               ]
             },
@@ -522,6 +528,22 @@
             "type": "string"
           },
           "map": {
+            "type": "object"
+          },
+          "result": {
+            "description": "Only with action: which own view shows what the action made. params values are $.path or templates into the action's output.",
+            "properties": {
+              "params": {
+                "maxProperties": 50,
+                "type": "object"
+              },
+              "view": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "view"
+            ],
             "type": "object"
           },
           "schemes": {
@@ -611,7 +633,7 @@
       ]
     },
     "launcher": {
-      "description": "Commands this package adds to Mini's launcher (developer/launcher.md).",
+      "description": "What this package adds to Mini's launcher (developer/launcher.md).",
       "properties": {
         "commands": {
           "items": {
@@ -671,6 +693,10 @@
                 "description": "Shown from the start (default true).",
                 "type": "boolean"
               },
+              "fallback": {
+                "description": "Offered for anything typed. Needs a first argument that takes text, which gets what was typed.",
+                "type": "boolean"
+              },
               "icon": {
                 "description": "A kit icon name such as search. Default: the app's icon.",
                 "pattern": "^[a-z0-9-]{1,40}$",
@@ -726,6 +752,25 @@
           },
           "maxItems": 20,
           "type": "array"
+        },
+        "search": {
+          "description": "The package's own things among the launcher's results.",
+          "properties": {
+            "action": {
+              "description": "One of the package's own actions, with sideEffect none. It is asked {query} and answers a list screen.",
+              "type": "string"
+            },
+            "title": {
+              "description": "What the things are listed under. Default: the app's name.",
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
         }
       },
       "type": "object"
@@ -897,7 +942,8 @@
           "channels.send",
           "host.desktop",
           "skills.write",
-          "shell.launcher"
+          "shell.launcher",
+          "web.pdf"
         ]
       },
       "type": "array",

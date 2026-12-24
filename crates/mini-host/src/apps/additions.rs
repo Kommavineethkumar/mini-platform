@@ -414,7 +414,7 @@ mod tests {
     /// its permission lines, and Allow once installs it with the grants the setup screen's express install gives, no more.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn the_bundled_platform_tools_are_asked_for_and_installed_on_allow() {
-        let Some(a) = BUNDLED_ADDITIONS.iter().find(|a| local_package_slice(a.package).is_ok() && local_package_slice(a.with).is_ok()) else {
+        let Some(a) = BUNDLED_ADDITIONS.iter().find(|a| local_package_bytes(a.package).is_ok() && local_package_bytes(a.with).is_ok()) else {
             eprintln!("skipped: this build has no bundled packages");
             return;
         };

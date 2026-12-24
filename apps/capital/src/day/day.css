@@ -1,0 +1,38 @@
+/* The day in Capital's forms: Board tasks under the intention, and the quiet lines under a form's fields. */
+.intent-field { position: relative; min-width: 0; }
+.intent-tasks {
+  position: absolute; inset-inline-start: 0; top: calc(100% + var(--sp-1)); z-index: 5; /* style-ok: above the form's fields, below kit dialogs */
+  width: max-content; min-width: 100%; max-width: min(420px, 78vw); /* style-ok: a title on one line, inside a narrow pane */
+  padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow));
+}
+.intent-tasks-h { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+.intent-task { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
+.intent-task:hover { background: var(--hover); }
+.intent-task[aria-selected="true"] { background: var(--sel); }
+.intent-task-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intent-task-d { flex: none; font-size: var(--fs-sm); color: var(--muted); }
+
+.day-line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; font-size: var(--fs-body); }
+.day-line p { margin: 0; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.day-line button { flex: none; padding: var(--sp-05) var(--sp-25); }
+.hour-known p { color: var(--ink2); }
+/* The line about the time sits under the whole row of fields, and right under the time once they stack or More options is open. */
+.in-the-way { order: 1; }
+form:has(> .set-disc[open]) > .in-the-way { order: 0; }
+.close-activity { grid-column: 1 / -1; }
+@media (max-width: 890px) { .in-the-way { order: 0; } } /* style-ok: where the form no longer fits its four parts on one row */
+@media (forced-colors: active) {
+  .intent-tasks { border: 1px solid CanvasText; }
+  .intent-task[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
+
+/* The day's events from Schedule in the timeline: one muted line each, lighter than an hour and in line with its words. */
+.day-event {
+  display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; margin: 0; padding: var(--sp-1) var(--sp-2); text-align: start; white-space: normal;
+  border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums;
+}
+.day-event:hover:not(:disabled) { color: var(--ink); background: var(--hover); box-shadow: none; }
+.day-event > svg { flex: none; align-self: center; }
+.day-event-t { min-width: 0; overflow-wrap: anywhere; }
+.day-event-when { white-space: nowrap; }
+.day-event + article { border-top: 0; }

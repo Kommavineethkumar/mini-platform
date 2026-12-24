@@ -43,6 +43,24 @@ export function snapshotWhere(s: Pick<SnapshotMeta, "workspaceId" | "projectId">
   return s.projectId ? "A project" : s.workspaceId ? "A workspace" : "Whole organisation";
 }
 
+/** What Shared's own find field and kind chips leave of the snapshots loaded: every word typed is in the title, the kind, who
+ *  shared it or where. */
+export function findSnapshots(list: readonly SnapshotMeta[], q: string, org: Pick<MeOrg, "workspaces">, nameOf: (id: string) => string): SnapshotMeta[] {
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [...list];
+  return list.filter((m) => {
+    const hay = `${m.title} ${snapshotLabel(m.kind)} ${m.authorName ?? nameOf(m.authorId)} ${snapshotWhere(m, org)}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+/** The kinds in a list with how many there are of each, in the order Shared names them; a kind it does not know comes last. */
+export function snapshotKindCounts(list: readonly Pick<SnapshotMeta, "kind">[]): { kind: string; n: number }[] {
+  const n = new Map<string, number>();
+  for (const m of list) n.set(m.kind, (n.get(m.kind) ?? 0) + 1);
+  return [...new Set<string>([...SNAPSHOT_KINDS, ...n.keys()])].flatMap((kind) => { const count = n.get(kind); return count ? [{ kind, n: count }] : []; });
+}
+
 export type SnapshotView =
   | { kind: "text"; text: string }
   | { kind: "columns"; columns: { name: string; items: string[] }[] }

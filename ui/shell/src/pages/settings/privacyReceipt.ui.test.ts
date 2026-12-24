@@ -59,7 +59,7 @@ it("prints a line per kind of data with its amount, place and time, and totals",
   expect(lineEl("history")!.textContent).toContain("Browsing history today");
   expect(lineEl("history")!.textContent).toContain("3 visits");
   expect(lineEl("history")!.textContent).toContain("until you delete it");
-  expect(lineEl("stones")!.textContent).toContain("2 stones");
+  expect(lineEl("stones")!.textContent).toContain("2 notes");
   expect(lineEl("activity")!.textContent).toContain("1 entry");
   expect(lineEl("activity")!.querySelector("button")).toBeNull(); // the record of what happened has no Forget
   expect(root.querySelector(".rcpt-tot")!.textContent).toContain("You can forget here2");
@@ -69,18 +69,18 @@ it("forgets a line the store can take back at once, with an Undo that puts it ba
   labReceipt.value = true;
   act(() => render(h(ReceiptSection, {}), root));
   await settle();
-  act(() => byLabel("Forget every stone in this workspace")!.click());
+  act(() => byLabel("Forget every pane note in this workspace")!.click());
   await settle();
   expect(dialog()).toBeNull();
   expect(cairnState.value.stones).toHaveLength(0);
   expect(lineEl("stones")).toBeNull();
-  expect(root.querySelector('[role="status"]')!.textContent).toBe("Forgot every stone in this workspace.");
+  expect(root.querySelector('[role="status"]')!.textContent).toBe("Forgot every pane note in this workspace.");
   const t = toasts.value.at(-1)!;
   expect(t.action).toBe("Undo");
   act(() => t.onAction!());
   await settle();
   expect(cairnState.value.stones).toHaveLength(2);
-  expect(lineEl("stones")!.textContent).toContain("2 stones");
+  expect(lineEl("stones")!.textContent).toContain("2 notes");
 });
 
 it("asks before a Forget that can't be undone, and only then calls the store's clear", async () => {

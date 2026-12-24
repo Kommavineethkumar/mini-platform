@@ -5,6 +5,9 @@ import { measure, measureWords } from "./measure";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
 import { frameNameAt, frameNameOf } from "./frameLabel";
+import { groupHandleAt, groupNow, type GroupStart } from "./groupResize";
+import { isLocked } from "./layerFlags";
+import { aimLabel, labelAim, labelSpot } from "./connector";
 import { aimPort } from "./ports";
 import { setFinger, setHover, setShapeUnder } from "./handleHover";
 import type { useMindMap } from "./mindmap";
@@ -29,6 +32,7 @@ import { turnOf } from "./transform";
 import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
 import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
+import { restAtActual } from "./wheelZoom";
 
 /** A teammate sees my cursor move at most this often. */
 export const CURSOR_THROTTLE_MS = 60;
@@ -43,6 +47,14 @@ function resizeGeometry(layout: Layout, id: ShapeId): string | undefined {
   if (!isBox(shape)) return;
   const parent = layout.tree.parents.get(id) ?? "root";
   return JSON.stringify([shape.kind, shape.parent.id, parent, shape.x, shape.y, shape.w, shape.h, shape.rot ?? 0, layout.space(parent)]);
+}
+
+/** The same for every shape of a selection resized together, their lines' loose ends included. */
+function handGeometry(layout: Layout, id: ShapeId, group?: GroupStart): string | undefined {
+  if (!group) return resizeGeometry(layout, id);
+  const boxes = group.boxes.map((b) => resizeGeometry(layout, b.id));
+  if (boxes.some((g) => !g)) return;
+  return JSON.stringify([boxes, group.lines.map((l) => { const s = layout.doc.get(l.id); return isConnector(s) ? [s.parent.id, s.from, s.to] : null; })]);
 }
 
 // A relative move may merge same-frame edits, but a drop must not reinterpret a gesture in a new frame.
@@ -111,12 +123,12 @@ export interface PointerHost {
   keepConflictingText?(text: string, reason: "changed" | "removed"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
-  commitText?(id: ShapeId, patch: { text: string; h?: number }, extend: boolean): void;
+  commitText?(id: ShapeId, patch: { text: string; h?: number; labelAt?: number | undefined }, extend: boolean): void;
   create(kind: BoxKind, rect: Rect): void;
   moveBy(ids: ShapeId[], dx: number, dy: number, final: boolean): void;
   /** A drag with Alt held is over: put a copy this far from the shapes (leaveCopy.ts), none for no distance. */
   copyBy?(ids: ShapeId[], dx: number, dy: number): void;
-  resizeTo(id: ShapeId, rect: Rect, final: boolean): void;
+  resizeTo(id: ShapeId, rect: Rect, final: boolean, group?: GroupStart): void;
   connect(e: Extract<Effect, { type: "connect" }>): void;
   connectorChanged?(): void;
   resizeInterrupted?(): void;
@@ -160,8 +172,8 @@ export interface PointerApi {
   keepRemovedText(id: ShapeId, text: string): void;
   /** Where a mouse event is on the canvas, in screen pixels from its top-left corner. */
   local(e: MouseEvent): Pt;
-  /** The board point under a mouse event, and the shape a press there would take hold of. */
-  under(e: MouseEvent): { at: Pt; shape: ShapeId | null };
+  /** The board point under a mouse event, the shape a press there would take hold of, and the locked one on top of it, which a press goes through. */
+  under(e: MouseEvent): { at: Pt; shape: ShapeId | null; locked: ShapeId | null };
   /** My cursor in board coordinates, for teammates; `null` when it has left the canvas. */
   sendCursor(cursor: { x: number; y: number } | null): void;
   /** The presentation I am running, or `null` once it ends. */
@@ -350,7 +362,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       case "connect": connect(e); break;
       case "move": moveBy(e.ids, e.dx, e.dy, e.final); break;
       case "copy": hostRef.current.copyBy?.(e.ids, e.dx, e.dy); break;
-      case "resize": resizeTo(e.id, e.rect, e.final); break;
+      case "resize": resizeTo(e.id, e.rect, e.final, ...(e.group ? [e.group] as const : [])); break;
       case "turn": hostRef.current.turn?.(e.id, e.rot, e.final); break;
     }
   };
@@ -361,7 +373,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const touchSelection = useRef<readonly ShapeId[] | null>(null);
   const connectorStart = useRef<{ room: CanvasRoom | null; id: ShapeId; end: "from" | "to"; parent: ParentId; value: End } | null>(null);
   const dragStart = useRef<{ room: CanvasRoom | null; frames: string; doc: Layout["doc"] } | null>(null);
-  const resizeStart = useRef<{ room: CanvasRoom | null; geometry: string | undefined } | null>(null);
+  const resizeStart = useRef<{ room: CanvasRoom | null; geometry: string | undefined; doc: Layout["doc"] } | null>(null);
   const dispatch = (input: Input) => {
     const { mode, store, toolRef, selRef, vpRef, roomRef, snapper, snapKeys, mind, setDraft, setEditing, invalidate } = hostRef.current;
     const before = mode.current;
@@ -394,7 +406,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     }
     if (before.kind === "resizing") {
       const reviewed = resizeStart.current;
-      const geometry = resizeGeometry(layout, before.id);
+      // The same board as at the last look has the same shapes in it.
+      const geometry = reviewed?.doc === layout.doc ? reviewed.geometry : handGeometry(layout, before.id, before.group);
       if (!reviewed || reviewed.room !== roomRef.current || !geometry || geometry !== reviewed.geometry) {
         // Never finish or roll back the old coordinates over a new teammate edit.
         resizeStart.current = null;
@@ -410,15 +423,16 @@ export function usePointerInput(host: PointerHost): PointerApi {
       tool: toolRef.current, selection: selRef.current, viewport: vpRef.current, now: performance.now(), readOnly: !roomRef.current || roomRef.current.readOnly,
       rectOf: (id) => layout.turned(id),
       within: (rect) => within(layout, rect),
+      group: (ids) => groupNow(layout, ids),
       snap: snapper.bind(layout, vpRef.current.zoom, snapModeFor(snapKeys.current)),
     });
     // A mind map node is dragged with its branch.
-    mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
+    mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids).filter((id) => !isLocked(layout.doc.get(id))) } : r.mode;
     if (mode.current.kind === "dragging" && before.kind !== "dragging") {
       dragStart.current = { room: roomRef.current, frames: dragFrames(layout, mode.current.ids), doc: layout.doc };
     } else if (mode.current.kind !== "dragging") dragStart.current = null;
     if (before.kind !== "resizing" && r.mode.kind === "resizing") {
-      resizeStart.current = { room: roomRef.current, geometry: resizeGeometry(layout, r.mode.id) };
+      resizeStart.current = { room: roomRef.current, geometry: handGeometry(layout, r.mode.id, r.mode.group), doc: layout.doc };
     } else if (r.mode.kind !== "resizing") resizeStart.current = null;
     const reviewedEnd = connectorStart.current;
     if (before.kind !== "connecting" && r.mode.kind === "connecting") {
@@ -435,6 +449,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       setDraft(value); setEditing(id);
     } else if (before.kind === "editingText" && r.mode.kind !== "editingText") {
       textStart.current = null;
+      aimLabel(before.id, undefined);
       setEditing(null);
     }
     for (const e of r.effects) {
@@ -449,7 +464,10 @@ export function usePointerInput(host: PointerHost): PointerApi {
       }
       apply(e);
       // The SDK applies our own checkpoint optimistically, synchronously. Review that new geometry for the next move.
-      if (e.type === "resize" && resizeStart.current) resizeStart.current.geometry = resizeGeometry(store.current, e.id);
+      if (e.type === "resize" && resizeStart.current) {
+        const doc = store.current.doc;
+        resizeStart.current = { ...resizeStart.current, geometry: handGeometry(store.current, e.id, e.group), doc };
+      }
     }
     // A node let go: it hangs from the node it was dropped on, in the same undo step as the move.
     if (before.kind === "dragging" && before.moved && !before.copy && input.type === "up") mind.drop(before.ids, { x: before.from.x + before.dx, y: before.from.y + before.dy });
@@ -482,13 +500,15 @@ export function usePointerInput(host: PointerHost): PointerApi {
         // A sticky or text box keeps the height it grew to while typed into (textFit.ts), and never gets shorter.
         const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current))) : 0;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
-        const saveText = (patch: { text: string; h?: number }, extend = false) => {
+        const saveText = (patch: { text: string; h?: number; labelAt?: number | undefined }, extend = false) => {
           if (commitText) commitText(id, patch, extend);
           else commit([{ op: "update", id, patch }], extend);
         };
         if (s.kind !== "text") {
           const h = s.kind === "sticky" ? tall() : 0;
-          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : { text });
+          // A line's label stands where it was asked for; taken off the line, the next one starts in the middle again.
+          const label = !isConnector(s) ? {} : !text.trim() ? (s.labelAt === undefined ? {} : { labelAt: undefined }) : labelAim(id) === undefined ? {} : { labelAt: labelAim(id) };
+          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : { text, ...label });
         }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
         else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * TEXT_SIZE * 1.3) + 8, tall()) }, fresh.current === id);
@@ -568,28 +588,35 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const nameAt = (at: Pt, hit: ShapeId | null): ShapeId | null => {
     const { store, vpRef, canvasRef } = hostRef.current, layout = store.current;
     const named = frameNameAt(layout, at, vpRef.current.zoom, (text) => measureFor(fontOf(canvasRef.current))(text));
-    return named && (!hit || (layout.tree.rank.get(named) ?? -1) > (layout.tree.rank.get(hit) ?? -1)) ? named : null;
+    return named && !isLocked(layout.doc.get(named)) && (!hit || (layout.tree.rank.get(named) ?? -1) > (layout.tree.rank.get(hit) ?? -1)) ? named : null;
   };
   /** What a press at a canvas point takes hold of: the topmost shape there, or a frame by its name. */
   const shapeAt = (at: Pt): ShapeId | null => {
-    const hit = hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom);
+    const hit = hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom, true);
     return nameAt(at, hit) ?? hit;
   };
-  const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null } => {
+  const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null; locked: ShapeId | null } => {
     // The board may have moved on the page since it was last pressed.
     hostRef.current.canvasRect.current = null;
     const at = toWorld(local(e));
-    return { at, shape: shapeAt(at) };
+    const { store, vpRef } = hostRef.current, hit = hitTest(store.current, at.x, at.y, 3 / vpRef.current.zoom), named = nameAt(at, hit);
+    return { at, shape: shapeAt(at), locked: !named && hit && isLocked(store.current.doc.get(hit)) ? hit : null };
   };
   /** The resize handle of the one selected shape under a canvas point, and how far that shape is turned on the canvas. Handles sit on the shape's own corners and sides. */
   const handleUnder = (at: Pt, slop = GRAB_SLOP): { handle: Handle; rot: number } | null => {
     const { store, selRef, roomRef, vpRef } = hostRef.current;
     const layout = store.current, sel = selRef.current;
     const id = sel.length === 1 ? sel[0] : undefined;
-    if (id === undefined || !roomRef.current || roomRef.current.readOnly) return null;
+    if (!roomRef.current || roomRef.current.readOnly) return null;
+    // Several shapes: the corners and sides of the dashed box round them all.
+    if (sel.length > 1) {
+      const group = groupNow(layout, sel), z = vpRef.current.zoom, handle = group ? groupHandleAt(group.box, at, slop / z, z) : null;
+      return handle ? { handle, rot: 0 } : null;
+    }
+    if (id === undefined) return null;
     const s = layout.doc.get(id), m = layout.transform(id);
-    if (!isBox(s) || !m) return null;
-    const handle = handleAt(ownBox(s), at.x, at.y, slop / vpRef.current.zoom, m);
+    if (!isBox(s) || !m || isLocked(s)) return null;
+    const handle = handleAt(ownBox(s), at.x, at.y, slop / vpRef.current.zoom, m, vpRef.current.zoom);
     return handle ? { handle, rot: turnOf(m) } : null;
   };
   const between = (a: Pt, b: Pt) => ({ mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.hypot(a.x - b.x, a.y - b.y) });
@@ -631,7 +658,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const a = touches.current.get(p.ids[0]), b = touches.current.get(p.ids[1]);
     if (!a || !b) return true;
     const { mid, dist } = between(a, b), v = p.start;
-    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * dist / p.dist));
+    const zoom = restAtActual(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * dist / p.dist)), v.zoom);
     const wx = v.x + p.mid.x / v.zoom, wy = v.y + p.mid.y / v.zoom;
     hostRef.current.setViewport({ zoom, x: wx - mid.x / zoom, y: wy - mid.y / zoom });
     return true;
@@ -647,7 +674,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   /** The pointer says a copy is in hand, or no longer is, as Alt goes down or up without it moving. */
   const copyCursor = () => {
     const { mode, canvasRef } = hostRef.current, m = mode.current;
-    if (canvasRef.current && m.kind === "dragging") canvasRef.current.style.cursor = m.copy ? "copy" : "";
+    if (canvasRef.current && m.kind === "dragging") canvasRef.current.style.cursor = m.copy ? "copy" : m.moved ? "move" : "";
   };
   // Where the pointer in hand last was: Shift pressed or let go without moving it still squares the shape being drawn,
   // keeps the proportions of the one being resized or keeps a drag straight. Alt does the same for a copy of the shapes being dragged.
@@ -657,7 +684,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       if ((e.key !== "Shift" && e.key !== "Alt") || activePointer.current === null) return;
       const m = hostRef.current.mode.current, p = lastPoint.current;
       if (e.key === "Alt") {
-        if (m.kind !== "dragging" || !p) return;
+        if ((m.kind !== "dragging" && m.kind !== "resizing") || !p) return;
         // On Windows, Alt let go would take the keyboard to the window's menu.
         e.preventDefault();
         if (e.repeat) return;
@@ -734,8 +761,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // A finger or a pen takes hold of a handle or an end from further away; a handle only off the shape itself, so a small selected shape can still be moved.
     const hit = shapeAt(at);
     const wide = e.pointerType === "touch" || e.pointerType === "pen";
-    const handle = handleUnder(at)?.handle ?? (wide && hit !== only ? handleUnder(at, TOUCH_GRAB_SLOP)?.handle : null) ?? null;
-    const end = line && !readOnly ? endAt(line, at.x, at.y, (wide ? TOUCH_GRAB_SLOP : GRAB_SLOP) / z) : null;
+    const handle = handleUnder(at)?.handle ?? (wide && !(hit && sel.includes(hit)) ? handleUnder(at, TOUCH_GRAB_SLOP)?.handle : null) ?? null;
+    const end = line && !readOnly && !(only && isLocked(layout.doc.get(only))) ? endAt(line, at.x, at.y, (wide ? TOUCH_GRAB_SLOP : GRAB_SLOP) / z) : null;
     const { over, side } = toolRef.current === "connector" ? aimAt(layout, at, null) : { over: null, side: null };
     activePointer.current = e.pointerId;
     lastPoint.current = { at, screen };
@@ -755,9 +782,9 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const m = mode.current;
     if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
     if (stroke.current && stroke.current.pointer === e.pointerId) { strokeAdd(stroke.current.st, at); laserSend(sendOf(stroke.current.st), false); }
-    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey, ...(m.kind === "dragging" ? { alt: e.altKey } : {}) });
-    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; a closed hand while the
-    // board is pulled along; elsewhere the stylesheet's cursor for the tool.
+    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey, ...(m.kind === "dragging" || m.kind === "resizing" ? { alt: e.altKey } : {}) });
+    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; four arrows while
+    // shapes are moved, a closed hand while the board is pulled along; elsewhere the stylesheet's cursor for the tool.
     const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
     const sprouting = now.kind === "idle" && !grip ? sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
     setSproutHot(sprouting);
@@ -767,7 +794,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     setMeasureHot(at, e.altKey);
     const turning = now.kind === "idle" && !grip && !sprouting ? turnUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
     setTurnHot(turning);
-    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing || (now.kind === "dragging" && now.copy) ? "copy" : sprouting ? "pointer" : turning || spaceDown.current ? "grab" : "";
+    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing || (now.kind === "dragging" && now.copy) ? "copy" : now.kind === "dragging" && now.moved ? "move" : sprouting ? "pointer" : turning || spaceDown.current ? "grab" : "";
     const el = canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
     // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
@@ -887,14 +914,21 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const { readOnly, store, vpRef } = hostRef.current;
     if (readOnly) return;
     const at = toWorld(local(e)), layout = store.current;
-    const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom);
+    const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom, true);
     // On a frame's name: name the frame.
     const named = nameAt(at, hit);
     if (named) { dispatch({ type: "edit", id: named }); return; }
     // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label. A kind this
     // build does not know has no text it can vouch for, so nothing opens on it.
     const s = hit ? layout.doc.get(hit) : undefined;
-    if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); return; }
+    if (hit && isKnown(s) && s.kind !== "frame") {
+      aimCaret(hit, at);
+      // A line with no label yet gets one where it was pressed; a cable between cards places its own words.
+      const line = isConnector(s) && !s.text && !s.cable ? layout.path(hit) : undefined;
+      aimLabel(hit, line && labelSpot(line.points, at));
+      dispatch({ type: "edit", id: hit });
+      return;
+    }
     // On empty ground, a frame's included: a text box with its first line where the press was, open for typing.
     const { toolRef, mode, annotating, laserRef, voteRef, create } = hostRef.current;
     if ((hit && s?.kind !== "frame") || toolRef.current !== "select" || mode.current.kind !== "idle" || annotating.current.picking || laserRef?.current || voteRef?.current) return;

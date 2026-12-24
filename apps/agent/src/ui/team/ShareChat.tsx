@@ -1,0 +1,116 @@
+// "Share with <workspace>…": every message as it would go, word for word, each with its own tick, and one button that sends them.
+// Until that button nothing leaves this device.
+import { ago, Banner, Button, Checkbox, Dialog, EmptyPanel, Field, Icon, LinkButton, Spinner } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Mine } from "../../core/team/device";
+import { shareWords, TOO_LONG } from "../../core/team/jobs";
+import { type Choices, type Choice, cleanLine, encodeCopy, MAX_COPY_BYTES, MAX_TURNS, messages, NAME_MAX, NOTE_MAX, type SharedChat, type SharedTurn, STANDS } from "../../core/team/shared";
+import { Markdown } from "../markdown";
+import { Stands } from "./Stands";
+import type { TeamHost } from "./useTeamChats";
+import "./team.css";
+
+/** Past this a message is cut on screen, with a button that shows the rest: what goes can always be read in full. */
+const LONG = 420;
+type Ready = { title: string; choices: Extract<Choices, { ok: true }>; before?: { chat: SharedChat; mine: Mine } };
+
+export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; chatId: string; onDone: (chat: SharedChat, updated: boolean) => void; onClose: () => void }) {
+  const [found, setFound] = useState<Ready | string>();
+  const [title, setTitle] = useState("");
+  const [note, setNote] = useState("");
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const job = useRef<AbortController>();
+  const settled = host.state !== "loading";
+  useEffect(() => () => job.current?.abort(), []);
+  // The list is waited for: it says whether this chat is shared already, and the dialog then starts from what was agreed before.
+  useEffect(() => {
+    if (!settled || found !== undefined) return;
+    let live = true;
+    host.prepare(chatId).then((next) => {
+      if (!live) return;
+      if (!next) { setFound("That chat is no longer there."); return; }
+      if (!next.choices.ok) { setFound(next.choices.message); return; }
+      const { choices, before } = next, kept = new Set(before?.mine.kept);
+      setTitle(before?.chat.title ?? (cleanLine(next.title, NAME_MAX) || "Chat"));
+      setNote(before?.chat.note ?? "");
+      setTicked(new Set([...choices.turns.map((t) => t.id), STANDS].filter((id) => !kept.has(id))));
+      setFound({ title: next.title, choices, ...(before ? { before } : {}) });
+    }, () => { if (live) setFound("This chat can't be opened right now. Try again in a moment."); });
+    return () => { live = false; };
+  }, [settled, chatId]);
+
+  const ready = typeof found === "object" ? found : undefined;
+  const turns = ready?.choices.turns ?? [];
+  const going = useMemo(() => turns.filter((t) => ticked.has(t.id)), [turns, ticked]);
+  const stands = ready?.choices.stands, along = stands && ticked.has(STANDS) ? stands : undefined;
+  const size = useMemo(() => encodeCopy({ turns: going, stands: along?.items }).length, [going, along]);
+  const hidden = going.reduce((n, t) => n + t.hidden, along?.hidden ?? 0);
+  const tooLong = size > MAX_COPY_BYTES || going.length > MAX_TURNS;
+  const before = ready?.before, name = cleanLine(title, NAME_MAX);
+  const known = useMemo(() => before && new Set([...before.mine.sent, ...before.mine.kept]), [before]);
+  const wait = host.readOnly ? `You can read what is shared in ${host.team}, but not share there.`
+    : host.state === "live" ? undefined : host.state === "loading" ? `Connecting to ${host.team}…` : host.state === "removed" ? `You no longer have access to ${host.team}.`
+      : host.state === "failed" ? `${host.team} can't be reached right now.` : "You are offline. You can share this when you are back online.";
+
+  const go = async () => {
+    if (!ready || sending || wait || tooLong || !going.length || !name) return;
+    const mine = new AbortController();
+    job.current = mine;
+    setError("");
+    setSending(true);
+    try {
+      const plain = going.map(({ who, text, at }): SharedTurn => ({ who, text, ...(at ? { at } : {}) }));
+      const ids = going.map((t) => t.id);
+      const done = await host.send({ title: name, note: cleanLine(note, NOTE_MAX), turns: plain, ...(along ? { stands: along.items } : {}), mine: { chat: chatId, sent: along ? [...ids, STANDS] : ids, kept: [...turns.map((t) => t.id), STANDS].filter((id) => !ticked.has(id)) } }, before?.chat, mine.signal);
+      const chat = done ?? before?.chat;
+      if (chat && !mine.signal.aborted) onDone(chat, !!before && !!done);
+    } catch (e) {
+      if (!mine.signal.aborted) setError(shareWords(e));
+    } finally { if (!mine.signal.aborted) setSending(false); }
+  };
+  const tick = (id: string, on: boolean) => setTicked((now) => { const next = new Set(now); if (on) next.add(id); else next.delete(id); return next; });
+  const all = turns.length > 0 && going.length === turns.length;
+
+  return <Dialog title={before ? "Update shared chat" : `Share with ${host.team}`} class="tc-dialog" width={620} onClose={onClose}
+    footer={<><Button onClick={onClose}>{typeof found === "string" ? "Close" : "Cancel"}</Button>
+      {typeof found !== "string" && <Button kind="primary" disabled={!ready || sending || !!wait || tooLong || !going.length || !name} onClick={() => void go()}>{sending ? (before ? "Updating…" : "Sharing…") : before ? "Update shared chat" : "Share chat"}</Button>}</>}>
+    {found === undefined ? <div class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></div>
+      : typeof found === "string" ? <EmptyPanel size="compact" icon="lock" title="This chat can't be shared" body={found} />
+        : <div class="tc-share">
+          <Field label="Name" value={title} onInput={(text) => setTitle(text.slice(0, NAME_MAX))} disabled={sending} />
+          <Field label="Note (optional)" value={note} onInput={(text) => setNote(text.slice(0, NOTE_MAX))} placeholder="What to look at first" disabled={sending} />
+          <p class="tc-says">Everyone in {host.team} can read what is ticked below, with your name, this name and your note. Steps, files, pictures and attachments stay with you.</p>
+          {stands && <section class={along ? "tc-choice" : "tc-choice out"} aria-label="Where it stands">
+            <Checkbox checked={!!along} disabled={sending} onChange={(v) => tick(STANDS, v)} label={<span class="tc-who"><strong>Where it stands</strong><small>The checklist in this chat</small></span>} />
+            <div class="tc-words"><Stands items={stands.items} /></div>
+          </section>}
+          <section class="tc-pick" aria-label="Messages to share">
+            <div class="tc-pick-head">
+              <h3>{all ? messages(turns.length) : `${going.length.toLocaleString("en-US")} of ${messages(turns.length)}`}</h3>
+              <Button size="sm" kind="ghost" disabled={sending} onClick={() => setTicked((now) => new Set([...(all ? [] : turns.map((t) => t.id)), ...(now.has(STANDS) ? [STANDS] : [])]))}>{all ? "Untick all" : "Tick all"}</Button>
+            </div>
+            <ul class="tc-choices">{turns.map((t) => <Message key={t.id} turn={t} on={ticked.has(t.id)} fresh={!!known && !known.has(t.id)} disabled={sending} onTick={tick} />)}</ul>
+          </section>
+          {ready?.choices.writing && <p class="tc-note"><Icon name="info" size={13} /><span>The answer being written now isn't included. Update the shared chat when it is done.</span></p>}
+          {hidden > 0 && <p class="tc-note"><Icon name="shield" size={13} /><span>{hidden === 1 ? "Something that looks like a password or key is" : `${hidden} things that look like passwords or keys are`} replaced with [redacted]. Read the messages for anything else that is private.</span></p>}
+          {tooLong && <Banner tone="warn">{TOO_LONG}</Banner>}
+          {wait && !sending && <p class="tc-note" role="status"><Icon name="cloudoff" size={13} /><span>{wait}</span></p>}
+          {error && <Banner tone="danger" role="alert">{error}</Banner>}
+        </div>}
+  </Dialog>;
+}
+
+function Message({ turn, on, fresh, disabled, onTick }: { turn: Choice; on: boolean; fresh: boolean; disabled: boolean; onTick: (id: string, on: boolean) => void }) {
+  const [full, setFull] = useState(false);
+  const long = turn.text.length > LONG || turn.text.split("\n").length > 7;
+  return <li class={on ? "tc-choice" : "tc-choice out"}>
+    <Checkbox checked={on} disabled={disabled} onChange={(v) => onTick(turn.id, v)}
+      label={<span class="tc-who"><strong>{turn.who === "person" ? "You" : "Agent"}</strong>{turn.at ? <small>{ago(turn.at)}</small> : null}{fresh && <small class="tc-mark"><i aria-hidden="true" />New</small>}</span>} />
+    <div class="tc-words">
+      {turn.who === "agent" ? <div class={long && !full ? "tc-cut" : undefined} inert={long && !full}><Markdown text={turn.text} inert /></div> : <p class={long && !full ? "tc-plain cut" : "tc-plain"}>{turn.text}</p>}
+      {long && <LinkButton size="sm" onClick={() => setFull((v) => !v)}>{full ? "Show less" : "Show all of it"}</LinkButton>}
+    </div>
+  </li>;
+}

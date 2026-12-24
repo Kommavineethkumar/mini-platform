@@ -1,0 +1,25 @@
+/* Plan the day in one go (Labs): what it can be made of on the left, the day it makes on the right; one above the other when narrow. */
+.pd-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--sp-5); align-items: start; }
+.pd-from { display: grid; gap: var(--sp-35); min-width: 0; }
+.pd-from > p { margin: 0; }
+.pd-same { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.pd-source { display: grid; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; justify-items: start; }
+.pd-source > legend, .pd-day > h3 { margin: 0 0 var(--sp-2); padding: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.pd-source .mini-check { font-weight: var(--fw-regular); overflow-wrap: anywhere; }
+.pd-day { min-width: 0; }
+.pd-day > p { margin: 0; }
+.pd-day > .pd-kept { margin-bottom: var(--sp-3); font-size: var(--fs-sm); }
+.pd-day > ol { margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.pd-day li { display: grid; grid-template-columns: 112px minmax(0, 1fr) minmax(0, 200px) auto; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
+.pd-day li:first-child { border-top: 0; padding-top: 0; }
+.pd-day li > strong { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.pd-day li > .pd-time, .pd-day li > .pd-cat { font-size: var(--fs-sm); text-overflow: ellipsis; }
+.pd-day li > .pd-time { font-variant-numeric: tabular-nums; }
+.pd-none { font-size: var(--fs-sm); color: var(--muted); }
+@media (max-width: 760px) { .pd-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) {
+  .pd-day li { grid-template-columns: 112px minmax(0, 1fr) auto; }
+  .pd-day li > strong { grid-column: 1 / 3; grid-row: 1; }
+  .pd-day li > .ib { grid-column: 3; grid-row: 1; }
+  .pd-day li > .pd-cat { grid-column: 2 / 4; }
+}

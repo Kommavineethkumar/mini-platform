@@ -3,7 +3,7 @@ import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { putOffTo, type ChoreRow, type PutOffBy } from "./core";
 import { dateText } from "./days";
 
-export type MenuAsk = "done-on" | PutOffBy | "put-back" | "edit" | "pause" | "delete";
+export type MenuAsk = "done-on" | "not-today" | PutOffBy | "put-off" | "put-back" | "ask-hand" | "help" | "edit" | "pause" | "share" | "delete";
 export interface MenuAt { x: number; y: number; row: ChoreRow; only?: "not-now" }
 
 const WIDTH = 230;
@@ -13,23 +13,28 @@ export function menuAt(e: MouseEvent, row: ChoreRow, only?: "not-now"): MenuAt {
   return { x: only ? r.left : r.right - WIDTH, y: r.bottom + 4, row, ...(only ? { only } : {}) };
 }
 
-export function ChoreMenu({ at, today, onAsk, onClose }: { at: MenuAt; today: string; onAsk: (what: MenuAsk, row: ChoreRow) => void; onClose: () => void }) {
+/** `doneToday`: this person marked it done today. `shareWith`: the team this chore can be shared with. `shared`: it is on their list already, where nothing is paused or deleted. `hand`: this person can ask for a hand with it, or give one. */
+export function ChoreMenu({ at, today, doneToday, shareWith, shared, hand, onAsk, onClose }: { at: MenuAt; today: string; doneToday: boolean; shareWith?: string; shared?: boolean; hand?: "ask-hand" | "help"; onAsk: (what: MenuAsk, row: ChoreRow) => void; onClose: () => void }) {
   const { row, only } = at;
   const ask = (what: MenuAsk) => () => { onClose(); onAsk(what, row); };
   const away = (by: PutOffBy, words: string) => <MenuItem icon="clock" sub={dateText(putOffTo(row, by, today), today)} onClick={ask(by)}>{only ? words : `Put off ${words.toLowerCase()}`}</MenuItem>;
   const waits = row.status !== "paused" && <>
-    {away("few-days", "A few days")}{away("week", "A week")}{away("month", "A month")}
+    {away("few-days", "A few days")}{away("week", "A week")}{only && away("month", "A month")}
+    <MenuItem icon="cal" onClick={ask("put-off")}>{only ? "Until a day…" : "Put off until a day…"}</MenuItem>
     {row.putOff && <MenuItem icon="history" onClick={ask("put-back")}>Back to its own date</MenuItem>}
   </>;
   return (
     <Popover x={at.x} y={at.y} width={WIDTH} onClose={onClose} label={only ? `Put off ${row.name}` : `More for ${row.name}`}>
       {only ? waits : <>
+        {doneToday && <MenuItem icon="history" onClick={ask("not-today")}>Not done today</MenuItem>}
         <MenuItem icon="check" onClick={ask("done-on")}>Done on another day…</MenuItem>
+        {hand && <MenuItem icon="users" onClick={ask(hand)}>{hand === "help" ? "I’ll do it" : "Ask for a hand…"}</MenuItem>}
         {waits}
         <MenuSep />
         <MenuItem icon="edit" onClick={ask("edit")}>Edit…</MenuItem>
-        <MenuItem icon={row.status === "paused" ? "play" : "pause"} onClick={ask("pause")}>{row.status === "paused" ? "Turn on again" : "Pause"}</MenuItem>
-        <MenuItem icon="trash" danger onClick={ask("delete")}>Delete</MenuItem>
+        {shareWith && <MenuItem icon="users" onClick={ask("share")}>{`Share with ${shareWith}…`}</MenuItem>}
+        {!shared && <MenuItem icon={row.status === "paused" ? "play" : "pause"} onClick={ask("pause")}>{row.status === "paused" ? "Turn on again" : "Pause"}</MenuItem>}
+        <MenuItem icon="trash" danger onClick={ask("delete")}>{shared ? "Take off the shared list" : "Delete"}</MenuItem>
       </>}
     </Popover>
   );

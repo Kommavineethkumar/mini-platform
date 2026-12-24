@@ -1,0 +1,11 @@
+/* Widgets at a glance (labs.widgetglance, WidgetGlance.tsx): the cards in the kit's Dialog. The card itself is the kit's. */
+.wgl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--sp-4); align-items: start; }
+.wgl-card { display: flex; flex-direction: column; min-width: 0; border-radius: var(--r-2xl); }
+.wgl-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-1); }
+/* As tall as what it holds: here a card has the room, so its rows and its box do not scroll in it. */
+.wgl-card > .wg { height: auto; min-height: 158px; }
+.wgl-card > .wv-state { margin-inline: var(--sp-1); }
+.wgl-f { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit); padding-block-start: var(--sp-1); padding-inline-start: var(--sp-2); }
+.wgl-said { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.wgl-said .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wgl-f > .btn { flex: none; }

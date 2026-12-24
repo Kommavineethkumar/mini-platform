@@ -1,6 +1,7 @@
 // "Ask for a file": what is needed, by when, and from whom. Teammates see it once "Ask" is pressed, and the dialog says so.
 import { Banner, Button, DateField, Dialog, Field, Select } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useFocusBack } from "../focus";
 import { ASK_MAX, cleanAsk, dayOf, type Draft, isDay } from "./asks";
 import { plural, type Person } from "./shelf";
 
@@ -9,6 +10,7 @@ export function AskDialog({ team, people, online, ask, words, onClose }: { team:
   const [due, setDue] = useState("");
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState("");
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -30,7 +32,7 @@ export function AskDialog({ team, people, online, ask, words, onClose }: { team:
       <DateField label="By when (optional)" value={due} min={today} disabled={busy} onInput={setDue} error={past ? "Pick today or a later day." : undefined} />
       {people.length > 0 && <Select label="Who (optional)" value={to} disabled={busy} onChange={setTo} options={[{ value: "", label: "Anyone" }, ...people.map((p) => ({ value: p.id, label: p.name }))]} />}
       <p class="shelf-says">Everyone who can open {team} will see this in Shared files, with your name{who ? `, not only ${who.name}` : ""}. No message is sent.</p>
-      {!online && !busy && <p class="shelf-note" role="status">You're offline. You can ask when you're connected.</p>}
+      {!online && !busy && <p class="shelf-note" role="status">You are offline. You can ask when you are back online.</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
     </div>
   </Dialog>;

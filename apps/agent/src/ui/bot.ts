@@ -123,6 +123,18 @@ export function botExtras(x: BotExtrasInput, clear = false, priorTriggers?: read
   return out;
 }
 
+const V2_KEYS = ["persona", "fallbackModel", "thinking", "maxSteps", "tokenBudget", "maxRunsPerHour", "circuitThreshold", "skills", "triggers", "handoffs", "identity"] as const satisfies readonly (keyof BotConfig)[];
+
+/** What saving a whole config writes besides the role and instructions: a v2 part only when the config has it. */
+export function configExtras(cfg: BotConfig): BotExtrasInput {
+  const v2: BotExtrasInput = {};
+  for (const k of V2_KEYS) if (k in cfg) Object.assign(v2, { [k]: cfg[k] });
+  return { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel ?? "", scopes: cfg.scopes, ...v2 };
+}
+
+/** The bot as saving this config would leave it (`BotActions.updateBot`), without saving it. */
+export const withConfig = (bot: Conversation, cfg: BotConfig): Conversation => ({ ...bot, botRole: cfg.role.trim(), botInstructions: cfg.instructions.trim(), ...botExtras(configExtras(cfg), true, bot.botTriggers) });
+
 /**
  * What this view knows of the bots' runs. `deadLetters` is the view's loaded list: it is capped and may be one bot's.
  * `botPictures` are the bots' own pictures this view has read.
@@ -711,7 +723,7 @@ export function routinesFor(output: unknown, convId: string): BotRoutine[] {
 }
 
 /** A past moment as a day and a time, in the person's own format: "23 Nov, 14:05". */
-export const stampText = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+export const stampText = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** When a routine runs next, in words: "in 5 min", "today 08:30", "tomorrow 08:30", "Mon 08:30". */
 export function whenText(at: number | undefined, now = Date.now()): string {

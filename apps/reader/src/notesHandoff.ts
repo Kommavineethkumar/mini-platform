@@ -1,5 +1,5 @@
 // What the Reader hands Notes: "Save selection / page to Notes" and "Save PDF to Notes" open Notes' capture sheet (the person
-// chooses what is kept and presses Save there; nothing is saved by the hand-off), and "Notes about this PDF" opens Notes'
+// chooses what is kept and presses Save there; nothing is saved by the hand-off), and "Where you used this PDF" opens Notes'
 // panel of what is kept about the open document. Pure: the view sends what these build.
 //
 // Every hand-off names the document by its workspace-relative path and the page on screen, so the note cites where it came
@@ -13,9 +13,13 @@ export const NOTES_APP = "dev.mini.notes";
 export const MAX_SHARED_TEXT = 20_000;
 const MAX_TITLE = 300;
 
-export interface OpenDoc { title: string; path: string; page: number }
+/** `web`: the address on the web the PDF came from, when the Browser said so (home/home.ts). */
+export interface OpenDoc { title: string; path: string; page: number; web?: string }
 
-const where = (d: OpenDoc) => (d.path ? { path: d.path, page: d.page } : {});
+const where = (d: OpenDoc) => (d.path ? { path: d.path, page: d.page, ...(d.web ? { web: d.web } : {}) } : {});
+
+/** Words for the Agent, with the address the PDF came from after them. The Agent opens nothing by itself. */
+export const textWithWeb = (text: string, web: string | undefined): string => (web && text ? `${text}\n\nThis PDF came from ${web}` : text);
 
 /**
  * The `share.text` intent for "Save selection to Notes" (the selection) or "Save page to Notes" (the page's text). `citation`
@@ -32,7 +36,7 @@ export function shareText(d: OpenDoc, selection: string, pageText: string, citat
 /** Notes' capture view params for "Save PDF to Notes": the document itself, as a bookmark at the page on screen. Null without a path. */
 export function documentCapture(d: OpenDoc): { app: string; view: "capture"; slot: "pane"; params: { capture: Record<string, unknown> } } | null {
   if (!d.path) return null;
-  return { app: NOTES_APP, view: "capture", slot: "pane", params: { capture: { title: d.title.slice(0, MAX_TITLE), path: d.path, page: d.page, app: "Reader", prefer: "bookmark" } } };
+  return { app: NOTES_APP, view: "capture", slot: "pane", params: { capture: { title: d.title.slice(0, MAX_TITLE), ...where(d), app: "Reader", prefer: "bookmark" } } };
 }
 
 /** Notes' "Kept about this" panel for the open document (subject `document`: path, page, title). Null without a path. */

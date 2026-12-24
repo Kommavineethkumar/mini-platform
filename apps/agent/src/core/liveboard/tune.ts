@@ -4,12 +4,15 @@
 import type { KeptEdit } from "../compact";
 import { numbersMasked } from "../stain-number";
 import { K, updateKv } from "../store";
-import type { KvStore, Run, Step } from "../types";
+import type { Conversation, KvStore, Run, Step } from "../types";
+import { MAX_GATES, parseGate, sameGate, type RunStopPoint, type StopPoint } from "./gates";
 import { KEY_ID } from "./types";
 
 /** The mark goes from a half-empty head to just before the end: there must be room for the next reply. */
 export const MARK = { min: 30, max: 90, usual: 75 } as const;
 export const AT_ONCE = { min: 1, max: 4 } as const;
+/** USD that one task may cost before it asks. */
+export const SPEND = { min: 0.05, max: 1000 } as const;
 const MAX_ASKS = 40, MAX_TEXT = 2000, MAX_LINES = 40, LINE = 240, SHOWN = 12;
 
 /** One thing asked. Exactly one of the fields after `at`. */
@@ -26,6 +29,10 @@ export interface TuneAsk {
   helper?: { card: string; title: string; text?: string };
   /** A helper to send away. */
   away?: string;
+  /** A stop point put on a cable, or taken off it. It stays with the chat until the run is let past it. */
+  gate?: StopPoint & { on: boolean };
+  /** USD that one task may cost before it asks, or null for no limit. It stays with the chat. */
+  spendAt?: number | null;
 }
 
 /** A helper the person put on a card. How it does is read from its step in the run. */
@@ -55,6 +62,15 @@ export interface RunTune {
   atOnce?: number;
   kept?: { of: string; lines: string[] };
   helpers?: PutHelper[];
+  /** Absent: this run cannot hold at one. */
+  gates?: RunStopPoint[];
+  /** Steps that cannot be undone which the person allowed with a stop point still shut: the very same call, by its hash. */
+  allowed?: string[];
+  /** What it has cost so far, as last told. `about`: from an estimated price. */
+  spend?: { usd: number; about?: true };
+  /** USD at which it asks next, and the amount the person set that it comes from. */
+  spendNext?: number;
+  spendSet?: number;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -64,13 +80,18 @@ const ID = /^[A-Za-z0-9._:-]{1,100}$/;
 
 /** What `agent.run.tune.v1` was given, or what is wrong with it. */
 export function parseTune(raw: unknown, id: string, at: number): TuneAsk | { error: string } {
-  const i = isRecord(raw) ? raw : {}, asked = (["compactAt", "atOnce", "compact", "keep", "helper", "away"] as const).filter((k) => i[k] !== undefined);
-  if (asked.length !== 1) return { error: "give exactly one of compactAt, atOnce, compact, keep, helper or away" };
+  const i = isRecord(raw) ? raw : {}, asked = (["compactAt", "atOnce", "compact", "keep", "helper", "away", "gate", "spendAt"] as const).filter((k) => i[k] !== undefined);
+  if (asked.length !== 1) return { error: "give exactly one of compactAt, atOnce, compact, keep, helper, away, gate or spendAt" };
   switch (asked[0]) {
     case "compactAt": return i.compactAt === null || whole(i.compactAt, MARK.min, MARK.max) ? { id, at, compactAt: i.compactAt as number | null } : { error: `compactAt is a whole percent from ${MARK.min} to ${MARK.max}, or null for Mini's own` };
     case "atOnce": return whole(i.atOnce, AT_ONCE.min, AT_ONCE.max) ? { id, at, atOnce: i.atOnce } : { error: `atOnce is a whole number from ${AT_ONCE.min} to ${AT_ONCE.max}` };
     case "compact": return i.compact === true ? { id, at, compact: true } : { error: "compact is true" };
     case "away": return typeof i.away === "string" && ID.test(i.away) ? { id, at, away: i.away } : { error: "away is a helper's id" };
+    case "gate": { const gate = parseGate(i.gate); return gate ? { id, at, gate } : { error: "gate is {from, to, title?, on}: two different card ids, and whether it is put there or taken off" }; }
+    case "spendAt": {
+      const usd = typeof i.spendAt === "number" ? Math.round(i.spendAt * 100) / 100 : i.spendAt;
+      return usd === null || (typeof usd === "number" && usd >= SPEND.min && usd <= SPEND.max) ? { id, at, spendAt: usd } : { error: `spendAt is an amount in USD from ${SPEND.min} to ${SPEND.max}, or null for no limit` };
+    }
     case "helper": {
       const h = i.helper;
       if (!isRecord(h) || typeof h.card !== "string" || !KEY_ID.test(h.card) || !said(h.title) || h.title.length > 200 || (h.text !== undefined && !said(h.text))) return { error: `helper is {card, title, text?} (${MAX_TEXT} characters at most)` };
@@ -86,6 +107,14 @@ export function parseTune(raw: unknown, id: string, at: number): TuneAsk | { err
       return { id, at, keep: { of: k.of, ...(drop ? { drop: drop as number[] } : {}), ...(change ? { change: (change as { line: number; text: string }[]).map(({ line, text }) => ({ line, text })) } : {}), ...(add ? { add: add as string[] } : {}) } };
     }
   }
+}
+
+type ChatTune = NonNullable<Conversation["tune"]>;
+/** What a stop point or a spending limit changes in what stays with the chat. */
+export function tuneChat(was: ChatTune | undefined, a: Pick<TuneAsk, "gate" | "spendAt">): ChatTune {
+  const { gates = [], spendAt, ...rest } = was ?? {}, { gate } = a, next = !gate ? gates : [...gates.filter((g) => !sameGate(g, gate)), ...(gate.on ? [{ from: gate.from, to: gate.to, title: gate.title }] : [])].slice(-MAX_GATES);
+  const limit = a.spendAt === undefined ? spendAt : a.spendAt ?? undefined;
+  return { ...rest, ...(next.length ? { gates: next } : {}), ...(limit === undefined ? {} : { spendAt: limit }) };
 }
 
 const read = (v: unknown): TuneAsk[] => (isRecord(v) && Array.isArray(v.asks) ? (v.asks as TuneAsk[]).filter((a) => isRecord(a) && typeof a.id === "string") : []);

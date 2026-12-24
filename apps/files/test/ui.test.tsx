@@ -1944,7 +1944,7 @@ describe("Checkpoints rewind", () => {
     await type(must(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')), to);
     await click(byText("Rename"));
     await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe(relocated));
-    expect(host.textContent).toContain("Temporary failure listing the renamed folder");
+    await vi.waitFor(() => expect(host.textContent).toContain("Temporary failure listing the renamed folder")); // the listing is read after the preview has moved
     expect(host.querySelector("textarea")).toBe(editor);
     expect(editor.value).toBe(draft);
     const lists = apiMocks.list.mock.calls.length;

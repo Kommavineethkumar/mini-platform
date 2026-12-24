@@ -245,3 +245,181 @@ describe("the listing being read", () => {
     expect(disabled("Approve")).toBe(false);
   });
 });
+
+describe("deciding from the keyboard", () => {
+  const key = async (k: string, target: EventTarget = document.body, over: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over });
+    await act(async () => { target.dispatchEvent(e); });
+    await settle();
+    return e;
+  };
+  const dialog = () => root.querySelector('[role="dialog"]') ?? document.querySelector('[role="dialog"]');
+  const reason = () => { const f = root.querySelector<HTMLInputElement>(".adm-queue-main input"); if (!f) throw new Error("Missing the reason"); return f; };
+  const type = (words: string) => act(async () => { reason().value = words; reason().dispatchEvent(new Event("input", { bubbles: true })); });
+
+  describe("for an agent's request", () => {
+    beforeEach(() => { state.listings = []; state.devices = []; state.agent = [ask("a", 50), ask("b", 60), ask("c", 70)]; });
+    const open = async () => { mount(); await findText("Ask a"); await settle(); };
+
+    it("walks the queue with the arrows and stops at its ends", async () => {
+      await open();
+      expect(root.querySelector(".pt-queue-keys")?.textContent).toContain("Allow once");
+      await key("ArrowDown");
+      expect(shown()).toBe("Ask b");
+      expect(document.activeElement?.textContent).toContain("Ask b");
+      await key("ArrowDown"); await key("ArrowDown");
+      expect(shown()).toBe("Ask c");
+      await key("ArrowUp");
+      expect(shown()).toBe("Ask b");
+    });
+
+    it("asks once on A, allows it, and brings the next one", async () => {
+      await open();
+      // Not before the half second that guards the button, and never while a key is held.
+      await key("a");
+      expect(dialog()).toBeNull();
+      await guard();
+      await key("a", document.body, { repeat: true });
+      expect(dialog()).toBeNull();
+      await key("a");
+      expect(dialog()?.textContent).toContain("Allow this once?");
+      expect(state.posts).toHaveLength(0);
+      // While it asks, the keys belong to the question.
+      await key("ArrowDown");
+      expect(shown()).toBe("Ask a");
+      await act(async () => { [...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === "Allow once")?.click(); });
+      await settle();
+      expect(state.posts).toEqual([{ path: "/agent-requests/a/decide", body: { decision: "allow" } }]);
+      await vi.waitFor(() => expect(shown()).toBe("Ask b"));
+    });
+
+    it("goes to the reason on D, where Enter sends it and Esc goes back", async () => {
+      await open();
+      await key("d");
+      expect(document.activeElement).toBe(reason());
+      expect(root.textContent).toContain("Press Enter to send it");
+      await key("Enter", reason());
+      expect(state.posts).toHaveLength(0);
+      await key("Escape", reason());
+      expect(document.activeElement).not.toBe(reason());
+      expect(root.textContent).not.toContain("Press Enter to send it");
+      await key("d");
+      // A letter typed in the reason is a letter.
+      await key("a", reason());
+      expect(dialog()).toBeNull();
+      await type("Not this week");
+      await key("Enter", reason());
+      expect(state.posts).toEqual([{ path: "/agent-requests/a/decide", body: { decision: "deny", note: "Not this week" } }]);
+      await vi.waitFor(() => expect(shown()).toBe("Ask b"));
+      expect(reason().value).toBe("");
+    });
+
+    it("leaves Enter in the reason alone unless D brought the person there", async () => {
+      await open();
+      await act(async () => { reason().focus(); });
+      await type("Fine by me");
+      await key("Enter", reason());
+      expect(state.posts).toHaveLength(0);
+    });
+  });
+
+  it("does the same for a listing: arrows, A with a question, D with a reason", async () => {
+    state.devices = []; state.agent = [];
+    mount();
+    await findText("Focus timer 0.1.0"); await settle();
+    const title = () => root.querySelector(".pt-queue-detail")?.textContent ?? "";
+    await key("ArrowDown");
+    expect(title()).toContain("Notes");
+    expect(document.activeElement?.textContent).toContain("Notes");
+    await key("D");
+    await type("Name the hosts it needs");
+    await key("Enter", reason());
+    expect(state.posts).toEqual([{ path: "/listings/l2/decide", body: { decision: "reject", note: "Name the hosts it needs" } }]);
+    await vi.waitFor(() => expect(title()).toContain("Focus timer"));
+    await guard();
+    await key("a");
+    expect(dialog()?.textContent).toContain("Approve Focus timer");
+    await act(async () => { [...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === "Cancel")?.click(); });
+    await settle();
+    expect(state.posts).toHaveLength(1);
+  });
+
+  const marked = () => root.querySelector('.pt-queue-list [aria-current="true"]')?.textContent ?? "";
+  const answer = async (label: string) => { await act(async () => { [...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === label)?.click(); }); await settle(); };
+
+  it("does the same for devices, and asks before A or D counts", async () => {
+    const device = (id: string, name: string, createdAt: number) => ({ id, name, userId: "u_k", ownerName: "Kofi", os: "Linux", status: "pending", createdAt });
+    state.listings = []; state.agent = []; state.devices = [device("d1", "Linux box", 1), device("d2", "Spare Mac", 2)];
+    mount();
+    await findText("Linux box"); await settle();
+    expect(root.querySelector(".pt-queue-keys")?.textContent).toContain("Deny");
+    expect(marked()).toContain("Linux box");
+    await key("ArrowDown");
+    expect(marked()).toContain("Spare Mac");
+    expect(document.activeElement?.textContent).toContain("Spare Mac");
+    // Not before the half second that guards the button.
+    await key("a");
+    expect(dialog()).toBeNull();
+    await guard();
+    await key("a");
+    expect(dialog()?.textContent).toContain("Approve Spare Mac?");
+    expect(state.posts).toHaveLength(0);
+    await answer("Approve");
+    expect(state.posts).toEqual([{ path: "/orgs/acme/devices/d2/approve", body: undefined }]);
+    await key("ArrowUp");
+    await key("d");
+    expect(dialog()?.textContent).toContain("Deny Linux box?");
+    await answer("Deny device");
+    expect(state.posts.at(-1)?.path).toBe("/orgs/acme/devices/d1/revoke");
+  });
+
+  it("does the same for people who want back into a project", async () => {
+    const row = (id: string, name: string, createdAt: number) => ({ id, projectId: "p1", projectName: "Billing", requester: { userId: id, name }, createdAt });
+    state.listings = []; state.agent = []; state.devices = []; state.project = [row("r1", "Sara", 1), row("r2", "Tomas", 2)];
+    mount();
+    await findText("Sara wants back into Billing"); await settle(); await guard();
+    await key("a");
+    expect(dialog()?.textContent).toContain("Let Sara back into Billing?");
+    await answer("Cancel");
+    expect(state.posts).toHaveLength(0);
+    await key("ArrowDown");
+    await key("D");
+    expect(dialog()?.textContent).toContain("Deny Tomas's request?");
+    await answer("Deny");
+    expect(state.posts).toHaveLength(1);
+    expect(state.posts[0]?.path).toContain("r2");
+  });
+
+  const side = () => root.querySelector<HTMLElement>('.adm-queue-main [aria-label="The chosen request"]');
+  const inSide = (label: string) => [...(side()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === label);
+
+  it("shows a device beside the list: who asks, since when, what they would get, and the two answers at the foot", async () => {
+    const device = (id: string, name: string, createdAt: number) => ({ id, name, userId: "u_k", ownerName: "Kofi", os: "Linux", miniVersion: "1.4", status: "pending", createdAt });
+    state.listings = []; state.agent = []; state.devices = [device("d1", "Linux box", Date.now() - 7_200_000), device("d2", "Spare Mac", Date.now() - 60_000)];
+    mount();
+    await vi.waitFor(() => expect(side()?.textContent).toContain("Linux box"));
+    expect(side()?.textContent).toContain("Kofi asked");
+    expect(side()?.textContent).toContain("Waiting 2 hours");
+    expect(side()?.textContent).toContain("with the access they already have");
+    // One pair of buttons on the page, not one in every row.
+    expect([...root.querySelectorAll("button")].filter((b) => b.textContent === "Approve")).toHaveLength(1);
+    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".pt-queue-list button")].find((b) => b.textContent?.includes("Spare Mac"))?.click(); });
+    expect(side()?.textContent).toContain("Spare Mac");
+    await vi.waitFor(() => expect(inSide("Approve")?.disabled).toBe(false));
+    await act(async () => { inSide("Approve")?.click(); });
+    await vi.waitFor(() => expect(state.posts.map((p) => p.path)).toEqual(["/orgs/acme/devices/d2/approve"]));
+  });
+
+  it("shows a request to rejoin a project beside the list, and says what each answer means", async () => {
+    state.listings = []; state.agent = []; state.devices = [];
+    state.project = [{ id: "r1", projectId: "p1", projectName: "Billing", requester: { userId: "r1", name: "Sara" }, createdAt: Date.now() - 86_400_000 }];
+    mount();
+    await vi.waitFor(() => expect(side()?.textContent).toContain("Sara wants back into Billing"));
+    expect(side()?.textContent).toContain("Sara rejoins Billing as a member.");
+    expect(side()?.textContent).toContain("Sara stays out of Billing. They can ask again.");
+    await act(async () => { inSide("Deny")?.click(); });
+    expect(dialog()?.textContent).toContain("Deny Sara's request?");
+    await answer("Deny");
+    await vi.waitFor(() => expect(state.posts).toHaveLength(1));
+  });
+});

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.30.0",
+  "version": "1.46.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -49,7 +49,7 @@
     {
       "id": "nightcrew",
       "keepAlive": true,
-      "title": "The night crew",
+      "title": "Overnight tasks",
       "slots": ["full-page", "pane"],
       "default": "full-page"
     },
@@ -2015,6 +2015,24 @@
           "title": {
             "type": "string",
             "maxLength": 120
+          },
+          "moment": {
+            "type": "object",
+            "description": "Labs (Live board). Go on from this moment of one of its tasks instead (agent.run.moments.v1): the new chat knows what this one knew then, and starts with the board as it was.",
+            "properties": {
+              "task": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "task",
+              "id"
+            ]
           }
         },
         "required": [
@@ -2205,8 +2223,8 @@
     },
     {
       "id": "agent.run.tune.v1",
-      "title": "Set how the agent's run remembers and gets help",
-      "description": "Labs (Live board). Sets one thing about a running task on a chat's own board: the percent of its memory at which it compacts, compacting now, the lines that the last compaction kept, how many helpers work at once, a helper put on a card (it only looks things up and reports), or a helper sent away. The run takes it at its next step. Only the person and Canvas may ask.",
+      "title": "Set how the agent's run remembers, gets help and where it stops",
+      "description": "Labs (Live board). Sets one thing about a task on a chat's own board: the percent of its memory at which it compacts, compacting now, the lines that the last compaction kept, how many helpers work at once, a helper put on a card (it only looks things up and reports), a helper sent away, a stop point on a cable where the run waits for the person, or the amount it may cost before it asks. The run takes it at its next step. Only the person and Canvas may ask.",
       "input": {
         "type": "object",
         "properties": {
@@ -2313,6 +2331,42 @@
             "type": "string",
             "maxLength": 100,
             "description": "A helper's id."
+          },
+          "gate": {
+            "type": "object",
+            "description": "A stop point on the cable between two cards, put there or taken off. It stays with the chat until the person lets a run past it, and may also be set once a task has ended, for the next one.",
+            "properties": {
+              "from": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The card behind it, as the person sees it."
+              },
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "on"
+            ]
+          },
+          "spendAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.05,
+            "maximum": 1000,
+            "description": "USD that one task may cost before it asks. null: no limit. It stays with the chat."
           }
         },
         "required": [
@@ -2333,6 +2387,10 @@
           },
           "reason": {
             "type": "string"
+          },
+          "next": {
+            "type": "boolean",
+            "description": "The task had ended: this holds for the chat's next one."
           }
         },
         "required": [
@@ -2340,6 +2398,65 @@
         ]
       },
       "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.run.moments.v1",
+      "title": "List the moments of a chat's board",
+      "description": "Labs (Live board). What the tasks of a chat were doing when, for the history of its own board, and from which of these moments another way can be tried. Only the person and Canvas may ask.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversationId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "moments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "task": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "Another way can be tried from here."
+                }
+              },
+              "required": [
+                "id",
+                "task",
+                "at",
+                "text",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "moments"
+        ]
+      },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
@@ -2568,6 +2685,15 @@
           }
         }
       },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.ready.v1",
+      "title": "Is the agent ready",
+      "description": "Whether Mini's agent has a model it can use here. Says only yes or no: not which model, provider or key.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "model": { "type": "boolean" } }, "required": ["model"] },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -3702,7 +3828,7 @@
     {
       "id": "agent.kept.about.v1",
       "title": "What the Agent keeps about this",
-      "description": "For Notes (kept.items v1): the memory notes about one of the Agent's chats (used in it, learned in it) or a web page (learned on its site). Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
+      "description": "For Notes (kept.items 1.2): the memory notes about one of the Agent's chats (used in it, learned in it) or a web page (learned on its site) and, when source names a page or PDF, the chats with an answer that rests on it. Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
       "input": {
         "type": "object",
         "required": [
@@ -3741,6 +3867,11 @@
               }
             }
           },
+          "source": {
+            "type": "string",
+            "maxLength": 2100,
+            "description": "The page or PDF as a sourceKey: page:<address> or document:<path>."
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -3753,6 +3884,9 @@
         "properties": {
           "sections": {
             "type": "array"
+          },
+          "partial": {
+            "type": "boolean"
           }
         }
       },
@@ -4267,7 +4401,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open the run inspector, Requests and Settings."
+      "reason": "Open the run inspector, Requests and Settings, and put an answer on a board in Canvas."
     },
     {
       "id": "activity.read",
@@ -4280,7 +4414,7 @@
     { "id": "schedule", "reason": "Run your bots' schedules on time with no Agent window open, catch up on runs missed while Mini was closed or paused, and keep the ones that wait for your Start on this device." },
     {
       "id": "portal.api",
-      "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot."
+      "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot. Also reads the bots your team publishes when it is about to offer you a new one, so it can suggest theirs."
     }
   ],
   "settings": [
@@ -4423,6 +4557,20 @@
       "default": ""
     },
     {
+      "key": "easySteps",
+      "type": "boolean",
+      "title": "Use a cheaper model for easy steps",
+      "description": "Summaries, memory tidying and quick look-ups cost less. Your chat's own model still writes every reply.",
+      "default": true
+    },
+    {
+      "key": "easyModel",
+      "type": "string",
+      "title": "Model for easy steps",
+      "description": "A model id from Settings › Models. Empty lets Mini pick a cheaper one from the same AI service.",
+      "default": ""
+    },
+    {
       "key": "defaultInteractionMode",
       "type": "enum",
       "title": "Act, plan or review",
@@ -4497,7 +4645,7 @@
       "key": "modelPrices",
       "type": "string",
       "title": "Model prices (JSON)",
-      "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Unknown models cost zero and are flagged unpriced.",
+      "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Without an entry Mini uses the price the provider lists for the model, or a middle price for one it does not know, and marks it as estimated.",
       "default": ""
     },
     {
@@ -4532,14 +4680,14 @@
       "key": "backgroundAi",
       "type": "boolean",
       "title": "Let Mini read finished runs with a cheaper model",
-      "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+      "description": "Lets you press What went wrong? on a finished run: Mini then sends a short digest of that run (never tool arguments or output), and for a bot its instructions, to the model you choose below, up to your daily limit. Nothing is sent on its own. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
       "default": false
     },
     {
       "key": "backgroundModel",
       "type": "string",
       "title": "Model for background reading (provider::model)",
-      "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+      "description": "The one model Mini uses for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
       "default": ""
     },
     {
@@ -4581,7 +4729,7 @@
       "key": "memoryLearnQuietly",
       "type": "boolean",
       "title": "Learn while it works",
-      "description": "The agent saves lasting facts and preferences on its own (you can see, edit and forget them). Off: it only suggests them and you confirm.",
+      "description": "The agent saves lasting facts and preferences you mention on its own (you can see, edit and forget them). What it only read on a web page waits for you in Memory. Off: it only suggests them and you confirm.",
       "default": true
     },
     {
@@ -4645,7 +4793,7 @@
       "key": "memoryDreamModel",
       "type": "string",
       "title": "Model for tidying",
-      "description": "Leave empty to use the chat's model. A smaller model costs less.",
+      "description": "Leave empty to use the model for easy steps, or the chat's own when that is off.",
       "default": ""
     },
     {
@@ -4672,28 +4820,28 @@
     {
       "key": "labsStain",
       "type": "boolean",
-      "title": "Labs: Stain",
+      "title": "Labs: Warn before web text is sent",
       "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsStream",
       "type": "boolean",
-      "title": "Labs: Stream",
+      "title": "Labs: Notes as one timeline",
       "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsReplay",
       "type": "boolean",
-      "title": "Labs: Replay",
+      "title": "Labs: Rewind an Agent chat",
       "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsShades",
       "type": "boolean",
-      "title": "Labs: Shades",
+      "title": "Labs: Message box that shows the run",
       "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4707,7 +4855,7 @@
     {
       "key": "labsCrew",
       "type": "boolean",
-      "title": "Labs: Crew",
+      "title": "Labs: See the Agent's helpers",
       "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4721,7 +4869,7 @@
     {
       "key": "labsNightCrew",
       "type": "boolean",
-      "title": "Labs: The night crew",
+      "title": "Labs: Overnight tasks for helpers",
       "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4735,8 +4883,8 @@
     {
       "key": "crewConcurrency",
       "type": "number",
-      "title": "Crew: sub-agents at once",
-      "description": "With Labs: Crew on, how many sub-agents of one split run at the same time (1 to 4). The rest wait for a free slot.",
+      "title": "Helpers at once",
+      "description": "With \"See the Agent's helpers\" on, how many helpers of one split run at the same time (1 to 4). The rest wait for a free slot.",
       "default": 4
     },
     {
@@ -4777,14 +4925,14 @@
     {
       "key": "labsPorthole",
       "type": "boolean",
-      "title": "Labs: Porthole",
+      "title": "Labs: A card for each run",
       "description": "The live preview in the chat follows a run through every app it opens, keeps the places it has been, and stays for a while after the run ends. Without it the preview is there for Browser pages only. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsNotebook",
       "type": "boolean",
-      "title": "Labs: Notebook",
+      "title": "Labs: Memory as a notebook",
       "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4800,6 +4948,13 @@
       "type": "boolean",
       "title": "Labs: Answers you can press",
       "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCompare",
+      "type": "boolean",
+      "title": "Labs: Compare sources",
+      "description": "With 2 to 6 sources attached, Compare these answers your questions in a table with a column for each source. Mini looks for every quoted passage in its own source and says when it is not there. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -4839,12 +4994,27 @@
       "features": [
         "calls"
       ]
+    },
+    {
+      "id": "coding.lastrun",
+      "range": "^1.1.0",
+      "optional": true
+    },
+    {
+      "id": "coding.checks",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "editor.front",
+      "range": "^1.0.0",
+      "optional": true
     }
   ],
   "provides": [
     {
       "id": "kept.items",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "features": [
         "list",
         "about",

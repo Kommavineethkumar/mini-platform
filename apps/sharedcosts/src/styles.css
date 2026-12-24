@@ -21,8 +21,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .head-text h1 { overflow-wrap: anywhere; }
 .head-text h1:focus { outline: none; }
 .head-text .muted { margin-top: var(--sp-05); font-size: var(--fs-sm); }
+.shared { display: flex; align-items: baseline; gap: var(--sp-1); }
+.shared > svg { flex: none; align-self: center; }
+.shared > span { min-width: 0; overflow-wrap: anywhere; }
 .head-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
 .state { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+
+/* The one question to a teammate, above everything that waits for its answer. */
+.who { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+.who h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 
 /* ---------------------------------------------------------------- lists */
 .card-list { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
@@ -49,8 +56,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .part-head > .btn { margin-block: calc(-1 * var(--sp-15)); }
 .part-head h2 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .pays { display: grid; gap: var(--sp-1); }
-.pay { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit-lg); }
+.pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
 .pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* In the question to whoever got one, a narrow pane puts the buttons under the words. */
+.who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.who .pay-who { flex: 1 1 12em; }
+/* A question about a cost. While it is open it reads as strongly as the title. */
+.asks { color: var(--muted); overflow-wrap: anywhere; }
+.asks[data-open] { color: var(--ink); font-weight: var(--fw-medium); }
+.all { padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .balances { margin-inline: calc(-1 * var(--sp-2)); }
 .balance { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
 .balance:hover { background: var(--c-row-hov-c, var(--hover)); }
@@ -100,6 +114,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, auto); align-items: center; gap: var(--sp-3); min-height: var(--field-h); }
 .person > .muted { font-size: var(--fs-sm); }
 .person-me { padding-inline-start: var(--sp-25); }
+.says { display: grid; gap: var(--sp-25); }
+.says > p { text-wrap: pretty; overflow-wrap: anywhere; }
+.facts { display: grid; gap: var(--sp-2); margin: 0; }
+.facts > div { display: flex; justify-content: space-between; gap: var(--sp-4); }
+.facts :is(dt, dd) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.facts dd { text-align: end; white-space: pre-line; }
 .explain { width: 100%; border-collapse: collapse; }
 .explain :is(td, th) { padding: var(--sp-15) 0; text-align: start; font-weight: var(--fw-regular); vertical-align: top; }
 .explain tr + tr td, .explain tfoot :is(td, th) { border-top: 1px solid var(--hair-0); }

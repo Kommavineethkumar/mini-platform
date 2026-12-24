@@ -1,8 +1,10 @@
 // Storage: two values a trip (see core.ts), `gone:<id>` for a deleted trip that can still come back, and `list:<id>` for a packing
 // list the person saved as their own. Every change reads what it touches and is written in one step only if nothing else changed it
-// meanwhile; otherwise it starts again.
+// meanwhile; otherwise it starts again. A trip a team shares is kept in the same way, but as a copy of what the team's room holds: only
+// the open app changes the shared part of it, there first (`TeamWriter`), and everything that reads trips finds the copy here.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { emptyContents, problem, readContents, readTrip, type Contents, type Trip } from "./core";
+import { isOwn, ownAfter, same, type Whole } from "./team";
 import { daysBetween, isDay, localDay } from "./days";
 import type { Packable } from "./packs";
 
@@ -14,6 +16,14 @@ const TRIES = 12;
 
 type Values = Record<string, unknown>;
 export interface Gone { on: string; trip: Trip; contents: Contents }
+/** What the open app adds to its own calls for a trip a team shares (teamRooms.ts). The host's worker has none. */
+export interface TeamWriter {
+  /** Brings the copy kept here up to what the trip's room holds now. */
+  fresh(id: string): Promise<void>;
+  /** Sends what a change came to. False when the trip is not as `before` says any more. */
+  commit(before: Whole, after: Whole): Promise<boolean>;
+}
+type Ctx = WorkerCtx & { team?: TeamWriter };
 export interface SavedList { v: 1; id: string; name: string; items: Packable[] }
 
 let made = 0;
@@ -24,7 +34,10 @@ const prefix = async (ctx: WorkerCtx, at: string): Promise<unknown[]> =>
   (await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix: at, limit: 2000 })).entries.map((e) => e.value);
 const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Values> => (keys.length ? ((await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys })).values ?? {}) : {});
 
-export const readTrips = async (ctx: WorkerCtx): Promise<Trip[]> => (await prefix(ctx, TRIP)).flatMap((v) => readTrip(v) ?? []);
+/** Every trip on this computer, the ones shared in another project or workspace too. */
+export const allTrips = async (ctx: WorkerCtx): Promise<Trip[]> => (await prefix(ctx, TRIP)).flatMap((v) => readTrip(v) ?? []);
+/** What a project shares is listed in that project alone. */
+export const readTrips = async (ctx: WorkerCtx): Promise<Trip[]> => (await allTrips(ctx)).filter((t) => !t.team || t.team.project === (ctx.context?.project ?? ""));
 export async function readIn(ctx: WorkerCtx, ids: readonly string[]): Promise<Map<string, Contents>> {
   const values = await getMany(ctx, ids.map((id) => IN + id));
   return new Map(ids.map((id) => [id, readContents(values[IN + id])]));
@@ -32,20 +45,79 @@ export async function readIn(ctx: WorkerCtx, ids: readonly string[]): Promise<Ma
 
 export const readOne = async (ctx: WorkerCtx, id: string): Promise<Contents> => (await readIn(ctx, [id])).get(id) ?? emptyContents();
 
+type Stored = Whole & { checks: Values };
+async function readWhole(ctx: WorkerCtx, id: string): Promise<Stored | null> {
+  const keys = [TRIP + id, IN + id], before = await getMany(ctx, keys), trip = readTrip(before[TRIP + id]);
+  return trip && { trip, contents: readContents(before[IN + id]), checks: Object.fromEntries(keys.map((k) => [k, Object.hasOwn(before, k) ? { present: true, value: before[k] } : { present: false }])) };
+}
+const swapIn = async (ctx: WorkerCtx, checks: Values, next: { trip?: Trip; contents?: Contents }): Promise<boolean> => {
+  const id = Object.keys(checks)[0]?.slice(TRIP.length) ?? "", entries = { ...(next.trip ? { [TRIP + id]: next.trip } : {}), ...(next.contents ? { [IN + id]: next.contents } : {}) };
+  return (await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks, entries })).swapped;
+};
+const elsewhere = () => problem("This trip is being changed somewhere else. Try again in a moment.", "conflict");
+
 /** Reads one trip, changes it, and writes what changed. `work` may run again, so it must keep nothing outside itself. */
-export async function change<T>(ctx: WorkerCtx, id: string, work: (trip: Trip, contents: Contents) => { trip?: Trip; contents?: Contents; out: T }): Promise<T> {
-  const keys = [TRIP + id, IN + id];
+export async function change<T>(ctx: Ctx, id: string, work: (trip: Trip, contents: Contents) => { trip?: Trip; contents?: Contents; out: T }): Promise<T> {
   for (let i = 0; i < TRIES; i++) {
-    const before = await getMany(ctx, keys);
-    const trip = readTrip(before[TRIP + id]);
-    if (!trip) throw problem("That trip is not there any more.", "not_found");
-    const next = work(trip, readContents(before[IN + id]));
-    const checks = Object.fromEntries(keys.map((k) => [k, Object.hasOwn(before, k) ? { present: true, value: before[k] } : { present: false }]));
-    const entries = { ...(next.trip ? { [TRIP + id]: next.trip } : {}), ...(next.contents ? { [IN + id]: next.contents } : {}) };
-    if (!Object.keys(entries).length) return next.out;
-    if ((await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks, entries })).swapped) return next.out;
+    const was = await readWhole(ctx, id);
+    if (!was) throw problem("That trip is not there any more.", "not_found");
+    const next = work(was.trip, was.contents);
+    if (!next.trip && !next.contents) return next.out;
+    const after: Whole = { trip: next.trip ?? was.trip, contents: next.contents ?? was.contents };
+    if (was.trip.team && !isOwn(was, after)) {
+      if (!ctx.team) throw problem(`“${was.trip.name}” is shared with ${was.trip.team.place}. Open Trips to change it.`, "conflict");
+      if (!(await ctx.team.commit(was, after))) { await ctx.team.fresh(id); continue; }
+      await keepAfter(ctx, id, was, after);
+      return next.out;
+    }
+    if (await swapIn(ctx, was.checks, next)) return next.out;
   }
-  throw problem("This trip is being changed somewhere else. Try again in a moment.", "conflict");
+  throw elsewhere();
+}
+
+/** After a change went to the team, and the copy has it: what only this person has of the trip. */
+async function keepAfter(ctx: WorkerCtx, id: string, before: Whole, after: Whole): Promise<void> {
+  for (let i = 0; i < TRIES; i++) {
+    const now = await readWhole(ctx, id);
+    if (!now?.trip.team || await swapIn(ctx, now.checks, { contents: ownAfter(before.contents, after.contents, now.contents) })) return;
+  }
+}
+
+/** Keeps the copy of a shared trip as `read` makes it from what is here: its own part stays. Says whether anything changed. */
+export async function keepCopy(ctx: WorkerCtx, id: string, read: (own: Contents, there: Trip | null) => Whole | null): Promise<boolean> {
+  for (let i = 0; i < TRIES; i++) {
+    const was = await readWhole(ctx, id), next = read(was?.contents ?? emptyContents(), was?.trip ?? null);
+    // A trip of the person's own is never written over by a teammate's list.
+    if (!next || (was && !was.trip.team)) return false;
+    if (was && same(clean(was.trip), clean(next.trip)) && same(clean(was.contents), clean(next.contents))) return false;
+    if (await swapIn(ctx, was?.checks ?? { [TRIP + id]: { present: false }, [IN + id]: { present: false } }, next)) return true;
+  }
+  return false;
+}
+const clean = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
+/** Lets the copy of a trip go that is not shared any more. What `left` makes of it stays, as a trip of the person's own. */
+export async function dropCopy(ctx: WorkerCtx, id: string, left: (was: Whole) => Whole | null): Promise<Trip | null> {
+  for (let i = 0; i < TRIES; i++) {
+    const was = await readWhole(ctx, id);
+    if (!was?.trip.team) return null;
+    const own = left(was), entries = own ? { [TRIP + own.trip.id]: own.trip, [IN + own.trip.id]: own.contents } : {};
+    if ((await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: was.checks, entries, deleteKeys: [TRIP + id, IN + id] })).swapped) return own?.trip ?? null;
+  }
+  return null;
+}
+/** Puts `make` of a trip in its place, when it goes to a team or comes back from one. */
+export async function putInPlace(ctx: WorkerCtx, id: string, make: (was: Whole) => Whole): Promise<void> {
+  for (let i = 0; i < TRIES; i++) {
+    const was = await readWhole(ctx, id);
+    if (!was) throw problem("That trip is not there any more.", "not_found");
+    if (await swapIn(ctx, was.checks, make(was))) return;
+  }
+  throw elsewhere();
+}
+export async function openTrip(ctx: WorkerCtx, id: string): Promise<Whole> {
+  const was = await readWhole(ctx, id);
+  if (!was) throw problem("That trip is not there any more.", "not_found");
+  return { trip: was.trip, contents: was.contents };
 }
 
 const write = (ctx: WorkerCtx, entries: Values, deleteKeys: string[] = []) => ctx.cap("storage.kv", "compareExchangeMany", { checks: {}, entries, deleteKeys });
@@ -64,6 +136,7 @@ export async function deleteTrip(ctx: WorkerCtx, id: string): Promise<Trip> {
   const [values, gone, all] = await Promise.all([getMany(ctx, [TRIP + id, IN + id]), readGone(ctx), ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: GONE })]);
   const trip = readTrip(values[TRIP + id]);
   if (!trip) throw problem("That trip is not there any more.", "not_found");
+  if (trip.team) throw problem(`“${trip.name}” is shared with ${trip.team.place}. Stop sharing it first.`, "conflict");
   const kept = new Set(gone.slice(0, GONE_MAX - 1).map((g) => GONE + g.trip.id));
   const entry: Gone = { on: localDay(Date.now()), trip, contents: readContents(values[IN + id]) };
   await write(ctx, { [GONE + id]: entry }, [TRIP + id, IN + id, ...all.keys.filter((k) => !kept.has(k) && k !== GONE + id)]);

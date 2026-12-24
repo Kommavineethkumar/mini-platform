@@ -2,6 +2,7 @@
 import { enterWord } from "@mini/kit";
 import { describe, expect, it } from "vitest";
 import type { PaletteItem } from "../../state/rank";
+import { ALIAS_GROUP_KEY } from "../picker/rows";
 import { OWN_GROUP_KEY } from "./bar";
 import { ANSWERS_GROUP_KEY } from "./barAnswers";
 import { SELECTION_GROUP_KEY } from "./barRows";
@@ -46,10 +47,11 @@ describe("queryReasons", () => {
 });
 
 describe("leadsByName follows the palette's own title rule", () => {
-  it("is true for a command or page the query spells, false for an action", () => {
+  it("is true for a command or page the query spells, and for an action only by its whole title", () => {
     expect(leadsByName({ id: "page:settings", kind: "view", title: "Settings" }, "settings")).toBe(true);
     expect(leadsByName({ id: "command:theme", kind: "system", title: "Toggle theme" }, "togg")).toBe(true);
-    expect(leadsByName(action("Settings"), "settings")).toBe(false);
+    expect(leadsByName(action("Open Trash"), "open trash")).toBe(true);
+    expect(leadsByName(action("Open Trash"), "open tra")).toBe(false);
     expect(leadsByName({ id: "page:settings", kind: "view", title: "Settings" }, "")).toBe(false);
   });
 });
@@ -101,5 +103,11 @@ describe("an ordinary word for a thing", () => {
     const browser: PaletteItem = { id: "app:dev.mini.browser", kind: "app", title: "Browser" };
     expect(whyHere(browser, { query: "web", first: true })).toEqual(['"web" is another word for it.']);
     expect(whyHere(browser, { query: "browser", first: true })[0]).toMatch(/^What you typed spells its name/);
+  });
+});
+
+describe("a word of the person's own", () => {
+  it("is the reason, for a command and for a found thing alike", () => {
+    for (const kind of ["app", "note"] as const) expect(whyHere({ id: "x", kind, title: "Q3 plan" }, { query: "zed", first: true, groupKey: ALIAS_GROUP_KEY })).toEqual(["What you typed is your own word for it, so it comes first."]);
   });
 });

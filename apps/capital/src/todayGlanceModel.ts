@@ -12,12 +12,6 @@ export function hourStart(h: Row): number | null {
   return Number.isFinite(at) ? at : null;
 }
 
-/** Where "now" falls among a day's hours in time order: the first one still to come, or null when none has passed or none is left. */
-export function nowIndex(hours: readonly Row[], now: number): number | null {
-  const at = hours.findIndex(h => (hourStart(h) ?? 0) > now);
-  return at > 0 ? at : null;
-}
-
 export interface LiveHour { hour: Row; elapsed: number; remaining: number }
 
 /** The planned hour running right now, with whole minutes gone and left; the latest start wins. */

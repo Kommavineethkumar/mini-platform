@@ -29,6 +29,8 @@
 .ed .ed-cm-sent { margin-bottom: var(--sp-2); }
 .ed .ed-cm-write { margin-top: var(--sp-2); }
 .ed .ed-cm-acts { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-15); }
+/* Resolve keeps to the start of the row, away from Reply. */
+.ed .ed-cm-write .ed-cm-end { margin-inline-end: auto; }
 /* Suggested lines: typed as code, and shown as a small before and after whose long lines break, so nothing of them is out of sight. */
 .ed .ed-cm-suggest { margin-top: var(--sp-2); }
 .ed .ed-cm-suggest textarea { white-space: pre; overflow-x: auto; tab-size: 2; }
@@ -44,8 +46,9 @@
 .ed :is(.ed-cm-list, .ed-cm-files, .ed-cm-notes) { list-style-type: ""; margin: 0; padding: 0; }
 .ed .ed-cm-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ed .ed-cm-note + .ed-cm-list { margin-top: var(--sp-2); }
-.ed .ed-cm-thread { border: 1px solid var(--hair); border-radius: var(--r-md); min-width: 0; }
-.ed .ed-cm-thread[data-on="true"] { border-color: var(--hair2); }
+.ed .ed-cm-thread { padding: 1px; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); min-width: 0; }
+@media (forced-colors: active) { .ed .ed-cm-thread { border: 1px solid CanvasText; } }
+.ed .ed-cm-thread[data-on="true"] { box-shadow: 0 0 0 1px var(--hair3), var(--card-lift); }
 .ed .ed-cm-thread > .ed-cm-lines { margin: 0 var(--sp-2) var(--sp-2); }
 .ed .ed-cm-unsent { padding: var(--sp-2); }
 .ed .ed-cm-head { display: flex; flex-direction: column; gap: var(--sp-05); width: 100%; min-width: 0; box-sizing: border-box; padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -54,7 +57,9 @@
 .ed .ed-cm-top { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
 .ed .ed-cm-line { flex: none; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 .ed .ed-cm-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--muted); }
-.ed .ed-cm-tag { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--info-wash); color: var(--info-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; }
+.ed .ed-cm-tag { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; }
+.ed .ed-cm-tag::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--progress); }
+@media (forced-colors: active) { .ed .ed-cm-tag::before { forced-color-adjust: none; background: Highlight; } }
 .ed .ed-cm-peek { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--ink2); line-height: 1.45; }
 .ed .ed-cm-more { color: var(--muted); font-size: var(--fs-meta); }
 .ed .ed-cm-open { padding: 0 var(--sp-2) var(--sp-2); }
@@ -66,6 +71,9 @@
 .ed .ed-cm-notes + .ed-cm-note { margin-top: var(--sp-2); }
 
 .ed .ed-cm-file { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--hit-sm); box-sizing: border-box; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ed .ed-cm-others { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); margin-bottom: var(--sp-1); }
+.ed .ed-cm-others > :first-child { margin: 0; }
+.ed .ed-cm-others > :last-child:not(:first-child) { margin-left: auto; }
 .ed .ed-cm-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ed .ed-cm-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed .ed-cm-name b { font-weight: var(--fw-medium); }
@@ -77,6 +85,8 @@
 .ed .ed-comments-count { border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
 .ed .ed-comments-count:hover { color: var(--ink); text-decoration: underline; }
 .ed .ed-comments-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+/* What is new in other files is also in the panel and in the count's own words on hover. */
+.ed.compact .ed-cm-else { display: none; }
 /* A narrow status bar has room for the count or the language's name, not both. */
 .ed.compact .status:has(.ed-comments-count) :is(.sb.lang, .sb.lines) { display: none; }
 @media (pointer: coarse) { .ed :is(.ed-cm-file, .ed-cm-people) { min-height: var(--hit); } .ed .cm-editor .cm-comments { width: 24px; } }

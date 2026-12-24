@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import worker from "../src/worker";
 import manifest from "../manifest.json";
+import { awayId, type DaysValue } from "../src/checkinDays";
+import { REMIND, reminderId, setReminder } from "../src/dayReminder";
+import { answerId, askId } from "../src/askHelp";
+import { clearedId, helpId, wayKey } from "../src/openBlockers";
 function context(store = new Map<string, unknown>()) {
   const attempts: string[] = [];
   const calls: unknown[] = [];
@@ -22,13 +26,26 @@ function context(store = new Map<string, unknown>()) {
       }
       throw Error(op);
     },
-    async invoke(action, input) { calls.push({ action, input }); return { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Finished", column: "Done", columnId: "done" }] } as any; },
+    async invoke(action, input) { calls.push({ action, input }); return { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Finished", column: "Done", columnId: "done", updatedAt: Date.now() }] } as any; },
   };
   return { ctx, store, calls, attempts };
 }
 describe("worker actions", () => {
   it("implements the declared actions", () => expect(Object.keys(worker).sort()).toEqual(manifest.actions.map(a => a.id).sort()));
-  it("drafts from the current user's board", async () => { const { ctx, calls } = context(); expect(await worker["checkin.draft.v1"]({}, ctx)).toMatchObject({ done: "- Finished", suggestedHealth: "on_track" }); expect(calls).toEqual([{ action: "teamboard.tasks.list.v1", input: { assignee: "me" } }]); });
+  it("drafts from the current user's board", async () => { const { ctx, calls } = context(); expect(await worker["checkin.draft.v1"]({}, ctx)).toMatchObject({ done: "- Finished", suggestedHealth: "on_track" }); expect(calls).toEqual([{ action: "teamboard.tasks.list.v1", input: { limit: 500 } }, { action: "teamboard.today.list.v1", input: {} }]); });
+  it("drafts only what is new since the person's own last check-in, and says what it went by", async () => {
+    const { ctx, store } = context();
+    const at = Date.now() - 1000;
+    store.set("checkin:local:local%3Aone::updates", [{ id: "u", health: "on_track", body: "## Completed\n- finished.\n\n## Up next\nNone\n\n## Blockers\nNone", createdAt: at, author: { name: "You" } }]);
+    expect(await worker["checkin.draft.v1"]({}, ctx)).toEqual({ done: "", next: "", blockers: "", suggestedHealth: "on_track", since: at, from: "since your check-in today", summary: "Since your check-in today: nothing finished, under way or blocked", more: [] });
+  });
+  it("no action asks Schedule for anything: whoever runs it would get the titles Schedule gives Check-ins", async () => {
+    for (const [id, run] of Object.entries(worker)) {
+      const { ctx, calls } = context();
+      await Promise.resolve().then(() => (run as (i: unknown, c: WorkerCtx) => unknown)({ done: "x", health: "on_track" }, { ...ctx, actor: { kind: "app", appId: "com.acme.other" } })).catch(() => {});
+      expect(JSON.stringify(calls), id).not.toContain("schedule.");
+    }
+  });
   it("keeps both worker posts when both read the same missing history before writing", async () => {
     const a = context(), b = context(a.store);
     const submit = (ctx: WorkerCtx, done: string) => worker["checkin.post.v1"]({ done, health: "on_track" }, ctx);
@@ -39,6 +56,39 @@ describe("worker actions", () => {
     expect(b.attempts[0]).not.toBe(a.attempts[0]);
   });
   it("posts locally and exposes the latest update in the widget", async () => { const { ctx } = context(); await worker["checkin.post.v1"]({ done: "Shipped", health: "on_track" }, ctx); const widget = await worker["checkin.widget.latest.v1"]({}, ctx); expect(widget).toMatchObject({ kind: "list", items: [{ title: "Shipped", subtitle: "On track" }] }); });
+});
+describe("a blocker a teammate asks about, in the widget", () => {
+  const shared = { account: "acct", org: "org1", workspace: "portal/ws1", project: "p1" }, at = "collab/v1/t/j:acct/org1/portal/ws1/p1/blockers", key = wayKey("u1", "api keys");
+  const feed = [{ id: "r1", createdAt: Date.now() - 1000, health: "on_track", body: "## Completed\nNone\n\n## Up next\nNone\n\n## Blockers\n- API keys", author: { id: "u1", name: "Rico" } }];
+  const kept = (id: string, value: object, by: string, seq: number) => [`${at}/e/${id}`, { value: { who: "u1", words: "api keys", name: by, ...value }, seq, by, at: Date.now() }] as const;
+  const META = [`${at}/meta`, { head: 9 }] as const, ASK = kept(askId(key, "me1"), { kind: "ask", to: "me1", toName: "Me", on: "r1" }, "u1", 1);
+  const run = async (entries: (readonly [string, unknown])[], o: { me?: string; context?: object; updates?: unknown[] } = {}) => {
+    const store = new Map<string, unknown>(entries), asked: string[] = [];
+    const cap = async (name: string, op: string, input: unknown): Promise<unknown> => {
+      const a = input as { key: string; prefix: string; path: string };
+      if (name === "portal.api") { asked.push(a.path); return a.path === "me" ? { status: o.me ? 200 : 500, body: { user: { id: o.me } } } : { status: 200, body: a.path.endsWith("/updates") ? { updates: o.updates ?? feed } : { milestones: [], tasks: [], board: { columns: [] } } }; }
+      return op === "list" ? { keys: [...store.keys()].filter(k => k.startsWith(a.prefix)) } : { value: store.get(a.key) };
+    };
+    const out = await worker["checkin.widget.latest.v1"]({}, { ...context().ctx, context: o.context ?? shared, cap } as unknown as WorkerCtx);
+    return { needs: (out.items ?? []).filter(i => i.id.startsWith("need:")).map(i => `${i.title}: ${i.subtitle}`), glance: out.glance?.text, asked };
+  };
+  it("is first while this device's copy says it waits for this person, by the Portal's own word on who that is", async () => {
+    expect(await run([META, ASK], { me: "me1" })).toMatchObject({ needs: ["Rico needs you: API keys"], glance: "Rico needs you" });
+    expect((await run([META, ASK], { me: "me2" })).needs).toEqual([]);
+    expect((await run([META, ASK])).needs).toEqual([]);
+  });
+  it("is gone once it is answered, cleared, or not in the way any more, and is nobody's when somebody else wrote it", async () => {
+    for (const more of [kept(helpId(key, "me1"), { kind: "help" }, "me1", 2), kept(answerId(key, "me1"), { kind: "answer", say: "no" }, "me1", 2), kept(clearedId(key), { kind: "cleared" }, "u1", 2)]) expect((await run([META, ASK, more], { me: "me1" })).needs).toEqual([]);
+    expect((await run([META, ASK], { me: "me1", updates: [] })).needs).toEqual([]);
+    expect((await run([META, kept(askId(key, "me1"), { kind: "ask", to: "me1", toName: "Me", on: "r1" }, "u2", 1)], { me: "me1" })).needs).toEqual([]);
+  });
+  it("asks the Portal nothing more when there is no copy, nobody was asked, or access was taken away", async () => {
+    for (const entries of [[], [META], [META, ASK, [`${at}/access-removed`, true] as const]]) {
+      const out = await run(entries, { me: "me1" });
+      expect(out.needs).toEqual([]);
+      expect(out.asked).not.toContain("me");
+    }
+  });
 });
 describe("release readiness of a shared project in the widget", () => {
   const shared = { account: "acct", org: "org1", workspace: "portal/ws1", project: "p1" }, at = "collab/v1/t/j:acct/org1/portal/ws1/p1/signoffs", line = "l:m1:a";
@@ -65,6 +115,65 @@ describe("release readiness of a shared project in the widget", () => {
     const own = ["checkin:acct:portal%2Fws1:p1:signoffs:m1", [{ id: "x", title: "Mine", reviewedAt: 1 }]] as const;
     expect(await subtitle([own])).toBe("Tasks complete. Check the sign-offs");
     expect(await subtitle([own, META, LINE, signed("u1"), [`${at}/access-removed`, true]])).toBe("Tasks complete. Check the sign-offs");
+  });
+});
+describe("a person's own reminder on a check-in day", () => {
+  const shared = { account: "acct", org: "org1", workspace: "portal/ws1", project: "p1" }, at = "collab/v1/t/j:acct/org1/portal/ws1/p1/days";
+  const plan = { days: [1], time: "11:00", zone: "UTC" }, input = { who: "u1", zone: "UTC", place: "Launch" };
+  const BY = Date.parse("2026-12-14T11:00Z"), MIN = 60_000;
+  const days = [`${at}/e/days`, { value: { kind: "days", ...plan, name: "Asha" } satisfies DaysValue, seq: 1, by: "u2", at: 1 }] as const, META = [`${at}/meta`, { head: 1 }] as const;
+  const away = (by: string) => [`${at}/e/${awayId("2026-12-14", "u1")}`, { value: { kind: "away", day: "2026-12-14", name: "" }, seq: 2, by, at: 2 }] as const;
+  afterEach(() => { vi.useRealTimers(); });
+  const run = async (o: { now?: number; copy?: (readonly [string, unknown])[]; posts?: unknown[]; me?: string; actor?: string; on?: boolean; context?: object; portal?: number; given?: object } = {}) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: o.now ?? BY - 30 * MIN });
+    const store = new Map<string, unknown>(o.copy ?? [META, days]), shown: unknown[] = [];
+    let timers: Record<string, unknown>[] = [];
+    const cap = async (name: string, op: string, args: unknown): Promise<unknown> => {
+      const a = args as { id: string; daily: string; days: number[]; path: string; prefix: string; key: string };
+      if (name === "schedule") {
+        if (op === "list") return { schedules: timers };
+        timers = timers.filter(t => t.id !== a.id);
+        if (op === "set") timers.push({ ...a, spec: { at: a.daily, days: a.days } });
+        return {};
+      }
+      if (name === "portal.api") return { status: o.portal ?? 200, body: a.path === "me" ? { user: { id: o.me ?? "u1", name: "Asha" } } : { updates: o.posts ?? [] } };
+      return op === "list" ? { keys: [...store.keys()].filter(k => k.startsWith(a.prefix)) } : { value: store.get(a.key) };
+    };
+    if (o.on !== false) await setReminder(cap, shared, { ...plan, time: "09:00" }, input, Date.now());
+    const invoke = async (action: string, i: unknown) => { shown.push([action, i]); return { shown: true }; };
+    const out = await Promise.resolve(worker[REMIND]({ ...input, ...o.given }, { ...context().ctx, actor: { kind: o.actor ?? "app" }, context: o.context ?? shared, cap, invoke } as unknown as WorkerCtx)).catch((e: unknown) => ({ shown: false, failed: String(e) }));
+    return { ...out, words: shown, timers };
+  };
+  const post = (id: string, when: number) => ({ id: `c-${id}`, createdAt: when, health: "on_track", body: "## Completed\n- x", author: { id, name: id } });
+  it("shows one line half an hour before, and sets its timer to the days as they are now", async () => {
+    const r = await run();
+    expect(r.shown).toBe(true);
+    expect(r.words).toEqual([["platform.notify.v1", { text: expect.stringMatching(/^Check-ins: Launch checks in by 11:00.*\.$/) }]]);
+    expect(r.timers).toMatchObject([{ id: reminderId(shared, "u1"), daily: "10:30", days: [1], action: REMIND }]);
+  });
+  it("is quiet once they checked in or said Not today, and for nobody else's word on it", async () => {
+    expect((await run({ posts: [post("u1", BY - 60 * MIN)] })).words).toEqual([]);
+    expect((await run({ posts: [post("u2", BY - 60 * MIN), post("u1", BY - 7 * 24 * 60 * MIN)] })).words).toHaveLength(1);
+    expect((await run({ copy: [META, days, away("u1")] })).words).toEqual([]);
+    expect((await run({ copy: [META, days, away("u2")] })).words).toHaveLength(1);
+  });
+  it("is quiet at any other time, so a run that was missed says nothing afterwards", async () => {
+    for (const now of [BY, BY + 60 * MIN, BY - 45 * MIN, BY + 24 * 60 * MIN]) expect((await run({ now })).words).toEqual([]);
+  });
+  it("is quiet when it was never turned on, when somebody else is signed in, when an agent calls it, or in a personal workspace", async () => {
+    for (const o of [{ on: false }, { me: "u9" }, { actor: "agent" }, { actor: "user" }, { context: { workspace: "local:one" } }, { given: { who: "u2" } }, { given: { who: "" } }]) expect((await run(o)).words).toEqual([]);
+  });
+  it("says nothing when the Portal cannot be read, and keeps the timer", async () => {
+    const r = await run({ portal: 503 });
+    expect(r.words).toEqual([]);
+    expect(r.timers).toHaveLength(1);
+  });
+  it("goes away with the days, or with the access to the project", async () => {
+    for (const copy of [[META], [], [META, days, [`${at}/access-removed`, true] as const]]) {
+      const r = await run({ copy });
+      expect(r.words).toEqual([]);
+      expect(r.timers).toEqual([]);
+    }
   });
 });
 describe("recurring project check actions", () => {

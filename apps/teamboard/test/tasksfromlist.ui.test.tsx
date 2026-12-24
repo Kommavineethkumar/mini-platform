@@ -99,7 +99,7 @@ it("reads the lines as tasks, and adds the ones that are kept, one after another
   expect(rows()[0]?.textContent).toContain("Due Fri, Mar 13");
   expect(rows()[1]?.textContent).toContain("Ticked off in your list, so it is left out.");
   expect(rows()[2]?.textContent).toContain("Nobody on this board is called “bob”");
-  expect(dialog()?.textContent).toContain("There is no undo for a whole list");
+  expect(dialog()?.textContent).toContain("You can take the whole list back right after");
   await type(rows()[3]?.querySelector<HTMLInputElement>("input.inp"), "Book the big room");
   await press(rows()[2]?.querySelector<HTMLElement>('input[type="checkbox"]'));
   expect(primary()?.textContent).toBe("Add 2 tasks");
@@ -107,7 +107,7 @@ it("reads the lines as tasks, and adds the ones that are kept, one after another
   expect(sent).toEqual([{ title: "Send the slides", column: "todo", assignee: "user:zoe", due: "2026-03-13" }, { title: "Book the big room", column: "todo" }].map((x) => expect.objectContaining(x)));
   expect(dialog()).toBeNull();
   expect(onBoard("new1") && onBoard("new2")).toBeTruthy();
-  expect(h.toast).toHaveBeenCalledWith("2 tasks added to To do");
+  expect(document.querySelector(".tb-undo-msg")?.textContent).toBe("2 tasks added to To do");
 });
 
 it("puts a name or a date back into the title, and going back to the text keeps what was edited", async () => {
@@ -265,4 +265,34 @@ it("closes when the board turns view only, and gives the board its keys back", a
 it("says so when no line has words in it", async () => {
   await mount(); await open(); await check("---\n- ");
   expect(document.querySelector(".lst-note")?.textContent).toBe("There is no line with words in it yet.");
+});
+
+it("adds each line once when the button is pressed twice", async () => {
+  let go = () => {};
+  gate = new Promise((r) => { go = r; });
+  await mount(); await open(); await check("One\nTwo");
+  const add = primary();
+  await act(async () => { add?.click(); add?.click(); }); await settle();
+  await act(async () => { go(); }); await settle();
+  expect(names()).toEqual(["One", "Two"]);
+});
+
+it("finds a task that a teammate moved on before it was looked for", async () => {
+  answers = ["lost"];
+  await mount(); await open(); await check("One\nTwo"); offline = true; await press(primary());
+  tasks = tasks.map((t) => (t.title === "One" ? { ...t, column: "doing" } : t));
+  offline = false; await press(primary());
+  expect([names(), tasks.filter((t) => t.title === "One").length]).toEqual([["One", "Two"], 1]);
+});
+
+it("keeps the box shut while one is still being added, so its line is never there to add again", async () => {
+  let go = () => {};
+  gate = new Promise((r) => { go = r; });
+  await mount(); await open(); await check("One\nTwo"); await press(primary());
+  await setSettings({}); await setSettings({ labsTasksFromList: true });
+  await more(); await press(byText("Add from a list"));
+  expect(dialog()).toBeNull();
+  gate = null; await act(async () => { go(); }); await settle();
+  await open(); await press(byText("Check the list")); await press(primary());
+  expect([names(), tasks.filter((t) => t.title === "One").length]).toEqual([["One", "Two"], 1]);
 });

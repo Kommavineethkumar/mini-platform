@@ -15,7 +15,7 @@ import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullS
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { activeBindings, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
 import { postDesktop } from "../state/occlusion";
@@ -61,12 +61,12 @@ export const runKeysOn = computed<RunKey[]>(() => {
 });
 
 /**
- * Moving between the open apps and into the sidebar: to an app frame they always travel as a chord, on their default key too. An app built with an
+ * Moving between the open apps and into the sidebar, to a notification, and Widgets at a glance: to an app frame they always travel as a chord, on their default key too. An app built with an
  * older SDK knows no name for them, and a chord needs none.
  */
-const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO];
+const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE];
 
-/** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps and the sidebar (F11 is not a binding). */
+/** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps, the sidebar, a notification and Widgets at a glance (F11 is not a binding). */
 const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMANDS, ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
 
 /**
@@ -87,11 +87,11 @@ const boundChords = computed<(RunChord & { cmd: string })[]>(() => {
   }
   return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 });
-const plain = (l: readonly (RunChord & { cmd: string })[]): RunChord[] => l.map(({ cmd: _, ...c }) => c);
+const plain = (l: readonly (RunChord & { cmd: string })[]): RunChord[] => l.map(({ cmd, ...c }) => (cmd === TOAST_GO ? { ...c, toast: true } : c));
 export const runChordsOn = computed<RunChord[]>(() => plain(boundChords.value));
 
-/** What a window of its own (PopWindow.tsx) runs of these keys: into its sidebar and back. The others act on the main window's workspaces and apps. */
-export const WINDOW_RUN_COMMANDS: ReadonlySet<string> = new Set([SIDEBAR_GO]);
+/** What a window of its own (PopWindow.tsx) runs of these keys: into its sidebar or to a notification of its own, and back. The others act on the main window's workspaces and apps. */
+export const WINDOW_RUN_COMMANDS: ReadonlySet<string> = new Set([SIDEBAR_GO, TOAST_GO]);
 /** The keys and chords this window asks its app frames for. */
 const frameKeysOn = computed<RunKey[]>(() => (isRuntimeWindow ? [] : runKeysOn.value));
 const frameChordsOn = computed<RunChord[]>(() => (isRuntimeWindow ? plain(boundChords.value.filter((c) => WINDOW_RUN_COMMANDS.has(c.cmd))) : runChordsOn.value));
@@ -100,10 +100,10 @@ const frameChordsOn = computed<RunChord[]>(() => (isRuntimeWindow ? plain(boundC
  * Chords an app keeps for itself even when the person moved a run command onto one: the Terminal hands every Ctrl and Alt key to
  * the program it runs, Capital switches section with Alt+1..9 (apps/capital/src/shortcuts.ts). Ctrl+` and Ctrl+Shift+` are the exception: to
  * a terminal the first is only another way to type Ctrl+Space and the second is nothing, and a Terminal you could not leave by key would
- * be a dead end.
+ * be a dead end. Ctrl+Shift+, (to a notification) is nothing to a terminal either.
  */
 export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>> = {
-  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta),
+  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta) && !(c.code === "Comma" && c.shift && !c.alt),
   "dev.mini.capital": (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
 };
 
@@ -156,7 +156,7 @@ export function runRunKey(key: string): boolean {
   return true;
 }
 
-/** The last press of the sidebar's key came from a native web page: going back means giving it the keyboard again (frame/sidebarKey.ts). */
+/** The last press of the sidebar's or the notification's key came from a native web page: going back means giving it the keyboard again (frame/sidebarKey.ts, toastKey.ts). */
 let fromPage = false;
 export const tookFromPage = (): boolean => { const was = fromPage; fromPage = false; return was; };
 
@@ -166,10 +166,11 @@ export const tookFromPage = (): boolean => { const was = fromPage; fromPage = fa
  */
 export function runPageRunKey(key: string): boolean {
   const cmd = commandOfName(key);
-  fromPage = cmd === SIDEBAR_GO;
+  const here = cmd !== null && WINDOW_RUN_COMMANDS.has(cmd);
+  fromPage = here;
   if (!runRunKey(key)) { fromPage = false; return false; }
-  const here = windowMode.kind === "main" ? "main" : cmd === SIDEBAR_GO ? desktopWindowId() : undefined;
-  if (here && cmd !== "toggleFullScreen" && cmd !== "makeStack") postDesktop({ type: "runtime.focus", windowId: here });
+  const win = windowMode.kind === "main" ? "main" : here ? desktopWindowId() : undefined;
+  if (win && cmd !== "toggleFullScreen" && cmd !== "makeStack") postDesktop({ type: "runtime.focus", windowId: win });
   return true;
 }
 

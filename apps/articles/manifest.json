@@ -1,0 +1,1976 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.articles",
+  "name": "Articles",
+  "version": "0.3.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "One calm place to read: new posts from the sites you follow, and pages you save to read later, with their pictures, also without a connection.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Articles",
+      "slots": [
+        "full-page",
+        "pane",
+        "sidebar-panel"
+      ],
+      "default": "full-page"
+    }
+  ],
+  "actions": [
+    {
+      "id": "articles.site.find.v1",
+      "title": "Find a site's posts",
+      "description": "Looks for what can be followed at an address: the address itself, what its page names, or the usual places. Answers with each one's name, last posts and posts a week. Asks the site and changes nothing. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The address of a site or page, also without https://"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "feeds": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "note": {
+            "type": "string",
+            "description": "Why nothing was found, in words"
+          }
+        },
+        "required": [
+          "feeds"
+        ]
+      },
+      "sideEffect": "external",
+      "preview": {
+        "kind": "text",
+        "template": "Looks for posts to follow at {url}. Changes nothing."
+      },
+      "handler": "worker",
+      "timeoutMs": 90000
+    },
+    {
+      "id": "articles.site.follow.v1",
+      "title": "Follow a site",
+      "description": "Follows a site: keeps its latest posts, with the three newest under New (one at most when it is brought with many others), and looks for new ones every hour while Mini is open. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "feed": {
+            "type": "string",
+            "description": "The address of its posts, from articles.site.find.v1"
+          },
+          "home": {
+            "type": "string",
+            "description": "The site's own page"
+          },
+          "title": {
+            "type": "string",
+            "description": "What to call it; left out, its own name"
+          },
+          "quiet": {
+            "type": "boolean",
+            "description": "One of many sites brought at once: at most its newest post goes under New, and only when it is from the last two days"
+          }
+        },
+        "required": [
+          "feed"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "object",
+            "description": "A site you follow: its id, title, home and feed addresses, when it was last checked, how many posts a week it has, and problem in words when the last check failed."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "description": "How to take this back: one of Articles' own actions and its input, with what it does in a line."
+          }
+        },
+        "required": [
+          "site"
+        ]
+      },
+      "sideEffect": "external",
+      "preview": {
+        "kind": "text",
+        "template": "Follows the posts at {feed}"
+      },
+      "handler": "worker",
+      "timeoutMs": 60000
+    },
+    {
+      "id": "articles.site.unfollow.v1",
+      "title": "Unfollow a site",
+      "description": "Stops following a site. Its posts and what was read are kept for 30 days, so it can be put back. Saved pages stay. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The site's id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "description": "How to take this back: one of Articles' own actions and its input, with what it does in a line."
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.site.restore.v1",
+      "title": "Follow a site again",
+      "description": "Puts back a site unfollowed in the last 30 days, with its posts and what was read. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The site's id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "object",
+            "description": "A site you follow: its id, title, home and feed addresses, when it was last checked, how many posts a week it has, and problem in words when the last check failed."
+          }
+        },
+        "required": [
+          "site"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.site.update.v1",
+      "title": "Change a site",
+      "description": "Renames a site you follow, or keeps its new posts ready without a connection. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The site's id"
+          },
+          "title": {
+            "type": "string",
+            "description": "Its new name"
+          },
+          "offline": {
+            "type": "boolean",
+            "description": "Keep the text and pictures of its new posts ready without a connection"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "object",
+            "description": "A site you follow: its id, title, home and feed addresses, when it was last checked, how many posts a week it has, and problem in words when the last check failed."
+          }
+        },
+        "required": [
+          "site"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.refresh.v1",
+      "title": "Look for new posts",
+      "description": "Asks the sites you follow for new posts: the ones that are due, one of them (id), or all (force). Runs every hour while Mini is open. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Only this site"
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Every site, also one that was just checked"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "checked": {
+            "type": "integer"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "problem": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "checked",
+          "added",
+          "failed"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 300000
+    },
+    {
+      "id": "articles.sites.list.v1",
+      "title": "List sites",
+      "description": "The sites you follow, by name. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sites": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A site you follow: its id, title, home and feed addresses, when it was last checked, how many posts a week it has, and problem in words when the last check failed."
+            }
+          }
+        },
+        "required": [
+          "sites"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.posts.list.v1",
+      "title": "List posts",
+      "description": "Posts, newest first: everything new (scope new), without the ones that the person's words leave out, or all kept posts of one site (scope site). Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "new",
+              "site"
+            ]
+          },
+          "siteId": {
+            "type": "string",
+            "description": "The site, for scope site"
+          },
+          "keep": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of posts read just now that should stay in the list"
+          }
+        },
+        "required": [
+          "scope"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "posts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "left": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "With new: the posts of the last two weeks that the person's words left out, newest first. Each names the words in left"
+          }
+        },
+        "required": [
+          "posts"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.post.get.v1",
+      "title": "Get a post",
+      "description": "One post with its text as the site sent it, or null when only its first lines are kept. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "siteId": {
+            "type": "string",
+            "description": "The site's id"
+          },
+          "id": {
+            "type": "string",
+            "description": "The post's id"
+          }
+        },
+        "required": [
+          "siteId",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "post": {
+            "type": "object"
+          },
+          "body": {
+            "description": "The post's text, or null"
+          }
+        },
+        "required": [
+          "post"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.posts.mark.v1",
+      "title": "Mark posts as read",
+      "description": "Marks posts as read, or as unread. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "siteId": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "siteId",
+                "id"
+              ]
+            }
+          },
+          "read": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "read"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.words.list.v1",
+      "title": "Show the words you chose",
+      "description": "The words the person watches for or leaves out, with how many posts each caught in the last two weeks. Changes nothing. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A word: its id, kind (watched, left or only), text, siteId when it is for one site, and caught, how many posts of the last two weeks mention it"
+            }
+          }
+        },
+        "required": [
+          "words"
+        ]
+      },
+      "sideEffect": "none",
+      "preview": {
+        "kind": "text",
+        "template": "Shows the words you watch for or leave out"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "articles.words.add.v1",
+      "title": "Watch for a word, or leave it out",
+      "description": "Watches for a word, leaves out the posts that mention it, or follows one site for a few words only. Applies at once, also to the posts that are here already. Nothing is deleted. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "watched",
+              "left",
+              "only"
+            ],
+            "description": "watched: its posts come first under New. left: they do not come under New. only: of this site, just the posts with one of these words come"
+          },
+          "text": {
+            "type": "string",
+            "description": "The word or phrase, at most 60 characters"
+          },
+          "siteId": {
+            "type": "string",
+            "description": "For the posts of this site alone; needed with only, not allowed with watched"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "word": {
+            "type": "object",
+            "description": "A word: its id, kind (watched, left or only), text, siteId when it is for one site, and caught, how many posts of the last two weeks mention it"
+          },
+          "had": {
+            "type": "boolean",
+            "description": "There was such a word already, and nothing changed"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "description": "How to take this back: one of Articles' own actions and its input, with what it does in a line."
+          }
+        },
+        "required": [
+          "word"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Changes which posts come under New, by the word {text}"
+      },
+      "handler": "worker",
+      "timeoutMs": 60000
+    },
+    {
+      "id": "articles.words.remove.v1",
+      "title": "Remove a word",
+      "description": "Takes a word away. The posts it left out come back under New, when they are still unread and new. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The word's id, from articles.words.list.v1"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "description": "How to take this back: one of Articles' own actions and its input, with what it does in a line."
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Removes one of the words you chose"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "articles.lines.list.v1",
+      "title": "List short lines",
+      "description": "The one-line versions that are kept for these posts. Asks nobody and changes nothing. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "siteId": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "siteId",
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "siteId": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "The post in one line. Left out when its own first sentence serves better"
+                }
+              },
+              "required": [
+                "siteId",
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "lines"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.line.write.v1",
+      "title": "Put a post in one line",
+      "description": "Shortens one post to a line with your model, for the short version of New, and keeps the line with the post. The post's text goes to the model you chose. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "siteId": {
+            "type": "string",
+            "description": "The site's id"
+          },
+          "id": {
+            "type": "string",
+            "description": "The post's id"
+          }
+        },
+        "required": [
+          "siteId",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "object",
+            "properties": {
+              "siteId": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "description": "The post in one line. Left out when its own first sentence serves better"
+              }
+            },
+            "required": [
+              "siteId",
+              "id"
+            ]
+          },
+          "stop": {
+            "type": "string",
+            "enum": [
+              "none",
+              "refused",
+              "limit",
+              "offline"
+            ],
+            "description": "Why no post can get a line now"
+          },
+          "failed": {
+            "type": "boolean",
+            "description": "This post did not get one"
+          }
+        },
+        "required": [
+          "line"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 60000
+    },
+    {
+      "id": "articles.page.fetch.v1",
+      "title": "Fetch a page",
+      "description": "Gets one page from the web, so Articles can show it or save it. Without cookies, from public addresses only. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The page's address"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "cut": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url",
+          "html"
+        ]
+      },
+      "sideEffect": "external",
+      "preview": {
+        "kind": "text",
+        "template": "Gets the page at {url}. Changes nothing."
+      },
+      "handler": "worker",
+      "timeoutMs": 60000
+    },
+    {
+      "id": "articles.picture.fetch.v1",
+      "title": "Fetch a picture",
+      "description": "Gets one picture from the web, so Articles can show it or keep it with a page: PNG, JPEG, GIF, WebP or AVIF, at most 5 MB. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The picture's address"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "src": {
+            "type": "string",
+            "description": "The picture as a data: address"
+          }
+        },
+        "required": [
+          "src"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 60000
+    },
+    {
+      "id": "articles.saved.put.v1",
+      "title": "Save a page",
+      "description": "Saves a page to read later, or replaces the copy saved before and keeps how far it was read. Its pictures follow with articles.saved.picture.v1, then articles.saved.done.v1. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The page's address"
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title"
+          },
+          "site": {
+            "type": "string",
+            "description": "The site's name"
+          },
+          "byline": {
+            "type": "string",
+            "description": "Who wrote it"
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What to read, as typed blocks: headings, paragraphs, quotes, lists, code, tables, pictures and rules"
+          },
+          "picturesFound": {
+            "type": "integer",
+            "description": "How many pictures the page had"
+          },
+          "fromPost": {
+            "type": "object",
+            "properties": {
+              "siteId": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "siteId",
+              "id"
+            ],
+            "description": "The post it is a copy of"
+          },
+          "auto": {
+            "type": "boolean",
+            "description": "A copy Articles makes by itself for a site that is ready offline"
+          }
+        },
+        "required": [
+          "url",
+          "title",
+          "blocks"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "object",
+            "description": "A saved page: its id, address, title, site, first lines, size, pictures and how far it was read."
+          },
+          "replaced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "page",
+          "replaced"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Saves “{title}” to read later"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "articles.saved.picture.v1",
+      "title": "Keep a picture of a page",
+      "description": "Keeps one picture of a page that is being saved. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The page's id"
+          },
+          "n": {
+            "type": "integer",
+            "description": "The picture's number in the page's blocks"
+          },
+          "src": {
+            "type": "string",
+            "description": "The picture as a data: address"
+          }
+        },
+        "required": [
+          "id",
+          "n",
+          "src"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kept": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kept"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.saved.done.v1",
+      "title": "Finish saving a page",
+      "description": "Says that all pictures of a page have come, or gets the missing ones from their own addresses first. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The page's id"
+          },
+          "fetch": {
+            "type": "boolean",
+            "description": "Get the pictures that were not handed over from their own addresses first"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "object",
+            "description": "A saved page: its id, address, title, site, first lines, size, pictures and how far it was read."
+          }
+        },
+        "required": [
+          "page"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "articles.saved.list.v1",
+      "title": "List saved pages",
+      "description": "Saved pages, newest first, and the room all of them take. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A saved page: its id, address, title, site, first lines, size, pictures and how far it was read."
+            }
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pages",
+          "bytes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.saved.get.v1",
+      "title": "Get a saved page",
+      "description": "One saved page with what there is to read. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The page's id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "object",
+            "description": "A saved page: its id, address, title, site, first lines, size, pictures and how far it was read."
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "blocks"
+            ]
+          }
+        },
+        "required": [
+          "page",
+          "body"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.saved.progress.v1",
+      "title": "Remember the place in a page",
+      "description": "Remembers how far a saved page was read, and whether it is finished. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The page's id"
+          },
+          "progress": {
+            "type": "number",
+            "description": "0 to 1"
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "keep": {
+            "type": "boolean",
+            "description": "Move a copy Articles made by itself to Saved"
+          }
+        },
+        "required": [
+          "id",
+          "progress"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "object",
+            "description": "A saved page: its id, address, title, site, first lines, size, pictures and how far it was read."
+          }
+        },
+        "required": [
+          "page"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.saved.remove.v1",
+      "title": "Remove a saved page",
+      "description": "Removes a saved page. It is kept for 30 days, so it can be put back. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The page's id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "description": "How to take this back: one of Articles' own actions and its input, with what it does in a line."
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.saved.restore.v1",
+      "title": "Put back a saved page",
+      "description": "Puts back a page removed in the last 30 days, with its pictures and how far it was read. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The page's id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "object",
+            "description": "A saved page: its id, address, title, site, first lines, size, pictures and how far it was read."
+          }
+        },
+        "required": [
+          "page"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.search.v1",
+      "title": "Search articles",
+      "description": "Looks in the text of saved pages and of the posts of the sites you follow for every word of query (as the start of a word, or in quotes as it stands). Answers what it found in a moment, best first, each with the line where the words stand; with more it goes on. Reads what is on this device and asks no site. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to look for"
+          },
+          "more": {
+            "type": "object",
+            "description": "Where to go on, from the answer before"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "found": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A post or saved page: its kind, id, site, title, date, how well it fits, and the line where the words stand."
+            }
+          },
+          "more": {
+            "type": "object",
+            "description": "Handed back to go on"
+          },
+          "looking": {
+            "type": "boolean",
+            "description": "It has not looked everywhere yet"
+          },
+          "over": {
+            "type": "boolean",
+            "description": "There is more than it can show"
+          },
+          "short": {
+            "type": "boolean",
+            "description": "Some posts have only their first lines here"
+          }
+        },
+        "required": [
+          "found"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.search.ready.v1",
+      "title": "Get ready to search",
+      "description": "Makes what is kept quick to search, a little in each call. Searching works without it, only slower. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "left": {
+            "type": "boolean",
+            "description": "There is more to do"
+          }
+        },
+        "required": [
+          "left"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.widget.new.v1",
+      "title": "New to read widget",
+      "description": "New posts of the sites you follow, quiet sites first, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.launcher.new.v1",
+      "title": "New posts in the launcher",
+      "description": "New posts by site, as a screen in Mini's launcher.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.launcher.saved.v1",
+      "title": "Saved pages in the launcher",
+      "description": "Saved pages, as a screen in Mini's launcher.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to look for"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.highlights.list.v1",
+      "title": "List highlights",
+      "description": "Lists every article with highlights, the one highlighted last first, with the highlighted words and the person's notes. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "articles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "The article: its id, address, title, site and its highlights in reading order, each with its words, colour, note and time."
+            }
+          }
+        },
+        "required": [
+          "articles"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.highlight.add.v1",
+      "title": "Highlight words in an article",
+      "description": "Keeps a passage of an article as a highlight, with a few letters from around it so that it is found again when the article changes. It stays when the post itself is let go of. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The article's address"
+          },
+          "title": {
+            "type": "string",
+            "description": "The article's title"
+          },
+          "site": {
+            "type": "string",
+            "description": "The name of its site"
+          },
+          "fromPost": {
+            "type": "object",
+            "description": "The post it is, by its site's id and its own"
+          },
+          "highlight": {
+            "type": "object",
+            "description": "The words (at most 1200 characters), the letters before and after them, how many letters come before them, and optionally a colour and a note",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "before": {
+                "type": "string"
+              },
+              "after": {
+                "type": "string"
+              },
+              "place": {
+                "type": "number"
+              },
+              "color": {
+                "type": "string",
+                "enum": [
+                  "yellow",
+                  "blue",
+                  "pink",
+                  "green"
+                ]
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "instead": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of highlights it lies over: it takes their place and their notes"
+          }
+        },
+        "required": [
+          "url",
+          "title",
+          "highlight"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "object",
+            "description": "The article: its id, address, title, site and its highlights in reading order, each with its words, colour, note and time."
+          },
+          "id": {
+            "type": "string",
+            "description": "The highlight's id"
+          }
+        },
+        "required": [
+          "article",
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.highlight.update.v1",
+      "title": "Change a highlight",
+      "description": "Changes a highlight's colour or the person's note about it. An empty note takes the note away. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "string",
+            "description": "The article's id"
+          },
+          "id": {
+            "type": "string",
+            "description": "The highlight's id"
+          },
+          "color": {
+            "type": "string",
+            "description": "Its colour",
+            "enum": [
+              "yellow",
+              "blue",
+              "pink",
+              "green"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "The person's own words about it, at most 500 characters"
+          }
+        },
+        "required": [
+          "article",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "object",
+            "description": "The article: its id, address, title, site and its highlights in reading order, each with its words, colour, note and time."
+          }
+        },
+        "required": [
+          "article"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.highlight.remove.v1",
+      "title": "Remove a highlight",
+      "description": "Removes a highlight and its note. It is kept for 30 days, so it can be put back. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "string",
+            "description": "The article's id"
+          },
+          "id": {
+            "type": "string",
+            "description": "The highlight's id"
+          }
+        },
+        "required": [
+          "article",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "article": {
+            "type": "object",
+            "description": "The article: its id, address, title, site and its highlights in reading order, each with its words, colour, note and time."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "description": "How to take this back: one of Articles' own actions and its input, with what it does in a line."
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.highlight.restore.v1",
+      "title": "Put back a highlight",
+      "description": "Puts back a highlight removed in the last 30 days, with its note. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "string",
+            "description": "The article's id"
+          },
+          "id": {
+            "type": "string",
+            "description": "The highlight's id"
+          }
+        },
+        "required": [
+          "article",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "object",
+            "description": "The article: its id, address, title, site and its highlights in reading order, each with its words, colour, note and time."
+          }
+        },
+        "required": [
+          "article"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.kept.list.v1",
+      "title": "List saved articles and highlights for Notes",
+      "description": "For Notes (kept.items): the pages you saved to read and your highlights in articles, newest first, each opening here at its place. With a query it also looks in the saved texts, the highlights and your notes on them, and answers the line where the words stand. Only for you and the Notes app acting for you, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array"
+          },
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sources",
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.kept.about.v1",
+      "title": "What you kept of a page",
+      "description": "For Notes (kept.items): the saved copy of a web page and your highlights in it. Other subjects answer no sections. Only for you and the Notes app acting for you, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "chatId": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "subject"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.kept.item.v1",
+      "title": "One kept thing in full",
+      "description": "For Notes (kept.items): one row of the list again, and for a highlight its whole words, its article and your note on it. Only for you and the Notes app acting for you, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "source",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "facts": {
+            "type": "array"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "add",
+        "title": "Add a site or page",
+        "subtitle": "Follow a site's new posts, or save a page to read later",
+        "icon": "plus",
+        "keywords": [
+          "follow",
+          "subscribe",
+          "rss",
+          "feed",
+          "atom",
+          "blog",
+          "news",
+          "read later",
+          "save page"
+        ],
+        "mode": "open",
+        "view": "main",
+        "arguments": [
+          {
+            "name": "url",
+            "title": "Address"
+          }
+        ],
+        "input": {
+          "add": true
+        }
+      },
+      {
+        "id": "bring",
+        "title": "Bring sites from another reader",
+        "subtitle": "Follow the sites in a file your other reader saved",
+        "icon": "upload",
+        "keywords": [
+          "opml",
+          "import",
+          "rss",
+          "feed",
+          "follow",
+          "subscriptions",
+          "move"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "bring": true
+        }
+      },
+      {
+        "id": "words",
+        "title": "Words to watch or leave out",
+        "subtitle": "Put posts that mention a word first, or keep them out of New",
+        "icon": "search",
+        "keywords": [
+          "filter",
+          "mute",
+          "keyword",
+          "block",
+          "hide",
+          "topic",
+          "alert",
+          "rule",
+          "less"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "words": true
+        }
+      },
+      {
+        "id": "saved",
+        "title": "Search saved pages",
+        "subtitle": "Find a page you saved to read later",
+        "icon": "bookmark",
+        "keywords": [
+          "read later",
+          "reading list",
+          "saved articles",
+          "offline"
+        ],
+        "mode": "screen",
+        "action": "articles.launcher.saved.v1"
+      },
+      {
+        "id": "new",
+        "title": "Show new posts",
+        "subtitle": "From the sites you follow, quiet ones first",
+        "icon": "reader",
+        "keywords": [
+          "rss",
+          "feed",
+          "atom",
+          "news",
+          "blog",
+          "unread"
+        ],
+        "mode": "screen",
+        "action": "articles.launcher.new.v1"
+      }
+    ]
+  },
+  "intents": [
+    {
+      "intent": "share.url",
+      "title": "Save to read later",
+      "view": "main",
+      "schemes": [
+        "http",
+        "https"
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "id": "new",
+      "title": "New to read",
+      "description": "New posts from the sites you follow, quiet sites first",
+      "action": "articles.widget.new.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 300,
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "How many",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 5
+          }
+        }
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "New to read",
+        "unit": "to read",
+        "items": [
+          {
+            "id": "a",
+            "title": "A year of baking one loaf a week",
+            "subtitle": "Slow Kitchen",
+            "icon": "reader",
+            "time": 1794400000000,
+            "open": {
+              "app": "dev.mini.articles",
+              "view": "main"
+            },
+            "private": true
+          },
+          {
+            "id": "b",
+            "title": "How the old harbour was drained",
+            "subtitle": "River Notes",
+            "icon": "reader",
+            "time": 1794310000000,
+            "open": {
+              "app": "dev.mini.articles",
+              "view": "main"
+            },
+            "private": true
+          },
+          {
+            "id": "c",
+            "title": "Three small tools I use every day",
+            "subtitle": "Workbench",
+            "icon": "reader",
+            "time": 1794290000000,
+            "open": {
+              "app": "dev.mini.articles",
+              "view": "main"
+            },
+            "private": true
+          }
+        ],
+        "footer": {
+          "text": "Open Articles",
+          "open": {
+            "app": "dev.mini.articles",
+            "view": "main"
+          }
+        },
+        "private": true
+      }
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep the sites you follow, their posts, your saved pages with their pictures, and your highlights on this device"
+    },
+    {
+      "id": "net.fetch",
+      "hosts": [
+        "*"
+      ],
+      "publicOnly": true,
+      "reason": "Get new posts from the sites you follow, and the pages and pictures you open or save. A site is only asked when you add it, open or save something from it, or once an hour while you follow it, and no cookies are sent"
+    },
+    {
+      "id": "schedule",
+      "reason": "Look for new posts once an hour while Mini is open, only while you follow a site"
+    },
+    {
+      "id": "condense",
+      "reason": "Put new posts in one line each when you press The short version. The text of those posts goes to the model you chose, one post at a time, and nothing else does"
+    }
+  ],
+  "settings": [
+    {
+      "key": "labsShort",
+      "type": "boolean",
+      "title": "Labs: The short version",
+      "description": "Adds The short version to New when three or more posts are waiting: one line for each, by site, and posts about the same thing from several sites in one line. Press a line to read the post. The lines are written with your model when you press, one post at a time, and can miss things; without a model you see each post's own first sentence. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0",
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.2.0",
+      "features": [
+        "list",
+        "about",
+        "item"
+      ]
+    }
+  ]
+}

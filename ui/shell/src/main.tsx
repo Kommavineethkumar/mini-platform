@@ -43,6 +43,7 @@ import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
 import { whenIdle } from "./state/idle";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
+import { receiveMenubarFiles } from "./state/pickedFiles";
 import { receiveMenubarPicture, receiveMenubarPictures } from "./state/screenPicture";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
@@ -87,6 +88,7 @@ function bootShell() {
       menubarShown(m: unknown): boolean;
       menubarPictures(m: unknown): boolean;
       menubarPicture(m: unknown): boolean;
+      menubarFiles(m: unknown): boolean;
       appMenuCommand(id: unknown): boolean;
       shortcutResult(m: unknown): boolean;
       glanceDispatch(m: unknown): boolean;
@@ -151,6 +153,8 @@ function bootShell() {
     // A picture of the screen for its box (state/screenPicture.ts): what this computer can take, and the one that was asked for.
     menubarPictures: receiveMenubarPictures,
     menubarPicture: receiveMenubarPicture,
+    // Files the person picked for the same box (state/pickedFiles.ts).
+    menubarFiles: receiveMenubarFiles,
     appMenuCommand: receiveAppMenuCommand,
     // The desktop's answer to a system-wide key asked for by name (state/menubarKey.ts; the voice island adds its own).
     shortcutResult: receiveShortcutResult,
@@ -213,6 +217,9 @@ function bootShell() {
     // Unfold (Labs): keeps index.html's opening player in step with the switch, and plays it once when the switch is turned
     // on (state/unfold.ts). Main windows only; a runtime window opens without it.
     if (!isRuntimeWindow) whenIdle(() => { void import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}); });
+    // Screen pictures on Windows (Labs): the desktop offers them to the menu bar window only while the switch is on
+    // (state/screenPictureLab.ts). The desktop's main window only.
+    if (!isRuntimeWindow && isDesktop()) whenIdle(() => { void import("./state/screenPictureLab").then((m) => { m.startScreenPictureLab(); }, () => {}); });
     // Fledge (Labs): Back to Mini from an app that has its own window lands the view here (host event `fledge.back`,
     // state/fledge.ts). The desktop's main window only; the host sends it only while the lab is on.
     if (!isRuntimeWindow && isDesktop()) whenIdle(() => { void import("./state/fledge").then((m) => { m.startFledge(); }, () => {}); });

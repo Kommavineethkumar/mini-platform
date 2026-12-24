@@ -1,76 +1,100 @@
 // One group: its costs by day, and beside them (behind a tab in a narrow pane) who pays whom and each one's balance.
-import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, RollingTally, Segmented, SETTLE_SM, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, RollingTally, Segmented, SETTLE_SM, Skeleton, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { PayOut } from "./answers";
 import { EntryList } from "./EntryList";
 import { andWords } from "./group";
 import { Figures } from "./motion";
-import { type Desk, type EntryOut, type GroupFull, minorOf, personCalled } from "./shared";
+import { CameAgain, DidItCome, IsItRight } from "./Questions";
+import { type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
+import { WhoAreYou } from "./ShareDialog";
 import { capital, stateWords, payWords } from "./words";
 
-export type Ask = "add" | "payment" | "people" | "edit" | "export" | "summary" | "archive" | "unarchive" | "delete";
+const MENU = 230;
+/** "Shared with Mini HQ by Asha", and in the same line what that means for the person now. */
+function sharedLine(s: NonNullable<GroupFull["shared"]>, fixed: boolean, offline: boolean): string {
+  const more = [fixed ? "You can look, not change." : "", offline ? `You are offline${fixed ? "" : ", so changes go out later"}.` : ""].filter(Boolean);
+  return [`Shared with ${s.with} by ${sharedBy(s)}${more.length ? "." : ""}`, ...more].join(" ");
+}
+export type Ask = "add" | "payment" | "people" | "edit" | "export" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop";
 
-export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRemove, onPaid, onExplain }: {
+export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onAgain, onPaid, onExplain, onWho }: {
   desk: Desk; group: GroupFull;
+  /** The team this view is in, if any. */
+  sharing: Sharing | null;
   /** The entry just added, marked for a moment. */
   newest: string | null;
-  onBack: () => void; onAsk: (a: Ask) => void; onEntry: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onPaid: (p: PayOut) => void; onExplain: (person: string) => void;
+  onBack: () => void; onAsk: (a: Ask) => void; onEntry: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onConfirm: (e: EntryOut, came: boolean) => void; onQuestion: (e: EntryOut, open: boolean) => void; onRight: (e: EntryOut) => void; /** Add the next of a monthly cost. */ onAgain: (e: EntryOut) => void; onPaid: (p: PayOut) => void; onExplain: (person: string) => void;
+  onWho: (person: { id: string } | "new") => void;
 }) {
   const [tab, setTab] = useState<"costs" | "balances">("costs");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  // A payment that is written down leaves the list; the keyboard goes on to the next one.
   const side = useRef<HTMLElement>(null);
-  useKeepFocus(side);
   // In a narrow pane one of the two shows at a time.
   const list = useRef<HTMLDivElement>(null);
   useSettle(list, tab, SETTLE_SM);
   useSettle(side, tab, SETTLE_SM);
   const pick = (a: Ask) => (): void => { setMenu(null); onAsk(a); };
-  const mine = g.people.find((p) => p.me), blank = !g.entries.length;
-  const state = blank && !g.archived ? capital(andWords(g.people.map((p) => (p.me ? "you" : p.name)))) : [g.archived ? "Archived" : "", mine?.balance ? capital(`you ${stateWords(minorOf(mine.balance, g.currency), true, g.currency, desk.say)}`) : "", g.state].filter(Boolean).join(". ");
+  const mine = g.people.find((p) => p.me), blank = !g.entries.length, waiting = !!g.shared?.notRead, fixed = !!g.shared && !sharing?.canWrite;
+  const state = waiting ? "" : blank && !g.archived ? capital(andWords(g.people.map((p) => (p.me ? "you" : p.name)))) : [g.archived ? "Archived" : "", mine?.balance ? capital(`you ${stateWords(minorOf(mine.balance, g.currency), true, g.currency, desk.say)}`) : "", g.state].filter(Boolean).join(". ");
   return (
     <>
       <header class="head">
         <IconButton icon="left" label="All groups" onClick={onBack} />
-        <div class="head-text"><h1 class="t-head" tabIndex={-1}>{g.name}</h1><p class="muted"><span aria-hidden="true"><Figures text={state} /></span><span class="sr-only" aria-live="polite">{state}</span></p></div>
+        <div class="head-text">
+          <h1 class="t-head" tabIndex={-1}>{g.name}</h1>
+          <p class="muted" aria-hidden="true"><Figures text={state} /></p><p class="sr-only" aria-live="polite">{state}</p>
+          {g.shared && <p class="muted shared"><Icon name="users" size={13} /><span>{sharedLine(g.shared, fixed, !!sharing?.offline)}</span></p>}
+        </div>
         <div class="head-acts">
-          {g.archived ? <Button onClick={() => onAsk("unarchive")}>Take out of archive</Button>
+          {fixed || waiting ? null : g.archived ? <Button onClick={() => onAsk("unarchive")}>Take out of archive</Button>
             : !blank && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAsk("add")}>Add a cost</Button>}
-          <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 210, y: r.bottom + 4 }); }} />
+          {!waiting && !(fixed && blank) && <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
         </div>
       </header>
-      {blank ? (
-        <EmptyPanel level={2} icon="note" title="No costs yet" body={g.archived ? undefined : `Write down the first thing one of you paid. It is split between ${g.people.length === 2 ? "you both" : `all ${g.people.length} of you`} unless you say otherwise.`}
-          action={g.archived ? undefined : { label: "Add a cost", onClick: () => onAsk("add"), haspopup: "dialog" }} />
+      {g.shared && !waiting && !fixed && !g.archived && !mine && <WhoAreYou group={g} onPick={onWho} />}
+      {!waiting && !fixed && <DidItCome desk={desk} group={g} onAnswer={(e) => onConfirm(e, true)} onOpen={onEntry} />}
+      {!waiting && !fixed && <IsItRight desk={desk} group={g} onAnswer={onRight} onOpen={onEntry} />}
+      {!waiting && !fixed && <CameAgain desk={desk} group={g} onAnswer={onAgain} onOpen={onEntry} />}
+      {waiting ? (sharing?.offline
+        ? <EmptyPanel level={2} icon="cloudoff" title="Not read on this computer yet" body="The costs show here once you are online." />
+        : <div class="waiting" role="status" aria-label="Reading the costs"><Skeleton height={48} /><Skeleton height={48} /><Skeleton height={48} /></div>
+      ) : blank ? (
+        <EmptyPanel level={2} icon="note" title="No costs yet" body={g.archived ? undefined : fixed ? "They show here once a teammate adds one." : `Write down the first thing one of you paid. It is split between ${g.people.length === 2 ? "you both" : `all ${g.people.length} of you`} unless you say otherwise.`}
+          action={g.archived || fixed ? undefined : { label: "Add a cost", onClick: () => onAsk("add"), haspopup: "dialog" }} />
       ) : (
         <div class="group" data-tab={tab}>
           <div class="tabs"><Segmented label="Show" value={tab} onChange={setTab} items={[{ value: "costs", label: "Costs" }, { value: "balances", label: "Who owes whom" }]} /></div>
-          <div ref={list} class="costs"><EntryList key={g.id} desk={desk} group={g} newest={newest} onOpen={onEntry} onRemove={onRemove} /></div>
+          <div ref={list} class="costs"><h2 class="sr-only">Costs</h2><EntryList key={g.id} desk={desk} group={g} newest={newest} fixed={fixed} onOpen={onEntry} onRemove={onRemove} onSpend={onSpend} onConfirm={onConfirm} onQuestion={onQuestion} /></div>
           <aside ref={side} class="side" aria-label="Who owes whom">
-            <Settle desk={desk} group={g} onPaid={onPaid} onAsk={onAsk} />
+            <Settle desk={desk} group={g} fixed={fixed} onPaid={onPaid} onAsk={onAsk} />
             <Balances desk={desk} group={g} onExplain={onExplain} />
           </aside>
         </div>
       )}
       {menu && (
-        <Popover label="More" x={menu.x} y={menu.y} width={210} onClose={() => setMenu(null)}>
-          {!g.archived && <MenuItem icon="check" onClick={pick("payment")}>Record a payment</MenuItem>}
-          <MenuItem icon="users" onClick={pick("people")}>People</MenuItem>
-          <MenuItem icon="edit" onClick={pick("edit")}>Name and currency</MenuItem>
+        <Popover label="More" x={menu.x} y={menu.y} width={MENU} onClose={() => setMenu(null)}>
+          {!g.archived && !fixed && <MenuItem icon="check" onClick={pick("payment")}>Record a payment</MenuItem>}
+          {!fixed && <MenuItem icon="users" onClick={pick("people")}>People</MenuItem>}
+          {!fixed && <MenuItem icon="edit" onClick={pick("edit")}>Name and currency</MenuItem>}
           {!blank && <MenuItem icon="download" onClick={pick("export")}>Save as a spreadsheet</MenuItem>}
-          <MenuSep />
-          {!g.archived && <MenuItem icon="box" onClick={pick("archive")}>Archive group</MenuItem>}
-          <MenuItem icon="trash" danger onClick={pick("delete")}>Delete group</MenuItem>
+          {(g.intoSpending || (desk.spending.there && (!g.shared || mine))) && <MenuItem icon="chart" sub={!g.intoSpending ? undefined : desk.spending.there && desk.spending.ready ? "on" : "waits"} onClick={pick("spending")}>My shares in Spending</MenuItem>}
+          {!g.shared && sharing?.canWrite && <MenuItem icon="cloud" onClick={pick("share")}>{`Share with ${sharing.place}…`}</MenuItem>}
+          {!fixed && <MenuSep />}
+          {!g.archived && !fixed && <MenuItem icon="box" onClick={pick("archive")}>Archive group</MenuItem>}
+          {g.shared ? !fixed && sharing?.canStop && <MenuItem icon="lock" onClick={pick("stop")}>Stop sharing…</MenuItem> : <MenuItem icon="trash" danger onClick={pick("delete")}>Delete group</MenuItem>}
         </Popover>
       )}
     </>
   );
 }
 
-function Settle({ desk, group: g, onPaid, onAsk }: { desk: Desk; group: GroupFull; onPaid: (p: PayOut) => void; onAsk: (a: Ask) => void }) {
+function Settle({ desk, group: g, fixed, onPaid, onAsk }: { desk: Desk; group: GroupFull; fixed: boolean; onPaid: (p: PayOut) => void; onAsk: (a: Ask) => void }) {
   // A payment written down leaves the list, and the next ones, or the word that there are none, take its place. The heading stands among
   // the rows so that such a word waits until the last payment is gone.
   const box = useRef<HTMLElement>(null);
+  // The keyboard goes on to the next payment. Here and not on the page, which has no list yet while a group is new.
+  useKeepFocus(box);
   useListMotion(box, ["head", ...(g.payments.length ? g.payments.map((p) => `${p.from} ${p.to}`) : ["even"])]);
   return (
     <section ref={box} class="part" aria-labelledby="settle">
@@ -83,7 +107,7 @@ function Settle({ desk, group: g, onPaid, onAsk }: { desk: Desk; group: GroupFul
             return (
               <li key={`${p.from} ${p.to}`} class="pay" data-flip-key={`${p.from} ${p.to}`}>
                 <span class="pay-who">{words} <b class="num"><RollingTally class="figure" value={amount} /></b></span>
-                {!g.archived && <Button size="sm" label={`Paid: ${words} ${amount}`} title="Write down that this was paid" onClick={() => onPaid(p)}>Paid</Button>}
+                {!g.archived && !fixed && <Button size="sm" label={`Paid: ${words} ${amount}`} title="Write down that this was paid" onClick={() => onPaid(p)}>Paid</Button>}
               </li>
             );
           })}
@@ -94,6 +118,8 @@ function Settle({ desk, group: g, onPaid, onAsk }: { desk: Desk; group: GroupFul
 }
 
 function Balances({ desk, group: g, onExplain }: { desk: Desk; group: GroupFull; onExplain: (person: string) => void }) {
+  const me = g.people.find((p) => p.me)?.name, say = (n: number): string => desk.say(n, g.currency);
+  const mine = g.entries.reduce((n, e) => n + (e.shares ?? []).reduce((m, s) => m + (s.person === me ? minorOf(s.part, g.currency) : 0), 0), 0);
   const most = Math.max(1, ...g.people.map((p) => Math.abs(p.balance)));
   return (
     <section class="part" aria-labelledby="balances">
@@ -111,6 +137,7 @@ function Balances({ desk, group: g, onExplain }: { desk: Desk; group: GroupFull;
           </li>
         ))}
       </ul>
+      {g.costs > 0 && <p class="all muted"><Figures text={`${say(minorOf(g.total, g.currency))} spent in all.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
     </section>
   );
 }

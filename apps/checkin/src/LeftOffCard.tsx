@@ -1,17 +1,17 @@
 // "Pick up where you left off" (Labs): the list above the check-in form, and the small hook App.tsx uses. See leftOff.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
-import { bare, personal, type Context, type Draft, type Update } from "./core";
-import type { Client } from "./service";
-import { localDay, onDay } from "./days";
-import { alsoIn, blank, boxFor, fieldLabel, lastOwn, leftItems, putIn, takeBack, type Choice, type Held, type LeftItem } from "./leftOff";
+import type { Draft } from "./core";
+import type { LastOwn } from "./useLastOwn";
+import { onDay } from "./days";
+import { alsoIn, blank, boxFor, fieldLabel, leftItems, putIn, takeBack, type Choice, type Held, type LeftItem } from "./leftOff";
 
 /** Three choices to a row, so a longer list would push the form out of sight. */
 const FOLD = 3;
 const CHOICES: readonly { value: Choice; label: string }[] = [{ value: "done", label: "Done" }, { value: "keep", label: "Still going" }, { value: "drop", label: "Drop" }];
 
 interface Input {
-  on: boolean; ctx: Context; client: Client; feed: Update[] | null; form: Draft;
+  on: boolean; last: LastOwn; form: Draft;
   /** Changes the draft now, or answers false when it cannot be changed (another project, or a word still being composed). */
   edit(change: (draft: Draft) => Draft): boolean;
 }
@@ -19,33 +19,10 @@ export interface LeftOffView { items: LeftItem[]; at: number; key: string; held:
 /** What a press did, for screen readers; `show` when the row itself does not say it. */
 interface Said { text: string; show?: boolean }
 
-/** The signed-in person's id in a shared project. Asked for only while the experiment is on, and again with each reading of the list. */
-function useMe(on: boolean, ctx: Context, client: Client, feed: Update[] | null): string | "only-me" | null {
-  const [me, setMe] = useState<{ ctx: Context; id: string } | null>(null);
-  const shared = !personal(ctx) && !!ctx.project;
-  const ask = on && shared && !!feed?.length;
-  useEffect(() => {
-    if (!ask) { setMe(null); return; }
-    let live = true;
-    client.request<{ user?: { id?: unknown } }>("GET", "me").then(r => {
-      const id = r?.user?.id;
-      if (live) setMe(typeof id === "string" && bare(id) ? { ctx, id: bare(id) } : null);
-    }, () => { if (live) setMe(null); });
-    return () => { live = false; };
-  }, [ask, client, ctx, feed]);
-  if (!on) return null;
-  return shared ? (me?.ctx === ctx ? me.id : null) : "only-me";
-}
-
-export function useLeftOff({ on, ctx, client, feed, form, edit }: Input) {
-  const me = useMe(on, ctx, client, feed);
+export function useLeftOff({ on, last: own, form, edit }: Input) {
   const [, repaint] = useState(0);
   const choices = useRef<{ key: string; items: LeftItem[]; held: Map<string, Held> }>({ key: "", items: [], held: new Map() });
-  const postedHere = useRef(new Set<string>());
-  const last = on && feed ? lastOwn(feed, me) : null;
-  // A check-in posted from this view is not offered back the same day.
-  const justPosted = !!last && postedHere.current.has(last.id) && localDay(last.createdAt) === localDay(Date.now());
-  const key = last ? JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project, last.id]) : "";
+  const last = on ? own.update : null, key = on ? own.key : "";
   // While the list or the person is being read again there is no key; the choices wait for it.
   if (key && choices.current.key !== key) choices.current = { key, items: leftItems(last), held: new Map() };
   useEffect(() => { if (!on) choices.current = { key: "", items: [], held: new Map() }; }, [on]);
@@ -78,10 +55,9 @@ export function useLeftOff({ on, ctx, client, feed, form, edit }: Input) {
     repaint(n => n + 1);
     return said;
   };
-  const posted = (id: string) => { postedHere.current.add(id); };
-  const view: LeftOffView | null = last && !justPosted && choices.current.items.length
+  const view: LeftOffView | null = last && !own.justPosted && choices.current.items.length
     ? { items: choices.current.items, at: last.createdAt, key, held: choices.current.held, form, choose } : null;
-  return { view, posted };
+  return { view };
 }
 
 function outcome(item: LeftItem, held: Held): string {

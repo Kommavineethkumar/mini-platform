@@ -19,6 +19,11 @@ describe("selectionPayload", () => {
     expect(selectionPayload({ text: "a", rect: { x: NaN, y: 2, w: 3, h: 4 } })).toEqual({ text: "a" });
     expect(selectionPayload({ text: "a", rect: { x: 1, y: 2, w: -1, h: 4 } })).toEqual({ text: "a" });
   });
+  it("says the app can answer for the words only with words to answer for", () => {
+    expect(selectionPayload({ text: "a", whereFrom: true })).toEqual({ text: "a", whereFrom: true });
+    expect(selectionPayload({ text: "", whereFrom: true })).toEqual({ text: "" });
+    expect(selectionPayload({ text: "a", whereFrom: true, private: true })).toEqual({ text: "", private: true });
+  });
   it("never sends the text of a private selection", () => {
     expect(selectionPayload({ text: "secret", rect: { x: 1, y: 2, w: 3, h: 4 }, url: "https://a.example", private: true })).toEqual({ text: "", private: true });
   });
@@ -120,6 +125,11 @@ describe("installSelection", () => {
     const stop = installSelection(bridge, doc);
     // F2 opened the field: it got the keyboard with its name selected, and the key came up.
     handlers.get("focusin")?.();
+    handlers.get("keyup")?.();
+    expect(said()).toEqual([]);
+    // A file's name is selected without its ending ("Trip" of "Trip plan" here), and that is no more the person's doing.
+    field.selectionEnd = 4;
+    handlers.get("selectionchange")?.();
     handlers.get("keyup")?.();
     expect(said()).toEqual([]);
     // A word of it is the person's own choice; so is all of it, once they ask for it.

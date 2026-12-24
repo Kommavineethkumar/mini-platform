@@ -3,6 +3,7 @@ import { EmptyPanel, Icon, Pill, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { assigneeName, dueInfo, labelKind } from "./core";
 import type { Column, FieldDef, Milestone, Person, Task } from "./core";
+import { useDrawn, useSameProps } from "./drawn";
 import { sortTasks } from "./table";
 import type { Sort } from "./table";
 import { AssigneeMark, BlockedPill, RiskPills } from "./parts";
@@ -10,6 +11,8 @@ import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
 import { SinceLine } from "./SinceYou";
+import { NewMark } from "./NewComments";
+import { StepsBadge } from "./StepsBadge";
 import { PickBox } from "./SelectBar";
 import type { Several } from "./SelectBar";
 
@@ -42,6 +45,11 @@ export function TableView(p: {
   const rows = useMemo(() => sortTasks(p.tasks, sort, { columns: p.columns, defs: p.defs, people: p.people, milestones: p.milestones }), [p.tasks, sort, p.columns, p.defs, p.people, p.milestones]);
   const body = useRef<HTMLTableSectionElement>(null);
   useListMotion(body, rows.map((t) => t.id), { view: p.view });
+  const wrap = useRef<HTMLDivElement>(null);
+  // A long table draws a part of itself.
+  const drawn = useDrawn(rows, { scroller: wrap, guessPx: 38, keep: p.selected, itemOf: (el) => el.closest<HTMLElement>("tr[data-flip-key]")?.dataset.flipKey });
+  const same = useSameProps(p);
+  const gap = <tr {...drawn.gapProps} key={drawn.gapProps.key} class="tv-gap"><td style={{ height: drawn.gapPx }} /></tr>;
   const msName = (t: Task) => (t.milestoneId ? p.milestones?.find((m) => m.id === t.milestoneId)?.title ?? null : null);
   const showMs = (p.milestones?.length ?? 0) > 0 || p.tasks.some((t) => t.milestoneId);
   const colName = (id: string) => p.columns.find((c) => c.id === id)?.name ?? "Unknown column";
@@ -57,7 +65,7 @@ export function TableView(p: {
     );
   };
   return (
-    <div class="tv-wrap">
+    <div class="tv-wrap" ref={wrap}>
       {p.addSlot}
       <table class={`tv${p.several?.on ? " can-pick" : ""}`} data-picking={p.several?.picking || p.several?.selected.length ? "" : undefined}>
         <caption class="tb-sr">Tasks{sort ? `, sorted by ${sortedField?.name ?? BUILT_IN_SORT_NAMES[sort.key] ?? sort.key} ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}</caption>
@@ -71,8 +79,9 @@ export function TableView(p: {
             {defs.map((d) => head(`field:${d.id}`, d.name, "tv-c-field"))}
           </tr>
         </thead>
-        <tbody ref={body}>
-          {rows.map((t) => {
+        <tbody ref={body} onFocusCapture={drawn.onFocus}>
+          {drawn.items.flatMap((t, i) => {
+            const row = same(t.id, () => {
             const completed = t.column === p.doneColumn;
             const due = completed ? null : dueInfo(t.due, p.today);
             const target = completed && isDay(t.due) ? t.due : null;
@@ -97,7 +106,9 @@ export function TableView(p: {
                   <span class="tv-tags">
                     <BlockedPill task={t} />
                     <RiskPills task={t} personal={p.personal} />
+                    <StepsBadge task={t} />
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
+                    <NewMark taskId={t.id} alone />
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
                   <SinceLine words={p.since?.get(t.id)} />
@@ -122,7 +133,10 @@ export function TableView(p: {
                 {defs.map((d) => <td key={d.id} class="tv-c-field"><FieldReadout def={d} value={t.fields?.[d.id]} people={p.people} today={p.today} /></td>)}
               </tr>
             );
+            });
+            return drawn.gap && i === drawn.head ? [gap, row] : [row];
           })}
+          {drawn.gap > 0 && !drawn.foot && gap}
         </tbody>
       </table>
       {rows.length === 0 && <EmptyPanel size="compact" icon={null} title={p.filtered && p.total > 0 ? "No tasks match the filters." : "No tasks yet."} />}

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { labProjects } from "../../state/labSignals";
-import { addToProject, currentProject, enterProject, envSheet, expectMade, leaveProject, newProject, openEnvSheet, projectPick, projects, projectsKey, projectsLocked, projectsState, saveEnvironment } from "../../state/projectsStore";
+import { addToProject, currentProject, enterProject, envSheet, expectMade, leaveProject, newProject, openEnvSheet, pairSheet, pairUp, projectPick, projects, projectsKey, projectsLocked, projectsState, saveEnvironment } from "../../state/projectsStore";
 import { emptyProjects } from "../../state/projects";
 import { presenting } from "../../state/audience";
 import { apps, boot, contexts, focusedId, layout, toasts } from "../../state/store";
@@ -15,6 +15,7 @@ import { paletteCommands, runCommand } from "../commands";
 import { Sidebar } from "../Sidebar";
 import { sidebarCommand } from "./commands";
 import { ProjectPickMount } from "./ProjectPanels";
+import { ProjectAsksMount } from "./ProjectAsks";
 import { EnvironmentSheetMount } from "./ProjectEnvironment";
 import { sbDrag, sbDragAll } from "./dnd";
 import { api } from "../../api/client";
@@ -47,8 +48,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => render(null, root)); root.remove();
-  projectPick.value = null; envSheet.value = null; labProjects.value = false; presenting.value = false; toasts.value = []; sbDrag.value = null; sbDragAll.value = [];
-  sidebarEntries.value = []; contexts.value = null; vi.unstubAllGlobals(); vi.clearAllMocks();
+  projectPick.value = null; envSheet.value = null; pairSheet.value = null; labProjects.value = false; presenting.value = false; toasts.value = []; sbDrag.value = null; sbDragAll.value = [];
+  sidebarEntries.value = []; contexts.value = null; vi.unstubAllGlobals(); vi.clearAllMocks(); vi.mocked(sidebarCommand).mockImplementation(async () => null);
 });
 
 describe("with the switch off", () => {
@@ -154,6 +155,26 @@ describe("in a project", () => {
     expect(root.querySelector(".pj-list")?.innerHTML).not.toContain("Note n");
   });
 
+  it("lists the projects it may ask, and takes a yes back", () => {
+    newProject([note("n")], { name: "Budget" });
+    newProject([tab("a")], { name: "Trip", enter: true });
+    act(() => render(h("div", {}, h(Sidebar, {} as never), h(ProjectAsksMount, {})), root));
+    const item = () => [...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent?.startsWith("Can ask"));
+    press($('[aria-label="More for Trip"]'));
+    expect(item()).toBeUndefined();
+    const id = (name: string) => projects.value.find((p) => p.name === name)?.id ?? "";
+    act(() => { pairUp(id("Trip"), id("Budget"), true); });
+    expect(item()?.textContent).toBe("Can ask 1 project…");
+    press(item());
+    act(() => { presenting.value = true; });
+    expect($(".pj-pairs")).toBeNull();
+    act(() => { presenting.value = false; });
+    press($('[aria-label="Stop Trip and Budget asking each other"]'));
+    expect($(".pj-pairs")).toBeNull();
+    expect(localStorage.getItem(projectsKey("local:w1"))).not.toContain("asks");
+    expect(projects.value).toHaveLength(2);
+  });
+
   it("taking out and deleting close nothing, and can be undone", () => {
     newProject([tab("a"), note("n")], { name: "Trip", enter: true });
     draw();
@@ -221,6 +242,7 @@ it("the palette opens a project by name and leaves it", () => {
 });
 
 describe("a project's pages, the Agent, and things that are not open", () => {
+  const opens = () => vi.mocked(sidebarCommand).mock.calls.filter((c) => c[1] === "action").map((c) => c[2] as { action: string; workspace: string; pages: { id: string }[]; front?: string; left: number });
   const more = () => { press($('.pj-title button[aria-haspopup="menu"]') ?? $('.pj-title [aria-label^="More"]')); return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]; };
 
   it("closes its open pages together and keeps them in it, but not a pinned one", async () => {
@@ -239,6 +261,79 @@ describe("a project's pages, the Agent, and things that are not open", () => {
     sidebarEntries.value = [tab("b")];
     draw();
     expect(more().some((e) => e.textContent?.includes("Open its closed page"))).toBe(true);
+    press([...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent?.includes("Open its closed page")));
+    expect(opens()[0]?.pages.map((x) => x.id)).toEqual(["a"]);
+  });
+
+  const pick = () => $<HTMLButtonElement>(".pj-pickup");
+
+  it("asks the Browser once for all its closed pages, from the line at the top of its pages, which goes once they are open", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValue({ ok: true, done: true });
+    newProject([tab("a"), tab("b"), tab("c")], { name: "Trip", enter: true });
+    sidebarEntries.value = [];
+    draw();
+    expect(pick()?.textContent).toBe("Open its 3 pages");
+    await act(async () => { pick()?.click(); });
+    expect(opens()).toEqual([{ action: "pages:open", workspace: "local:w1", left: 0, pages: ["a", "b", "c"].map((id) => ({ id, url: `https://${id}.test/`, title: `Page ${id}` })) }]);
+    expect(layout.value.items.map((i) => i.appId)).toEqual([B]); // no Browser was open: it is, before it is asked
+    expect(toasts.value).toEqual([]);
+    act(() => { sidebarEntries.value = [tab("c")]; });
+    expect(pick()?.textContent).toBe("Open its 2 closed pages");
+    act(() => { sidebarEntries.value = [tab("b"), tab("c")]; });
+    expect(pick()).toBeNull();
+    act(() => { sidebarEntries.value = [tab("a"), tab("b"), tab("c")]; });
+    expect(pick()).toBeNull();
+  });
+
+  it("opens one page as it was and in front, never by its address alone", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValue({ ok: true, done: true });
+    newProject([tab("a"), note("n")], { name: "Trip", enter: true });
+    sidebarEntries.value = [];
+    draw();
+    expect(pick()).toBeNull();
+    await act(async () => { $<HTMLButtonElement>(".pj-kept .sb-r")?.click(); });
+    expect(opens()).toMatchObject([{ front: "a", pages: [{ id: "a" }] }]);
+    expect(layout.value.items.some((i) => (i as { params?: unknown }).params)).toBe(false);
+  });
+
+  it("asks again when the Browser was still starting, says so when it never answers, and stops at another workspace", async () => {
+    newProject([tab("a"), tab("b")], { name: "Trip", enter: true });
+    sidebarEntries.value = [];
+    draw();
+    vi.mocked(sidebarCommand).mockResolvedValue(null);
+    await act(async () => { pick()?.click(); });
+    expect(opens()).toHaveLength(2);
+    expect(toasts.value.at(-1)?.text).toBe("Browser could not open those pages. Try again.");
+    vi.mocked(sidebarCommand).mockClear(); toasts.value = [];
+    vi.mocked(sidebarCommand).mockImplementation(async () => { contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }); return null; });
+    await act(async () => { pick()?.click(); });
+    expect(opens()).toHaveLength(1);
+    expect(opens()[0]?.workspace).toBe("local:w1");
+    expect(toasts.value).toEqual([]);
+  });
+
+  it("asks for sixty at most and says how many are left", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValue({ ok: true, done: true });
+    newProject(Array.from({ length: 63 }, (_, i) => tab(`p${i}`)), { name: "Big", enter: true });
+    sidebarEntries.value = [];
+    draw();
+    await act(async () => { pick()?.click(); });
+    expect(opens()[0]?.pages).toHaveLength(60);
+    expect(opens()[0]?.left).toBe(3);
+  });
+
+  it("is in the palette while there is a closed page, and not with the switch off", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValue({ ok: true, done: true });
+    newProject([tab("a"), tab("b")], { name: "Trip", enter: true });
+    const cmd = () => paletteCommands().find((c) => c.name === "projects.pages" && c.available());
+    sidebarEntries.value = [tab("a"), tab("b")];
+    expect(cmd()).toBeUndefined();
+    sidebarEntries.value = [tab("b")];
+    expect(cmd()?.title).toBe("Open the pages of Trip");
+    await act(async () => { runCommand("projects.pages"); });
+    expect(opens()[0]?.pages.map((x) => x.id)).toEqual(["a"]);
+    labProjects.value = false;
+    expect(cmd()).toBeUndefined();
   });
 
   it("offers the Agent only while nobody else may be looking", () => {
@@ -259,7 +354,7 @@ describe("a project's pages, the Agent, and things that are not open", () => {
     newProject([tab("a")], { name: "Trip", enter: true });
     draw();
     press($('.pj-title button[aria-label^="Add"]'));
-    const field = document.querySelector<HTMLInputElement>('[placeholder="Find a page, note, chat or app"]');
+    const field = document.querySelector<HTMLInputElement>('[placeholder="Find a page, note, file or app"]');
     if (!field) throw new Error("no field");
     act(() => { field.value = "ferry"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     const hit = () => [...document.querySelectorAll<HTMLElement>(".pj-pick")].find((e) => e.textContent?.includes("Ferry times"));
@@ -269,6 +364,28 @@ describe("a project's pages, the Agent, and things that are not open", () => {
     expect(hit()?.getAttribute("aria-pressed")).toBe("true");
     press(hit());
     expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a"]);
+    spy.mockRestore();
+  });
+
+  it("finds a file once, under the app that opens it, and not when it is open above", async () => {
+    vi.spyOn(api, "actions").mockResolvedValue([]);
+    const F = "dev.mini.files", E = "dev.mini.editor";
+    apps.value = [app(B, "Browser"), app(F, "Files"), app(E, "Editor")];
+    sidebarEntries.value = [tab("a"), { appId: E, id: "docs/ferry-open.md", kind: "item", title: "ferry-open.md" }];
+    const search = await import("../../state/crossSearch");
+    const at = (kind: string, appId: string, ref: string) => ({ id: `${kind}:${ref}`, kind, title: ref.split("/").pop(), appId, ref });
+    const spy = vi.spyOn(search, "searchWorkspace").mockResolvedValue({ hits: [at("recent", E, "docs/ferry.md"), at("file", F, "docs/ferry.md"), at("file", F, "docs/ferry-open.md")], failed: [] } as never);
+    newProject([tab("a")], { name: "Trip", enter: true });
+    draw();
+    press($('.pj-title button[aria-label^="Add"]'));
+    const field = document.querySelector<HTMLInputElement>('[placeholder="Find a page, note, file or app"]');
+    if (!field) throw new Error("no field");
+    act(() => { field.value = "ferry"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const found = () => [...document.querySelectorAll<HTMLElement>(".pj-pick")].filter((e) => e.querySelector(".pj-where"));
+    await vi.waitFor(() => { expect(found()).toHaveLength(1); });
+    expect(found()[0]?.querySelector(".pj-where")?.textContent).toBe("docs · Files");
+    press(found()[0]);
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "open:docs/ferry.md"]);
     spy.mockRestore();
   });
 });
@@ -352,7 +469,8 @@ describe("the environment of a project", () => {
     expect(button("New terminal")).toBeUndefined();
     expect(button("New note")).toBeDefined();
     press(button("New chat"));
-    const view = layout.value.items.find((i) => i.appId === AGENT) as { params?: { attachments?: { title: string; text: string }[]; prefill?: string } } | undefined;
+    const view = layout.value.items.find((i) => i.appId === AGENT) as { params?: { attachments?: { title: string; text: string }[]; prefill?: string; source?: string } } | undefined;
+    expect(view?.params?.source).toBe("project");
     expect(view?.params?.attachments).toHaveLength(1);
     expect(view?.params?.attachments?.[0]?.text).toContain("How to work here: Name the source.");
     expect(view?.params?.prefill).toBeUndefined();

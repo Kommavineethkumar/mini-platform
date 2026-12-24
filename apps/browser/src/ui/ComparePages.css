@@ -1,0 +1,54 @@
+/* Compare pages (Labs): the table, and the page that starts one. Tokens only. The box scrolls both ways, so the names of the rows
+   and of the pages stay in sight; at 320 px that leaves the labels and one page beside them. */
+.cmp { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); container: page / inline-size; }
+.cmp-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-2); }
+.cmp-head h1 { flex: 1 1 200px; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.cmp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.cmp-hint { flex: none; margin: 0; padding: 0 var(--sp-4) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.cmp-box { flex: 1; min-height: 0; overflow: auto; border-top: var(--bw) solid var(--hair); scroll-padding: var(--sp-8) 0 0 var(--cmp-label); --cmp-label: clamp(112px, 26cqi, 220px); }
+.cmp-t { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: var(--fs-sm); line-height: var(--lh); }
+.cmp-t th, .cmp-t td { box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border-bottom: var(--bw) solid var(--hair2); text-align: left; vertical-align: top; font-weight: var(--fw-regular); }
+.cmp-t thead th { position: sticky; top: 0; z-index: 1; /* style-ok: two layers inside this table */ background: var(--ground); border-bottom-color: var(--hair3); }
+.cmp-l { position: sticky; left: 0; width: var(--cmp-label); min-width: var(--cmp-label); max-width: var(--cmp-label); background: var(--ground); border-right: var(--bw) solid var(--hair2); }
+.cmp-t thead .cmp-l { z-index: 2; /* style-ok: the corner stays over both */ }
+.cmp-c { min-width: 160px; width: 260px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cmp-page { display: flex; align-items: flex-start; gap: var(--sp-15); }
+.cmp-page > button:first-child { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: var(--sp-15); }
+.cmp-page b { font-weight: var(--fw-semibold); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.cmp-page .mini-ib { flex: none; }
+.cmp-sub, .cmp-small { display: block; color: var(--muted); font-size: var(--fs-meta); }
+.cmp-press { min-height: var(--hit-sm); margin: 0; padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.cmp-c > .cmp-press { width: 100%; display: flex; flex-direction: column; align-items: flex-start; }
+.cmp-c > .cmp-again { width: auto; color: var(--muted); font-size: var(--fs-meta); }
+.cmp-press:hover { background: var(--hover); }
+.cmp-press:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }
+.cmp-none { display: block; padding: var(--sp-05) var(--sp-1); color: var(--muted); }
+.cmp-was { display: block; font-size: var(--fs-meta); color: var(--ink); }
+.cmp-was::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: var(--sp-1); border-radius: 50%; /* style-ok: a dot */ background: var(--accent); vertical-align: middle; }
+.cmp-row { display: flex; align-items: flex-start; gap: var(--sp-05); }
+.cmp-row > span { flex: 1; min-width: 0; padding: var(--sp-05) 0; color: var(--ink); overflow-wrap: anywhere; }
+.cmp-row .cmp-more { opacity: 0; }
+.cmp-t tr:hover .cmp-more, .cmp-more:focus-within { opacity: 1; }
+@media (hover: none) { .cmp-row .cmp-more { opacity: 1; } }
+.cmp-t tr[data-drop] > * { border-top: var(--bw-strong) solid var(--a-drop-edge); }
+.cmp-t tr[data-held] { opacity: .5; }
+.cmp-l[draggable="true"] { cursor: grab; }
+.cmp-fold { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
+.cmp-fold svg { flex: none; }
+.cmp-t .cmp-foldrow { border-right: 0; border-bottom: 0; width: auto; max-width: none; white-space: nowrap; }
+.cmp-edit { display: flex; flex-direction: column; gap: var(--sp-1); }
+.cmp-edit input { box-sizing: border-box; width: 100%; min-height: var(--hit-sm); padding: calc(var(--sp-05) + 1px) calc(var(--sp-1) + 1px); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--field-ring); color: var(--ink); font: inherit; }
+@media (forced-colors: active) { .cmp-edit input { border: 1px solid CanvasText; } }
+.cmp-edit input:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }
+
+.cmp-pick { display: flex; flex-direction: column; gap: var(--sp-3); }
+.cmp-pick fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.cmp-pick legend { padding: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.cmp-opt { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.cmp-opt > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-go { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; background: var(--ground); color: var(--muted); font-size: var(--fs-sm); }
+.cmp-kept { list-style: none; margin: 0; padding: 0; }
+.cmp-kept li { display: flex; align-items: center; gap: var(--sp-1); }
+.cmp-kept .cmp-press { flex: 1; min-width: 0; }
+@container page (max-width: 420px) { .cmp-head { padding-inline: var(--sp-3); } .cmp-hint { padding-inline: var(--sp-3); } .cmp-c { min-width: 176px; } }
+@media (forced-colors: active) { .cmp-was::before { background: Highlight; } }

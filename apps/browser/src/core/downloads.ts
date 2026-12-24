@@ -91,7 +91,8 @@ export function retainDownloads(rows: Download[], report?: Download): Download[]
   return rows.filter(row => row.state === "started" || row === report || remaining-- > 0);
 }
 
-export const canOpenInReader = (d: Download) => d.state === "completed" && !d.blocked && !!d.path && /\.pdf$/i.test(d.name);
+/** A PDF of a private tab stays out of Reader, which keeps a copy in the workspace and remembers it. */
+export const canOpenInReader = (d: Download) => d.state === "completed" && !d.blocked && !d.private && !!d.path && /\.pdf$/i.test(d.name);
 
 /**
  * Try again for a failed row: the same address is sent to the page that started it, and only while that page is still the
@@ -193,6 +194,11 @@ export function sourceLine(d: Pick<Download, "url" | "pageUrl" | "private">): st
   if (file && page && file !== page) return `From ${file}, found on ${page}`;
   const host = file || page;
   return host ? `From ${host}` : "";
+}
+
+/** The address to copy for where a file came from: its own, or the page it was on when the page made the file itself. */
+export function sourceAddress(d: Pick<Download, "url" | "pageUrl">): string | undefined {
+  return [d.url, d.pageUrl].find((u) => !!u && /^https?:\/\//i.test(u));
 }
 
 /** Persisted list: never private downloads, never the page a download came from, and no in-progress rows (the app may have closed mid-way). */

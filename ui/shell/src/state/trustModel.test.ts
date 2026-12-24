@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
-  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindLabel, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
+  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, inPlace, isNetAsk, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindLabel, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
   offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, stainSwapsOf, stainValueLines, stainValueRows, statusOf, ownAddressesOf, swapRefusalText, swapsOnMiniCard, visibleControls, type ActionKind, type ApprovalCard,
   type Offer, type OfferOpts,
 } from "./trustModel";
@@ -667,5 +667,45 @@ describe("guests (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)",
     expect(waitLeft(65_000, 0)).toBe("1:05 left");
     expect(waitLeft(2 * 3_600_000 + 5 * 60_000, 0)).toBe("2 h 5 min left");
     expect(waitLeft(0, 1)).toBe("Ended");
+  });
+});
+
+describe("one own-network address, or one saved key to one server (net.fetch)", () => {
+  const cell = (text: string) => ({ text, source: "mini" });
+  const ask = (capability: string, kind: "credential" | "capability", offers: unknown[]): ApprovalRequest => req({
+    kind, capability, action: `cap:${capability}`, risk: "high", actor: { kind: "app", appId: "dev.mini.testing" },
+    detail: {
+      appName: "Tests", where: "api.stripe.com", whereKind: "address",
+      card: {
+        v: 1, kind: kind === "credential" ? "credential" : "other", risk: "high", title: "t", who: { kind: "app", name: "Tests" }, what: cell("Send"), where: cell("api.stripe.com"),
+        cost: cell("Free"), undo: { ...cell("Can't be undone"), state: "no" }, offers, flags: [], routedTo: "user", expiresAt: 1,
+      },
+    },
+  });
+  const offers = [
+    { id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true },
+    { id: "always", decision: "allow_always", label: "Always allow" },
+  ];
+
+  it("keeps the host's Always, though a saved key is high risk", () => {
+    const r = ask("vault.send", "credential", offers);
+    expect(isNetAsk(r)).toBe(true);
+    expect(cardFor(r).offers.map((o) => o.id)).toEqual(["deny", "once", "always"]);
+    // The same card on any other vault call is narrowed as ever, and a stained one is only ever once.
+    expect(cardFor({ ...r, capability: "vault", action: "cap:vault.fill" }).offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    expect(isNetAsk({ capability: "vault.send", action: "cap:vault.fill" })).toBe(false);
+  });
+
+  it("shows the full card where the lasting yes leads, and not Allow once in place", () => {
+    const card = (always: boolean) => ({ ...cardFor(ask("net.fetch.local", "capability", offers)), risk: "medium" as const, offers: offers.map((o) => ({ id: o.id, decision: o.decision, label: o.label, ...(o.id === (always ? "always" : "once") ? { primary: true } : {}) })) }) as ReturnType<typeof cardFor>;
+    expect([inPlace(card(true)), inPlace(card(false))]).toEqual([false, true]);
+  });
+
+  it("says what a lasting yes covers, in words", () => {
+    const line = (action: string, whereLabel: string, decision: "allow" | "deny" = "allow") => sentenceFor({ decision, who: "Tests", kind: "credential", action, whereLabel });
+    expect(line("cap:vault.send", "api.stripe.com (“Stripe test”)")).toBe("Let Tests send your saved “Stripe test” to api.stripe.com");
+    expect(line("cap:vault.send", "api.stripe.com")).toBe("Let Tests send a saved key or password to api.stripe.com");
+    expect(line("cap:net.fetch.local", "10.0.0.5:8080")).toBe("Let Tests reach 10.0.0.5:8080 on your own network");
+    expect(line("cap:vault.send", "Anywhere", "deny")).toBe("Never let Tests send a saved key or password");
   });
 });

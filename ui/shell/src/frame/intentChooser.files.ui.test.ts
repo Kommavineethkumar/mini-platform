@@ -85,6 +85,27 @@ it("shows a file in Files and opens a terminal at once", async () => {
   expect(delivered.map((d) => d.handler)).toEqual([files.id, terminal.id]);
 });
 
+it("shows what changed in the Editor at once, with the files as they were sent", async () => {
+  installed = [app("editor", "Editor", "show.changes")];
+  await send("r1", "show.changes", { paths: [`${WORKSPACE}/src/a.ts`], title: "Fix the total" });
+  expect(intentAsk.value).toBeNull();
+  expect(delivered).toEqual([{ handler: "dev.mini.editor/view:main", data: { paths: [`${WORKSPACE}/src/a.ts`], title: "Fix the total" } }]);
+});
+
+it("opens a spreadsheet, and a table that is no file, at once where one app takes them", async () => {
+  const tables = app("tables", "Tables", "open.file", { types: ["text/csv"], extensions: ["csv", "xlsx"] }), whole = app("tables", "Tables", "open.table");
+  installed = [reader, tables, whole];
+  await send("r1", "open.file", { path: "/w/a.csv", mime: "text/csv" });
+  await send("r2", "open.table", { name: "Prices", columns: ["a"], rows: [["1"]] });
+  expect(intentAsk.value).toBeNull();
+  expect(delivered.map((d) => d.handler)).toEqual([tables.id, whole.id]);
+  installed = [editor, tables];
+  const asks = send("r3", "open.file", { path: "/w/a.csv", mime: "text/csv" });
+  await vi.waitFor(() => expect(root.textContent).toContain("Always use this for spreadsheets"));
+  act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Cancel")?.click(); });
+  await asks;
+});
+
 it("asks when two apps can open it, in plain words, and Always use this is for that kind of file only", async () => {
   installed = [editor, other, reader];
   const first = send("r1", "open.file", { path: `${WORKSPACE}/src/a.ts` });

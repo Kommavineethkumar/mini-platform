@@ -102,7 +102,7 @@ it("returns from the event picker to its button, or to the name it asks for", as
   await draw("");
   await press(named("Choose an event"));
   await press(need(root.querySelector<HTMLElement>(".rc-evt-opt"), "event"));
-  expect(KNOWN_EVENTS).toContain(root.querySelector("code")?.textContent?.trim());
+  expect(KNOWN_EVENTS).toContain(root.querySelector(".rc-evt-what")?.getAttribute("title"));
   expect(focused()).toBe(named("Change"));
   await press(focused());
   await press(named("Another event…"));

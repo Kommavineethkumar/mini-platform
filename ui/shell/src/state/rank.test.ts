@@ -202,4 +202,19 @@ describe("palette ranking", () => {
       expect(pinCommandTitleMatch(groupByKind(rankItems(withCmd, "Settings")), "Settings").flatMap((g) => g.items)[0]?.id).toBe("command:settings.open");
     });
   });
+
+  it("an app's action leads when its whole title is typed, and only then", () => {
+    const items: PaletteItem[] = [
+      { id: "quicklink:trash", kind: "quicklink", title: "Open a file in the editor: “trash”", keywords: ["open", "trash"] },
+      { id: "action:files.trash.open.v1", kind: "action", title: "Open Trash" },
+      { id: "app:trash", kind: "app", title: "Trash" },
+      { id: "action:notes.search.v1", kind: "action", title: "Search notes" },
+      { id: "launch:dev.mini.notes/search", kind: "launch", title: "Search notes" },
+    ];
+    const first = (q: string) => pinCommandTitleMatch(groupByKind(rankItems(items, q)), q).flatMap((g) => g.items)[0]?.id;
+    expect(first("open trash")).toBe("action:files.trash.open.v1");
+    expect(first("open tras")).toBe("quicklink:trash");
+    expect(first("trash")).toBe("app:trash");
+    expect(first("search notes")).toBe("launch:dev.mini.notes/search");
+  });
 });

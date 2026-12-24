@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { render } from "preact";
 import { act } from "preact/test-utils";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import type { HostApi, HostWidget } from "../src/client";
@@ -65,7 +66,8 @@ beforeAll(async()=>{
   await vi.advanceTimersByTimeAsync(500);
   h.write.mockClear(); // the boot-time layout normalization has already settled in the fake host
 });
-afterAll(()=>{horizon.__dash?.dispose();vi.clearAllTimers();vi.useRealTimers();});
+// The page is taken down before the test's window is: a frame it still waited for would otherwise come after it.
+afterAll(async()=>{horizon.__dash?.dispose();await act(()=>render(null,document.getElementById("app")!));vi.clearAllTimers();vi.useRealTimers();});
 it("keeps the current Board task across an ordinary parked change within one workspace",async()=>{
   expect(h.reads).toEqual(["project-a"]);
   await act(()=>required("Project A fixture task").click());

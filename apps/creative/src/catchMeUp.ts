@@ -132,8 +132,12 @@ export function stretchStart(times: readonly number[], now: number, gap = STRETC
   return start;
 }
 
-/** When the session this person just walked into got going, or null when it is not under way (or only just started). */
+/**
+ * When the session this person just walked into got going, or null when it is not under way (or only just started). Whoever
+ * runs it, or has a card or a vote in it already, was here before, from another device or before this one remembered it.
+ */
 export function lateSince(entries: readonly Entry<Item>[], me: string, live: LiveFacts | null, now: number): number | null {
+  if (live?.hostIsMe || entries.some(({ value: v }) => (v.t === "card" || v.t === "vote" || v.t === "react") && v.by?.id === me)) return null;
   if (live) return now - live.startedAt >= LATE_MS ? live.startedAt : null;
   const times: number[] = [];
   for (const e of entries) {

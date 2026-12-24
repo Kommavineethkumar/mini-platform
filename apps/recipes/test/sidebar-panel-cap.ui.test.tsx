@@ -44,15 +44,15 @@ const moreRows = () => [...root.querySelectorAll<HTMLButtonElement>(".item butto
 const headings = () => [...root.querySelectorAll(".sec")].map((h) => h.textContent);
 const recipeRow = (title: string) => root.querySelector(`button[aria-label="Run ${title}"]`);
 
-it("has eight built-ins to cut, as the plan assumes", () => {
-  expect(BUILTIN).toHaveLength(8);
+it("has more built-ins than the cap shows", () => {
+  expect(BUILTIN.length).toBeGreaterThan(10);
 });
 
-it("with 8 recipes and 6 routines shows ten rows and an N more row per cut section, each showing the rest in place", async () => {
+it("with every built-in and 6 routines shows ten rows and an N more row per cut section, each showing the rest in place", async () => {
   data.routines = Array.from({ length: 6 }, (_, i) => routine(i + 1));
   await show();
   expect(rows()).toHaveLength(10);
-  expect(moreRows().map((b) => b.textContent)).toEqual(["1 more", "3 more"]);
+  expect(moreRows().map((b) => b.textContent)).toEqual(["1 more", `${BUILTIN.length - 5} more`]);
   // Data order is kept: the first routines and the first recipes show.
   expect(root.textContent).toContain("Routine 5");
   expect(root.textContent).not.toContain("Routine 6");
@@ -61,16 +61,16 @@ it("with 8 recipes and 6 routines shows ten rows and an N more row per cut secti
 
   await act(() => { moreRows()[0]?.click(); });
   expect(root.textContent).toContain("Routine 6");
-  expect(moreRows().map((b) => b.textContent)).toEqual(["3 more"]);
+  expect(moreRows().map((b) => b.textContent)).toEqual([`${BUILTIN.length - 5} more`]);
 
   await act(() => { moreRows()[0]?.click(); });
   expect(moreRows()).toHaveLength(0);
-  expect(rows()).toHaveLength(14);
+  expect(rows()).toHaveLength(6 + BUILTIN.length);
   for (const r of BUILTIN) expect(recipeRow(r.title)).toBeTruthy();
 });
 
 it("keeps a running recipe on screen when the cap would hide it", async () => {
-  const last = [...BUILTIN].reverse().find((r) => !askSteps(r).length && !r.inputs.some((i) => i.required && !i.default));
+  const last = BUILTIN.slice(0, 9).reverse().find((r) => !askSteps(r).length && !r.inputs.some((i) => i.required && !i.default));
   if (!last || BUILTIN.indexOf(last) < 5) throw new Error("Needs a one-click built-in past the cap");
   let finish = (_out: RunOutput) => {};
   vi.spyOn(api, "run").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
@@ -84,11 +84,12 @@ it("keeps a running recipe on screen when the cap would hide it", async () => {
   expect(recipeRow(last.title)).toBeNull();
 });
 
-it("with no routines shows no Routines heading and every recipe", async () => {
+it("with no routines shows no Routines heading, and every recipe behind the one more row", async () => {
   await show();
   expect(headings()).toEqual(["Recipes"]);
   expect(root.textContent).not.toContain("None yet");
-  expect(moreRows()).toHaveLength(0);
+  expect(moreRows()).toHaveLength(1);
+  await act(() => { moreRows()[0]?.click(); });
   for (const r of BUILTIN) expect(recipeRow(r.title)).toBeTruthy();
 });
 

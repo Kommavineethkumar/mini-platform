@@ -1,0 +1,116 @@
+/* Tables' own layout: a bar, a row of sheets, one line of news, the table and its count. Controls and colours are the kit's. */
+html, body, #app { height: 100%; }
+body { margin: 0; background: var(--ground); color: var(--ink); font-family: var(--font); font-size: var(--fs-body); }
+.boot-error { padding: var(--sp-5); color: var(--muted); }
+.tables { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; }
+
+.tbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-15); border-bottom: 1px solid var(--hair); }
+.grow { flex: 1 1 0; }
+.file { display: inline-flex; align-items: center; gap: var(--sp-15); flex: 0 1 auto; min-width: 0; min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); }
+.file > svg { flex: none; color: var(--muted); }
+.file:hover { background: var(--hover); }
+.file[aria-expanded="true"] { background: var(--sel); }
+.file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-dot { display: none; flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); }
+
+.find, .start-find { position: relative; display: flex; align-items: center; }
+.find { flex: 0 1 220px; min-width: 120px; }
+.find > svg, .start-find > svg { position: absolute; left: 9px; color: var(--faint); pointer-events: none; }
+.find .inp, .start-find .inp { width: 100%; padding-left: 28px; } /* style-ok: room for the glyph inside the field */
+.find .inp { height: auto; min-height: var(--hit); padding-block: 0; padding-right: 26px; } /* style-ok: room for the clear button inside the field */
+.find-x { position: absolute; right: var(--sp-05); display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); }
+.find-x:hover { color: var(--ink); }
+.find-open { display: none; }
+.save { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); }
+.save-n { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+
+.sheets { flex: none; display: flex; align-items: stretch; gap: var(--sp-35); min-width: 0; padding: 0 var(--sp-35); box-shadow: inset 0 -1px 0 var(--hair); }
+.sheets > .mini-tabs { box-shadow: none; }
+.sheet-name { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.sheets-more { display: inline-flex; align-items: center; gap: var(--sp-1); height: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: none; color: var(--muted); font: inherit; white-space: nowrap; }
+.sheets-more:hover { color: var(--ink); }
+
+.line { flex: none; }
+/* Asking stands over the table in one line. An answer opens under the field: with the table to its right where there is room for
+   both, and under it where there is not. The field itself never moves. */
+.work { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.table-side { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.table-area { flex: 1 1 0; display: flex; min-width: 0; min-height: 0; overflow: hidden; }
+.ask { flex: none; display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; padding: var(--sp-2) 0; border-bottom: 1px solid var(--hair); }
+.ask > .tb-ask { flex: none; margin: 0 var(--sp-35); }
+/* The field stays; what is under it scrolls. */
+.answer { container-type: inline-size; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: var(--sp-1); padding: var(--sp-2) var(--sp-35) var(--sp-3); outline: none; }
+.answer > .tb-answer { margin-top: var(--sp-4); }
+.answer-tools { float: right; display: flex; margin: 0 calc(-1 * var(--sp-15)) 0 var(--sp-2); }
+.rows-line { flex: none; display: flex; align-items: center; gap: var(--sp-1) var(--sp-3); min-height: 36px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-35); box-sizing: border-box; border-bottom: 1px solid var(--hair); color: var(--ink2); font-size: var(--fs-sm); }
+.rows-tx { min-width: 0; overflow-wrap: anywhere; }
+.rows-tx b { color: var(--ink); font-weight: var(--fw-semibold); }
+.rows-dot { color: var(--faint); }
+.rows-all { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text, var(--accent)); font: inherit; white-space: nowrap; }
+.rows-all:hover { background: var(--hover); }
+.rows-all svg { display: none; }
+@media (min-width: 860px) {
+  .work[data-answer] { flex-direction: row; }
+  .work[data-answer] > .ask { width: clamp(320px, 31%, 400px); padding-bottom: 0; border-bottom: 0; border-right: 1px solid var(--hair); }
+}
+@media (max-width: 859px) {
+  .work[data-answer] > .ask { max-height: 58%; padding-bottom: 0; }
+}
+.foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); padding: var(--sp-1) var(--sp-35) calc(var(--sp-1) + var(--safe-bottom, 0px)); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+
+.center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); height: 100%; padding: var(--sp-6); box-sizing: border-box; text-align: center; color: var(--muted); }
+.center p { margin: 0; max-width: 380px; color: var(--ink2); line-height: 1.5; overflow-wrap: anywhere; }
+.center-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.drop { position: absolute; inset: var(--sp-2); z-index: var(--z-drop, 1); display: grid; place-items: center; border: 1.5px dashed var(--a-drop-edge); border-radius: var(--r-lg); background: linear-gradient(var(--a-drop), var(--a-drop)), color-mix(in srgb, var(--ground) 82%, transparent); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-medium); pointer-events: none; }
+
+.start { flex: 1; min-width: 0; overflow-y: auto; box-sizing: border-box; padding: var(--sp-8) max(var(--sp-4), calc((100% - 640px) / 2)) var(--sp-8); } /* style-ok: centres a 640px column whose scrollbar stays at the edge */
+.start-none { display: grid; place-items: center; }
+.start-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-5); }
+.start-head h1 { margin: 0; font-family: var(--font-display, var(--font)); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: -.015em; }
+.start-head p { margin: var(--sp-1) 0 0; color: var(--muted); }
+.start-find { margin-bottom: var(--sp-4); }
+.start-ways { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.start-none .start-ways { justify-content: center; }
+.kind { margin-top: var(--sp-3); }
+.inp.paste-box { display: block; width: 100%; height: 110px; box-sizing: border-box; padding: var(--sp-2) var(--sp-25); resize: none; }
+.paste-error { margin: var(--sp-2) 0 0; color: var(--danger-text, var(--danger)); font-size: var(--fs-sm); }
+.refused { margin: 0; line-height: 1.5; }
+.start h2 { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-5) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.files { list-style: none; margin: 0 calc(-1 * var(--sp-2)); padding: 0; }
+.files li { position: relative; display: flex; align-items: center; border-radius: var(--r-md); }
+.files li:hover, .files li:focus-within { background: var(--hover); }
+.files-open { flex: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: max(34px, var(--row)); padding: 0 var(--sp-2); border: 0; border-radius: inherit; background: none; color: var(--ink); font: inherit; text-align: left; }
+.files-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.files-open > svg { flex: none; color: var(--muted); }
+.files-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.files-folder { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.files-note { flex: none; color: var(--accent-text, var(--accent)); font-size: var(--fs-sm); }
+.files-time { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.files-x { position: absolute; right: var(--sp-1); display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: var(--ground); color: var(--muted); opacity: 0; }
+.files li:hover .files-x, .files-x:focus-visible { opacity: 1; }
+.files-x:hover { color: var(--ink); }
+@media (hover: none) { .files-x { position: static; opacity: 1; background: none; } }
+.files-wait { display: grid; gap: var(--sp-35); padding: var(--sp-2) 0; }
+.start-more { margin: var(--sp-2) calc(-1 * var(--sp-2)) 0; min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; }
+.start-more:hover { background: var(--hover); color: var(--ink); }
+.start-note { margin: var(--sp-4) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+
+@media (max-width: 560px) {
+  /* Find waits behind its button and opens as a row of its own; the number of changes is said by the button's description. */
+  .find { display: none; order: 9; flex: 1 0 100%; }
+  .find[data-open] { display: flex; }
+  .find-open, .file-dot { display: block; }
+  /* The name gives way first, so the bar stays one row. */
+  .grow { display: none; }
+  .file { flex: 1 1 0; }
+  .save-n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .line .mini-banner { flex-wrap: wrap; }
+  .line .mini-banner-text { flex: 1 1 70%; }
+  .line .mini-banner-actions { max-width: none; }
+  /* One group's rows take the place of the answer, and "Show all" goes back to it. */
+  .work[data-answer] > .ask { max-height: calc(100% - 118px); }
+  .work[data-rows] > .ask { display: none; }
+  .rows-all svg { display: block; }
+  .start { padding-top: var(--sp-5); }
+  .files-time { display: none; }
+}

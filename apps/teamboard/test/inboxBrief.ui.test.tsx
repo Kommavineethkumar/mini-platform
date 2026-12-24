@@ -92,6 +92,7 @@ const sdk = vi.hoisted(() => {
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
 
 import { Inbox } from "../src/Inbox";
+import { boardAdd } from "../src/inboxBots";
 import type { Ctx } from "../src/core";
 
 const host = document.createElement("div");
@@ -418,22 +419,45 @@ describe("putting a conversation aside (Labs)", () => {
 });
 
 describe("a line kept as a task (Labs)", () => {
-  beforeEach(async () => { seed(); sdk.mini.intents.send.mockClear(); await lab(true); });
-  afterEach(async () => { await lab(false); });
-
-  it("takes the line just gone to, and hands on only its words and its day", async () => {
+  // Mini leaves the sending app out of a hand-off, and only Board takes tasks: from here a hand-off reaches nobody.
+  const handOff = sdk.mini.intents.send.getMockImplementation();
+  beforeEach(async () => { seed(); sdk.mini.portal.request.mockClear(); sdk.mini.intents.send.mockClear(); sdk.mini.intents.send.mockImplementation(async () => ({ ok: false, status: "none", handler: null }) as never); await lab(true); });
+  afterEach(async () => { if (handOff) sdk.mini.intents.send.mockImplementation(handOff); await lab(false); });
+  const posts = () => sdk.mini.portal.request.mock.calls.filter((c) => c[1] === "POST") as unknown[][];
+  const form = () => document.querySelector<HTMLFormElement>(".brief-keep");
+  const openForm = async () => {
     await mount(TEAM);
     await open("c1");
     const booked = [...host.querySelectorAll<HTMLElement>(".brief-stop")].find((x) => x.getAttribute("aria-label")?.includes("ferry"));
     await click(booked);
     await wait(60);
     await click([...host.querySelectorAll('[data-id="c1-m3"] button')].find((x) => x.textContent === "Add to…"));
-    const form = need(document.querySelector<HTMLFormElement>(".brief-keep"));
-    expect(form.querySelector("textarea")?.value).toBe("The ferry has to be booked by 1 January.");
+  };
+
+  it("takes the line just gone to, and puts only its words and its day on the open workspace's board", async () => {
+    fake.portal = { ...fake.portal, "/workspaces/ws1/tasks": { task: { id: "t1" } } };
+    await openForm();
+    expect(form()?.querySelector("textarea")?.value).toBe("The ferry has to be booked by 1 January.");
+    expect(posts()).toEqual([]);
+    await click(form()?.querySelector('button[type="submit"]'));
+    expect(posts().map((c) => [c[2], c[3]])).toEqual([["workspaces/ws1/tasks", { title: "The ferry has to be booked by 1 January.", due: expect.stringMatching(/-01-01$/) }]]);
     expect(sdk.mini.intents.send).not.toHaveBeenCalled();
-    await click(form.querySelector('button[type="submit"]'));
-    expect(sdk.mini.intents.send.mock.calls).toEqual([[{ intent: "create.task", data: { title: "The ferry has to be booked by 1 January.", due: expect.stringMatching(/-01-01$/) } }]]);
+    expect(form()).toBeNull();
+    expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Task added.");
     expect(host.querySelectorAll(".brief-kept")).toHaveLength(1);
+  });
+  it("goes on this device's own board in a workspace with no organisation", async () => {
+    await boardAdd({ workspace: "local:mine" })({ title: "Book the ferry", due: "2027-01-01" });
+    expect(posts()).toEqual([]);
+    expect(JSON.stringify([...fake.kv.values()])).toContain('"title":"Book the ferry"');
+  });
+  it("keeps the form and says why when the board does not take it", async () => {
+    await openForm();
+    await click(form()?.querySelector('button[type="submit"]'));
+    expect(posts()).toHaveLength(1);
+    expect(form()?.querySelector('[role="alert"]')?.textContent).toContain("not found");
+    expect(form()?.querySelector("textarea")?.value).toBe("The ferry has to be booked by 1 January.");
+    expect(host.querySelectorAll(".brief-kept")).toHaveLength(0);
   });
 });
 

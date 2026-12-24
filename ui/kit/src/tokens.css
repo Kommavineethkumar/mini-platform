@@ -27,6 +27,9 @@
      glass floor (TINT_FLOOR_DENSE.chrome) so every ink keeps 4.5:1 over the brightest desktop for the scheme. */
   --vibrant-floor: 88%;
   --hair:rgba(0,0,0,.10); --hair2:rgba(0,0,0,.16); --hair3:rgba(0,0,0,.24); --ctl-line:rgba(0,0,0,.46);
+  /* The edge of a box you type in: 3:1 against every surface, so it can be found before it has words in it (elevation.test.ts). In the ink,
+     so a theme pack's own carries it. --field-ring draws it: one device pixel, and a breath of shade inside the top. */
+  --field-line: color-mix(in srgb, var(--ink) 48%, transparent); --field-ring:0 0 0 .5px var(--field-line),inset 0 1px 2px rgba(0,0,0,.05);
   /* --hair-0: the faintest line, half of --hair, for list rows, the sidebar's edges and its pills. Derived, so a theme pack's own --hair carries it;
      More contrast sets it equal to --hair so it never vanishes. */
   --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
@@ -34,14 +37,19 @@
   --sel:rgba(0,0,0,.06); --hover:rgba(0,0,0,.035); --press:rgba(0,0,0,.065); --fill:rgba(0,0,0,.035); --fill2:rgba(0,0,0,.055);
   --highlight:rgba(255,255,255,.75);
   --pill:#ffffff;
-  --pill-shadow:0 0 0 .5px rgba(0,0,0,.18),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);
-  --hover-shadow:0 0 0 .5px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);
-  --card-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 2px rgba(0,0,0,.06);
-  --card-lift:0 0 0 .5px rgba(0,0,0,.10),0 1px 2px rgba(0,0,0,.06),0 2px 10px rgba(0,0,0,.10);
+  /* Light on a raised control: it falls from the top, so a button's face is a shade deeper at its foot. A tint of black or white over
+     whatever fill the control has, so a theme's and a person's colours stay theirs. --fill-sheen is for a filled button and only
+     darkens: white on --accent-fill is held at 4.5:1 and a lighter top would take it under. */
+  --btn-sheen:linear-gradient(180deg,rgba(0,0,0,0) 35%,rgba(0,0,0,.028)); --fill-sheen:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.13));
+  --fill-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 0 0 .5px rgba(0,0,0,.24),0 1px 1px rgba(0,0,0,.1),0 2px 5px -1px rgba(0,0,0,.22);
+  --pill-shadow:0 0 0 .5px rgba(0,0,0,.2),0 1px 1px rgba(0,0,0,.06),0 2px 4px -1px rgba(0,0,0,.09),inset 0 1px 0 var(--highlight);
+  --hover-shadow:0 0 0 .5px rgba(0,0,0,.22),0 1px 2px rgba(0,0,0,.07),0 4px 10px -2px rgba(0,0,0,.13),inset 0 1px 0 var(--highlight);
+  --card-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 1px rgba(0,0,0,.04),0 3px 6px -2px rgba(0,0,0,.06),0 10px 20px -10px rgba(0,0,0,.1);
+  --card-lift:0 0 0 .5px rgba(0,0,0,.13),0 1px 2px rgba(0,0,0,.06),0 4px 10px -2px rgba(0,0,0,.08),0 16px 30px -14px rgba(0,0,0,.16);
   --pop:#ffffff;
-  --pop-shadow:0 0 0 .5px rgba(0,0,0,.15),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);
-  --win-shadow:0 0 0 .5px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);
-  --canvas-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.06);
+  --pop-shadow:0 0 0 .5px rgba(0,0,0,.18),0 1px 2px rgba(0,0,0,.06),0 8px 18px -6px rgba(0,0,0,.12),0 26px 60px -16px rgba(0,0,0,.3);
+  --win-shadow:0 0 0 .5px rgba(0,0,0,.18),0 2px 4px rgba(0,0,0,.05),0 12px 28px -8px rgba(0,0,0,.12),0 34px 76px -20px rgba(0,0,0,.32);
+  --canvas-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 2px rgba(0,0,0,.05),0 6px 18px -8px rgba(0,0,0,.09);
   /* Materials (NU9): a translucent tint over a blurred, saturated backdrop, with a specular rim. Thin for menus and
      toasts, regular for the palette, the island card and sheets, chrome for toolbars over content. Each tint is legible
      with NO blur at all: CSS cannot tell whether a blur was actually painted (native page views on macOS sit outside it,
@@ -91,10 +99,10 @@
 }
 /* Below a 2x screen a half-pixel ring can lose whole edges when a button sits on a half pixel (WebKit, so the Linux app): there the
    button rings are a whole pixel about a third lighter, which reads the same weight. Placed before the dark rule, which keeps its own. */
-@media (max-resolution: 1.99dppx){:root, .mini{--pill-shadow:0 0 0 1px rgba(0,0,0,.12),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}
+@media (max-resolution: 1.99dppx){:root, .mini{--field-ring:0 0 0 1px var(--field-line),inset 0 1px 2px rgba(0,0,0,.05);--pill-shadow:0 0 0 1px rgba(0,0,0,.13),0 1px 1px rgba(0,0,0,.05),0 2px 4px -1px rgba(0,0,0,.09),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.15),0 1px 2px rgba(0,0,0,.06),0 4px 10px -2px rgba(0,0,0,.13),inset 0 1px 0 var(--highlight);--fill-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 0 0 1px rgba(0,0,0,.16),0 2px 5px -1px rgba(0,0,0,.22);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}
 /* The same for everything with a card, menu, dialog or window edge: at half a pixel a card on an ordinary screen kept only its right and
    bottom edges. The ring is one step lighter still, because a card's edge is longer than a button's and the drop shadow adds to it. */
-@media (max-resolution: 1.99dppx){:root, .mini{--card-shadow:0 0 0 1px rgba(0,0,0,.085),0 1px 2px rgba(0,0,0,.05);--card-lift:0 0 0 1px rgba(0,0,0,.065),0 1px 2px rgba(0,0,0,.05),0 2px 10px rgba(0,0,0,.10);--pop-shadow:0 0 0 1px rgba(0,0,0,.09),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);--win-shadow:0 0 0 1px rgba(0,0,0,.09),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);--canvas-shadow:0 0 0 1px rgba(0,0,0,.085),0 1px 3px rgba(0,0,0,.06);--ns-card-rim:0 0 0 1px rgba(0,0,0,.07),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8)}}
+@media (max-resolution: 1.99dppx){:root, .mini{--card-shadow:0 0 0 1px rgba(0,0,0,.09),0 1px 1px rgba(0,0,0,.03),0 3px 6px -2px rgba(0,0,0,.06),0 10px 20px -10px rgba(0,0,0,.1);--card-lift:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.05),0 4px 10px -2px rgba(0,0,0,.08),0 16px 30px -14px rgba(0,0,0,.16);--pop-shadow:0 0 0 1px rgba(0,0,0,.11),0 1px 2px rgba(0,0,0,.05),0 8px 18px -6px rgba(0,0,0,.12),0 26px 60px -16px rgba(0,0,0,.3);--win-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 4px rgba(0,0,0,.04),0 12px 28px -8px rgba(0,0,0,.12),0 34px 76px -20px rgba(0,0,0,.32);--canvas-shadow:0 0 0 1px rgba(0,0,0,.09),0 1px 2px rgba(0,0,0,.04),0 6px 18px -8px rgba(0,0,0,.09);--ns-card-rim:0 0 0 1px rgba(0,0,0,.07),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8)}}
 
 /* Below a 2x screen the middle line width is a whole pixel too: at 1.5 px WebKit draws one or two pixels per side, so a selected card's
    ring was thick on the right and bottom and thin on the left and top. After the scale that sets it (:root), hence html:root. */
@@ -107,14 +115,17 @@
   --ink:#f5f5f7; --ink2:#e4e4ea; --muted:#b0b0bc; --faint:#868693;
   --vibrant-floor: 90%;
   --hair:rgba(255,255,255,.095); --hair2:rgba(255,255,255,.145); --hair3:rgba(255,255,255,.21); --ctl-line:rgba(255,255,255,.4);
+  --field-line: color-mix(in srgb, var(--ink) 37%, transparent); --field-ring:0 0 0 1px var(--field-line),inset 0 1px 2px rgba(0,0,0,.35);
   --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
   --line:rgba(255,255,255,.095); --line-2:rgba(255,255,255,.145);
   --sel:rgba(255,255,255,.085); --hover:rgba(255,255,255,.045); --press:rgba(255,255,255,.075); --fill:rgba(255,255,255,.045); --fill2:rgba(255,255,255,.075);
   --highlight:rgba(255,255,255,.065);
   --pill:#1a1a1e;
+  --btn-sheen:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,0) 80%);
+  --fill-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 1px 2px rgba(0,0,0,.5),0 3px 6px -2px rgba(0,0,0,.5);
   --pill-shadow:0 0 0 1px rgba(255,255,255,.10),0 1px 2px rgba(0,0,0,.5),inset 0 1px 0 var(--highlight);
   --hover-shadow:0 0 0 1px rgba(255,255,255,.145),0 2px 8px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.08);
-  --card-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.045);
+  --card-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.045),0 1px 2px rgba(0,0,0,.4),0 10px 20px -10px rgba(0,0,0,.7);
   --card-lift:0 0 0 .5px rgba(0,0,0,.5),0 2px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.04);
   --pop:#1c1c20;
   --pop-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.55),inset 0 1px 0 var(--highlight),0 22px 56px -16px rgba(0,0,0,.8);
@@ -147,6 +158,18 @@
   --peer-0:#fb923c; --peer-1:#60a5fa; --peer-2:#4ade80; --peer-3:#e879f9; --peer-4:#fbbf24; --peer-5:#22d3ee; --peer-6:#a78bfa; --peer-7:#fb7185; --on-peer:#0c0c0e;
   --guide:#60a5fa;
 }
+/* On a 2x screen a dark edge is half a pixel at about twice the strength: one device pixel, so it reads as a cut line. A whole pixel there
+   is two device pixels of a fainter grey, which looks soft. Below 2x the whole pixel above stays, for the reason the light rules give. */
+@media (min-resolution: 2dppx){.dark, .mini.dark{
+  --field-ring:0 0 0 .5px var(--field-line),inset 0 1px 2px rgba(0,0,0,.35);
+  --pill-shadow:0 0 0 .5px rgba(255,255,255,.2),0 1px 2px rgba(0,0,0,.5),0 2px 5px -1px rgba(0,0,0,.4),inset 0 .5px 0 rgba(255,255,255,.12);
+  --hover-shadow:0 0 0 .5px rgba(255,255,255,.3),0 1px 2px rgba(0,0,0,.5),0 4px 10px -2px rgba(0,0,0,.5),inset 0 .5px 0 rgba(255,255,255,.16);
+  --card-lift:0 0 0 .5px rgba(255,255,255,.2),inset 0 .5px 0 rgba(255,255,255,.12),0 4px 10px -2px rgba(0,0,0,.45),0 16px 30px -14px rgba(0,0,0,.8);
+  --card-shadow:0 0 0 .5px rgba(255,255,255,.2),inset 0 .5px 0 rgba(255,255,255,.1),0 1px 2px rgba(0,0,0,.4),0 10px 20px -10px rgba(0,0,0,.7);
+  --pop-shadow:0 0 0 .5px rgba(255,255,255,.22),0 0 0 1px rgba(0,0,0,.6),inset 0 .5px 0 rgba(255,255,255,.12),0 8px 18px -6px rgba(0,0,0,.5),0 26px 60px -16px rgba(0,0,0,.85);
+  --win-shadow:0 0 0 .5px rgba(255,255,255,.22),0 0 0 1px rgba(0,0,0,.65),inset 0 .5px 0 rgba(255,255,255,.12),0 12px 28px -8px rgba(0,0,0,.5),0 34px 76px -18px rgba(0,0,0,.88);
+  --canvas-shadow:0 0 0 .5px rgba(255,255,255,.18),inset 0 .5px 0 rgba(255,255,255,.08);
+}}
 /* ---------------------------------------------------------------- materials (Materials, not themes; ui/shell/src/state/materials.ts)
    A material colours the shell's chrome only: the continuous plane (sidebar, top band, the gutter round the panes) and the
    pane heads. App content keeps the tokens above. Each material has a light and a dark face (a second axis beside the theme):
@@ -408,8 +431,8 @@ button, input, textarea, select {
 .sec{font-size:var(--fs-meta);font-weight:var(--c-label-wt, 600);color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
 .pane{position:relative;background:var(--ground);border-radius:11px;box-shadow:var(--canvas-shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 .phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:calc(12.5px * var(--text-scale))}
-.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, var(--r-md));border:0;background:var(--c-btn-c, var(--pill));box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
-.btn.primary{background:var(--accent-fill);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
+.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, var(--r-md));border:0;background:var(--c-btn-c, var(--pill));background-image:var(--btn-sheen);box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
+.btn.primary{background:var(--fill-sheen),var(--accent-fill);color:var(--on-accent);box-shadow:var(--fill-shadow)}
 .btn.ghost{background:transparent;box-shadow:none}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--c-btn-r, var(--r-sm))}
@@ -421,13 +444,9 @@ button, input, textarea, select {
 .chip{--chip-fill:var(--c-chip-c, var(--fill2));--chip-wash:var(--ink);height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--c-chip-r, var(--r-sm));background:var(--c-chip-c, var(--fill2));font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none;transition:background-color var(--dur-fast) var(--ease)}
 /* A chip that is a button drops the browser's own bevelled border (an app that draws one of its own still wins). */
 :where(button.chip){border:0}
-.kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
+.kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2),inset 0 -2px 0 var(--hair-0);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
-.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, 0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
-.dark .inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25))}
-/* Below a 2x screen a half-pixel ring can lose an edge when the box sits on a half pixel (WebKit, so the Linux app):
-   there it is a whole pixel one step lighter, which reads the same weight. Dark mode already uses a whole pixel. */
-@media (max-resolution: 1.99dppx){.inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 1px rgba(0,0,0,.03))}}
+.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, var(--field-ring));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
 .inp::placeholder{color:var(--faint)}
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
@@ -459,7 +478,7 @@ a{color:var(--link)}a:hover{color:color-mix(in srgb,var(--link) 80%,var(--ink))}
 
 button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit; text-rendering: inherit; -webkit-font-smoothing: inherit; font-kerning: normal; font-feature-settings: var(--font-features); }
 .btn:hover:not(:disabled) { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
-.btn.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: inset 0 1px 0 rgba(255,255,255,.2),0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.14); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: var(--fill-shadow),0 4px 10px -2px rgba(0,0,0,.18); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
 .btn.danger:hover:not(:disabled) { box-shadow: none; background: color-mix(in srgb, var(--danger) 16%, transparent); }
 /* One hover for an icon button: the --fill2 wash and the ink glyph, and none while it is disabled (a control that only looks
@@ -608,7 +627,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], selec
 button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn, .ib, .chip, .kbd, .cap, .sec, .phead, [role="menu"], [role="tablist"] { -webkit-user-select: none; user-select: none; }
 .btn, .ib, [role="tab"], [role="switch"] { transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }
 .btn:active:not(:disabled), .ib:active:not(:disabled), [role="tab"]:active { transition-duration: var(--t-press); }
-.btn.primary { background: var(--accent-fill); color: var(--on-accent); }
+.btn.primary { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); }
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
 /* A plain or ghost button answers a press with a colour at every motion level (the scale above is 1 under reduced and off, so nothing
@@ -631,7 +650,7 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):h
 button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):active::before, a.chip:not(.mini-chip):where(:not([aria-disabled="true"])):active::before { background-color: color-mix(in srgb, var(--ink) 14%, transparent); }
 /* The switch: a track and a thumb, every state a class rule whose colour eases. After the shared [role="switch"] transition above, so
    this one wins; the track moves nothing, the thumb moves by transform (reduced forms below). */
-.mini-switch { position: relative; box-sizing: content-box; flex: none; width: 30px; height: 18px; padding: 0; border: 0; border-radius: var(--r-pill); background-color: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); outline-offset: 2px; transition: background-color var(--dur-base) var(--ease); }
+.mini-switch { position: relative; box-sizing: content-box; flex: none; width: 30px; height: 18px; padding: 0; border: 0; border-radius: var(--r-pill); background-color: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 2px rgba(0,0,0,.1); outline-offset: 2px; transition: background-color var(--dur-base) var(--ease); }
 /* The on track is --ok-fill: --ok in light; in dark a deeper green, so the white thumb keeps 3:1 on it (#4ade80 gave 1.7:1). */
 .mini-switch[aria-checked="true"] { background-color: var(--ok-fill); }
 .mini-switch:not(:disabled):hover { background-color: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
@@ -640,7 +659,7 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-switch[aria-checked="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--ok-fill), #000 10%); }
 .mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--ok-fill), #000 20%); }
 .mini-switch:disabled { opacity: var(--op-disabled); }
-.mini-switch .thumb { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-round); background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-base) var(--ease), width var(--dur-base) var(--ease); }
+.mini-switch .thumb { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-round); background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.14), 0 1px 1px rgba(0,0,0,.14), 0 2px 4px rgba(0,0,0,.22); transition: transform var(--dur-base) var(--ease), width var(--dur-base) var(--ease); }
 .mini-switch[aria-checked="true"] .thumb { transform: translateX(12px); }
 /* --ctl-line is the outline of a control that is off: 3:1 or more on every ground, so an empty box can be found (contrast.test.ts). */
 /* The checkbox and radio box: the ring and fill are class rules whose colour eases (the box is aria-hidden; its state is the label's
@@ -648,7 +667,7 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
    fades and takes no hover or press. */
 .mini-check > .box { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--ctl-line); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .mini-radio > .box { border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--ctl-line); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
-.mini-check > .box[data-checked] { background-color: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
+.mini-check > .box[data-checked] { background-color: var(--accent-fill); color: var(--on-accent); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 .5px rgba(0,0,0,.18); }
 .mini-radio > .box[data-checked] { box-shadow: inset 0 0 0 5px var(--accent); }
 .mini-check:not(.disabled):hover .box, .mini-radio:not(.disabled):hover .box { box-shadow: inset 0 0 0 1.5px var(--muted); }
 .mini-check:not(.disabled):active .box, .mini-radio:not(.disabled):active .box { box-shadow: inset 0 0 0 1.5px var(--muted); background-color: var(--press); }
@@ -661,7 +680,7 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 /* The dot of a chosen radio is the ink that sits on the accent, as the check's tick is. Without it the dot was whatever lay behind:
    a black hole in dark. A gradient, not a fill, so nothing shows at the ring's outer edge. */
 @media (forced-colors: none) { .mini-radio > .box[data-checked] { background-image: radial-gradient(circle closest-side, var(--on-accent) calc(100% - 4px), transparent calc(100% - 3.5px)); } }
-.mini-check:not(.disabled):hover .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 8%); box-shadow: none; }
+.mini-check:not(.disabled):hover .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 8%); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 .5px rgba(0,0,0,.18); }
 .mini-check:not(.disabled):active .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 16%); box-shadow: none; }
 .mini-radio:not(.disabled):hover .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 8%); }
 .mini-radio:not(.disabled):active .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 16%); background-color: transparent; }
@@ -736,6 +755,12 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .mi:hover:not(:disabled):not([data-keys] *) :not(.mini-opt-lead, .mini-opt-lead *), .mi:focus-visible :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
+/* The row the keys are on is lit in a menu that was opened with the mouse too: in WebKit, focus that a script moves on from a
+   mouse press is not :focus-visible. */
+/* biome-ignore lint/complexity/noImportantStyles: as for the row under the pointer, above */
+[data-keys] .mi:focus { background: var(--accent-fill); color: var(--on-accent, #fff) !important; outline: none; }
+/* biome-ignore lint/complexity/noImportantStyles: as for the row under the pointer, above */
+[data-keys] .mi:focus :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
 .mi:disabled { opacity: var(--op-disabled); }
 .mi-sep { height: 1px; flex: none; margin: 4px 10px; background: var(--hair2); }
 /* A listbox: a field that opens a list whose rows can carry a face and a second line. */
@@ -773,10 +798,12 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-sheet .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
 
 /* ---------------------------------------------------------------- segmented control and tabs (sliding indicators) */
-.mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); flex: none; isolation: isolate; }
+.mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); box-shadow: inset 0 1px 2px rgba(0,0,0,.05), inset 0 0 0 .5px var(--hair-0); flex: none; isolation: isolate; }
 .mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--c-thumb-r, var(--r-sm)); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
   background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mini-seg > button:hover { color: var(--ink); }
+/* A switch that is off is dimmed as a whole; its words are ink first, so they still read (4.5:1, elevation.test.ts). */
+.mini-seg > button:disabled { color: var(--ink); }
 /* Press is a colour on the segment under the pointer, never on the selected one: the thumb slides under it and the segment it lands on
    drops the pressed colour at once (colour only in its transition), so no fade is left over the arriving thumb. */
 .mini-seg > button:active:not([aria-selected="true"]) { background-color: var(--press); }
@@ -793,9 +820,20 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
    border was, so the indicator still sits on it and the scroll box does not clip it. */
 .mini-tabs { position: relative; display: flex; gap: 18px; padding-bottom: 1px; box-shadow: inset 0 -1px 0 var(--hair); max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .mini-tabs::-webkit-scrollbar { display: none; }
+/* A strip that scrolls sideways has no height of its own to defend, so a full sheet or dialog squeezed it to its underline. */
+:is(.mini-sheet, .mini-dialog) .db > .mini-tabs { flex: none; }
 .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); }
+/* A segmented control wider than its place scrolls sideways by itself, with no bar across its words, and its cut edge fades as the tabs' does. */
+.mini-seg { max-width: 100%; }
+.mini-seg[data-more-x] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.mini-seg[data-more-x]::-webkit-scrollbar { display: none; }
+@media (forced-colors: none) {
+  :root:not([data-contrast="more"]) .mini-seg[data-more-x] { --fade-s: 0px; --fade-e: 0px; -webkit-mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent); mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent); }
+  :root:not([data-contrast="more"]) .mini-seg:is([data-more-x="start"], [data-more-x="both"]) { --fade-s: 28px; }
+  :root:not([data-contrast="more"]) .mini-seg:is([data-more-x="end"], [data-more-x="both"]) { --fade-e: 28px; }
+}
 .mini-tabs > button { flex: none; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; border-radius: var(--r-xs); transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mini-tabs > button:hover, .mini-tabs > button[aria-selected="true"] { color: var(--ink); }
 /* The bar is positioned, so it paints over this fill; a selected tab takes no press (the bar already marks it). */
@@ -810,6 +848,13 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 
 /* ---------------------------------------------------------------- empty states and skeletons */
 .mini-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 32px 24px; box-sizing: border-box; max-width: 100%; min-width: 0; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+/* An empty state's icon sits on a small stack of blank sheets: the tile in front, two behind it, a little turned. The sheets are the
+   kit's own raised surface and shadow, drawn under the tile (the stacking context is the empty state's, so they stay inside it). */
+.mini-empty { isolation: isolate; }
+.mini-empty > .mini-tile:first-child, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon] { position: relative; margin: var(--sp-2) 0 var(--sp-15); box-shadow: var(--card-lift); }
+.mini-empty > .mini-tile:first-child::before, .mini-empty > .mini-tile:first-child::after, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon]::before, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon]::after {
+  content: ""; position: absolute; inset: 3px; z-index: -1; border-radius: inherit; background: var(--raised); box-shadow: var(--card-shadow); transform: translate(-13px, 2px) rotate(-11deg); }
+.mini-empty > .mini-tile:first-child::after, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon]::after { transform: translate(13px, 2px) rotate(11deg); }
 .mini-empty .et { font-size: var(--fs-title); font-weight: 600; letter-spacing: var(--track-title); margin-top: 4px; max-width: 100%; overflow-wrap: break-word; }
 .mini-empty .es { color: var(--muted); font-size: var(--fs-body); max-width: min(340px, 100%); line-height: 1.5; overflow-wrap: break-word; }
 .mini-empty .ea { margin-top: 6px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
@@ -878,6 +923,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-toast .ts { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* With a detail line the first line is the title: heavier, and the detail stays one line. */
 .mini-toast .tt:has(.ts) { font-weight: 600; }
+/* That title is cut on its own, so a long name never takes the detail line's place and ends "Mini..." with nothing missing. */
+.mini-toast .tl { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mini-toast.acts .tl { -webkit-line-clamp: 3; }
+.mini-toast .tt:has(> .tl), .mini-toast.acts .tt:has(> .tl) { display: block; }
 /* A toast's `detail` lines (the shell's request cells under Tide): full width under the text, lined up with it, before the actions. */
 .mini-toast:has(> .td) { flex-wrap: wrap; row-gap: 4px; }
 .mini-toast .td { order: 2; flex: 1 0 100%; min-width: 0; padding-left: 25px; color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; }
@@ -1031,6 +1080,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   .row[aria-current]:not([aria-current="false"]), [role="radio"][aria-checked="true"]:not(.mini-radio):not(.mini-switch) { outline: 2px solid Highlight; outline-offset: -2px; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .mi:hover:not(:disabled):not([data-keys] *), .mi:focus-visible { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
+  [data-keys] .mi:focus { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
   .mini-scrim { background: transparent; }
   /* !important: some controls drop the outline for a box-shadow ring (.inp:focus, app chrome), and forced colours strip shadows. */
   :focus-visible, .inp:focus, .mini-check > input:focus-visible + .box, .mini-radio > input:focus-visible + .box { outline: 2px solid Highlight !important; outline-offset: 2px; }
@@ -1111,6 +1161,9 @@ button.collab-pill:active, .presence-more:active { background: color-mix(in srgb
 .collab-pill[data-readonly] { border-style: dashed; }
 .collab-pill[data-copy] { border-style: double; border-width: 3px; }
 .collab-pill[data-compact] { justify-content: center; padding: 0 6px; }
+/* An icon among a toolbar's icons: at rest, with nothing to say, it is as quiet as they are. Read-only, a copy or offline keep the ring. */
+.collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
+button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { background: var(--hover); }
 .collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }

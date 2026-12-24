@@ -12,9 +12,6 @@ const files = [...readCssTree(kit).map((c) => ({ ...c, f: `kit/${c.f}` })), ...r
 
 // A frame pack owns its own feel and this project does not change the other packs; their press scales are a follow-up.
 const PACK_DIR = "shell/frame/frames/";
-// Not a control a person presses: the icon inside a pressed row.
-const ALLOWED = [".sidebar .sb-site:active .sb-site-icon"];
-
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** `file: selector` for every `:active` rule (outside the packs) that scales something by anything but the token. */
@@ -24,7 +21,7 @@ function offenders(records: { f: string; text: string }[]): string[] {
     if (f.startsWith(PACK_DIR)) continue;
     for (const m of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const sel = norm(m[1] ?? "");
-      if (!sel.includes(":active") || ALLOWED.includes(sel)) continue;
+      if (!sel.includes(":active")) continue;
       for (const decl of (m[2] ?? "").split(";")) {
         const [prop, ...rest] = decl.split(":");
         const name = norm(prop ?? "");
@@ -93,10 +90,9 @@ describe("one press scale", () => {
     expect(missingPress([{ f: "kit/x.css", text: ".btn:active { scale: var(--press-scale); }" }])).toEqual([".ib", ".sb-pin"]);
   });
 
-  it("reads the kit and the shell, and the one known icon is the only thing allowed", () => {
+  it("reads the kit and the shell", () => {
     expect(files.some((c) => c.f === "kit/tokens.css")).toBe(true);
     expect(files.some((c) => c.f === "shell/sidebar.css")).toBe(true);
     expect(files.some((c) => c.f.startsWith(PACK_DIR))).toBe(true);
-    expect(ALLOWED).toHaveLength(1);
   });
 });

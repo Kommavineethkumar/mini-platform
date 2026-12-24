@@ -40,7 +40,7 @@ export function useDueAhead({ on, tasks, today, doneColumn }: { on: boolean; tas
   };
 }
 
-export function DueStrip({ due, part }: { due: DueState; /** Other filters are on, so this counts a part of the board. */ part: boolean }) {
+export function DueStrip({ due, part, quiet = false }: { due: DueState; /** Other filters are on, so this counts a part of the board. */ part: boolean; /** Another line above the board has something to say: only the days show. */ quiet?: boolean }) {
   const { ahead, only } = due;
   const days = useRef<HTMLOListElement>(null);
   const shown = !!ahead && (ahead.total > 0 || !!only);
@@ -58,7 +58,7 @@ export function DueStrip({ due, part }: { due: DueState; /** Other filters are o
     return () => ro.disconnect();
   }, [shown]);
   if (!ahead || (!ahead.total && !only)) return null;
-  const words = standsOut(ahead, part);
+  const words = quiet ? "" : standsOut(ahead, part);
   return (
     <section class="due-strip" aria-label="Due dates ahead">
       <ol ref={days} class="due-days" onScroll={cue} aria-label={`Open tasks by due date, the next ${AHEAD_DAYS} days`}>

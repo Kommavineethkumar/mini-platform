@@ -3,6 +3,7 @@
 // It must never take focus from the app or collapse the selection by appearing, and a press on a row must not blur first.
 // Living seams (labs): with the lab on, a text selection also lists "Quote into Notes on the right" for each pane across a seam
 // from it that takes a quote (state/seamQuote.ts); only that press carries the selection, with its source, into that pane.
+// "Add to People" shows only beside someone's contact details, while People is on (state/lassoPeople.ts).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, ListRow, Portal, Spinner, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { visibleActions, type LassoContext } from "../state/lassoActions";
@@ -10,8 +11,11 @@ import {
   AGENT_APP, closeLasso, lassoImmediate, lassoPanelFocused, lassoPrefs, lassoRun, lassoSelection, placePanel, resetLassoRun, runLasso, type LassoSelection, type Side,
 } from "../state/lasso";
 import { BROWSER_APP, labSeams } from "../state/labs";
+import { isAddPerson, peopleTakes } from "../state/lassoPeople";
 import { quoteLabel, quoteTargetName, quoteTargets, runQuote, seamLayout } from "../state/seamQuote";
-import { openCore, openView, toast } from "../state/store";
+import { apps, openCore, openView, toast } from "../state/store";
+import { askWhereFrom, WHERE_FROM_LABEL } from "../state/whereFrom";
+import { intentAsk } from "./IntentChooser";
 import "./lasso.css";
 
 /** After the last selection report, so dragging a selection does not flicker a panel. */
@@ -33,7 +37,11 @@ export function Lasso() {
     const t = setTimeout(() => setShownKey(key), APPEAR_MS);
     return () => clearTimeout(t);
   }, [key]);
-  if (!on || !sel || (!immediate && (!key || key !== shownKey))) return null;
+  // An app asked where to send something ("Send to…" on the same words): the chooser is what the person is on now. The card goes, and
+  // one that opened the chooser itself waits out of sight for the answer.
+  const choosing = !!intentAsk.value;
+  useEffect(() => { if (choosing && lassoRun.peek().status === "idle") closeLasso(); }, [choosing]);
+  if (!on || !sel || choosing || (!immediate && (!key || key !== shownKey))) return null;
   return <Portal><LassoPanel sel={sel} /></Portal>;
 }
 
@@ -43,10 +51,16 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
   const prefs = lassoPrefs.value;
   const run = lassoRun.value;
   const ctx: LassoContext = { kind: sel.kind, text: sel.text, app: sel.app, appName: sel.appName, url: sel.url, title: sel.title };
-  const rows = visibleActions(prefs, ctx);
+  const rows = visibleActions(prefs, ctx).filter((a) => !isAddPerson(a) || peopleTakes(apps.value, sel.app));
   const quotes = labSeams.value && sel.kind === "text" ? quoteTargets(sel.item, seamLayout.value) : [];
-  const count = rows.length + quotes.length;
-  const pick = (i: number) => { const a = rows[i]; if (a) void runLasso(a); else { const q = quotes[i - rows.length]; if (q) void runQuote(q); } };
+  // The app's own answer to "where does this come from", when it said it has one for these words: first, as it is about them alone.
+  const own = sel.kind === "text" && sel.whereFrom && sel.item ? 1 : 0;
+  const count = own + rows.length + quotes.length;
+  const pick = (i: number) => {
+    if (i < own) { void askWhereFrom(); return; }
+    const a = rows[i - own];
+    if (a) void runLasso(a); else { const q = quotes[i - own - rows.length]; if (q) void runQuote(q); }
+  };
   const [active, setActive] = useState(0);
   const [typed, setTyped] = useState("");
   const [pos, setPos] = useState<{ left: number; top: number; side: Side } | null>(null);
@@ -120,12 +134,19 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
         <>
           {count > 0 && (
             <div class="ls-list" role="listbox" aria-label="Shortcuts">
-              {rows.map((a, i) => (
-                <ListRow key={a.id} role="option" data-i={i} selected={i === active} tabIndex={i === active ? 0 : -1} lead={<Icon name={a.icon} size={15} />}
-                  title={a.label} onMouseEnter={() => setActive(i)} onClick={() => void runLasso(a)} />
-              ))}
+              {own > 0 && (
+                <ListRow key="where-from" role="option" data-i={0} selected={active === 0} tabIndex={active === 0 ? 0 : -1} lead={<Icon name="book" size={15} />}
+                  title={WHERE_FROM_LABEL} onMouseEnter={() => setActive(0)} onClick={() => void askWhereFrom()} />
+              )}
+              {rows.map((a, j) => {
+                const i = own + j;
+                return (
+                  <ListRow key={a.id} role="option" data-i={i} selected={i === active} tabIndex={i === active ? 0 : -1} lead={<Icon name={a.icon} size={15} />}
+                    title={a.label} onMouseEnter={() => setActive(i)} onClick={() => void runLasso(a)} />
+                );
+              })}
               {quotes.map((q, j) => {
-                const i = rows.length + j;
+                const i = own + rows.length + j;
                 return (
                   <ListRow key={`quote:${q.item}`} role="option" data-i={i} data-quote={q.side} selected={i === active} tabIndex={i === active ? 0 : -1} lead={<Icon name="move" size={15} />}
                     title={quoteLabel(q, quoteTargetName(q), quotes)} onMouseEnter={() => setActive(i)} onClick={() => void runQuote(q)} />

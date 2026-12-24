@@ -23,6 +23,10 @@ describe("the lines of a message", () => {
   it("does not take the question mark in an address for a question", () => {
     expect(linesOf("The page is https://example.com/a?b=c and it works.").map((l) => l.question)).toEqual([false]);
   });
+  it("leaves a link to an item whole, and does not take it for a question", () => {
+    const link = "mini://open?app=dev.mini.canvas&item=Team%2FQ4%20plan.v2&ws=ws1";
+    expect(linesOf(`Have a look at ${link}. Is it right?`).map((l) => [l.text, l.question])).toEqual([[`Have a look at ${link}.`, false], ["Is it right?", true]]);
+  });
 });
 
 describe("the days a line names", () => {

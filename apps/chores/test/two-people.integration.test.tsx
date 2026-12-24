@@ -1,0 +1,100 @@
+// @vitest-environment happy-dom
+// Two people and one who may only look, with a real Portal and a real Mini each: what one does to a shared chore, and what the
+// other pages then say. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
+import type { Mini } from "@mini/sdk";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import { expect, it, vi } from "vitest";
+import { team, until } from "../../../tools/e2e/two-people";
+import type { SharedValue } from "../src/shared";
+
+const APP = "dev.mini.chores";
+
+/** Chores' own page, on this person's `mini`. Every page has its own copy of the app. */
+async function openChores(mini: Mini) {
+  vi.resetModules();
+  vi.doMock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini }));
+  const [{ App }, { h, render }] = await Promise.all([import("../src/App"), import("preact")]);
+  const root = document.createElement("div");
+  document.body.append(root);
+  render(h(App, {}), root);
+  const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith(name) && !b.disabled);
+  const press = async (name: string) => { (await until(`the button ${name}`, () => button(name))).click(); };
+  await press("Studio");
+  return { root, button, press, says: (words: string) => until(words, () => root.textContent?.includes(words)), close: () => { render(null, root); root.remove(); } };
+}
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank you", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openChores(mini)) }; };
+    const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
+    await vic.says("Nothing is shared yet.");
+
+    await asha.press("Add shared chore");
+    const name = await until("the name field", () => document.querySelector<HTMLInputElement>('[role="dialog"] input'));
+    name.value = "Take out the bins";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    await until("the form to add it", () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); return !document.querySelector('[role="dialog"]'); });
+    for (const p of [ben, vic]) await p.says("Take out the bins");
+    expect(vic.button("Mark Take out the bins done")).toBeUndefined();
+
+    // Both take turns; whoever joined first is next, until they pass it on.
+    await asha.press("Take out the bins");
+    await asha.press("Take turns");
+    await ben.press("Take out the bins");
+    await ben.says("Asha");
+    await ben.press("Take turns");
+    await vic.says("Asha's turn");
+    await asha.press("Pass it on");
+    (await until("Ben in the menu", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === "Ben"))).click();
+    await ben.says("Your turn, passed on by Asha");
+    await vic.says("Ben's turn");
+
+    // Ben does it: the turn is Asha's again, and Asha says thank you.
+    await ben.press("Mark Take out the bins done");
+    await vic.says("last done today by Ben");
+    await vic.says("Asha's turn");
+    await asha.press("Say thanks to Ben");
+    await ben.says("Asha said thank you");
+
+    // It is Asha's turn; she asks for a hand, and Ben does it this time.
+    await asha.press("Ask for a hand");
+    (await until("the button to ask", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Ask"))).click();
+    for (const p of [ben, vic]) await p.says("Asha asks for a hand");
+    expect(vic.button("I’ll do it")).toBeUndefined();
+    await ben.press("I’ll do it");
+    await asha.says("Ben does it for you");
+    await vic.says("Ben does it for Asha");
+    await ben.press("I can’t after all");
+    await asha.press("Never mind");
+    await vic.says("Asha's turn");
+
+    // Asha goes away: the turn is Ben's for everyone, and hers again once she is back.
+    asha.button("Close")?.click();
+    await asha.press("More");
+    (await until("the way to say it", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Say when you are away")))).click();
+    (await until("the days to save", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Save"))).click();
+    await asha.says("You are away until");
+    for (const p of [ben, vic]) await p.says(p === ben ? "Your turn" : "Ben's turn");
+    await asha.press("I’m back");
+    await vic.says("Asha's turn");
+
+    // What Mini on Asha's computer keeps of the list is enough for her morning reminder, which runs without the page.
+    const [{ readCopies }, { entryProblem, waitingFor }] = await Promise.all([import("../src/teamCopy"), import("../src/shared")]);
+    const day = new Date().toISOString().slice(0, 10), [y, ...md] = day.split("-"), later = [Number(y) + 1, ...md].join("-");
+    await until("her turn in Asha's copy", async () => {
+      const [c] = await readCopies<SharedValue>({ cap: asha.mini.cap } as unknown as WorkerCtx, "chores", entryProblem, day);
+      return c?.me === t.of("Asha").id && waitingFor(c.entries, c.me, later) === 1;
+    });
+
+    // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
+    expect(await t.of("Asha").action("chores.team.v1", {})).toMatchObject({ place: "Studio", count: 1, chores: [{ name: "Take out the bins", lastDoneBy: ["Ben"], turn: "You", takeTurns: ["You", "Ben"] }] });
+
+    const room = await vic.mini.collab.room("chores", { presenceMs: 0 });
+    const id = (who: string) => t.of(who).id;
+    const kinds = room.entries().map((e) => [e.id.split(":")[0], e.by]).sort();
+    expect(kinds).toEqual([["c", id("Asha")], ["d", id("Ben")], ["h", id("Asha")], ["t", id("Asha")], ["t", id("Ben")]].sort());
+    room.close();
+    for (const p of [asha, ben, vic]) p.close();
+  } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);

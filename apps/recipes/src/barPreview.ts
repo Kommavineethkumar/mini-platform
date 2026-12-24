@@ -14,17 +14,19 @@
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
 import {
   type Mode, type Recipe, type Routine, type SideEffect,
-  BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, allowed, describeSchedule, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
+  BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, allowed, describeSchedule, describeWhen, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
 import { nextRunOf } from "./skip";
 import { EACH_ASKS, eachAsks, eachLong, whenWords } from "./stepEach";
+import { fillFor, needsEvent } from "./events";
+import { eventOf } from "./when";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
 
 /** A routine as the view lists it: the stored routine, with the host's next run when known. */
 export type DryRoutine = Pick<Routine, "id" | "label" | "recipeId" | "enabled" | "schedule" | "tzOffsetMinutes" | "inputs" | "allow">
-  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil">>
+  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil" | "when" | "triggerOnEvent" | "eventInputs">>
   & { host?: { nextAt?: number | null; pausedReason?: string | null } };
 
 /** What the view holds when the shell asks. */
@@ -48,7 +50,7 @@ export interface RecipesDryContext {
 export type RecipesDryAction = "run" | "routineRun" | "pause" | "resume";
 
 /** What happens to one step: it runs, or why it would not. */
-export type StepFate = "runs" | "unknown" | "notAllowed" | "missing" | "mode" | "asks" | "after";
+export type StepFate = "runs" | "unknown" | "notAllowed" | "missing" | "without" | "mode" | "asks" | "after";
 export interface DryStep { name: string; fate: StepFate; why: string }
 
 /** The agent part of a run, when the recipe has a prompt. */
@@ -129,6 +131,7 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
     const side = OWN_SIDE[step.action] ?? sides.get(step.action);
     if (!side) {
       if (!inventoryKnown) { out.push({ name, fate: "unknown", why: "Recipes hasn't listed the installed apps yet, so it can't tell" }); continue; }
+      if (step.onFail === "carry") { out.push({ name, fate: "without", why: "left out: its app is not installed" }); continue; }
       out.push({ name, fate: "missing", why: "no installed app provides it, so the run would stop here" });
       stopped = true;
       continue;
@@ -144,7 +147,7 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
 
 const stopsEarly = (steps: readonly DryStep[]) => steps.some((s) => s.fate === "missing");
 const countRuns = (steps: readonly DryStep[]) => steps.filter((s) => s.fate === "runs").length;
-const countSkipped = (steps: readonly DryStep[]) => steps.filter((s) => s.fate === "notAllowed" || s.fate === "mode" || s.fate === "asks").length;
+const countSkipped = (steps: readonly DryStep[]) => steps.filter((s) => s.fate === "notAllowed" || s.fate === "without" || s.fate === "mode" || s.fate === "asks").length;
 
 function recipeRun(ask: DryAsk, ctx: RecipesDryContext) {
   const recipes = ctx.recipes;
@@ -214,7 +217,7 @@ function routineRun(ask: DryAsk, ctx: RecipesDryContext) {
     return refused("routineRun", `Its recipe ${q(r.recipeId)} was deleted, so nothing would run and the routine would be paused, saying why.`, `${q(r.label)} would not run: its recipe was deleted`);
   }
   const steps = planSteps(recipe, r.allow ?? [], ctx.actions);
-  const problem = inputProblem(recipe, r.inputs ?? {});
+  const problem = (r.when ? needsEvent(eventOf(r), recipe.inputs, r.inputs ?? {}, fillFor(eventOf(r), recipe.inputs, r.eventInputs)) : null) ?? inputProblem(recipe, r.inputs ?? {});
   const agent: AgentPart = !recipe.prompt.trim() ? "none" : problem || stopsEarly(steps) ? "notReached" : "background";
   const asAsk = (r.createdBy ?? "you") !== "you";
   const bot = r.botTrigger ? short(r.botTrigger.botTitle || "a bot") : null;
@@ -237,7 +240,8 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
   if (!found.routine) return found.refusal;
   const r = found.routine;
   const zone = r.schedule.timeZone;
-  const schedule = describeSchedule(r.schedule);
+  const itself = r.schedule.kind === "event" ? "by itself" : "on its schedule";
+  const schedule = r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule);
   // As the view shows times (the device's offset), with "Today" and "Tomorrow" in lower case to sit inside a sentence.
   const when = (ms: number) => formatWhen(ms, ctx.tz, ctx.now, zone).replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase());
   if (op === "pause") {
@@ -245,8 +249,8 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
     const nextAt = already ? null : (nextRunOf(r, ctx.now) ?? nextOf(r, ctx));
     const run: RecipesDryRun = { kind: "pause", label: r.label, already, next: nextAt === null ? null : when(nextAt), schedule };
     const label = already ? fitLabel(`${q(r.label)} is already paused, so nothing would change`)
-      : nextAt !== null ? fitLabel(`${q(r.label)} would stop running on its schedule, so the run due ${when(nextAt)} would not happen`, `The routine would stop running on its schedule`)
-        : fitLabel(`${q(r.label)} would stop running on its schedule`);
+      : nextAt !== null ? fitLabel(`${q(r.label)} would stop running on its schedule, so the run due ${when(nextAt)} would not happen`, `The routine would stop running ${itself}`)
+        : fitLabel(`${q(r.label)} would stop running ${itself}`);
     return { run, label };
   }
   const already = r.enabled;
@@ -254,8 +258,8 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
   const reason = already ? null : (r.pausedReason ?? r.host?.pausedReason ?? null);
   const run: RecipesDryRun = { kind: "resume", label: r.label, already, next: nextAt === null ? null : when(nextAt), schedule, reason };
   const label = already ? fitLabel(`${q(r.label)} is already on, so nothing would change`)
-    : nextAt !== null ? fitLabel(`${q(r.label)} would run on its schedule again, next ${when(nextAt)}`, `The routine would run on its schedule again`)
-      : fitLabel(`${q(r.label)} would run on its schedule again`);
+    : nextAt !== null ? fitLabel(`${q(r.label)} would run on its schedule again, next ${when(nextAt)}`, `The routine would run ${itself} again`)
+      : fitLabel(`${q(r.label)} would run ${itself} again`);
   return { run, label };
 }
 

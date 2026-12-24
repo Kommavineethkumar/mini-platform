@@ -4,8 +4,8 @@
    something is picked the icon moves over to stand beside it. */
 .file-row.pickable { position: relative; }
 .pick-box { position: absolute; left: 0; top: 0; bottom: 0; width: 30px; display: grid; place-items: center; opacity: 0; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
-.pick-box > i { width: 16px; height: 16px; display: grid; place-items: center; border-radius: var(--r-xs); background: var(--ground); box-shadow: inset 0 0 0 1.5px var(--hair3); /* style-ok: the ring of the kit check box */ }
-.pick-box:hover > i { box-shadow: inset 0 0 0 1.5px var(--muted); /* style-ok: the ring of the kit check box */ }
+.pick-box > i { width: 16px; height: 16px; display: grid; place-items: center; border-radius: var(--r-xs); background: var(--ground); box-shadow: inset 0 0 0 var(--bw-md) var(--hair3); /* style-ok: the ring of the kit check box */ }
+.pick-box:hover > i { box-shadow: inset 0 0 0 var(--bw-md) var(--muted); /* style-ok: the ring of the kit check box */ }
 .pick-box[data-picked] > i { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
 .file-row.pickable:hover .pick-box, .file-row.pickable:focus-visible .pick-box, .file-row.pickable.at-cursor .pick-box, .picking .file-row.pickable .pick-box { opacity: 1; }
 .file-row.pickable:hover > .ficon, .file-row.pickable:focus-visible > .ficon, .file-row.pickable.at-cursor > .ficon { visibility: hidden; }
@@ -36,10 +36,15 @@
 /* A workspace's name can be long: it is cut, and its title has it whole. */
 .pick-acts .pick-share { max-width: 100%; }
 .pick-share > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@container (max-width: 340px) { .pick-acts { display: grid; grid-template-columns: 1fr 1fr; } .pick-acts .pick-share { grid-column: 1 / -1; } }
+@container (max-width: 340px) { .pick-acts { display: grid; grid-template-columns: 1fr 1fr; } .pick-acts .pick-share, .pick-acts .pick-wide { grid-column: 1 / -1; } }
 .pick-result { align-items: flex-start; }
 .pick-result > svg { margin-top: var(--sp-15); }
 .pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: 1.4; overflow-wrap: anywhere; }
+/* With somewhere to go beside its Undo, the words have the first line to themselves. */
+.pick-result.wide { flex-wrap: wrap; }
+.pick-result.wide > .pick-grow { flex: 1 0 calc(100% - 64px); }
+.pick-result.wide > .btn { order: 1; }
+.pick-result.wide > .btn:first-of-type { margin-left: var(--sp-5); }
 .pick-failed { margin: 0 0 var(--sp-05) var(--sp-5); max-height: 9rem; overflow: auto; color: var(--ink2); }
 /* Mini's own fold (.set-disc), not the browser's triangle. */
 .pick-failed > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); cursor: default; border-radius: var(--r-xs); }

@@ -19,7 +19,7 @@
 /* Greeting */
 .home-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); }
 .home-hello { min-width: 0; }
-.home-hi { margin: 0; font-size: calc(var(--fs-head) * 1.3); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.home-hi { margin: 0; font-size: calc(var(--fs-head) * 1.5); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .home-date { margin: var(--sp-1) 0 0; font-size: var(--fs-title); color: var(--muted); }
 
 /* The question */
@@ -47,13 +47,15 @@
 .home-row-title, .home-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-row-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.4; }
 .home-row-sub { font-size: var(--fs-sm); color: var(--muted); line-height: 1.4; font-variant-numeric: tabular-nums; }
+
 /* What a row is doing, in words beside a dot, so it never rests on colour alone. */
 .home-state { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .home-state::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--agent); }
 .home-row:is([data-state="needs"], [data-state="stopped"]) .home-state { color: var(--warn-ink); }
 .home-row:is([data-state="needs"], [data-state="stopped"]) .home-state::before { background: var(--warn); }
-.home-row:is([data-state="done"], [data-state="here"]) .home-state { color: var(--ok-ink); }
-.home-row:is([data-state="done"], [data-state="here"]) .home-state::before { background: var(--ok); }
+.home-row:is([data-state="done"], [data-state="here"], [data-state="live"]) .home-state { color: var(--ok-ink); }
+.home-row:is([data-state="done"], [data-state="here"], [data-state="live"]) .home-state::before { background: var(--ok); }
+.home-row[data-state="soon"] .home-state::before { background: var(--muted); }
 .home-row[data-state="working"] .home-state::before { animation: home-breathe var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
 @keyframes home-breathe { from { opacity: 1; } to { opacity: 0.35; } }
 
@@ -62,6 +64,11 @@
 .home-pairs .home-row { border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .home-pairs .home-row:hover { box-shadow: var(--hover-shadow); }
 .home-pairs .home-row:active { background: color-mix(in srgb, var(--raised), var(--ink) 5%); }
+
+/* The team shelf reads at a glance: one line a thing, its name first and what is said about it at the end. */
+.home-sec[data-home="shelf"] .home-row { min-height: var(--hit); padding-block: var(--sp-15); }
+.home-sec[data-home="shelf"] .home-row-text { flex-direction: row; align-items: baseline; gap: var(--sp-3); }
+.home-sec[data-home="shelf"] .home-row-sub { flex: 1 0 35%; text-align: end; }
 
 /* The apps */
 .home-apps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--sp-12) * 1.5 * var(--text-scale)), 1fr)); gap: var(--sp-2) 0; }

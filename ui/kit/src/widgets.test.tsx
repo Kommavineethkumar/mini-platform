@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
-import { RedactedBody, Ring, WidgetBody, WidgetCard, WidgetDetail, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
+import { ADD_WAIT_MS, RedactedBody, Ring, WidgetBody, WidgetCard, WidgetDetail, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -60,7 +60,7 @@ describe("the split layout", () => {
     expect(glass.querySelector(".wv-value")!.textContent).toBe("3");
     expect(glass.querySelector(".wv-date .wv-accent")!.textContent).toBe("20");
     const solid = root.querySelector(".wg-solid")!;
-    expect([...solid.querySelectorAll(".wv-title")].map((t) => t.textContent)).toEqual(["One", "Two"]); // two-line rows: two fit at m
+    expect([...solid.querySelectorAll(".wv-title")].map((t) => t.textContent)).toEqual(["One", "Two", "Three"]); // two-line rows: three fit at m
   });
 
   it("is one glass slab with a pill header at s", () => {
@@ -74,6 +74,59 @@ describe("the split layout", () => {
     render(<WidgetCard size="l" title="Runs" data={list} body={<p class="mine">Loading</p>} />, root);
     expect(root.querySelector(".mine")).not.toBeNull();
     expect(root.querySelector(".wg")!.hasAttribute("data-split")).toBe(false);
+  });
+});
+
+describe("a large card", () => {
+  const items = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `Task ${i}`, subtitle: "Due today" }));
+  const at = (data: WgData, size: "m" | "l" | "xl" = "l", act = {}) => { render(null, root); render(<WidgetCard size={size} title="Tasks" data={data} act={act} now={new Date(2026, 10, 20, 9).getTime()} />, root); };
+  const titles = () => [...root.querySelectorAll(".wg-solid .wv-title")].map((t) => t.textContent);
+  const form = () => root.querySelector(".wg-solid [data-rows]")?.getAttribute("data-rows");
+
+  it("has its summary across the top, with one thing at the end of the line; medium and extra large keep it at the side", () => {
+    at({ kind: "timeline", items: [{ title: "Review", time: new Date(2026, 10, 20, 16).getTime() }] });
+    expect(root.querySelector(".wg")?.getAttribute("data-wlay")).toBe("top");
+    expect(root.querySelector(".wv-sum-meta")?.children).toHaveLength(1);
+    expect(root.querySelector(".wv-sum-meta")?.textContent).toContain("Next");
+    at({ kind: "list", items: items(2) });
+    expect(root.querySelector(".wv-sum-meta")?.textContent).toContain("20");
+    for (const size of ["m", "xl"] as const) { at({ kind: "list", items: items(2) }, size); expect(root.querySelector(".wg")?.getAttribute("data-wlay")).toBe("side"); }
+  });
+
+  it("gives few rows two lines and many rows one, up to seven", () => {
+    at({ kind: "list", items: items(3) });
+    expect([titles().length, form()]).toEqual([3, "roomy"]);
+    at({ kind: "list", items: items(7) });
+    expect([titles().length, form()]).toEqual([7, "line"]);
+    at({ kind: "list", items: items(9) });
+    expect([titles().length, root.querySelector(".wv-more")?.textContent]).toEqual([6, "+3 more"]);
+    at({ kind: "list", items: items(4) });
+    expect(form()).toBe("two");
+    at({ kind: "list", items: [{ title: "A long title that needs the whole of a second line to be read", subtitle: "Due today" }] });
+    expect(form()).toBe("roomy");
+  });
+
+  it("counts what is left out at the end of the footer line, and does not take a measure for a count", () => {
+    at({ kind: "list", items: items(9), footer: { text: "Open Board" } });
+    expect(root.querySelector(".wv-more")).toBeNull();
+    expect(root.querySelector(".wv-foot-n")?.textContent).toBe(`+${9 - titles().length} more`);
+    at({ kind: "list", value: 25, subtitle: "min left", items: items(2), footer: { text: "Open Capital" } });
+    expect(root.querySelector(".wv-foot-n")).toBeNull();
+  });
+
+  it("draws a ring large under its count, or small beside the rows that are left", () => {
+    at({ kind: "progress", progress: { value: 13, max: 25, label: "12 min left" } });
+    expect(root.querySelectorAll("[role=progressbar]")).toHaveLength(1);
+    expect(root.querySelector(".wg-glass")?.textContent).toContain("13of 25");
+    at({ kind: "progress", progress: { value: 3, max: 5 }, items: [{ title: "Lee" }] });
+    expect(root.querySelector(".wg-glass [role=progressbar]")).not.toBeNull();
+    expect(titles()).toEqual(["Lee"]);
+  });
+
+  it("a card with one row's room shows what is on now, not the first thing of the day", () => {
+    const act = { run: () => true };
+    at({ kind: "timeline", items: [9, 12, 15].map((h) => ({ title: `At ${h}`, time: new Date(2026, 10, 20, h).getTime() - 60 * 60_000 * 2 })), add: { id: "e.add.v1", label: "Add", field: "text" }, actions: [{ id: "e.join.v1", label: "Join" }] }, "m", act);
+    expect(titles()).toEqual(["At 12"]);
   });
 });
 
@@ -114,6 +167,26 @@ describe("bodies", () => {
     render(<WidgetCard size="m" title="Delivered today" data={{ kind: "progress", progress: { value: 3, max: 5 }, items: [{ title: "Lee Wong" }, { title: "Sara Holm" }] }} />, root);
     expect(root.querySelector(".wg-glass")?.textContent).toContain("3 of 5");
     expect(root.querySelector(".wg-solid")?.textContent).toMatch(/Lee Wong.*Sara Holm/);
+  });
+
+  it("lists what a ring counts under it in one pane, with its tick boxes", () => {
+    const run = vi.fn(() => true);
+    render(<WidgetBody rows={4} data={{ kind: "progress", progress: { value: 1, max: 2, label: "1 left today" }, items: [{ title: "Walk", action: { id: "x.tick.v1", label: "Tick", icon: "check" } }] }} act={{ run }} />, root);
+    expect(root.querySelector('[role="progressbar"]')).not.toBeNull();
+    (root.querySelector("button.wv-tick") as HTMLButtonElement).click();
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ id: "x.tick.v1" }));
+  });
+
+  it("counts the rows left out from a list's count, never from a figure of another kind", () => {
+    const items = [{ title: "Trip to Goa" }, { title: "Office closed" }];
+    const more = (data: Partial<WgData>) => { render(<WidgetCard size="m" title="W" data={{ kind: "list", items, ...data }} />, root); return root.querySelector(".wv-more")?.textContent; };
+    expect(more({ value: 9 })).toBe("+7 more");
+    expect(more({ value: 12, unit: "days", subtitle: "days to go" })).toBeUndefined();
+    expect(more({ kind: "timeline", value: 25, subtitle: "min to go" })).toBeUndefined();
+    render(<WidgetCard size="s" title="W" data={{ kind: "list", items, value: 12, unit: "days", subtitle: "days until the trip to Goa" }} />, root);
+    expect(root.querySelector(".wv-mrow")?.textContent).toBe("12days");
+    render(<WidgetCard size="s" title="W" data={{ kind: "list", items, value: "Today", unit: "days", subtitle: "Fri 8 Jan" }} />, root);
+    expect(root.querySelector(".wv-mrow")?.textContent).toBe("TodayFri 8 Jan");
   });
 
   it("keeps what is left readable: beside the ring when a small card has a button, and never said twice", () => {
@@ -288,6 +361,35 @@ describe("doing things in place", () => {
     expect(input.value).toBe("");
   });
 
+  it("lets go of the words after a moment when the action takes long, and offers them back if it fails later", async () => {
+    vi.useFakeTimers();
+    try {
+      const ends: ((ok: boolean) => void)[] = [];
+      const run = vi.fn(() => new Promise<boolean>((r) => ends.push(r)));
+      render(<WidgetBody data={{ kind: "list", items: [], add: { id: "a.ask.v1", label: "Ask the agent", field: "text" } }} act={{ run }} />, root);
+      const input = root.querySelector<HTMLInputElement>(".wv-add input") as HTMLInputElement;
+      const step = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+      const ask = async (v: string) => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); await step(1); root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await step(1); };
+      const word = () => root.querySelector(".wv-add button:last-of-type")?.textContent;
+      await ask("Plan the trip");
+      expect([input.value, input.readOnly, word()]).toEqual(["Plan the trip", true, "Sending…"]);
+      await step(ADD_WAIT_MS + 10);
+      expect([input.value, input.readOnly, input.placeholder]).toEqual(["", false, "Sent. Working on it."]);
+      expect(root.querySelector(".wv-add [aria-live]")?.textContent).toBe("Sent. It goes on in the background.");
+      ends[0]?.(false); await step(1);
+      expect([input.value, input.placeholder]).toEqual(["Plan the trip", "Ask the agent"]);
+      // It fails while the next words are being typed: those stay, and the first ones are one press away.
+      root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await step(ADD_WAIT_MS + 10);
+      input.value = "Something else"; input.dispatchEvent(new Event("input", { bubbles: true })); await step(1);
+      ends[1]?.(false); await step(1);
+      expect(input.value).toBe("Something else");
+      const back = [...root.querySelectorAll<HTMLButtonElement>(".wv-add button")].find((b) => b.textContent === "Bring back") as HTMLButtonElement;
+      expect(back.title).toBe("Not sent: Plan the trip");
+      back.click(); await step(1);
+      expect(input.value).toBe("Plan the trip");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("a medium card gives up a row for a box, and another when it has buttons too", () => {
     const items = ["A", "B", "C"].map((title) => ({ title, subtitle: "Today" }));
     const add = { id: "t.add.v1", label: "Add", field: "title" }, actions = [{ id: "t.join.v1", label: "Join" }];
@@ -305,8 +407,69 @@ describe("doing things in place", () => {
     }
   });
 
+  it("keeps the keyboard: on the button while it works, then on the next row's tick when the row has gone", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    const row = (id: string) => ({ id, title: id, action: { id: "t.done.v1", label: "Mark done", icon: "check" } });
+    let end = () => {};
+    const run = vi.fn(() => new Promise<void>((r) => { end = r; }));
+    const draw = (ids: string[]) => render(<WidgetBody data={{ kind: "list", items: ids.map(row) }} act={{ run }} />, root);
+    draw(["a", "b"]);
+    await tick();
+    const first = root.querySelector<HTMLButtonElement>("button.wv-tick") as HTMLButtonElement;
+    first.focus(); first.click(); await tick();
+    first.click(); await tick();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(first.disabled).toBe(false);
+    expect(first.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(first);
+    draw(["b"]); end(); await tick(); await tick();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Mark done: b");
+    vi.restoreAllMocks();
+  });
+
+  it("the box lets a dialog have Tab, and Escape once it is empty; Escape while composing clears nothing", async () => {
+    render(<WidgetBody data={{ kind: "list", items: [], add: { id: "t.add.v1", label: "Add a task", field: "title" } }} act={{ run: () => true }} />, root);
+    const input = root.querySelector("input") as HTMLInputElement;
+    const heard: string[] = [];
+    const on = (e: KeyboardEvent) => { heard.push(e.key); };
+    document.addEventListener("keydown", on);
+    const press = async (key: string, init: KeyboardEventInit = {}) => { input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })); await tick(); };
+    await press("a"); await press("Tab"); await press("Escape");
+    expect(heard).toEqual(["Tab", "Escape"]);
+    input.value = "x"; input.dispatchEvent(new Event("input", { bubbles: true })); await tick();
+    await press("Escape", { isComposing: true });
+    expect(input.value).toBe("x");
+    await press("Escape");
+    expect(input.value).toBe("");
+    expect(heard).toHaveLength(2);
+    document.removeEventListener("keydown", on);
+  });
+
   it("offers no box where nothing can be pressed", () => {
     render(<WidgetBody data={{ kind: "list", items: [{ title: "A" }], add: { id: "t.add.v1", label: "Add", field: "title" } }} />, root);
     expect(root.querySelector("form")).toBeNull();
+  });
+});
+
+describe("rows held back", () => {
+  const rows = Array.from({ length: 6 }, (_, i) => ({ title: `Row ${i + 1}` }));
+  const shown = () => root.querySelectorAll(".wv-title").length;
+  const draw = (d: Partial<WgData>, open: boolean, toggle = vi.fn()) => { render(<WidgetBody data={{ kind: "list", items: rows, ...d }} rows={4} unfold={{ open, toggle }} />, root); return toggle; };
+
+  it("are a button that says how many, and stay in the same place to fold again", () => {
+    const toggle = draw({}, false), more = root.querySelector<HTMLButtonElement>("button.wv-more")!;
+    expect([shown(), more.textContent, more.getAttribute("aria-expanded")]).toEqual([4, "Show 2 more", "false"]);
+    more.click();
+    expect(toggle).toHaveBeenCalledTimes(1);
+    draw({}, true);
+    expect([shown(), root.querySelector("button.wv-more")]).toEqual([6, more]);
+    expect(more.textContent).toBe("Show fewer");
+  });
+
+  it("are counted in words where the app never sent them, and no button shows for nothing", () => {
+    draw({ value: 20 }, true);
+    expect([shown(), root.querySelector("div.wv-more")?.textContent]).toEqual([6, "+14 more"]);
+    draw({ items: rows.slice(0, 3) }, false);
+    expect(root.querySelector(".wv-more")).toBeNull();
   });
 });

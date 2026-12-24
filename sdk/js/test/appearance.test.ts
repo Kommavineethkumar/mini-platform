@@ -88,6 +88,18 @@ describe("the appearance message", () => {
     expect(root.attrs.size).toBe(0);
   });
 
+  it("a theme that changes while the page is open takes the first frame's colour scheme with it", async () => {
+    const { shell, root } = await ready();
+    const style = root.style as unknown as { colorScheme?: string };
+    shell.send({ type: "theme", theme: "light" });
+    await tick();
+    expect(style.colorScheme).toBeUndefined(); // a page without the boot script keeps its own style sheet's
+    style.colorScheme = "light";
+    shell.send({ type: "theme", theme: "dark" });
+    await tick();
+    expect(style.colorScheme).toBe("dark");
+  });
+
   it("a root without style or attributes (a stubbed DOM) is left alone", async () => {
     const shell = makeShell();
     const mini = createMini({ bridge: shell.bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root: fakeRoot() });

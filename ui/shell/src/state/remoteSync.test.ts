@@ -4,7 +4,7 @@ import type { PresentedActivity } from "@mini/sdk/island";
 import type { MiniEvent, AudienceContext } from "@mini/types";
 import { REMOTE_APP_ID, type ShellRemoteCommand } from "../../../../apps/remote/src/protocol";
 import { CORE, type ViewItem } from "./layout";
-import { buildRemoteState, lastActiveNonRemoteAppId, parseShellRemoteCommand, remoteStateSignature, type RemoteSyncInput } from "./remoteSyncModel";
+import { buildRemoteState, lastActiveNonRemoteAppId, parseShellRemoteCommand, remoteStateSignature, sharedOnShow, type RemoteSyncInput } from "./remoteSyncModel";
 import { buildPresented } from "./islandActivities";
 
 const effectDisposers = vi.hoisted(() => new Set<() => void>());
@@ -28,6 +28,29 @@ const input = (patch: Partial<RemoteSyncInput> = {}): RemoteSyncInput => ({
   focused: view("editor"), focusedItemId: "editor", titles: {},
   activities: [], statusItems: [], nameOf: (id) => id.toUpperCase(),
   locked: false, widgetsWhenLocked: "redact", presenting: false, ...patch,
+});
+
+describe("the team's items on show", () => {
+  const at = (itemId: string, project?: string) => ({ itemId, appId: "dev.mini.canvas", viewId: "board", key: `k_${itemId}`, title: `Board ${itemId}`,
+    scope: { kind: "project", key: "j", account: "acc", orgId: "o1", workspaceId: "acc/w1", ...(project ? { projectId: project } : {}) } }) as unknown as import("./sharedItems").SharedView;
+  it("keeps the item in front while a pane that shows none has the focus, and moves on with the next item", () => {
+    const views = [at("a", "p1"), at("b", "p1")];
+    const first = sharedOnShow(views, "b", null);
+    expect(first.shared).toEqual([
+      { app: "dev.mini.canvas", view: "board", key: "k_b", title: "Board b", front: true, account: "acc", org: "o1", workspace: "acc/w1", project: "p1" },
+      { app: "dev.mini.canvas", view: "board", key: "k_a", title: "Board a", account: "acc", org: "o1", workspace: "acc/w1", project: "p1" },
+    ]);
+    expect(sharedOnShow(views, "agent", first.last).shared[0]).toMatchObject({ key: "k_b", front: true });
+    expect(sharedOnShow(views, "a", first.last).shared[0]).toMatchObject({ key: "k_a", front: true });
+    // The one that was in front is closed: nothing is "this" until the person is in one again.
+    expect(sharedOnShow([views[0]], "agent", first.last)).toEqual({ shared: [expect.not.objectContaining({ front: true })], last: null });
+  });
+  it("says nothing of them on a locked screen", () => {
+    const { shared } = sharedOnShow([at("a")], "a", null);
+    expect(buildRemoteState(input({ shared }), null).shared).toEqual(shared);
+    expect(buildRemoteState(input({ shared, locked: true }), null)).not.toHaveProperty("shared");
+    expect(buildRemoteState(input({ shared: [] }), null)).not.toHaveProperty("shared");
+  });
 });
 
 describe("Touch Bar follow target", () => {
@@ -228,6 +251,31 @@ vi.mock("./runCardStore", async () => {
   const { signal } = await import("@preact/signals");
   return { runCardDigest: signal(null), takeRunCardFromPhone: vi.fn(async () => {}), wireRunCard: vi.fn() };
 });
+// Today on your phone is its own store (phoneTodayStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./phoneTodayStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phoneTodayDigest: signal(null), takeTodayFromPhone: vi.fn(), wirePhoneToday: vi.fn() };
+});
+// Send to my phone is its own store (toPhoneStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./toPhoneStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { toPhoneDigest: signal(null), takeToPhone: vi.fn(), wireToPhone: vi.fn() };
+});
+// The pad an app puts on the phone is its own store (phonePadStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./phonePadStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phonePadDigest: signal(null), takePadFromPhone: vi.fn() };
+});
+// "From your team" on the phone is its own store too (phoneTeam.ui.test.ts).
+vi.mock("./phoneTeam", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phoneTeamDigest: signal(null), takeTeamFromPhone: vi.fn(async () => {}) };
+});
+// So is "Your status" on the phone (phoneStatus.ui.test.ts).
+vi.mock("./phoneStatus", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phoneStatusDigest: signal(null), takeStatusFromPhone: vi.fn(async () => {}) };
+});
 vi.mock("../api/client", () => ({ req: transport.req, HostError: transport.HostError }));
 vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
 vi.mock("../frame/voice/routeEnv", () => ({ routeEnv: {
@@ -385,6 +433,33 @@ describe("reactive bridge", () => {
     expect(store.openView).not.toHaveBeenCalled();
     (say.sayDigest as unknown as { value: unknown }).value = null;
   });
+  it("hands Send to my phone's messages (focus_app core/tophone) to its store on the desktop only, with the host's word on who sent them, opening nothing", async () => {
+    const { store, send } = await setup();
+    const phone = await import("./toPhoneStore");
+    expect(phone.wireToPhone).toHaveBeenCalledTimes(1);
+    const params = { tophone: 1, kind: "takeback", id: "tp_1" };
+    send({ op: "focus_app", appId: "core", viewId: "tophone", params, openIfClosed: false });
+    expect(phone.takeToPhone).toHaveBeenLastCalledWith(params, false);
+    send({ op: "focus_app", appId: "core", viewId: "tophone", params, openIfClosed: false, via: "paired" });
+    expect(phone.takeToPhone).toHaveBeenLastCalledWith(params, true);
+    // A word the host never says reads as this computer; the host's own word is nothing anyone sent.
+    send({ op: "focus_app", appId: "core", viewId: "tophone", params, openIfClosed: false, via: "host" });
+    expect(phone.takeToPhone).toHaveBeenCalledTimes(2);
+    (phone.toPhoneDigest as unknown as { value: unknown }).value = { v: 1, items: [], done: [{ id: "tp_1", phone: "iPhone", at: 1 }] };
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.tophone", tophone: { v: 1 } }] });
+    // A Mini Relay shell never takes one and never publishes one.
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    store.relayFollowHostApps.value = true;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    send({ op: "focus_app", appId: "core", viewId: "tophone", params, openIfClosed: false });
+    send({ op: "focus_app", appId: "core", viewId: "tophone", params, targetRelaySession: "mrs_1" });
+    expect(phone.takeToPhone).toHaveBeenCalledTimes(2);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    (phone.toPhoneDigest as unknown as { value: unknown }).value = null;
+  });
   it("hands a move or click from the phone (focus_app core/remotehand) to the remote hand on the desktop only, opening nothing, and publishes its state", async () => {
     const { store, send } = await setup();
     const hand = await import("./remoteHandStore");
@@ -448,6 +523,92 @@ describe("reactive bridge", () => {
     expect(cards.takeRunCardFromPhone).toHaveBeenCalledTimes(1);
     expect(store.openView).not.toHaveBeenCalled();
     (cards.runCardDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands a press on an app's pad (focus_app core/phonepad) over only from a paired phone, opening nothing, and publishes the pad", async () => {
+    const { store, send } = await setup();
+    const pads = await import("./phonePadStore");
+    const params = { phonepad: 1, pad: "p-1", press: "next", cmd: "c1" };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "phonepad", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(pads.takePadFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(pads.takePadFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    const digest = { v: 1, id: "p-1", app: "Canvas", pad: { title: "Launch", next: true } };
+    (pads.phonePadDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.phonepad", phonepad: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (pads.phonePadDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands what the person says of themselves (focus_app core/mystatus) over only from a paired phone, opening nothing, and publishes it", async () => {
+    const { store, send } = await setup();
+    const status = await import("./phoneStatus");
+    const params = { mystatus: 1, place: "p-1", press: "clear", cmd: "c1" };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "mystatus", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(status.takeStatusFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(status.takeStatusFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    const digest = { v: 1, place: "p-1", words: "Out today", ready: [], who: "", last: null };
+    (status.phoneStatusDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.mystatus", mystatus: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (status.phoneStatusDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands an answer to a teammate (focus_app core/team) over only from a paired phone, opening nothing, and publishes what waits", async () => {
+    const { store, send } = await setup();
+    const team = await import("./phoneTeam");
+    const params = { team: 1, item: "t-1", press: "reply", cmd: "c1" };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "team", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(team.takeTeamFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(team.takeTeamFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    const digest = { v: 1, items: [], count: 1, locked: true, last: null };
+    (team.phoneTeamDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.team", team: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (team.phoneTeamDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands a look, a tick or an open (focus_app core/today) over only from a paired phone, opening nothing itself, and publishes the day", async () => {
+    const { store, send } = await setup();
+    const today = await import("./phoneTodayStore");
+    const params = { today: 1, kind: "tick", id: "a1" };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "today", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(today.takeTodayFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(today.takeTodayFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    const digest = { v: 1, day: "2026-12-24", events: [], more: 0, due: [], dueMore: 0, silent: [] };
+    (today.phoneTodayDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.today", today: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (today.phoneTodayDigest as unknown as { value: unknown }).value = null;
   });
   it("isolates host and Mini Relay view commands unless Follow App Opens is enabled", async () => {
     const { store, send } = await setup();

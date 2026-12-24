@@ -116,6 +116,23 @@ describe("the undo bar after a delete", () => {
     expect(root.querySelector(".tb-sr")?.textContent).toContain(`${first.title} is back on the board`);
   });
 
+  it("asks about a Delete pressed the moment the task opens", async () => {
+    await mount({ workspace: WS } as Ctx);
+    const id = must(stored().tasks[0]).id;
+    // As the sheet is drawn, before the frame that follows it: outside `act`, which would run every effect first.
+    const pressed = new Promise<void>((done) => {
+      const seen = new MutationObserver(() => {
+        const del = buttons(document.querySelector(".mini-sheet") ?? root, "Delete");
+        if (del) { seen.disconnect(); del.click(); done(); }
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+    });
+    must(card(id)).click();
+    await pressed;
+    await settle();
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("Delete this task?");
+  });
+
   it("keeps offering it when it could not be saved", async () => {
     await mount({ workspace: WS } as Ctx);
     const id = must(stored().tasks[0]).id;

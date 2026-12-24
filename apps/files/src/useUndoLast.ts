@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { api, explain } from "./api";
+import { inOneLine } from "./keepfolder/keep";
 import { afterUndo, holdChange, lastChange, takeAway, takeBack, undoneWords, type Change, type HeldChange, type UndoSteps } from "./undoLast";
 
 /** The button's label; the shell sends it back as `toast.action`. */
@@ -21,13 +22,15 @@ export interface UndoHost {
   gone: (path: string) => void;
   /** The open file has edits that are not saved, so it is not taken away. */
   holdsDraft: (path: string) => boolean;
+  /** Files put back from a kept folder are as they were before: these changed on disk, and these are gone again. */
+  changed: (back: readonly string[], gone: readonly string[]) => void;
   /** All of it is back. */
   done: (change: Change, path: string) => void;
 }
 
 const typing = (target: EventTarget | null) => target instanceof Element && !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])");
 
-export function useUndoLast(host: UndoHost): { did: (change: Change, words: string) => void; /** The button on that line was pressed (`command toast.action`). */ pressed: () => void } {
+export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside them; left out where the view has its own line and Undo. */ did: (change: Change, words?: string) => void; /** The button on that line was pressed (`command toast.action`). */ pressed: () => void } {
   const now = useRef(host);
   now.current = host;
   const held = useRef<HeldChange[]>([]);
@@ -52,6 +55,19 @@ export function useUndoLast(host: UndoHost): { did: (change: Change, words: stri
         if (!current()) return;
         mini.ui.toast(undoneWords(change, ""));
         now.current.done(change, "");
+        return;
+      }
+      if (change.kind === "putBack") {
+        const edited = change.paths.find(now.current.holdsDraft);
+        if (edited) throw new Error(`Save or discard your edits to ${edited} first, then undo.`);
+        let out: Awaited<ReturnType<typeof api.undoPutBack>>;
+        try { out = await api.undoPutBack(change.id); }
+        catch (error) { throw new Error(`Undo did not finish. ${explain(error)}`); }
+        finally { held.current = held.current.filter((h) => h !== last); }
+        if (!current()) return;
+        if (typeof out?.text !== "string") throw new Error("Files could not confirm the undo. Check the folder before trying again.");
+        mini.ui.toast(inOneLine(out));
+        now.current.changed(out.back, out.gone);
         return;
       }
       let path: string, reached: string | undefined;
@@ -85,7 +101,7 @@ export function useUndoLast(host: UndoHost): { did: (change: Change, words: stri
     pressed: () => { if (!latest.current()) mini.ui.toast("There is nothing left to undo here."); },
     did: (change, words) => {
       held.current = holdChange(held.current, change, now.current.workspace, Date.now());
-      mini.ui.toast(words, UNDO);
+      if (words) mini.ui.toast(words, UNDO);
     },
   };
 }

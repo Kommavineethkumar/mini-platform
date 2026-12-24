@@ -4,7 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { relativeTime } from "../core";
 import { focusFell } from "../focus";
 import { type Ask, ASKS_SHOWN, dueWords, type Need, openNeeds } from "./asks";
-import type { SharedFile } from "./shelf";
+import { useLooking } from "./said";
+import type { Mark, SharedFile } from "./shelf";
+
+export const MarkWord = ({ mark }: { mark: Mark }) => <span class="shelf-mark"><i aria-hidden="true" />{mark}</span>;
 
 export interface NeededHost {
   me: string | undefined;
@@ -17,6 +20,10 @@ export interface NeededHost {
   /** This person may also take away what someone else asked. */
   mayRemove: boolean;
   words: (e: unknown) => string;
+  /** Not on this person's screen before this visit. */
+  isNew: (need: Need) => boolean;
+  /** These are on screen now. */
+  look: (needs: Need[]) => void;
 }
 
 export function Needed({ host, needs, now, onOpen }: { host: NeededHost; needs: Need[]; now: number; onOpen: (file: SharedFile) => void }) {
@@ -32,6 +39,9 @@ export function Needed({ host, needs, now, onOpen }: { host: NeededHost; needs: 
   useListMotion(list, shown.map((n) => n.ask.id));
   // Taking a request back takes the pressed button away: the keyboard goes on from Undo.
   useLayoutEffect(() => { if (focusFell()) (undo.current ?? box.current)?.focus({ preventScroll: true }); }, [needs.length, gone]);
+
+  const looking = useLooking(), fresh = shown.filter(host.isNew);
+  useEffect(() => { if (looking && fresh.length) host.look(fresh); }, [looking, fresh.map((n) => n.ask.id).join(" ")]);
 
   const run = async (work: () => Promise<void>, then?: () => void) => {
     if (busy) return;
@@ -52,6 +62,7 @@ export function Needed({ host, needs, now, onOpen }: { host: NeededHost; needs: 
       return <li key={ask.id} data-flip-key={ask.id} class="shelf-ask">
         <strong title={ask.what}>{ask.what}</strong>
         {files.length === 0 && <small>{who} · {need.sending ? "Sending…" : due ? <span class={due.late ? "late" : due.words === "Today" ? "soon" : undefined}>{due.words}</span> : relativeTime(ask.at, now)}</small>}
+        {host.isNew(need) && <MarkWord mark="New" />}
         {files.map((file) => <button key={file.id} type="button" class="shelf-link" onClick={() => onOpen(file)}>{file.by.id === host.me ? "You" : file.by.name} shared {file.name} for {mine ? "you" : ask.by.name}</button>)}
         {can && <div class="shelf-ask-acts">
           {!files.length && !mine && host.answer && <Button size="sm" disabled={off} haspopup="dialog" label={`Share a file for this: ${ask.what}`} onClick={() => host.answer?.(ask)}>Share a file for this…</Button>}

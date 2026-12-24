@@ -28,7 +28,8 @@ const apiMocks = vi.hoisted(() => ({
 const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: unknown) => void>(), contexts: new Set<(a: unknown) => void>(), params: {} as Record<string, unknown>, slot: "pane", width: 1100, client: null as KeptClient | null }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("../src/kept/host", () => ({ keptClient: () => sdk.client }));
-vi.mock("@mini/sdk", () => ({
+vi.mock("@mini/sdk", async (real) => ({
+  ...(await real<typeof import("@mini/sdk")>()),
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, get slot() { return sdk.slot; } },
     on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); if (name === "context") sdk.contexts.add(cb); return () => { sdk.contexts.delete(cb); }; }, handle: () => () => {}, sidebar: { on: () => () => {} },

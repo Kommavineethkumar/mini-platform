@@ -11,7 +11,7 @@
 // the bar runs the action as before, through the usual path.
 //
 // Since one undo came to Files (undo.ts), the strip also says whether Undo in the bar can take the change back (`dryUndo`),
-// so the look before the press says what the safety net after it is, and that a new file can't be taken away.
+// so the look before the press says what the safety net after it is.
 //
 // Round two hundred and ninety-three (Stain): a restore's lines are drawn from the comparison the person opened in Checkpoints,
 // read backwards (`changeFromDiff`'s `reverse`). That comparison runs from the checkpoint to the file as it is now, so its
@@ -305,6 +305,7 @@ export function dryRowMark(run: FilesDryRun | null, folder: string): DryRowMark 
   }
 }
 
+const NEW_UNDO = "For 10 minutes, Undo in the bar can move the new file to Trash, if nothing else changes it first.";
 /**
  * Whether Undo in the bar could take the change back (undo.ts), or null when there is nothing to say (nothing would change,
  * or Files would refuse). The undo is kept only for a change run from the bar, the only place this strip shows.
@@ -312,10 +313,10 @@ export function dryRowMark(run: FilesDryRun | null, folder: string): DryRowMark 
 export function dryUndo(run: FilesDryRun): string | null {
   switch (run.kind) {
     case "rename": return run.state === "ok" || run.state === "unseen" ? "For 10 minutes, Undo in the bar can rename it back, if the old name is still free." : null;
-    case "create": return run.state === "taken" ? null : "Undo in the bar can't take a new file away.";
+    case "create": return run.state === "taken" ? null : NEW_UNDO;
     case "write":
       if (run.state === "same") return null;
-      if (run.state === "new") return "Undo in the bar can't take a new file away.";
+      if (run.state === "new") return NEW_UNDO;
       if (!run.checkpoint) return "With no checkpoint kept first, Undo in the bar can't take this write back.";
       return run.state === "unseen"
         ? "If the file is already there, Undo in the bar can put it back from that checkpoint for 10 minutes, if nothing else changes it first."

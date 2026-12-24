@@ -3,8 +3,10 @@
 // all this is frame/Lasso.tsx. Every side effect goes through `LassoDeps`, so the run logic is tested without a shell.
 import { signal } from "@preact/signals";
 import type { InvokeRequest, InvokeResponse, LassoRunAction } from "@mini/types";
+import { parseSelectionWords, SELECTION_WORDS, type SelectionWords } from "@mini/sdk";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain } from "../api/client";
+import { callFrame, frameById } from "../frame/bridge";
 import { sendIntent } from "../frame/IntentChooser";
 import {
   actionInputFor, BUILTIN_ACTIONS, DEFAULT_PREFS, freeTextPrompt, LASSO_KEY, parsePrefs, promptFor, serializePrefs, urlFor,
@@ -64,6 +66,8 @@ export interface LassoSelection {
    * where it came from" hands it back to that pane alone, on the person's press.
    */
   place?: SeamPlace;
+  /** The app can show where these words come from; the card then has a row for it (`askWhereFrom`). */
+  whereFrom?: true;
 }
 
 export const lassoSelection = signal<LassoSelection | null>(null);
@@ -168,18 +172,29 @@ export interface LassoDeps {
   openUrl(url: string): boolean;
   /** Deliver an intent as the app the selection came from (frame/IntentChooser.tsx: handlers, remembered choice, approvals). */
   /** `place` (Living seams): where in its app the selection was made, ids only, for the seam's "Go to where it came from". */
-  sendIntent(from: string, intent: string, data: Record<string, unknown>, handler?: string, fromItem?: string, place?: SeamPlace): Promise<{ ok: boolean }>;
+  sendIntent(from: string, intent: string, data: Record<string, unknown>, handler?: string, fromItem?: string, place?: SeamPlace, choose?: boolean): Promise<{ ok: boolean }>;
+  /** The selected words as the app they are in keeps them, with the way back to them; null when it has nothing to add. */
+  words(item: string, app: string): Promise<SelectionWords | null>;
   invoke(r: InvokeRequest): Promise<InvokeResponse>;
   agentInstalled(): boolean;
   /** How long an answer in the panel may take, ms. */
   timeoutMs: number;
 }
 
+/** How long the app has to give its own words; past it the plain ones go. */
+const WORDS_MS = 1500;
+
 export const realDeps: LassoDeps = {
   copy: (text) => navigator.clipboard.writeText(text),
   toast: (text, opts) => { toast(text, opts); },
   openUrl: (url) => openUrl(url),
-  sendIntent: (from, intent, data, handler, fromItem, place) => sendIntent(from, intent, data, false, handler, fromItem, place),
+  sendIntent: (from, intent, data, handler, fromItem, place, choose = false) => sendIntent(from, intent, data, choose, handler, fromItem, place),
+  words: async (item, app) => {
+    const ctx = frameById(item);
+    if (!ctx?.ready || ctx.appId !== app) return null;
+    const got = await callFrame(ctx, SELECTION_WORDS, {}, WORDS_MS);
+    return got.error ? null : parseSelectionWords(got.output);
+  },
   invoke: (r) => api.invoke(r),
   agentInstalled: () => !!appById.value.get(AGENT_APP)?.enabled,
   timeoutMs: 120_000,
@@ -222,10 +237,15 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
       show({ status: "running", label });
       // `share.text` (the "Save to Notes" sheet, or any app that takes text) names where the text came from: the page or file's
       // title and the app, so the sheet cites it; the title is never made up from the text. Other intents keep their shape.
-      const data: Record<string, unknown> = run.intent === "share.text"
+      // "Send to…" asks the app for the words as it keeps them: a checklist with its boxes, and the way back (CONTRACT § 5).
+      const own = run.choose && run.intent === "share.text" && sel.item ? await d.words(sel.item, sel.app).catch(() => null) : null;
+      if (!live()) return;
+      const data: Record<string, unknown> = own ? { ...own, ...(!own.title && sel.title?.trim() ? { title: sel.title.trim() } : {}), ...(sel.url ? { url: sel.url } : {}), ...(sel.appName ? { app: sel.appName } : {}) }
+        : run.intent === "share.text"
         ? { text: sel.text, ...(sel.title?.trim() ? { title: sel.title.trim(), sourceTitle: sel.title.trim() } : {}), ...(sel.url ? { url: sel.url } : {}), ...(sel.appName ? { app: sel.appName } : {}) }
         : { text: sel.text, title: noteTitle(sel), ...(sel.url ? { url: sel.url } : {}) };
-      await (sel.item && sel.place ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place)
+      await (run.choose ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place, true)
+        : sel.item && sel.place ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place)
         : sel.item ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item) : d.sendIntent(sel.app, run.intent, data, run.handler));
       finish();
       return;

@@ -3,10 +3,13 @@ import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./ui/App";
 import { Sidebar } from "./ui/Sidebar";
-import { explain } from "./ui/api";
+import { api, explain } from "./ui/api";
+import { watchRunStop } from "./ui/runStop";
 import { watchPointParts } from "./pointParts";
 import "./ui/styles.css";
 
+// Before `mini.ready()`: a press on Stop can open Recipes, and the command comes right after the view is ready.
+watchRunStop(mini, api.stopRun, (text) => mini.ui.toast(text));
 const root = document.getElementById("app")!;
 mini.ready().then(
   (init) => {

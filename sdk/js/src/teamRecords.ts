@@ -13,7 +13,7 @@ import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabRole, typ
 import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
 import { CollabConflictError, CollabError, MiniApiError } from "./errors";
-import { isRecord } from "./protocol";
+import { isRecord, sameData } from "./protocol";
 
 export type RecordValue = Record<string, unknown>;
 /** `at`: when it was last changed, where the store knows. It is not part of the value: two people's edits of one record would otherwise always collide on it. */
@@ -63,6 +63,13 @@ export interface TeamRecords {
   store(table: string): RecordStore;
   /** One change, sent now or not at all: it settles only once the Portal has it. For a caller that is told the outcome. */
   now(table: string, id: string, value: RecordValue | null): Promise<void>;
+  /**
+   * Many changes at once, for a caller that says how it went. Refused whole when they do not fit or cannot go out now; `saved`
+   * hears which ones the Portal has, by their place, also when a later part fails.
+   */
+  many(table: string, ops: { id: string; value: RecordValue | null; base?: RecordValue }[], saved: (index: number) => void): Promise<void>;
+  /** Records a shared table takes. */
+  readonly room: number;
   /** Who uses the app here, as the workspace knows them. */
   me(): { id: string; name: string };
   /** Who uses the shared records and may change them, by name. Nobody while the records are private. */
@@ -128,15 +135,6 @@ function readPeople(entries: unknown): Record<string, string> {
     if (name) out[id.slice(PERSON.length)] = name;
   }
   return out;
-}
-
-/** The same data, whatever order its fields come in. */
-function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
-  if (!isRecord(a) || !isRecord(b) || Array.isArray(a) || Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => same(a[k], b[k]));
 }
 
 /** The whole workspace, also when the app is open in one of its projects: a table is shared with the workspace. */
@@ -570,12 +568,31 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         try { const g = await request<Record<string, unknown>>("GET", path(s, roomName(t))); doc = isRecord(g.doc) ? g.doc : g; } catch { throw unsure; }
         const there = isRecord(doc.entries) ? doc.entries[id] : undefined, at = isRecord(there) && typeof there.seq === "number" ? there.seq : 0;
         const live = isRecord(there) && there.tomb !== true;
-        if (value ? live && at > seq && same(there.value, value) : !live) return shown(at);
+        if (value ? live && at > seq && sameData(there.value, value) : !live) return shown(at);
         throw unsure;
       }
       if (Array.isArray(r.applied) && r.applied.length === 1) { const a = r.applied[0] as { seq?: unknown }; return shown(typeof a.seq === "number" ? a.seq : seq); }
       const code = Array.isArray(r.rejected) && isRecord(r.rejected[0]) ? String(r.rejected[0].code) : "";
       throw new Error(code === "conflict" ? CHANGED_FIRST : code === "forbidden" ? READ_ONLY : "The change was not saved. Try again.");
+    },
+    room: ROOM_ROWS,
+    async many(t, ops, saved) {
+      const room = roomOf(t);
+      if (!room) throw new Error(using === "team" ? OPENING : "These records are not shared.");
+      if (room.readOnly) throw new Error(READ_ONLY);
+      if (offline || room.status !== "live") throw new Error(OFFLINE);
+      const size = (v: RecordValue) => new TextEncoder().encode(JSON.stringify(v)).length;
+      const after = new Map(room.entries().map((e) => [e.id, size(e.value)]));
+      for (const o of ops) {
+        if (!o.value) { after.delete(o.id); continue; }
+        const n = size(o.value);
+        if (n > ENTRY_BYTES) throw new Error("One of the records is too large to share. Make it shorter.");
+        after.set(o.id, n);
+      }
+      if (ops.some((o) => o.value) && (after.size > ROOM_ROWS || [...after.values()].reduce((n, x) => n + x, 0) > ROOM_BYTES)) throw new Error(`A shared table holds ${ROOM_ROWS.toLocaleString("en-US")} records and 4 MB, and this is more. Bring in fewer.`);
+      try {
+        await room.batch(ops.map((o) => (o.value ? { op: "set" as const, id: o.id, value: o.value, ...(o.base ? { base: o.base } : {}) } : { op: "del" as const, id: o.id })), { onApplied: saved });
+      } catch (e) { throw plain(e); }
     },
     onState(cb) { stateSubs.add(cb); return () => { stateSubs.delete(cb); }; },
     store,
@@ -612,7 +629,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
           const wantedRows = (open.get(t)?.entries() ?? []).filter((e) => (have.get(e.id) ?? -1) < e.at);
           await Promise.all(wantedRows.map((e) => mine(t).set(e.id, e.value)));
           const now = new Map((await mine(t).load()).map((r) => [r.id, r.value]));
-          if (wantedRows.some((e) => { const kept = now.get(e.id); return !kept || Object.keys(e.value).some((k) => !same(kept[k], e.value[k])); })) throw new Error("Your copy could not be saved, so sharing is still on. Try again.");
+          if (wantedRows.some((e) => { const kept = now.get(e.id); return !kept || Object.keys(e.value).some((k) => !sameData(kept[k], e.value[k])); })) throw new Error("Your copy could not be saved, so sharing is still on. Try again.");
         }
       }
       const sharing = known.sharing;

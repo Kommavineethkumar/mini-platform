@@ -4,6 +4,7 @@ import { type CopyRoom, fetchCopy, OFFLINE } from "../src/shelf/copy";
 import type { Device } from "../src/shelf/device";
 import { type Bytes, type Desk, FULL, type ListRoom, shareFile, shelfWords, stopSharing, sweep, updateCopy } from "../src/shelf/jobs";
 import { checkFile, copyRoom, SHELF_ROOM, type SharedFile, shelfRows, talkRoom } from "../src/shelf/shelf";
+import { VERSIONS_ROOM } from "../src/shelf/versions";
 import { type FakeClient, FakeRooms } from "./fake-rooms";
 
 const text = (words: string): Bytes => ({ path: "docs/plan.md", name: "plan.md", bytes: new TextEncoder().encode(words), mtime: 5 });
@@ -93,18 +94,18 @@ describe("opening", () => {
     server.drop("ws1", room, "p0000");
     await expect(fetchCopy(opener(ben), room, "ws1", out, undefined, 5)).rejects.toThrow("Part of this copy is missing");
     ben.online = false;
-    await expect(fetchCopy(opener(ben), room, "ws1", out)).rejects.toThrow("You're offline");
+    await expect(fetchCopy(opener(ben), room, "ws1", out)).rejects.toThrow("You are offline");
   });
 });
 
 describe("updating", () => {
-  it("swaps to a whole new copy and clears the old one", async () => {
+  it("swaps to a whole new copy, and keeps the one before", async () => {
     const a = await deskOf(amy), first = await shareFile(a, long("a"), "Why");
     server.clock += 1000;
     const next = await updateCopy(a, first.id, long("b"));
     await calm();
     expect(next).toMatchObject({ id: first.id, version: 2, why: "Why", at: first.at, updatedAt: server.clock });
-    expect(server.names()).toEqual([SHELF_ROOM, copyRoom(next?.copy ?? "")].sort());
+    expect(server.names()).toEqual([SHELF_ROOM, VERSIONS_ROOM, copyRoom(first.copy), copyRoom(next?.copy ?? "")].sort());
     expect(await fetchCopy(opener(ben), copyRoom(next?.copy ?? ""), "ws1", listed(await deskOf(ben))[0] as SharedFile)).toEqual(long("b").bytes);
   });
   it("does nothing when nothing differs, and only for the person who shared it", async () => {
@@ -114,10 +115,10 @@ describe("updating", () => {
   });
   it("keeps the old copy whole when the last step is refused or the file was taken down", async () => {
     const a = await deskOf(amy), first = await shareFile(a, text("one"), "");
-    await expect(updateCopy(a, first.id, text("two"), () => { server.put("ws1", SHELF_ROOM, first.id, { ...first, why: "Other" }, "u-amy"); })).rejects.toThrow("Someone changed this");
+    await expect(updateCopy(a, first.id, text("two"), { onPart: () => { server.put("ws1", SHELF_ROOM, first.id, { ...first, why: "Other" }, "u-amy"); } })).rejects.toThrow("Someone changed this");
     await calm();
     expect(server.names()).toEqual([SHELF_ROOM, copyRoom(first.copy)].sort());
-    await expect(updateCopy(a, first.id, text("two"), () => { server.drop("ws1", SHELF_ROOM, first.id); })).rejects.toThrow("no longer shared");
+    await expect(updateCopy(a, first.id, text("two"), { onPart: () => { server.drop("ws1", SHELF_ROOM, first.id); } })).rejects.toThrow("no longer shared");
   });
   it("clears neither copy while it can't tell which one the list holds", async () => {
     const a = await deskOf(amy), first = await shareFile(a, text("one"), "");
@@ -130,7 +131,7 @@ describe("updating", () => {
     expect(now.version).toBe(2);
     expect(await fetchCopy(opener(ben), copyRoom(now.copy), "ws1", now)).toEqual(text("two").bytes);
     await sweep(a);
-    expect(server.names()).toEqual([SHELF_ROOM, copyRoom(now.copy)].sort());
+    expect(server.names()).toEqual([SHELF_ROOM, VERSIONS_ROOM, copyRoom(first.copy), copyRoom(now.copy)].sort());
   });
 });
 

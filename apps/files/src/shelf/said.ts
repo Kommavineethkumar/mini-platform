@@ -18,3 +18,15 @@ export function useSaid(rows: readonly { id: string; words: string }[], ready: b
   }, [ready, key]);
   return said;
 }
+
+/** Whether this page is on screen. What arrives while it is not has not been looked at. */
+export function useLooking(): boolean {
+  const [on, setOn] = useState(() => document.visibilityState !== "hidden");
+  useEffect(() => {
+    const look = () => setOn(document.visibilityState !== "hidden");
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
+  return on;
+}

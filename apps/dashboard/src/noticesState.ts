@@ -1,7 +1,7 @@
-// Notices: the shared room behind the notices at the top of the Dashboard (teamRoom.ts opens and keeps it), what this person hid,
-// and which notice arrived while they were at the page. ui/Notices.tsx draws it, ui/NoticeDialog.tsx writes one.
+// Notices: the shared room behind the notices at the top of the Dashboard (teamRoom.ts opens and keeps it; topRoom.ts knows what
+// this person hid, and what arrived while they were at the page). ui/Notices.tsx draws it, ui/NoticeDialog.tsx writes one.
+import type { CollabUnsentWrite } from "@mini/sdk";
 import { signal } from "@preact/signals";
-import type { CollabScope } from "@mini/sdk";
 import { uid } from "./core/doc";
 import {
   NOTICES_HIDDEN_KEY, NOTICES_LAST_KEY, NOTICES_ROOM, foldKey, nameOf, newNotice, newSeen, noRoomFor, noticeId, noticesNow, noticesProblem, overOf, seenId,
@@ -9,24 +9,14 @@ import {
 } from "./core/notices";
 import type { RoomEntry } from "./core/teamLinks";
 import type { Store } from "./store";
-import { TeamRoom, codeOf, perStore, type Room, type Said } from "./teamRoom";
+import { codeOf, perStore, type Room, type Said } from "./teamRoom";
+import { TopRoom } from "./topRoom";
 
 export interface Draft { text: string; url: string }
 
-export class Notices extends TeamRoom<NoticesValue> {
-  /** What the room holds, as it came. Null: not read yet. Which of it counts depends on the time (`noticesNow`). */
-  readonly rows = signal<readonly RoomEntry[] | null>(null);
-  /** What this person hid, and until when each is up. Null until it is read: a hidden notice must not show first. */
-  readonly hidden = signal<Readonly<Record<string, number>> | null>(null);
-  /** Notices (their ids) that came while the person was at the page: they wait behind one button, so nothing moves under the pointer. */
-  readonly waiting = signal<ReadonlySet<string>>(new Set());
+export class Notices extends TopRoom<NoticesValue, Notice> {
   /** Words that are not up yet: typed and left, or never taken by the Portal. */
   readonly draft = signal<Draft | null>(null);
-  /** Whether the person is pointing at, or working in, what a new notice would push down. The page says (ui/Notices.tsx). */
-  atPage: () => boolean = () => false;
-  /** The notices this page has seen up, and in which wording. Null until the room answered once: what is there from the start is no news. */
-  private met: Map<string, number> | null = null;
-  private fresh = true;
 
   constructor(store: Store, now?: () => number) {
     super(store, {
@@ -37,66 +27,26 @@ export class Notices extends TeamRoom<NoticesValue> {
         personal: "Notices are for a team workspace.",
         moved: "The workspace changed, so this may not have been saved there.",
       },
-    }, now);
+    }, NOTICES_HIDDEN_KEY, now);
   }
 
-  protected forget(): void { this.rows.value = null; this.hidden.value = null; this.waiting.value = new Set(); this.draft.value = null; this.met = null; }
-  protected known(): boolean { return this.rows.peek() !== null; }
-  protected entering(scope: CollabScope): void { this.fresh = true; void this.readHidden(scope); }
-  protected take(entries: readonly RoomEntry[], from: "live" | "offline" | "kept"): void {
-    if (from === "offline" && !entries.length && this.rows.peek()?.length) return;
-    if (JSON.stringify(entries) !== JSON.stringify(this.rows.peek())) this.rows.value = entries;
-    if (from === "live") this.arrivals();
+  protected override forget(): void { super.forget(); this.draft.value = null; }
+  protected listed(entries: readonly RoomEntry[], now: number): Notice[] { return noticesNow(entries, now); }
+  protected wording(n: Notice): string { return String(n.rev); }
+  protected foldIn(n: Notice, rev: string): string { return foldKey({ ...n, rev: Number(rev) }); }
+  protected gone(n: Notice): number { return n.until; }
+  protected newsWords(news: readonly Notice[], was: ReadonlyMap<string, string>): string {
+    const one = news[0] as Notice;
+    return news.length > 1 ? `${news.length} new notices at the top of the Dashboard.` : `${nameOf(one)} ${was.has(one.id) ? "changed a notice" : "put up a notice"}: ${one.text}`;
   }
-
-  /** Say once what someone else put up or changed since. While the person is at the page, a new one waits instead of pushing it down. */
-  private arrivals(): void {
-    const hidden = this.hidden.peek(), rows = this.rows.peek() ?? [];
-    if (hidden === null) return; // told again once it is read
-    const me = this.me(), all = noticesNow(rows, this.now()), was = this.met, first = this.fresh;
-    this.met = new Map(all.map((n) => [n.id, n.rev])); this.fresh = false;
-    if (!was) return;
-    const news = all.filter((n) => n.by !== me && was.get(n.id) !== n.rev && !this.folded(n)), one = news[0];
-    if (!one) return;
-    this.store.announce.value = news.length > 1 ? `${news.length} new notices at the top of the Dashboard.` : `${nameOf(one)} ${was.has(one.id) ? "changed a notice" : "put up a notice"}: ${one.text}`;
-    if (first || !this.atPage()) return;
-    // One that stands open on the page changes its words where it is; the others would push the page down.
-    const open = (n: Notice) => {
-      const rev = was.get(n.id), got = rows.find((e) => me !== undefined && e.id === seenId(n.key, me))?.value as { rev?: number } | undefined;
-      return rev !== undefined && got?.rev !== rev && !(foldKey({ ...n, rev }) in hidden) && !this.waiting.peek().has(n.id);
-    };
-    const wait = news.filter((n) => !open(n)).map((n) => n.id);
-    if (wait.length) this.waiting.value = new Set([...this.waiting.peek(), ...wait]);
+  protected override stood(n: Notice, rev: string): boolean {
+    const me = this.me(), got = (this.rows.peek() ?? []).find((e) => me !== undefined && e.id === seenId(n.key, me))?.value as { rev?: number } | undefined;
+    return got?.rev !== Number(rev) && super.stood(n, rev);
   }
-  /** Show what waits. */
-  letIn(): void { if (this.waiting.peek().size) this.waiting.value = new Set(); }
 
   /** This person's Got it for the notice as it is now. */
   got(n: Notice): Notice["seen"][number] | undefined { const me = this.me(); return n.seen.find((s) => s.by === me); }
   folded(n: Notice): boolean { return !!this.got(n) || foldKey(n) in (this.hidden.value ?? {}); }
-
-  // ---------------------------------------------------------------- hiding: this person's own, on their own storage
-  private async readHidden(scope: CollabScope): Promise<void> {
-    const kept = await this.keptHidden(scope);
-    if (this.scope.peek()?.key !== scope.key) return;
-    this.hidden.value = { ...kept, ...this.hidden.peek() };
-    this.arrivals();
-  }
-  private async keptHidden(scope: CollabScope): Promise<Record<string, number>> {
-    const kept = await this.store.kv.get(NOTICES_HIDDEN_KEY, this.store.workspace()).catch(() => null) as { v?: unknown; me?: unknown; keys?: unknown } | null | undefined;
-    if (kept?.v !== 1 || kept.me !== (scope.self?.id ?? "") || typeof kept.keys !== "object" || !kept.keys) return {};
-    const now = this.now();
-    return Object.fromEntries(Object.entries(kept.keys).filter((x): x is [string, number] => typeof x[1] === "number" && x[1] > now));
-  }
-  async hide(n: Notice): Promise<void> {
-    const scope = this.scope.peek(), workspace = this.store.workspace();
-    if (!scope) return;
-    this.hidden.value = { ...this.hidden.peek(), [foldKey(n)]: n.until };
-    // Another window may have hidden something since: add to what is there.
-    const keys = { ...await this.keptHidden(scope), [foldKey(n)]: n.until };
-    if (workspace !== this.store.workspace()) return;
-    await this.store.kv.set(NOTICES_HIDDEN_KEY, { v: 1, me: scope.self?.id ?? "", keys }, workspace).catch(() => this.store.say("Mini couldn't remember that you hid this, so it will show again next time.", "warn"));
-  }
 
   // ---------------------------------------------------------------- Got it
   /** Tell the writer that this person has seen it. Only they write it, and only they can take it back. */
@@ -115,7 +65,6 @@ export class Notices extends TeamRoom<NoticesValue> {
   }
 
   // ---------------------------------------------------------------- one's own notices
-  time(): number { return this.now(); }
   noRoom(): string | null { return noRoomFor(noticesNow(this.rows.value ?? [], this.now()), this.me()); }
 
   put(v: { text: string; url?: string; until: number }): Promise<Said> {
@@ -156,14 +105,13 @@ export class Notices extends TeamRoom<NoticesValue> {
 
   // ---------------------------------------------------------------- upkeep
   protected conflict(): void { /* every entry has one writer: nothing to decide between people */ }
-  protected unsent(r: Room<NoticesValue>): void {
-    const mine = r.unsent().filter((w) => w.op === "set" && noticesProblem(w.id, w.value) === null), lost = mine.filter((w) => w.id.startsWith("notice.")).at(-1);
+  protected unsent(r: Room<NoticesValue>, all: readonly CollabUnsentWrite[]): void {
+    const mine = all.filter((w) => w.op === "set" && noticesProblem(w.id, w.value) === null), lost = mine.filter((w) => w.id.startsWith("notice.")).at(-1);
     if (lost) {
       const v = lost.value as NoticeValue;
       if (!r.get(lost.id) && !this.draft.peek()) this.draft.value = { text: v.text, url: v.url ?? "" };
       this.store.say("Your notice did not reach your team. Its words are kept for when you put it up again.", "warn");
     } else if (mine.length) this.store.say("A Got it of yours was not sent, so the notice shows again.", "warn");
-    void r.discardUnsent().catch(() => {});
   }
 
   /** At a minute tick: clear this person's own entries that are over, so the room does not grow, and try a room that would not open. */

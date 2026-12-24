@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, KV, Pill, Radio, Section, TextArea, textPx } from "@mini/kit";
+import { Button, KV, Pill, Radio, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
 import { Reveal } from "../moves";
@@ -94,7 +94,7 @@ function ReadOnly({ access }: { access: OrgAccess }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       <Section title="Joining" right={<Pill>{joinModeLabel(access.joinMode)}</Pill>}>
-        <div class="muted" style={{ fontSize: textPx(12.5) }}>{JOIN_MODES.find((m) => m.value === access.joinMode)?.sub}</div>
+        <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{JOIN_MODES.find((m) => m.value === access.joinMode)?.sub}</div>
         {access.joinMode !== "invite_only" && <KV keyWidth={110} rows={[["Email domains", access.allowedDomains.length ? access.allowedDomains.join(", ") : "—"]]} />}
         <Note icon="lock">Only owners and admins can change how people join.</Note>
       </Section>

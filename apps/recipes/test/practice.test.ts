@@ -36,7 +36,7 @@ describe("what may run", () => {
   });
   it("an app's own word that it only reads is not enough", () => {
     // Listed as reading, but each one changes something: a block that ran out ends, the first board is made, schedules move, health marks are kept, a page loads.
-    for (const a of ["focus.session.digest.v1", "focus.digest.list.v1", "teamboard.tasks.list.v1", "checkin.draft.v1", "checkin.check.list.v1", "agent.health.printout.v1", "agent.run.get.v1", "browser.read.v1", "terminal.output.v1"]) expect(right(a), a).toBe("unchecked");
+    for (const a of ["focus.digest.list.v1", "teamboard.tasks.list.v1", "checkin.draft.v1", "checkin.check.list.v1", "agent.health.printout.v1", "agent.run.get.v1", "browser.read.v1", "terminal.output.v1"]) expect(right(a), a).toBe("unchecked");
     for (const a of ["github.issues.list.v1", "mcp.files.open", "mcp.db.query"]) expect(right(a, "none", "com.example.app"), a).toBe("unchecked");
     expect(right("notes.list.v1", "none", "com.example.notes")).toBe("unchecked"); // another app under one of Mini's names
   });

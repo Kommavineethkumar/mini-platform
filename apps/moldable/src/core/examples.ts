@@ -1,6 +1,7 @@
 // Examples: named functions that build an object and check something about it. They are tests and documentation at once, and
 // an example can reuse what another returned (`example("total", fn, { after: ["cart"] })` receives the value of "cart").
 import { now } from "./clock";
+import { safeString } from "./lang/errors";
 
 export type ExampleStatus = "idle" | "running" | "pass" | "fail";
 interface ExampleState { status: ExampleStatus; ms?: number; error?: string; value?: unknown }
@@ -64,11 +65,12 @@ export class Examples {
     }
     let state: ExampleState;
     try {
-      const value = await def.fn(...deps);
+      // Called on its own: `def.fn()` would hand the script this list's own entry as its `this`.
+      const { fn } = def, value = await fn(...deps);
       values.set(name, value);
       state = { status: "pass", ms: now() - t0, value };
     } catch (e) {
-      state = { status: "fail", ms: now() - t0, error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) };
+      state = { status: "fail", ms: now() - t0, error: e instanceof Error ? `${safeString(e.name)}: ${safeString(e.message)}` : safeString(e) };
     }
     this.set(name, state);
     return state;

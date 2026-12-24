@@ -17,7 +17,7 @@ try {
   await check("a local workspace opens the personal board with its starter tasks in columns", async () => {
     await frame.getByText("Personal board").waitFor({ timeout: 20000 });
     for (const c of ["To do", "Doing", "Done"]) await frame.getByText(c, { exact: true }).first().waitFor();
-    await frame.getByText("Explore the files in this workspace").waitFor();
+    await frame.getByText("Move this card to Doing").waitFor();
     await snap(page, "teamboard-board");
   });
 
@@ -33,6 +33,7 @@ try {
   await check("the task detail edits title, status, priority and description and saves", async () => {
     await openCard("Buy milk");
     await frame.getByLabel("Task title").fill("Buy oat milk");
+    await frame.locator("summary", { hasText: "More details" }).click(); // priority is folded away until a task has one
     await frame.getByRole("button", { name: "Urgent" }).click();
     await frame.getByPlaceholder("Add details, links or acceptance criteria").fill("two cartons");
     await frame.locator("select").filter({ has: frame.locator("option", { hasText: "Doing" }) }).first().selectOption({ label: "Doing" });
@@ -60,12 +61,12 @@ try {
   await check("search narrows the board and says so when nothing matches", async () => {
     await frame.getByRole("button", { name: "Close" }).first().click().catch(() => {});
     await frame.getByLabel("Search tasks").fill("oat");
-    await frame.waitForFunction(() => !/Explore the files/.test(document.body.textContent), null, { timeout: 10000 });
+    await frame.waitForFunction(() => !/Move this card to Doing/.test(document.body.textContent), null, { timeout: 10000 });
     assert.match(await body(), /Buy oat milk/);
     await frame.getByLabel("Search tasks").fill("zzzzqq");
     await frame.waitForFunction(() => !/Buy oat milk/.test(document.body.textContent), null, { timeout: 10000 });
     await frame.getByLabel("Search tasks").fill("");
-    await frame.getByText("Explore the files in this workspace").waitFor();
+    await frame.getByText("Move this card to Doing").waitFor();
   });
 
   await check("Table and Timeline views show the tasks", async () => {
@@ -85,9 +86,9 @@ try {
     await frame.getByRole("button", { name: "Delete" }).click();
     const confirm = frame.getByRole("button", { name: /^(Delete|Yes|Confirm)/ });
     if (await confirm.count()) await confirm.last().click().catch(() => {});
-    await frame.waitForFunction(() => !/Buy oat milk/.test(document.body.textContent), null, { timeout: 10000 });
+    await frame.locator("[data-task]", { hasText: "Buy oat milk" }).waitFor({ state: "detached", timeout: 10000 }); // its name is still in the line with Undo
     await reopen();
-    await frame.getByText("Explore the files in this workspace").waitFor({ timeout: 20000 });
+    await frame.getByText("Move this card to Doing").waitFor({ timeout: 20000 });
     assert.doesNotMatch(await body(), /Buy oat milk/);
   });
 

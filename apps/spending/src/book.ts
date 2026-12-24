@@ -22,6 +22,8 @@ export interface Entry {
   src?: string;
   /** The import that brought it, until the person edits it. */
   from?: string;
+  /** For an entry another app wrote: which app, that app's own name for it, and its mark (importPlan.ts) as the app left it. */
+  by?: { app: string; key: string; mark: string };
 }
 
 export interface Category { id: string; name: string; hidden?: true; limit?: number }
@@ -92,6 +94,7 @@ export function readMonth(stored: unknown, month: string, cash: Cash): Entry[] {
       ...(e.back === true ? { back: true as const } : {}), ...(typeof e.note === "string" && e.note ? { note: e.note } : {}),
       at: typeof e.at === "number" && Number.isFinite(e.at) ? e.at : 0,
       ...(typeof e.src === "string" ? { src: e.src } : {}), ...(typeof e.from === "string" ? { from: e.from } : {}),
+      ...(isObj(e.by) && typeof e.by.app === "string" && typeof e.by.key === "string" && typeof e.by.mark === "string" ? { by: { app: e.by.app, key: e.by.key, mark: e.by.mark } } : {}),
     }];
   }).sort(newestFirst);
 }
@@ -123,6 +126,10 @@ export function newCategory(name: string, others: readonly Category[]): Category
 /** The list with new ones before Other, which stays last. */
 export const withNew = (list: readonly Category[], fresh: readonly Category[]): Category[] =>
   [...list.filter((c) => c.id !== OTHER), ...fresh, ...list.filter((c) => c.id === OTHER)];
+
+/** Mini's own apps that write here, by name. The host says which app calls, by its id only, and a name an app gives itself proves nothing. */
+const APPS: Record<string, string> = { "dev.mini.bills": "Bills", "dev.mini.sharedcosts": "Shared costs" };
+export const appName = (id: string): string => (Object.hasOwn(APPS, id) ? APPS[id] ?? "" : "another app");
 
 export const categoryName = (b: Pick<Book, "categories">, id: string): string => b.categories.find((c) => c.id === id)?.name ?? "Other";
 export const visible = (b: Pick<Book, "categories">): Category[] => b.categories.filter((c) => !c.hidden);

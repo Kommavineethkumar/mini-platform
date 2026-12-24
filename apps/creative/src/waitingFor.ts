@@ -5,7 +5,8 @@
 //     Your question was answered         since you last had the session open
 //     2 questions open                   asked by others, or by Builder, and not answered by anyone
 //     4 new cards since you looked       written by others
-//     12 cards                           a session you never opened, when nothing above waits there
+//     3 decided, 5 actions               what it came to, quietly, when nothing above waits there (`resultOf`)
+//     12 cards                           when it has come to nothing yet
 //
 // What you wrote yourself never counts. A line never quotes a card. When you last had a session open is kept on this device
 // (`markLooked`); a trace you left from another one, a card, a vote or an answer of yours, moves that on.
@@ -16,8 +17,9 @@
 import type { MiniCollab } from "@mini/sdk";
 import { openIn, questionsOf } from "./answers";
 import { lastSeen } from "./catchUp";
+import { onDevice } from "./kept";
 import type { Landing } from "./landing";
-import { roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
+import { boardOf, isTask, roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
 import { pinsRoomOf, readSeen, threadsOf, validPin, type PinEntry, type PinItem } from "./pins";
 import { ME } from "./rooms";
 import { downOf, roundOf, withoutDown } from "./round";
@@ -29,7 +31,7 @@ export const WAITING_SESSIONS = 8;
 const AT_ONCE = 2;
 
 /** The line, and where in the session it is about, when that is one place (landing.ts). */
-export interface Waiting { text: string; to?: Landing }
+export interface Waiting { text: string; to?: Landing; /** Nothing waits: the line says what the session came to. */ quiet?: true }
 
 export interface WaitingIn {
   entries: readonly Entry<Item>[];
@@ -91,9 +93,29 @@ export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now
   const theirs = cards.filter((e) => e.value.by?.id !== me).sort((a, b) => a.value.at - b.value.at);
   const open = openIn(q, theirs), first = theirs.find((e) => openIn(q, [e]) > 0);
   if (first) return { text: count(open, "question open", "questions open"), to: { card: first.id } };
-  if (since === null) return cards.length > 0 ? { text: count(cards.length, "card", "cards") } : null;
-  const fresh = theirs.filter((e) => e.value.at > since).length;
-  return fresh > 0 ? { text: `${count(fresh, "new card", "new cards")} since you looked` } : null;
+  const fresh = since === null ? 0 : theirs.filter((e) => e.value.at > since).length;
+  if (fresh > 0) return { text: `${count(fresh, "new card", "new cards")} since you looked` };
+  // Cards still face down are nobody's result yet.
+  const result = resultOf(up, kind, me);
+  return result ? { text: result, quiet: true } : null;
+}
+
+/** What a session came to, in one short line: "3 decided, 5 actions", "4 actions", "2 done, 3 to build", "4 to change, 6 work well";
+ *  how many cards it has when none of its lanes says so yet, and null when it has none. */
+export function resultOf(entries: readonly Entry<Item>[], kind: Kind, me: string): string | null {
+  const board = boardOf(entries, kind, me);
+  if (board.cards === 0) return null;
+  const lane = (id: string) => board.lanes.find((l) => l.lane.id === id)?.cards ?? [];
+  // On a brainstorm, a decision that asks for something is a decision: it is counted once.
+  const actions = board.lanes.reduce((n, { lane: l, cards }) => n + (kind === "brainstorm" && l.id === "decided" ? 0 : cards.filter((c) => isTask(l, c.card)).length), 0);
+  const n = (many: number, words: string) => (many > 0 ? `${many} ${words}` : "");
+  const said = {
+    meeting: [n(actions, actions === 1 ? "action" : "actions")],
+    brainstorm: [n(lane("decided").length, "decided"), n(actions, actions === 1 ? "action" : "actions")],
+    build: [n(lane("done").length, "done"), n(lane("doing").length, "being built"), n(lane("todo").length, "to build")],
+    review: [n(lane("change").length, "to change"), n(lane("question").length, lane("question").length === 1 ? "question" : "questions"), n(lane("good").length, lane("good").length === 1 ? "works well" : "work well")],
+  }[kind].filter(Boolean).slice(0, 2);
+  return said.join(", ") || count(board.cards, "card", "cards");
 }
 
 // ------------------------------------------------------------------ when this person last looked
@@ -101,12 +123,11 @@ export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now
 const KEY = (scope: string, session: string) => `creative.looked.${scope}.${session}`;
 /** When this person last had the session open on this device (Catch up, Labs, may have kept it too), or null. */
 export function lookedAt(scope: string, session: string): number | null {
-  let own = 0;
-  try { own = Number(localStorage.getItem(KEY(scope, session))); } catch { /* no storage */ }
+  const own = Number(onDevice.getItem(KEY(scope, session)));
   return Math.max(Number.isFinite(own) ? own : 0, lastSeen(scope, session) ?? 0) || null;
 }
 export function markLooked(scope: string, session: string, at = Date.now()): void {
-  try { localStorage.setItem(KEY(scope, session), String(Math.round(at))); } catch { /* no storage: a trace left in the room still counts */ }
+  onDevice.setItem(KEY(scope, session), String(Math.round(at)));
 }
 
 // ------------------------------------------------------------------ reading

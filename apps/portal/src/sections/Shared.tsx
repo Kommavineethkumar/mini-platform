@@ -1,14 +1,16 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago, textPx } from "@mini/kit";
+import { Button, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, MenuItem, MenuSep, Pill, Popover, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
+import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { PageText } from "../pageText";
 import { useLive, useSession } from "../session";
-import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, SNAPSHOT_KINDS, type SnapshotView } from "../collab";
+import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
 import { bare, fmtTime, plural } from "../util";
 import { PAGE_NO_EXPIRY } from "../orgPages";
-import type { Skill, SkillScope, SnapshotMeta } from "../types";
+import type { Skill, SkillScope, Snapshot, SnapshotMeta } from "../types";
 import { packetOf, type PacketView, type ReviewView } from "../collab";
 import type { Session } from "../session";
 import { PacketHistory } from "./PacketHistory";
@@ -16,8 +18,9 @@ import { PacketCorrections } from "./PacketCorrections";
 import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
-import { Fold } from "../fold";
+import { SendTo, maySend } from "./SendTo";
 import { answered, Panel, Rows } from "../moves";
+import { SECRET_WORDS, heldBack, linkFor, linkedWords, mayLinkTask, readable, taskPlace, requestFor, usedWords, type Use } from "../useShared";
 
 type Tab = "snapshots" | "partners" | "skills";
 const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
@@ -59,38 +62,45 @@ function Partners({ initial }: { initial?: string }) {
 // ---------------------------------------------------------------- snapshots
 
 const PAGE = 50;
-type KindFilter = "" | (typeof SNAPSHOT_KINDS)[number];
 
 function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
   const s = useSession();
-  const [kind, setKind] = useState<KindFilter>("");
+  const [q, setQ] = useState("");
+  const [kind, setKind] = useState("");
+  // What the list below has loaded. The chips keep their last counts while another place loads, so they do not jump away.
+  const [loaded, setLoaded] = useState<SnapshotMeta[]>([]);
+  const found = findSnapshots(loaded, q, s.org, s.nameOf);
+  const counts = snapshotKindCounts(found);
+  const kinds = kind && !counts.some((c) => c.kind === kind) ? [...counts, { kind, n: 0 }] : counts;
   const [where, setWhere] = useState("");
   const [mine, setMine] = useState(false);
   const whereOptions = [{ value: "", label: "Anywhere" }, ...s.org.workspaces.flatMap((w) => [
     { value: `ws:${bare(w.id)}`, label: w.name },
     ...w.projects.map((p) => ({ value: `p:${bare(p.id)}`, label: `${w.name} › ${p.name}` })),
   ])];
-  const matches = where ? whereOptions.filter(option => option.value === where) : [];
-  const location = matches.length === 1 ? matches[0]?.label.trim() : undefined;
-  const selectedFilters = [where ? `Where: ${location || "selection not confirmed"}` : "", mine ? "Only mine" : ""].filter(Boolean).join(" · ");
+  const narrowed = where !== "" || mine;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
-      <div class="portal-toolbar">
-        <Select<KindFilter> label="Kind" width={200} value={kind} onChange={setKind} options={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
-      </div>
-      <Fold id="shared-snapshot-filters" title="More options" sub={selectedFilters || "Where it was shared, and only yours"} autoOpen={where !== "" || mine}>
-        <div class="portal-toolbar">
-          {whereOptions.length > 1 && <Select label="Where" width={200} value={where} options={whereOptions} onChange={setWhere} />}
-          <Checkbox checked={mine} onChange={setMine} label="Only mine" />
-        </div>
-      </Fold>
-      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} takeLaunch={takeLaunch} />
+      {(loaded.length > 1 || q !== "") && <search class="portal-toolbar">
+        <SearchBox value={q} onInput={setQ} placeholder="Find by title or person" page />
+      </search>}
+      {(counts.length > 1 || kind !== "") && <ChipGroup label="Kind">
+        <Chip pressed={kind === ""} count={found.length} onClick={() => setKind("")}>All</Chip>
+        {kinds.map((c) => <Chip key={c.kind} pressed={kind === c.kind} count={c.n} onClick={() => setKind(c.kind)}>{snapshotLabel(c.kind)}</Chip>)}
+      </ChipGroup>}
+      {(loaded.length > 1 || q !== "" || narrowed) && <fieldset class="portal-sentence" aria-label="Shared by whom, and where">
+        <span>Shared by <QuietSelect<"anyone" | "you"> label="Shared by" value={mine ? "you" : "anyone"} set={mine} words={(name) => `${name.toLowerCase()}${whereOptions.length > 1 ? "," : ""}`} options={[{ value: "anyone", label: "Anyone" }, { value: "you", label: "You" }]} onChange={(v) => setMine(v === "you")} /></span>
+        {/* A place that was picked and is gone since is still what the list is narrowed to, so the sentence says so. */}
+        {(whereOptions.length > 1 || where !== "") && <QuietSelect label="Where" value={where} set={where !== ""} words={(name, at) => (at ? `in ${name || "a place you can no longer see"}` : "anywhere")} options={whereOptions} onChange={setWhere} />}
+        {narrowed && <LinkButton tone="muted" onClick={() => { setWhere(""); setMine(false); }}>Clear</LinkButton>}
+      </fieldset>}
+      <SnapshotList key={JSON.stringify([where, mine])} q={q} kind={kind} where={where} mine={mine} onLoaded={setLoaded} onClear={() => { setQ(""); setKind(""); setWhere(""); setMine(false); }} takeLaunch={takeLaunch} />
     </div>
   );
 }
 
-function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; where: string; mine: boolean; takeLaunch: () => string | undefined }) {
+function SnapshotList({ q, kind, where, mine, onLoaded, onClear, takeLaunch }: { q: string; kind: string; where: string; mine: boolean; onLoaded: (items: SnapshotMeta[]) => void; onClear: () => void; takeLaunch: () => string | undefined }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [older, setOlder] = useState<SnapshotMeta[]>([]);
@@ -117,11 +127,10 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
     };
   }, []);
   const filter = useMemo(() => ({
-    kind: kind || undefined,
     workspace: where.startsWith("ws:") ? where.slice(3) : undefined,
     project: where.startsWith("p:") ? where.slice(2) : undefined,
     mine,
-  }), [kind, where, mine]);
+  }), [where, mine]);
   const res = useResource(() => api.snapshots(org, { ...filter, limit: PAGE }), [org, filter], false, ["snapshots"]);
   useLive(["snapshots"], () => {
     pending.current = undefined;
@@ -131,7 +140,10 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
     setOlderFailed(false);
     setOlderReceipt(undefined);
   });
-  const items = [...(res.data ?? []), ...older];
+  const items = useMemo(() => [...(res.data ?? []), ...older], [res.data, older]);
+  useLayoutEffect(() => { if (res.data !== undefined) onLoaded(items); }, [items]);
+  const shown = findSnapshots(items, q, s.org, s.nameOf).filter((m) => !kind || m.kind === kind);
+  const more = (res.data?.length ?? 0) >= PAGE && !end;
   const loadOlder = async () => {
     const last = items[items.length - 1];
     if (!last || res.loading || pending.current) return;
@@ -182,19 +194,20 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
   return (
     <>
       <Async res={res} rows={4} isEmpty={(d) => d.length === 0}
-        empty={<EmptyState icon="link" title={mine || kind || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || kind || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} />}>
+        empty={<EmptyState icon="link" title={mine || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} action={mine || where ? <Button onClick={onClear}>Show everything</Button> : undefined} />}>
         {() => (
           <>
-            <Rows keys={items.map((m) => m.id)} class="portal-list" aria-label="Shared snapshots">
-              {items.map((m) => (
+            {shown.length === 0 && <EmptyState icon="filter" title="Nothing matches" sub={more ? `Looked through the latest ${items.length}. Older ones may match.` : "Try another word, or look at every kind."} action={<Button onClick={onClear}>Show everything</Button>} />}
+            <Rows keys={shown.map((m) => m.id)} view={JSON.stringify([q, kind])} class="portal-list" aria-label="Shared snapshots">
+              {shown.map((m) => (
                 <li key={m.id} class="portal-row">
                   <button type="button" class="portal-rowbtn" onClick={() => openSnapshot(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
                     <Tile icon={snapshotIcon(m.kind)} size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{m.title}</span>
-                      <span class="muted ell" style={{ display: "block", fontSize: textPx(11.5) }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.updatedAt ?? m.createdAt)}</span>
+                      <span class="muted ell" style={{ display: "block", fontSize: "var(--pt-fs-sm)" }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.updatedAt ?? m.createdAt)}</span>
                     </span>
-                    {m.size ? <span class="num muted portal-hide-narrow" style={{ fontSize: textPx(11.5) }}>{fmtBytes(m.size)}</span> : null}
+                    {m.size ? <span class="num muted portal-hide-narrow" style={{ fontSize: "var(--pt-fs-sm)" }}>{fmtBytes(m.size)}</span> : null}
                   </button>
                   {canDeleteSnapshot(m, s.me.user.id, s.org) && <IconButton icon="trash" label={`Delete ${m.title}`} onClick={() => void remove(m)} />}
                 </li>
@@ -203,7 +216,7 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
             <div class="muted" role="status">
               {olderReceipt === "added" ? "Older snapshots added to this list." : olderReceipt === "none" ? "No additional snapshots to show from this check." : null}
             </div>
-            {(res.data?.length ?? 0) >= PAGE && !end && <div>
+            {more && <div>
               {olderFailed && <p role="alert">Could not load older snapshots. The snapshots already loaded are still available.</p>}
               <Button disabled={busy || res.loading} onClick={loadOlder}>{olderFailed ? "Retry older snapshots" : "Show older snapshots"}</Button>
             </div>}
@@ -250,17 +263,26 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   const closing = useRef(false);
   const close = () => { closing.current = true; onClose(); };
 
+  const using = useSharedIn(() => !closing.current);
   const [sharing, setSharing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const item = snap ? { kind: "shared" as const, id: snap.id, title: snap.title, workspaceId: snap.workspaceId, projectId: snap.projectId } : undefined;
+  const maySendIt = !!item && maySend(s, item);
   // Partner review is for project snapshots, by whoever made one or an org admin; the portal checks again.
   const canShare = !!snap?.projectId && canDeleteSnapshot(snap, s.me.user.id, s.org);
   return (
     <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={close}
       footer={snap ? <>
+        {/* With somebody to send it to, that is the main thing here, and the rarest sits under More. */}
+        {maySendIt && canShare && <MoreMenu label={`More for ${snap.title}`} up items={[{ label: "Share with a partner", icon: "link", onClick: () => setSharing(true) }]} />}
         {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>{snap.kind === "page" ? "Take down" : "Delete"}</Button>}
         <span style={{ flex: 1 }} />
-        {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
-        <CopyButton text={JSON.stringify(snap.body, null, 2)} label="Copy contents" />
+        <UseMenu snap={snap} use={using} main={!maySendIt} />
+        {maySendIt ? <Button kind="primary" icon="send" onClick={() => setSending(true)}>Send to a teammate…</Button>
+          : canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
+        {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
+        {using.said && <p role={using.said.bad ? "alert" : "status"} class="muted" style={{ flexBasis: "100%", order: -1, margin: 0, fontSize: "var(--pt-fs-sm)" }}>{using.said.text}</p>}
       </> : undefined}>
       {res.error && !snap ? <div ref={readError}
         onClickCapture={event => { retryClick.current = event; }}>
@@ -281,7 +303,7 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
                   account={s.account} org={bare(s.org.id)} project={bare(snap.projectId)} id={snap.id} packet={packet} current={() => !closing.current} />
               : <>
                   {packet && snap.projectId && !res.loading && <p role="status">Review history may be incomplete. Portal did not confirm the review scope.</p>}
-                  <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />
+                  {snap.kind === "page" && typeof snap.body === "string" ? <PageText text={snap.body} title={snap.title} /> : <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />}
                 </>}
             {packet && snap.projectId && snap.packetLineage && snap.packetCorrectionVersion === 1 &&
               <PacketCorrections key={JSON.stringify([s.account,s.org.id,s.me.user.id,snap.projectId,snap.id])}
@@ -297,6 +319,84 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
         )}
     </Sheet>
   );
+}
+
+/** Where this view works now, or nothing before Mini has said. */
+function here() {
+  try { return { at: mini.context, instance: mini.view?.instance }; } catch { return { at: undefined, instance: undefined }; }
+}
+const placeKey = (h: ReturnType<typeof here>) => JSON.stringify([h.at?.account, h.at?.org, h.at?.workspace, h.at?.project, h.instance]);
+
+/** Hands a shared item to another app, one at a time. It lives as long as the sheet, so a refresh of the item cannot allow a second send. */
+function useSharedIn(open: () => boolean) {
+  const s = useSession();
+  const flight = useRef<AbortController>();
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ text: string; bad?: boolean }>();
+  useLayoutEffect(() => () => { flight.current?.abort(); flight.current = undefined; }, []);
+  const send = async (use: Use | "link", snap: Snapshot) => {
+    if (flight.current || !open() || api.getAccount() !== s.account) return;
+    const mine = new AbortController();
+    flight.current = mine;
+    const current = () => flight.current === mine && open() && api.getAccount() === s.account;
+    setBusy(true);
+    setSaid(undefined);
+    let board: string | undefined;
+    try {
+      const request = use === "link" ? linkFor(snap) : requestFor(use, snap, snap.authorName ?? s.nameOf(snap.authorId));
+      if (!request) { setSaid({ text: SECRET_WORDS, bad: true }); return; }
+      const from = here(), moved = () => placeKey(here()) !== placeKey(from);
+      const held = heldBack(from.instance);
+      if (held) { setSaid({ text: held, bad: true }); return; }
+      if (use === "link" && !mayLinkTask(snap, from.at, s)) { setSaid({ text: "To add it to a task, open a workspace of this organisation first.", bad: true }); return; }
+      if (use === "task") {
+        const place = taskPlace(snap, from.at, s);
+        if ("why" in place) { setSaid({ text: place.why, bad: true }); return; }
+        board = place.board;
+        if (place.wider && !(await confirmDialog({ signal: mine.signal, danger: false, title: `Add this to the ${board} board?`, body: `Everyone on the ${board} board will see it.`, confirmLabel: "Add task" }))) return;
+        if (!current()) return;
+        if (moved()) { setSaid({ text: "You are in another workspace or project now, so nothing was sent. Try again.", bad: true }); return; }
+      }
+      const sent = await mini.intents.send(request).catch(() => undefined);
+      if (current()) setSaid(use === "link" ? linkedWords(sent) : usedWords(use, sent, board));
+    } finally {
+      if (flight.current === mine) { flight.current = undefined; setBusy(false); }
+    }
+  };
+  return { busy, said, send };
+}
+
+/** What a shared item can be used for: a new task, a link on one that is there, a note, a question to the Agent, or a copy. */
+function UseMenu({ snap, use, main }: { snap: Snapshot; use: ReturnType<typeof useSharedIn>; main: boolean }) {
+  const s = useSession();
+  const [at, setAt] = useState<{ x: number; y: number }>();
+  const pick = (act: () => unknown) => () => { setAt(undefined); void act(); };
+  const copy = async (text: string) => {
+    const ok = await copyText(text);
+    toast(ok ? "Copied" : "Could not copy. Select the text and copy it by hand.", ok ? "ok" : "error");
+  };
+  const menu = () => {
+    const now = here(), held = heldBack(now.instance), place = taskPlace(snap, now.at, s), { text, raw } = readable(snap.body);
+    const why = held ?? ("why" in place ? place.why : undefined);
+    return <>
+      {!held && "board" in place && <MenuItem icon="kanban" sub={`On the ${place.board} board`} onClick={pick(() => use.send("task", snap))}>Add as a task</MenuItem>}
+      {!held && mayLinkTask(snap, now.at, s) && <MenuItem icon={TASK_LINK_ICON} sub="A link only you will see" onClick={pick(() => use.send("link", snap))}>{TASK_LINK_LABEL}</MenuItem>}
+      {!held && <MenuItem icon="note" onClick={pick(() => use.send("note", snap))}>Save to my notes</MenuItem>}
+      {!held && <MenuItem icon="agent" onClick={pick(() => use.send("agent", snap))}>Ask the Agent about it</MenuItem>}
+      {!held && <MenuSep />}
+      <MenuItem icon="copy" onClick={pick(() => copy(text))}>Copy as text</MenuItem>
+      {raw !== undefined && <MenuItem icon="code" onClick={pick(() => copy(raw))}>Copy raw data</MenuItem>}
+      {why && <p class="muted" style={{ margin: "var(--sp-1) var(--sp-25)", fontSize: "var(--pt-fs-sm)" }}>{why}</p>}
+    </>;
+  };
+  return <>
+    <Button kind={main ? "primary" : ""} haspopup="menu" expanded={!!at} busy={use.busy} onClick={(e) => {
+      if (use.busy) return;
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setAt(at ? undefined : { x: r.right - 300, y: r.top - 4 });
+    }}>Use in…</Button>
+    {at && <Popover x={Math.max(8, at.x)} y={at.y} up width={300} label="Use in…" onClose={() => setAt(undefined)}>{menu()}</Popover>}
+  </>;
 }
 
 function PacketReviewBody({ account, org, project, id, packet, current }: {
@@ -358,9 +458,9 @@ export function SnapshotBody({ view, reviews, reviewsUnavailable }: { view: Snap
           {view.entries.map((e, i) => (
             <li key={i} style={{ padding: "var(--sp-15) 0", fontSize: "var(--fs-body)" }}>
               {e.href ? <a href={e.href} target="_blank" rel="noopener noreferrer">{e.title}</a> : <span>{e.title}</span>}
-              <div class="muted ell" style={{ fontSize: textPx(11.5) }}>{e.url}</div>
+              <div class="muted ell" style={{ fontSize: "var(--pt-fs-sm)" }}>{e.url}</div>
               {e.note && <div style={{ marginTop: "var(--sp-05)" }}>{e.note}</div>}
-              {e.excerpt && <blockquote class="muted" style={{ margin: "var(--sp-1) 0 0", fontSize: textPx(12.5) }}>{e.excerpt}</blockquote>}
+              {e.excerpt && <blockquote class="muted" style={{ margin: "var(--sp-1) 0 0", fontSize: "var(--pt-fs-sm)" }}>{e.excerpt}</blockquote>}
               <EvidenceLine entry={e} reviews={reviews?.get(i) ?? []} reviewsUnavailable={reviewsUnavailable} />
             </li>
           ))}

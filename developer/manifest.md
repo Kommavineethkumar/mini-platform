@@ -276,7 +276,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher"` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher" \| "web.pdf"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -288,7 +288,7 @@ the installed copy stays and the history says why.
 | `host.fs` | `roots`: folders (`${workspace}`, `${home}`, `~`, absolute paths); `mode`: `"r"` (default) or `"rw"` | Install review |
 | `host.pty` | none | Install review |
 | `host.process` | `commands`: exact command names allowed | Install review |
-| `net.fetch` | `hosts`: `example.com`, `*.example.com`, `127.0.0.1` | Install review |
+| `net.fetch` | `hosts`: `example.com`, `*.example.com`, `127.0.0.1`; `askLocal`: `true` asks the person about other addresses on their own network | Install review |
 | `host.webview` | none (desktop only) | Install review |
 | `host.service` | `commands`: names on `PATH`, absolute paths or `${dataDir}/...` | Install review |
 | `vault` | none | Install review, then a request on every use |
@@ -476,6 +476,7 @@ The box for a `json` setting and the range beside a number (`2 to 60`) show once
 | `action?` | `string` | Run this own action headless; `data` is its input (renamed by `map`). |
 | `view?` | `string` | Or open this own view with `params: {intent, data}`. |
 | `map?` | `Record<string, unknown>` | Input key → "$.path" into data, a template "{$.title}\n{$.url}", or a literal. |
+| `result?` | `{ view: string; params?: Record<string, unknown>; }` | Only with action: which own view shows what the action made. `params` values are "$.path" or templates into the action's OUTPUT. After a send the shell then offers "Open". |
 | `schemes?` | `string[]` | Only for data with a url: the URL schemes taken (["file"]). Empty: any. |
 | `types?` | `string[]` |  |
 | `extensions?` | `string[]` |  |
@@ -488,7 +489,7 @@ The box for a `json` setting and the range beside a number (`2 to 60`) show once
 ]
 ```
 
-Each intent points at exactly one of your own **actions** (run headless; the intent data is the action's input, reshaped with `map`) or your own **views** (opened with `params: {intent, data}`). Delivery goes through the dispatcher **as the sending app**, so your rules and approvals apply. The standard intents and their data are in [Integrating with Mini](integrating.md#intents-send-to).
+Each intent points at exactly one of your own **actions** (run headless; the intent data is the action's input, reshaped with `map`) or your own **views** (opened with `params: {intent, data}`). Delivery goes through the dispatcher **as the sending app**, so your rules and approvals apply. With an action, `result` names the view that shows what it made (`{"view": "main", "params": {"noteId": "$.id"}}`, read from the action's output), so Mini can offer **Open** after the send. The standard intents and their data are in [Integrating with Mini](integrating.md#intents-send-to).
 
 ## skills
 

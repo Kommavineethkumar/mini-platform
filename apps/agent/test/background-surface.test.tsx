@@ -72,7 +72,7 @@ describe("the manifest", () => {
   });
 
   it("does not change the version (this release is 1.21.0)", () => {
-    expect(manifest.version).toBe("1.30.0");
+    expect(manifest.version).toBe("1.46.0");
   });
 });
 

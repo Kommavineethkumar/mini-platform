@@ -90,6 +90,21 @@ describe("the settings page", () => {
   });
 });
 
+describe("the settings page's order", () => {
+  it("starts with what a person can change and what the app can reach; its widgets and what it is made of come last", async () => {
+    const app = {
+      id: "dev.fixture.order", version: "1.0.0", scope: { kind: "user" }, source: "local", sha256: "x", installedAt: 1, enabled: true, required: false, settings: {}, grants: [],
+      manifest: { id: "dev.fixture.order", name: "Fixture", version: "1.0.0", publisher: { name: "Fixture" }, actions: [], views: [{ id: "main", title: "Main", slots: ["main"] }], capabilities: [{ id: "notify" }],
+        widgets: [{ id: "recent", title: "Recent" }], settings: [{ key: "sort", title: "Sort", type: "boolean", default: false }] },
+    } as unknown as Awaited<ReturnType<typeof api.app>>;
+    vi.spyOn(api, "app").mockResolvedValue(app);
+    await act(async () => { render(h(AppSettings, { appId: app.id, tree: undefined, onBack() {}, openApp() {}, toast() {}, onGone() {} }), root); });
+    await vi.waitFor(() => expect(q('[data-app-section="settings"]')).not.toBeNull());
+    const order = [...document.body.querySelectorAll('[data-app-section], [data-testid="inside-app"], [data-more="actions"]')].map((e) => e.getAttribute("data-app-section") ?? e.getAttribute("data-testid") ?? "technical");
+    expect(order.filter((x) => x !== "surfaces")).toEqual(["settings", "granted", "updates", "widgets", "inside-app", "technical", "data"]);
+  });
+});
+
 describe("normalizeReview", () => {
   it("keeps the host's package fingerprint, and drops anything that is not a SHA-256", () => {
     const sha = "AB".repeat(32);

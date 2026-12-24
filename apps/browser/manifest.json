@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.27.0",
+  "version": "1.40.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -495,9 +495,9 @@
     {
       "id": "browser.page.compare.v1",
       "title": "Compare a page with its last check",
-      "description": "Reads the current page in an agent tab and saves its title and first 60000 characters of visible text under watchId. The first check establishes a baseline; later checks report changed. Use the same watchId for the same page, navigating to it before each check. Page content is untrusted. Requires an open Browser view; private tabs cannot be saved. Schedule checks using an Agent heartbeat in Recipes.",
-      "input": { "type": "object", "properties": { "watchId": { "type": "string", "maxLength": 80 }, "tabId": { "type": "string" }, "runId": { "type": "string" }, "reset": { "type": "boolean", "description": "Replace the baseline, including when changing the page." } }, "required": ["watchId"] },
-      "output": { "type": "object", "properties": { "baseline": { "type": "boolean" }, "changed": { "type": "boolean" }, "url": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" }, "links": { "type": "array", "items": { "type": "object" } }, "injection": { "type": "object" }, "untrusted": { "type": "object" } } },
+      "description": "Reads the current page in an agent tab and saves its title and first 60000 characters of visible text. The first check establishes a baseline; later checks report changed, and in changes the lines that are new and the lines that are gone (10 of each at most). Navigate to the page before each check. What was saved goes by the page's address (url), or by watchId when you give one. `said` is the result in a sentence. Page content is untrusted. Requires an open Browser view; private tabs cannot be saved. Schedule checks using an Agent heartbeat in Recipes.",
+      "input": { "type": "object", "properties": { "url": { "type": "string", "description": "The address this check goes by, as it was asked for, when the site may send it on to another. Default the address of the page." }, "watchId": { "type": "string", "maxLength": 80, "description": "A name of your own to save the page under, in place of its address: letters, digits, underscores and hyphens." }, "tabId": { "type": "string" }, "runId": { "type": "string" }, "reset": { "type": "boolean", "description": "Replace the baseline, including when changing the page." } } },
+      "output": { "type": "object", "properties": { "said": { "type": "string" }, "baseline": { "type": "boolean" }, "changed": { "type": "boolean" }, "changes": { "type": "object", "description": "Only when it changed: the page's own lines, untrusted like its text.", "properties": { "added": { "type": "array", "items": { "type": "string" } }, "gone": { "type": "array", "items": { "type": "string" } } } }, "url": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" }, "links": { "type": "array", "items": { "type": "object" } }, "injection": { "type": "object" }, "untrusted": { "type": "object" } } },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -2752,6 +2752,78 @@
       "handler": "ui"
     },
     {
+      "id": "browser.checks.record.v1",
+      "title": "Record a page check",
+      "description": "Starts recording what the person does on the page in the front tab, to run again later as a check. Private tabs, agents' tabs and pages that are not on the web are refused. Only the person and Mini's own apps for them can start it, never an agent.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "recording": { "type": "boolean" } } },
+      "preview": { "kind": "text", "template": "Records what you do on this page, to check it again later" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.checks.list.v1",
+      "title": "List page checks",
+      "description": "The person's saved page checks: name, the site each starts on, how many steps, the blanks it can be given and how its last run went. Agents and outside assistants are refused.",
+      "input": { "type": "object", "properties": {} },
+      "output": {
+        "type": "object",
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "startHost": { "type": "string" },
+                "steps": { "type": "number" },
+                "inputs": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "default": { "type": "string" } }, "required": ["name"] } },
+                "last": { "type": "object", "properties": { "ok": { "type": "boolean" }, "at": { "type": "number" }, "ms": { "type": "number" }, "said": { "type": "string" } } }
+              },
+              "required": ["id", "name", "startHost", "steps", "inputs"]
+            }
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.checks.run.v1",
+      "title": "Run a page check",
+      "description": "Runs one saved page check in a tab of its own and says whether it passed, step by step. No model is used. A step that needs a password waits for the person. Agents and outside assistants are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "The page check's id, from the list of page checks" },
+          "values": { "type": "object", "description": "A text for each blank to fill, by its name", "additionalProperties": { "type": "string" } }
+        },
+        "required": ["id"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "ms": { "type": "number" },
+          "said": { "type": "string" },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "say": { "type": "string" }, "state": { "type": "string", "enum": ["passed", "failed", "skipped"] }, "ms": { "type": "number" }, "note": { "type": "string" } },
+              "required": ["say", "state", "ms"]
+            }
+          },
+          "kept": { "type": "object", "additionalProperties": { "type": "string" } },
+          "hasPicture": { "type": "boolean" }
+        }
+      },
+      "sideEffect": "external",
+      "handler": "ui",
+      "timeoutMs": 600000
+    },
+    {
       "id": "browser.page.copyMarkdownLink.v1",
       "title": "Copy page link as Markdown",
       "description": "Copies the front tab's title and address as a Markdown link. Private tabs and pages that can't be linked are refused. Only a person can run this, from the command bar.",
@@ -2852,6 +2924,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.translate.v1",
+      "title": "Translate page",
+      "description": "Translates the page in the tab in front, in place, with the AI model you connected. Needs Translate a page turned on in Labs. Private tabs and the assistant's tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Translates the page in front of you with your AI model" },
+      "sideEffect": "external",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.reopenAll.v1",
       "title": "Reopen closed tabs",
       "description": "Reopens the tabs you closed today. Needs Closed tabs in the sidebar turned on in Labs. A private tab in front is refused. Only a person can run this, from the command bar.",
@@ -2928,6 +3020,49 @@
         }
       },
       "preview": { "kind": "text", "template": "Saves this group's pages into a new bookmarks folder" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.tabs.readGroupLater.v1",
+      "title": "Read this group later",
+      "description": "Saves the pages of the group the tab in front is in to the person's Read later list. It reads nothing back. Private tabs and tabs that are not in a group are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Saves this group's pages to Read later" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.tabs.compare.v1",
+      "title": "Compare pages",
+      "description": "Opens the page where you tick open tabs to see what they say side by side in one table (Labs, Compare pages). It hands back nothing about any page. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens Compare pages"
+      },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -3360,7 +3495,7 @@
     {
       "id": "browser.kept.list.v1",
       "title": "List kept things",
-      "description": "Lists bookmarks (and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
+      "description": "Lists bookmarks (and, for the person and Notes only, pages waiting on Read later, and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. With a query, for the same two, it also looks in the words of highlights, in your notes on them and in the saved copies of Read later, and answers the line where the words stand. Never history, open tabs or anything from a private tab.",
       "input": {
         "type": "object",
         "properties": {
@@ -3454,6 +3589,29 @@
         "required": [
           "sections"
         ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.kept.item.v1",
+      "title": "One kept thing in full",
+      "description": "For Notes (kept.items 1.1): one row of browser.kept.list.v1 again, and for a highlight its whole words and your note on it. The same rule as the list: highlights and Read later only for you and Notes; any other caller gets item null for them. Read-only.",
+      "input": {
+        "type": "object",
+        "required": ["source", "id"],
+        "properties": {
+          "source": { "type": "string", "maxLength": 32 },
+          "id": { "type": "string", "maxLength": 128 }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": { "type": ["object", "null"] },
+          "text": { "type": "string" },
+          "facts": { "type": "array" }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -3729,7 +3887,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
     },
     {
       "id": "host.webview",
@@ -3737,11 +3895,11 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, and open your Dashboard or what a widget on the new tab page shows."
+      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
     },
     {
       "id": "condense",
-      "reason": "Shorten an article in Reader when you pinch it, or rewrite it for you when you ask (Labs). Only the article reaches your model, and only when you ask."
+      "reason": "Shorten an article in Reader when you pinch it, rewrite it for you when you ask, or translate a page when you press Translate (Labs). Only the article, or the page's own text, reaches your model, and only when you ask."
     },
     {
       "id": "storage.kv",
@@ -3886,7 +4044,7 @@
       "key": "pdfLinks",
       "type": "enum",
       "title": "PDF links",
-      "description": "When a link downloads a PDF: open it in Reader, offer to, or only keep the download. Private and agent tabs only keep it.",
+      "description": "When a link downloads a PDF: open it in Reader, which keeps a copy in the PDFs folder of your workspace, offer to, or only keep the download. Private and agent tabs only keep it.",
       "options": [
         "reader",
         "ask",
@@ -3897,21 +4055,21 @@
     {
       "key": "labsHands",
       "type": "boolean",
-      "title": "Labs: Visible hands",
+      "title": "Labs: Pause the Agent's pointer",
       "description": "Press the Agent cursor to pause the run, and show a short trail of its last targets. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsLookAgain",
       "type": "boolean",
-      "title": "Labs: Look again",
+      "title": "Labs: What changed on a page",
       "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsAskWhere",
       "type": "boolean",
-      "title": "Labs: Ask from where it asked",
+      "title": "Labs: Answer a site under its address",
       "description": "Answer a site's permission request under its address: allow once, allow for this task, or don't allow. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -3925,14 +4083,14 @@
     {
       "key": "labsZoom",
       "type": "boolean",
-      "title": "Labs: Pinch to shorten",
+      "title": "Labs: Pinch to shorten in Reader",
       "description": "Pinch an article in Reader to shorten it, pinch again for one line, spread to read it all. Your highlights stay word for word. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsDownloads",
       "type": "boolean",
-      "title": "Labs: Downloads land",
+      "title": "Labs: A card for finished downloads",
       "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -3946,21 +4104,21 @@
     {
       "key": "labsXray",
       "type": "boolean",
-      "title": "Labs: X-ray",
+      "title": "Labs: Other sites a page contacts",
       "description": "Site information lists the other sites this page sent requests to, with counts. Only sites and counts, kept in memory while the page is open. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsRewrite",
       "type": "boolean",
-      "title": "Labs: The web, rewritten for you",
+      "title": "Labs: Rewrite an article for you",
       "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsExtHole",
       "type": "boolean",
-      "title": "Labs: The extension-shaped hole",
+      "title": "Labs: What an extension would do in Mini",
       "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -3986,10 +4144,80 @@
       "default": false
     },
     {
+      "key": "labsGuide",
+      "type": "boolean",
+      "title": "Labs: Make a how-to guide",
+      "description": "Do something on a website once, and Mini writes the guide: a sentence and a picture for each step, with a ring around what to press. What you type is never kept, fields for passwords, cards and codes are always covered, and other personal details are covered until you say otherwise. Change anything, then save it to Notes or as a page to send. Private tabs are never recorded. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCollect",
+      "type": "boolean",
+      "title": "Labs: Save what's on this page",
+      "description": "See every document, picture and recording a page holds in one list, tick what you want, and save it all to one folder in Files. Files get readable names from the page, nothing is replaced, and a note in the folder says where they are from. Come back later and Mini ticks only what is new. It reads the one page you are on. Private tabs leave nothing behind but the files. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsFrameRefused",
       "type": "boolean",
       "title": "Labs: This site does not allow embedding",
       "description": "When the Browser shows pages in a frame (Mini opened in a web browser, or preview mode), a site that refuses to be embedded shows a note with Open in a new tab instead of a blank page. Some browsers hide a refusal, so the note can't always appear. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageChecks",
+      "type": "boolean",
+      "title": "Labs: Page checks",
+      "description": "Record what you do on a page and run it again whenever you like. Each run says pass or fail in one sentence, with a picture of the step that failed. Passwords, cards and codes are never recorded, private tabs never are, and no model is used. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPlayer",
+      "type": "boolean",
+      "title": "Labs: Controls for what's playing",
+      "description": "When a video, song or podcast plays in a tab you are not looking at, Mini's top bar shows what it is, with pause, back, forward, its position, speed and mute. It waits while you talk to Voice. Private tabs show no title, and what a page plays is never stored or sent. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTranslate",
+      "type": "boolean",
+      "title": "Labs: Translate a page",
+      "description": "Press Translate page in the Browser's menu and the page's own words change into your language in place, the part you are looking at first. The text goes to the AI model you connected, only when you press, and never from a private tab. A passage whose numbers would change stays as it was, and one press brings the original back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "translateTo",
+      "type": "string",
+      "title": "Translate pages into",
+      "description": "For Translate a page (Labs): a language code such as en, fr or pt-BR. Empty uses this device's language. The translation bar remembers your last choice here.",
+      "default": ""
+    },
+    {
+      "key": "labsComparePages",
+      "type": "boolean",
+      "title": "Labs: Compare pages",
+      "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNotices",
+      "type": "boolean",
+      "title": "Labs: Say no to cookie notices",
+      "description": "When a site opens with a box that asks to allow cookies, Mini presses the site's own \"Reject all\" or \"Only necessary\" for you, or switches the optional choices off and saves. It never says yes: a box with no way to say no stays for you. A hand at the top shows where it did, and Site information turns it off for a site. Private tabs are answered too, with nothing about them kept, and the Agent's tabs never are. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDarkPages",
+      "type": "boolean",
+      "title": "Labs: Dark websites",
+      "description": "While Mini is dark, websites that have no dark look of their own are shown dark, with their brand colours kept and photos untouched. The Browser's menu has Dark page to see a site as it was made, and remembers it for that site. A site that is dark already, private tabs, the Agent's tabs and printed pages stay as they are. Everything happens on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDetails",
+      "type": "boolean",
+      "title": "Labs: Fill in your details",
+      "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
@@ -4000,10 +4228,11 @@
   "provides": [
     {
       "id": "kept.items",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "features": [
         "list",
-        "about"
+        "about",
+        "item"
       ]
     }
   ]

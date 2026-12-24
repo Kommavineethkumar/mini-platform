@@ -6,7 +6,7 @@ import { jsonAt, looseJson } from "../src/names/folder";
 import { scopesOf } from "../src/names/jsScope";
 import { mask } from "../src/names/mask";
 import { planRename } from "../src/names/rename";
-import { type Stop, Trail, lineNow } from "../src/names/trail";
+import { lineNow } from "../src/trail/model";
 import { arrange, usesInText } from "../src/names/uses";
 
 const parser = javascript({ typescript: true, jsx: true }).language.parser;
@@ -66,18 +66,6 @@ describe("the uses of a name", () => {
 });
 
 describe("back and forward", () => {
-  const s = (path: string, line: number): Stop => ({ path, name: path, line, col: 1, text: `line ${line}` });
-  it("steps through where one came from, and a new jump lets go of what was ahead", () => {
-    const t = new Trail();
-    t.leave(s("a", 1)); t.leave(s("b", 5));
-    expect(t.step(-1, s("c", 9))).toMatchObject({ path: "b" });
-    expect(t.step(-1, s("b", 5))).toMatchObject({ path: "a" });
-    expect(t.step(-1, s("a", 1))).toBeNull();
-    expect(t.step(1, s("a", 1))).toMatchObject({ path: "b" });
-    t.leave(s("b", 5));
-    expect(t.step(1, s("d", 1))).toBeNull();
-    t.drop("a"); expect(t.step(-1, s("d", 1))).toMatchObject({ path: "b" }); expect(t.peek()).toBeNull();
-  });
   it("finds the line again after an edit above it", () => {
     expect(lineNow("x\ny\nline 2\nz", { line: 2, text: "line 2" })).toBe(3);
     expect(lineNow("line 2\nx", { line: 2, text: "line 2" })).toBe(1);
