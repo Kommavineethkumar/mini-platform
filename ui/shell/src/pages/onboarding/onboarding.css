@@ -261,3 +261,6 @@
   :root:not([data-motion="full"]) :is(.shell.setup > .sidebar *, .shell.setup > .sidebar .ctx-btn .t::after) { animation: none; }
   :root:not([data-motion="full"]) .shell.setup > .sidebar { animation-name: mini-fade; }
 }
+
+/* "I have a Mini backup" under the three ways in: quiet, and its words in line with theirs. */
+.onb-backup { margin-top: var(--sp-3); margin-inline-start: calc(-1 * var(--sp-2)); }

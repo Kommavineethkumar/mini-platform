@@ -19,6 +19,7 @@ pub(crate) const NS: &str = "core:restored-into";
 /// What apps put into a workspace by themselves when they are first opened: `(app, start of the key)`. A workspace that holds nothing
 /// else was never used. An app that is not here only makes Mini more careful: its row counts as the person's.
 const OPENED: &[(&str, &str)] = &[
+    ("dev.mini.agent", "mem2.migrated"),
     ("dev.mini.belongings", "money"),
     ("dev.mini.browser", "browser.engine"),
     ("dev.mini.browser", "browser.focus"),

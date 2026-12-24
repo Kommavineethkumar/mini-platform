@@ -414,7 +414,7 @@ function HaveBackup({ disabled }: { disabled: boolean }) {
   const act = useAction();
   const open = async () => { const m = await act.run(() => import("../settings/RestoreDialog")); if (m) setRestore(() => m.RestoreDialog); };
   return (
-    <div>
+    <div class="onb-backup">
       <button type="button" class="btn ghost sm" data-onb-backup disabled={disabled || act.busy} onClick={() => void open()}>I have a Mini backup</button>
       <ErrorNote error={act.error} />
       {Restore && <Restore onClose={() => setRestore(undefined)} onDone={(text, workspaces = [], missing = []) => {
