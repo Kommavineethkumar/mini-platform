@@ -2,7 +2,7 @@
 // The page scripts of live cards, run for real on small pages: what they find, and what they must leave alone (anything typed).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseRead, type CardPart } from "./siteCards";
-import { pickedPartScript, readCardScript } from "./siteCardScript";
+import { findWordsScript, pickedPartScript, readCardScript } from "./siteCardScript";
 
 const run = (src: string): unknown => new Function(`return (${src})`)();
 const part = (path: string, mark?: CardPart["find"]["mark"]) => ({ find: { path, ...(mark ? { mark } : {}) } });
@@ -80,5 +80,26 @@ describe("a part the person picked", () => {
   });
   it("refuses a box people type in", () => {
     expect(picked(`<input id="a" value="SECRET">`, "#a")).toEqual({ typed: true });
+  });
+});
+
+describe("finding words the agent gave", () => {
+  const find = (html: string, ...words: { label: string; text: string }[]) => { show(html); return (run(findWordsScript(words)) as (string | null)[]).map((p) => (p ? document.querySelector(p) : null)); };
+  it("finds the smallest part that says exactly that, also when it is made of pieces", () => {
+    const [a, b] = find(`<main><p id="s"><b>On</b> the   way</p><div><span>Friday</span></div></main>`, { label: "", text: "On the way" }, { label: "", text: "Friday" });
+    expect(a?.id).toBe("s");
+    expect(b?.localName).toBe("span");
+  });
+  it("goes by the label when the words are there twice, and gives up when that does not settle it", () => {
+    const twice = `<dl><dt>Ordered</dt><dd id="o">Friday</dd><dt>Arrives</dt><dd id="d">Friday</dd></dl>`;
+    expect(find(twice, { label: "Arrives", text: "Friday" })[0]?.id).toBe("d");
+    expect(find(twice, { label: "", text: "Friday" })).toEqual([null]);
+    expect(find(`<p>Ordered <b>Friday</b></p><p>Arrives <b id="d">Friday</b></p>`, { label: "Arrives", text: "Friday" })[0]?.id).toBe("d");
+  });
+  it("finds nothing typed, hidden or only partly the same", () => {
+    expect(find(`<div contenteditable="true">SECRET</div><script>Friday</script><p>Friday morning</p>`, { label: "", text: "SECRET" }, { label: "", text: "Friday" })).toEqual([null, null]);
+  });
+  it("holds the words as data", () => {
+    expect(() => run(findWordsScript([{ label: `"]); throw 1 //`, text: "</script>" }]))).not.toThrow();
   });
 });

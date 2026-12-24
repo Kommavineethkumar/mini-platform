@@ -6,7 +6,7 @@ import { MAX_PARTS, READY_KINDS, READY_WORDS, SAY, answerFor, type CardAnswer } 
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import {
-  addPart, cardDraft, cardPicking, closeCardDraft, draftCard, dropPart, labelPart, nameCard, placeCard, removeDraftCard, saveCardDraft, startCardDraft, whereChoices,
+  addPart, cardDraft, cardPicking, closeCardDraft, describeAsk, draftCard, dropPart, labelPart, nameCard, placeCard, removeDraftCard, saveCardDraft, startCardDraft, whereChoices,
   type AddOutcome, type CardDraft, type Where,
 } from "../siteCardEdit";
 import { readPage, removeSiteCard, setReadyCard, siteCards } from "../siteCards";
@@ -24,11 +24,11 @@ function tellAdd(o: AddOutcome): void {
   else if (o === "full") quietToast(`A card shows up to ${MAX_PARTS} parts.`);
 }
 
-/** It steps aside while the person chooses on the page, and comes back with the draft as it was. */
-export function SiteCardDialog() {
+/** It steps aside while the person chooses on the page or looks at another tab, and comes back with the draft as it was. */
+export function SiteCardDialog({ front }: { front: string | undefined }) {
   useEffect(() => startCardDraft(), []);
   const draft = cardDraft.value;
-  if (!draft || cardPicking.value) return null;
+  if (!draft || cardPicking.value || draft.tabId !== front) return null;
   return <Editor draft={draft} />;
 }
 
@@ -84,6 +84,7 @@ function Editor({ draft }: { draft: CardDraft }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dropping, setDropping] = useState(false);
+  const [want, setWant] = useState("");
   const saved = siteCards.value, others = saved.cards.filter((c) => c.id !== draft.id);
   const choices = whereChoices(draft.url);
   const words: Record<Where, string> = { similar: "Pages like this one", page: "Only this page", site: `All of ${draft.host}` };
@@ -104,6 +105,15 @@ function Editor({ draft }: { draft: CardDraft }) {
     setBusy(false);
     if (r === "saved") quietToast("Card saved. Rest the pointer on this tab in the sidebar to see it.");
     else setError(r === "incomplete" ? "Give the card a name and at least one part." : "The card couldn't be saved. Try again.");
+  };
+  const ask = async () => {
+    if (busy || !want.trim()) return;
+    setBusy(true); setError("");
+    const sent = await mini.intents.send({ intent: "ask.agent", data: { prompt: describeAsk(draft, want) } }).then(() => true, () => false);
+    setBusy(false);
+    if (!sent) { setError("The Agent couldn't be opened. Try again."); return; }
+    closeCardDraft();
+    quietToast("Your words are in the Agent. Send them there, and the card opens here for you to check.");
   };
   const remove = async () => {
     if (busy) return;
@@ -128,6 +138,7 @@ function Editor({ draft }: { draft: CardDraft }) {
       </>}>
       <div class="sc">
         <Preview draft={draft} />
+        {draft.suggested && <p class="sc-note"><Icon name="agent" size={13} /> The agent suggested this card. Check it, then save it or close it.</p>}
         {draft.parts.length > 0 && <>
           <Field label="Card name" value={draft.name} onInput={nameCard} disabled={busy} />
           <fieldset class="sc-parts">
@@ -143,6 +154,10 @@ function Editor({ draft }: { draft: CardDraft }) {
           {choices.length > 1 && <Select label="Show it on" value={draft.where} onChange={placeCard} disabled={busy}
             options={choices.map((c) => ({ value: c.value, label: c.value === "similar" && c.path ? `${words.similar} (${c.path})` : words[c.value] }))} />}
         </>}
+        {draft.parts.length === 0 && !draft.id && <div class="sc-want">
+          <Field label="Or say what you want on it" placeholder="Order status and delivery day" value={want} onInput={setWant} disabled={busy} />
+          <Button icon="agent" onClick={ask} disabled={busy || !want.trim()}>Ask the agent</Button>
+        </div>}
         <p class="sc-note"><Icon name="shield" size={13} /> What the card reads stays on this device. It can't press anything or read what you type.</p>
         <details class="sc-more">
           <summary>Your other cards and ready-made ones</summary>

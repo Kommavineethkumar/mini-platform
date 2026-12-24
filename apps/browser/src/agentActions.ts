@@ -19,6 +19,7 @@ import { PROMPT_ACTIONS, withPrompts } from "./agentPrompts";
 import { takeNotes } from "./agentNotes";
 import { STORAGE_ACTIONS } from "./agentStorage";
 import { CLOSE_ACTIONS } from "./agentCloseAction";
+import { suggestCardAction } from "./agentCardAction";
 import { assertAllowed } from "./orgPolicy";
 import { assertLinkSafe } from "./linkWarn";
 import { runOf } from "./agent";
@@ -276,6 +277,7 @@ const ACTIONS: Record<string, ActionHandler> = {
   "browser.type.v1": typeAction,
   "browser.screenshot.v1": screenshotAction,
   "browser.check_url.v1": checkUrlAction,
+  "browser.card.suggest.v1": (input) => suggestCardAction((input ?? {}) as Parameters<typeof suggestCardAction>[0]),
   ...AUTOMATION_ACTIONS,
   ...STORAGE_ACTIONS,
   ...CLOSE_ACTIONS,

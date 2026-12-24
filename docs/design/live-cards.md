@@ -71,9 +71,19 @@ The Browser also reads a tab once as the person leaves it, so a tab that falls a
 
 No permission was added for any of this.
 
+## Describe a card to the agent
+
+The dialog also takes words, like "order status and delivery day". Ask the agent puts them in the Agent as a draft the person sends. The agent reads the tab the way it reads any tab of the person's (asked once per task), then calls `browser.card.suggest.v1` with a label and the exact words the page shows for each part. The Browser looks those words up on the page and opens the dialog filled in, marked as the agent's suggestion.
+
+The action saves nothing: only the person's Save does. It works only while the switch is on, never on a private or an agent's tab, and never replaces a card the person is working on. It answers which of the agent's own labels were found, and no words from the page (`apps/browser/src/agentCardAction.ts`).
+
+## Follow a card in the top bar
+
+"Follow its card in the top bar" in a tab's menu keeps one card in sight as an activity in the top band, read again every 15 seconds (`ui/shell/src/frame/sidebar/followCard.ts`). It stops from the same menu or from the band, when its tab closes or turns private, when the page has no card any more, when the switch goes off, and after eight hours.
+
+An app's activities go through the host, to a paired device and to the menu bar. This one doesn't: the shell makes it in its own window (`shellActivities` in `state/islandActivities.ts`), so what the page says stays there. It is not drawn while Mini is locked, presenting or its window is shared.
+
 ## Next, each behind the same switch
 
-1. Describe a card to the agent. It suggests one, and it is saved only after the person sees it filled in.
-2. Follow one card in the top bar.
-3. Share a card as a file. Opening one shows the site, the parts and the preview before it is added.
-4. Cards for sites that aren't open, from a feed or the site itself, after asking once for each site. This one is a new permission.
+1. Share a card as a file. Opening one shows the site, the parts and the preview before it is added.
+2. Cards for sites that aren't open, from a feed or the site itself, after asking once for each site. This one is a new permission.

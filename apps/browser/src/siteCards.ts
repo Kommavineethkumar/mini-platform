@@ -33,6 +33,9 @@ export const siteCardsOn = signal(false);
 /** The person's cards and the ready-made ones they turned off, for the workspace they were read in. */
 export const siteCards = signal<SiteCards>(NO_CARDS);
 
+/** The card dialog has been asked for once, so its code is wanted (ui/Main.tsx). */
+export const cardShown = signal(false);
+
 /** "Live card…" was picked for a tab, in the sidebar's menu (sidebar.ts): the view that shows the tab opens the dialog (ui/Main.tsx). */
 export const cardEditAsked = signal<{ tabId: string } | null>(null);
 
