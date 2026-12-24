@@ -101,6 +101,9 @@ function fromCatalog(e: CatalogEntry, w: CatalogWidget): GalleryWidget {
   };
 }
 
+/** The id of System use where Mini put it, in a sidebar nobody has changed (state/widgets.ts): it is not a choice the person made. */
+export const MINIS_OWN = "sysmon-summary";
+
 // ---------------------------------------------------------------- a lab that changes what a widget shows
 
 /** Schedule's "Up next" widget: while Schedule's River lab is on, its worker answers the next two islands instead. */

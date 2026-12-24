@@ -14,7 +14,7 @@ import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, 
 import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
-  TRAY,
+  MINIS_OWN, TRAY,
 } from "./widgetsModel";
 import { SIDEBAR_STACK_KEY } from "./widgetNow";
 import { MY_SETS_KEY, NO_SETS, parseMySets, type MySets } from "./mySets";
@@ -203,14 +203,14 @@ export async function loadSidebarWidgets(): Promise<void> {
     const sysmon = appById.peek().get("dev.mini.sysmon");
     const available = sysmon?.enabled && sysmon.manifest.widgets?.some((w) => w.id === "summary" && w.placements?.includes("sidebar"));
     let side = rawSide === undefined && available
-      ? [{ id: "sysmon-summary", app: "dev.mini.sysmon", widget: "summary", size: "m" as const }]
+      ? [{ id: MINIS_OWN, app: "dev.mini.sysmon", widget: "summary", size: "m" as const }]
       : parseSidebarWidgets(rawSide);
     // ponytail: keep the default in memory until an explicit edit; a load cannot safely rewrite a concurrent settings update.
     const stored = rawSide && typeof rawSide === "object" && !Array.isArray(rawSide) ? rawSide as Record<string, unknown> : null;
     const items = Array.isArray(rawSide) ? rawSide : stored?.items;
     if (available && Array.isArray(items) && items.length > 0 && !stored?.[SYSMON_MIGRATED] && items.length < SIDEBAR_WIDGETS_MAX && !side.some((w) => w.app === "dev.mini.sysmon" && w.widget === "summary")) {
-      let id = "sysmon-summary";
-      for (let i = 1; side.some((w) => w.id === id); i++) id = `sysmon-summary-${i}`;
+      let id: string = MINIS_OWN;
+      for (let i = 1; side.some((w) => w.id === id); i++) id = `${MINIS_OWN}-${i}`;
       side = [...side, { id, app: "dev.mini.sysmon", widget: "summary", size: "m" }];
     }
     const top = parseTopbarWidgets(readSetting<unknown>(s as Record<string, unknown>, TOPBAR_WIDGETS_KEY, null));
