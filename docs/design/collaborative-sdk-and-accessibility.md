@@ -489,11 +489,11 @@ export function announce(text: string, o?: { priority?: "polite" | "assertive"; 
 | Action refused | "Cannot split: this window already has 3 panes." | none |
 | Mode switch | "Team workspace: Design review. You can edit as member." / "Personal space. Only you can see changes here." / "Team workspace: Design review. View only (guest)." | key `mode`, 0 |
 | Access change mid-session | "Your access changed to view only." (assertive if an editor is focused) | none |
-| Peer joins / leaves | "Asha joined." / "Asha and 2 others joined." / "Ravi left." | key `presence`, 3 s, batched |
-| Peer edits | "Asha changed 3 items." Never per keystroke; never for the focused item's own text (that goes to `conflict` UI). | key `edit:<peer>`, 5 s |
+| Peer opens / leaves the item in front | "Asha has this open." / "Asha and Ravi have this open." / "Ravi no longer has this open." (collaboration-framework.md, "On the item itself") | key `presence`; after 3 s here, 10 s gone |
+| Peer edits the item in front | "Asha added a card." / "Asha changed this." Never per keystroke; never for the focused item's own text (that goes to `conflict` UI). | key `item-changed`; once in 5 min for each person |
 | Sync state | "Offline. Changes will sync when you reconnect." / "Back online. 4 changes synced." | key `sync`, 2 s |
 
-A setting **Settings → Accessibility → Collaboration announcements**: `all` | `joins and access only` (default) | `off`. Mode and access messages are never suppressed.
+A setting **Settings → Accessibility → Collaboration announcements**: `all` | `joins and access only` (default) | `off`. Mode and access messages are never suppressed. Not built yet (2026-12-24).
 
 ### 6.4 Focus
 

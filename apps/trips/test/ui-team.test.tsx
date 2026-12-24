@@ -497,6 +497,23 @@ describe("a teammate", () => {
     await press("More"); await press("I’m not going");
     await says("For Asha");
     expect(text()).toContain("4 seats free");
+    await says("Free again: your seat in “Van”");
+    // They go after all, and have it again.
+    await press("Undo");
+    await says("For you and Asha");
+    await says("You and Asha are going");
+    expect(text()).toContain("3 seats free");
+    // Nobody is left in a full car: it stays full.
+    await press("More for Van"); await press("Edit…");
+    await type("Free seats", "0");
+    await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
+    await says("No seat free");
+    await press("More for Van"); await press("Edit…");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>(".tr-for button")].find((b) => b.textContent === "You")?.click(); });
+    expect(seats()?.value).toBe("0");
+    await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
+    await says("For Asha");
+    expect(text()).not.toMatch(/seats? free/);
   });
   it("starts the costs with those who go, and is told how everyone gets to add to them", async () => {
     await ashaShares();

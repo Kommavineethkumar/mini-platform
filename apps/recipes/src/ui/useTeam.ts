@@ -6,6 +6,7 @@ import { type Recipe, type RecipeInput, KEY } from "../core";
 import { type Offer, type Suggestion, personName } from "../suggestions";
 import { type TeamAsk, askedFor } from "../teamAsks";
 import type { NewResult, TeamResult } from "../teamResults";
+import type { Cover, CoverOffer, Times } from "../teamCover";
 import type { TeamRunner } from "../teamRuns";
 import { type DealtWith, keepDealt, readDealt } from "../teamReady";
 import { type TeamLink, type TeamLinks, type TeamRecipe, type TeamRecipes, keepTold, openTeamRecipes, readLinks, readTold, recipeDigest, teamKey } from "../teamRecipes";
@@ -29,6 +30,9 @@ export interface Team {
   results: TeamResult[];
   /** Who runs what, whoever said so last first. */
   runners: TeamRunner[];
+  /** Who asks for cover and who covers, and who offers to (../teamCover.ts). */
+  covers: Cover[];
+  offers: CoverOffer[];
   /** What people ask the team, newest first, each with its answers. */
   asks: TeamAsk[];
   /** This person's name, as teammates see it. */
@@ -57,6 +61,13 @@ export interface Team {
   /** Say that this person runs `item`, and `when` in words. */
   tellRuns(item: TeamRecipe, when: string): Promise<void>;
   stopRuns(item: TeamRecipe): Promise<void>;
+  offerCover(item: TeamRecipe, to: string): Promise<void>;
+  stopOffering(o: CoverOffer): Promise<void>;
+  askCover(item: TeamRecipe, times: Times, until: { until: number; day: string }): Promise<void>;
+  skipsOwn(c: Cover): Promise<void>;
+  stopCover(c: Cover): Promise<void>;
+  coverFor(c: Cover): Promise<void>;
+  stopCovering(c: Pick<Cover, "item" | "person">): Promise<void>;
   /** Ask the team for what goes in one input of a recipe, in place of the person's own `instead`. */
   ask(recipe: Recipe, input: RecipeInput, text: string, instead: readonly TeamAsk[]): Promise<void>;
   stopAsking(a: TeamAsk): Promise<void>;
@@ -107,6 +118,15 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
 
   const runners = useMemo(() => room?.runners() ?? [], [room, version]);
   const asks = useMemo(() => room?.asks() ?? [], [room, version]);
+  const covers = useMemo(() => room?.covers() ?? [], [room, version]);
+  const offers = useMemo(() => room?.offers() ?? [], [room, version]);
+  // An ask that ends while this is open goes from the screen then.
+  const ends = Math.min(...covers.map((c) => c.until));
+  useEffect(() => {
+    if (!Number.isFinite(ends)) return;
+    const t = setTimeout(() => setVersion((n) => n + 1), Math.min(Math.max(0, ends - Date.now()) + 50, 6 * 3_600_000));
+    return () => clearTimeout(t);
+  }, [ends, version]);
 
   // Read together: what was told is only out of date for someone whose copies are known.
   const [read, setRead] = useState<{ id: string; links: TeamLinks; told: ReadonlySet<string>; dealt: DealtWith }>({ id: "", links: {}, told: NONE, dealt: NOTHING });
@@ -132,7 +152,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
   const status = room?.status();
   const phase = (here && !room) || status === "access-removed" || status === "closed" ? "failed" : !room || status === "loading" ? "opening" : "open";
   return {
-    id, phase, items, links, suggestions, results, runners, asks,
+    id, phase, items, links, suggestions, results, runners, covers, offers, asks,
     me: personName(scope.self?.name) || "A teammate",
     linked: read.id === id,
     told: read.id === id ? read.told : NONE,
@@ -156,6 +176,13 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     stopResult: async (r) => ready().stopResult(r.key),
     tellRuns: async (item, when) => { await ready().tellRuns(item.key, when); await mark(item, true); },
     stopRuns: async (item) => { await ready().stopRuns(item.key); await mark(item, false); },
+    offerCover: async (item, to) => ready().offerCover(item.key, to),
+    stopOffering: async (o) => ready().stopOffering(o),
+    askCover: async (item, times, until) => ready().askCover(item.key, times, until),
+    skipsOwn: async (c) => ready().skipsOwn(c),
+    stopCover: async (c) => ready().stopCover(c),
+    coverFor: async (c) => ready().coverFor(c),
+    stopCovering: async (c) => ready().stopCovering(c),
     ask: async (recipe, input, text, instead) => ready().ask(text, askedFor(recipe, input), instead.map((a) => a.key)),
     stopAsking: async (a) => ready().stopAsking(a.key),
     reply: async (a, text) => ready().reply(a.key, text, a.text),
