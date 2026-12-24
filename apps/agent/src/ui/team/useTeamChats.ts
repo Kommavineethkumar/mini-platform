@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { readChatWithRuns } from "../../core/recall";
 import { fetchCopy, OFFLINE, ShareProblem } from "../../core/team/copy";
 import { type Device, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
+import { markOf } from "../../core/team/fresh";
 import { clearParts, clearTips, type Desk, dropTip, dropTop, finishPart, follow, givePart, hush, keepTop, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepDoing, sweepNext, sweepParts, sweepTips, sweepTop, takePart, tell, unfollow, updateChat } from "../../core/team/jobs";
 import { checkNext, NEXT_ROOM, startedFrom, trailOf } from "../../core/team/next";
 import { checkDoing, type DoingState, doingOf, NOW_ROOM } from "../../core/team/now";
@@ -207,11 +208,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   };
   return {
     team: teamName(scope), scopeKey, me, rows, state, retry, readOnly, read, peek, since: (chat) => news.current.get(chat.copy),
-    mark: (chat) => {
-      if (marks?.of !== scopeKey || chat.by.id === me?.id) return undefined;
-      const seen = marks.seen[chat.id];
-      return seen === undefined ? "New" : seen < chat.version ? "Updated" : undefined;
-    },
+    mark: (chat) => marks?.of === scopeKey ? markOf(chat, marks.seen, me?.id) : undefined,
     mayStop: (chat) => mayStop(chat, me?.id, scope.role),
     own: async (chat) => {
       const mine = (await device?.read("mine"))?.[chat.id];
