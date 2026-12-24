@@ -1,8 +1,8 @@
-// Answering in an inbox row (frame/Inbox.tsx): "I have this", "Give back" and "Reply" under what was said, and the box a reply is written in.
+// Answering in an inbox row (frame/Inbox.tsx): "I have this", "Give back", "Looks good" and "Reply" under what was said, and the box a reply is written in.
 // The sending, and what was typed, are state/inboxAnswer.ts.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon } from "@mini/kit";
-import { answerAt, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, sendAnswer, takeIt, typeAnswer } from "../state/inboxAnswer";
+import { answerAt, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, saysGood, sendAnswer, takeIt, typeAnswer } from "../state/inboxAnswer";
 import { NO_ANSWERS, answersFor, plainWords, type Answers } from "../state/inboxAnswerLogic";
 import type { InboxItem } from "../state/inboxLogic";
 import { isAppNotification } from "@mini/types";
@@ -75,7 +75,7 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
   const key = it.key, a = answerAt(key), can = answerable(it);
   if (a.phase === "done") return <span class="inbox-done"><Icon name="check" size={13} />{a.done}</span>;
   if (a.open) return <Box k={key} who={who} follow={follow} back={back} />;
-  if (!fresh || (!can.reply && !can.take && !can.nod)) return null;
+  if (!fresh || (!can.reply && !can.take && !can.good && !can.nod)) return null;
   const go = async (answer: (key: string) => Promise<boolean>) => { const then = follow(); if (await answer(key)) then(); };
   const have = can.back ? "I still have this" : "I have this";
   return (
@@ -84,6 +84,7 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
       <div class="inbox-answers">
         {can.back && <Button size="sm" busy={a.phase === "giving"} disabled={a.phase !== "idle"} label={`Give back to ${who}`} onClick={() => void go(giveBack)}>Give back</Button>}
         {can.take && <Button size="sm" busy={a.phase === "taking"} disabled={a.phase !== "idle"} label={`${have}, tell ${who}`} onClick={() => void go(takeIt)}>{have}</Button>}
+        {can.good && <Button size="sm" busy={a.phase === "looking"} disabled={a.phase !== "idle"} label={`Looks good, tell ${who}`} onClick={() => void go(saysGood)}>Looks good</Button>}
         {can.nod && <Button size="sm" busy={a.phase === "nodding"} disabled={a.phase !== "idle"} label={`${can.nod}: ${who} sees a thumbs up`} onClick={() => void go(nod)}>{can.nod}</Button>}
         {can.reply && <Button size="sm" kind="ghost" disabled={a.phase !== "idle"} label={`Reply to ${who}`} onClick={() => openAnswer(key)}>Reply</Button>}
       </div>
