@@ -333,7 +333,7 @@ export function saveEnvironment(id: string, env: ProjectEnv): boolean {
 }
 /** The two may ask each other, or not any more. */
 export function pairUp(a: string, b: string, on: boolean): boolean {
-  const x = ownProject(a), y = own(b);
+  const x = ownProject(a), y = ownProject(b);
   return !!x && !!y && commit(pairProjects(projectsState.peek(), x, y, on));
 }
 /** The projects `p` may ask, and that may ask it. */
