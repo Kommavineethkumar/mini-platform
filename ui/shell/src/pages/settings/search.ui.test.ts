@@ -78,6 +78,20 @@ it("says when nothing matches and Escape clears", async () => {
   expect(root.querySelector("nav button.row")).not.toBeNull();
 });
 
+it("offers the closest settings for a typing slip, picked like any result", async () => {
+  await type("passwrod");
+  expect(root.querySelector(".set-near")?.textContent).toBe("No setting is called “passwrod”. Did you mean:");
+  const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];
+  expect(must(opts[0]).textContent).toContain("Password");
+  expect(new Set(opts.map((o) => o.id)).size).toBe(opts.length);
+  expect(field().getAttribute("aria-activedescendant")).toBe(must(opts[0]).id);
+  expect(must(root.querySelector('[role="status"][aria-live="polite"]')).textContent).toBe(`Nothing matches exactly. ${opts.length} close settings.`);
+  key("Enter");
+  expect(navigate).toHaveBeenCalledWith("settings", { section: "accounts", row: "account-password" });
+  await type("password");
+  expect(root.querySelector(".set-near")).toBeNull();
+});
+
 it("moves through results with the arrow keys", async () => {
   await type("key");
   const opts = () => [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];

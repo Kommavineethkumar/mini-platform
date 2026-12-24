@@ -191,6 +191,8 @@
 .set-app-ic { order: -1; display: flex; flex: none; margin: 0 -1px; } /* style-ok: a 16px picture where the glyph is 14px, centred on it */
 /* A search result names its place in full (two lines rather than a cut), and the letters typed stand out in it. */
 .set-hit .tl .a { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+/* Nothing matched: one line over the closest settings says so. */
+.set-near { flex: none; margin-top: var(--sp-2); padding: 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .set-hit mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
 /* A row that opens with a picture (an app's icon, a shortcut's glyph): in a narrow Settings the picture stays beside the words
    and the controls go under the words, not the picture alone on a line of its own. --lead is the picture's drawn width. */
