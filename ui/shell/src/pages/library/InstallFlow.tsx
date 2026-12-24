@@ -73,7 +73,9 @@ export function InstallFlow(props: {
   // An app from a file, where the person is alone or may add it for nobody else: there is nothing to choose.
   const fromFile = target.source.kind === "file" || target.source.kind === "bytes";
   const solo = fromFile && !target.updating && (findActive(tree)?.local === true || opts.filter((o) => !o.disabled).length < 2);
-  const fixed: Scope | undefined = target.updating?.scope ?? (target.local || target.shared || solo ? { kind: "user" } : undefined);
+  // An app from the catalogue, on a Mini with one workspace and that one the person's own: both answers mean the same, so it is not asked.
+  const alone = !fromFile && !target.updating && !target.local && !target.shared && Boolean(target.version) && findActive(tree)?.local === true && (tree?.local.length ?? 0) < 2;
+  const fixed: Scope | undefined = target.updating?.scope ?? (target.local || target.shared || solo || alone ? { kind: "user" } : undefined);
   // A shared app that asks for something goes straight to its review, which has the Install press. One that asks for nothing would
   // install at once, so it waits for a press here.
   const pressFirst = Boolean(target.shared) && needsConsent(target.asks) !== true;
@@ -83,8 +85,9 @@ export function InstallFlow(props: {
   const [taken, setTaken] = useState<ExistingApp | undefined>();
   /** "What it can touch" lab: a fresh install ends on a ready screen (LIB-03) with what it can reach, until Done or Open. */
   const [ready, setReady] = useState<{ app: InstalledApp; reach: string[] } | undefined>();
-  /** LIB-03: the Confirm step, after the scope and before anything is asked of the host (a fresh catalogue install only). */
-  const [confirming, setConfirming] = useState(false);
+  /** LIB-03: the Confirm step, after the scope and before anything is asked of the host (a fresh catalogue install only).
+   *  With no scope to ask it comes first, or not at all when a review follows: there is one question before the install, not three. */
+  const [confirming, setConfirming] = useState(alone && needsConsent(target.asks) !== true);
   /** BLD-10: a local build that installed: the note says where it lives and that it is not signed. */
   const [local, setLocal] = useState<InstalledApp | undefined>();
   /** The press that started the host call installs (no review expected), so the Installing step shows while it runs. */
@@ -136,7 +139,7 @@ export function InstallFlow(props: {
   };
 
   // Updates keep their scope, so go straight to the permission review.
-  useEffect(() => { if (fixed && !pressFirst) void start(); }, []);
+  useEffect(() => { if (fixed && !pressFirst && !confirming) void start(); }, []);
 
   if (local) return <LocalDoneDialog app={local} name={target.name} onDone={() => props.onDone(local)} />;
   if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} plain={Boolean(target.shared)} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
@@ -186,14 +189,14 @@ export function InstallFlow(props: {
     );
   }
 
-  const confirmable = !fixed && !target.updating && Boolean(target.version);
+  const confirmable = (!fixed || alone) && !target.updating && Boolean(target.version);
   if (confirming && confirmable && target.version) {
     const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks });
     const final = copy.button !== "Continue";
     return (
       <Dialog title={`Install ${target.name}?`} sub={`Version ${target.version}`} width={480} onClose={props.onClose}
         footer={<>
-          <Button onClick={() => setConfirming(false)} disabled={act.busy}>Back</Button>
+          <Button onClick={() => (alone ? props.onClose() : setConfirming(false))} disabled={act.busy}>{alone ? "Cancel" : "Back"}</Button>
           <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking…" : copy.button}</Button>
         </>}>
         <div ref={step} data-testid="install-confirm" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
@@ -209,7 +212,7 @@ export function InstallFlow(props: {
   }
 
   return (
-    <Dialog title={fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={target.local && !target.updating ? LOCAL_BUILD.sub : target.shared ? `Shared by ${target.shared.by}` : solo ? "For you only." : fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
+    <Dialog title={fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={target.local && !target.updating ? LOCAL_BUILD.sub : target.shared ? `Shared by ${target.shared.by}` : solo || alone ? "For you only." : fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
       footer={<>
         <Button onClick={props.onClose} disabled={act.busy && !fixed}>Cancel</Button>
         {fixed ? act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>
