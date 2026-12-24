@@ -16,7 +16,7 @@ export type TeamRow = Record<string, string> & { o: string };
 export type Listed = TeamTable & { id: string };
 
 /** A room holds 2,000 entries and 4 MB. A shared table starts below both, so that a team can go on in it. */
-export const CAP = { shared: 1_500, rows: 1_900, columns: 50, bytes: 3_000_000, row: 28_000, cell: 8_000 } as const;
+export const CAP = { shared: 1_500, rows: 1_900, columns: 50, bytes: 3_000_000, row: 28_000, cell: 8_000, /** Removed rows in one entry of the room that keeps them; it takes 64 KB. */ kept: 56_000 } as const;
 
 const ID = /^[0-9a-z]{4,20}$/, ORDER = /^[0-9a-z]{1,200}$/;
 const record = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -50,6 +50,32 @@ export function badRow(key: string, v: unknown): string | null {
   if (!r || typeof r.o !== "string" || !ORDER.test(r.o)) return "a row needs its place";
   for (const [k, cell] of Object.entries(r)) if (k !== "o" && (!/^c[0-9]{1,3}$/.test(k) || typeof cell !== "string" || cell.length > CAP.cell)) return "a cell holds words";
   return null;
+}
+
+// ---------------------------------------------------------------- rows somebody removed
+/** The room beside a table's own that keeps the rows its team removed (@mini/past). */
+export const pastOf = (id: string): string => `${roomOf(id)}-past`;
+/** Why this is not what one person removed at once, or null when it is. */
+export function badRemoved(_key: string, v: unknown): string | null {
+  if (!Array.isArray(v) || !v.length || v.length > CAP.rows) return "removed rows";
+  for (const p of v) { const r = record(p); if (!r || typeof r.id !== "string" || badRow(rowKey(r.id), r.row)) return "a removed row"; }
+  return null;
+}
+/** Removed rows in as few entries as they fit in. A row that says nothing is no loss, and is left out. */
+export function toKeep(rows: readonly Placed[]): Placed[][] {
+  const out: Placed[][] = [];
+  let bytes = 0;
+  for (const p of rows) {
+    if (Object.keys(p.row).length < 2) continue;
+    const more = size(p) + 1, last = out.at(-1);
+    if (last && bytes + more <= CAP.kept) { last.push(p); bytes += more; } else { out.push([p]); bytes = more; }
+  }
+  return out;
+}
+/** What the list of removed rows calls them: what the first one says, and how many went with it. */
+export function removedWords(rows: readonly Placed[], columns: readonly TeamColumn[]): { title: string; line?: string } {
+  const row = rows[0]?.row, words = columns.map((c) => row?.[c.id]).filter(Boolean).join(", ").replace(/\s+/g, " "), more = rows.length - 1;
+  return { title: words.length > 80 ? `${words.slice(0, 80).trimEnd()}…` : words || "A row", ...(more ? { line: `with ${more.toLocaleString("en-US")} more ${more === 1 ? "row" : "rows"}` } : {}) };
 }
 
 // ---------------------------------------------------------------- where a row stands
