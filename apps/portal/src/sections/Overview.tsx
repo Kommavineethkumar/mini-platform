@@ -110,10 +110,10 @@ function OverviewNumbers() {
                 {d.devicesWaiting > 0 && <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[Math.max(0, d.devices - d.devicesWaiting), "var(--ok)"], [d.devicesWaiting, "var(--agent)"]]} height={5} /></div>}
               </StatCard>
             ),
-            week > 0 && <StatCard key="week" label="Activity this week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label="events this week" /></StatCard>,
-            waitingNow !== 0 && <StatCard key="approvals" label="Approvals waiting" onClick={() => s.go("approvals")}><Stat size={20} n={waitingNow} label={waitingNow === 1 ? "approval waiting" : "approvals waiting"} /></StatCard>,
+            week > 0 && <StatCard key="week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label="events this week" /></StatCard>,
+            waitingNow !== 0 && <StatCard key="approvals" onClick={() => s.go("approvals")}><Stat size={20} n={waitingNow} label={waitingNow === 1 ? "approval waiting" : "approvals waiting"} /></StatCard>,
             (d.listings.approved ?? 0) > 0 && (
-              <StatCard key="catalog" label="Catalog" onClick={() => s.go("catalog", { tab: "listings", status: "approved" })}>
+              <StatCard key="catalog" onClick={() => s.go("catalog", { tab: "listings", status: "approved" })}>
                 <Stat size={20} n={d.listings.approved ?? 0} label={(d.listings.approved ?? 0) === 1 ? "app in the catalog" : "apps in the catalog"} />
               </StatCard>
             ),
