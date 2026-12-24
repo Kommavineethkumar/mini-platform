@@ -1,5 +1,6 @@
 // What the Browser tells the shell's top band about itself (docs/design/browser-chrome-in-topbar.md). Pure: the state and the menu are
 // built from plain inputs, so the same facts that drew the in-pane bar draw the band's, and a test can pin them.
+import { MAKE_APP_LABEL } from "@mini/sdk";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } from "@mini/types/toolbar";
 import type { Suggestion } from "./suggest";
@@ -39,6 +40,9 @@ export const COLLECT_ITEM = "menu:addToCollection";
 export const COLLECTIONS_ITEM = "menu:collections";
 export const COLLECT_LABEL = "Add to collection…";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Save files from this page (pageFiles.ts), in both menus as well. */
+export const FILES_ITEM = "menu:files";
+export const FILES_LABEL = "Save files from this page…";
 /** Over the rows that need words selected on the page first: the same in the band's menu and the Browser's own. */
 export const SELECTED_TITLE = "Text you selected";
 /** Add this site's search, or change the one it has (siteSearches.ts): the same row in the band's menu and the Browser's own. */
@@ -110,6 +114,8 @@ export interface ToolbarInput {
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
   followSite?: boolean;
+  /** Labs, Make an app from this: Mini says it is on and Builder is here (@mini/kit makeApp.ts). */
+  makeApp?: boolean;
   /** The tab shows a PDF and Reader is here (openPdf.ts). */
   openPdf?: boolean;
   /** Labs, Mark up a page (markup/): this tab's page may be pictured whole and marked up. */
@@ -122,6 +128,8 @@ export interface ToolbarInput {
   tables?: boolean;
   /** The page may go on a collection (collectCard.ts `canAddCard`): never a private tab's or an agent's. */
   addCard?: boolean;
+  /** Its files can be listed and saved together (pageFiles.ts `canTakeFiles`). */
+  files?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
   siteSearch?: string;
   /** Snooze: offered for a tab the person owns. */
@@ -193,6 +201,7 @@ const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what�
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
 const MENU_ADD_CARD: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
 const MENU_COLLECTIONS: ToolbarMenuEntry = { id: COLLECTIONS_ITEM, label: "Collections", icon: "layers" };
+const MENU_FILES: ToolbarMenuEntry = { id: FILES_ITEM, label: FILES_LABEL, icon: "download" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
 /** The one row of src/refreshOnSave.ts, here and in the Browser's own More menu. */
@@ -213,6 +222,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
+const MENU_MAKE_APP: ToolbarMenuEntry = { id: "page:makeApp", label: MAKE_APP_LABEL, icon: "puzzle" };
 const MENU_OPEN_PDF: ToolbarMenuEntry = { id: "menu:openPdf", label: "Open in Reader", icon: "reader" };
 const MENU_THIS_PAGE: readonly ToolbarMenuEntry[] = [{ id: "s8", kind: "sep" }, { id: "t3", kind: "title", label: "This page" }];
 const MENU_SELECTED: readonly ToolbarMenuEntry[] = [{ id: "s9", kind: "sep" }, { id: "t4", kind: "title", label: SELECTED_TITLE }];
@@ -362,12 +372,14 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.makeGuide) m.push(MENU_MAKE_GUIDE);
   if (i.web && !i.standalone && i.collect) m.push(MENU_COLLECT);
   if (i.web && i.tables) m.push(MENU_TABLES);
+  if (i.web && i.files) m.push(MENU_FILES);
   if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) {
       if (entry.id === "page:askSelection") m.push(...MENU_SELECTED);
       m.push(entry);
       if (entry.id === "page:notePage" && i.followSite) m.push(MENU_FOLLOW_SITE);
+      if (entry.id === "page:recipe" && i.makeApp) m.push(MENU_MAKE_APP);
     }
   }
   if (i.web && (i.inspectable || i.agentStorage)) m.push(MENU_SEP_10);

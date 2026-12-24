@@ -271,6 +271,24 @@ it("a task somebody wants back can be kept, and they are told", async () => {
   expect(row("n1").textContent).toContain("You have this");
 });
 
+it("Looks good answers a look somebody asked for, once, and the task stays where it is", async () => {
+  const asked = (id: string, commentId: string) => ({ ...base, id, kind: "task", taskId: `t_${id}`, commentId, title: `Poster ${id}`, body: "Ready for review. @{u}\nThe second page", createdAt: 10 }) as OrgNotification;
+  const ask = (id: string) => ({ id, author: { id: "ana", name: "Ana Diaz" }, body: "Ready for review. @{u}\nThe second page", createdAt: 10 });
+  portal = (_m, path) => (path === "tasks/t_n1/comments" ? { comments: [ask("c_1")] } : path === "tasks/t_n2/comments" ? { comments: [ask("c_2"), { id: "c_3", author: { id: "u", name: "U" }, body: "Looks good. @{ana}", createdAt: 11 }] } : {});
+  await show(asked("n1", "c_1"), asked("n2", "c_2"));
+  expect(row("n1").textContent).toContain("wants you to look at");
+  act(() => must(button(row("n1"), "Looks good")).click());
+  await settle();
+  const wrote = () => calls.filter((c) => c.method !== "GET" && !c.path.endsWith("/read"));
+  expect(wrote()).toEqual([{ method: "POST", path: "tasks/t_n1/comments", body: { body: "Looks good. @{ana}", parentId: "c_1" } }]);
+  expect(row("n1").textContent).toContain("Said it looks good");
+  // Said on the board already: the row settles, and nothing is said twice.
+  act(() => must(button(row("n2"), "Looks good")).click());
+  await settle();
+  expect(wrote()).toHaveLength(1);
+  expect(row("n2").textContent).toContain("Said it looks good");
+});
+
 it("Got it leaves one thumbs up on the comment and writes nothing", async () => {
   const n = { ...WANTED, body: "@{u} the room is booked" } as OrgNotification, reactions: { emoji: string; userId: string }[] = [{ emoji: "👍", userId: "zed" }];
   let lost = true;

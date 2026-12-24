@@ -3,7 +3,7 @@
 .creative-app .dz-panel {
   margin: var(--sp-2) var(--sp-4) var(--sp-3);
   padding: var(--sp-3) var(--sp-4) var(--sp-4);
-  border: 1px solid var(--hair);
+  border: 1px solid transparent;
   border-radius: var(--r-xl);
   background: var(--raised);
   box-shadow: var(--card-shadow);
