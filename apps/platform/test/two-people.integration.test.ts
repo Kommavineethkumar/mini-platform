@@ -440,7 +440,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who waits for whom, and a
   } finally { await t.end(); }
 }, 120_000);
 
-it.skipIf(!process.env.MINI_E2E_BINARY)("an agent finds a time with a teammate and invites them after one yes, and the teammate has it in Schedule", async () => {
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent finds a time with a teammate and invites them after one yes, and the teammate answers through theirs", async () => {
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform", "dev.mini.schedule"], project: "Launch" });
   try {
     const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic"), INVITE = "platform.team.meeting.invite.v1";
@@ -455,6 +455,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent finds a time with a teammate a
     // It stands in the room that Ben's Schedule opens, with Asha as its host.
     const room = await ben.call("GET", `/portal/${ben.account}/orgs/${t.org}/collab/project/${t.project}/dev.mini.schedule/schedule`);
     expect(room.entries[done.output.event]).toMatchObject({ by: asha.id, value: { title: "Launch check", kind: "meeting", end: expect.any(Number), host: { id: asha.id }, attendees: [{ id: ben.id, name: "Ben" }], notes: "Bring the list.\n\nAdded by Claude for Asha." } });
+    // Ben's agent finds what he is asked, though he never opened Schedule, and answers once he says yes. Asha hears it, and by whose hand.
+    const MEET = "platform.team.meetings.v1", ANSWER = "platform.team.meeting.answer.v1", asked = async (p: Person, input = {}) => (await p.asAgent("Claude", MEET, input)).output;
+    const [one, ...rest] = (await asked(ben, { show: "asks" })).meetings;
+    expect([one, rest]).toMatchObject([{ event: done.output.event, title: "Launch check", start: first.start, host: "Asha", asks: true }, []]);
+    const maybe = { event: one.event, title: one.title, start: one.start, answer: "Maybe", note: "10 minutes late" }, his = await allowed(ben, ANSWER, maybe);
+    expect(his.card).toMatchObject({ what: { text: "Answer an invitation: 'Launch check'" }, preview: { text: expect.stringMatching(/ at \d\d:\d\d\nYour answer: Maybe\n10 minutes late$/) } });
+    expect(his.done).toMatchObject({ status: "ok", output: { answered: true, answer: "Maybe", host: "Asha" } });
+    expect(await asked(ben, { show: "asks" })).toMatchObject({ asks: 0, meetings: [] });
+    expect((await asked(asha)).meetings).toEqual([expect.objectContaining({ hosting: true, people: [{ name: "Ben", answer: "Maybe", note: "10 minutes late", via: "Claude" }] })]);
+    expect((await allowed(vic, ANSWER, { ...maybe, answer: "Coming" })).done).toMatchObject({ status: "failed", why: expect.stringMatching(/may look here but not change it/) });
     // The time is taken now: it is not offered to Ben either, and a second meeting there is told, not sent.
     expect((await find(ben, { people: ["Asha"], minutes: 45 })).times.map((x: { start: string }) => x.start)).not.toContain(first.start);
     expect((await allowed(ben, INVITE, { to: ["Asha"], title: "Another", start: first.start, minutes: 15 })).done).toMatchObject({ status: "failed", why: expect.stringMatching(/busy then: Launch check\. Nothing was sent/) });

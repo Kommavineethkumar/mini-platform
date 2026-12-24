@@ -7,7 +7,7 @@ import { offsetIn, type Hours } from "@mini/types/aboutPeople";
 import { parseCoreDoc, type CoreEntry } from "@mini/types/coreRoom";
 import type { Actor } from "@mini/types/discussionIndex";
 import { crewClashes, crewTimes, type Goer } from "../../schedule/src/crewTimes";
-import { LIMITS, MINUTE, addDays, dayFromKey, dayKey, eventProblem, type ScheduleEvent, type Span } from "../../schedule/src/model";
+import { LIMITS, MINUTE, addDays, dayFromKey, dayKey, eventProblem, type ScheduleEvent, type Span, type Stored } from "../../schedule/src/model";
 import { coded } from "./core";
 import { hoursBy } from "./teamAbout";
 import { everybody } from "./teamCover";
@@ -22,10 +22,12 @@ export const INVITE_MAX = 8;
 const AHEAD_MAX = 180;
 const MINUTES = { least: 10, most: 480, usual: 30 };
 const enc = encodeURIComponent, pad = (n: number): string => String(n).padStart(2, "0");
-const roomOf = (at: Place, room: string): string => orgPath(at, `collab/${at.kind}/${enc(at.id)}/${SCHEDULE}/${room}`);
-const read = async (ctx: WorkerCtx, at: Place, room: string): Promise<CoreEntry[]> => parseCoreDoc(await portal(ctx, "GET", roomOf(at, room))).entries;
+export const scheduleRoom = (at: Place, room: string): string => orgPath(at, `collab/${at.kind}/${enc(at.id)}/${SCHEDULE}/${room}`);
+export const readSchedule = async (ctx: WorkerCtx, at: Place, room: string): Promise<CoreEntry[]> => parseCoreDoc(await portal(ctx, "GET", scheduleRoom(at, room))).entries;
+/** What of a room is an event; the rest is somebody's mistake and left out, as Schedule does. */
+export const eventsIn = (list: readonly CoreEntry[]): Stored[] => list.flatMap(({ id, value }) => (eventProblem(value) === null ? [{ id, value: value as ScheduleEvent, private: false, readOnly: true }] : []));
 /** "2026-12-28T14:00" on the person's own clock, as Schedule's actions write a time. */
-const stamp = (ts: number): string => { const d = new Date(ts); return `${dayKey(ts)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+export const stamp = (ts: number): string => { const d = new Date(ts); return `${dayKey(ts)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
 function minutesOf(v: unknown): number {
   const n = v === undefined ? MINUTES.usual : v;
@@ -37,8 +39,8 @@ function minutesOf(v: unknown): number {
 async function known(ctx: WorkerCtx, at: Place, them: readonly Actor[], now: number) {
   const gaps: string[] = [], not = <T>(words: string, none: T) => (): T => { gaps.push(words); return none; };
   const [events, busy, hours, says] = await Promise.all([
-    read(ctx, at, "schedule"),
-    read(ctx, at, "schedule-busy").catch(not("The busy times people share could not be read just now.", [] as CoreEntry[])),
+    readSchedule(ctx, at, "schedule"),
+    readSchedule(ctx, at, "schedule-busy").catch(not("The busy times people share could not be read just now.", [] as CoreEntry[])),
     hoursBy(ctx, at).catch(not("The usual hours people wrote could not be read just now.", new Map<string, Hours>())),
     statusRows(ctx, at, now).catch(not("What people say of their day could not be read just now.", [])),
   ]);
@@ -81,7 +83,7 @@ export async function teamTimes(ctx: WorkerCtx, input: { people?: unknown; minut
 export interface Invited { invited: true; event: string; title: string; start: string; end: string; to: string[]; /** It stood there already. */ already?: true; note?: string }
 
 /** A moment on the person's clock. One that the clock skips, or that is not a real day, is not guessed at. */
-function momentOf(v: unknown, now: number): number {
+export function momentOf(v: unknown, now: number): number {
   const m = typeof v === "string" ? /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)$/.exec(v.trim()) : null, ts = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : Number.NaN;
   if (!m || stamp(ts) !== (v as string).trim()) throw coded("invalid_input", "start must be a time on the person's own clock, like 2026-12-28T14:00.");
   if (ts <= now) throw coded("invalid_input", `${v} is over. It is ${stamp(now)} now.`);
@@ -103,7 +105,7 @@ export async function invite(ctx: WorkerCtx, input: { to?: unknown; title?: unkn
 
   const k = await known(ctx, at, to, now), done = { invited: true as const, title, start: stamp(start), end: stamp(end), to: to.map((p) => p.name) };
   // Asked for a second time after an answer that was lost: it stands there already.
-  const there = k.events.find((e) => { const v = e.value as ScheduleEvent; return eventProblem(v) === null && v.host.id === at.me.id && v.start === start && v.end === end && v.title === title && to.every((p) => v.attendees.some((a) => a.id === p.id)); });
+  const there = eventsIn(k.events).find(({ value: v }) => v.host.id === at.me.id && v.start === start && v.end === end && v.title === title && to.every((p) => v.attendees.some((a) => a.id === p.id)));
   if (there) return { ...done, event: there.id, already: true };
   const away = k.gone.filter((g) => g.end > start).map((g) => `${to.find((p) => p.id === g.who)?.name} is away until ${stamp(g.end)}`), clashes = [...away, ...crewClashes({ ...k, now }, { start, end })];
   if (clashes.length && input.anyway !== true) throw coded("conflict", `${clashes.join(". ")}. Nothing was sent. Offer another time from platform.team.times.v1, or ask the person whether to invite them anyway.`);
@@ -112,7 +114,7 @@ export async function invite(ctx: WorkerCtx, input: { to?: unknown; title?: unkn
   const value: ScheduleEvent = { title, kind: "meeting", start, end, host: { id: at.me.id, name: at.me.name }, attendees: to.map(({ id: who, name }) => ({ id: who, name })), ...(notes ? { notes } : {}) }, wrong = eventProblem(value);
   if (wrong) throw coded("invalid_input", wrong);
   let r: { applied?: unknown[] } | null;
-  try { r = await portal<{ applied?: unknown[] }>(ctx, "POST", `${roomOf(at, "schedule")}/ops`, { session: `platform-invite-${now.toString(36)}`, ops: [{ op: "set", id, value, ifSeq: 0 }] }); }
+  try { r = await portal<{ applied?: unknown[] }>(ctx, "POST", `${scheduleRoom(at, "schedule")}/ops`, { session: `platform-invite-${now.toString(36)}`, ops: [{ op: "set", id, value, ifSeq: 0 }] }); }
   catch (e) { throw (e as { status?: number }).status === 413 ? coded("conflict", "This Schedule cannot hold more events.") : mayNot(at, e); }
   if (!r?.applied?.length) throw coded("conflict", "Schedule did not take the event. Try once more.");
   return { ...done, event: id, ...(clashes.length ? { note: `${clashes.join(". ")}.` } : {}) };

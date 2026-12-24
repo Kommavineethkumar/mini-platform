@@ -160,7 +160,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -170,7 +170,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -364,7 +364,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.58.0",
+    "version": "1.58.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -427,7 +427,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.35.0",
+    "version": "1.36.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -558,7 +558,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.20.0",
+    "version": "1.21.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -635,7 +635,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.39.1",
+    "version": "1.40.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
