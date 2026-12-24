@@ -112,7 +112,7 @@ const { WalkthroughBar, WalkthroughDialog, walkthroughOn, join } = await import(
 function fakePresenter(): typeof presenter {
   const subs = new Set<() => void>();
   const p: typeof presenter = {
-    self: { id: "u-asha", name: "Asha" }, shared: [], people: [], waitingList: [], views: [], changed: () => subs.forEach((cb) => cb()),
+    self: { id: "u-asha", name: "Asha" }, shared: [], people: [], waitingList: [], views: [], changed: () => { for (const cb of subs) cb(); },
     invite: vi.fn(async (people: WalkthroughPerson[]) => { p.people.push(...people); }),
     revoke: vi.fn(async () => undefined),
     guests: () => p.people,
