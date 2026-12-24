@@ -94,6 +94,23 @@ describe("the switch", () => {
   });
 });
 
+describe("the way in from the list", () => {
+  it("is there once a note links to another or something is to tidy; until then a note's More menu opens the page", async () => {
+    const all = mocks.db;
+    mocks.db = [note("n_food", "# Caterer\nCooks for twelve.", 40)];
+    await start(); await wait(600);
+    expect(way()).toBeNull();
+    await press(row("Caterer")); await press(host.querySelector('.editor [aria-label="More"]')); await press([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === "Show connections"));
+    await until(() => $(".links-middle"));
+    // While its page is open the row says so.
+    expect(way()?.getAttribute("aria-pressed")).toBe("true");
+    await press(way()); expect(way()).toBeNull();
+    mocks.db = all;
+    await fire("storage.changed", { key: "note:n_plan" });
+    await until(() => way());
+  });
+});
+
 describe("around a note", () => {
   it("shows both sides with their sentences, walks, and goes back", async () => {
     await page();

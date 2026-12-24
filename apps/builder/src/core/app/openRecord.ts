@@ -87,7 +87,7 @@ interface TableApi {
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi };
+type Api = { table(name: string): TableApi; comments?(table: string, id: string): { count: number; open(): void } | null };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -278,6 +278,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     }
     if (!body.childElementCount) body.append(el("p", "Nothing else is filled in yet.", "more"));
     const foot = el("footer");
+    // Shared records have comments. Mini shows them in its own line in the page, so this window makes way.
+    const said = mini().comments?.(t.name, r.id);
+    if (said) foot.append(button(said.count ? `${said.count} comment${said.count === 1 ? "" : "s"}` : "Comment", () => { close(); said.open(); }));
     foot.append(button("Edit", () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || `${words.cap(t.one)} without a name`), body, foot);
   };

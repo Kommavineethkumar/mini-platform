@@ -572,6 +572,12 @@ fn whoever_may_change_who_is_in_a_channel_renames_it_for_everyone() {
     assert!(![&c.priya, &c.lena, &c.outsider].iter().any(|t| rename(t, "Mine").1.to_string().contains("Posters")));
     p.ok(rename(&c.w.op, old.as_str().unwrap()));
     assert_eq!(title(&c.priya), old);
+    // Taken out of it, not even the person who started it.
+    let rahul = p.ok(p.get("/me", &c.rahul))["user"]["id"].as_str().unwrap().to_string();
+    let members = |v: Value| p.ok(p.post(&format!("{at}/members"), &c.w.op, v));
+    members(json!({"remove": [format!("user:{rahul}")]}));
+    assert_eq!(code(&rename(&c.rahul, "Mine")), (403, Some("not_a_member")));
+    members(json!({"add": [format!("user:{rahul}")]}));
 
     // A name is a name.
     assert_eq!((rename(&c.rahul, "  ").0, rename(&c.rahul, &"n".repeat(201)).0), (400, 400));
@@ -582,6 +588,33 @@ fn whoever_may_change_who_is_in_a_channel_renames_it_for_everyone() {
     for x in [mail, open] {
         assert_eq!(p.patch(&format!("{}/{x}", convs(&c)), &c.rahul, json!({"title": "Other"})).0, 400);
     }
+}
+
+#[test]
+fn one_message_is_read_by_its_id_as_it_reads_now_by_whoever_may_read_it() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let messages = format!("{}/{id}/messages", convs(&c));
+    let said = p.ok(p.post(&messages, &c.rahul, json!({"body": "The hall is free on Monday."})))["message"]["id"].as_str().unwrap().to_string();
+    let at = format!("{messages}/{said}");
+    assert_eq!(p.ok(p.get(&at, &c.priya))["message"]["body"], "The hall is free on Monday.");
+
+    // Whoever is not in the conversation learns nothing of it, and neither does an id from another one.
+    for t in [&c.lena, &c.outsider] {
+        let r = p.get(&at, t);
+        assert!(matches!(r.0, 403 | 404) && !r.1.to_string().contains("hall"));
+    }
+    let other = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "dm", "members": [format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    assert_eq!(p.get(&format!("{}/{other}/messages/{said}", convs(&c)), &c.priya).0, 404);
+    assert_eq!(p.get(&format!("{messages}/msg_none"), &c.priya).0, 404);
+
+    // As it reads now: corrected, then taken back.
+    p.ok(p.patch(&at, &c.rahul, json!({"body": "The hall is free on Tuesday."})));
+    assert_eq!(p.ok(p.get(&at, &c.priya))["message"]["body"], "The hall is free on Tuesday.");
+    p.ok(p.delete(&at, &c.rahul));
+    let gone = p.ok(p.get(&at, &c.priya))["message"].clone();
+    assert!(gone["removed"].is_number() && !gone.to_string().contains("hall"));
 }
 
 #[test]
