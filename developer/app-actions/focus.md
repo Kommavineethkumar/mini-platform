@@ -6,27 +6,27 @@ A calm focus timer. Private, unless you let your team see when you are focusing,
 
 | Action | What it does | |
 | --- | --- | --- |
-| [Session digest](#session-digest) | Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. | Reads |
-| [Digest list](#digest-list) | Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. | Reads |
-| [Presets list](#presets-list) | The lengths offered when a focus block begins, each with a name. | Reads |
-| [Session start](#session-start) | Starts a focus block with a name and a length in minutes, 25 when none is given. | Changes |
-| [Session status](#session-status) | Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today. | Changes |
-| [Session pause](#session-pause) | Pauses the running focus block. | Changes |
-| [Session resume](#session-resume) | Goes on with the paused focus block, with the time that was left. | Changes |
-| [Session complete](#session-complete) | Ends the running or paused focus block as done, and counts it. | Changes |
-| [Session cancel](#session-cancel) | Stops the running or paused focus block without counting it. | Changes |
+| [Sum up your focus blocks](#sum-up-your-focus-blocks) | Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. | Reads |
+| [List finished focus blocks](#list-finished-focus-blocks) | Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. | Reads |
+| [List focus presets](#list-focus-presets) | The lengths offered when a focus block begins, each with a name. | Reads |
+| [Start a focus block](#start-a-focus-block) | Starts a focus block with a name and a length in minutes, 25 when none is given. | Changes |
+| [Check on your focus block](#check-on-your-focus-block) | Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today. | Changes |
+| [Pause your focus block](#pause-your-focus-block) | Pauses the running focus block. | Changes |
+| [Resume your focus block](#resume-your-focus-block) | Goes on with the paused focus block, with the time that was left. | Changes |
+| [Finish your focus block](#finish-your-focus-block) | Ends the running or paused focus block as done, and counts it. | Changes |
+| [Cancel your focus block](#cancel-your-focus-block) | Stops the running or paused focus block without counting it. | Changes |
 | [Bring back a cancelled block](#bring-back-a-cancelled-block) | Brings back the focus block you just cancelled, as it was: within 10 minutes of the cancel, only if no other block has started since, and a running block only while its time has not run out. | Changes |
 | [Add time to a focus block, or end it sooner](#add-time-to-a-focus-block-or-end-it-sooner) | Gives the running or paused focus block more minutes: 5 when no number is given. | Changes |
 | [Say what a focus block is about](#say-what-a-focus-block-is-about) | Changes the name of the running or paused focus block. | Changes |
 | [Keep my times to focus together](#keep-my-times-to-focus-together) | Focus hands over the times to focus together that the person said they are in for, so that the island can say when one begins. | Changes |
 | [Start the planned focus time](#start-the-planned-focus-time) | Start your own block for a time to focus together that has begun and that you said you are in for. | Changes |
-| [Presets save](#presets-save) | Replaces the lengths offered when a focus block begins. | Changes |
+| [Save focus presets](#save-focus-presets) | Replaces the lengths offered when a focus block begins. | Changes |
 | [Take a break](#take-a-break) | Starts a break of 1 to 60 minutes (5 when no number is given). | Changes |
 | [End the break](#end-the-break) | Ends the break that is on. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `focus.start` (Start a focus block), `share.text` (Focus on this) and `share.url` (Focus on this).
 
-## Session digest
+## Sum up your focus blocks
 
 `focus.session.digest.v1`
 
@@ -54,7 +54,7 @@ const out = await ctx.invoke("focus.session.digest.v1", {});
 | `days` | list of objects | {date, completed, focusedMinutes} for every day. |
 | `text` | string |  |
 
-## Digest list
+## List finished focus blocks
 
 `focus.digest.list.v1`
 
@@ -80,7 +80,7 @@ const out = await ctx.invoke("focus.digest.list.v1", {});
 | --- | --- | --- |
 | `digests` | list of objects |  |
 
-## Presets list
+## List focus presets
 
 `focus.presets.list.v1`
 
@@ -106,7 +106,7 @@ const out = await ctx.invoke("focus.presets.list.v1", {});
 | `presets[].title` | string |  |
 | `presets[].minutes` | integer |  |
 
-## Session start
+## Start a focus block
 
 `focus.session.start.v1`
 
@@ -149,7 +149,7 @@ const out = await ctx.invoke("focus.session.start.v1", {});
 | `session.linkedHourId` | string | the Capital hour it is for. |
 | `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
-## Session status
+## Check on your focus block
 
 `focus.session.status.v1`
 
@@ -188,7 +188,7 @@ const out = await ctx.invoke("focus.session.status.v1", {});
 | `progress` | number | 0 to 1. |
 | `todayCount` | number | blocks finished today. |
 
-## Session pause
+## Pause your focus block
 
 `focus.session.pause.v1`
 
@@ -225,7 +225,7 @@ const out = await ctx.invoke("focus.session.pause.v1", {});
 | `session.linkedHourId` | string | the Capital hour it is for. |
 | `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
-## Session resume
+## Resume your focus block
 
 `focus.session.resume.v1`
 
@@ -262,7 +262,7 @@ const out = await ctx.invoke("focus.session.resume.v1", {});
 | `session.linkedHourId` | string | the Capital hour it is for. |
 | `undo` | object | How to take this change back: one of Focus' own actions and its input, with what it does in a line. |
 
-## Session complete
+## Finish your focus block
 
 `focus.session.complete.v1`
 
@@ -298,7 +298,7 @@ const out = await ctx.invoke("focus.session.complete.v1", {});
 | `session.linkedNoteId` | string | the note it is about. |
 | `session.linkedHourId` | string | the Capital hour it is for. |
 
-## Session cancel
+## Cancel your focus block
 
 `focus.session.cancel.v1`
 
@@ -505,7 +505,7 @@ const out = await ctx.invoke("focus.together.start.v1", { start: 1 });
 | --- | --- | --- |
 | `session` | object |  |
 
-## Presets save
+## Save focus presets
 
 `focus.presets.save.v1`
 

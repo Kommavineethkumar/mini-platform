@@ -135,6 +135,9 @@ const out = await ctx.invoke("recipes.offer.v1", { recipeId: "<its id>" });
 | `at` | string | Time of day like 09:00 for monthly, weeks and once. 09:00 if left out. |
 | `cron` | string | Five fields, only for a time the others can't say. |
 | `triggerOnEvent` | string | Start when this happens, one of the recipe's events from recipes.find.v1. |
+| `watch` | object | With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves. |
+| `watch.id` | string | The watch's id in the Browser. |
+| `watch.title` | string | Its name, for the sentence that says what the routine waits for. |
 | `eventInputs` | object | Inputs to fill from what happened, by input name. What fits is filled when left out. |
 
 **What comes back**
@@ -505,13 +508,16 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | `mode` | "read", "ask", "full" |  |
 | `tzOffsetMinutes` | number | Minutes east of UTC for the schedule (India +330). If you leave it out, Mini uses the device's time zone; if it does not know it, it uses UTC and says so in the answer. |
 | `enabled` | boolean |  |
-| `triggerOnEvent` | string | Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. |
+| `triggerOnEvent` | string | Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. |
 | `after` | object | With triggerOnEvent recipes.recipe.finished: run after another recipe. Give recipeId (however that one is run) or routineId (only that routine). Refused when the two would start each other, or for more than 5 in a row. |
 | `after.recipeId` | string |  |
 | `after.routineId` | string |  |
 | `after.evenIfFailed` | boolean | Also when the first one did not work. Left out, only when it worked. |
-| `eventInputs` | object | Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result). |
-| `cooldownSec` | number | Seconds to leave between two runs the event starts. Left out, 10 to 60 depending on the event. At least 0. |
+| `watch` | object | With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves. |
+| `watch.id` | string | The watch's id in the Browser. |
+| `watch.title` | string | Its name, for the sentence that says what the routine waits for. |
+| `eventInputs` | object | Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result). |
+| `cooldownSec` | number | Seconds to leave between two runs the event starts. Left out, 10 to 600 depending on the event. For browser.page.changed it counts for each page. At least 0. |
 | `timeZone` | string | IANA time zone for daily/weekday/days schedules (e.g. America/Los_Angeles). Wall-clock times stay right across daylight saving. Wins over tzOffsetMinutes; an unknown name is ignored and the offset applies. |
 | `respectFocus` | boolean | Hold scheduled runs while a Focus session is on (recorded as 'Deferred during Focus') and try again after it ends. Default off; Run now always runs. |
 | `botTrigger` | object | Also trigger an Agent Bot after each run via agent.bot.trigger.v1. The Bot is named by botId; botTitle is only for display. |

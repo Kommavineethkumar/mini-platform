@@ -6,6 +6,8 @@
 // Beside that, the Browser hears the ids of its own tabs that are in any project (`labs.projectPages`), so what it keeps of a page that
 // closes is there when the project is opened again. Ids it made itself, with no name, address or project, and nothing it shows: so
 // they are said while presenting too, when a tab closes like at any other time.
+// The Dashboard has no things in a project. It hears which project it is, with its name and colour, and nothing of what is in it, so the
+// person can keep a widget for one project (apps/dashboard/src/projectTilesState.ts).
 // Files and the Browser hear one thing more: the folder the project's work is in, when that is inside the workspace's own
 // (`projectFolder`): Files for its tray, the Browser to say where a copy of a download would go. Files hears it with nothing in the project.
 // Schedule hears of its events the same way, the ones on the schedule it shows (`onSchedule`), while events have a place in projects at all.
@@ -22,7 +24,8 @@ import { wireProjectMoves } from "./projectMoves";
 
 /** The command the apps listen for (ui/kit/src/projectHere.ts `PROJECT_COMMAND`). */
 export const PROJECT_COMMAND = "labs.project";
-const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative", "dev.mini.editor", "dev.mini.reader", "dev.mini.teamboard", FILES_APP, SCHEDULE_APP]);
+const DASHBOARD_APP = "dev.mini.dashboard";
+const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative", "dev.mini.editor", "dev.mini.reader", "dev.mini.teamboard", FILES_APP, SCHEDULE_APP, DASHBOARD_APP]);
 
 /** The project's lasting id: a team's project keeps the team's own, before and after the person puts the first thing in it. */
 export const projectKey = (p: Pick<Project, "id" | "team">): string => (p.team ? teamId(p.team) : p.id);
@@ -43,8 +46,9 @@ export function workspaceFolder(): string | undefined {
   return [...(tree?.local ?? []), ...(tree?.accounts ?? []).flatMap((a) => a.orgs).flatMap((o) => o.workspaces)].find((w) => w.id === ws)?.folder;
 }
 
-/** What `appId` is told of `p`. An app with nothing in the project is told nothing, its name included. `root`: the workspace's folder. */
+/** What `appId` is told of `p`. An app with nothing in the project is told nothing, its name included, but for the Dashboard. `root`: the workspace's folder. */
 export function projectWord(p: Project | null, appId: string, root?: string): Record<string, unknown> {
+  if (p && appId === DASHBOARD_APP) return { name: p.name, color: projectColor(p), key: projectKey(p), ids: [] };
   const mine = p && TOLD.has(appId) ? p.items.filter((i) => i.appId === appId) : [];
   const folder = p && (appId === FILES_APP || (appId === BROWSER_APP && mine.length)) ? projectFolder(p.env?.folder, root) : "";
   if (!p || (!mine.length && !folder)) return {};

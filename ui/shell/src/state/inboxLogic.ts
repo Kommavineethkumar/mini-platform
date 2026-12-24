@@ -5,7 +5,7 @@
 import { addressParts, appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import type { ItemLink } from "@mini/types/itemLink";
-import { askedOf, handedOver, isQuestion, linkedIn, outcomeOf, requestIn, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
+import { askedOf, asksHowOf, handedOver, isQuestion, linkedIn, outcomeOf, requestIn, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
 import { dueWords } from "./crossSources";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
@@ -88,7 +88,7 @@ export function leadsTo(n: InboxNote, words?: NoteWords): ItemLink | null {
 export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
   if (isAppNotification(n)) return n.kind === "app_review";
   switch (n.kind) {
-    case "message": case "task": return handedOver(n, me) !== null || ["returned", "stuck"].includes(outcomeOf(n, me)?.came ?? "") || askedOf(n, me) !== null;
+    case "message": case "task": return handedOver(n, me) !== null || ["returned", "stuck"].includes(outcomeOf(n, me)?.came ?? "") || askedOf(n, me) !== null || asksHowOf(n, me);
     case "task_assigned": return addressParts(n.assignee)?.kind !== "bot"; // their bot's task is the bot's to do
     case "task_work": return n.state === "waiting_owner";
     case "assigned_plan_revision_decided": case "assigned_plan_successor_decided": return false; // an answer they waited for

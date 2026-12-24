@@ -1,0 +1,44 @@
+/* Labs: Work through a note's commands (StepsPanel.tsx), in the column of SidePanel.tsx. The steps stand on a thin rail with one mark
+   each; the state is said in words at the right, and the colour only repeats it. */
+.term .spanel-bar.nsteps-bar { flex-direction: column; align-items: stretch; gap: var(--sp-15); }
+.term .nsteps-segs { display: flex; gap: var(--sp-05); }
+.term .nsteps-segs i { flex: 1; min-width: 1px; height: 4px; border-radius: var(--r-2xs); background: var(--hair2); transition: background-color var(--dur-layout) var(--ease); }
+.term .nsteps-segs i:is([data-state="running"], [data-now]) { background: var(--progress); }
+.term .nsteps-segs i[data-state="done"] { background: var(--ok); }
+.term .nsteps-segs i[data-state="failed"] { background: var(--danger); }
+.term .nsteps-segs i[data-state="skipped"] { background: var(--faint); }
+.term .nsteps-count { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+.term .nsteps { margin: 0; padding: var(--sp-15) 0 0; list-style: none; }
+.term .nstep { display: grid; position: relative; grid-template-columns: var(--sp-6) minmax(0, 1fr); padding-bottom: var(--sp-15); }
+/* The rail runs behind the marks, from one to the next. */
+.term .nstep:not(:last-child)::before { content: ""; position: absolute; top: calc(var(--sp-15) + var(--sp-2)); bottom: calc(-1 * (var(--sp-15) + var(--sp-2))); left: calc(var(--sp-3) - .5px); width: 1px; background: var(--hair2); }
+.term .nstep > :not(.nstep-mark) { grid-column: 2; }
+.term .nstep-mark { display: flex; position: relative; grid-row: 1; justify-content: center; align-self: start; margin-top: var(--sp-2); }
+/* It covers the rail under it, on the ground of the column it is in. */
+.term .nstep-mark > * { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--hair3); border-radius: var(--r-round); background: linear-gradient(var(--side), var(--side)), var(--cover); color: var(--ground); }
+.term .spanel.over .nstep-mark > * { background: var(--sheet); }
+.term .nstep[data-now] .nstep-mark > i { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); /* style-ok: a ring round a mark, not a depth */ }
+.term .nstep[data-state="done"] .nstep-mark > i { border-color: var(--ok-fill); background: var(--ok-fill); color: var(--on-accent); }
+.term .nstep[data-state="failed"] .nstep-mark > i { border-color: var(--danger); background: var(--danger); box-shadow: none; }
+.term .nstep[data-state="skipped"] .nstep-mark > i { color: var(--muted); }
+.term .nstep-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-2); align-items: baseline; box-sizing: border-box; width: 100%; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: default; }
+.term .nstep-row:hover { background: var(--hover); }
+.term .nstep-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.term .nstep-words { display: -webkit-box; grid-column: 1; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.term .nstep-says { grid-row: 1; grid-column: 2; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: var(--lh); white-space: nowrap; color: var(--muted); }
+.term .nstep-says[data-kind="progress"] { color: var(--progress-ink); }
+.term .spanel-body .nstep-cmd { display: -webkit-box; grid-column: 1; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+/* Under the note's words it has the whole width; without them it shares its line with the state. */
+.term .nstep-words ~ .nstep-cmd { grid-column: 1 / -1; }
+.term .nstep:is([data-state="done"], [data-state="skipped"]):not([data-now]) .nstep-cmd { color: var(--muted); }
+.term .nstep-blank { border-radius: var(--r-xs); background: var(--fill2); color: var(--ink2); padding: 0 var(--sp-1); }
+.term .nstep-ran { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; padding: 0 var(--sp-15) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); }
+.term .nstep-ran > span { flex: none; }
+.term .spanel-body .nstep-ran .cmd { min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.term .nstep-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-15) var(--sp-15); }
+.term .nstep-acts > :is(p, .snipfield) { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+/* A line of its own: with something skipped and something running it is longer than the column leaves beside a button. */
+.term .spanel-foot .nsteps-over { flex: 1 1 100%; }
+.term .nsteps-saved { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); font-size: var(--fs-sm); }
+@media (forced-colors: active) { .term .nsteps-segs i { border: 1px solid CanvasText; } .term .nsteps-segs i[data-state="done"] { background: Highlight; } .term .nstep[data-now] .nstep-mark > i { outline: 2px solid Highlight; } }

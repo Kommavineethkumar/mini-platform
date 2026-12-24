@@ -3,6 +3,7 @@
 
 import { TableError } from "../types";
 import { damaged } from "./limits";
+import { decoding, unpacked } from "./plain";
 
 const MAX_ENTRIES = 10_000;
 const LOCAL = 0x04034b50, CENTRAL = 0x02014b50, END = 0x06054b50;
@@ -126,7 +127,7 @@ export class Zip {
   async *text(name: string, cap: number): AsyncGenerator<string, void, void> {
     const e = this.entries.get(name);
     if (!e) throw damaged();
-    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    const decoder = decoding("utf-8");
     const say = (b?: Uint8Array): string => { try { return b ? decoder.decode(b, { stream: true }) : decoder.decode(); } catch { throw damaged(); } };
     const data = this.bytes.subarray(e.data, e.data + e.packed);
     if (e.size > cap) throw swollen();
@@ -137,7 +138,19 @@ export class Zip {
       return;
     }
     if (e.method !== 8) throw packed();
-    if (typeof DecompressionStream === "undefined") throw new TableError("damaged", "This window can't open Excel files. Update Mini, then try again.");
+    if (typeof DecompressionStream === "undefined") {
+      // A worker has no streams. The same limits hold for every piece that comes out.
+      let size = 0;
+      for (const piece of unpacked(data)) {
+        size += piece.length;
+        if (size > cap) throw swollen();
+        if (size > e.size) throw damaged();
+        yield say(piece);
+      }
+      if (size !== e.size) throw damaged();
+      yield say();
+      return;
+    }
     const reader = inPieces(data).pipeThrough(new DecompressionStream("deflate-raw") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
     let size = 0, finished = false;
     try {

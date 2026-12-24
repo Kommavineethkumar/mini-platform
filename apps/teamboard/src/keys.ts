@@ -1,6 +1,6 @@
 // Single-key shortcuts for the board (docs/research/apps/teamboard.md T2). Pure: the view feeds in a key and what has focus.
 
-export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit" | "filters" | "select" | "select-to" | "plan";
+export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit" | "filters" | "menu" | "select" | "select-to" | "plan";
 
 export interface KeyLike { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; isComposing?: boolean }
 export interface TargetLike { tagName?: string; isContentEditable?: boolean; getAttribute?(name: string): string | null }
@@ -29,6 +29,7 @@ export function keyIntent(e: KeyLike, target: TargetLike | null | undefined, s: 
     case "j": return "next";
     case "k": return "prev";
     case "e": return "edit";
+    case "m": return s.canWrite ? "menu" : null;
     case "z": return s.canUndo ? "undo" : null;
     case "x": return s.canSelect ? "select" : null;
     case "X": return s.canSelect ? "select-to" : null;
@@ -62,6 +63,7 @@ export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["←", "→", "↑", "↓"], label: "Go to the card beside, above or below" },
   { keys: ["Enter"], label: "Open the focused task" },
   { keys: ["E"], label: "Edit the focused task" },
+  { keys: ["M"], label: "Move the focused task or change its date", write: true },
   { keys: ["Z"], label: "Undo the last move, date change or delete", write: true },
   { keys: ["Alt", "←", "→"], label: "Move the focused card to another column", write: true },
   { keys: ["Alt", "↑", "↓"], label: "Move the focused card up or down", write: true },
