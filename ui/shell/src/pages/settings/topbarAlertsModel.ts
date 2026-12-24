@@ -1,5 +1,5 @@
 // Settings › Notifications › Alerts in the top bar: pure helpers for TopbarAlerts.tsx.
-import type { ActivityRow } from "../../state/proactiveModel";
+import { ALERTS_KEY, alertsOf, NO_PREFS, patchApp, type ActivityRow, type AppAlerts } from "../../state/proactiveModel";
 
 /**
  * What a trigger row is called. An activity's title is the alert's own title template ("{title} ended"), filled in from the
@@ -23,3 +23,19 @@ export function triggerLine(minIntervalSec: number, priority?: string): string {
   const gap = s >= 3600 ? every(Math.round(s / 3600), "an hour", "hours") : s >= 60 ? every(Math.round(s / 60), "a minute", "minutes") : every(s, "a second", "seconds");
   return `Shows at most ${gap}${priority === "urgent" ? " · Urgent" : priority === "high" ? " · High priority" : ""}`;
 }
+
+// Several apps at once: "Turn all off" mutes them, "Turn all on" takes the mute away. What was chosen for single alerts stays.
+
+/** The apps among `apps` that a press would change. An app you did not allow when you added it cannot be turned on here. */
+export const alertsToChange = (apps: readonly { appId: string; consent: boolean; muted: boolean }[], on: boolean): string[] =>
+  apps.filter((a) => a.consent && a.muted === on).map((a) => a.appId);
+
+/** The `topbar.alerts` setting with each of `ids` muted or not, as `mutedOf` says. */
+export const withMuted = (current: Record<string, AppAlerts>, ids: readonly string[], mutedOf: (id: string) => boolean): Record<string, AppAlerts> =>
+  ids.reduce((all, id) => alertsOf({ [ALERTS_KEY]: patchApp(all, id, { muted: mutedOf(id) }) }), current);
+
+/** The same setting with `ids` as they were in `was`, and every other choice made since left alone. */
+export const muteBack = (current: Record<string, AppAlerts>, was: Record<string, AppAlerts>, ids: readonly string[]): Record<string, AppAlerts> =>
+  withMuted(current, ids, (id) => (was[id] ?? NO_PREFS).muted);
+
+export const alertsLine = (count: number, on: boolean): string => `Top bar alerts from ${count} ${count === 1 ? "app" : "apps"} are ${on ? "on" : "off"}.`;

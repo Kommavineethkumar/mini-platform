@@ -3,15 +3,17 @@
 // `storage.kv` keys the app writes through its collab rooms (see widgets.ts). It never reads or writes a team's server.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { tellRoutines } from "@mini/sdk/routineEvents";
 import { READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, whichRoom, type ScheduleWidget } from "./widgets";
 import { riverLab } from "./river";
 import { chatReadsPrivate, listEvents } from "./agentEvents";
 import { withText } from "./eventsText";
+import { listBlocks, mayReadBlocks, type BlockList } from "./blocksList";
 import type { Person, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
 import { BUSY_DEVICE_KEY, readBusy, readDevice, type BusyEntry, type SharedBusy } from "./busy";
-import { ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
+import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
@@ -23,6 +25,7 @@ export type ScheduleActions = {
   "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string } | undefined; output: ReturnType<typeof withText> };
+  "schedule.blocks.list.v1": { input: { from?: string; to?: string } | undefined; output: BlockList };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
@@ -202,6 +205,15 @@ export default defineWorker<ScheduleActions>({
     return plannedFor(events, input, Date.now(), capped);
   },
 
+  // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.
+  async "schedule.blocks.list.v1"(input, ctx) {
+    mayReadBlocks(ctx.actor, ctx.task);
+    const now = Date.now();
+    listBlocks([], input, now); // a day that is not one is refused before anything is read
+    const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
+    return listBlocks(events, input, now, capped);
+  },
+
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.
   async "schedule.launcher.next.v1"(_input, ctx) {
     const person = ctx.actor.kind === "user" && !ctx.task;
@@ -242,6 +254,8 @@ export default defineWorker<ScheduleActions>({
         const sent = { ...told.sent };
         for (const d of due) sent[d.key] = d.start;
         await writeKv(ctx, SENT_KEY, { sent: pruneSent(sent, now), shown: first.start, via });
+        // a routine can wait for this (docs/design/cross-app-flow.md); a private event says no more than its card does
+        for (const d of due) await tellRoutines(ctx, "dev.mini.schedule", "schedule.event.starting", { ...(d.o.private ? { title: PRIVATE_TITLE } : { eventId: d.o.eventId, title: clean(d.o.value.title, 120) || "An event" }), startsAt: d.start });
         return { told: due.length };
       }
       if (told.shown !== undefined && told.shown <= now) await clearNote(ctx, told);

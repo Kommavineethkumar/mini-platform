@@ -735,3 +735,41 @@ button.reader-at:hover { background: var(--hover); }
   .studyDot[data-strength="fading"] { background: linear-gradient(to top, Highlight 50%, Canvas 50%); box-shadow: inset 0 0 0 2px Highlight; /* style-ok: system colour ring in forced colours */ }
   .recall-progress > span { forced-color-adjust: none; background: Highlight; }
 }
+
+/* ------------------------------------------------------------------- Team highlights (Labs: labsTeamMarks; src/team/) */
+/* A teammate's passage: their colour, a dashed line under it, and their shape at the right end of its first line. One's own
+   have no line and a dot on the left, so neither is told by colour alone. */
+.studyMarks[data-peer-hue], .team-card { --study-ink: var(--peer); --study-wash: color-mix(in srgb, var(--peer) 16%, transparent); }
+.studyMarks[data-peer-hue] .studyMark { border-bottom: 1.5px dashed var(--study-ink); }
+.studyMarks[data-peer-hue] .studyDot { display: grid; place-items: center; width: 16px; height: 16px; margin: -8px 0 0 -8px; opacity: 1; color: var(--on-peer); font-size: var(--fs-micro); line-height: 1; /* style-ok: half its own size, to stand on its point */ }
+.studyMarks[data-peer-hue] .studyDot::after { inset: -4px -1px; }
+.studyMarks[data-peer-hue][data-focused] .studyDot { box-shadow: 0 0 0 2px var(--page-bg), 0 0 0 3.5px var(--study-ink); /* style-ok: a ring around the mark whose card is open, not a shadow */ }
+.team-bar { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.team-bar:empty { display: none; }
+.team-line, .team-who, .team-note, .team-text { margin: 0; overflow-wrap: anywhere; }
+.team-who { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 24px; font-size: var(--fs-sm); }
+.team-who .peer-chip { flex: none; min-width: 18px; height: 18px; padding: 0; box-shadow: none; /* style-ok: the ring is for chips that overlap, these do not */ }
+.team-who .tool { flex: none; width: 24px; height: 24px; margin-left: auto; }
+.team-name { min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-medium); color: var(--ink); }
+.team-note, .team-text { color: var(--ink); font-size: var(--fs-sm); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.team-note { padding-left: var(--sp-15); border-left: 2px solid var(--hair2); }
+.study-from, .team-only, .team-kept, .team-hint { margin: 0; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.team-only { padding: var(--sp-05) var(--sp-25) 0; }
+.team-under { padding: var(--sp-1) var(--sp-2) 0 var(--sp-25); }
+.team-replies, .team-write { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.team-reply-list { width: 100%; margin: 0; padding: 0 0 0 var(--sp-2); border-left: 1px solid var(--hair); box-sizing: border-box; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.team-write { align-self: stretch; }
+.team-write textarea { overflow: auto; }
+.team-send { display: flex; justify-content: flex-end; gap: var(--sp-1); align-self: flex-end; }
+.team-error { margin: 0; color: var(--danger); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.team-ask { display: flex; flex-direction: column; gap: var(--sp-2); line-height: 1.5; }
+.team-sees { margin: 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
+.team-which { display: flex; flex-direction: column; gap: var(--sp-15); }
+.team-docs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.team-doc { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+.team-doc-title { min-width: 0; overflow-wrap: anywhere; }
+.team-doc-stop { flex: none; }
+@media (forced-colors: active) {
+  .studyMarks[data-peer-hue] .studyMark { border-bottom-color: Highlight; box-shadow: none; }
+  .studyMarks[data-peer-hue] .studyDot { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+}

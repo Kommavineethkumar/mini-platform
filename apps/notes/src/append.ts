@@ -5,9 +5,9 @@ import { MAX_TEXT, scanLines, titleSpan } from "./core";
 import { plainTitle } from "./outline/headings";
 
 export type AppendAt = "end" | "top";
-export interface AppendInput { id?: string; title?: string; text: string; heading?: string; at?: AppendAt; expectedWorkspace?: string }
+export interface AppendInput { id?: string; title?: string; text: string; heading?: string; at?: AppendAt; replace?: boolean; expectedWorkspace?: string }
 /** What an append was asked for, checked. Exactly one of `id` and `title` is set (the worker checks the id's own shape). */
-export interface AppendAsk { id?: unknown; title?: string; text: string; heading?: string; at: AppendAt }
+export interface AppendAsk { id?: unknown; title?: string; text: string; heading?: string; at: AppendAt; replace?: true }
 
 /** A title or a heading longer than this is a paragraph sent to the wrong field. */
 export const NAME_MAX = 200;
@@ -47,7 +47,9 @@ export function appendAsk(input: unknown): AppendAsk {
   const byId = i.id !== undefined && i.id !== null;
   if (byId === (title !== undefined)) throw new Error('Say which note with "id" or "title", one of them');
   const heading = nameOf(i.heading, "heading");
-  return { ...(byId ? { id: i.id } : {}), ...(title !== undefined ? { title } : {}), text: i.text, ...(heading !== undefined ? { heading } : {}), at: i.at === "top" ? "top" : "end" };
+  if (i.replace !== undefined && i.replace !== null && typeof i.replace !== "boolean") throw new Error('"replace" must be true or false');
+  if (i.replace === true && heading === undefined) throw new Error('"replace" needs a "heading": it takes the place of what is under it, never of a whole note');
+  return { ...(byId ? { id: i.id } : {}), ...(title !== undefined ? { title } : {}), text: i.text, ...(heading !== undefined ? { heading } : {}), at: i.at === "top" ? "top" : "end", ...(i.replace === true ? { replace: true as const } : {}) };
 }
 
 const blank = (l: string | undefined): boolean => !l?.trim();
@@ -69,8 +71,11 @@ function join(above: string[], below: string[]): string[] {
  * With one: under that heading's own text, above any heading below it (`top`: straight under the heading). When two headings
  * have the same words, `end` takes the last and `top` the first. A heading the note does not have is made, at the end or, for
  * `top`, ahead of the first one, so the newest comes first. Text in code blocks is never read as a heading.
+ *
+ * `replace` (always with a heading): the text takes the place of all that is under the heading, with the smaller headings
+ * inside it, for a list that is written again each time. The rest of the note, above and below, is the person's own and stays.
  */
-export function appendText(markdown: string, ask: Pick<AppendAsk, "text" | "heading" | "at">): string {
+export function appendText(markdown: string, ask: Pick<AppendAsk, "text" | "heading" | "at" | "replace">): string {
   // Windows line ends stay when all are; in a mix, every line keeps its own.
   const nl = markdown.includes("\r\n") && !/(?:^|[^\r])\n/.test(markdown) ? "\r\n" : "\n";
   const lines = markdown.split(nl);
@@ -87,15 +92,23 @@ export function appendText(markdown: string, ask: Pick<AppendAsk, "text" | "head
     out = splitAt(ask.at === "top" ? titleAt + 1 : lines.length, added);
   } else {
     const want = foldName(plainTitle(ask.heading));
-    const same = heads.filter((h) => h.name === want);
+    const same = heads.filter((h) => h.name === want && !(ask.replace && h.line === titleAt));
     const under = ask.at === "top" ? same[0] : same[same.length - 1];
-    if (under) {
+    // The heading of a part that is replaced stands above every heading in its text, so the next time all of it is found.
+    const inside = ask.replace ? scanLines(ask.text).flatMap((l) => { const m = l.code ? null : HEADING.exec(l.text); return m ? [m[1]?.length ?? 1] : []; }) : [];
+    const above = inside.length ? Math.max(1, Math.min(...inside) - 1) : 6;
+    if (under && ask.replace) {
+      const end = heads.find((h) => h.line > under.line && h.level <= under.level)?.line ?? lines.length;
+      const line = lines[under.line] ?? "";
+      const head = under.level <= above ? line : line.replace(/#+/, "#".repeat(above));
+      out = join(join([...lines.slice(0, under.line), head, ""], ["", ...added]), lines.slice(end));
+    } else if (under) {
       const next = heads.find((h) => h.line > under.line)?.line ?? lines.length;
       out = splitAt(ask.at === "top" ? under.line + 1 : next, added);
     } else {
       // On the level of the note's other sections; its own title is not one of them.
       const sections = heads.filter((h) => h.line !== titleAt);
-      const level = sections.length ? Math.min(...sections.map((h) => h.level)) : 2;
+      const level = Math.min(above, sections.length ? Math.min(...sections.map((h) => h.level)) : 2);
       const made = join([`${"#".repeat(level)} ${ask.heading}`], added);
       out = splitAt(ask.at === "top" ? sections[0]?.line ?? lines.length : lines.length, made);
     }

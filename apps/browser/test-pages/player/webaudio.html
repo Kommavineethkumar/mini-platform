@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Synth</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }</style>
+<h1>Synth</h1>
+<p><button type="button" id="go">Play a chord</button></p>
+<script>
+  let ac;
+  function start() { if (ac) return ac.resume(); ac = new AudioContext(); for (const hz of [220, 277, 330]) { const o = ac.createOscillator(), v = ac.createGain(); o.frequency.value = hz; v.gain.value = 0.04; o.connect(v).connect(ac.destination); o.start(); } }
+  document.getElementById("go").onclick = start; start();
+</script>
+</html>

@@ -87,7 +87,7 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 | Terminal | Real shells with tabs, split panes and profiles. |
 | Editor | A small code editor for your workspace folder. |
 | Notes | Markdown notes with checklists, #tags and [[links]]. |
-| Files, Reader, Vault | Browse and preview files, read PDFs, manage vault items and 2FA codes. |
+| Files, Reader, Tables, Vault | Browse and preview files, read PDFs, open and change CSV and Excel files, manage vault items and 2FA codes. |
 | Recipes, Voice, Builder | Reusable tasks, talking to the agent with a shortcut, making your own app from a blueprint. |
 | Portal, Board, Schedule, Check-ins, Canvas, Creative | Team tools: organisations, a shared task board, the team week, project check-ins, a sketch board and brainstorm sessions. |
 | Dashboard, Island, Remote, System Monitor | Your start page, a live activity strip at the top of the window, a remote control, and how much memory, CPU and disk Mini uses. |

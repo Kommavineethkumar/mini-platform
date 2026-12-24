@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.15.0",
+  "version": "0.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
+  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
@@ -29,15 +29,15 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep the schedule, who is coming, what to talk about and the busy times people share, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
+      "reason": "Keep the schedule, who is coming, what to talk about, what came of it and the busy times people share, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes"
+      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks to find time for them, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes, and add a meeting's next step to the Board as a task only when you press Make it a task"
     },
     {
       "id": "shell.views",
-      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, and show Browser before opening an event's links, and open an event's notes in Notes when you press it"
+      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, or a meeting's next step once it is a task, and show Browser before opening an event's links, and open an event's notes in Notes when you press it"
     },
     {
       "id": "notify",
@@ -275,6 +275,56 @@
           "events",
           "now",
           "truncated"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.blocks.list.v1",
+      "title": "Read my time blocks",
+      "description": "Lists the time the person has set aside for their own work, for Focus, the Board and Check-ins: only blocks that Schedule made from a Board task (with the task's id) and time held with Hold focus time. No other event is ever in the answer, private or shared; use schedule.events.list.v1 for the schedule. Give from and to as local days (YYYY-MM-DD, both included, at most 31 days); leave them out for today. Other apps and agents are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+          },
+          "to": {
+            "type": "string",
+            "description": "Optional. Last day, YYYY-MM-DD, local, included. Default the same day as from. At most 31 days in all."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "start": {"type": "number", "description": "ms time"},
+                "end": {"type": "number", "description": "ms time"},
+                "day": {"type": "string", "description": "YYYY-MM-DD, the local day it starts on"},
+                "taskId": {"type": "string", "description": "the Board task it was made for; left out for held focus time"}
+              }
+            }
+          },
+          "now": {
+            "type": "number"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "true when there were too many events to read them all"
+          }
+        },
+        "required": [
+          "blocks",
+          "now"
         ]
       },
       "sideEffect": "none",
@@ -797,6 +847,13 @@
       "type": "boolean",
       "title": "Labs: To-dos from your notes",
       "description": "Open checkboxes in your notes whose line names a date, such as “- [ ] Send the photos 12 Jan”, show on that day beside your events, the way Board tasks do. A press opens the note at that line, and ticking it there takes it off the schedule. Only you see them: nothing is added to this schedule or sent to anyone, and Notes is only read. The More menu can hide them. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFitTasks",
+      "type": "boolean",
+      "title": "Labs: Fit my tasks into the week",
+      "description": "Adds “Fit my tasks” to the More menu in the Week and Day views, and one line above them when tasks of yours due that week have no time set aside. It proposes a time for each Board task you tick: on weekdays between 8 AM and 6 PM, around the events you are on, before the task is due, at most four hours a day. You can move a proposed time, choose another or leave it out; nothing is added until you press Add, and one press undoes it. The blocks are Only me events on this device: nobody is told, and the Board is only read. A block that passed while its task is still open can be moved on or dropped, and time kept for a finished task can be freed. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

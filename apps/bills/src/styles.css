@@ -23,6 +23,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bi-group { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .bi-group[data-now] { color: var(--ink); }
 .bi-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+/* A bill on its way to another card (the kit's useListMotion lifts it) is not cut off by the edge of the one it goes to. */
+.bi-card:has(> li[style*="z-index"]) { overflow: visible; }
 .bi-card > :not(:first-child) { border-top: 1px solid var(--hair-0); }
 .bi-card .mini-lr, .bi-card .mini-lr-main { border-radius: 0; }
 .bi-card .mini-lr-main { padding-block: var(--sp-2); }
@@ -40,6 +42,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bi-cost .bi-amount { font-weight: var(--fw-medium); }
 .bi-about { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .btn.bi-did { color: var(--ok-ink); }
+.btn.bi-did svg { animation: mini-tick var(--dur-layout) var(--ease-pop); }
+:root[data-motion="reduced"] .btn.bi-did svg { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .btn.bi-did svg { animation-name: mini-fade; } }
+.figure { white-space: nowrap; }
 .bi-decide { display: flex; flex-wrap: wrap; align-items: center; }
 .bi-decide > .mini-lr { flex: 1 1 260px; width: auto; }
 .bi-decide-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
@@ -90,3 +96,10 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 @media (forced-colors: active) {
   .bi-track > span, .bi-track[data-strong] > span { background: CanvasText; forced-color-adjust: none; }
 }
+
+/* ---------------------------------------------------------------- the team's */
+.bi-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.bi-team { display: grid; gap: var(--sp-3); }
+.bi-team-note:empty { display: none; }
+.bi-users > li { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-05) 0; overflow-wrap: anywhere; }
+.bi-use { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; border: 0; }

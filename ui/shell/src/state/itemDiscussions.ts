@@ -3,7 +3,8 @@
 // discussion the sheet shows. The messages themselves are itemThread.ts, loaded with the sheet. The rules are in
 // itemDiscussionsLogic.ts.
 //
-// Nothing here makes a channel or writes the index: that takes a message somebody sends, or a button somebody presses.
+// Nothing here makes a channel: that takes a message somebody sends. The index changes with a message, a button somebody presses, or
+// the new name of an item it has (state/titleFollow.ts).
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, Context, MiniEvent } from "@mini/types";
 import { discussionEntryId, discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
@@ -129,6 +130,23 @@ async function learnMarks(scope: CollabScope): Promise<void> {
 }
 
 const session = `items-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
+/** An entry of ours the Portal took. The index's head stays: a change between ours and the last one read has still to arrive. */
+function putWritten(scope: CollabScope, e: DiscussionEntry, seq: number): void {
+  const cur = indexes.peek().get(scope.key);
+  if (cur && (cur.entries.get(e.id)?.seq ?? 0) < seq) putIndex(scope, { entries: new Map(cur.entries).set(e.id, { ...e, seq }) });
+}
+/**
+ * The item was renamed: its new title in the index, if that still says `from`. One try: whoever changed the entry at the same
+ * moment wrote the item's name as they saw it.
+ */
+export async function retitleDiscussion(v: Pick<SharedView, "scope" | "appId" | "key" | "title">, from: string): Promise<void> {
+  const e = untracked(() => entryOf(v));
+  if (!e || e.title !== from || v.title === from) return;
+  const next = { ...e, title: v.title };
+  const r = await writeCoreRoom(v.scope, "items", session, [{ op: "set", id: e.id, value: entryValue(next), ifSeq: e.seq }]);
+  if (r?.applied[0]) putWritten(v.scope, next, r.applied[0].seq);
+}
+
 const TRIES = 4;
 /**
  * Put a change on the item's entry. Someone else's change that came first is kept: this one is put on top of theirs and tried
@@ -143,12 +161,7 @@ export async function changeEntry(item: DiscussedItem, conversation: string, cha
     if (current && JSON.stringify(value) === JSON.stringify(entryValue(current))) return;
     const r = await writeCoreRoom(item.scope, "items", session, [{ op: "set", id: next.id, value, ifSeq }]);
     const done = r?.applied[0];
-    if (done) {
-      const cur = indexes.peek().get(item.scope.key);
-      // Its head stays: a change between ours and the last one read has still to arrive.
-      if (cur && (cur.entries.get(next.id)?.seq ?? 0) < done.seq) putIndex(item.scope, { entries: new Map(cur.entries).set(next.id, { ...next, seq: done.seq }) });
-      return;
-    }
+    if (done) { putWritten(item.scope, next, done.seq); return; }
     const now = r?.rejected[0]?.current as { value?: unknown; seq?: unknown; tomb?: unknown } | undefined;
     if (r?.rejected[0]?.code !== "conflict") break;
     // A deleted entry counts as none; one this Mini cannot read is written over, still only as the one that was seen.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import worker, { capClient, viaOf } from "../src/worker";
-import type { BoardData } from "../src/core";
+import type { BoardData, Task } from "../src/core";
 import manifest from "../manifest.json";
 import { ME, PRIYA, fakePortal } from "./fake-portal";
 
@@ -36,6 +36,9 @@ describe("teamboard.task.create.v1", () => {
       { method: "GET", path: "projects/prj_1/board", body: undefined },
     ]);
     expect(p.tasks).toHaveLength(1);
+    // What was sent to Board can be opened from the notice (manifest `intents[].result`, CONTRACT § 3.8): the id is where it says.
+    for (const i of manifest.intents.filter((x) => x.action === "teamboard.task.create.v1")) expect(i.result).toEqual({ view: "main", params: { task: "$.task.id" } });
+    expect(task.id).toBe(p.tasks[0]?.id);
   });
 
   it("falls back to the workspace board when the context has no project", async () => {
@@ -183,6 +186,19 @@ describe("teamboard.tasks.list.v1", () => {
     expect(r.tasks.map((t) => t.title)).toEqual(["Port reader mode", "Release notes", "Triage parity rows", "Tab sleeping"]);
     expect(r.tasks[1]!.notes!.endsWith("…")).toBe(true);
     expect(r.tasks[2]!.assignee).toBe("agent:Parity agent");
+  });
+
+  it("says what is held up and by what where the portal knows, and nothing where it does not", async () => {
+    const { p, ctx } = await seeded();
+    const set = (n: number, o: Partial<Task>) => { p.tasks.splice(n, 1, { ...p.tasks[n], ...o } as Task); };
+    set(0, { blocked: true, blockedBy: [{ id: "tsk_x", title: "Sign the contract" }, { id: "tsk_y", title: "Pick a name", done: true }] });
+    set(1, { blocked: false, blockedBy: [] });
+    set(2, { labels: ["Blocked"] });
+    set(3, { blocked: true, blockedBy: [{ id: "tsk_x", title: "Sign the contract" }] });
+    const facts = async () => (await list({}, ctx)).tasks.map((t) => [t.blocked, t.blockedBy]);
+    expect(await facts()).toEqual([[true, ["Sign the contract"]], [false, undefined], [true, undefined], [false, undefined]]); // the last one is done
+    set(2, { labels: [] });
+    expect((await list({}, ctx)).tasks[2]).not.toHaveProperty("blocked");
   });
 
   it("says when the reader may not change the board, and nothing when they may", async () => {

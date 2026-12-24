@@ -1,0 +1,35 @@
+// The front of the edition: what a wide window shows beside the list until something is opened. One line, one way in.
+import { Button } from "@mini/kit";
+import type { Post, SavedPage } from "../core/types";
+import { Sun } from "./marks";
+import { inOrder } from "./NewTab";
+import type { Tab } from "./params";
+import type { State } from "./store";
+import { editionOf, mine, plural, savedGroup, savedTime } from "./words";
+
+export function Cover({ state, tab, onPost, onPage }: { state: State; tab: Tab; onPost: (p: Post) => void; onPage: (p: SavedPage) => void }) {
+  const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  const e = editionOf(state.news), first = inOrder(state).find((p) => !p.readAt);
+  const stopped = mine(state.saved).filter((p) => savedGroup(p) === "left").sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0))[0];
+  const goOn = stopped && <><p class="cover-sub">You left off in this one, with {savedTime(stopped)}.</p><Button size="lg" onClick={() => onPage(stopped)}>Go on reading</Button></>;
+  return (
+    <section class="front mini-settle-sm" key={tab} aria-label="Start here">
+      {tab === "new" && first ? <>
+        <Sun done={1 - e.left / e.total} size={72} />
+        <p class="cover-day">{today}</p>
+        <p class="cover-line">{e.left === e.total ? `${plural(e.total, "new post")} to read` : `${e.left} of ${e.total} left to read`}</p>
+        <p class="cover-sub">{`From ${plural(e.sites, "site")}, about ${plural(e.minutes, "minute")}.`}</p>
+        <div class="cover-go"><Button size="lg" onClick={() => onPost(first)}>{e.left === e.total ? "Start reading" : "Go on reading"}</Button></div>
+      </> : tab !== "sites" && stopped ? <>
+        <Sun done={0.5} size={72} />
+        <p class="cover-line" dir="auto">{stopped.title}</p>
+        {goOn}
+      </> : <>
+        <Sun done={1} size={72} />
+        <p class="cover-day">{today}</p>
+        <p class="cover-line">{tab === "new" ? (e.total ? "All read for now" : "A quiet day") : tab === "saved" ? "Your saved pages" : "The sites you follow"}</p>
+        <p class="cover-sub">{tab === "new" ? "New posts come by themselves." : tab === "saved" ? "Pick one to read it here, with or without a connection." : "Pick one to see all of its posts."}</p>
+      </>}
+    </section>
+  );
+}
