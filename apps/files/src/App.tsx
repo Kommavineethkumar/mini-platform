@@ -44,6 +44,7 @@ import { PickBox, usePicking } from "./pick/usePicking";
 import { useShelf } from "./shelf/useShelf";
 import { isShowFile, onShowFile, useRowInSight } from "./showFile";
 import { useNames } from "./inside/useNames";
+import { usePapers } from "./papers/usePapers";
 import { useSpace } from "./space/useSpace";
 import { tidyAsked } from "./tidy/link";
 import { useTidy } from "./tidy/useTidy";
@@ -1211,16 +1212,21 @@ export function App() {
     },
   });
   undoPressed.current = undoLast.pressed;
+  const showAdded = (files: readonly string[], words?: string) => {
+    undoLast.did({ kind: "add", paths: files }, words);
+    refreshShownFolder();
+    // One file added to this folder is shown, unless something is being written.
+    const [only] = files;
+    if (only && files.length === 1 && !narrow && !dirtyRef.current && !fileTextComposing() && !edit && parent(only) === pathRef.current) { setAutoFile(null); void openFile(only); }
+  };
   const adding = useAddFiles({
     folder: path, available: itemsAvailable, run: runItem, isFolder: (target) => shown.some((entry) => entry.path === target && entry.kind === "dir" && !("blocked" in entry && entry.blocked)),
-    added: (files, words) => {
-      undoLast.did({ kind: "add", paths: files.map((file) => file.path) }, words);
-      refreshShownFolder();
-      // One file added to this folder is shown, unless something is being written.
-      const [only] = files;
-      if (only && files.length === 1 && !narrow && !dirtyRef.current && !fileTextComposing() && !edit && parent(only.path) === pathRef.current) { setAutoFile(null); void openFile(only.path); }
-    },
+    added: (files, words) => showAdded(files.map((file) => file.path), words),
     failed: setError,
+  });
+  const papers = usePapers({ // Photos of papers to a PDF (Labs: papers/)
+    folder: path, workspace: itemWorkspace, entries, available: itemsAvailable, run: runItem, made: (file) => showAdded([file]), undo: undoLast.pressed,
+    openPdf: (file) => void openInReader(file, previewRequest.current, itemWorkspace),
   });
   const openTrash = useCallback(() => { setTrashOpen(true); }, []);
   useLayoutEffect(() => mini.handle("files.trash.open.v1", async () => { openTrash(); return { opened: true }; }), [openTrash]);
@@ -1752,7 +1758,7 @@ export function App() {
     saving: (target) => !!writingFile.current && !!selectionRef.current && (selectionRef.current === target || selectionRef.current.startsWith(`${target}/`)),
     follow: (from, to) => followItem(from, to, true),
     finished: () => { void loadFolder(pathRef.current, true, true); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
-    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair,
+    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, papers: papers.fromPicks,
   });
   const rowMenu = useRowMenu<(typeof shown)[number]>({
     workspace: itemWorkspace, shown, point: rowCursor,
@@ -1763,7 +1769,7 @@ export function App() {
       return [
         [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : editorRow(entry.path)), terminalRow(entry.path, entry.kind), copyRow],
         [{ key: "rename", label: "Rename", icon: "edit", disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } },
-          ...(entry.kind === "dir" ? [] : shelf.rows(entry.path)),
+          ...(entry.kind === "dir" ? [] : [...papers.fileRows(entry.path), ...shelf.rows(entry.path)]),
           { key: "trash", label: "Move to Trash", icon: "trash", disabled: busyNow, onSelect: () => trashItem(entry.path) }],
       ];
     },
@@ -1984,7 +1990,7 @@ export function App() {
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   const sortRows: MoreRow[] = SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows];
+  const tools = [...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows];
   const trashRows: MoreRow[] = [...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
@@ -2008,7 +2014,7 @@ export function App() {
   const fileMenu = (file: string): { groups: MoreRow[][]; extra: MoreRow[] } => {
     const copyName: MoreRow = { key: "copy-name", label: "Copy file name", icon: "copy", onSelect: () => void copyText(basename(file)) };
     const duplicate: MoreRow = { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(file) };
-    const compare = [...comparing.rows(file), ...shelf.rows(file)], unsaved = () => dirtyRef.current;
+    const compare = [...papers.fileRows(file), ...comparing.rows(file), ...shelf.rows(file)], unsaved = () => dirtyRef.current;
     // Where to go with the open file. Not for one left over from another workspace, or still being read.
     const go = foreign || !preview ? [] : [
       // An HTML page is shown without its marks, so its lines here are not the file's.
@@ -2184,7 +2190,7 @@ export function App() {
     {copies.layer}
     {comparing.layer}{shelf.layer}
     {tidy.layer}
-    {names.layer}
+    {names.layer}{papers.layer}
     {diskReview && <Dialog title="Compare with disk" sub="Read-only snapshot, up to 500 lines. Your draft and the version used for Save are unchanged." onClose={closeDiskReview} footer={<>
       {"retry" in diskReview && <Button onClick={() => {
         if (diskReview.retry === diskReviewRequest.current && openedWorkspace.current === mini.context?.workspace) void compareWithDisk();

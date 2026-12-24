@@ -184,6 +184,13 @@
       "default": false
     },
     {
+      "key": "labsPapers",
+      "type": "boolean",
+      "title": "Labs: Photos of papers to a PDF",
+      "description": "Adds “Make a PDF from photos…” to picked photos, to a photo's More menu and to a folder that holds photos of papers. Each paper is found, straightened and cleaned on this device: shadows go, the paper is white. You put the pages in order, turn them, set the corners yourself where needed and choose the look. The PDF is saved beside the photos, which stay as they are, and one Undo takes it back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAskFolder",
       "type": "boolean",
       "title": "Labs: Ask this folder",

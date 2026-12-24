@@ -29,6 +29,8 @@ export interface PickHost extends JobHost {
   copy: (text: string) => Promise<boolean>;
   /** Compare two files, while Labs' Compare two files is on. */
   compare?: (a: string, b: string) => void;
+  /** Make a PDF of the photos among the picked items, while that lab is on and there is one. */
+  papers?: (items: readonly PickRow[]) => (() => void) | undefined;
 }
 
 export interface Picking {
@@ -108,7 +110,7 @@ export function usePicking(host: PickHost): Picking {
     const state = running ? <JobProgress job={running} onStop={jobs.stop} />
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
-        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} />
+        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} onPapers={picks.picked.length ? host.papers?.(picks.picked) : undefined} />
       : summary;
     // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";

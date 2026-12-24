@@ -33,7 +33,7 @@
 .pick-note { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
 .pick-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-05); }
 .pick-acts .btn { padding: 0 var(--sp-15); flex: 1 1 auto; }
-@container (max-width: 340px) { .pick-acts { display: grid; grid-template-columns: 1fr 1fr; } }
+@container (max-width: 340px) { .pick-acts { display: grid; grid-template-columns: 1fr 1fr; } .pick-acts > .btn:first-child:nth-last-child(odd) { grid-column: 1 / -1; } }
 .pick-result { align-items: flex-start; }
 .pick-result > svg { margin-top: var(--sp-15); }
 .pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: 1.4; overflow-wrap: anywhere; }
