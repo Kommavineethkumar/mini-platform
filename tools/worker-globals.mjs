@@ -22,7 +22,7 @@ export const MISSING = [
 
 /** Files that may name one: the file, then the names. */
 export const ALLOWED = {
-  // Asks first (`typeof performance`) and has another way.
+  // They ask first (`typeof performance`) and have another way.
   "apps/moldable/src/core/clock.ts": ["performance"],
   "ui/tables/src/file/plain.ts": ["performance"],
   "ui/tables/src/file/work.ts": ["MessageChannel"],

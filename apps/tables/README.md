@@ -10,7 +10,8 @@ src/made.ts       tables that are no file yet, and the check on one another app 
 src/Tidy.tsx      "Tidy up": the panel over ui/tables/src/tidy, what the person left as it is, and the one line beside an answer
 src/shifted.ts    a question and its conditions after a column came or went
 src/Bring.tsx     a second table beside this one: add its columns, or compare the two; others.ts reads that table and never writes to it
-src/disk.ts       saving over a file and to a new name, with every way that can fail; hostDisk.ts is Mini's host behind it
+src/disk.ts       saving over a file and to a new name, with every way that can fail; hostDisk.ts is Mini's host behind it (diskOver.ts, also the worker's)
+src/append.ts     rows a log adds at the end of a CSV file while no view is open
 src/asking.ts     what is asked of a sheet: one list of conditions for the table and the question, the chosen group, what is kept of it
 src/asker.ts      plain words to a question: read here first, then by the person's model when that is not sure; hostModel.ts is the model
 src/agentAnswers.ts what Mini's Agent may be told of a file, and who else is refused (worker only)
@@ -41,6 +42,13 @@ tables, array formulas or protection. Then the person is offered a CSV copy. `Ta
 **A table that is no file yet** (New table, Paste cells, the `open.table` intent) lives under a key on this device (`keep.ts`, `tables:new:`) until it is saved
 as CSV or .xlsx in the workspace folder, and then goes on as that file. What another app hands over is text: cut to size, no hidden characters, never a formula
 in the file that is written, and the address it came from is shown and never opened. The Browser sends one from "Get a table from this page".
+
+**A log only adds.** `tables.append.v1` puts rows at the end of a CSV file for a log the person set up in the Browser ("Keep a log" on a watched
+page). It appends to the file, so it cannot write over what anybody else saved, and it reads only the two ends, so a long log costs no more than a
+short one. A cell goes to the column of its name, wherever the person moved it; one they renamed is found by its old place; one that is missing comes
+at the right (files up to 1 MB). While the file has changes here that are not saved, or Excel or LibreOffice has it open, nothing is written and the
+answer says `wait`. With `once`, a row that is at the end already is left out, so a call that is made again adds nothing twice. Text of a page is one
+line and never a formula. Not into .xlsx: Mini's workers cannot open a zip.
 
 **Tidy up** (`ui/tables/src/tidy/`, no model) looks a table over in short turns: figures that are read as words or that a workbook keeps as text, rows
 that are there twice, one word written in several ways, dates written in several ways, stray spaces, empty rows and columns. Certain things start
@@ -99,3 +107,4 @@ chats, and the rows go to the model for that one question only (`apps/agent/src/
 a worker's memory holds. `open` in the answer is what `desk.openAt()` takes, so a press under the Agent's answer shows it here with its rows.
 
 **The Agent cannot change a table through this app.** Do not add an action that does, or give these two a wider door, without the person's word.
+`tables.append.v1`, `tables.create.v1` and `tables.files.v1` refuse an agent, a run and every app but the Browser (`forLog` in `worker.ts`).

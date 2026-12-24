@@ -211,6 +211,9 @@ export function givenTarget(n: OrgNotification, task: TaskNow, comments: readonl
 /** Asking a teammate about a task the reader gave them. Closed once it is with somebody else. */
 export const heldTarget = (who: { id: string; name: string }, task: TaskNow): Target =>
   personOf(task.assignee) === who.id ? { to: who, reads: tells(who) } : { reads: "", closed: `${who.name} does not have this task any more.` };
+/** Asking a teammate again to look at something. Closed once they answered. */
+export const lookTarget = (who: { id: string; name: string }, answered: boolean): Target =>
+  answered ? { reads: "", closed: `${who.name} already answered this.` } : { to: who, reads: tells(who) };
 
 // ---------------------------------------------------------------- what is sent
 
