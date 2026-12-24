@@ -2,6 +2,8 @@
 // project). Pure: the worker fetches the board and hands it here. No imports beyond core: it is bundled into worker.js.
 import { assigneeKind, assigneeName, boardDoneColumn, dayString, dueInfo } from "./core";
 import type { BoardData, Task } from "./core";
+import { lengthWords } from "./todayPicks";
+import type { ListedToday } from "./todayPicks";
 
 export const APP_ID = "dev.mini.teamboard";
 
@@ -9,7 +11,7 @@ type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface TaskWidget {
   kind: "list" | "empty"; title: string; subtitle?: string; updatedAt: number;
   items?: { id: string; title: string; subtitle?: string; badge?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } } }[];
-  footer?: { text: string; open: { app: string; view: string } };
+  footer?: { text: string; open: { app: string; view: string; params?: { plan: "today" } } };
   empty?: { text: string };
   /** Counts only, never a title: shown in the menu bar, whoever is looking (CONTRACT § 3.7). */
   glance?: { text: string; icon: string };
@@ -58,6 +60,19 @@ export function myOpenWidget(data: BoardData, input: { limit?: number } | undefi
   return {
     ...base, kind: "list", items: open.slice(0, limit).map((t) => item(t, data, today, false)), footer: footer(`${open.length} open`),
     glance: { text: `${open.length} open${overdue ? `, ${overdue} overdue` : ""}`, icon: "kanban" },
+  };
+}
+
+/** What the person picked for today, in their order (Labs: Plan today). What is done stays, and says so. */
+export function todayWidget({ tasks }: { tasks: ListedToday[] }, on: boolean, now = Date.now()): TaskWidget {
+  const base = { title: "Today's tasks", updatedAt: now };
+  if (!on) return { ...base, kind: "empty", empty: { text: "Plan today is off. Turn it on in Settings › Labs." } };
+  if (!tasks.length) return { ...base, kind: "empty", empty: { text: "Nothing is picked for today. On the board, open More, then Plan today." } };
+  const done = tasks.filter((t) => t.done).length;
+  return {
+    ...base, kind: "list",
+    items: tasks.map((t) => ({ id: t.id, title: t.title, subtitle: t.done ? "Done" : `${lengthWords(t.minutes)} · ${t.column}`, icon: t.done ? "check" : "kanban", open: { app: APP_ID, view: "main", params: { task: t.id } } })),
+    footer: { text: `${done} of ${tasks.length} done`, open: { app: APP_ID, view: "main", params: { plan: "today" } } },
   };
 }
 
