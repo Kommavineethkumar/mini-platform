@@ -1368,7 +1368,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const retry = draftRetryControl.current?.target === draftTarget ? draftRetryControl.current : undefined;
       if (retry) draftRetryControl.current = undefined;
       const focusDraft = retry && retry.button.ownerDocument.activeElement === retry.button;
-      const existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
+      let existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
+      if (pre?.instead && (existing === pre.instead || existing.endsWith(`\n\n${pre.instead}`))) existing = existing.slice(0, -pre.instead.length).trimEnd();
       if (pre) {
         // A skill started from a palette (SRC-21) leads the draft, as "/" puts it. Otherwise the draft is kept before the
         // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.

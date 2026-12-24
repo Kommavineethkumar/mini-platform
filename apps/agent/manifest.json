@@ -4970,6 +4970,11 @@
       "optional": true
     },
     {
+      "id": "coding.checks",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
       "id": "editor.front",
       "range": "^1.0.0",
       "optional": true

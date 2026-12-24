@@ -11,6 +11,7 @@ import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
 import { expectGlowOpen } from "../state/glowOpen";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
+import { stampSender } from "../state/intents";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
 import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
@@ -713,7 +714,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const routing = other ? { context: other.other.context, instance: it.id }
             : { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
           // Kin: a hand-off names its sender's own entry (`kinFrom`); who the sender is comes from here, never from the app.
-          const params = stampKinSource(msg.params, a.id);
+          const params = stampSender(stampKinSource(msg.params, a.id), a.id);
           // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
           // `arrive`: a pane this adds arrives with the light (state/glowOpen.ts).
           const open = (asked: Parameters<typeof openView>[0]) => {

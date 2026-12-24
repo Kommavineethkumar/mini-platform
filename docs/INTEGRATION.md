@@ -314,6 +314,17 @@ says so when there are edits that are not saved. `null` for a draft, a file from
 hold passwords or keys by its path (`maySecret`; the Agent checks that again). No calls. With two Editor panes the shell picks one.
 The mixed test is in `ui/shell/src/state/lastRunMixed.test.ts`.
 
+## `coding.checks`: a frame link for how a fix went
+
+Status: v1.0, 2026-12. The shapes and parsers are `@mini/sdk/coding-checks` (`sdk/js/src/codingChecks.ts`). Terminal provides it, the
+Agent consumes it, `optional`, only while "Run … again to check the fix" is on screen; Terminal refuses any other consumer.
+The state is `{ v: 1, checks: [{ chat, command, folder, running, last }] }`, at most 8, `last` being `{ startedAt, endedAt, exit, errors }`
+or null: only commands the Agent named itself, each beside the chat id it gave (with "Put in Terminal", or by `follow`). Nothing else
+that ran is told. Calls: `follow { chat, command, cwd?, session, since }` keeps the command for a session that is open, without showing,
+typing or running anything; `result { chat }`, on the person's press on "Add the result", answers with the words and the attachment
+"Tell the Agent it still fails" would hand over, or `{ ok: false, say }` once another command ran there. Without Terminal the line stays
+as it was. `ui/shell/src/state/codingChecksMixed.test.ts` runs the real broker with the manifests both apps ship.
+
 ## `work.cards`: a frame link for the cards a session has now
 
 Status: v1.0, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "New cards from the

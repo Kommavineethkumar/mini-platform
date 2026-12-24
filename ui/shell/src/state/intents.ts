@@ -124,6 +124,22 @@ export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]
 /** The one handler a sender named (a Lasso shortcut's `handler`) opens a view: it is used at once, with no chooser of one. */
 export const pinnedView = (handlers: readonly IntentHandler[]) => handlers.length === 1 && handlers[0]?.kind === "view";
 
+// ---------------------------------------------------------------- an answer to a hand-off
+// An app may send an intent back to the one that handed it something (`replyTo`, the host-stamped `from`): "it still fails", to the
+// chat that offered the command. Only a pair Mini itself delivered counts, so naming an app is no way to reach one, or to find out
+// that it is installed. In memory, for this window.
+const handed = new Set<string>();
+const pair = (to: string, from: string) => `${to}\n${from}`;
+/** Mini delivered an intent of `from` to `to`. */
+export const noteHanded = (to: string, from: string): void => { handed.add(pair(to, from)); };
+/** Whether `app` may answer `to`. */
+export const mayAnswer = (app: string, to: string): boolean => handed.has(pair(app, to));
+/** Params an app opens a view with itself (`openView`): an intent in them came from that app, whatever they say. Only the host names another. */
+export const stampSender = (params: unknown, appId: string): unknown => {
+  const p = params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : null;
+  return p && typeof p.intent === "string" && p.from !== undefined && p.from !== appId ? { ...p, from: appId } : params;
+};
+
 /** The app id of a handler id (`<appId>/<action>` or `<appId>/view:<view>`, the host's `handler_id`). */
 export const handlerApp = (handlerId: string) => handlerId.split("/")[0] ?? handlerId;
 

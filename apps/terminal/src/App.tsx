@@ -29,6 +29,8 @@ import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
 import { byPerson, lastActions } from "./lastActions";
 import { type LastRunLink, lastRunLink } from "./lastRunLink";
+import { checksLink } from "./checksLink";
+import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
@@ -344,6 +346,9 @@ export function App() {
   /** Typing and output are when the foreground program changes (vim opens, a build ends): look 250 ms after, at most every 2 s. */
   const activityRefresh = useRef(debounce(() => { void refresh(); }, 250, 2000)).current;
 
+  /** Which chat waits for a command to run again (sameChat.ts), and how it went, for the Agent (checksLink.ts). */
+  const checks = useRef<ReturnType<typeof checksLink> | null>(null);
+  const same = useRef(new SameChat({ session: (id) => { const s = live.current.get(id); return s?.last ? s : undefined; }, changed: () => checks.current?.changed() })).current;
   /** The errors of the last run, for the Editor while it asks (lastRunLink.ts). */
   const lastRuns = useRef<LastRunLink | null>(null);
 
@@ -441,12 +446,14 @@ export function App() {
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onAskLast: (id) => { last.ask(id); },
+    tellOf: (id) => same.tell(id),
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { lastRuns.current?.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id) => { lastRuns.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
       lastRuns.current?.ended(id);
+      same.ended(id);
       const run = cmdRunsRef.current[id], now = Date.now();
       if (run && run.took === undefined) {
         cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
@@ -844,7 +851,7 @@ export function App() {
     const view = sessionsRef.current.find((x) => x.id === id);
     sendToAgent(explainIntent(text, view?.title ?? "terminal", view?.cwd, view?.lastExit));
   }, []);
-  function sendToAgent(intent: ReturnType<typeof explainIntent>) {
+  function sendToAgent(intent: Parameters<typeof mini.intents.send>[0]) {
     void mini.intents.send(intent).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
   }
 
@@ -855,7 +862,7 @@ export function App() {
     view: (id) => { const v = sessionsRef.current.find((x) => x.id === id); return v && { title: v.title, agent: !!v.agent, cwd: v.cwd }; },
     held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); },
     showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); },
-    send: sendToAgent, toast: (text) => mini.ui.toast(text), toastError: (text) => mini.ui.toastError(text),
+    same, send: sendToAgent, toast: (text) => mini.ui.toast(text), toastError: (text) => mini.ui.toastError(text),
   })).current;
   const runAgain = async (id = activeRef.current) => { const why = await last.again(id); if (why && !ptyTaken()) mini.ui.toast(why); };
 
@@ -1313,7 +1320,8 @@ export function App() {
     // "Open in Terminal" from another app (openTerminal.ts).
     const asks = terminalAsks({ start: (o) => newSession(o), live: (id) => live.current.get(id),
       session: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && !v.ended && tabOf(tabsRef.current, id) ? { agent: !!v.agent } : null; },
-      show: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); select(id); live.current.get(id)?.focus(); } });
+      show: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); select(id); live.current.get(id)?.focus(); },
+      waits: (id, ask) => same.wait(id, ask.command, ask.cwd, ask.reply, ask.session) });
     const update = async (prefetched?: Parameters<typeof refresh>[0]) => {
       if (!ready || dead) return;
       if (initialized) {
@@ -1523,6 +1531,7 @@ export function App() {
       if (!last.ask()) throw new Error("Run a command first, then you can ask about it");
       return { ok: true };
     });
+    checks.current = checksLink({ same, session: (id) => live.current.get(id), title: (id) => sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal" });
     lastRuns.current = lastRunLink({
       sessions: () => live.current, agent: (id) => !!sessionsRef.current.find((x) => x.id === id)?.agent,
       show: (id) => { select(id); if (chatPanesRef.current.has(id)) setChatRef.current(id, false); mini.ui.openView({ view: "main", params: { sessionId: id } }); },
@@ -1561,7 +1570,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; asks.close(); lastRuns.current?.close(); offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
+      dead = true; asks.close(); lastRuns.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
@@ -2050,7 +2059,7 @@ export function App() {
         </Popover>
       )}
 
-      {menu && (
+      {menu && (() => { const tellNow = activeId ? same.tell(activeId) : null; return (
         <TerminalMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} selected={!!selectionRef.current.trim()}
           agentNote={agentCatalogueChecked === false ? "Couldn’t check the action list" :
             agentCatalogueChecked && agent === false ? "Agent actions aren’t listed here" : undefined} sk={sk}
@@ -2058,6 +2067,7 @@ export function App() {
           find={() => { setMenu(null); openFind(); }}
           ask={() => { setMenu(null); askAgent(); }}
           places={menu.places && { label: menu.places.label, sub: menu.places.sub, open: () => { const { send } = menu.places as SelectedPlaces; setMenu(null); void mini.intents.send(send).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e))); } }}
+          tell={tellNow ? { words: TELL_WORDS[tellNow.kind], askNew: () => { setMenu(null); last.askNew(); } } : undefined}
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
           share={!team.canShare ? undefined : selectionRef.current.trim() ? () => { setMenu(null); team.shareText(selectionRef.current); }
             : activeLive()?.last.entry ? () => { setMenu(null); team.shareLast(); } : undefined}
@@ -2072,7 +2082,7 @@ export function App() {
           leave={() => { setMenu(null); requestAnimationFrame(() => focusTab(activeTabRef.current)); }}
           fill={tab && tab.layout.kind === "split" ? { on: isFilled(tab), toggle: () => { setMenu(null); fillPane(); } } : undefined}
           closePane={activeId ? () => { setMenu(null); void close(activeId); } : undefined} />
-      )}
+      ); })()}
     </div>
   );
 }
@@ -2143,6 +2153,8 @@ function TerminalMenu(p: {
   copyOutput?: () => void;
   /** Run that command again; beside it, "Ask the Agent" is about it. */
   runAgain?: () => void;
+  /** A chat waits for that command: the row above goes there, and this one starts another. */
+  tell?: { words: string; askNew: () => void };
   /** Share the selection with the workspace, or the last command when nothing is selected; absent where there is nothing to share or no team. */
   share?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
@@ -2162,7 +2174,8 @@ function TerminalMenu(p: {
       {!p.selected && p.copyOutput && <MenuItem icon="copy" onClick={p.copyOutput}>Copy last command's output</MenuItem>}
       {!p.selected && p.runAgain && <>
         <MenuItem icon="refresh" onClick={p.runAgain} shortcut={sk("runAgain")}>Run the last command again</MenuItem>
-        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent about it</MenuItem>
+        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>{p.tell?.words ?? "Ask the Agent about it"}</MenuItem>
+        {p.tell && <MenuItem icon="chat" onClick={p.tell.askNew}>Ask in a new chat</MenuItem>}
       </>}
       {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
