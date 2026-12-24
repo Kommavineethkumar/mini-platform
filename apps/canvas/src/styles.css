@@ -714,7 +714,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .rollcall-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .canvas-app .rollcall-open .peer-chip + .peer-chip { margin-left: calc(-1 * var(--sp-1)); }
 .canvas-app .rollcall-count { margin-left: var(--sp-1); }
-.canvas-app .rollcall-list { position: absolute; right: 0; top: calc(100% + var(--sp-1)); z-index: 8; width: max-content; min-width: 16em; max-width: 24em; padding: var(--sp-1); border-radius: var(--r-lg); background: var(--pop); color: var(--ink2); box-shadow: var(--pop-shadow); animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 8 opens the list over the board notes (7), under the toasts (10) */
+.canvas-app .rollcall-list { position: absolute; right: 0; top: calc(100% + var(--sp-1)); z-index: 8; width: max-content; min-width: 16em; max-width: min(24em, calc(100vw - 2 * var(--sp-3))); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--pop); color: var(--ink2); box-shadow: var(--pop-shadow); animation: canvas-corner-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 8 opens the list over the board notes (7), under the toasts (10) */
 .canvas-app .rollcall-list ul { display: grid; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
 .canvas-app .rollcall-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); border-radius: var(--r-md); }
 .canvas-app .rollcall-row[data-leading] { background: var(--wash); }
