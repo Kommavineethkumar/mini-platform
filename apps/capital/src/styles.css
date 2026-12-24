@@ -92,8 +92,7 @@ button.primary { background: var(--accent-fill); color: var(--on-accent); box-sh
 button.primary:hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); filter: brightness(1.07); box-shadow: none; }
 button:disabled { opacity: var(--op-disabled); cursor: default; }
 
-/* A card. The kit's toast stack is a section too, and draws its own. */
-section:where(:not(.mini-toasts)) {
+section {
   background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--c-card-r, var(--r-lg));
@@ -320,7 +319,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   button, .sections button, input, select, textarea, article { transition: none; }
 }
 @media (forced-colors: active) {
-  .sections, section:where(:not(.mini-toasts)), button, input, select, textarea, dialog, .kpi, .splits li { border: 1px solid CanvasText; box-shadow: none; }
+  .sections, section, button, input, select, textarea, dialog, .kpi, .splits li { border: 1px solid CanvasText; box-shadow: none; }
   .sections button { border-color: transparent; }
   :is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)) { border: 1px solid CanvasText; }
   .sections button[aria-current] { background: Highlight; color: HighlightText; }
@@ -370,3 +369,6 @@ article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, trans
 }
 
 .timeline-count { margin-left: var(--sp-15); padding: .5px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 500; vertical-align: middle; color: var(--muted); border: 1px solid currentColor; }
+
+/* The kit's toast stack (the Undo) is a section too, and draws its own cards. */
+.capital > .mini-toasts { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
