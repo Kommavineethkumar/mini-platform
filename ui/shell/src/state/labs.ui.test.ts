@@ -406,8 +406,6 @@ describe("labs", () => {
     expect(ROW_IDS.labs?.["drag a file into another app"]).toBe(labRowId("filedrag"));
   });
 
-  });
-
   it("Live pieces of websites is a core switch, off by default, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "pieces");
     expect(lab).toMatchObject({ name: "Live pieces of websites", switch: { kind: "core", key: "labs.pieces" } });

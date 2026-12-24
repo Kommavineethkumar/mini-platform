@@ -4537,7 +4537,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.filedrag" },
     place: FILES_APP,
   },
-    },
   // Live pieces (docs/design/live-pieces.md): the real part of a page, used elsewhere. Core, because the sidebar and the windows are the
   // shell's; the Browser hears it from frame/piecesBrowser.ts. Off by default: each piece is a whole page kept open.
   {
