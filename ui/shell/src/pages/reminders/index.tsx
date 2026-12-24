@@ -18,6 +18,7 @@ import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import { EVERY, EXAMPLES, counting, groupOf, grouped, previewOf, readCame, readReminders, readTyped, setInput, type Reminder } from "./logic";
+import { StopwatchCard, TimerStarts } from "./Timers";
 import "./reminders.css";
 
 const call = async (action: string, input: Record<string, unknown>): Promise<unknown> => {
@@ -119,6 +120,8 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
           </div>
           <div id="rem-said" class="rem-said muted" role="status">{read ? previewOf(read) : typed.trim() ? "Say what it is and when." : "Write it as you would say it, with a time."}</div>
         </form>
+        <TimerStarts />
+        <StopwatchCard />
 
         {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load your reminders" safe="Nothing was changed. They still come at their time." />
           : !list.data ? <Loading rows={3} />

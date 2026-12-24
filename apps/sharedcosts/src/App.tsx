@@ -7,6 +7,7 @@ import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { asksFirstStep, EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW_MS, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm } from "./CostForm";
+import { DeletedCosts } from "./DeletedCosts";
 import { guessCurrency } from "./currencies";
 import { BudgetDialog, DayDialog, EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
 import type { FirstCostValues } from "./readFirst";
@@ -42,13 +43,13 @@ function firstCurrency(): string {
 const FOLLOW_MS = 600;
 
 interface Told { id: number; text: string; sub?: string; bad?: boolean; undo?: Undo }
-type Open = { kind: "new"; name?: string; trip?: ForTrip; sent?: Sent } | { kind: "import"; group?: string; brought?: BroughtFile[] } | { kind: "add"; start?: CostStart; sent?: Sent; /** Stays in the form until the group picked instead is read. */ was?: GroupFull } | { kind: "payment" | "people" | "edit" | "day" | "budget" | "summary" | "spending" | "share" | "stop" } | { kind: "entry"; entry: EntryOut } | { kind: "question"; entry: EntryOut } | { kind: "explain"; person: string };
+type Open = { kind: "new"; name?: string; trip?: ForTrip; sent?: Sent } | { kind: "import"; group?: string; brought?: BroughtFile[] } | { kind: "add"; start?: CostStart; sent?: Sent; /** Stays in the form until the group picked instead is read. */ was?: GroupFull } | { kind: "payment" | "people" | "edit" | "day" | "budget" | "summary" | "spending" | "share" | "stop" | "deleted" } | { kind: "entry"; entry: EntryOut } | { kind: "question"; entry: EntryOut } | { kind: "explain"; person: string };
 
 export function App() {
   const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null), [made, setMade] = useState("");
   // A file chosen in Mini's "Bring something in" opens the import with it; something half written stays.
   useBrought((take) => onBroughtFiles(mini, take), (brought) => (windowOpen() ? "Finish or close what is open in Shared costs first." : setDialog({ kind: "import", brought })));
-  const messages = useRef(0), root = useRef<HTMLElement>(null), focus = useRef<string[]>([]), busy = useRef(false);
+  const messages = useRef(0), root = useRef<HTMLElement>(null), focus = useRef<string[]>([]), running = useRef(new Set<string>()), turn = useRef<Promise<void>>(Promise.resolve());
   const tell: Desk["tell"] = (text, undo, sub) => setTold({ id: ++messages.current, text, undo, sub });
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
   const { team, lists, group, openId, open, error, today, refresh } = useCosts((text) => fail(new Error(text)), (g) => { setDialog(null); tell(`“${g.name}” is no longer shared with ${g.shared?.with}.`); });
@@ -148,12 +149,13 @@ export function App() {
     show(made.id);
   }
 
-  /** Runs a change made outside a dialog, and says what was done with a way back. A second press while it runs does nothing, so
-   *  no payment is written down twice. */
-  async function run(work: () => Promise<{ text: string; undo?: Undo; sub?: string }>): Promise<void> {
-    if (busy.current) return;
-    busy.current = true;
-    try { const r = await work(); tell(r.text, r.undo, r.sub); await refresh(); } catch (e) { fail(e); } finally { busy.current = false; }
+  /** Runs a change made outside a dialog, and says what was done with a way back. A second press for the same thing (`what`) while it
+   *  runs does nothing, so no payment is written down twice. Anything else waits for its turn: a press is never lost without a word. */
+  function run(what: string, work: () => Promise<{ text: string; undo?: Undo; sub?: string }>): Promise<void> {
+    if (running.current.has(what)) return turn.current;
+    running.current.add(what);
+    turn.current = turn.current.then(async () => { try { const r = await work(); tell(r.text, r.undo, r.sub); await refresh(); } catch (e) { fail(e); } finally { running.current.delete(what); } });
+    return turn.current;
   }
   async function takeBack(undo: Undo): Promise<void> {
     setTold(null);
@@ -167,7 +169,7 @@ export function App() {
 
   const amountOf = (e: EntryOut): string => say(minorOf(e.amount, e.currency), e.currency);
   const wordsOf = (g: GroupFull, e: EntryOut): string => (e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what);
-  const remove = (g: GroupFull, e: EntryOut): Promise<void> => run(async () => { close(); const r = await costs.call("sharedcosts.entry.delete.v1", { id: e.id }); return { text: `Deleted ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo, sub: r.spending }; });
+  const remove = (g: GroupFull, e: EntryOut): Promise<void> => run(`delete ${e.id}`, async () => { close(); const r = await costs.call("sharedcosts.entry.delete.v1", { id: e.id }); return { text: `Deleted ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo, sub: r.spending }; });
   /** After a dialog kept its entry: it closes, and the list shows it. */
   async function kept(g: GroupFull, verb: string, saved: Promise<{ entry: EntryOut; undo: Undo; spending?: string }>): Promise<void> {
     const r = await saved;
@@ -176,17 +178,17 @@ export function App() {
     tell(`${verb} ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, r.undo, r.spending);
     await refresh();
   }
-  const toSpending = (e: EntryOut): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.spending.set.v1", { id: e.id }); return { text: r.message, undo: r.undo }; });
-  const confirm = (g: GroupFull, e: EntryOut, came: boolean): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.payment.confirm.v1", { id: e.id, came }); return { text: `${came ? "Confirmed" : "Not confirmed any more"}: ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo }; });
+  const toSpending = (e: EntryOut): Promise<void> => run(`spending ${e.id}`, async () => { const r = await costs.call("sharedcosts.spending.set.v1", { id: e.id }); return { text: r.message, undo: r.undo }; });
+  const confirm = (g: GroupFull, e: EntryOut, came: boolean): Promise<void> => run(`confirm ${e.id}`, async () => { const r = await costs.call("sharedcosts.payment.confirm.v1", { id: e.id, came }); return { text: `${came ? "Confirmed" : "Not confirmed any more"}: ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo }; });
   async function question(g: GroupFull, e: EntryOut, text: string): Promise<void> {
     const r = await costs.call("sharedcosts.cost.question.v1", { id: e.id, text });
     close();
     tell(`Asked about ${wordsOf(g, e)}, ${amountOf(e)}.`, r.undo);
     await refresh();
   }
-  const unask = (g: GroupFull, e: EntryOut): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.cost.question.v1", { id: e.id, open: false }); return { text: `Took back the question about ${wordsOf(g, e)}.`, undo: r.undo }; });
-  const right = (g: GroupFull, e: EntryOut): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.cost.answer.v1", { id: e.id }); return { text: `Kept as it is: ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo }; });
-  const again = (g: GroupFull, e: EntryOut): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.cost.again.v1", { id: e.id }); setNewest(r.entry.id); return { text: `Added ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo, sub: r.spending }; });
+  const unask = (g: GroupFull, e: EntryOut): Promise<void> => run(`question ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.question.v1", { id: e.id, open: false }); return { text: `Took back the question about ${wordsOf(g, e)}.`, undo: r.undo }; });
+  const right = (g: GroupFull, e: EntryOut): Promise<void> => run(`right ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.answer.v1", { id: e.id }); return { text: `Kept as it is: ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo }; });
+  const again = (g: GroupFull, e: EntryOut): Promise<void> => run(`again ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.again.v1", { id: e.id }); setNewest(r.entry.id); return { text: `Added ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo, sub: r.spending }; });
   /** With the switch on, shares that waited are written when the group opens: Spending may have been away. */
   async function writeWaiting(id: string): Promise<void> {
     try {
@@ -205,15 +207,15 @@ export function App() {
   }, [into, heard]);
 
   function ask(g: GroupFull, a: Ask): void {
-    if (a === "export") void run(async () => { const f = await costs.call("sharedcosts.export.v1", { group: g.id }); if (!saveFile(f.name, f.csv)) throw new Error("The file could not be saved from this window."); return { text: `Saved ${countWord(f.rows, "row")} as ${f.name}.` }; });
+    if (a === "export") void run("export", async () => { const f = await costs.call("sharedcosts.export.v1", { group: g.id }); if (!saveFile(f.name, f.csv)) throw new Error("The file could not be saved from this window."); return { text: `Saved ${countWord(f.rows, "row")} as ${f.name}.` }; });
     else if (a === "import") setDialog({ kind: "import", group: g.id });
-    else if (a === "archive" || a === "unarchive") void run(async () => { const r = await costs.call("sharedcosts.group.update.v1", { group: g.id, archived: a === "archive" }); if (a === "archive") back(true); else focus.current = ["h1[tabindex]"]; return { text: a === "archive" ? `Archived ${g.name}${g.shared ? " for everyone" : ""}. It is under Archived groups.` : `${g.name} is in use again.`, undo: r.undo }; });
-    else if (a === "delete") void run(async () => { const r = await costs.call("sharedcosts.group.delete.v1", { group: g.id }); back(true); return { text: `Deleted ${g.name} and its costs.`, undo: r.undo, sub: r.spending }; });
+    else if (a === "archive" || a === "unarchive") void run(`archive ${g.id}`, async () => { const r = await costs.call("sharedcosts.group.update.v1", { group: g.id, archived: a === "archive" }); if (a === "archive") back(true); else focus.current = ["h1[tabindex]"]; return { text: a === "archive" ? `Archived ${g.name}${g.shared ? " for everyone" : ""}. It is under Archived groups.` : `${g.name} is in use again.`, undo: r.undo }; });
+    else if (a === "delete") void run(`delete ${g.id}`, async () => { const r = await costs.call("sharedcosts.group.delete.v1", { group: g.id }); back(true); return { text: `Deleted ${g.name} and its costs.`, undo: r.undo, sub: r.spending }; });
     else setDialog({ kind: a });
   }
 
   /** Who the person is in a shared group: someone in it, someone new, or nobody again, which brings the question back. */
-  const iAm = (g: GroupFull, person: { id: string } | "new" | null): void => void run(async () => {
+  const iAm = (g: GroupFull, person: { id: string } | "new" | null): void => void run("who I am", async () => {
     await team?.iAm(g.id, person);
     focus.current = ["h1[tabindex]"];
     return { text: person === null ? "Pick your name at the top of the group." : person === "new" ? `You are in ${g.name} now. You join new costs, not the ones before.` : `You are ${g.people.find((p) => p.id === person.id)?.name} in ${g.name}.` };
@@ -244,6 +246,7 @@ export function App() {
     : dialog.kind === "people" ? <PeopleDialog desk={desk} group={group} onClose={close} onNotMe={() => { close(); iAm(group, null); }} />
     : dialog.kind === "share" ? <ShareDialog group={group} place={sharing?.place ?? ""} onClose={close} onShare={async () => { await team?.share(group.id); close(); tell(`Shared ${group.name} with ${team?.place}.`); await refresh(); }} />
     : dialog.kind === "stop" ? <StopDialog group={group} onClose={close} onStop={async () => { await team?.stop(group.id); close(); tell(`${group.name} is yours alone again.`); await refresh(); }} />
+    : dialog.kind === "deleted" ? team && <DeletedCosts desk={desk} team={team} group={group} place={sharing?.place ?? ""} onClose={close} onBack={async (item) => { await team.bringBack(group.id, item); setTold(null); await refresh(); }} />
     : dialog.kind === "edit" ? <EditGroupDialog group={group} onClose={close} onSave={async (v) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, ...v }); close(); tell("Group saved.", r.undo, group.budget && !r.group.budget ? NO_BUDGET : undefined); await refresh(); }} />
     : dialog.kind === "day" ? <DayDialog desk={desk} group={group} onClose={close} onSave={async (day) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, settleBy: day }); close(); tell(day ? `${settleWords(day, today)}.` : "No day to settle up by any more.", r.undo); await refresh(); }} />
     : dialog.kind === "budget" ? <BudgetDialog desk={desk} group={group} onClose={close} onSave={async (budget) => { const r = await costs.call("sharedcosts.group.update.v1", { group: group.id, budget }); close(); tell(r.group.budget ? `${budgetIn(r.group, desk.say)}.` : "No budget any more.", r.undo); await refresh(); }} />
@@ -260,7 +263,7 @@ export function App() {
             <ErrorNote error={error} />
             {group ? (
               <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => setDialog({ kind: "entry", entry })} onRemove={(e) => void remove(group, e)} onSpend={(e) => void toSpending(e)} onConfirm={(e, came) => void confirm(group, e, came)} onQuestion={(entry, on) => { if (on) setDialog({ kind: "question", entry }); else void unask(group, entry); }} onRight={(e) => void right(group, e)} onAgain={(e) => void again(group, e)} onExplain={(person) => setDialog({ kind: "explain", person })}
-                onPaid={(p) => void run(async () => {
+                onPaid={(p) => void run(`paid ${p.from} ${p.to}`, async () => {
                   const r = await costs.call("sharedcosts.payment.add.v1", { group: group.id, from: p.from, to: p.to, amount: p.amount, owed: true });
                   return { text: `Wrote down: ${wordsOf(group, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo };
                 })} />

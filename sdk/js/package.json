@@ -76,6 +76,10 @@
       "types": "./src/pages.ts",
       "default": "./src/pages.ts"
     },
+    "./fileDrop": {
+      "types": "./src/fileDrop.ts",
+      "default": "./src/fileDrop.ts"
+    },
     "./routineEvents": {
       "types": "./src/routineEvents.ts",
       "default": "./src/routineEvents.ts"
@@ -96,9 +100,17 @@
       "types": "./src/startWith.ts",
       "default": "./src/startWith.ts"
     },
+    "./workspaceFolder": {
+      "types": "./src/workspaceFolder.ts",
+      "default": "./src/workspaceFolder.ts"
+    },
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
+    },
+    "./quoteCheck": {
+      "types": "./src/quoteCheck.ts",
+      "default": "./src/quoteCheck.ts"
     },
     "./cite": {
       "types": "./src/cite.ts",
@@ -160,6 +172,10 @@
       "types": "./src/codingSite.ts",
       "default": "./src/codingSite.ts"
     },
+    "./agent-changes": {
+      "types": "./src/agentChanges.ts",
+      "default": "./src/agentChanges.ts"
+    },
     "./coding-checks": {
       "types": "./src/codingChecks.ts",
       "default": "./src/codingChecks.ts"
@@ -213,6 +229,14 @@
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
+    },
+    "./readingNote": {
+      "types": "./src/readingNote.ts",
+      "default": "./src/readingNote.ts"
+    },
+    "./selection": {
+      "types": "./src/selection.ts",
+      "default": "./src/selection.ts"
     },
     "./source": {
       "types": "./src/source.ts",

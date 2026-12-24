@@ -100,7 +100,7 @@ void mini.intents.send({ intent: "share.url", data: { url: "https://example.com/
 mini.on("intent", ({ intent, data }) => { if (intent === "create.note") mini.ui.setTitle(String((data as { text?: string }).text ?? "")); });
 ```
 
-Add `beside: true` when the person will want both at once, such as a preview beside the text it comes from. After a press in your view, and when the window has room for one more pane, the view opens next to yours. Otherwise it opens as usual, and an older Mini ignores it.
+Add `beside: true` when the person will want both at once, such as a preview beside the text it comes from. After a press in your view, and when the window has room for one more pane, the view opens next to yours. When several panes already fill the window, another one gives its place, never yours. With room for only one pane it opens in front, and an older Mini ignores it.
 
 `mini.intents.send` resolves with `{ok, status, handler, output?, error?}`. `status` is `ok` (an action handler ran), `opened` (a view handler took it), `cancelled` (the person closed the chooser, which is not an error), `denied` (a rule or the person said no), `pending`, `error`, or `none` when nothing is installed that handles the intent. Handle `none` and `error` with a plain message. Delivery to an action runs as **your app** through the dispatcher, so the receiver's rules and approvals apply.
 
@@ -279,6 +279,8 @@ Items and the clickable parts:
 | `time?` | `number` | Time the row refers to, in milliseconds since the epoch (used by `timeline`). |
 | `tint?` | `WidgetTint` | Colour meaning: `accent`, `agent`, `ok`, `warn` or `danger`. |
 | `clock?` | `string` | An IANA time zone ("Asia/Tokyo"): this row is a clock. Mini then keeps the time there in `badge`, how far it is from the reader's own in `subtitle` ("9 h ahead, tomorrow") and a sun or a moon where the row has no `icon`, without running your action again. When the first row is a clock its time is also the `value` (where you gave a text) and the glance. Still write them as of now for an older Mini. |
+| `endsAt?` | `number` | When this row comes or ends (ms). Mini then keeps how long until then in `badge` ("12 min", "2 h 5 min", "3 days", "Now") and says the time itself before the `subtitle` ("Tomorrow 9:00 AM"), without running your action again. Still write `badge` as of now for an older Mini. |
+| `since?` | `number` | Since when this row counts up (ms), like a stopwatch: Mini keeps the time passed in `badge` ("3:05"). Leave it out while paused. |
 | `avatar?` | `WidgetAvatar` | Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked `private` loses it when the widget is redacted. |
 | `open?` | `WidgetOpen` | Click opens a view. |
 | `action?` | `WidgetAction` | Button runs an action (normal rules apply). |

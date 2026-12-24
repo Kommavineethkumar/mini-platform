@@ -1,6 +1,6 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
 import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
-import type { PageSource, SourceRef } from "@mini/sdk";
+import type { AskedIn, AskedPart, PageSource, SourceRef } from "@mini/sdk";
 import type { MemoryConfig } from "./memory/config";
 import type { SkillOffer } from "./skillHints";
 import type { WashRecord } from "./stain-wash";
@@ -212,6 +212,10 @@ export interface Step {
   blocked?: boolean;
   /** The action answered `settled: false` or `outcome: "unknown"`: it was started, and whether it took effect is not known. */
   unsettled?: boolean;
+  /** What speaks against a change its app answered with "ok" (core/change-held.ts). Taken off once it was put right. */
+  check?: import("./change-held").ChangeCheck;
+  /** The app's answer, or the file read back, shows what this change saved. */
+  shown?: true;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
   ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor; questions?: AskQuestionPart[] };
   /** What the sub-agent of this step waits on the person for right now. Written only for a chat's own board (liveboard/now.ts). */
@@ -492,13 +496,16 @@ export interface ContextAttachment {
   reply?: ReplyTo;
   /** When the note a `doc` chip from the split holds last changed (`notes.get.v1`'s `updatedAt`), so a write to it can be guarded. */
   updatedAt?: number;
+  /** Of a source gathered in a note or on a board and asked about ("Ask about these", askSet.ts): where, and how much of it the text holds. */
+  askedIn?: AskedIn;
+  part?: AskedPart | "start" | "whole";
 }
 
 /** Longest excerpt kept as provenance on a saved chat item (the full text still goes to the model). */
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; reply?: ReplyTo; /** Of a teammate's shared chat: which one it is. */ refId?: string }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; reply?: ReplyTo; /** Of a teammate's shared chat: which one it is. */ refId?: string; askedIn?: AskedIn; part?: ContextAttachment["part"] }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -2377,6 +2384,8 @@ export interface RunOptions {
 export interface Run {
   /** What a running comparison was asked; taken off when the run ends. */
   comparing?: import("./compare").CompareAsk;
+  /** The answer is about sources gathered in a note or on a board: where, so it can go back there (askSet.ts). */
+  askedIn?: AskedIn;
   /** The finished table, every quote already looked for in its source on this device. */
   comparison?: import("./compare").Comparison;
 }

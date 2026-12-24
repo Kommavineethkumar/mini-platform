@@ -6,10 +6,11 @@
 // with its state line where its detail line goes. Folded, nothing is asked for, as for a sidebar that is not shown.
 // "Show one at a time" in a card's menu keeps the block to one open card, chosen by what matters now (WidgetStack.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, localKeys, MenuItem, MenuSep, Popover, Sheet, useCountdown, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
+import { Icon, localKeys, MenuItem, MenuSep, Popover, Sheet, useCountdown, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset } from "@mini/types";
 import type { WidgetData } from "@mini/types";
 import { api, explain } from "../../api/client";
+import { WidgetIcon } from "../widgetIcon";
 import { openCore, failToast, toast } from "../../state/store";
 import { audienceFilter } from "../../state/widgetAudience";
 import {
@@ -94,7 +95,7 @@ function Card({ w, index, count, one, together }: { w: SidebarWidget; index: num
   const theme = widgetThemeAttrs(style, widgetPreset(style.preset));
   const heading = (
     <>
-      <span class="sw-icon"><AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" /></span>
+      <span class="sw-icon"><WidgetIcon app={w.app} widget={w.widget} size={16} /></span>
       <span class="sw-text">
         <span class="t" data-cut-tip=""><ChoiceName w={w} title={def?.title ?? w.widget} place="sidebar" still={!expanded} /></span>
         {(detailText || lineText) && (

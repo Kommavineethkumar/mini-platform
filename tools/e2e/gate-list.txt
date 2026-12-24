@@ -276,6 +276,10 @@ canvas-plan-time.e2e.mjs
 # back, a new name, last time's frame, Undo, narrow and dark, and nothing with it off. 9 of 9 checks, three runs in a row. Needs
 # packed apps. About 80 seconds.
 canvas-meeting-board.e2e.mjs
+
+# Added 2026-12-24: a note, a task and an event made from a file: the handle that stands in for its path finds it after a rename, a move and
+# Trash; an outside agent and another app are refused. A few seconds. Needs packed apps (`pnpm build`), and no browser.
+file-make.e2e.mjs
 # Added 2026-12-24 with a log of a watched page in Tables and Notes (docs/design/page-watch.md, "A log"): rows and lines sent as the Browser
 # sends them, with the file open, changed and not saved, held by another program, moved and 18 MB long. 6 of 6 checks, two runs in a row.
 # Needs packed apps. About 20 seconds.

@@ -13,11 +13,12 @@ import { decisionOrigin } from "./board/origin";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
 import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
+import { wayOfCreate } from "./capture/keptWay";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { readsEchoes } from "./about/echoes";
 import { isPageLinksActor } from "@mini/sdk/page-links";
-import { notePageLinks, teamCopyOf } from "./about/pageLinks";
+import { notePageLinks, teamCopyOf, teamNote } from "./about/pageLinks";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
@@ -26,13 +27,16 @@ import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNot
 import { lineLike, oneNoteChoices, oneNoteWidget } from "./onenote/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { aboutAnswer, aboutAsk, mayAskAbout, meetingDays, todosAbout, type AboutFound } from "./todos/about";
+import { meetingOf } from "./meeting/model";
 import { MEETING_KEY } from "./meeting/record";
+import { teamMeetingId } from "./meeting/team";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
 import { NOTE_GONE, ONLY_READ, addedLines, linesHint, markOf, takeOut, undoAppend } from "./appendUndo";
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
+import { addBeside, findBeside, undoBeside, type BesideStore } from "./beside/serve";
 import { exportAll, importAdd, importCheck, importUndo, type BringStore } from "./bring/serve";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
@@ -518,6 +522,15 @@ const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
   publish: () => publishSidebar(ctx),
 });
 
+/** How "Take notes beside this" reads and changes a note (beside/serve.ts): through the update action, only while it is as it was read. */
+const besideStore = (ctx: WorkerCtx): BesideStore => ({
+  read: async (id) => (await kv.get(ctx, id, ctx.context.workspace)) ?? null,
+  write: async (note, text) => {
+    try { await worker["notes.update.v1"]({ id: note.id, text, expectedUpdatedAt: note.updatedAt, expectedWorkspace: ctx.context.workspace }, ctx); return true; }
+    catch (e) { if ((e as Error)?.message === CHANGED_SINCE) return false; throw e; }
+  },
+});
+
 /** What bringing notes in and taking all of them out reads and writes through (bring/serve.ts). */
 const bringStore = (ctx: WorkerCtx): BringStore => ({
   each: async (look) => eachWindow(manyReader(ctx), await opening(ctx), (rows) => look(rows.map((row) => row.value).filter(isNote))),
@@ -622,6 +635,9 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
+    // The way back to what an app made it of. Never a reason for the note not to be there.
+    const way = wayOfCreate(input, ctx.actor);
+    if (way) try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); }
     await publishSidebar(ctx);
     return { id: note.id, note: view(note), undo: undoCreate(note) };
   },
@@ -675,6 +691,14 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     return { todos: all.slice(0, DATED_MOST), more: all.length > DATED_MOST };
   },
   "notes.meeting.find.v1": (input, ctx) => findMeeting(input, ctx, meetingStore(ctx)),
+  // Whether this is a team's place, and which note its members share for a meeting: from the copy this device keeps of their room.
+  async "notes.meeting.team.v1"(input, ctx) {
+    const { key } = meetingOf(input, 0), team = key.startsWith("me:") ? null : teamCopyOf(ctx.context);
+    if (!team) return { team: false };
+    const id = teamMeetingId(key), at = `${team.entries}${id}`, got = await manyReader(ctx)([team.removed, at]);
+    if (got.get(team.removed) === true) return { team: false };
+    return { team: true, ...(teamNote(got.get(at)) ? { noteId: id } : {}) };
+  },
   "notes.meeting.start.v1": (input, ctx) => startMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.add.v1": (input, ctx) => addToMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.undo.v1": (input, ctx) => undoAdd(input, ctx, meetingStore(ctx)),
@@ -1145,6 +1169,11 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (report.imported.length) await publishSidebar(ctx);
     return report;
   },
+
+  // "Take notes beside this" (beside/): the note a page or PDF writes into, for the Browser and the Reader.
+  "notes.beside.find.v1": (input, ctx) => findBeside(input, ctx, besideStore(ctx)),
+  "notes.beside.add.v1": (input, ctx) => addBeside(input, ctx, besideStore(ctx)),
+  "notes.beside.undo.v1": (input, ctx) => undoBeside(input, ctx, besideStore(ctx)),
 
   // "Kept about this" (about/match.ts): what is kept about a web page, an Agent chat or a document. A document is
   // looked up through the index (a note cites it by writing its path); a page or a chat reads the whole library a

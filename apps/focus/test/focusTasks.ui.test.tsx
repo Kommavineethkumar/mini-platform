@@ -96,12 +96,12 @@ describe("on", () => {
     expect(button("Open task")).toBeTruthy();
     vi.setSystemTime(new Date(2026, 5, 3, 11));
     await act(async () => { intention().value = "Something else"; intention().dispatchEvent(new Event("input", { bubbles: true })); });
-    await press("Start another 25m");
+    await press("Start 25m");
     expect(link()).toBeUndefined();
     await press("Finish early");
     expect(button("Open task")).toBeUndefined();
     vi.setSystemTime(new Date(2026, 5, 3, 12));
-    await press("Task 0"); await press("Start another 25m");
+    await press("Task 0"); await press("Start 25m");
     expect(link()?.taskId).toBe("tsk_0");
     await press("Cancel");
     expect(link()).toBeUndefined();

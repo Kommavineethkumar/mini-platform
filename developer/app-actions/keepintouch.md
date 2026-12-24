@@ -6,9 +6,9 @@ Remembers the people who matter to you: their birthdays, when you last talked, a
 
 | Action | What it does | |
 | --- | --- | --- |
-| [See what is coming up](#see-what-is-coming-up) | Lists birthdays and other dates in the next days (30 when left out), and who it is time to say hello to because the rhythm the person chose has passed. | Reads |
-| [Find people](#find-people) | Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes and gift ideas. | Reads |
-| [See one person](#see-one-person) | Everything kept about one person: birthday and dates, notes worth remembering, gift ideas, and when they last talked and what was said. | Reads |
+| [See birthdays, promises and who to talk to](#see-birthdays-promises-and-who-to-talk-to) | Lists birthdays and other dates in the next days (30 when left out) with the gift ideas saved for each, what the person promised someone and has not done, and who it is time to say hello to because the rhythm the person chose has passed. | Reads |
+| [Find people](#find-people) | Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas and promises. | Reads |
+| [See one person's notes, gift ideas and promises](#see-one-persons-notes-gift-ideas-and-promises) | Everything kept about one person: birthday and dates, notes worth remembering, gift ideas, what they promised them, and when they last talked and what was said. | Reads |
 | [List deleted people](#list-deleted-people) | Lists who was deleted and can still be brought back. | Reads |
 | [Note that you talked](#note-that-you-talked) | Notes that the person talked to someone, today or on a day before, with an optional line on what was said. | Changes |
 | [Add a person](#add-a-person) | Adds someone the person wants to keep in touch with. | Changes |
@@ -18,8 +18,10 @@ Remembers the people who matter to you: their birthdays, when you last talked, a
 | [Say hello later](#say-hello-later) | Leaves a person out of “Say hello” for a week or a month. | Changes |
 | [Change a note](#change-a-note) | Changes one thing worth remembering about a person. | Changes |
 | [Change a gift idea](#change-a-gift-idea) | Changes a gift idea, or says when it was given. | Changes |
+| [Add a promise](#add-a-promise) | Keeps something the person promised someone, with the day it is for when there is one, like “I told Priya I would send the photos by Friday”. | Changes |
+| [Change a promise or say it is done](#change-a-promise-or-say-it-is-done) | Says that a promise was done, or changes its words or its day. | Changes |
 | [Correct a past talk](#correct-a-past-talk) | Changes the day of a past talk, or what was said. | Changes |
-| [Remove a note, gift idea or talk](#remove-a-note-gift-idea-or-talk) | Takes away one note, gift idea or past talk of a person, by its id. | Changes |
+| [Remove a note, gift idea, promise or talk](#remove-a-note-gift-idea-promise-or-talk) | Takes away one note, gift idea, promise or past talk of a person, by its id. | Changes |
 | [Take back a change to a person](#take-back-a-change-to-a-person) | Takes back one of the last eight changes to a person, as the “undo” of another answer says. | Changes |
 | [Bring back a deleted person](#bring-back-a-deleted-person) | Brings back someone deleted in the last 30 days, with everything kept about them. | Changes |
 | [Add several people](#add-several-people) | Adds up to 200 people at once, for example from a contact file the person chose. | Changes |
@@ -27,11 +29,11 @@ Remembers the people who matter to you: their birthdays, when you last talked, a
 
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
 
-## See what is coming up
+## See birthdays, promises and who to talk to
 
 `keepintouch.coming.v1`
 
-Lists birthdays and other dates in the next days (30 when left out), and who it is time to say hello to because the rhythm the person chose has passed. Use this when they ask whose birthday is next or who they have not spoken to in a while. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.
+Lists birthdays and other dates in the next days (30 when left out) with the gift ideas saved for each, what the person promised someone and has not done, and who it is time to say hello to because the rhythm the person chose has passed. Use this when they ask whose birthday is next, what they promised, or who they have not spoken to in a while. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.
 
 **Changes nothing. Nobody is asked.**
 
@@ -61,6 +63,15 @@ const out = await ctx.invoke("keepintouch.coming.v1", {});
 | `coming[].years` | string | “turns 40” or “12 years”, when the year is known. |
 | `coming[].hint` | string | Said about 29 February in a year without one. |
 | `coming[].text` | string | All of it in a line, like “Ravi's birthday, Saturday 2 Jan, turns 40”. |
+| `coming[].gifts` | list of strings | Gift ideas saved for them and not given yet. |
+| `promises` | list of objects | Promises that are not done yet: those whose day has passed first, then by day, then those without a day. |
+| `promises[].id` | string | The person's id. |
+| `promises[].name` | string |  |
+| `promises[].promise` | string | The promise's id. |
+| `promises[].text` | string |  |
+| `promises[].by` | string | The day it is for, YYYY-MM-DD. |
+| `promises[].days` | integer | Days from today; below 0 its day has passed. |
+| `promises[].when` | string | “for tomorrow” or “was for 2 Dec”. |
 | `hello` | list of objects | Those whose time came first are first. |
 | `hello[].id` | string |  |
 | `hello[].name` | string |  |
@@ -79,7 +90,7 @@ const out = await ctx.invoke("keepintouch.coming.v1", {});
 
 `keepintouch.people.search.v1`
 
-Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes and gift ideas. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.
+Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas and promises. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.
 
 **Changes nothing. Nobody is asked.**
 
@@ -113,15 +124,15 @@ const out = await ctx.invoke("keepintouch.people.search.v1", {});
 | `people[].talkedToday` | boolean |  |
 | `people[].hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
 | `people[].later` | string | Not shown under “Say hello” before this day, because the person said not now. |
-| `people[].found` | string | The note or gift idea the words were found in. |
+| `people[].found` | string | The note, gift idea or promise the words were found in. |
 | `people[].is` | string | The one of emails that is theirs. |
 | `total` | integer | How many fit in all. |
 
-## See one person
+## See one person's notes, gift ideas and promises
 
 `keepintouch.person.get.v1`
 
-Everything kept about one person: birthday and dates, notes worth remembering, gift ideas, and when they last talked and what was said. The phone number, email and address are left out, and “has” says which there are. Ask for one person with contact: true to get them, and only when the person needs them.
+Everything kept about one person: birthday and dates, notes worth remembering, gift ideas, what they promised them, and when they last talked and what was said. The phone number, email and address are left out, and “has” says which there are. Ask for one person with contact: true to get them, and only when the person needs them.
 
 **Changes nothing. Nobody is asked.**
 
@@ -166,6 +177,11 @@ const out = await ctx.invoke("keepintouch.person.get.v1", {});
 | `person.gifts[].id` | string |  |
 | `person.gifts[].idea` | string |  |
 | `person.gifts[].given` | string | The day it was given. |
+| `person.promises` | list of objects | What the person promised them. |
+| `person.promises[].id` | string |  |
+| `person.promises[].text` | string |  |
+| `person.promises[].by` | string | The day it is for, YYYY-MM-DD. |
+| `person.promises[].done` | string | The day it was done. Absent while it is still open. |
 | `person.talks` | list of objects |  |
 | `person.talks[].id` | string |  |
 | `person.talks[].date` | string |  |
@@ -176,6 +192,7 @@ const out = await ctx.invoke("keepintouch.person.get.v1", {});
 | `person.contact.phone` | string |  |
 | `person.contact.email` | string |  |
 | `person.contact.address` | string |  |
+| `also` | list of strings | Others whose name fits too. When the person may have meant one of them, ask which. |
 
 ## List deleted people
 
@@ -241,7 +258,7 @@ const out = await ctx.invoke("keepintouch.talked.v1", {});
 | `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
 | `date` | string | The day it was noted on. |
 | `already` | boolean | It was noted before, so nothing was added. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 
 ## Add a person
 
@@ -541,6 +558,88 @@ const out = await ctx.invoke("keepintouch.gift.update.v1", { id: "<its id>", gif
 | `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
 | `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 
+## Add a promise
+
+`keepintouch.promise.add.v1`
+
+Keeps something the person promised someone, with the day it is for when there is one, like “I told Priya I would send the photos by Friday”. Only what the person promised, not what was promised to them (that is a note). When they say it is done, use keepintouch.promise.update.v1. It sends nothing to anyone.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("keepintouch.promise.add.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | The person's id, when you have it from another answer. |
+| `name` | string | The person's name, or enough of it to fit only one, like “Priya”. |
+| `text` (needed) | string | What was promised, like “Send the photos”. At most 400 characters. |
+| `by` | string | The day it is for: YYYY-MM-DD, “today” or “tomorrow”. Leave it out when no day was said. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `person` | object |  |
+| `person.id` | string |  |
+| `person.name` | string |  |
+| `person.circles` | list of strings |  |
+| `person.how` | string | How the person knows them. |
+| `person.birthday` | string | YYYY-MM-DD, or MM-DD when the year is not known. |
+| `person.every` | "week", "2weeks", "month", "3months", "6months", "year" |  |
+| `person.rhythm` | string | How often the person wants to talk, like “every month”. |
+| `person.last` | string | The day of the last talk, YYYY-MM-DD. |
+| `person.lastText` | string | In words, like “last talked 5 weeks ago”. |
+| `person.talkedToday` | boolean |  |
+| `person.hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
+| `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+| `promise` | string | The promise's id. |
+
+## Change a promise or say it is done
+
+`keepintouch.promise.update.v1`
+
+Says that a promise was done, or changes its words or its day. An empty “by” takes the day away, and an empty “done” opens it again. The ids are in keepintouch.coming.v1 and keepintouch.person.get.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("keepintouch.promise.update.v1", { id: "<its id>", promise: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The person's id. |
+| `promise` (needed) | string | The promise's id. |
+| `text` | string | At most 400 characters. |
+| `by` | string | The day it is for: YYYY-MM-DD, “today” or “tomorrow”. |
+| `done` | string | The day it was done: YYYY-MM-DD, “today” or “yesterday”. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `person` | object |  |
+| `person.id` | string |  |
+| `person.name` | string |  |
+| `person.circles` | list of strings |  |
+| `person.how` | string | How the person knows them. |
+| `person.birthday` | string | YYYY-MM-DD, or MM-DD when the year is not known. |
+| `person.every` | "week", "2weeks", "month", "3months", "6months", "year" |  |
+| `person.rhythm` | string | How often the person wants to talk, like “every month”. |
+| `person.last` | string | The day of the last talk, YYYY-MM-DD. |
+| `person.lastText` | string | In words, like “last talked 5 weeks ago”. |
+| `person.talkedToday` | boolean |  |
+| `person.hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
+| `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+
 ## Correct a past talk
 
 `keepintouch.talk.update.v1`
@@ -581,11 +680,11 @@ const out = await ctx.invoke("keepintouch.talk.update.v1", { id: "<its id>", tal
 | `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
 | `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 
-## Remove a note, gift idea or talk
+## Remove a note, gift idea, promise or talk
 
 `keepintouch.entry.remove.v1`
 
-Takes away one note, gift idea or past talk of a person, by its id. The answer says how to put it back.
+Takes away one note, gift idea, promise or past talk of a person, by its id. The answer says how to put it back.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -598,7 +697,7 @@ const out = await ctx.invoke("keepintouch.entry.remove.v1", { id: "<its id>", en
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` (needed) | string | The person's id. |
-| `entry` (needed) | string | The id of the note, the gift idea or the talk. |
+| `entry` (needed) | string | The id of the note, the gift idea, the promise or the talk. |
 
 **What comes back**
 
@@ -718,6 +817,10 @@ const out = await ctx.invoke("keepintouch.people.import.v1", { people: [ { name:
 | `people[].gifts` | list of objects | At most 100. |
 | `people[].gifts[].idea` | string | At most 400 characters. |
 | `people[].gifts[].given` | string |  |
+| `people[].promises` | list of objects |  |
+| `people[].promises[].text` | string | At most 400 characters. |
+| `people[].promises[].by` | string | The day it is for, YYYY-MM-DD. |
+| `people[].promises[].done` | string | The day it was done. |
 | `people[].talks` | list of objects | At most 1000. |
 | `people[].talks[].date` | string |  |
 | `people[].talks[].note` | string | At most 600 characters. |

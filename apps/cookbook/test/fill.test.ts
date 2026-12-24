@@ -6,7 +6,7 @@ import { teamRow, type TeamDish } from "../src/teamDishes";
 
 const TODAY = "2026-12-24", asha = { id: "asha", name: "Asha" }, cara = { id: "cara", name: "Cara" };
 const dish = (id: string, name: string, more: Partial<TeamDish> = {}, ingredients = ["1 onion"]): TeamDish => ({ id, own: id, who: asha, wishes: [], dish: { name, serves: 4, ingredients, steps: [] }, ...more });
-const dinner = (id: string, date: string, more: Partial<Dinner> = {}): Dinner => ({ id, date, at: 1, name: id, cooks: [], eats: { yes: [], no: [] }, brings: [], ...more });
+const dinner = (id: string, date: string, more: Partial<Dinner> = {}): Dinner => ({ id, date, at: 1, name: id, cooks: [], eats: { yes: [], no: [] }, brings: [], thanks: [], ...more });
 const ideas = (dishes: TeamDish[], dinners: Dinner[] = [], eaters: Eater[] = []) => ideasFor(dishes.map((d) => teamRow(d, dinners, "me", TODAY)), dinners, eaters, TODAY);
 const wish = (p: typeof asha) => ({ ...p, day: "2026-12-23" });
 

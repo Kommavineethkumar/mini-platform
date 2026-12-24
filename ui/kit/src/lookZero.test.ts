@@ -244,6 +244,11 @@ const ADDED_RULES: readonly string[] = [
   ".mini-error-note{animation: mini-line-in var(--dur-enter) var(--ease) backwards;}",
   ':root[data-motion="reduced"] .mini-error-note{animation-name: mini-fade;}',
   '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-error-note{animation-name: mini-fade;}}',
+  // A toast that its own action took away fades where it stood (toasts.tsx, motion.css).
+  ".mini-toast{--exit: on;}",
+  // A menu that takes another size: an empty copy draws its ground on the way (menuSize.ts, motion.css).
+  ".mini-menu[data-menu-ground]{pointer-events: none;animation: none;z-index: 69;}",
+  ".mini-menu[data-ground-lent]{background: none;-webkit-backdrop-filter: none;backdrop-filter: none;box-shadow: none;border-color: transparent;}",
   // Settling into place (settle.ts, motion.css): the tokens, the two keyframes, the classes and their reduced forms.
   ":root{--dur-settle: 320ms;--ease-settle: cubic-bezier(.22,1,.36,1);--motion-settle: .97;--motion-settle-sm: .985;}",
   ':root[data-motion="reduced"]{--dur-settle: 90ms;}',
@@ -309,6 +314,10 @@ const ADDED_RULES: readonly string[] = [
   // The setup card's step buttons share one width, so a short label lines up with the rest.
   ".mk-setup-item > .btn{flex: none;min-width: 48px;}",
   // A menu row whose sub is a sentence puts the sub under the title, whole, instead of cutting it at the menu's edge.
+  // A long shortcut goes under its label when large text leaves no room for both (tokens.css, .mi .mi-k).
+  ".mi:has(> .mi-k){flex-wrap: wrap;row-gap: 0;}",
+  ".mi:has(> .mi-k) > .t{flex-basis: 6em;}",
+  ".mi:has(> .mi-k) > .mi-k{margin-left: auto;padding-left: 16px;}",
   ".mi.mi-stack{white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mi.mi-stack > .mi-ic, .mi.mi-stack > .mi-k{min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
   ".mi.mi-stack .mi-sub{display: block;margin-inline-start: 0;}",
@@ -340,8 +349,9 @@ const ADDED_RULES: readonly string[] = [
   ".presence-stack > li:has(+ li .peer-chip) .peer-chip{padding-inline-end: 10px;}",
   ".collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge){margin-inline-end: var(--sp-1);}",
   // The compact team button rests as quietly as the icons beside it.
-  '.collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]){border-color: transparent;background: transparent;}',
-  'button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover{background: var(--hover);}',
+  '.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting], [aria-expanded="true"]){border-color: transparent;background: transparent;}',
+  'button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting]):hover{background: var(--hover);}',
+  ".collab-pill-waiting{flex: none;font-variant-numeric: tabular-nums;}",
   // A vertical step's name is level with its mark; the line under a loading title is centred like the title.
   '.stepper[data-orientation="vertical"] .step-label{padding-top: max(0px, calc((var(--sp-5) - 1lh) / 2));}',
   ".flow-state-load .es{text-align: center;}",
@@ -453,6 +463,8 @@ const ADDED_RULES: readonly string[] = [
   '.mini-empty-panel[data-size="inline"] .mini-empty-panel-art + .mini-empty-panel-text{max-width: calc(100% - var(--sp-35) - var(--sp-2));}',
   ".mini-pane-mark{box-sizing: border-box;}",
   ".mk-setup-text{overflow-wrap: break-word;}",
+  // The scrim of a dialog opened over another one covers that dialog too.
+  ".mini-dialog ~ .mini-scrim{z-index: calc(var(--z-dialog-scrim) + 1);}",
   ".hint, .card{overflow-wrap: break-word;}",
   // A notice with actions keeps its close button on the first line under a finger (tokens.css).
   ".mini-toast.acts .tt{flex-basis: calc(100% - 36px - var(--hit-sm));}",
@@ -492,6 +504,9 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta{order: 0;width: auto;margin-inline-start: auto;}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx){padding-inline-end: calc(var(--hit-sm) + var(--sp-35));}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx{position: absolute;inset-block-start: calc(50% - var(--hit-sm) / 2);inset-inline-end: var(--sp-2);}",
+  // The "+3" after the faces has no ring under a finger (tokens.css).
+  ':root[data-pointer="coarse"] .presence-more{margin-left: 0;}',
+  ':root[data-pointer="coarse"] .presence-more:not(:hover, :active){border-color: transparent;background: transparent;}',
   // Right to left: native select chevron, slider fill, switch and date parts.
   '[dir="rtl"] select.inp:not([multiple], [size]:not([size="1"])){padding-right: var(--sp-25);padding-left: calc(var(--sp-2) * 3 + var(--sp-15));background-position: 13px 50%, 16px 50%;}',
   ':where([dir="rtl"]) .mini-range::-webkit-slider-runnable-track{background: linear-gradient(to left, var(--accent) var(--p), var(--faint) var(--p));}',

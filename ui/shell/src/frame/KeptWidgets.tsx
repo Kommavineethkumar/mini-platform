@@ -13,9 +13,9 @@
 // What a card draws has been through the shared redaction function as on the sidebar; while Mini is locked there is none.
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, widgetThemeAttrs, type WgActions, type WgData } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, widgetThemeAttrs, type WgActions, type WgData } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetData, type WidgetOpen } from "@mini/types";
-import { api } from "../api/client";
+import { WidgetIcon } from "./widgetIcon";
 import { announce } from "../state/announce";
 import { keepClearBoxes, keepClearRev } from "../state/keepClear";
 import { asideFrom, boxOf, CORNERS, KEPT_MARGIN, moveBy, placeAt, placeWords, roomFor, samePlace, type Box, type KeptPlace, type KeptSize, type KeptWidget } from "../state/keptModel";
@@ -286,7 +286,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
     "data-wpreset": theme["data-wpreset"], "data-wmode": theme["data-wmode"], "data-wtint": theme["data-wtint"], style: theme.style as Record<string, string>,
   };
   const cls = `kw wg-themed${theme.class ? ` ${theme.class}` : ""}`;
-  const icon = <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />;
+  const icon = <WidgetIcon app={w.app} widget={w.widget} size={16} />;
   const swap = (to: boolean) => { refocus.current = !!ref.current?.contains(document.activeElement); if (!to) desk.open(w.id); if (!!w.folded !== to) changeKept(w.id, { folded: to }); };
 
   if (folded) {

@@ -62,6 +62,8 @@ export interface Booking {
   who?: Teammate;
   /** Nobody booked it yet. On a shared trip, `taker`: who will do it (toBook.ts). */
   open?: true; taker?: Teammate;
+  /** On a shared trip, for a car with free seats: how many ride in it in all, with those it is for (seats.ts). */
+  seats?: number;
   /** On a shared trip: who it is for. Left out: everyone who goes. */
   for?: Teammate[];
 }
@@ -122,13 +124,15 @@ const isType = (v: unknown): v is BookingType => (BOOKING_TYPES as readonly unkn
 const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
   const title = text(o.title);
   if (!title) return null;
-  const from = day(o.from), to = day(o.to);
+  const from = day(o.from), to = day(o.to), its = readMates(o.for);
   return {
     id, title, type: isType(o.type) ? o.type : "other",
     ...some({ from, fromTime: from && time(o.fromTime), to: from && to && to > from ? to : undefined, toTime: from && time(o.toTime) }),
     ...some({ code: text(o.code), place: text(o.place), phone: text(o.phone), note: text(o.note) }),
     ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true || o.mine === "code" || o.mine === "phone" ? o.mine : undefined }),
-    ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined, taker: o.open === true ? readTeammate(o.taker) : undefined, for: readMates(o.for) }),
+    ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined, taker: o.open === true ? readTeammate(o.taker) : undefined, for: its }),
+    // An older Trips that makes something else of the car leaves the seats behind.
+    ...some({ seats: o.type === "car" && its && Number.isInteger(o.seats) && (o.seats as number) > 0 && (o.seats as number) <= 100 ? (o.seats as number) : undefined }),
   };
 });
 /** Whether a booking is for `self`: on a shared trip, some are only for others. */
@@ -288,7 +292,7 @@ export function withPlan(base: PlanItem, f: PlanFields): PlanItem {
 }
 
 /** What a person does not type into a booking. */
-type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "taker" | "for";
+type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "taker" | "for" | "seats";
 export type BookingFields = { [K in Exclude<keyof Booking, NotTyped>]?: unknown };
 export function withBooking(base: Booking, f: BookingFields): Booking {
   const next: Booking = { ...base };
@@ -399,6 +403,27 @@ export function full(c: Contents): Contents {
   if (c.dates.length > DATES_MAX) throw problem(`There can be at most ${DATES_MAX} suggested dates. Delete some first.`, "conflict");
   if (c.todo.length > TODO_MAX) throw problem(`There can be at most ${TODO_MAX} things to do. Delete some first.`, "conflict");
   return c;
+}
+
+/** What goes along when a trip moves by `days`: what is on the plan, what is still to book, and what to do before it by a day. What is
+ *  booked has its dates from somebody else, and what is done keeps the day it was due. `only`: the ids of the only things to move. */
+export function movedAlong(c: Contents, days: number, only?: readonly string[]): { contents: Contents; moved: string[] } {
+  const moved: string[] = [];
+  const goes = (id: string): boolean => {
+    if (only && !only.includes(id)) return false;
+    moved.push(id);
+    return true;
+  };
+  if (!days) return { contents: c, moved };
+  return {
+    contents: {
+      ...c,
+      plan: c.plan.map((p) => (p.day && goes(p.id) ? { ...p, day: addDays(p.day, days) } : p)),
+      bookings: c.bookings.map((b) => (b.open && b.from && goes(b.id) ? { ...b, from: addDays(b.from, days), ...(b.to ? { to: addDays(b.to, days) } : {}) } : b)),
+      todo: c.todo.map((t) => (t.day && (only || !t.done) && goes(t.id) ? { ...t, day: addDays(t.day, days) } : t)),
+    },
+    moved,
+  };
 }
 
 /** The trip once more, from `from` on: its plan day for day, its packing list and what to do before it with nothing ticked, and of its bookings only what was still to book. Nobody is on any of it. */

@@ -372,6 +372,25 @@ typing or running anything; `result { chat }`, on the person's press on "Add the
 "Tell the Agent it still fails" would hand over, or `{ ok: false, say }` once another command ran there. Without Terminal the line stays
 as it was. `ui/shell/src/state/codingChecksMixed.test.ts` runs the real broker with the manifests both apps ship.
 
+## `agent.changes`: a frame link for putting one file back to before a run
+
+Status: v1.0, 2026-12. The shapes and parsers are `@mini/sdk/agent-changes` (`sdk/js/src/agentChanges.ts`). The Agent provides it
+(`apps/agent/src/changesLink.ts`), the Editor consumes it, `optional`, only while a review is on screen that a chat opened with
+`show.changes` and `run`; the Agent refuses any other consumer. Every call names `{ chat, run, path }` as that hand-off did, and
+anything else is answered `{ is: "no" }`.
+
+| call | what it does |
+| --- | --- |
+| `check` | says how the file stands (`there`, `back`, `changed`, `no`) and changes nothing |
+| `before` | answers with its text from before the run and `seen`, a mark of the text it would replace; only for a file that changed since, never for one that may hold passwords or keys, at most 400,000 characters |
+| `back` | puts it back, on the person's press in the Editor; a file that changed since only with the `seen` they compared with |
+| `again` | undoes that |
+
+The Agent does the writing, by the rules of Undo under a reply: the same copies, the same check, the same asking, the same Undo, and
+the chat then names the file as put back. The last commit is not asked, so what the person had not committed before the run stays. A rule
+that makes Mini ask first can take longer than a call may: the answer is then `waiting`, and the state `{ v: 1, n, failed? }`, which
+counts what was done, says when it is over. No provider or `down` (the chat was closed, an older Agent): the review has no such button.
+
 ## `ask.agent` with `reply`: an answer the sender takes back
 
 Status: 2026-12, no link: two intents (CONTRACT § 3.8). An app that asks the Agent for a commit message adds
@@ -453,6 +472,40 @@ Builder keeps, on its device, which app each session builds (by the session's ti
 session never goes into another session's app; a session it does not know gets a new app. While the person at Builder has a yes to
 give, `doing` says "Waiting for a yes in Builder". A turn that was going when Builder closed or loaded again is published once as
 `stopped`, 15 seconds after it was last seen going, so the session does not wait on it.
+
+## Taking files dropped on your app
+
+A person can drag files out of Files and drop them on another app that is open beside it (Labs, "Drag a file into another app"). To
+take them, say so while what your view shows can hold a file, and stop when it cannot. That is all: Mini draws the drop area, says
+in its own words what will happen, offers the same row in Files' menu for people without a mouse, and calls you once, on the drop.
+
+```tsx
+useEffect(() => {
+  if (!board) return;                                        // nothing open: the pointer says no by itself
+  return mini.files.take({
+    says: "board",                                           // "Add to this board"
+    accept: ["picture", ".csv"],                             // left out: any file, no folder
+    onFiles: ({ files, at }) => {                            // [{ path: "Trip/sea.png", name: "sea.png", kind: "picture" }]
+      if (shared) return { ok: false, reason: "Other people see this board, so your file was not added to it." };
+      place(files, at);                                      // `at`: where they were let go, in your view; none from the menu
+      return { ok: true };
+    },
+  });
+}, [board?.id]);
+```
+
+* **You get a path, not the file.** Read it with what your app may read already (`host.fs` with `${workspace}`, or `files.picture.read.v1`
+  for a picture), when you need it. Do not ask for a new capability for this, and do not copy a file that is in the workspace already:
+  keep its path. An app that cannot read the workspace folder answers with a plain sentence.
+* **A path is the person's own business.** It must never reach a shared board, a shared note or a room. Refuse in one sentence, or keep
+  the name alone. `linkedFile` and `withoutFilePlaces` in `apps/notes/src/files/model.ts` show both ways.
+* **Offer Undo** for what you added, and say what you did; the shell only speaks for you when you answer `{ ok: false, reason }`.
+* **An app that opens files** with an `open.file` intent in its manifest gets "Open here" with no code at all.
+* `says` can be "note", "message", "board", "card", "event" or "here". A new kind of place is a new word in `sdk/types/fileDrop.ts`
+  and its label in `ui/shell/src/state/fileCarry.ts`, so that every app says the same thing in the same way.
+* Try it in a test without a drag: keep what you pass to `mini.files.take` and call its `onFiles` (`apps/notes/test/file-drop.ui.test.tsx`).
+
+The wire is CONTRACT § 5, "Files dropped on a view".
 
 ## Adding an integration
 

@@ -23,7 +23,7 @@ describe("the words", () => {
     ["when the page doesn't say 'Closed' any more", { kind: "meaning" }],
     ["when tickets go on sale", { kind: "meaning" }],
     ["when it says tickets are on sale", { kind: "meaning" }],
-    ["when the price drops below 5000", { kind: "meaning" }],
+    ["when the price drops below 5000", { kind: "price", below: 5000 }],
     ["when “Sold out” is no longer next to size M", { kind: "meaning" }],
     ["जब टिकट मिलने लगें", { kind: "meaning" }],
   ])("reads %j", (ask, rule) => { expect(ruleOf(ask)).toEqual(rule as never); });
@@ -134,6 +134,7 @@ describe("the schedule", () => {
     expect(tickMinutes([])).toBeNull();
     expect(tickMinutes([{ status: "paused", every: 15, nextAt: null }])).toBeNull();
     expect(tickMinutes([{ status: "on", every: 60, nextAt: 1 }])).toBe(15);
+    expect(tickMinutes([{ status: "on", every: 60, nextAt: 1 }], true)).toBe(5);
     expect(tickMinutes([{ status: "on", every: 30, nextAt: 1 }])).toBe(5);
   });
 });

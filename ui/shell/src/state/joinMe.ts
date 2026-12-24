@@ -41,8 +41,8 @@ export const canAskAll = computed(() => canAsk.value.length > 1 && canAsk.value.
 /** The person keeps what they have open to themselves, so asking says more than usual. */
 export const askShowsMore = computed(() => showOpen.value === false);
 
-/** Ask these teammates to the item in front. The ones asked: someone asked a moment ago, or who has left, is passed over. */
-export function askToJoin(ids: readonly string[]): Person[] {
+/** Ask these teammates to the item in front. The ones asked: someone asked a moment ago, or who has left, is passed over. `went` hears whether it reached the team. */
+export function askToJoin(ids: readonly string[], went?: (sent: boolean) => void): Person[] {
   clock.value = Date.now();
   const item = joinItem.peek();
   const people = canAsk.peek().filter((p) => ids.includes(p.id)).slice(0, ASK_PEOPLE_MAX);
@@ -53,6 +53,7 @@ export function askToJoin(ids: readonly string[]): Person[] {
   askedPeople.value = next;
   const who = whom(people);
   void sendBeatNow().then((sent) => {
+    went?.(sent);
     if (sent) return;
     // Not left standing: an ask that goes out with a later heartbeat would come when nobody expects it.
     const kept = [...askedPeople.peek()].filter(([, a]) => a.id !== id);

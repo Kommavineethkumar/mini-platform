@@ -374,7 +374,7 @@ export class Store {
         if (this.kv.delete) for (const key of consumedKeys) await this.kv.delete(key, workspace);
       }
       // ponytail: legacy arrays stay intact because old writers lack compare-and-swap.
-      if (added.length) this.say(added.length === 1 ? `Added “${added[0]}” to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
+      if (added.length) this.say(added.length === 1 ? `Added ${added[0] ? `“${added[0]}”` : "a tile"} to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
       return added.length ? doc : null;
     } catch (e) { this.say(`Couldn't process dashboard inbox: ${asDashError(e).message}`, "warn"); return null; }
     finally { this.pulling.delete(epoch); }
@@ -620,7 +620,7 @@ export class Store {
     this.replaceDoc(doc);
     this.did(missing.length ? `Switched to ${preset.title}. Left out, because the app is not installed: ${missing.join(", ")}.` : `Switched to ${preset.title}.`);
   }
-  /** Add the Today briefing and the Bot fleet to this dashboard, keeping everything already on it. */
+  /** Add the Today briefing and Bots to this dashboard, keeping everything already on it. */
   addCommandCenter(): void {
     const d = this.doc.value; if (!d) return;
     if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
@@ -629,7 +629,7 @@ export class Store {
     if (r.doc !== d) this.edit(() => r.doc, { said: `${r.added.join(" and ")} taken off again.` });
     const absent = r.missing.length ? ` ${r.missing.join(", ")} was left out: Agent is not installed.` : "";
     if (r.added.length) this.did(`Added ${r.added.join(" and ")}.${absent}`);
-    else this.say(`Today${r.missing.length ? "" : " and Bot fleet"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`, "info");
+    else this.say(`Today${r.missing.length ? "" : " and Bots"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`, "info");
   }
   resetToDefault(): void {
     if (this.fixed.value) return;
@@ -1049,6 +1049,11 @@ export class Store {
   /** The hours the person works on some days, or null: Schedule is not here or cannot say, or other apps' actions were taken back. */
   readHours(input: unknown): Promise<unknown> {
     return this.stopped(INVOKE_CAP) || !this.host.readHours ? Promise.resolve(null) : this.host.readHours(input).catch(() => null);
+  }
+
+  /** The time the person set aside for tasks and for focus, or null, as `readHours`. */
+  readBlocks(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readBlocks ? Promise.resolve(null) : this.host.readBlocks(input).catch(() => null);
   }
 
   /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */

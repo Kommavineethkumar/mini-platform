@@ -23,7 +23,7 @@ import { placeInView } from "../../state/drift";
 import { driftSort } from "../../state/driftStore";
 import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
 import { appName, folded, now as sidebarNow, toggleFold } from "../../state/sidebar";
-import { keyOf, laterOf, pilesOf, present, type SbEntry } from "../../state/sidebarModel";
+import { keyOf, laterOf, pilesOf, presentFlat, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
 import { focusedId, layout, maxPanes, peerWindows } from "../../state/store";
 import { sidebarCommand } from "./commands";
@@ -34,7 +34,7 @@ import { sideBySideLabel, sideBySideWords } from "../../state/kinThree";
 import { kinStackWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
-import { EntryIcon, EntryRow, Moon, type MenuAt } from "./rows";
+import { EntryIcon, EntryRow, laterMeta, Moon, type MenuAt } from "./rows";
 import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, kinReopenWords, openKinNote, reopenKin } from "./kinReopen";
 import { checkFoundFiles, foundFileOf, foundFileWords, openFoundFileFor } from "./kinFoundFile";
 import { foundNoteOf, foundNoteWords, openFoundNote } from "./kinFoundNote";
@@ -80,7 +80,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const now = Date.now();
   // What is snoozed waits under Later, as in Classic and Day. Related tabs (Kin) still know every open row.
   const everyRow = roomLayoutEntries.value;
-  const live = present(everyRow, now);
+  const live = presentFlat(everyRow, now);
   const l = layout.value;
   const maxCols = maxPanes.value as Mode;
   const cols = l.items.filter((i) => i.slot === "pane").length;
@@ -424,7 +424,7 @@ function Later({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{items.length}</span>
       </button>
       {open && items.map((l) => (
-        <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" metaLabel={`Snoozed until ${l.label}`} meta={<span class="sb-meta hx">{l.label}</span>} />
+        <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" {...laterMeta(l)} />
       ))}
     </div>
   );
@@ -804,7 +804,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
  */
 function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   void sidebarNow.value;
-  const rows = allTabs(rooms.value, present(roomLayoutEntries.value, Date.now()), appName);
+  const rows = allTabs(rooms.value, presentFlat(roomLayoutEntries.value, Date.now()), appName);
   const back = () => {
     setRoomsFlat(false);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".rm-flat-tgl")?.focus());

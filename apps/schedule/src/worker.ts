@@ -5,21 +5,28 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
-import { ONLY_ME_ROOM, READ_CAP, busyRoom, calendarChoices, chosenEvents, isPersonalContext, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
+import { ONLY_ME_ROOM, READ_CAP, awayRoom, busyRoom, calendarChoices, chosenEvents, isPersonalContext, islandsWidget, keptRoom, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
 import { daysChoices, daysUntilWidget } from "./daysUntil";
 import { isOnlyMeKey } from "./projectEvents";
 import { eventWhen, type EventWhen } from "./eventWhen";
 import { ORIGINS_KEY, readOrigins } from "./origin";
 import { originEvents, type OriginEvents } from "./originEvents";
 import { riverLab } from "./river";
-import { byRecipes, chatReadsPrivate, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
-import { withText } from "./eventsText";
+import { type AwayNamed, byRecipes, chatReadsPrivate, listEvents, localStamp, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
+import { dayWords, withText } from "./eventsText";
 import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
-import { listBlocks, mayReadBlocks, mayReadTodos, type BlockList } from "./blocksList";
+import { gatherBrief, meetingAsked, notesTextOf, peopleOn, type BriefAsk, type BriefClient, type MeetingBrief } from "./meetingBrief";
+import { offerSteps, type StepsAnswer } from "./meetingSteps";
+import { readLeft } from "./cameOfIt";
+import { homesOf, readTalk, type TalkEntry } from "./talk";
+import { listBlocks, mayReadBlocks, mayReadFit, mayReadTodos, type BlockList } from "./blocksList";
+import { LENGTHS_KEY, parseLengths } from "./fitTasks";
 import type { Occurrence, Person, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
 import { isTurnsId, readTurns, turnsId, type Turns } from "./turns";
+import { KEPT_ID, readKept, type KeptTime } from "./kept";
+import { awayWithin, readAway, type AwayEntry } from "./away";
 import { BUSY_DEVICE_KEY, readBusy, readDevice, type BusyEntry, type SharedBusy } from "./busy";
 import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 import { nowEnd, nowUpdate, readOnNow, runningNow, type OnNow } from "./meetingNow";
@@ -29,13 +36,16 @@ import { datesDay, mayAskDates, type DatesDay } from "./datesDay";
 import { sendMorning } from "./datesMorning";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
-import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
+import { isAssistant, mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
 import { appAsking, eventsFromApp, type FromApp } from "./fromApp";
 import { eventPageLinks } from "./pageLinks";
-import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
+import { dayFor, mayReadDay, movableFor, showsTitles, type DayList } from "./day";
+import { planDay, type DayPlanAnswer } from "./dayPlan";
+import { readPlanSources } from "./daySources";
 import { eventsWith, mayAskWith, type WithPerson } from "./withPerson";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
+import { FOCUS_ACTION, START_LABEL, focusActionId } from "./focusCard";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
 import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
@@ -56,7 +66,7 @@ export type ScheduleActions = {
   "schedule.day.v1": { input: { from?: string; to?: string; limit?: number } | undefined; output: DayList };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
-  "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
+  "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number; after?: string; before?: string; weekends?: boolean }; output: OpenTimes };
   "schedule.hours.read.v1": { input: { from?: string; to?: string } | undefined; output: HoursList };
   "schedule.about.list.v1": { input: { app: string; tasks: string[]; todos?: { id: string; noteId: string; text: string }[] }; output: PlannedEvents };
   "schedule.from.list.v1": { input: Record<string, never> | undefined; output: FromApp };
@@ -68,6 +78,9 @@ export type ScheduleActions = {
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
+  "schedule.day.plan.v1": { input: Record<string, unknown> | undefined; output: DayPlanAnswer };
+  "schedule.meeting.brief.v1": { input: BriefAsk | undefined; output: MeetingBrief };
+  "schedule.meeting.steps.v1": { input: BriefAsk & { steps: unknown[] }; output: StepsAnswer };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -129,8 +142,8 @@ async function follow(ctx: WorkerCtx, told: Told, events: Stored[], now: number,
     const next = nowUpdate(o, told.on, now);
     if (!next) return true;
     const id = told.notes && offersNotes(o) ? notesActionId(o, onlyMe(o)) : null, join = next.patch.actions;
-    const ready = await readyAction(ctx, o, onlyMe(o));
-    const actions = [...(Array.isArray(join) ? join : []), ...(id ? [{ id, label: "Notes" }] : []), ...(ready ? [ready] : [])];
+    const [ready, focus] = await Promise.all([readyAction(ctx, o, onlyMe(o)), focusAction(ctx, o, onlyMe(o))]);
+    const actions = [...(focus ? [focus] : []), ...(Array.isArray(join) ? join : []), ...(id ? [{ id, label: "Notes" }] : []), ...(ready ? [ready] : [])];
     await ctx.cap("notify", "activity", { op: "update", id: REMINDER_ACTIVITY_ID, ...next.patch, actions: actions.length ? actions : null });
     await writeKv(ctx, SENT_KEY, { ...kept(told), ...(told.shown === undefined ? {} : { shown: told.shown }), via: "activity", ...(told.notes ? { notes: true } : {}), on: next.on });
     return true;
@@ -147,6 +160,14 @@ async function readyAction(ctx: WorkerCtx, o: Occurrence, onlyMe: boolean): Prom
   if (!id) return null;
   const count = countReady(await readKv(ctx, readyKey(scheduleKey(ctx.context), o, onlyMe)).catch(() => null), o);
   return count > 0 ? { id, label: readyLabel(count) } : null;
+}
+
+/** "Start focus" for a block of a day plan (focusCard.ts), when Focus is here. It never keeps the card from showing. */
+async function focusAction(ctx: WorkerCtx, o: Occurrence, onlyMe: boolean): Promise<{ id: string; label: string } | null> {
+  const id = focusActionId(o, onlyMe);
+  if (!id) return null;
+  const listing = await ctx.cap<unknown>("actions.invoke", "list", {}).catch(() => null), list = Array.isArray(listing) ? listing : (listing as { actions?: unknown } | null)?.actions;
+  return Array.isArray(list) && list.some((a) => (a as { id?: unknown } | null)?.id === FOCUS_ACTION) ? { id, label: START_LABEL } : null;
 }
 
 /** A reminder never waits longer than this for Notes. */
@@ -187,8 +208,8 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
   const first = due[0]?.o, plain = reminderCard(due, now, me);
   const card = first && offersNotes(first) ? withNotes(plain, first, onlyMe(first), await askNotes(ctx, meetingOf(first, onlyMe(first))), due.length - 1) : plain;
   const join = card.joinEventId ? joinActionId(card.joinEventId) : null;
-  const ready = first ? await readyAction(ctx, first, onlyMe(first)) : null;
-  const actions = [...(join ? [{ id: join, label: "Join" }] : []), ...("notes" in card && card.notes ? [{ id: card.notes, label: "Notes" }] : []), ...(ready ? [ready] : [])];
+  const [ready, focus] = first ? await Promise.all([readyAction(ctx, first, onlyMe(first)), focusAction(ctx, first, onlyMe(first))]) : [null, null];
+  const actions = [...(focus ? [focus] : []), ...(join ? [{ id: join, label: "Join" }] : []), ...("notes" in card && card.notes ? [{ id: card.notes, label: "Notes" }] : []), ...(ready ? [ready] : [])];
   const detail = "detail" in card && card.detail ? { expanded: { body: card.detail } } : {};
   try {
     await ctx.cap("notify", "activity", {
@@ -289,8 +310,34 @@ async function readLeads(ctx: WorkerCtx, keys: string[], events: Stored[], now: 
     r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id, value: r.value, by: r.by, seq: r.seq }] : []), shared, { now });
 }
 
+/** What the shared schedule's meetings are to talk about and what came of them, from this device's copy; nothing when there is none, or more than one refresh reads. */
+async function readMeetingTalk(ctx: WorkerCtx, keys: string[], events: Stored[], now: number) {
+  const room = talkRoom(keys, scheduleRooms(keys, ctx.context)), at = `${room}/e/`, ids = room ? keys.filter((k) => k.startsWith(at)) : [];
+  if (!room || ids.length > ALL_CAP) return undefined;
+  const kept = await readMany(ctx, ids);
+  const entries = ids.flatMap((k): TalkEntry[] => {
+    const r = kept.get(k) as { value?: unknown; by?: unknown; seq?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
+    return r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id: k.slice(at.length), value: r.value, by: r.by, seq: r.seq, ...(typeof r.at === "number" ? { at: r.at } : {}) }] : [];
+  });
+  const shared = events.filter((s) => !s.private), byId = new Map(shared.map((s) => [s.id, s.value]));
+  const names = new Map(shared.flatMap((s) => [s.value.host, ...s.value.attendees]).map((p) => [p.id, p.name]));
+  return { talk: readTalk(entries, byId, names), left: readLeft(entries, homesOf(entries, byId), names, now) };
+}
+
+/** Notes and the Board, for a meeting's brief: asked as Schedule, with whoever is behind it, so they refuse what they would refuse them. */
+const briefClient = (ctx: WorkerCtx): BriefClient => ({
+  invoke: (action, input) => ctx.invoke(action, input),
+  here: async () => new Set(((await ctx.cap<{ actions?: { id?: string }[] }>("actions.invoke", "list", {}))?.actions ?? []).flatMap((a) => (typeof a.id === "string" ? [a.id] : []))),
+});
+/** The meeting that is asked about, as far as the one who asks may see it. */
+async function meetingFound(ctx: WorkerCtx, input: BriefAsk | undefined) {
+  const [read, told, here] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readMe(ctx).catch((): string[] => []), personHere(ctx).catch(() => null)]);
+  const me = here && !told.includes(here.id) ? [...told, here.id] : told, now = Date.now();
+  return { ...read, me, now, found: meetingAsked(read.events, input, now, { includePrivate: mayReadPrivate(ctx, input), me, onlyMe: read.onlyMe }) };
+}
+
 /** Who the person is on the shared schedule of this workspace or project; null when Schedule has not been open there yet. */
-async function personHere(ctx: WorkerCtx): Promise<Person | null> {
+async function personHere(ctx: WorkerCtx): Promise<ReturnType<typeof readPerson>> {
   const { account, org, workspace, project } = ctx.context;
   return readPerson(await readKv(ctx, personKey(collabScopeKey(project ? "project" : "workspace", {
     ...(account ? { account } : {}), ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}),
@@ -312,6 +359,35 @@ async function readOthersBusy(ctx: WorkerCtx, keys: string[], events: Stored[], 
   const mine = new Set([...told, ...entries.filter((e) => own && e.id === `${own}~${e.by}`).map((e) => e.by)]);
   const names = new Map(events.filter((s) => !s.private).flatMap((s) => [s.value.host, ...s.value.attendees]).map((p) => [p.id, p.name]));
   return readBusy(entries.filter((e) => !mine.has(e.by)), { own: null, me: null, names, now });
+}
+/**
+ * Who says that they are away, from this device's copy of the room beside the shared schedule, under the same rules as who is
+ * busy: people are called what the events call them, and whoever no event names has no name. Before the first shared event nobody
+ * could have one, so until then it is the name they gave with their days. The words people added stay in the app.
+ */
+async function readWhoIsAway(ctx: WorkerCtx, keys: string[], events: Stored[], me: readonly string[]): Promise<AwayNamed[]> {
+  const prefix = awayRoom(keys, ctx.context);
+  const wanted = prefix ? keys.filter((k) => k.startsWith(`${prefix}/e/`)).slice(0, READ_CAP) : [];
+  if (!prefix || wanted.length === 0) return [];
+  const read = await readMany(ctx, wanted);
+  const entries = wanted.flatMap((k): AwayEntry[] => {
+    const r = read.get(k) as { value?: unknown; by?: unknown; seq?: unknown; tomb?: unknown } | null | undefined;
+    return r && r.tomb !== true && typeof r.by === "string" ? [{ id: k.slice(prefix.length + 3), value: r.value, by: r.by, ...(typeof r.seq === "number" ? { seq: r.seq } : {}) }] : [];
+  });
+  const names = new Map(events.filter((s) => !s.private).flatMap((s) => [s.value.host, ...s.value.attendees]).map((p) => [p.id, p.name]));
+  const all = readAway(entries, { me: null, names }), nonePlanned = !events.some((s) => !s.private);
+  return all.map((a) => ({
+    person: names.get(a.person.id) ?? (nonePlanned ? a.value.name : ""), from: a.from, to: a.to, yours: me.includes(a.person.id),
+    // Somebody who is away then too covers for nobody.
+    cover: a.cover && !awayWithin(all, a.cover, a) ? names.get(a.cover.id) ?? "" : "",
+  }));
+}
+/** The times the team keeps free of meetings, from this device's copy of the room beside the shared schedule. */
+async function readKeptTimes(ctx: WorkerCtx, keys: string[]): Promise<KeptTime[]> {
+  const prefix = keptRoom(keys, ctx.context), key = `${prefix}/e/${KEPT_ID}`;
+  if (!prefix || !keys.includes(key)) return [];
+  const r = (await readMany(ctx, [key])).get(key) as { value?: unknown; tomb?: unknown } | null | undefined;
+  return r && r.tomb !== true ? readKept(r.value) : [];
 }
 /** Why a read of the schedule failed. A locked Mini refuses it (`sealed_locked`): say so, so the person unlocks instead of retrying. */
 const readProblem = (e: unknown): string =>
@@ -350,12 +426,14 @@ export default defineWorker<ScheduleActions>({
       // Only the answers to what is listed are read. An unreadable room beside the schedule never takes the events with it.
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));
       const ids = [...new Set(list.events.flatMap((e) => (e.id && shared.has(e.id) ? [e.id] : [])))];
-      const [replies, busy, turns] = await Promise.all([
+      const [replies, busy, turns, away, kept] = await Promise.all([
         readAnswers(ctx, keys, events, ids).catch(() => undefined),
         readOthersBusy(ctx, keys, events, now).catch(() => []),
         capped ? undefined : readLeads(ctx, keys, events, now).catch(() => undefined),
+        readWhoIsAway(ctx, keys, events, me).catch(() => []),
+        readKeptTimes(ctx, keys).catch(() => []),
       ]);
-      return { ...withText(replies || turns || busy.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy, turns }) : list), ...onlyMe };
+      return { ...withText(replies || turns || busy.length > 0 || away.length > 0 || kept.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy, turns, away, kept }) : list), ...onlyMe };
     } catch (e) {
       // Nothing is shown from before the lock.
       return withText({ ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: readProblem(e) });
@@ -366,8 +444,9 @@ export default defineWorker<ScheduleActions>({
   async "schedule.day.v1"(input, ctx) {
     if (!mayReadDay(ctx.actor, ctx.task)) throw Object.assign(new Error("Only Focus, Capital, Check-ins and the Dashboard can read this. Use schedule.events.list.v1."), { code: "forbidden" });
     try {
-      const [{ events, capped }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
-      return dayFor(events, input, Date.now(), { titles: showsTitles(ctx.settings), incomplete: capped, me });
+      const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
+      const kept = await readKeptTimes(ctx, keys).catch(() => []);
+      return dayFor(events, input, Date.now(), { titles: showsTitles(ctx.settings), incomplete: capped, me, kept, movable: movableFor(events, ctx.actor, ctx.settings) });
     } catch (e) {
       return { ...dayFor([], undefined, Date.now(), { titles: false, incomplete: false }), problem: readProblem(e) };
     }
@@ -386,6 +465,32 @@ export default defineWorker<ScheduleActions>({
   async "schedule.event.get.v1"(input, ctx) {
     const [{ events, onlyMe }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readMe(ctx).catch(() => [])]);
     return oneEvent(events, input, Date.now(), { includePrivate: mayReadPrivate(ctx, input), me, onlyMe });
+  },
+
+  // Where the person's tasks would go on a day (dayPlan.ts), for the Agent. It writes nothing: schedule.day.save.v1 does, once they agree.
+  async "schedule.day.plan.v1"(input, ctx) {
+    const [{ events, capped }, me, kept, sources] = await Promise.all([
+      readEvents(ctx, { cap: ALL_CAP }), personHere(ctx).catch(() => null), readKv(ctx, LENGTHS_KEY).catch(() => null), readPlanSources(ctx, input),
+    ]);
+    return planDay({ ...sources, input, events, now: Date.now(), me, hours: hoursOf(ctx.settings), lengths: parseLengths(kept), includePrivate: mayReadPrivate(ctx, input), incomplete: capped });
+  },
+
+  // Everything about one meeting for a short brief (meetingBrief.ts), and what the Agent makes of its notes as a list to look over
+  // (meetingSteps.ts). Both only read; whose word opens an Only me event is the same as in the list.
+  async "schedule.meeting.brief.v1"(input, ctx) {
+    const { events, keys, me, now, found } = await meetingFound(ctx, input);
+    const [replies, talk] = found.s.private ? [undefined, undefined] : await Promise.all([
+      readAnswers(ctx, keys, events, [found.s.id]).catch(() => undefined), readMeetingTalk(ctx, keys, events, now).catch(() => undefined),
+    ]);
+    return gatherBrief(briefClient(ctx), found, { stored: events, now, team: !isPersonalContext(ctx.context), me, said: replies ? replies.get(found.s.id) ?? [] : undefined, talk });
+  },
+  async "schedule.meeting.steps.v1"(input, ctx) {
+    const { onlyMe, me, found } = await meetingFound(ctx, input && { ...input, when: input.when ?? "last" });
+    const { value } = found.at, { workspace, project } = ctx.context;
+    return offerSteps(input, {
+      event: found.key, title: clean(value.title, 120) || "An event", when: dayWords(localStamp(value.start)), onlyMe: onlyMe.has(found.s), isPrivate: found.s.private, people: peopleOn(value, found.s.private, me),
+      notes: await notesTextOf(briefClient(ctx), found), workspace, project: project ?? undefined,
+    });
   },
 
   // The next open times of a length (openTime.ts), for Board's "Plan time". Times only: no title, no person, no reason.
@@ -440,12 +545,15 @@ export default defineWorker<ScheduleActions>({
   },
 
   // The events an app's own things led to (originEvents.ts), for Creative to say when a session's follow-up is. It tells that an Only
-  // me event is there, so it is answered as about.list is: to that app alone (as the host names it) and to the person.
+  // me event is there, so it is answered as about.list is: to that app alone (as the host names it) and to the person. An assistant at
+  // work for the person hears when such an event is as well, so that it can move the event along with the thing (askedChange.ts):
+  // schedule.events.list.v1 tells it as much of any event. It never hears a title that is not its to read, nor more of the way back than it gave.
   async "schedule.origin.events.v1"(input, ctx) {
-    if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app that sent something to Schedule can ask which events were made from it."), { code: "forbidden" });
+    const assistant = isAssistant(ctx.actor, ctx.task);
+    if (!assistant && !mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app that sent something to Schedule can ask which events were made from it."), { code: "forbidden" });
     const [{ events, capped, keys, onlyMe }, kept] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readKv(ctx, ORIGINS_KEY)]);
     const shared = scheduleRooms(keys, ctx.context).find((r) => !r.private), heard = new Set(keys);
-    return originEvents(events, input, Date.now(), { origins: readOrigins(kept), onlyMe, incomplete: capped, known: (id) => !!shared && heard.has(`${shared.prefix}/e/${id}`) });
+    return originEvents(events, input, Date.now(), { origins: readOrigins(kept), onlyMe, incomplete: capped, known: (id) => !!shared && heard.has(`${shared.prefix}/e/${id}`), brief: assistant });
   },
 
   // When the events on Board tasks are (taskEvents.ts). Only the schedule everyone here sees is read: an Only me event is answered
@@ -464,13 +572,17 @@ export default defineWorker<ScheduleActions>({
     return { events: taskEvents(ids, (id) => asked?.values?.[key(id)], now), asOf: own ? now : lastChange((all?.entries ?? []).map((e) => e.value)) };
   },
 
-  // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.
+  // The person's own time blocks, for Focus, the Board, Check-ins and the Dashboard (blocksList.ts). Who asks is settled before anything is read.
   async "schedule.blocks.list.v1"(input, ctx) {
     mayReadBlocks(ctx.actor, ctx.task);
     const now = Date.now();
     listBlocks([], input, now); // a day that is not one is refused before anything is read
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
-    return listBlocks(events, input, now, { incomplete: capped, todos: mayReadTodos(ctx.actor) });
+    const list = listBlocks(events, input, now, { incomplete: capped, todos: mayReadTodos(ctx.actor) });
+    if (!mayReadFit(ctx.actor) || !labsOf(ctx.settings).fitTasks) return list;
+    // Whether Fit my tasks can be opened, and how long the person said tasks take. Unreadable, no length is known.
+    const lengths = parseLengths(await readKv(ctx, LENGTHS_KEY).catch(() => null));
+    return { ...list, fit: { lengths: Object.entries(lengths).map(([task, minutes]) => ({ task, minutes })) } };
   },
 
   // Board tasks whose time today is over and not planned again, for the Dashboard's wrap-up of the day: ids and times only.

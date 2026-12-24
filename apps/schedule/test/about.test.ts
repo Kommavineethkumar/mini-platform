@@ -7,7 +7,9 @@ import { aboutRefused, bindUndoer, createAsked, eventFromAsk, runUndo, undoAsked
 import { draftOf, eventOf } from "../src/form";
 import { parseIcs, planImport, toIcs } from "../src/ics";
 import { addDays, dayKey, eventProblem, isAbout, moved, resized, shiftSeries, skipDay, withoutAbout, type ScheduleEvent } from "../src/model";
-import { PLANNED_NOTE, taskBlock } from "../src/river";
+import { boardOverlays } from "../src/overlays";
+import { PLANNED_NOTE, riverTasks, taskBlock } from "../src/river";
+import { boardTasks, fitBlock, refOf } from "../src/taskBlocks";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
 const me = { id: "u1", name: "Rico" };
@@ -110,6 +112,18 @@ describe("plannedToday", () => {
 });
 
 describe("the project of a Board task", () => {
+  it("is on a block set aside in Schedule itself, from the River and from Fit my tasks, when the Board says whose board it answered for", () => {
+    const span = { from: 9 * 60, to: 10 * 60 }, tasks = [{ id: "t1", title: about.title, columnId: "todo", column: "To do", due: "2024-02-06" }];
+    const columns = [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }];
+    const river = (board: object) => { const [t] = riverTasks(boardOverlays({ board: { columns, ...board }, tasks }) ?? [], at(6, 0)); return t && taskBlock(t, me, at(6, 0), span).about; };
+    const fit = (board: object) => { const [t] = boardTasks({ board: { columns, ...board }, tasks }, null) ?? []; return t && fitBlock({ of: [refOf(t)], me, at: { start: at(6, 9), end: at(6, 10) } })?.about; };
+    for (const made of [river, fit]) {
+      expect(made({ projectId: "prj_2" })).toEqual({ ...about, project: "prj_2" });
+      expect(made({ projectId: "" })).toEqual({ ...about, project: "" });
+      // A personal board, or a Board from before it said so; and what cannot be a project.
+      for (const board of [{}, { projectId: 4 }, { projectId: "a b/c" }]) expect(made(board)).toEqual(about);
+    }
+  });
   const here = { account: "acc", org: "acc/org", workspace: "acc/ws", project: "acc/prj_1" };
   it("says where to open the task only when that is another board than the one open here", () => {
     expect(taskPlace({ ...about, project: "prj_2" }, here)).toEqual({ ...here, project: "prj_2" });
@@ -193,15 +207,16 @@ describe("taking it back", () => {
     expect(await undoAsked({ id: "e1", version: 7 }, null, mine)).toEqual({ removed: true });
     expect(await undoAsked({ id: "e1", version: 7 }, null, room())).toMatchObject({ removed: false });
   });
-  it("is answered to an app and to the person, never to an assistant, once the screen is ready", async () => {
-    expect((await runUndo({ id: "e1", version: 7 }, { kind: "agent" })).message).toContain("Only you, or the app");
-    expect((await runUndo({ id: "e1", version: 7 }, { kind: "user" }, 5, 1, "t1")).message).toContain("Only you, or the app");
+  it("is answered to an app and to the person once the screen is ready, and an assistant is neither", async () => {
     expect((await runUndo({ id: "e1", version: 7 }, { kind: "user" }, 5, 1)).message).toContain("still opening");
     expect((await runUndo({ id: "e1", version: 7 }, { kind: "app", appId: BOARD }, 5, 1)).message).toContain("still opening");
     bindUndoer(async (_input, app) => ({ removed: app === BOARD }));
     expect(await runUndo({ id: "e1", version: 7 }, { kind: "app", appId: BOARD }, 5, 1)).toEqual({ removed: true });
     bindUndoer(async (_input, app) => ({ removed: app === null }));
     expect(await runUndo({ id: "e1", version: 7 }, { kind: "user" }, 5, 1)).toEqual({ removed: true });
+    // What was just added is not an assistant's to take back; only a change it was told how to undo is (asked-change.test.ts).
+    expect(await runUndo({ id: "e1", version: 7 }, { kind: "agent" }, 5, 1)).toEqual({ removed: false });
+    expect(await runUndo({ id: "e1", version: 7 }, { kind: "user" }, 5, 1, "t1")).toEqual({ removed: false });
     bindUndoer(null);
   });
 });
@@ -230,6 +245,7 @@ describe("what Schedule is opened with", () => {
     expect(aboutSaid({ ...about, app: "dev.other.app" })).toBeNull();
     expect(aboutSaid(undefined)).toBeNull();
     // Reader's are told apart by how their id begins.
+    expect(aboutSaid({ ...about, app: "dev.mini.flashcards", task: "review:d_1" })).toBe("For a review in Flashcards:");
     expect(aboutSaid({ ...about, app: "dev.mini.reader", task: "pass:p0123456789" })).toBe("For words in Reader:");
     expect(aboutSaid({ ...about, app: "dev.mini.reader", task: "sit:abcdefghij12" })).toBe("For reading in Reader:");
     expect([aboutThing({ app: "dev.mini.reader" }), aboutThing(about), aboutThing(undefined)]).toEqual(["PDF", "task", "task"]);

@@ -39,18 +39,33 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   One to three short sentences, about 220 characters, 320 when it needs them (`labs.ui.test.ts`). A word worth finding that no longer fits
   goes in `ui/shell/src/state/labMoreWords.ts`.
 
+## The switch for all of Labs
+
+* **All Labs features** is the first thing on the page (`pages/settings/LabsAll.tsx`, `state/labsAll.ts`). One press turns on every lab
+  whose app is here, and one Undo takes it back.
+* It leaves out the labs in `ui/shell/src/state/labAsks.ts`: the ones where turning the switch on already starts a record of what the
+  person does, shows or sends something to others, or lets an agent, an app, a phone or Mini itself do more, with no further press. They are listed
+  right under it, each with its own switch. **When you add a lab that does one of these by itself, add its id there.** A lab that waits
+  for a press, or asks each time, does not belong there. `labsAll.ui.test.ts` catches the usual words, but not every wording.
+* `labs.all` remembers which labs the switch turned on. Turning it off turns off those that are still on, so what a person had on stays on.
+  With nothing remembered (each one was turned on by hand) it goes back to how Mini came.
+* A lab that comes with a later Mini starts off, also while the switch is on: the row then offers "Turn on the other 3".
+* A lab whose app is too old for it is listed first under the switch, with the update on its row.
+
 ## How the page works
 
-* It opens with three things: **Find a switch**, three labs to try first, and a **Turned on** card with every switch that is on, the
+* It opens with the switch for all of Labs, then three things: **Find a switch**, three labs to try first, and a **Turned on** card with every switch that is on, the
   ones the person turned on first. One turned off there stays in sight for that visit.
 * Everything else waits in one fold, **All experiments**. Inside is a list of groups, all closed: the parts of Mini, then the mini
   apps by name. Each says how many of its switches are on. A link or a search pick for a group or a switch opens the fold. Apps that are not installed, or are turned off, wait together under one more fold at the end.
 * Open a group and its name stays at the top while its switches scroll. The name is filled as its card is, so the rows never show
   through it. Groups a person opened stay open while the window lives.
-* A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative, Agent, Files and Notes today. A lab with no
-  part shows last, under More. Give a group parts when it passes fifteen labs.
-* **Sets** (`state/labSets.ts`, drawn by `pages/settings/LabSet.tsx`) are labs that belong together but live in several apps: today one,
-  Coding, with nine in Terminal, Editor and Files. A set's row says what it gives and how many are on, turns all on or all off with one
+* A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative, Agent, Files, Notes, Schedule, Browser,
+  Reader and Editor today. A lab with no part shows last, under More. Give a group parts when it passes fifteen labs, and give a new lab in one
+  of these groups its part in the same change. A test speaks up when a long group has no parts, or when More holds more than six.
+* **Sets** (`state/labSets.ts`, drawn by `pages/settings/LabSet.tsx`) are labs that belong together but live in several apps: today two.
+  Coding is ten in Terminal, Editor and Files. Team is ten in Notes, Files, Editor, Reader and Schedule, and shows only while the place in front
+  has somebody else in it (`shared` on the set). A set's row says what it gives and how many are on, turns all on or all off with one
   Undo, and opens to the ordinary rows. It has no switch of its own: its rows are the page's own, a turn goes through the page's own
   queue, and each lab keeps its place in its app's group, where links go. A lab whose app is not here is left out, and the row says so.
 * **Find a switch** looks through names, the older words Settings search knows, the group, where the lab shows, and the sentence.

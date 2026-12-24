@@ -23,8 +23,10 @@ import { offerSelectionWords } from "./ui/selectionWords";
 import { offerWhereFrom } from "./ui/whereFromAsk";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPageDrops } from "./ui/pageDrop";
+import { watchFileDrops } from "./ui/fileDrop";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
+import { answerChanges } from "./changesLink";
 import { watchCopyCall } from "./ui/copyCall";
 import { watchGravity } from "./ui/gravity";
 import { watchProjectNames } from "./ui/projectNames";
@@ -184,6 +186,8 @@ async function boot() {
   offerSelectionWords(mini);
   // A Browser tab dropped on the chat waits on the message as a chip, as its "@" pick does. Nothing is sent.
   watchPageDrops(c, mini.pages);
+  // So does a file dragged out of Files, as a file picked by its path does.
+  watchFileDrops(c, mini.files);
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
@@ -213,6 +217,8 @@ async function boot() {
   const sentFrom = seamItemOf(init.view?.params);
   if (sentFrom) void c.seamGoBack(sentFrom.convId, sentFrom.item);
   c.watchHandoffs();
+  // The Editor's review of what a run changed can have one file put back, on the person's press there (ui/RunReceipt.tsx says so here).
+  answerChanges(c);
   publishSidebar(mini, c, { kinMoves });
   // Top-bar action "New chat" (AK17).
   mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });

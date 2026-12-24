@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, useExit, type WgData } from "@mini/kit";
+import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, personActed, useExit, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
 import { normalizeWidgetData } from "../core/data";
@@ -46,6 +46,13 @@ export function Grid() {
   // A tile that was just pinned, or that another app opened: once it is drawn and the Dashboard is on screen, bring it into sight.
   const show = store.pins.show.value, away = store.hiddenSince.value !== null;
   useEffect(() => { if (show && !away && store.pins.show.peek() === show && ctl.reveal(show.id)) store.pins.show.value = null; }, [show, away, items]);
+  // "Show all": the tiles that waited fade in where they stand, since a tile's own transform is its place on the grid.
+  const waited = useRef(aside);
+  useLayoutEffect(() => {
+    const was = waited.current;
+    waited.current = aside;
+    if (was.size && !editing && personActed()) for (const { id } of items) if (was.has(id) && !aside.has(id)) ctl.arrive(id);
+  }, [ctl, aside]);
   const ed = editSignal.value;
   const edInst = ed ? items.find((i) => i.id === ed.id) : undefined;
   const editMod = useLazy(loadEditWidget, Boolean(ed && edInst));

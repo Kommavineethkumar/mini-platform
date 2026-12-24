@@ -8,6 +8,7 @@ import { widgetPreset } from "@mini/types";
 import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
 import { api, explain } from "../../api/client";
 import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
+import { ownWidgetIcon } from "../../frame/widgetIcon";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromSidebar, removeFromTopbar, sidebarFull, sidebarHere, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { canChoose, choiceAsk } from "../../state/widgetOptions";
@@ -61,11 +62,11 @@ export type PreviewLook = "glass" | "flat";
 export function PreviewCard({ w, size, width = 244, look = "glass" }: { w: GalleryWidget; size: WidgetSize; width?: number; look?: PreviewLook }) {
   const cols = size === "s" ? 1 : size === "xl" ? 4 : 2, rows = size === "l" || size === "xl" ? 2 : 1;
   const W = cols * CELL + (cols - 1) * GAP, H = rows * ROW + (rows - 1) * GAP;
-  const k = Math.min(1, width / W);
+  const k = Math.min(1, width / W), own = ownWidgetIcon(w.appId, w.widget);
   return (
     <div class="wg-pv" data-look={look} style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="wg-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
-        <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} packId={w.appId} name={w.appName} size={16} />}
+        <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={own ? <Icon name={own} size={16} /> : <AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} packId={w.appId} name={w.appName} size={16} />}
           preset={widgetPreset("glass")} data={w.preview ? sampleNow(w.preview as WgData) : null} body={w.preview ? undefined : <span class="none">No preview.</span>} />
       </div>
     </div>
