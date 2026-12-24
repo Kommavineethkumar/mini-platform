@@ -343,7 +343,6 @@ export type LabId =
   | "translate"
   | "comparepages"
   | "newsshort"
-  | "pagechecks"
   | "pageguide"
   | "jsonview"
   | "logview"
@@ -2778,7 +2777,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "testrows",
     name: "Run once for each row",
-    sentence: "Give a collection in Tests a table of values, pasted from a spreadsheet or from a .csv file. Run all then goes through it once for each row, and the grid shows which rows and requests passed. When the rows that failed share a value that no other row has, one sentence says so: \"Fails for every row where role is guest (3 of 12)\". Up to 200 rows, with a stop button. Passwords and keys in the table are not saved.",
+    sentence: "Give a collection in Tests a table of values, pasted from a spreadsheet or a .csv file. Run all goes through it once for each row, up to 200, and shows what passed. When failed rows share a value, it says so. Passwords and keys in the table are not saved.",
     where: "Tests: a collection's More, \"Runs and ways to run\", then \"Once for each row\"",
     switch: { kind: "app", app: TESTING_APP, key: "labsRows" },
   },
@@ -2787,7 +2786,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "testcompare",
     name: "Compare two servers",
-    sentence: "Send the same collection in Tests to two servers, such as the test server and the live one, and see which answers differ: \"2 of 14 answers differ\". Each difference is a sentence, like \"price was 12.5, now 12.50 as text\". Answers are compared by what they mean, entries of a list by their id, and what changes on every call is left out by itself. One press ignores a difference from now on. Only requests that read are sent, unless you say yes to the others.",
+    sentence: "Send the same collection in Tests to two servers, such as the test one and the live one, and see which answers differ, each in a sentence. What changes on every call is left out. Only requests that read are sent, unless you say yes to the others.",
     where: "Tests: a collection's More, \"Runs and ways to run\", then \"Compare two servers\"",
     switch: { kind: "app", app: TESTING_APP, key: "labsCompare" },
   },
@@ -2796,7 +2795,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "testwatch",
     name: "Tests that run by themselves",
-    sentence: "Let a collection in Tests run every 15 minutes, every hour, every 6 hours or once a day while Mini is open. You are told when it starts failing and when it works again, and nothing in between. Only requests that read are sent: one that changes data, or that Mini would have to ask you about, is named when you turn it on and never sent with nobody there. No agent and no model is used.",
+    sentence: "A collection in Tests runs from every 15 minutes to once a day while Mini is open. You are told when it starts failing and when it works again. A request that changes data, or that Mini would ask you about, is never sent by itself. No agent and no model is used.",
     where: "Tests: a collection's More, \"Runs and ways to run\", then \"Run by itself\"",
     switch: { kind: "app", app: TESTING_APP, key: "labsWatchTests" },
   },
