@@ -181,12 +181,14 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .appearance .pop-two { display: flex; flex-direction: column; }
 /* A group whose choices are all off (side by side in a narrow window): dimmed and inert, the saved choice still marked. */
 .segs.off { opacity: var(--op-disabled); pointer-events: none; }
-.more-opts > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 24px; color: var(--muted); font-size: var(--fs-sm); cursor: default; border-radius: var(--r-sm); }
-.more-opts > summary::-webkit-details-marker { display: none; }
-.more-opts > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
-.more-opts[open] > summary::before { transform: rotate(45deg); }
+/* The folds in the review panel (earlier revisions, a private copy, what leaves this device) are the same fold: they had the browser's own triangle. */
+.more-opts > summary, .review details > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 24px; color: var(--muted); font-size: var(--fs-sm); cursor: default; border-radius: var(--r-sm); }
+.more-opts > summary::-webkit-details-marker, .review details > summary::-webkit-details-marker { display: none; }
+.more-opts > summary::before, .review details > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.more-opts[open] > summary::before, .review details[open] > summary::before { transform: rotate(45deg); }
 .more-opts > summary:hover { color: var(--lg-ink); }
-.more-opts > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.review details > summary:hover { color: var(--ink); }
+.more-opts > summary:focus-visible, .review details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* The popovers sit on the reading paper, which need not match the app's theme, so their quiet text takes the paper's soft ink. */
 .lg .hint, .appearance .pop-head, .lg .more-opts > summary:not(:hover) { color: var(--ink-soft); }
 .lg .more-opts > summary::before { border-color: currentColor; }
@@ -486,7 +488,13 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .note-reply { padding-left: var(--sp-25); border-left: 2px solid var(--hair2); }
 .fallback { padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); }
 .fallback-text { margin: var(--sp-1) 0 0; white-space: pre-wrap; line-height: 1.5; }
-.leaves ul { margin: var(--sp-1) 0; padding-left: 18px; }
+.review details > ul { margin: var(--sp-1) 0; padding-left: 18px; }
+/* A comment keeps the lines it was written in. Outside a card (a private copy) a paragraph has the card's own spacing, not the browser's. */
+.note-body { white-space: pre-wrap; }
+.review p:is(.note-status, .note-body) { margin: var(--sp-1) 0; }
+/* The panel, its share form, and a dialog space their own parts; the browser's margins came on top. */
+.review :is(.side-body, .share) > p, .reader :is(.mini-dialog, .mini-sheet) .db > p { margin: 0; }
+.review .share > div > p { margin: 0 0 var(--sp-1); }
 .note-quote { margin: 0; padding: var(--sp-1) var(--sp-2); border-left: 2px solid var(--hair2); color: var(--muted); }
 
 /* ---- document properties (Task 17a): a label column and a value column; a long value wraps, nothing scrolls sideways - */
