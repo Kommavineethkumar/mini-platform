@@ -1000,6 +1000,8 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .tt-all { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-15)); }
 .tt-next { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .tt-quiet { color: var(--muted); }
+.tt-event { flex: 1; min-width: 0; }
+.tt-late { display: block; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 /* The card turned to the team's week (ui/TeamWeek.tsx): the days in a rail, each with one line that may wrap. */
 .tt-head { flex-wrap: wrap; }
 .tt-head > .tt-title { flex: 1 1 5em; }

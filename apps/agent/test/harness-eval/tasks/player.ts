@@ -49,6 +49,8 @@ const LOOKING_FOR: Record<string, string> = {
   "teamboard.tasks.list.v1": "list the tasks on the board", "teamboard.task.create.v1": "add a task to the board", "teamboard.task.update.v1": "change a task on the board",
   "cookbook.week.fill.v1": "plan dinners for the week", "cookbook.shopping.list.v1": "what is on the shopping list", "cookbook.avoid.change.v1": "keep a food to leave out",
   "platform.reminder.set.v1": "set a reminder", "browser.navigate.v1": "open a web page", "browser.read.v1": "read the text of a web page",
+  "browser.watch.plan.v1": "plan a page watch", "browser.watch.create.v1": "tell me when a web page changes", "browser.watch.list.v1": "what my page watches found", "browser.watch.remove.v1": "stop watching a page",
+  "browser.watch.edit.v1": "change a page watch", "browser.watch.pause.v1": "pause a page watch",
 };
 
 const wordsFor = (action: string) => LOOKING_FOR[action] ?? installedActions().find((a) => a.id === action)?.title ?? action.replaceAll(".", " ");

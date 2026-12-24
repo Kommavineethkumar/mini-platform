@@ -203,7 +203,7 @@ function Card({ x, from, apps, say, haptic }: { x: PhoneItem } & FromComputerPro
           ? <a class="tb-btn on fc-open" href={x.url} target="_blank" rel="noopener noreferrer" onClick={() => haptic?.()}><Icon name="popout" size={14} />Open</a>
           : <button type="button" class={`tb-btn${boxes.length ? "" : " on"}`} onClick={() => void copy()}><Icon name="copy" size={14} />Copy</button>}
         {x.kind === "link" && <button type="button" class="tb-btn" onClick={() => void copy()}><Icon name="copy" size={14} />Copy</button>}
-        {share && <button type="button" class="tb-btn" onClick={shareIt}>Share</button>}
+        {share && <button type="button" class="tb-btn" onClick={shareIt}><Icon name="share" size={14} />Share</button>}
         <button type="button" class={`tb-btn fc-done${allTicked ? " on" : ""}`} aria-label={`Done with “${x.title}”`} onClick={() => { haptic?.(); from.done(x); }}><Icon name="check" size={14} />Done</button>
       </div>
     </article>
