@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself. Its id is `dev.mini.terminal`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself. Its id is `dev.mini.terminal`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |

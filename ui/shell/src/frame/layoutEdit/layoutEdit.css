@@ -80,6 +80,9 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; min-width: 18px; min-height: 16px; padding: var(--sp-05) 5px; border-radius: 99px; box-sizing: border-box;
   background: var(--ed-badge); color: var(--on-ed); font: 600 calc(10px * var(--text-scale, 1))/var(--lh-flat) var(--mono, ui-monospace); text-align: center; white-space: nowrap; pointer-events: none;
   box-shadow: 0 0 0 1.5px var(--ground), 0 1px 3px rgba(0,0,0,.18); font-variant-numeric: tabular-nums; z-index: 2; }
+/* Beside the window's edge, or under the side's own handle, a thin strip's number moves in so it is not cut. */
+.ed-pad.l .ed-badge { left: max(50%, 14px); }
+.ed-pad.r .ed-badge { left: min(50%, calc(100% - 17px)); }
 .ed-pad.zero .ed-badge, .ed-gap.zero .ed-badge { opacity: 0; }
 .ed-pad.zero:hover .ed-badge, .ed-pad.zero.on .ed-badge, .ed-gap.zero:hover .ed-badge, .ed-gap.zero.on .ed-badge { opacity: 1; }
 .mle-layer > .ed-badge { transform: translate(-50%, -50%); }
@@ -116,6 +119,7 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-btn:not(.primary, .ghost):hover:not(:disabled) { box-shadow: var(--hover-shadow); }
 .ed-btn.primary:hover:not(:disabled) { filter: brightness(1.07); }
 .ed-btn.ghost:hover:not(:disabled) { background: var(--hover); }
+.ed-ui :is(.ed-btn, .ed-ib, .ed-scope, .ed-scopebar button, .ed-pop button, .ed-seg button, .ed-tog button):active:not(:disabled) { background-image: linear-gradient(var(--press), var(--press)); }
 .ed-btn:disabled { opacity: var(--op-disabled); }
 .ed-ib { width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: transparent; display: inline-flex; align-items: center; justify-content: center; color: var(--ink2); padding: 0; flex: none; }
 .ed-ib:hover:not(:disabled) { background: var(--hover); }
@@ -170,6 +174,8 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-insp .own { display: inline-flex; align-items: center; font-size: calc(10px * var(--text-scale, 1)); font-weight: var(--fw-semibold); padding: var(--sp-05) 5px; border-radius: var(--r-xs); min-height: 16px; box-sizing: border-box; line-height: var(--lh-flat); background: var(--ed-fill); color: var(--ed); flex: none; }
 .ed-insp .own.app { background: var(--fill2, var(--sel)); color: var(--ink2); }
 .ed-insp .sec { display: block; padding: var(--sp-2) var(--sp-3) var(--sp-05); border: 0; margin: 0; min-width: 0; font-size: inherit; font-weight: var(--fw-regular); color: inherit; letter-spacing: normal; }
+/* A legend stands on its fieldset's top edge, above the padding: the room before a heading is a margin, or it goes under the heading instead. */
+.ed-insp fieldset.sec { margin-top: var(--sp-3); padding-top: 0; }
 .ed-insp .sec > .t { font-size: calc(10.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: var(--sp-15); padding: 0; }
 .ed-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-15); flex: 1; }
 .ed-grid.g4 { grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); }
@@ -235,5 +241,5 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 }
 @media (max-width: 720px) {
   .ed-insp.floating { left: 12px; right: 12px; width: auto; top: auto; bottom: 72px; max-height: calc(45 * var(--dvh)); }
-  .ed-hint { display: none; }
+  .ed-hint, .ed-hint + .div { display: none; } /* with its divider, or two stand side by side */
 }

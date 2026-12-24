@@ -18,6 +18,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Export tabs and bookmarks as Markdown](#export-tabs-and-bookmarks-as-markdown) | Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. | Reads |
 | [Search history](#search-history) | Searches pages visited (private tabs are never recorded). | Reads |
 | [List bookmarks](#list-bookmarks) | Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. | Reads |
+| [See the team's pages](#see-the-teams-pages) | Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. | Reads |
 | [Open in Browser](#open-in-browser) | Open a web URL in a normal personal Browser tab. | Changes |
 | [Tidy tabs into groups](#tidy-tabs-into-groups) | Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. | Changes |
 | [Add a bookmark](#add-a-bookmark) | Bookmarks a web address, optionally into a folder (created if missing). | Changes |
@@ -476,6 +477,32 @@ const out = await ctx.invoke("browser.bookmarks.list.v1", {});
 | `bookmarks` | list |  |
 | `count` | number |  |
 | `text` | string | the bookmarks as Markdown links, by folder; empty when there are none. |
+
+## See the team's pages
+
+`browser.team.pages.v1`
+
+Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("browser.team.pages.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `summary` | string | The answer in a sentence or two. |
+| `place` | string | The workspace or project whose pages these are. |
+| `readAt` | number | When the list was last read on this computer, in milliseconds. |
+| `pages` | list |  |
+| `siteNotes` | list |  |
+| `count` | number |  |
+| `untrusted` | object |  |
 
 ## Open in Browser
 

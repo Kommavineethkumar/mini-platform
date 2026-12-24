@@ -13,6 +13,8 @@ Write down who paid what in a group, and see who owes whom with the fewest payme
 | [Explain a balance](#explain-a-balance) | How one person's balance came about: every cost and payment that changed it, oldest first. | Reads |
 | [Write a summary to share](#write-a-summary-to-share) | Plain text that says who pays whom, for the person to paste into a chat. | Reads |
 | [Export a group](#export-a-group) | A group's costs and payments as the text of a CSV file, with a column for each person. | Reads |
+| [Check a file of shared costs before importing](#check-a-file-of-shared-costs-before-importing) | Says what importing the CSV export of a Splitwise group, or a file Shared costs saved, would add, what is already here and what is left out and why. | Reads |
+| [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
 | [Add a cost](#add-a-cost) | Writes down something that was paid for a group. | Changes |
 | [Change a cost](#change-a-cost) | Changes the given fields of a cost; the rest stays. | Changes |
 | [Add the next of a monthly cost](#add-the-next-of-a-monthly-cost) | For a cost that comes every month: adds the next one, a month later, paid and split like the last. | Changes |
@@ -30,6 +32,8 @@ Write down who paid what in a group, and see who owes whom with the fewest payme
 | [Remove a person](#remove-a-person) | Removes a person who is in no cost or payment of the group. | Changes |
 | [Set my name for summaries](#set-my-name-for-summaries) | The name the person goes by in texts they share, in place of “Me”. | Changes |
 | [Put my share into Spending](#put-my-share-into-spending) | Writes the person's own share of a cost into the Spending app, once, or takes it out again. | Changes |
+| [Import shared costs](#import-shared-costs) | Adds the costs and payments of a Splitwise group's CSV export, or of a file Shared costs saved, to a group or to a new one. | Changes |
+| [Take back an import](#take-back-an-import) | Removes the entries one import added, and the group it made. | Changes |
 | [Delete a group](#delete-a-group) | Deletes a group with all its costs. | Deletes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Add a shared cost).
@@ -337,6 +341,73 @@ const out = await ctx.invoke("sharedcosts.export.v1", {});
 | `name` | string | A file name. |
 | `csv` | string |  |
 | `rows` | integer |  |
+
+## Check a file of shared costs before importing
+
+`sharedcosts.import.preview.v1`
+
+Says what importing the CSV export of a Splitwise group, or a file Shared costs saved, would add, what is already here and what is left out and why. Changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("sharedcosts.import.preview.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `name` | string | The file's name. A new group is named after it. At most 200 characters. |
+| `me` | integer | Which of the people in the file keeps this group, by place: the first is 0. Left out, it is known from the file or from the person's own name. At least 0. |
+| `target` | string | The group it goes to, by its id, or “new”. Left out: the group that has everyone in the file, else a new one. At most 80 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `adds` | integer |  |
+| `message` | string |  |
+| `sample` | list of list of stringss | The first of what would be added. |
+| `notes` | list of strings | What is already here and what does not come along. |
+| `leftOut` | integer |  |
+| `leftReasons` | list of strings |  |
+| `leftRows` | list of objects |  |
+| `leftRows[].line` | integer |  |
+| `leftRows[].text` | string |  |
+| `leftRows[].reason` | string |  |
+| `people` | list of strings | The people in the file. |
+| `me` | integer | Which of them is the person, -1 when that is not clear. |
+| `targets` | list of objects | The groups it can go to. |
+| `targets[].value` | string |  |
+| `targets[].label` | string |  |
+| `target` | string |  |
+
+## See the last import
+
+`sharedcosts.import.last.v1`
+
+The last file that was imported and can still be taken back, or null.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("sharedcosts.import.last.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `last` | object or null |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.group` | string |  |
+| `last.count` | integer |  |
+| `last.at` | integer |  |
 
 ## Add a cost
 
@@ -1494,6 +1565,67 @@ const out = await ctx.invoke("sharedcosts.spending.set.v1", { id: "<its id>" });
 | `id` | string |  |
 | `message` | string |  |
 | `undo` | object | How to take this change back: one of this app's own actions and its input. |
+
+## Import shared costs
+
+`sharedcosts.import.v1`
+
+Adds the costs and payments of a Splitwise group's CSV export, or of a file Shared costs saved, to a group or to a new one. Entries that are already here are not added again. Check it first with sharedcosts.import.preview.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("sharedcosts.import.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `name` | string | The file's name. A new group is named after it. At most 200 characters. |
+| `me` | integer | Which of the people in the file keeps this group, by place: the first is 0. Left out, it is known from the file or from the person's own name. At least 0. |
+| `target` | string | The group it goes to, by its id, or “new”. Left out: the group that has everyone in the file, else a new one. At most 80 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `added` | integer |  |
+| `alreadyHere` | integer |  |
+| `leftOut` | integer |  |
+| `group` | object |  |
+| `group.id` | string |  |
+| `group.name` | string |  |
+| `message` | string |  |
+| `undo` | object | How to take this change back: one of Shared costs's own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+
+## Take back an import
+
+`sharedcosts.import.undo.v1`
+
+Removes the entries one import added, and the group it made. Entries the person changed since then stay.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("sharedcosts.import.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The import's id, from sharedcosts.import.v1 or sharedcosts.import.last.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer |  |
+| `deletedGroup` | string | The id of a group that went away with it. |
+| `message` | string |  |
 
 ## Delete a group
 

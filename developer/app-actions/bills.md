@@ -10,6 +10,9 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [List all bills](#list-all-bills) | Lists every subscription and regular bill with its amount, next date and what it costs in a year, cancelled ones too, and what they cost together. | Reads |
 | [See one bill](#see-one-bill) | Returns one bill with its past payments, the prices it has had and what it has cost this year. | Reads |
 | [See the next 12 months](#see-the-next-12-months) | Returns this month and the eleven after it, each with its total and its bills. | Reads |
+| [Export the bills](#export-the-bills) | Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. | Reads |
+| [Check a list of bills before importing](#check-a-list-of-bills-before-importing) | Says what importing a CSV file would add, which bills are already here and which rows are left out and why. | Reads |
+| [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
 | [See the team's subscriptions](#see-the-teams-subscriptions) | Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. | Reads |
 | [Add a bill](#add-a-bill) | Adds a subscription, a regular bill, or one that comes once, which the person has to pay. | Changes |
 | [Change a bill](#change-a-bill) | Changes the fields given and leaves the others. | Changes |
@@ -21,6 +24,8 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [Take back the last change to a bill](#take-back-the-last-change-to-a-bill) | Puts a bill back as it was before its last change, or brings back one that was deleted. | Changes |
 | [Change the currency](#change-the-currency) | Changes the currency all amounts are in. | Changes |
 | [Put a payment into Spending](#put-a-payment-into-spending) | Writes payments of a bill that are paid into the Spending app, each once, or takes them out again. | Changes |
+| [Import a list of bills](#import-a-list-of-bills) | Adds the bills of a CSV file that Bills made, or of any list with a name and an amount, and a day and how often when it has them. | Changes |
+| [Take back an import](#take-back-an-import) | Removes the bills one import added. | Changes |
 
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
 
@@ -256,6 +261,105 @@ It takes nothing.
 | `months[].bills[].estimated` | boolean | The amount is an estimate, because the bill changes each time. |
 | `months[].bills[].times` | integer | Payments in the month. |
 | `months[].bills[].date` | string | The first of them. |
+
+## Export the bills
+
+`bills.export.v1`
+
+Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. Saves nothing by itself.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("bills.export.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `format` | "csv", "ics" | csv without it. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name` | string | A name for the file. |
+| `text` | string |  |
+| `count` | integer | Bills, or events in the calendar file. |
+
+## Check a list of bills before importing
+
+`bills.import.preview.v1`
+
+Says what importing a CSV file would add, which bills are already here and which rows are left out and why. Changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("bills.import.preview.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `columns` | object | Which column holds what. Left out, it is guessed from the column names. |
+| `columns.name` | integer | The column with the name, the first is 0; -1 is none. At least -1. |
+| `columns.amount` | integer | The amount. At least -1. |
+| `columns.due` | integer | The next payment, as a day or a day of the month. At least -1. |
+| `columns.often` | integer | How often it is paid. At least -1. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `adds` | integer |  |
+| `message` | string |  |
+| `sample` | list of list of stringss | The first of what would be added. |
+| `notes` | list of strings | What is already here and what does not come along. |
+| `leftOut` | integer |  |
+| `leftReasons` | list of strings |  |
+| `leftRows` | list of objects |  |
+| `leftRows[].line` | integer |  |
+| `leftRows[].text` | string |  |
+| `leftRows[].reason` | string |  |
+| `columns` | list of strings |  |
+| `used` | object | The column each was read from, -1 for none. |
+| `used.name` | integer |  |
+| `used.amount` | integer |  |
+| `used.due` | integer |  |
+| `used.often` | integer |  |
+| `dayFirst` | boolean |  |
+| `dayExample` | object | A date that fits both ways, and how it was read. |
+| `dayExample.text` | string |  |
+| `dayExample.date` | string |  |
+
+## See the last import
+
+`bills.import.last.v1`
+
+The last file that was imported and can still be taken back, or null.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("bills.import.last.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `last` | object or null |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.count` | integer |  |
+| `last.at` | integer |  |
 
 ## See the team's subscriptions
 
@@ -826,3 +930,64 @@ const out = await ctx.invoke("bills.spending.set.v1", {});
 | `dates` | list of strings |  |
 | `message` | string |  |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+
+## Import a list of bills
+
+`bills.import.v1`
+
+Adds the bills of a CSV file that Bills made, or of any list with a name and an amount, and a day and how often when it has them. Bills that are already here with that amount are not added again. Check it first with bills.import.preview.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("bills.import.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `columns` | object | Which column holds what. Left out, it is guessed from the column names. |
+| `columns.name` | integer | The column with the name, the first is 0; -1 is none. At least -1. |
+| `columns.amount` | integer | The amount. At least -1. |
+| `columns.due` | integer | The next payment, as a day or a day of the month. At least -1. |
+| `columns.often` | integer | How often it is paid. At least -1. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
+| `name` | string | The file's name, to show the person. At most 200 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `added` | integer |  |
+| `alreadyHere` | integer |  |
+| `leftOut` | integer |  |
+| `message` | string |  |
+| `undo` | object | How to take this change back: one of Bills's own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+
+## Take back an import
+
+`bills.import.undo.v1`
+
+Removes the bills one import added. Bills the person changed since then stay.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("bills.import.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The import's id, from bills.import.v1 or bills.import.last.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer |  |
+| `message` | string |  |

@@ -449,6 +449,7 @@ const out = await ctx.invoke("teamboard.task.create.v1", { title: "Call the plum
 | `task.createdBy` | string | a name. |
 | `task.updatedAt` | number | ms time. |
 | `linked` | boolean | Only when work was given: whether the task keeps the link. The task is made either way. |
+| `undo` | object | On a personal board: how to take the task away again, one of Board's own actions and its input. |
 
 ## Update a team board task
 
@@ -544,6 +545,7 @@ const out = await ctx.invoke("teamboard.task.delete.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` (needed) | string | Task id from the list action. |
+| `expectedUpdatedAt` | integer | Leave the task alone if it changed after this time (an undo's guard) At least 0. |
 
 **What comes back**
 

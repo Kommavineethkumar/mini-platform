@@ -32,6 +32,8 @@ Remembers what you own: where it is, its serial number and warranty, and who bor
 
 **It answers `kept.items`**: what it keeps about a page, a chat or a document ([how](../kept-items.md)).
 
+**It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
+
 ## Search belongings
 
 `belongings.search.v1`
@@ -339,6 +341,8 @@ const out = await ctx.invoke("belongings.shared.v1", {});
 | `things[].since` | string | YYYY-MM-DD. |
 | `things[].backBy` | string | The day they said it is back, YYYY-MM-DD. |
 | `things[].wrong` | string | Only when it does not work: who said so, when, and what is wrong. |
+| `things[].lastSeen` | string | The last day somebody said where it is, and who. |
+| `things[].notFound` | string | Only when somebody looked for it and did not find it: who, and when. |
 | `things[].keptIn` | string |  |
 | `things[].about` | string |  |
 | `things[].lookedAfterBy` | string | “You” for the person. |

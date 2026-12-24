@@ -10,6 +10,9 @@ Remembers when you last did the things that come round again, and says what is d
 | [See the shared chores](#see-the-shared-chores) | Lists the chores the team in front shares: when each is due, whose turn it is, who did it last and who is away. | Reads |
 | [See when a chore was last done](#see-when-a-chore-was-last-done) | Says when one chore was last done, when it is next due, and the dates before with their notes. | Reads |
 | [List deleted chores](#list-deleted-chores) | Lists the chores that were deleted and can still be brought back. | Reads |
+| [Export the chores](#export-the-chores) | Returns every chore as a file: csv for a spreadsheet, with every day it was done, which chores.import.v1 reads back exactly, or ics for a calendar, with each chore once on the day it is due next. | Reads |
+| [Check a list of chores before importing](#check-a-list-of-chores-before-importing) | Says what importing a CSV file would add, which chores are already here and which rows are left out and why. | Reads |
+| [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
 | [Record a chore as done](#record-a-chore-as-done) | Records that a chore was done, today or on a day before, with an optional note such as what was used or who did it. | Changes |
 | [Add a chore](#add-a-chore) | Adds something that needs doing every so often, like changing a filter every 3 months. | Changes |
 | [Add several chores](#add-several-chores) | Adds up to 50 chores at once. | Changes |
@@ -18,6 +21,8 @@ Remembers when you last did the things that come round again, and says what is d
 | [Correct a date in a chore's history](#correct-a-date-in-a-chores-history) | Changes the day or the note of one time a chore was done. | Changes |
 | [Take a date out of a chore's history](#take-a-date-out-of-a-chores-history) | Removes one time a chore was marked done, for one that was marked by mistake. | Changes |
 | [Bring back a deleted chore](#bring-back-a-deleted-chore) | Brings back a chore deleted in the last 30 days, with its history as it was. | Changes |
+| [Import a list of chores](#import-a-list-of-chores) | Adds the chores of a CSV file that Chores made, or of any list with a name and how often, and when it was last done and where when it has them. | Changes |
+| [Take back an import](#take-back-an-import) | Removes the chores one import added. | Changes |
 | [Delete a chore](#delete-a-chore) | Deletes a chore with its history. | Deletes |
 
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
@@ -107,6 +112,9 @@ It takes nothing.
 | `chores[].asksForHand.note` | string | Their own words with it. |
 | `chores[].doneFor` | string | Who asked, when “turn” does it for them this time. |
 | `chores[].takeTurns` | list of strings | Everyone who takes turns, whoever is next first. |
+| `chores[].next` | list of objects | Whose turn it is the next times it is due, if it is done on each of these days. |
+| `chores[].next[].day` | string | YYYY-MM-DD. |
+| `chores[].next[].who` | string | “You” for the person. |
 | `chores[].away` | list of objects | Those who take turns but are away now. |
 | `chores[].away[].name` | string |  |
 | `chores[].away[].back` | string | The day they are back, YYYY-MM-DD. |
@@ -188,6 +196,105 @@ It takes nothing.
 | `chores[].id` | string |  |
 | `chores[].name` | string |  |
 | `chores[].when` | string | Like “deleted 2 Nov”. |
+
+## Export the chores
+
+`chores.export.v1`
+
+Returns every chore as a file: csv for a spreadsheet, with every day it was done, which chores.import.v1 reads back exactly, or ics for a calendar, with each chore once on the day it is due next. Saves nothing by itself.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("chores.export.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `format` | "csv", "ics" | csv without it. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name` | string | A name for the file. |
+| `text` | string |  |
+| `count` | integer |  |
+
+## Check a list of chores before importing
+
+`chores.import.preview.v1`
+
+Says what importing a CSV file would add, which chores are already here and which rows are left out and why. Changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("chores.import.preview.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `columns` | object | Which column holds what. Left out, it is guessed from the column names. |
+| `columns.name` | integer | The column with the name, the first is 0; -1 is none. At least -1. |
+| `columns.often` | integer | How often, in words or as a number of days. At least -1. |
+| `columns.last` | integer | When it was last done. At least -1. |
+| `columns.place` | integer | The place or room. At least -1. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `adds` | integer |  |
+| `message` | string |  |
+| `sample` | list of list of stringss | The first of what would be added. |
+| `notes` | list of strings | What is already here and what does not come along. |
+| `leftOut` | integer |  |
+| `leftReasons` | list of strings |  |
+| `leftRows` | list of objects |  |
+| `leftRows[].line` | integer |  |
+| `leftRows[].text` | string |  |
+| `leftRows[].reason` | string |  |
+| `columns` | list of strings |  |
+| `used` | object | The column each was read from, -1 for none. |
+| `used.name` | integer |  |
+| `used.often` | integer |  |
+| `used.last` | integer |  |
+| `used.place` | integer |  |
+| `dayFirst` | boolean |  |
+| `dayExample` | object | A date that fits both ways, and how it was read. |
+| `dayExample.text` | string |  |
+| `dayExample.date` | string |  |
+
+## See the last import
+
+`chores.import.last.v1`
+
+The last file that was imported and can still be taken back, when there is one.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("chores.import.last.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `last` | object |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.count` | integer |  |
+| `last.at` | integer |  |
 
 ## Record a chore as done
 
@@ -549,6 +656,67 @@ const out = await ctx.invoke("chores.restore.v1", {});
 | `restored[].id` | string |  |
 | `restored[].name` | string |  |
 | `undo` | object | How to take this change back: one of Chores' own actions and its input, with what it does in a line. |
+
+## Import a list of chores
+
+`chores.import.v1`
+
+Adds the chores of a CSV file that Chores made, or of any list with a name and how often, and when it was last done and where when it has them. Chores that are already here are not added again. Check it first with chores.import.preview.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("chores.import.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `columns` | object | Which column holds what. Left out, it is guessed from the column names. |
+| `columns.name` | integer | The column with the name, the first is 0; -1 is none. At least -1. |
+| `columns.often` | integer | How often, in words or as a number of days. At least -1. |
+| `columns.last` | integer | When it was last done. At least -1. |
+| `columns.place` | integer | The place or room. At least -1. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. |
+| `name` | string | The file's name, to show the person. At most 200 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `added` | integer |  |
+| `alreadyHere` | integer |  |
+| `leftOut` | integer |  |
+| `message` | string |  |
+| `undo` | object | How to take this change back: one of Chores's own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+
+## Take back an import
+
+`chores.import.undo.v1`
+
+Removes the chores one import added. Chores the person did or changed since then stay.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("chores.import.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The import's id, from chores.import.v1 or chores.import.last.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer |  |
+| `message` | string |  |
 
 ## Delete a chore
 

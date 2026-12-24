@@ -42,7 +42,7 @@ describe("botStateLine", () => {
   it("says a resting bot is ready, and that a bot that never ran has no runs yet", () => {
     expect(line(view())).toBe("Ready");
     expect(line(view(), bot({ lastStatus: "stopped" }))).toBe("Ready");
-    expect(line(view(), bot({ lastStatus: undefined }))).toBe("No runs yet");
+    expect(line(view(), bot({ lastStatus: undefined }))).toBe("New");
     // Started fresh: the open chat has no run of its own, but the bot has run before (its earlier chat is filed).
     expect(line(view(), bot({ lastStatus: undefined, freshAt: 5 }))).toBe("Ready");
   });

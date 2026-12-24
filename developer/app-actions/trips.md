@@ -7,12 +7,15 @@ The plan, the bookings and the packing list of each trip, together in one place.
 | Action | What it does | |
 | --- | --- | --- |
 | [List trips](#list-trips) | Lists the person's trips with their dates: the one that is on or comes next first, with what is next on its plan and how far the packing is. | Reads |
-| [Open a trip](#open-a-trip) | Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. | Reads |
+| [Open a trip](#open-a-trip) | Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. | Reads |
 | [Read the next trip](#read-the-next-trip) | Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. | Reads |
 | [List saved packing lists](#list-saved-packing-lists) | Lists the packing lists the person saved as their own, and earlier trips whose packing list can be used again. | Reads |
+| [Export a trip](#export-a-trip) | Returns one trip as a file: ics for a calendar, with everything that has a day, which trips.import.v1 reads back; or md, a text with the plan, ideas, bookings and packing list. | Reads |
+| [Check a calendar file before importing](#check-a-calendar-file-before-importing) | Says what importing a calendar file (.ics) from an airline, a hotel, a travel planner or a calendar would add to a trip, what is already there and what is left out and why. | Reads |
+| [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
 | [Add a trip](#add-a-trip) | Adds a trip with a name and, when known, its first and last day. | Changes |
 | [Change a trip](#change-a-trip) | Changes a trip's name, dates, places or note. | Changes |
-| [Duplicate a trip](#duplicate-a-trip) | Makes another trip with the same plan and packing list, nothing ticked and without the bookings. | Changes |
+| [Duplicate a trip](#duplicate-a-trip) | Makes another trip with the same plan and packing list, nothing ticked. | Changes |
 | [Bring back a deleted trip](#bring-back-a-deleted-trip) | Brings back a trip that was deleted in the last 30 days. | Changes |
 | [Add to a trip's plan](#add-to-a-trips-plan) | Puts one thing on a trip's plan, on a day or, without one, under Ideas. | Changes |
 | [Change something on a plan](#change-something-on-a-plan) | Changes or moves one plan item: its words, day, time or note. | Changes |
@@ -24,6 +27,8 @@ The plan, the bookings and the packing list of each trip, together in one place.
 | [Start a packing list](#start-a-packing-list) | Puts a ready list on a trip's packing list: from a few answers (nights, weather, plane, extras), from another trip, or from a list the person saved. | Changes |
 | [Save a packing list](#save-a-packing-list) | Keeps a trip's packing list under a name, to start other trips from. | Changes |
 | [Take back a change in a trip](#take-back-a-change-in-a-trip) | Brings back what was changed or taken out of a trip a moment ago. | Changes |
+| [Import a calendar file](#import-a-calendar-file) | Adds the events of a calendar file (.ics) to a trip as bookings and plan items, or makes a new trip from them. | Changes |
+| [Take back an import](#take-back-an-import) | Removes what one import added, and the trip it made. | Changes |
 | [Delete a trip](#delete-a-trip) | Deletes a trip with its plan, bookings and packing list. | Deletes |
 | [Delete a saved packing list](#delete-a-saved-packing-list) | Deletes a packing list the person saved. | Deletes |
 | [Take things out of a trip](#take-things-out-of-a-trip) | Takes plan items, bookings or things to pack out of a trip, by their ids from trips.get.v1. | Deletes |
@@ -86,12 +91,13 @@ const out = await ctx.invoke("trips.list.v1", {});
 | `next.plan[].note` | string |  |
 | `next.plan[].type` | "flight", "train", "bus", "car", "stay", "ticket", "other" |  |
 | `next.plan[].what` | string | What happens with a booking then, like “Check in” or “Leaves, arrives 12:40”. |
-| `next.plan[].open` | boolean | On a shared trip, a booking that nobody made yet. |
+| `next.plan[].open` | boolean | A booking that nobody made yet. |
 | `next.plan[].forYou` | boolean | On a shared trip, for a booking that is only for some: whether it is for the person. |
 | `next.plan[].forOthers` | list of strings | On a shared trip, for a booking that is only for some: the names of the others it is for. |
 | `next.packing` | object |  |
 | `next.packing.packed` | integer |  |
 | `next.packing.total` | integer |  |
+| `next.toBook` | integer | How many things the person still has to book. |
 | `deleted` | list of objects | Deleted trips that can still be brought back. |
 | `deleted[].id` | string |  |
 | `deleted[].name` | string |  |
@@ -101,7 +107,7 @@ const out = await ctx.invoke("trips.list.v1", {});
 
 `trips.get.v1`
 
-Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.
+Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.
 
 **Changes nothing. Nobody is asked.**
 
@@ -157,7 +163,7 @@ const out = await ctx.invoke("trips.get.v1", {});
 | `days[].entries[].code` | string |  |
 | `days[].entries[].place` | string |  |
 | `days[].entries[].addedBy` | string | On a shared trip, the teammate who added it. |
-| `days[].entries[].open` | boolean | On a shared trip, a booking that nobody made yet. |
+| `days[].entries[].open` | boolean | A booking that nobody made yet. |
 | `days[].entries[].forYou` | boolean | On a shared trip, for a booking that is only for some: whether it is for the person. |
 | `days[].entries[].forOthers` | list of strings | On a shared trip, for a booking that is only for some: the names of the others it is for. |
 | `outside` | list of objects | On the plan with a day that is not one of the trip's. |
@@ -172,7 +178,7 @@ const out = await ctx.invoke("trips.get.v1", {});
 | `outside[].code` | string |  |
 | `outside[].place` | string |  |
 | `outside[].addedBy` | string | On a shared trip, the teammate who added it. |
-| `outside[].open` | boolean | On a shared trip, a booking that nobody made yet. |
+| `outside[].open` | boolean | A booking that nobody made yet. |
 | `outside[].forYou` | boolean | On a shared trip, for a booking that is only for some: whether it is for the person. |
 | `outside[].forOthers` | list of strings | On a shared trip, for a booking that is only for some: the names of the others it is for. |
 | `ideas` | list of objects | On the plan without a day. On a shared trip, the most wanted first. |
@@ -187,7 +193,7 @@ const out = await ctx.invoke("trips.get.v1", {});
 | `ideas[].code` | string |  |
 | `ideas[].place` | string |  |
 | `ideas[].addedBy` | string | On a shared trip, the teammate who added it. |
-| `ideas[].open` | boolean | On a shared trip, a booking that nobody made yet. |
+| `ideas[].open` | boolean | A booking that nobody made yet. |
 | `ideas[].iWant` | boolean | On a shared trip, the user wants to do it. |
 | `ideas[].wants` | list of strings | On a shared trip, the teammates who want to do it. |
 | `ideas[].forYou` | boolean | On a shared trip, for a booking that is only for some: whether it is for the person. |
@@ -212,7 +218,8 @@ const out = await ctx.invoke("trips.get.v1", {});
 | `bookings[].onlyYou` | boolean | On a shared trip, whether its code and phone number are known to the person alone. |
 | `bookings[].onlyYours` | "code", "phone" | With onlyYou, when the team knows the other one: which of the two is known to the person alone. |
 | `bookings[].who` | string | On a shared trip, who booked it: an id from “people”. |
-| `bookings[].open` | boolean | On a shared trip, whether nobody booked it yet. |
+| `bookings[].open` | boolean | Whether it is still to book: nobody booked it yet. |
+| `bookings[].taker` | string | On a shared trip, who will book it while nobody did: an id from “people”. |
 | `bookings[].for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |
 | `packing` | object |  |
 | `packing.packed` | integer |  |
@@ -239,6 +246,16 @@ const out = await ctx.invoke("trips.get.v1", {});
 | `dates[].iCan` | boolean | Whether the user said that they suit. |
 | `dates[].can` | list of strings | The others who said that they suit. |
 | `dates[].addedBy` | string | The teammate who suggested them. |
+| `coming` | object | On a shared trip with dates, read from its bookings: how those who go get there and, once everyone is there, how they get home. Left out while they all go together or nothing is booked for it. |
+| `coming.way` | "there", "home" |  |
+| `coming.ways` | list of objects | The first to arrive, or to leave, first. |
+| `coming.ways[].booking` | string | The id of the booking that says it. |
+| `coming.ways[].title` | string |  |
+| `coming.ways[].type` | "flight", "train", "bus", "car", "stay", "ticket", "other" |  |
+| `coming.ways[].text` | string | Like “Arrives Fri 14 May, 12:40”, local to the place. |
+| `coming.ways[].who` | list of strings | Ids from “people”. |
+| `coming.none` | list of strings | Who has nothing booked for it yet: ids from “people”. |
+| `coming.all` | string | When the last of them arrives, once everyone’s time is known. |
 
 ## Read the next trip
 
@@ -310,6 +327,98 @@ It takes nothing.
 | `trips[].name` | string |  |
 | `trips[].dates` | string |  |
 | `trips[].count` | integer |  |
+
+## Export a trip
+
+`trips.export.v1`
+
+Returns one trip as a file: ics for a calendar, with everything that has a day, which trips.import.v1 reads back; or md, a text with the plan, ideas, bookings and packing list. Booking codes, phone numbers and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail. Saves nothing by itself.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("trips.export.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `trip` | string | The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one. |
+| `format` | "ics", "md" | ics without it. |
+| `bookings` | boolean | True to include booking codes, phone numbers and booking notes. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name` | string | The trip's name. |
+| `text` | string |  |
+| `count` | integer | Plan items and bookings in the file. |
+| `ideas` | integer | Things without a day, which a calendar file cannot hold. |
+
+## Check a calendar file before importing
+
+`trips.import.preview.v1`
+
+Says what importing a calendar file (.ics) from an airline, a hotel, a travel planner or a calendar would add to a trip, what is already there and what is left out and why. Changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("trips.import.preview.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the .ics file. Several files can stand one after the other. At most 1000000 characters. |
+| `target` | string | Where it goes: a trip's id, “new”, or “new:0” for the first trip the file names. Left out: the trip whose days hold most of it, else a new one. At most 80 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `adds` | integer |  |
+| `message` | string |  |
+| `sample` | list of list of stringss | The first of what would be added. |
+| `notes` | list of strings | What is already here and what does not come along. |
+| `leftOut` | integer |  |
+| `leftReasons` | list of strings |  |
+| `leftRows` | list of objects |  |
+| `leftRows[].line` | integer |  |
+| `leftRows[].text` | string |  |
+| `leftRows[].reason` | string |  |
+| `targets` | list of objects | The trips it can go to. |
+| `targets[].value` | string |  |
+| `targets[].label` | string |  |
+| `target` | string | The one it was checked for. |
+
+## See the last import
+
+`trips.import.last.v1`
+
+The last file that was imported and can still be taken back, or null.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("trips.import.last.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `last` | object or null |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.trip` | string |  |
+| `last.what` | string |  |
+| `last.at` | integer |  |
 
 ## Add a trip
 
@@ -412,7 +521,7 @@ const out = await ctx.invoke("trips.update.v1", { trip: "…" });
 
 `trips.duplicate.v1`
 
-Makes another trip with the same plan and packing list, nothing ticked and without the bookings. Use this for a trip the person makes again.
+Makes another trip with the same plan and packing list, nothing ticked. Of the bookings only what was still to book comes along. Use this for a trip the person makes again.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -568,7 +677,7 @@ const out = await ctx.invoke("trips.plan.update.v1", { item: "…" });
 
 `trips.booking.add.v1`
 
-Keeps the details of a booking the person already has: flight, train, bus, car, stay or ticket, with times, code and address. It does not book anything. Give only what they gave you; leave out what you do not know.
+Keeps the details of a booking the person already has: flight, train, bus, car, stay or ticket, with times, code and address. Also notes something that is still to book, like “Hotel in Pisa”, with an empty “bookedBy”. It does not book anything. Give only what they gave you; leave out what you do not know.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -592,7 +701,8 @@ const out = await ctx.invoke("trips.booking.add.v1", { title: "Call the plumber"
 | `phone` | string | At most 80 characters. |
 | `note` | string | At most 2000 characters. |
 | `onlyMe` | boolean | On a shared trip: whether the code and phone number stay with the person. True unless they say everyone may see them. |
-| `bookedBy` | string | On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet. At most 120 characters. |
+| `bookedBy` | string | Empty when it is still to book. On a shared trip also who booked it, by their name, or “me”. At most 120 characters. |
+| `willBook` | string | On a shared trip, for something still to book: who will do it, by their name, or “me”. Empty for nobody. At most 120 characters. |
 | `for` | list of strings | On a shared trip: whom it is for, by their names, or “me”. Left out or empty for everyone who goes. At most 50. |
 
 **What comes back**
@@ -615,7 +725,8 @@ const out = await ctx.invoke("trips.booking.add.v1", { title: "Call the plumber"
 | `booking.onlyYou` | boolean | On a shared trip, whether its code and phone number are known to the person alone. |
 | `booking.onlyYours` | "code", "phone" | With onlyYou, when the team knows the other one: which of the two is known to the person alone. |
 | `booking.who` | string | On a shared trip, who booked it: an id from “people”. |
-| `booking.open` | boolean | On a shared trip, whether nobody booked it yet. |
+| `booking.open` | boolean | Whether it is still to book: nobody booked it yet. |
+| `booking.taker` | string | On a shared trip, who will book it while nobody did: an id from “people”. |
 | `booking.for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |
 | `undo` | object | How to take this back: run this action with this input. |
 
@@ -623,7 +734,7 @@ const out = await ctx.invoke("trips.booking.add.v1", { title: "Call the plumber"
 
 `trips.booking.update.v1`
 
-Changes the details kept of a booking. What you leave out stays as it is; an empty text takes it away. Nothing changes at the airline, hotel or shop.
+Changes the details kept of a booking. What you leave out stays as it is; an empty text takes it away. Also marks something still to book as booked, with “bookedBy” “me”. Nothing changes at the airline, hotel or shop.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -648,7 +759,9 @@ const out = await ctx.invoke("trips.booking.update.v1", { item: "…" });
 | `phone` | string | At most 80 characters. |
 | `note` | string | At most 2000 characters. |
 | `onlyMe` | boolean | On a shared trip: whether the code and phone number stay with the person. True unless they say everyone may see them. |
-| `bookedBy` | string | On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet. At most 120 characters. |
+| `bookedBy` | string | Who booked it: “me”, or on a shared trip a name. Empty when it is still to book. At most 120 characters. |
+| `willBook` | string | On a shared trip, for something still to book: who will do it, by their name, or “me”. Empty for nobody. At most 120 characters. |
+| `instead` | boolean | With willBook: also when somebody else said that they will book it. Only when the person asks for that. |
 | `for` | list of strings | On a shared trip: whom it is for, by their names, or “me”. Empty for everyone who goes. At most 50. |
 | `forMe` | boolean | On a shared trip: true adds the person to those it is for, false takes them off. |
 
@@ -672,7 +785,8 @@ const out = await ctx.invoke("trips.booking.update.v1", { item: "…" });
 | `booking.onlyYou` | boolean | On a shared trip, whether its code and phone number are known to the person alone. |
 | `booking.onlyYours` | "code", "phone" | With onlyYou, when the team knows the other one: which of the two is known to the person alone. |
 | `booking.who` | string | On a shared trip, who booked it: an id from “people”. |
-| `booking.open` | boolean | On a shared trip, whether nobody booked it yet. |
+| `booking.open` | boolean | Whether it is still to book: nobody booked it yet. |
+| `booking.taker` | string | On a shared trip, who will book it while nobody did: an id from “people”. |
 | `booking.for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |
 | `undo` | object | How to take this back: run this action with this input. |
 
@@ -871,6 +985,64 @@ const out = await ctx.invoke("trips.putback.v1", { trip: "…", key: "…" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `trip` | string |  |
+
+## Import a calendar file
+
+`trips.import.v1`
+
+Adds the events of a calendar file (.ics) to a trip as bookings and plan items, or makes a new trip from them. Events that are already there are not added again. Check it first with trips.import.preview.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("trips.import.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the .ics file. Several files can stand one after the other. At most 1000000 characters. |
+| `target` | string | Where it goes: a trip's id, “new”, or “new:0” for the first trip the file names. Left out: the trip whose days hold most of it, else a new one. At most 80 characters. |
+| `name` | string | The file's name, to show the person. At most 200 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `added` | integer |  |
+| `trip` | object |  |
+| `trip.id` | string |  |
+| `trip.name` | string |  |
+| `message` | string |  |
+| `undo` | object | How to take this change back: one of Trips's own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+
+## Take back an import
+
+`trips.import.undo.v1`
+
+Removes what one import added, and the trip it made. What the person changed since then stays.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("trips.import.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The import's id, from trips.import.v1 or trips.import.last.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer |  |
+| `deletedTrip` | string | The id of a trip that went away with it. |
+| `message` | string |  |
 
 ## Delete a trip
 

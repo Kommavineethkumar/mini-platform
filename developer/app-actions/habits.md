@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on or say in a line how it went. Its id is `dev.mini.habits`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on, say in a line how it went or find a time to do it together. Its id is `dev.mini.habits`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
@@ -10,6 +10,9 @@ Keep a few things you want to do regularly, tick them when they are done, and se
 | [List habits](#list-habits) | Use this when someone asks about all their habits or how they are going: how often each one is due, its run of days or weeks, and how the last 30 days went. | Reads |
 | [See a habit's past weeks](#see-a-habits-past-weeks) | Use this when someone asks how one habit went over time. | Reads |
 | [List deleted habits](#list-deleted-habits) | Lists the habits deleted in the last 30 days, which habits.restore.v1 can still bring back. | Reads |
+| [Export the habits](#export-the-habits) | Returns every habit with all its days as a CSV file, one row for each day and one column for each habit, which habits.import.v1 reads back exactly. | Reads |
+| [Check a file of habits before importing](#check-a-file-of-habits-before-importing) | Says what importing a CSV file from Habits, Loop Habit Tracker or another tracker would add, and what is left out and why. | Reads |
+| [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
 | [Add a habit](#add-a-habit) | Use this when someone wants to start keeping a habit. | Changes |
 | [Change a habit](#change-a-habit) | Use this to rename a habit, change how often it is due, pause it and start it again, or stop tracking it. | Changes |
 | [Mark a habit done](#mark-a-habit-done) | Use this when someone did a habit today or on an earlier day, or to correct a tick. | Changes |
@@ -17,6 +20,8 @@ Keep a few things you want to do regularly, tick them when they are done, and se
 | [Change the order of habits](#change-the-order-of-habits) | Puts the habits in the order given. | Changes |
 | [Bring back a deleted habit](#bring-back-a-deleted-habit) | Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 or habits.deleted.v1 answered. | Changes |
 | [Tick what was done in other apps](#tick-what-was-done-in-other-apps) | Ticks the habits the person lets tick themselves, for what they reviewed in Flashcards or finished in Focus in the last 7 days and was not counted yet. | Changes |
+| [Import habits](#import-habits) | Adds the habits and days of a CSV file. | Changes |
+| [Take back an import](#take-back-an-import) | Removes the habits and days one import added. | Changes |
 | [Delete a habit](#delete-a-habit) | Use this only when someone asks to delete a habit and its history. | Deletes |
 
 ## See today's habits
@@ -303,6 +308,94 @@ It takes nothing.
 | `habits[].id` | string |  |
 | `habits[].name` | string |  |
 | `habits[].when` | string | Like “Deleted on Monday 2 November”. |
+
+## Export the habits
+
+`habits.export.v1`
+
+Returns every habit with all its days as a CSV file, one row for each day and one column for each habit, which habits.import.v1 reads back exactly. Saves nothing by itself.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("habits.export.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name` | string | A name for the file. |
+| `csv` | string |  |
+| `habits` | integer |  |
+
+## Check a file of habits before importing
+
+`habits.import.preview.v1`
+
+Says what importing a CSV file from Habits, Loop Habit Tracker or another tracker would add, and what is left out and why. Changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("habits.import.preview.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. For Loop Habit Tracker: its Checkmarks.csv. At most 1000000 characters. |
+| `habits` | string | For Loop Habit Tracker: the content of its Habits.csv, which says how often. At most 200000 characters. |
+| `loop` | boolean | True when text is Loop Habit Tracker's Checkmarks.csv, where 2 is a tick and 1 is not. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `adds` | integer |  |
+| `message` | string |  |
+| `sample` | list of list of stringss | The first of what would be added. |
+| `notes` | list of strings | What is already here and what does not come along. |
+| `leftOut` | integer |  |
+| `leftReasons` | list of strings |  |
+| `leftRows` | list of objects |  |
+| `leftRows[].line` | integer |  |
+| `leftRows[].text` | string |  |
+| `leftRows[].reason` | string |  |
+| `made` | integer | New habits. |
+| `days` | integer | Days that would be marked. |
+| `dayFirst` | boolean |  |
+| `dayExample` | object | A date that fits both ways, and how it was read. |
+| `dayExample.text` | string |  |
+| `dayExample.date` | string |  |
+
+## See the last import
+
+`habits.import.last.v1`
+
+The last file that was imported and can still be taken back, when there is one.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("habits.import.last.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `last` | object |  |
+| `last.id` | string |  |
+| `last.name` | string |  |
+| `last.what` | string |  |
+| `last.at` | integer |  |
 
 ## Add a habit
 
@@ -681,6 +774,63 @@ It takes nothing.
 | `ticked[].amount` | integer |  |
 | `ticked[].of` | integer |  |
 | `ticked[].unit` | string |  |
+
+## Import habits
+
+`habits.import.v1`
+
+Adds the habits and days of a CSV file. A habit that is already here only gets days on which it has nothing yet. Check it first with habits.import.preview.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("habits.import.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. For Loop Habit Tracker: its Checkmarks.csv. At most 1000000 characters. |
+| `habits` | string | For Loop Habit Tracker: the content of its Habits.csv, which says how often. At most 200000 characters. |
+| `loop` | boolean | True when text is Loop Habit Tracker's Checkmarks.csv, where 2 is a tick and 1 is not. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. |
+| `name` | string | The file's name, to show the person. At most 200 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `added` | integer | New habits. |
+| `days` | integer | Days marked. |
+| `message` | string |  |
+| `undo` | object | How to take this change back: one of Habits's own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+
+## Take back an import
+
+`habits.import.undo.v1`
+
+Removes the habits and days one import added. What the person changed since then stays.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("habits.import.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The import's id, from habits.import.v1 or habits.import.last.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer | Habits removed. |
+| `message` | string |  |
 
 ## Delete a habit
 

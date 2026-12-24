@@ -19,7 +19,8 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
    what is found goes to their AI model for that question. It is one action, `people.lookup.v1`: in the person's own chat, one
    contact, only the asked fields. Not by itself, not in the background, no writing, no list of everyone, and no other agent or
    app. Every other action refuses a caller that is an agent, or any app but People itself (and the person, and Mini drawing
-   People's launcher screen). See "Asked by the Agent".
+   People's launcher screen and its list of people, which gets names and which details exist, and one
+   detail on a press). See "Asked by the Agent".
 4. **Every change can be taken back.** An import, a merge, a removal, an edit or a tag on several people is one change with one Undo. The last ten are
    kept for 30 days under More, Recent changes; after that a removed card is gone for good.
 5. **A look before a write.** An import and a merge show what will be kept before anything is written.
@@ -88,8 +89,12 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
   Every row is private, with no number, email or anything from About; its actions refuse everyone the others refuse.
 - **A photo.** The round initials on a page take one: press them (or More, "Add a photo…"), paste a picture while the page is open, or
   drop one. "Change photo…" and "Remove photo" are there after. It then stands wherever the initials did. See "Photos".
+- **Reaching them.** A row copies what is on it. Beside a number stand Text and Call, beside an email Write to: plain links
+  (`sms:`, `tel:`, `mailto:`) that the device's own apps take, and those ask before anything is sent or dialled. A fax, a code
+  such as `*21#` and a number with letters get neither (`dialled` in `ui/device.ts`).
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
-  Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
+  Schedule, Notes and Board when the page is open. A row says why it is there unless its own line shows the name. An app that is not installed
+  is said only under "Where this comes from", and with none of the three the section is not on the page. Nothing of it is stored.
 - **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
 
 ## The orders of the list

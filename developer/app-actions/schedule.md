@@ -13,7 +13,7 @@ The week of your workspace or project, shared with your team: meetings, brainsto
 | [Join meeting](#join-meeting) | Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. | Changes |
 | [Add an event to my schedule](#add-an-event-to-my-schedule) | Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). | Changes |
 | [Add an event from one line](#add-an-event-from-one-line) | Adds one event to the person's Schedule from one line they typed, such as "Lunch with Sam tomorrow 1pm" or "Standup every weekday 9:30 15 min". | Changes |
-| [Take back an event an app just added](#take-back-an-event-an-app-just-added) | Takes back the one Only me event the asking app added for one of its own tasks, only while it is exactly as it was added. | Changes |
+| [Take back an event that was just added](#take-back-an-event-that-was-just-added) | Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `create.event` (Add to Schedule), `share.text` (Add to Schedule) and `share.url` (Add to Schedule).
 
@@ -252,6 +252,7 @@ const out = await ctx.invoke("schedule.event.create.v1", { title: "Call the plum
 | `where` | string |  |
 | `reminders` | string |  |
 | `version` | number |  |
+| `undo` | object | For the person who asked: how to take this event back, one of Schedule's own actions and its input. |
 | `message` | string |  |
 
 ## Add an event from one line
@@ -283,13 +284,14 @@ const out = await ctx.invoke("schedule.event.type.v1", { line: "…" });
 | `end` | string |  |
 | `where` | string |  |
 | `reminders` | string |  |
+| `version` | number |  |
 | `message` | string |  |
 
-## Take back an event an app just added
+## Take back an event that was just added
 
 `schedule.event.undo.v1`
 
-Takes back the one Only me event the asking app added for one of its own tasks, only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.
+Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 

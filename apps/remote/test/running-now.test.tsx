@@ -114,6 +114,12 @@ describe("reminders from the phone", () => {
     expect(reminderWhen({ id: "a", text: "A", repeat: "Every 2 hours", at, every: "2h" })).toBe(`Every 2 hours, next ${nine}`);
   });
 
+  it("says the days one comes on, and keeps them when it is put back", () => {
+    const [r] = readReminders({ reminders: [{ id: "bins", text: "Bins", when: "Mon, Thu at 13:30", nextAt: T0 + 22 * 3_600_000, daily: "13:30", days: [1, 4] }] });
+    expect(reminderWhen(r!)).toMatch(/^Every Monday and Thursday at /);
+    expect(putBackInput(r!)).toMatchObject({ daily: "13:30", days: [1, 4], tzOffsetMinutes: 330 });
+  });
+
   it("puts a daily one back in the zone it was set in", () => {
     expect(putBackInput(readReminders(LIST).find((r) => r.id === "vit")!)).toEqual({ id: "vit", text: "Take vitamins", daily: "13:30", tzOffsetMinutes: 330 });
     expect(putBackInput({ id: "x", text: "X", repeat: "Repeats", at: null })).toBeNull();
