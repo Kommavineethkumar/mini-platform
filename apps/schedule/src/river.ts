@@ -7,7 +7,7 @@
 // which ones and for how long. A planned block is an ordinary "Only me" event with nobody else on it: it never leaves this
 // device, invites nobody, and the river never changes an event that is already there.
 import { DAY_MINUTES, MINUTE, addDays, atMinute, dayFromKey, dayKey, isAbout, minuteOfDay, spanInDay, startOfDay, type Person, type ScheduleEvent } from "./model";
-import { isTimed, type OpenTarget, type OverlayItem } from "./overlays";
+import { isTimed, type OverlayItem } from "./overlays";
 
 /** Schedule's own Labs switch (manifest setting `labsRiver`). */
 export const RIVER_LAB = "labsRiver";
@@ -172,7 +172,7 @@ export function planSpan(s: Reach, minute: number, nowMinute: number | null): Re
 export const PLANNED_NOTE = "Planned in the River from a Team board task.";
 
 /** The ordinary event a planned task becomes: an hour of build time with nobody else on it. It says which task it is for, so Board can show the time. */
-export function taskBlock(task: { title: string; open?: OpenTarget }, me: Person, dayStart: number, span: Reach): ScheduleEvent {
+export function taskBlock(task: { title: string; open?: OverlayItem["open"] }, me: Person, dayStart: number, span: Reach): ScheduleEvent {
   const title = task.title.trim().slice(0, 120) || "Planned task";
   const about = { app: task.open?.app, task: task.open?.params?.task, title };
   return {
@@ -209,7 +209,7 @@ export interface RiverTask {
   when: "overdue" | "due" | "soon";
   /** The minute of its day the task is due at, when the board gave a time; left out for a date alone. */
   at?: number;
-  open: OpenTarget;
+  open: OverlayItem["open"];
 }
 
 /** Open Team board tasks with a due date: due on the day, then overdue (oldest first), then due within `aheadDays`. */

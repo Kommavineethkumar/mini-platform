@@ -6,6 +6,7 @@ import { mini } from "@mini/sdk";
 import { Button, Checkbox, Dialog, Field } from "@mini/kit";
 import { DAY_MINUTES, type WeekStart } from "./model";
 import { HOURS_KEY, USUAL, clockOf, dayName, hoursOf, hoursProblem, hoursSentence, isOwn, offParts, sameHours, toKeep, type DayHours, type Part, type WorkHours } from "./workHours";
+import "./workHours.css";
 
 const Hours = createContext<WorkHours>(USUAL);
 /** The person's working hours, anywhere below the app's own page. */
