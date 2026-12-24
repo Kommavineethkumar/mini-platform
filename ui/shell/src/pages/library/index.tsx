@@ -1,7 +1,7 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -492,7 +492,6 @@ export function LibraryPage(props: PageProps) {
         {/* The chips count the whole catalog, so on Updates ("26 apps" over "Everything is up to date") they only mislead; they stay while a kind is picked, to undo it. */}
         {tab !== "installed" && (tab !== "updates" || kind !== "all") && (kindChips.length > 2 || kind !== "all") && (
           // Left and Right (Home, End) move between the chips, so a keyboard person need not Tab through each one.
-          // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the chip buttons inside the group
           <div class="kind-chips" role="group" aria-label="Kind" onKeyDown={(ev) => {
             const chips = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>(".kind-chip")];
             const at = chips.indexOf(ev.target as HTMLButtonElement);
@@ -568,7 +567,7 @@ export function LibraryPage(props: PageProps) {
         {/* A long catalogue ends with a way back up to the search, so nobody scrolls all the way back by hand. */}
         {tab === "apps" && shown.length > 24 && (
           <div class="lib-backtop">
-            <Button size="sm" kind="ghost" onClick={() => { const input = searchBox.current?.querySelector("input"); searchBox.current?.scrollIntoView({ block: "start", behavior: "smooth" }); input?.focus({ preventScroll: true }); }}>Back to top</Button>
+            <Button size="sm" kind="ghost" onClick={() => { const input = searchBox.current?.querySelector("input"); searchBox.current?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" }); input?.focus({ preventScroll: true }); }}>Back to top</Button>
           </div>
         )}
       </Body>

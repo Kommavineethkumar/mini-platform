@@ -26,7 +26,7 @@ describe("Labs cards", () => {
     for (const l of LABS) expect(`${l.sentence} ${l.where}`, l.id).not.toMatch(MAC_ONLY);
     expect(lab("bar").where).toBe("Command bar (Ctrl+K)");
     expect(lab("reel").where).toBe("Command bar (Ctrl+K): Alt+↑ or Alt+↓, or roll the word");
-    expect(lab("zoomout").where).toBe('Palette: "Zoom out to the desk", or Ctrl+Shift+D');
+    expect(lab("zoomout").where).toBe('Command bar: "Zoom out to the desk", or Ctrl+Shift+D');
     expect(lab("glide").where).toContain("Ctrl+Tab,");
     expect(lab("glide").sentence).toMatch(/^Hold Ctrl and tap Tab/);
     expect(lab("fledge").sentence).toContain("its own icon in the taskbar,");

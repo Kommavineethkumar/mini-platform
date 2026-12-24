@@ -23,19 +23,19 @@ import { paletteOpen, windowAttended, windowMode } from "../state/store";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "./bridge";
 import { runCommandSoon } from "./commandsLoader";
 
-/** The name a native web page gives Back to the last app's own key. App frames are told it as a chord (CHORD_COMMANDS). */
-const LAST_APP_KEY = "Ctrl+`";
+/** The names a native web page gives the default keys of Back to the last app and Go to the sidebar. App frames are told them as chords (CHORD_COMMANDS). */
+const PAGE_NAMES: Readonly<Partial<Record<RunKey, string>>> = { "Ctrl+`": LAST_APP, "Ctrl+Shift+`": SIDEBAR_GO };
 
 /** The command a run key runs (state/shortcutsModel.ts `platformKeys`; frame/fullScreenCommands.ts), or null for a name that is none. */
 export function runKeyCommand(key: RunKey): string | null {
   if (key === "F11") return "toggleFullScreen";
-  if (key === LAST_APP_KEY) return LAST_APP;
+  if (PAGE_NAMES[key]) return PAGE_NAMES[key];
   if (key === "Ctrl+Mod+N" || key === "Mod+Shift+S") return "makeStack";
   const n = Number(key.slice(key.indexOf("+") + 1));
   return n >= 1 && n <= WORKSPACE_JUMPS ? workspaceGoCommand(n) : null;
 }
 
-const MAC_KEYS = RUN_KEYS.filter((k) => k.startsWith("Ctrl+") && k !== LAST_APP_KEY);
+const MAC_KEYS = RUN_KEYS.filter((k) => k.startsWith("Ctrl+") && !PAGE_NAMES[k]);
 const OTHER_KEYS = RUN_KEYS.filter((k) => k.startsWith("Alt+") || k === "Mod+Shift+S");
 const DIGIT_KEYS = RUN_KEYS.filter((k) => /\d$/.test(k));
 
@@ -147,13 +147,18 @@ export function runRunKey(key: string): boolean {
   return true;
 }
 
+/** The last press of the sidebar's key came from a native web page: going back means giving it the keyboard again (frame/sidebarKey.ts). */
+let fromPage = false;
+export const tookFromPage = (): boolean => { const was = fromPage; fromPage = false; return was; };
+
 /**
  * A run key pressed in a native web page, by the name the page gave it. Going to another app or workspace hides the page, and on Linux
  * the hidden page kept the keyboard: the next press went nowhere. So this window's shell takes it.
  */
 export function runPageRunKey(key: string): boolean {
   const cmd = commandOfName(key);
-  if (!runRunKey(key)) return false;
+  fromPage = cmd === SIDEBAR_GO;
+  if (!runRunKey(key)) { fromPage = false; return false; }
   if (windowMode.kind === "main" && cmd !== "toggleFullScreen" && cmd !== "makeStack") postDesktop({ type: "runtime.focus", windowId: "main" });
   return true;
 }

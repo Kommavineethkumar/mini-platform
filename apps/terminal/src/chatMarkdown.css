@@ -23,25 +23,41 @@
   color: var(--ink, inherit);
   text-wrap: balance;
 }
-.term .chatview .md h3 { font-size: 1.25em; }
-.term .chatview .md h4 { font-size: 1.12em; }
-.term .chatview .md h5 { font-size: 1em; }
-.term .chatview .md h6 { font-size: 1em; color: var(--ink2, inherit); }
+.term .chatview .md h3 { font-size: 125%; }
+.term .chatview .md h4 { font-size: 112%; }
+.term .chatview .md h5 { font-size: 100%; }
+.term .chatview .md h6 { font-size: 100%; color: var(--ink2, inherit); }
 
 .term .chatview .md ul,
 .term .chatview .md ol {
   margin: 0 0 var(--sp-3, 12px);
-  padding-left: 1.5em;
+  padding-left: var(--sp-5);
 }
 .term .chatview .md li { margin: var(--sp-1, 4px) 0; }
 .term .chatview .md li > ul,
 .term .chatview .md li > ol { margin: var(--sp-1, 4px) 0 0; }
+/* A task list: a box for each item in the bullet's place. */
+.term .chatview .md li.md-task { list-style: none; position: relative; }
+.term .chatview .md .md-box {
+  position: absolute;
+  inset-block-start: calc((1lh - 1em) / 2);
+  inset-inline-start: -1.45em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  border: 1px solid var(--muted);
+  border-radius: var(--r-2xs);
+}
+.term .chatview .md .md-box[data-done] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .term .chatview .md li::marker { color: var(--ink2, inherit); }
 
 .term .chatview .md code {
   font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 0.9em;
-  padding: 0.1em 0.35em;
+  font-size: 90%;
+  padding: 1px var(--sp-1);
   border-radius: calc(var(--r-md, 8px) / 2);
   background: var(--fill2, rgba(127, 127, 127, 0.14));
 }
@@ -61,6 +77,11 @@
   white-space: pre;
   tab-size: 2;
 }
+/* The copy button stays put while a long line scrolls under it. */
+.term .chatview .md .md-codewrap { position: relative; }
+.term .chatview .md .md-codecopy { position: absolute; inset: var(--sp-1) var(--sp-1) auto auto; border-radius: var(--r-sm); background: linear-gradient(var(--fill2), var(--fill2)), var(--term-bg); opacity: 0; }
+.term .chatview .md .md-codewrap:is(:hover, :focus-within) .md-codecopy { opacity: 1; }
+@media (hover: none) { .term .chatview .md .md-codecopy { opacity: 1; } }
 .term .chatview .md .md-code code {
   display: block;
   padding: 0;
@@ -69,12 +90,12 @@
   font-size: inherit;
   white-space: inherit;
 }
-.term .chatview .md li > .md-code { margin: var(--sp-2, 8px) 0; }
+.term .chatview .md li > .md-codewrap > .md-code { margin: var(--sp-2, 8px) 0; }
 .term .chatview .md .md-lang {
   display: block;
   margin-bottom: var(--sp-2, 8px);
   color: var(--ink2, inherit);
-  font-size: 0.85em;
+  font-size: 85%;
   user-select: none;
 }
 
@@ -95,10 +116,12 @@
 
 .term .chatview .md .md-tablewrap {
   margin: 0 0 var(--sp-3, 12px);
+  padding-bottom: var(--sp-1); /* the scroll bar's own room, under the last row */
   overflow-x: auto;
 }
 .term .chatview .md .md-table {
   border-collapse: collapse;
+  width: max-content; /* wide tables scroll sideways: squeezed into a narrow pane their words stood one to a line */
   min-width: 100%;
   font-size: var(--fs-sm, 0.875em);
   overflow-wrap: normal;
@@ -109,7 +132,9 @@
   border-bottom: 1px solid var(--hair, rgba(127, 127, 127, 0.25));
   text-align: left;
   vertical-align: top;
+  max-width: 24em;
 }
+.term .chatview .md .md-table :is(th, td):last-child { padding-right: 0; }
 .term .chatview .md .md-table th {
   font-weight: 600;
   color: var(--ink2, inherit);
@@ -125,7 +150,7 @@
 .term .chatview .md a:focus-visible {
   outline: 2px solid var(--focus-ring, currentColor);
   outline-offset: 2px;
-  border-radius: 2px;
+  border-radius: var(--r-2xs);
 }
 
 .term .chatview .md del { color: var(--ink2, inherit); }

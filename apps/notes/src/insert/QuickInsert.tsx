@@ -224,7 +224,7 @@ function rowsHeight(el: HTMLElement | null): number {
 }
 
 /** After a longer insert, bring the caret's line back into the box when it went below or above it. */
-function reveal(ta: HTMLTextAreaElement): void {
+export function reveal(ta: HTMLTextAreaElement): void {
   const at = caretBox(ta, ta.selectionStart), box = ta.getBoundingClientRect();
   if (at.bottom > box.bottom) ta.scrollTop += at.bottom - box.bottom + box.height / 4;
   else if (at.top < box.top) ta.scrollTop -= box.top - at.top + box.height / 4;

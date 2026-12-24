@@ -184,7 +184,7 @@ describe("the day's list", () => {
     cairnState.value = { ...emptyCairn(), stones: [keptStone()] };
     labCairn.value = true;
     renderDesk();
-    expect(root.querySelector(".next-thing-title")?.textContent).toBe("Pick up Launch plan");
+    expect(root.querySelector(".next-thing-title")?.textContent).toBe("Continue Launch plan");
     expect(root.querySelector("[data-kind=stone]")).toBeNull();
   });
 

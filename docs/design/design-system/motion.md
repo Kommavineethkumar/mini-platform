@@ -155,6 +155,14 @@ motion is off, and when the window is hidden. Used for light/dark, another theme
 **A value that changed**: `useBump(ref, value)` from `@mini/kit` pops the element once when `value` changes (never on
 first paint). Reduced motion dips its opacity instead. For badges and counts.
 
+A count in digits rolls instead (`roll.tsx`): `RollingNumber` moves only the characters that changed, up when the number grew
+and down when it shrank, 0.6em and never more than 12 px, so large type moves as little as a badge. `Chip`'s `count` and
+`PageHead`'s `count` do this by themselves (`RollingTally`), but only as the answer to a press: a count that a sync or a
+search changed is simply the new count.
+
+**A note that something went wrong**: `ErrorNote` rises in over `--dur-enter` as `Banner` does (`mini-line-in`, 3 px).
+Reduced motion keeps the fade.
+
 **Things that change place**: `useFlip` (`flip.ts`) moves rows from where they were to where they are (sidebar order,
 tab strip, toasts restacking). `Segmented` and `Tabs` slide their own indicator.
 
@@ -204,6 +212,9 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Apps (Agent, Notes, Files, Portal, Capital, Check-in, Recipes, Team Board, Moldable) | the panel under a tab or section switch, another note, another previewed file, a wizard step settle (the small step) | none | never on first paint or a refresh |
 | Rows of an app's list (Notes, Files and its Trash, Vault, Recipes and routines, Capital's backlog, Check-ins, Terminal's profiles and agent commands, the Editor's open files, the Dashboard's suggestions) | settle in, after `--dur-fast` | a copy fades where the row stood, `--dur-exit` | the rest slide (`useListMotion`); only as the answer to a press |
 | Board (columns, table, timeline, milestones, inbox) | a new card or row settles in | a card that is deleted fades where it stood; a table row is simply gone | the cards around it slide (`useListMotion`). A card that changes column flies there as a copy above the board, and one let go by the mouse lands from the pointer (`apps/teamboard/src/boardMotion.ts`). Other filters: the columns stay, what they hold settles. The filters row pushes the view down with a slide. A task given another day slides to it. A step in the Milestones sheet settles inside the sheet |
+| Schedule (week, day, month, agenda, river) | an added event settles in; another week, day or month settles from a dimmed grid (it never goes blank), another view with the small step | a deleted event fades where it stood | an event moved to another time or day travels there, also in the Agenda; a drag draws itself and nothing follows it |
+| Focus | the stage settles, the small step, when the person starts, finishes or cancels a block, not when a block runs out; a finished block settles into Recent focus | none | what stands under the stage slides to its new place; another length rolls its digits |
+| Portal: requests to decide (Approvals, workspace and project access, devices, blocked decisions, Needs you), members, invitations, seats and access reviews, projects, check-ins, milestones, shared items, team bots, conversations | settle in | a copy fades where the row stood; a table row is simply gone | the rest slide (`Rows` and `TableRows` in `apps/portal/src/moves.tsx`); the panel beside a list settles on the next request; tabs and switches inside a section settle their panel; a message you send settles into the log; waiting counts pop |
 | Look panel | fade and grow from its button | shrinks back toward it | a bottom sheet under 720 px: leaves downwards |
 | Activity card (island) | grows from the pill | shrinks back to it | |
 | Toasts | rise in, restack with FLIP, leave | fade out | unchanged |
@@ -222,6 +233,9 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Buttons, icon buttons | shrink to `--press-scale` on press | | rows, segments, tabs, boxes and switches change colour instead |
 | Tooltip (icon-only controls) | fades in by opacity, `--dur-fast`, after 500 ms rest or at once on keyboard focus | none | no fade under reduced and off; the system `title` over a native page |
 | Badges and counts | pop once when the number changes | | sidebar app badge, pinned-item badge, inbox badge |
+| The count on a filter chip or beside a page's title | the digits that changed roll in | none | only after a press, never while typing |
+| An error note in a form or a page (`ErrorNote`) | rises in 3 px, `--dur-enter` | none | as a Banner; reduced keeps the fade |
+| A copy button (`IconSwapButton`: replies in the Terminal and the menu bar, the Agent's code, tables and commands) | the icon turns into a tick, and back after a moment | | |
 | Drag and drop | existing lift, drop zones, settle | | unchanged |
 | First run | steps slide in the direction of travel, lines stagger | | unchanged |
 
@@ -238,7 +252,7 @@ each case; none of it needs the library (see § 8).
 | Origin-aware popovers (Radix and Base UI examples) | `Popover` transform origin | A menu that grows from its button is tied to it; one that grows from its own corner after being flipped by the window edge is not. |
 | Shared-element indicator (`layoutId` tabs, the "X tab bar" post) | already in `Segmented` and `Tabs` | Kept as it is. |
 | Layout animation for reorder (`Reorder`, `layout`) | already in `useFlip` | Kept as it is. |
-| Number and count changes (`AnimateNumber`, "characters remaining") | `useBump` | A badge that changes while the eye is elsewhere is easy to miss. One pop, no rolling digits: Mini's counts are one or two digits and are announced to assistive technology as text. |
+| Number and count changes (`AnimateNumber`, "characters remaining") | `useBump` | A badge that changes while the eye is elsewhere is easy to miss. One pop for a badge; a count in a control the person just used rolls (`RollingNumber`), and stays plain text at rest so it is announced as the number. |
 | Press feedback (`whileTap` scale) | already in the kit's press scale | Kept. Controls that scale shrink to `.97` through one token; rows, segments, tabs, checkboxes, radios and switches change colour instead, so small labels and sliding indicators stay put. Sharpness of 13 px labels while pressed is checked in the desktop app. |
 | Theme switch as one transition (View Transitions examples) | `crossfade()` | Changing theme repainted the window in one frame, which reads as a flash, worst from dark to light. A 240 ms cross-fade reads as "the same window, restyled". |
 | Checkbox tick (Forms examples) | `mini-tick` | Confirms the press at the point of the press. Opacity and scale on an 11 px glyph. |
@@ -258,7 +272,7 @@ each case; none of it needs the library (see § 8).
 | A gliding selection highlight in lists | The sidebar can hold 60 rows of mixed height in groups that open and close; a highlight that travels across them draws the eye to the journey, not the destination, and the row's own colour change is already immediate. |
 | Hold to confirm, swipe actions with springs, confetti, ripples | Gestures and rewards Mini does not have. |
 | A slide or curtain when a page opens (Library, Themes, Settings, Requests) | The page is what the person asked for; anything in front of it is a wait. The pane it opens in settles (see "Settling"), which holds nothing back. |
-| Rolling digits for counts | See "Number and count changes" above. |
+| Rolling digits for a count that changes by itself | The eye is elsewhere then. A count rolls only as the answer to a press (see "A value that changed" in section 4). |
 | Skeleton shimmer handover as a view transition | Mini's loading states are short and already cross-fade; a named view transition per card costs a snapshot each. |
 
 ## 7. Frames and theme packs

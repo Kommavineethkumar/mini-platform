@@ -37,7 +37,8 @@ sentence the model can act on, so it goes to a repair turn like any other.
 empty number, date or link is `null`, an empty list is `[]`. A link holds the other record's id.
 
 Each record is one key of the app's own storage, `tb:<table>:<id>`, outside `ls:`. Two writers never rewrite one list, so
-the Agent adding a lead and the person adding another cannot lose either. The later change to the *same* record wins.
+the Agent adding a lead and the person adding another cannot lose either. The later change to the *same* record wins, except in a form that says what the record was when it opened
+(`update(id, values, opened)`): fields the person left alone stay as they are now.
 
 ## In the page
 
@@ -79,3 +80,17 @@ Because records change from outside the page, an app works out totals from the r
 
 - Rules between fields ("closed needs a date"): the page checks those for its own form; the Agent's change does not run them.
 Functions the app offers the Agent (convert an amount, draft an invoice) are tools: `builder-app-tools.md`.
+
+## Files
+
+A field of type `file` keeps a picture or a document with its record: a receipt, a photo of the item, a signed form. The record holds
+`{ id, name, type, size }`; the file is a data address in its own key, `fl:<id>:<n>` (in pieces, since one value holds 1 MB), so reading a table never reads its pictures
+(`core/app/files.ts`).
+
+- `await mini.keepFile(file)` reads the file the person picked. A photo over 400 KB is drawn again as a JPEG of at most 1600 pixels.
+  Anything over 2 MB after that is refused in a sentence. `await mini.fileUrl(kept)` gives the address for an `<img>` or a download.
+- It is written when a record that names it is saved, so a cancelled form leaves nothing. A file no record names goes when the app
+  opens a day or more later, so Undo still finds it. Nothing is cleaned up in an app whose records were ever shared.
+- The Agent and other apps read a file's name, type and size. They cannot read its content or set one, so a file field is never
+  required.
+- Shared records carry only the note of the file. The file stays on the computer of who added it, and a teammate is told so.

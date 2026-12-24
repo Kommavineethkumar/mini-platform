@@ -124,7 +124,12 @@ fn host_runs_the_personal_portal_and_a_killed_host_leaves_none_behind() {
         assert!(Instant::now() < deadline, "the host did not start the personal portal");
         thread::sleep(Duration::from_millis(100));
     };
-    assert!(profile.path().join("portal-personal").is_dir(), "the personal portal keeps its data under the profile");
+    // The process shows in the table from its start, a moment before it has made its folder.
+    while !profile.path().join("portal-personal").is_dir() {
+        assert!(alive(pid), "the personal portal ended before it made its folder");
+        assert!(Instant::now() < deadline, "the personal portal keeps its data under the profile");
+        thread::sleep(Duration::from_millis(50));
+    }
 
     // SIGKILL: the host gets no chance to stop the portal itself.
     host.0.kill().unwrap();

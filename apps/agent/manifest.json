@@ -2276,6 +2276,22 @@
                   "type": "string",
                   "maxLength": 2000
                 },
+                "card": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "The card of the picture that was changed."
+                },
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "title",
+                    "value",
+                    "note",
+                    "when",
+                    "facts",
+                    "object"
+                  ]
+                },
                 "near": {
                   "type": "array",
                   "maxItems": 20,
@@ -4474,7 +4490,7 @@
       "key": "labsPorthole",
       "type": "boolean",
       "title": "Labs: Porthole",
-      "description": "A card over the message box for each run: the plan as a checklist that fills in as steps finish, a small window onto the page or app it is working in, a short status line, fold and Stop. Off by default; also in Settings › Labs.",
+      "description": "The live preview in the chat follows a run through every app it opens, keeps the places it has been, and stays for a while after the run ends. Without it the preview is there for Browser pages only. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -4502,20 +4518,20 @@
       "key": "labsLiveBoard",
       "type": "boolean",
       "title": "Labs: Live board",
-      "description": "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, and it weighs the changes people make there. Off by default.",
+      "description": "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, with the parts, limits and checks of the work as cards you can change, and it weighs each change. Each chat has a board of its own that only you see, or you pick a shared one. Off by default.",
       "default": false
     },
     {
       "key": "liveBoard",
       "type": "enum",
       "title": "Live board",
-      "description": "When a task gets a board, with Labs: Live board on. Automatic: tasks with several steps. Always: every task. Only when I ask: when you press Draw this on a board.",
+      "description": "When a task gets a board, with Labs: Live board on. Only when I ask: when you switch the chat to Canvas. Automatic: also tasks with several steps. Always: every task.",
       "options": [
         "auto",
         "always",
         "ask"
       ],
-      "default": "auto"
+      "default": "ask"
     }
   ],
   "retention": [

@@ -78,7 +78,7 @@ try {
 
   // 2. ON
   await openLabs(page);
-  await setLab(page, "Mise en place", true);
+  await setLab(page, "Get panes ready for a meeting", true);
   await shot(page, "mise-4-labs-on");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(500);
@@ -122,7 +122,7 @@ try {
 
   // 4. OFF again
   await openLabs(page);
-  await setLab(page, "Mise en place", false);
+  await setLab(page, "Get panes ready for a meeting", false);
   await page.keyboard.press("Escape");
   await page.waitForTimeout(500);
   await openLayout(1); await openLayout(2);

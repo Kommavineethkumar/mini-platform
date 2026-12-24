@@ -7,6 +7,7 @@ import { useSession } from "../session";
 import { bare, workspaceDisplayNames } from "../util";
 import { MembershipEditor } from "./Memberships";
 import "./admin.css";
+import { Panel } from "../moves";
 
 function CellView({ cell, role, perm }: { cell: Cell; role: string; perm: string }) {
   const label = `${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}: ${cell === "yes" ? "allowed" : cell === "no" ? "not allowed" : cell === "scoped" ? "allowed in the scope they manage" : "allowed if the organisation policy says so"} for ${perm}`;
@@ -98,6 +99,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <Select label="Workspace" value={ws} options={list.map((w) => ({ value: bare(w.id), label: labels.get(w.id) ?? w.name }))} onChange={(v) => { setWs(v); setProject(""); }} />
           <Segmented label="Level" value={level} onChange={setLevel} items={[{ value: "workspace", label: "Workspace members" }, { value: "project", label: "Project members" }]} />
+          <Panel shows={level}>
           {level === "project" && (
             <Async res={projects} rows={1} isEmpty={({ rows }) => rows.length === 0} empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>This workspace has no projects.</div>}>
               {({ rows }) => <Select label="Project" value={project} options={rows.map((p) => ({ value: bare(p.id), label: p.name }))} onChange={setProject} />}
@@ -105,6 +107,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
           )}
           {level === "workspace" && ws && <MembershipEditor key={ws} kind="workspace" id={ws} editable={editable} />}
           {level === "project" && selected && <MembershipEditor key={project} kind="project" id={project} editable={editable} />}
+          </Panel>
         </div>
       )}
     </Async>

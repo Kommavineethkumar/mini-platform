@@ -2,9 +2,10 @@
 // scrollback (chatView.ts turns it into messages) and types what the person writes into the same shell, so nothing runs
 // that the terminal would not run. Switching back shows the terminal exactly as it is.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button, Icon, IconButton, IconSwapButton } from "@mini/kit";
 import type { AgentInfo } from "./agents";
 import { statusText } from "./agents";
+import { copyToClipboard } from "./live";
 import { composeInput, parseTranscript, type ChatItem } from "./chat-view";
 import { parseClaudeJsonl } from "./chatTranscript";
 import { choiceQuestion, parseChoices, type Choice } from "./chatChoices";
@@ -33,10 +34,6 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   const stick = useRef(true);
   // Scrolled up to read: new messages no longer pull the view down, and a button offers the way back.
   const [away, setAway] = useState(false);
-  const [copied, setCopied] = useState(-1);
-  const copy = (i: number, text: string) => {
-    void navigator.clipboard?.writeText(text).then(() => { setCopied(i); setTimeout(() => setCopied((c) => (c === i ? -1 : c)), 1500); }, () => {});
-  };
   const toLatest = () => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; stick.current = true; setAway(false); };
   const source = useRef(p.source);
   source.current = p.source;
@@ -102,17 +99,20 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
           {shown.map((it, i) => it.kind === "user"
             ? <div key={i} class="chat-msg user"><div class="chat-bubble">{it.text}</div></div>
             : it.kind === "tool"
-              ? (
-                <details key={i} class="chat-tool">
-                  <summary><Icon name="term" size={12} /><span>{it.text}</span></summary>
-                  {it.detail && <pre>{it.detail}</pre>}
-                </details>
-              )
+              ? it.detail
+                ? (
+                  <details key={i} class="chat-tool">
+                    <summary class="chat-toolrow"><Icon name="term" size={12} /><span class="chat-toolname">{it.text}</span><span class="chat-toolopen"><Icon name="right" size={12} /></span></summary>
+                    <pre>{it.detail}</pre>
+                  </details>
+                )
+                // Nothing came back to show, so there is nothing to open.
+                : <div key={i} class="chat-tool"><div class="chat-toolrow"><Icon name="term" size={12} /><span class="chat-toolname">{it.text}</span></div></div>
               : it.kind === "assistant"
                 ? (
                   <div key={i} class="chat-msg assistant">
                     <div class="chat-text"><Markdown text={it.text} /></div>
-                    <span class="chat-copy"><IconButton icon={copied === i ? "check" : "copy"} label={copied === i ? "Copied" : "Copy this reply"} size={14} onClick={() => copy(i, it.text)} /></span>
+                    <span class="chat-copy"><IconSwapButton icon="copy" activeIcon="check" label="Copy this reply" activeLabel="Copied" size={14} onClick={() => copyToClipboard(it.text)} /></span>
                   </div>
                 )
                 : <div key={i} class={`chat-msg ${it.kind}`}><div class="chat-text">{it.text}</div></div>)}
@@ -136,8 +136,8 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
           )}
         </div>
       </div>
-      {away && <span class="chat-latest"><Button size="sm" icon="down" onClick={toLatest}>Latest</Button></span>}
       <form class="chat-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        {away && <span class="chat-latest"><Button size="sm" icon="down" onClick={toLatest}>Latest</Button></span>}
         <div class="chat-field">
           <textarea ref={box} rows={1} value={draft} disabled={p.ended} aria-label={`Message ${name}`}
             placeholder={p.ended ? "This session has ended" : p.agent ? `Reply to ${name}…` : "Type a command or a message…"}
@@ -149,10 +149,10 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
               else if (e.key === "ArrowUp" && !draft && lastMine()) { e.preventDefault(); setDraft(lastMine()); }
             }} />
           {working && !draft.trim()
-            ? <IconButton icon="stop" label="Stop" onClick={() => p.source.type("\x1b")} />
-            : <IconButton icon="up" label="Send" disabled={p.ended || !draft.trim()} onClick={send} />}
+            ? <span class="chat-go" data-stop><IconButton icon="stop" size={10} label="Stop" onClick={() => p.source.type("\x1b")} /></span>
+            : <span class="chat-go"><IconButton icon="up" label="Send" disabled={p.ended || !draft.trim()} onClick={send} /></span>}
         </div>
-        <p class="chat-hint"><kbd>Enter</kbd> to send · <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line</p>
+        {!p.ended && <p class="chat-hint"><kbd>Enter</kbd> to send · <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line</p>}
       </form>
     </section>
   );

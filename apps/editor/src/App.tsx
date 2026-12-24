@@ -13,14 +13,16 @@ import { saveFailureCard, type SaveFailureCard } from "./saveFailure";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
 import { fileIcon } from "./fileIcon";
+import { FileName } from "./fileName";
 import { explain, fsx, indexFiles, isNoWorkspace, isNotText, isTemporaryFolderRead, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
 import { useLabSwitch } from "./labSwitch";
+import { LazyLinesPanel, useLines } from "./lines/useLines";
 import { LazyParts } from "./parts/LazyParts";
 import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
-import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
+import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, folderHints, isMarkdownPath, join, kindLabel, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
@@ -59,6 +61,11 @@ import { isGridPath, keepLineEndings } from "./grid/eol";
 import { labSwitchOn } from "./labSwitch";
 import { fileMarks, marksTeller, type MarksTeller } from "./placeMarks";
 import { useBeside } from "./beside/useBeside";
+import { FileMenu, useFileMenu } from "./twofiles/FileMenu";
+import { useTwoFiles } from "./twofiles/useTwoFiles";
+import { ProblemCount } from "./problems/ProblemCount";
+import { useProblems } from "./problems/useProblems";
+import { useReplaceFiles } from "./replace/useReplaceFiles";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
@@ -67,6 +74,8 @@ const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.Quick
 const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
 /** Write beside the preview (Labs, ./beside): loads the first time Both shows. */
 const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) => m.BesidePane));
+/** Keep a second file in view (Labs, ./twofiles): loads the first time a file is kept beside. */
+const LazySecondFile = lazyModule(() => import("./twofiles/SecondFile").then((m) => m.SecondFile));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
 const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; stain?: readonly StainMark[] }>(() => import("./markdown").then((m) => function Markdown({ text, onLink, stain }) {
   const link = useRef(onLink);
@@ -186,6 +195,8 @@ export function App() {
   /** Go to a part of the file (Labs): the file whose list is open (parts/PartsList.tsx). */
   const partsLab = useLabSwitch("labsParts"), partsOn = useRef(partsLab); partsOn.current = partsLab;
   const [parts, setParts] = useState<string | null>(null);
+  /** Lines you can work with (Labs, ./lines): its panel over the text, and what it did, for the status bar. */
+  const lines = useLines(active, quick || find !== null || parts !== null);
   const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean; error?: string }>({ files: [], truncated: false, loading: false });
   const [newFile, setNewFile] = useState<{ name: string; dir: string } | null>(null);
   const newFileJob = useRef<symbol | null>(null);
@@ -281,6 +292,8 @@ export function App() {
   /** See what you changed (Labs, ./changes): the text each open file started from, and the marks where it differs now. */
   const textShows = useRef(false);
   const changes = useChanges(view, activeRef, active, textShows);
+  /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front. */
+  const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name);
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
   const fileRefs = useRef(new FileRefs());
   /** Living seams (labs): what landed here from another pane and what was lifted out of here, followed through this pane's edits (seams.ts). */
@@ -382,6 +395,8 @@ export function App() {
       cursor.total(v.state.doc.lines);
       gridLink.changed();
       beside.edited();
+      two.edited();
+      problems.edited();
     },
     onSelection: (v: EditorView) => {
       const m = v.state.selection.main, l = v.state.doc.lineAt(m.head);
@@ -400,6 +415,10 @@ export function App() {
     onQuickOpen: () => { void openQuick(); },
     onFormat: () => { formatDocument(); },
   });
+
+  /** Keep a second file in view (Labs, ./twofiles): a file beside the one being edited, read only. */
+  const two = useTwoFiles({ area: bodyRef, tabs, taken: folderGone, view, active: activeRef, docOf: (p) => stateOf(p)?.doc });
+  const fileMenu = useFileMenu(two);
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
     const seq = contextSeq.current;
@@ -943,6 +962,7 @@ export function App() {
   const checkExternal = useCallback((): Promise<void> => {
     if (takenRef.current.includes(FOLDER_CAP)) return Promise.resolve(); // nothing is read from a folder taken back on the map
     const seq = contextSeq.current;
+    two.check();
     return flights.run("external", async () => {
       const targets = tabsRef.current.filter((t) => t.kind === "text" && !t.draft);
       await Promise.all(targets.map(async (t) => {
@@ -1066,7 +1086,7 @@ export function App() {
         const clean = current.doc.eq(state.doc);
         store.created(wsRef.current, path);
         states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc); changes.begin(path, state.doc);
-        seamFollow.current.rename(draftPath, path);
+        seamFollow.current.rename(draftPath, path); two.renamed(draftPath, path);
         tabsRef.current = tabsRef.current.map((t) => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t);
         setTabs(tabsRef.current);
         if (activeRef.current === draftPath) { activeRef.current = path; setActive(path); }
@@ -1230,6 +1250,15 @@ export function App() {
       buffers: new Map(tabsRef.current.filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
     }, stale);
   };
+
+  /** Replace in every file (Labs, ./replace): the open files' half of it, given to Find in files while the switch is on. */
+  const replaceFiles = useReplaceFiles({
+    view, front: activeRef, tabs: tabsRef, states, saved, saves, seq: contextSeq, folderTaken, patchTab,
+    keepDraft: (p) => { const ws = wsRef.current; saver.schedule(ws, p, () => draftSource(ws, p)); },
+    dropDraft: (p) => saver.discard(wsRef.current, p),
+    saving: () => setSaving(new Set(saves.current.keys())),
+    after: (paths) => { setRev((r) => r + 1); if (paths.some((p) => pinsRef.current.has(p))) void act.current.refreshPlaces(); },
+  });
 
   const pickResult = (t: ResultTarget) => { void openFile(t.path, { line: t.line, column: t.column }).catch(() => {}); };
 
@@ -1884,7 +1913,7 @@ export function App() {
   // Edits made elsewhere (the agent, a terminal) show up as they happen: the host reports changes in the folders of the open
   // files, the workspace root and the expanded tree folders, and the same pass that runs on returning to the app reads them. The pass is the one the person would otherwise
   // have to trigger by switching away and back.
-  const followedFolders = useMemo(() => JSON.stringify(followSet(tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), expanded)), [tabs, expanded]);
+  const followedFolders = useMemo(() => JSON.stringify(followSet([...tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), ...two.folder], expanded)), [tabs, expanded, two.folder]);
   const liveWatches = useRef<ReturnType<typeof watchFolders> | null>(null);
   /** `listingMoved`: a file appeared or went in a watched folder, so the tree and the file index are stale too. */
   const onWatched = useRef<(listingMoved: boolean) => void>(() => {});
@@ -1967,7 +1996,7 @@ export function App() {
   const showEditor = isText && shown === "edit";
   const picked = view.current?.state.selection.main;
   const runnable = showEditor && (moreMenu || addOnMenu) ? rowsNow(addOnRows, !!picked && picked.to > picked.from) : [];
-  const both = showEditor && isMd && beside.offered && beside.chosen;
+  const both = showEditor && isMd && beside.offered && beside.chosen && !two.second; // two sides at most: the kept file, or the page
   const pinnedNow = !!tab && pins.has(tab.path);
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned file this pane shows, so going back to it opens here.
   useGravityPlace(pinnedNow && tab ? tab.path : null, gravityLab);
@@ -2042,6 +2071,7 @@ export function App() {
 
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
+  const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
   const dirtyTab = tab?.dirty;
   textShows.current = showEditor;
   const closingTab = tabs.find((t) => t.path === confirmClose?.path), closingName = closingTab?.name ?? "file";
@@ -2067,6 +2097,7 @@ export function App() {
       // Edit opens at the cell the grid was on.
       if (next === "edit") requestAnimationFrame(() => { const v = view.current, core = loadedEditorCore(); if (v && core) v.dispatch({ effects: core.EditorView.scrollIntoView(v.state.selection.main.head, { y: "center" }) }); });
     }
+    if (next === "both" && two.path) two.close(); // its place is taken by the page
     if (isMd && beside.offered && (next === "both" || next === "edit")) beside.choose(next === "both");
     setMode(next === "table" || next === "both" ? "edit" : next);
   };
@@ -2153,12 +2184,12 @@ export function App() {
       {/* Over the file while the drawer is open: a press beside the list puts it away, as with any menu. */}
       {showTree && compact && <button type="button" class="tree-scrim" tabIndex={-1} aria-label="Close the file list" onClick={() => setShowTree(false)} />}
       {showTree && (
-        <aside class="tree-col" onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" data-mini-region="file-tree" data-mini-region-label="File explorer">
+        <aside class="tree-col" onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" onContextMenu={fileMenu.onMenu} data-mini-region="file-tree" data-mini-region-label="File explorer">
           <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><span class="grow">Files</span>
             <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner /> Loading files…</div>}
+          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
         </aside>
       )}
 
@@ -2178,14 +2209,14 @@ export function App() {
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
-          <div ref={tabStrip} class="tabs" role="tablist" aria-label="Open files" onWheel={(e) => {
+          <div ref={tabStrip} class="tabs" role="tablist" aria-label="Open files" onContextMenu={fileMenu.onMenu} onWheel={(e) => {
             // The strip has no scrollbar, and an ordinary mouse wheel only turns up and down. On Windows the kit does this for every strip (windowsPointer.ts).
             if (platformKind() !== "windows" && e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
           }} data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
               <div key={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}
                 onAuxClick={(e) => { if (e.button === 1 && platformKind() === "windows") { e.preventDefault(); closeTab(t.path); } }}>
-                <button type="button" class="name" title={t.path} onClick={() => activate(t.path)}><Icon name={fileIcon(t.name)} size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="name" title={t.path} onClick={() => activate(t.path)}><Icon name={fileIcon(t.name)} size={12} /><span class="tn"><FileName name={t.name} /></span>{hints.has(t.path) && <span class="td">{hints.get(t.path)}</span>}{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}
@@ -2218,10 +2249,12 @@ export function App() {
           setReview(null);
         }} /></div>}
 
-        <div ref={bodyRef} class={both ? "body beside" : "body"} style={both ? { "--beside-part": beside.part } : undefined} data-mini-region="editor-area" data-mini-region-label="Editor area">
+        <div ref={bodyRef} class={two.second ? "body beside two" : both ? "body beside" : "body"} style={two.second ? { "--beside-part": two.part } : both ? { "--beside-part": beside.part } : undefined} data-mini-region="editor-area" data-mini-region-label="Editor area">
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} data-mini-region="off" />
           {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} />}
-          {tab && tab.kind !== "text" && <div class="center"><Empty icon="file" title={tab.name} sub={tab.note} /></div>}
+          {two.second && <LazySecondFile file={two.second} two={two} front={active} onSwap={() => void two.swap(openFile)} onClose={() => { two.close(); view.current?.focus(); gridLink.focus(); }} />}
+          {tab && tab.kind !== "text" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
+            action={<Button size="sm" icon="folder" onClick={() => mini.ui.openView({ app: "dev.mini.files", view: "main", params: { path: tab.path } })}>Open in Files</Button>} /></div>}
           {!tab && (
             <div class="center"><div class="welcome">
               <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
@@ -2242,7 +2275,7 @@ export function App() {
                     <h3 class="welcome-rh">Recent</h3>
                     {recentShown.files.map((f) => (
                       <Button key={f.path} kind="ghost" size="sm" icon={fileIcon(basename(f.path))} class="welcome-rf" title={f.path} onClick={() => void openFile(f.path).catch(() => {})}>
-                        <span class="welcome-rn">{basename(f.path)}</span>{dirname(f.path) && <span class="welcome-rd">{dirname(f.path)}</span>}
+                        <span class="welcome-rn"><FileName name={basename(f.path)} /></span>{dirname(f.path) && <span class="welcome-rd">{dirname(f.path)}</span>}
                       </Button>
                     ))}
                   </nav>
@@ -2266,14 +2299,14 @@ export function App() {
             <div class="ed-pane">
               <div class="pane-bar">
                 <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }]} value={diffBase} onChange={setDiffBase} />
-                <span class="what">{diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
+                <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
                 <span class="grow" />
                 {diffRows.length > 0 && <span class="num"><span class="add">+{stats.added}</span> <span class="del">−{stats.removed}</span></span>}
               </div>
               <div class="pane-body">
                 {diffBase === "saved" ? (
                   unsaved.length ? <LazyDiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
-                ) : !cp || "loading" in cp ? <div class="center"><Spinner /></div>
+                ) : !cp || "loading" in cp ? <div class="center"><Spinner color="var(--muted)" /></div>
                   : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`}
                       action={<Button size="sm" icon="refresh" onClick={() => {
                         if (retriedCheckpoint.current === cp || activeRef.current !== cp.path) return;
@@ -2288,7 +2321,8 @@ export function App() {
           )}
 
           {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => setParts(null)} />}
-          {showEditor && sel && !quick && !parts && find === null && (
+          {lines.open && showEditor && view.current && <LazyLinesPanel view={view.current} onDone={lines.say} onClose={lines.close} />}
+          {showEditor && sel && !lines.open && !quick && !parts && find === null && (
             <Toolbar roving={false} surface role="toolbar" label="Ask Agent about the selection" class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
               <Icon name="agent" size={13} /><span class="what">{sel.from === sel.to ? `Line ${sel.from}` : `Lines ${sel.from}–${sel.to}`}</span>
               {ASK_KINDS.map((k) => <ToolbarButton key={k.kind} size="sm" kind="ghost" title={k.hint} onClick={() => void ask(k.kind)}>{k.label}</ToolbarButton>)}
@@ -2296,12 +2330,12 @@ export function App() {
           )}
 
           {dryRun && <BarDryRunView run={dryRun} />}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
-          {find !== null && <LazyFindInFiles initial={find} run={runSearch} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {find !== null && <LazyFindInFiles initial={find} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
         <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title={platformKind() === "windows" ? `UTF-8, ${crlf.current.has(tab.path) ? "Windows (CRLF)" : "Unix (LF)"} line endings` : "UTF-8"}>{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span><ChangeCount changes={changes} /></> : shown === "table" ? <GridStatus link={gridLink} /> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title={platformKind() === "windows" ? `UTF-8, ${crlf.current.has(tab.path) ? "Windows (CRLF)" : "Unix (LF)"} line endings` : "UTF-8"}>{kindLabel(tab.name, tab.lang)}</span><ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} />{lines.said && <span class="sb lines-said">{lines.said}</span>}</> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
@@ -2315,17 +2349,22 @@ export function App() {
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
         </Popover>
       )}
+      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} onOpen={onTreeOpen} onCloseTab={closeTab} onClose={fileMenu.close} />}
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={248} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
           {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
+          {showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}
+          {lines.on && showEditor && isText && <MenuItem onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}
           {showEditor && changes.on && changes.count.now() > 0 && <>
             <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>
             <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
             <MenuItem onClick={() => { setMoreMenu(null); changes.beginHere(); }}>Start again from here</MenuItem>
           </>}
+          {two.on && tab && two.path !== tab.path && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.keep(tab.path); view.current?.focus(); }}>Keep this file beside</MenuItem>}
+          {two.path && (!two.wide || two.path === tab?.path) && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.close(); }}>Close {two.name} beside</MenuItem>}
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
           {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const p = tab.path; void copyText(p).then((ok) => { if (ok) mini.ui.toast("Copied the file's path"); else mini.ui.toastError("Could not copy the path. Your browser did not allow it."); }); }}>Copy path</MenuItem>}
           {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const n = tab.name; void copyText(n).then((ok) => { if (ok) mini.ui.toast("Copied the file's name"); else mini.ui.toastError("Could not copy the name. Your browser did not allow it."); }); }}>Copy file name</MenuItem>}

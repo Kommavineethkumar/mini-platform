@@ -5,7 +5,7 @@ import { measure, measureWords } from "./measure";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
 import { aimPort } from "./ports";
-import { setFinger, setHover } from "./handleHover";
+import { setFinger, setHover, setShapeUnder } from "./handleHover";
 import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
 import type { PresentState } from "./slides";
@@ -104,6 +104,8 @@ export interface PointerHost {
   setSelection(ids: ShapeId[]): void;
   setEditing(id: ShapeId | null): void;
   setDraft(text: string): void;
+  /** Opens a card's own editor; false when the shape is no card (its text is then typed as any shape's). */
+  editCard?(id: ShapeId): boolean;
   keepConflictingText?(text: string, reason: "changed" | "removed"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
@@ -354,6 +356,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const dispatch = (input: Input) => {
     const { mode, store, toolRef, selRef, vpRef, roomRef, snapper, snapKeys, mind, setDraft, setEditing, invalidate } = hostRef.current;
     const before = mode.current;
+    // A session board's card is fields, not one text: it has an editor of its own (CardEditor.tsx).
+    if (input.type === "edit" && before.kind === "idle" && hostRef.current.editCard?.(input.id)) return;
     const layout = store.current;
     if (before.kind === "dragging") {
       const reviewed = dragStart.current;
@@ -511,7 +515,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       ct.room = room;
     }
     // The pointer left the board: no handle is under it any more.
-    if (cursor === null) hover(null);
+    if (cursor === null) { hover(null); overShape(null); }
     if (cursor === null || !room) { room?.setPresence({ cursor: null }); return; }
     const now = performance.now();
     const wait = CURSOR_THROTTLE_MS - (now - ct.last);
@@ -694,7 +698,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   };
   const onPointerMove = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchMove(e)) return;
-    const { mode, store, canvasRef } = hostRef.current;
+    const { mode, store, canvasRef, spaceDown, toolRef, vpRef, annotating } = hostRef.current;
     const screen = local(e), at = toWorld(screen);
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     const m = mode.current;
@@ -712,11 +716,14 @@ export function usePointerInput(host: PointerHost): PointerApi {
     setMeasureHot(at, e.altKey);
     const turning = now.kind === "idle" && !grip && !sprouting ? turnUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
     setTurnHot(turning);
-    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing ? "copy" : sprouting ? "pointer" : turning ? "grab" : "";
+    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing ? "copy" : sprouting ? "pointer" : turning || spaceDown.current ? "grab" : "";
     const el = canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
     // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
     if (now.kind === "idle" || now.kind === "resizing") hover(now.kind === "resizing" ? now.handle : grip?.handle ?? null);
+    // The shape a press would select is outlined faintly; not for a finger, nor while something else is under the pointer.
+    const free = now.kind === "idle" && !cursor && toolRef.current === "select" && e.pointerType !== "touch" && !annotating.current.picking;
+    overShape(free ? hitTest(store.current, at.x, at.y, 3 / vpRef.current.zoom) : null);
   };
   /** Sprout (Labs): the "+" under canvas point `at`, when the switch is on and the select tool is idle on one shape. */
   const sproutUnder = (at: { x: number; y: number }, wide: boolean): Dir | null => {
@@ -796,6 +803,10 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const hover = (handle: Handle | null) => {
     const { mode, invalidate } = hostRef.current;
     if (setHover(mode, handle, performance.now())) invalidate();
+  };
+  const overShape = (id: ShapeId | null) => {
+    const { mode, invalidate } = hostRef.current;
+    if (setShapeUnder(mode, id)) invalidate();
   };
   const onPointerUp = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchUp(e)) return;

@@ -14,6 +14,12 @@ export const ARROW_LISTS = ".sb-openapps, .sb-scroll[data-arrows]";
 export const stopAt = (el: Element): HTMLElement | null =>
   el.matches(LIST_STOPS) ? el as HTMLElement : el.matches("button") ? el.closest(".sb-item, .sb-secrow, .sb-loose")?.querySelector<HTMLElement>(LIST_STOPS) ?? null : null;
 
+/**
+ * Put the keyboard on a stop, with the focus ring. The engine decides on the ring from the last thing it saw in this document, which may
+ * be a click before the keyboard went into an app or a web page; whoever calls this knows it was a key.
+ */
+export const focusStop = (el: HTMLElement | null | undefined, o: FocusOptions = {}): void => { el?.focus({ ...o, focusVisible: true } as FocusOptions); };
+
 /** The stops of a sidebar's lists now, without the ones that are hidden, turned off or only a heading's words. A pulled Kin thread is left out: it has keys of its own. */
 export const stopsOf = (sidebar: ParentNode, lists = LISTS): HTMLElement[] =>
   [...sidebar.querySelectorAll<HTMLElement>(lists)].flatMap((list) => [...list.querySelectorAll<HTMLElement>(LIST_STOPS)])

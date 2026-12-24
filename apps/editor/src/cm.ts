@@ -4,11 +4,12 @@ import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } 
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { gotoLine, highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, type Extension, Prec, type Text } from "@codemirror/state";
-import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from "@codemirror/view";
+import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
 import { matchCount } from "./matchCount";
 import { placeLitExtension } from "./placeLitField";
+import { problemsSlot } from "./problems/problemsField";
 import { rewindGhostExtension } from "./rewindGhostField";
 
 export const langCompartment = new Compartment();
@@ -23,12 +24,18 @@ const theme = EditorView.theme({
   "&": { height: "100%", color: "var(--ink)", backgroundColor: "var(--ed-surface, var(--ground))", fontSize: "calc(12.5px * var(--text-scale))" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: mono, lineHeight: "1.7", overflow: "auto" },
-  ".cm-content": { caretColor: "var(--ink)", padding: "8px 0" },
+  ".cm-content": { caretColor: "var(--ink)", // Room under the last line, so it can be scrolled clear of the bar that comes up over the corner for a selection.
+    padding: "8px 0 calc(56px * var(--text-scale))" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)" },
-  ".cm-gutters": { backgroundColor: "transparent", color: "var(--faint)", border: "none", paddingLeft: "6px" },
-  ".cm-lineNumbers .cm-gutterElement": { padding: "0 var(--sp-1)", minWidth: "30px" },
+  ".cm-gutters": { backgroundColor: "transparent", color: "var(--faint)", border: "none" },
+  // Code scrolled sideways goes under the numbers; they had no ground of their own, so the two were drawn over each other.
+  ".cm-side-scrolled > .cm-gutters": { backgroundColor: "var(--ed-surface, var(--cover))", boxShadow: "var(--bw) 0 0 var(--hair)" },
+  // Wrapped words stop short of the scrollbar.
+  ".cm-lineWrapping .cm-line": { paddingRight: "var(--sp-4)" },
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 var(--sp-1) 0 var(--sp-25)", minWidth: "36px" },
   ".cm-activeLine": { backgroundColor: "var(--hover)" },
-  ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--ink)" },
+  // The band of the current line runs on under its number.
+  ".cm-activeLineGutter": { backgroundColor: "var(--hover)", color: "var(--ink)" },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent) !important" },
   ".cm-selectionMatch": { backgroundColor: "var(--fill2)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "var(--fill2)", outline: "1px solid var(--hair2)" },
@@ -123,6 +130,21 @@ const searchPhrases = EditorState.phrases.of({
   "Go to line": "Go to line", go: "Go",
 });
 
+/**
+ * A text that is only read, beside the one being edited (Labs, twofiles/): the same look, find and go-to-line, and no edits.
+ * It takes the focus, so it scrolls, selects and copies from the keyboard.
+ */
+export function readExtensions(label: string, opts: { wrap?: boolean } = {}): Extension[] {
+  return [
+    lineNumbers(), highlightSpecialChars(), foldGutter({ markerDOM: foldMarker }), drawSelection(), EditorState.allowMultipleSelections.of(true),
+    syntaxHighlighting(highlight), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount, EditorState.tabSize.of(2), theme,
+    EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: "0", "aria-label": label, "aria-readonly": "true" }),
+    langCompartment.of([]), wrapCompartment.of(wrapExtension(!!opts.wrap)),
+    Prec.highest(keymap.of([{ key: "Mod-g", run: gotoLine, preventDefault: true }])),
+    keymap.of([...defaultKeymap, ...searchKeymap, ...foldKeymap]),
+  ];
+}
+
 /** The fold arrow, drawn as the kit's chevron: the font's own ▾ and ▸ came out small and soft at 1x. */
 function foldMarker(open: boolean): HTMLElement {
   const el = document.createElement("span");
@@ -132,6 +154,13 @@ function foldMarker(open: boolean): HTMLElement {
   return el;
 }
 
+/** Marks the editor while its code is scrolled sideways (the numbers then get a ground and an edge, in the theme above). */
+const sideScrolled = ViewPlugin.define((view) => {
+  const look = () => { view.scrollDOM.classList.toggle("cm-side-scrolled", view.scrollDOM.scrollLeft > 0); };
+  view.scrollDOM.addEventListener("scroll", look, { passive: true });
+  return { destroy: () => { view.scrollDOM.removeEventListener("scroll", look); } };
+});
+
 /** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. */
 export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {}): Extension[] {
   return [
@@ -139,10 +168,11 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
     EditorState.tabSize.of(2),
-    theme,
+    theme, sideScrolled,
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),
+    problemsSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

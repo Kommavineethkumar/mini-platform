@@ -129,13 +129,154 @@ describe("off until someone turns it on", () => {
     t.close();
   });
 
-  it("if my records cannot all be copied, sharing stays off", async () => {
+  it("if some of my records are refused, it says so, and they are still here", async () => {
     const o = office(), sam = o.person("sam", "member", { mine: { deals: [{ id: "a", value: { name: "Acme" } }, { id: "b", value: { name: "Beta" } }] } });
     o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "b" && op.op === "set" ? { code: "collab_too_large" } : null);
     const t = await sam.open();
-    await expect(t.share({ copy: true })).rejects.toThrow();
-    expect(t.state()).toMatchObject({ shared: false, using: "mine" });
-    expect(Object.values(o.room("t-deals")?.entries ?? {}).filter((e) => !(e as { tomb?: boolean }).tomb)).toEqual([]);
+    await expect(t.share({ copy: true })).rejects.toThrow(/^Sharing is on, but not all of your records went along: /);
+    expect(t.state()).toMatchObject({ shared: true, using: "team" });
+    expect(sam.mine.rows("deals")).toHaveLength(2);
+  });
+
+  it("if the connection goes while sharing, no private record leaves, then or later", async () => {
+    const mine = { deals: [{ id: "a", value: { name: "Private" } }] };
+    const o = office(), sam = o.person("sam", "member", { mine }), s = await sam.open();
+    // The Portal answers the look before sharing, and nothing after it.
+    const ask = sam.host.host.request as NonNullable<typeof sam.host.host.request>;
+    let posts = 0;
+    sam.host.host.request = (async (method: string, path: string, body?: unknown) => { if (method === "POST") { posts++; o.state.up = false; } return ask(method, path, body); }) as typeof ask;
+    await expect(s.share({ copy: true })).rejects.toThrow(/offline/i);
+    expect(posts).toBe(1);
+    expect(s.state()).toMatchObject({ shared: false, using: "mine" });
+    o.state.up = true; sam.host.host.request = ask;
+    const kim = await o.person("kim").open();
+    await kim.share({ copy: false }); await settle();
+    await s.join(); await settle();
+    expect(await rowsOf(kim)).toEqual([]);
+    expect(JSON.stringify([...o.rooms.values()].map((r) => r.entries))).not.toContain("Private");
+  });
+
+  it("if it goes after sharing is on, my records wait and arrive like any change", async () => {
+    const o = office(), sam = o.person("sam", "member", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } }), s = await sam.open();
+    const ask = sam.host.host.request as NonNullable<typeof sam.host.host.request>;
+    sam.host.host.request = (async (method: string, path: string, body?: unknown) => { const r = await ask(method, path, body); if (method === "POST" && path.includes(".sharing")) o.state.up = false; return r; }) as typeof ask;
+    await s.share({ copy: true }).catch(() => {});
+    sam.host.host.request = ask; o.state.up = true;
+    sam.host.hostEmit("hello", {}); await settle();
+    await expect.poll(async () => o.room("t-deals")?.entries.a?.value, { timeout: 3000 }).toEqual({ name: "Acme" });
+  });
+});
+
+describe("the app open twice on one device", () => {
+  it("one choice for both: leaving or joining in one is not undone by the other", async () => {
+    const o = office(), kv = fakeKv("ws_1"), a = await o.person("sam", "member", { kv }).open(), b = await o.person("sam", "member", { kv }).open();
+    const kim = await o.person("kim").open();
+    await kim.share({ copy: false }); await settle();
+    await a.join(); await settle();
+    expect(b.state().using).toBe("team");
+    await a.leave(); await settle();
+    expect(b.state().using).toBe("mine");
+    expect(kim.people().map((p) => p.name)).toEqual(["Kim"]);
+    expect(await kv.get("team/v1/in-use")).toBeUndefined();
+    await b.join(); await settle();
+    expect(a.state().using).toBe("team");
+    expect(await kv.get("team/v1/in-use")).toBeTruthy();
+  });
+});
+
+describe("one change that waits for its answer", () => {
+  it("settles once the Portal has it, and changes nothing when it cannot be reached, now or later", async () => {
+    const o = office(), sam = o.person("sam"), s = await sam.open(), kim = await o.person("kim").open(), vi1 = await o.person("vi", "viewer").open();
+    await s.share({ copy: false }); await settle(); await kim.join(); await vi1.join();
+    await s.now("deals", "a", { name: "Acme" });
+    expect(o.room("t-deals")?.entries.a.value).toEqual({ name: "Acme" });
+    await settle();
+    expect(await rowsOf(s)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+    expect(await rowsOf(kim)).toHaveLength(1);
+    // The first that finds nobody there cannot know; after it, nothing is sent at all.
+    o.state.up = false;
+    await expect(s.now("deals", "a", { name: "Lost" })).rejects.toThrow(/not known whether this change was saved/);
+    sam.host.hostEmit("hello", {}); await settle();
+    await expect(s.now("deals", "a", null)).rejects.toThrow("The workspace cannot be reached right now, so nothing was changed.");
+    o.state.up = true; sam.host.hostEmit("hello", {}); await settle();
+    expect(o.room("t-deals")?.entries.a.value).toEqual({ name: "Acme" });
+    await expect(vi1.now("deals", "a", null)).rejects.toThrow("You can look at these records but not change them.");
+    await s.now("deals", "a", null); await settle();
+    expect(await rowsOf(kim)).toEqual([]);
+  });
+});
+
+describe("slow and broken connections", () => {
+  const request = (p: { host: { host: { request?: unknown } } }) => p.host.host.request as (method: string, path: string, body?: unknown) => Promise<unknown>;
+  it("an answer that comes late in one pane does not undo what was chosen in the other", async () => {
+    const o = office(), kv = fakeKv("ws_1"), pa = o.person("sam", "member", { kv }), a = await pa.open(), b = await o.person("sam", "member", { kv }).open();
+    await (await o.person("kim").open()).share({ copy: false }); await settle();
+    await a.join(); await settle();
+    const ask = request(pa);
+    let go = () => {};
+    const slow = new Promise<void>((r) => { go = r; });
+    pa.host.host.request = (async (m: string, p: string, body?: unknown) => { const r = await ask(m, p, body); if (m === "GET" && p.includes(".sharing")) await slow; return r; }) as never;
+    pa.host.hostEmit("hello", {}); await settle();
+    await b.leave(); await settle();
+    go(); await settle();
+    expect([a.state().using, b.state().using]).toEqual(["mine", "mine"]);
+    b.close();
+    pa.host.hostEmit("hello", {}); await settle();
+    expect(a.state().using).toBe("mine");
+  });
+
+  it("a lost answer is looked up: a change that arrived is not called lost, and a second one builds on it", async () => {
+    const o = office(), sam = o.person("sam"), s = await sam.open();
+    await s.share({ copy: false }); await settle();
+    const ask = request(sam);
+    let lose = true;
+    sam.host.host.request = (async (m: string, p: string, body?: unknown) => { const r = await ask(m, p, body); if (lose && m === "POST") { lose = false; throw new MiniApiError("timeout", "No answer."); } return r; }) as never;
+    await s.now("deals", "a", { name: "Acme", stage: "new" });
+    await s.now("deals", "a", { name: "Acme", stage: "won" });
+    expect(o.room("t-deals")?.entries.a.value).toEqual({ name: "Acme", stage: "won" });
+  });
+
+  it("sharing again with my records sends the ones I changed since", async () => {
+    const o = office(), sam = o.person("sam");
+    const rows = [{ id: "a", value: { name: "Lead" } as Record<string, unknown>, at: 1 }];
+    const t = await openTeamRecords(sam.host.host, { key: KEY, tables: ["deals"], mine: () => ({ load: async () => rows, set: async () => {}, remove: async () => {}, subscribe: () => () => {}, readOnly: false }) });
+    await t.checked;
+    await t.share({ copy: true }); await settle(); await t.stop({}); await settle();
+    rows[0] = { id: "a", value: { name: "Won" }, at: Date.now() + 1000 };
+    await t.share({ copy: true }); await settle();
+    expect(o.room("t-deals")?.entries.a.value).toEqual({ name: "Won" });
+  });
+});
+
+describe("who uses the shared records", () => {
+  it("names the people who joined and may change them, to each other only, and forgets one who goes back to their own", async () => {
+    const o = office(), sam = await o.person("sam").open(), kim = await o.person("kim").open(), vi1 = await o.person("vi", "viewer").open();
+    expect(sam.people()).toEqual([]);
+    await sam.share({ copy: false }); await settle();
+    expect(kim.people()).toEqual([]);
+    await kim.join(); await vi1.join(); await settle();
+    for (const t of [sam, kim, vi1]) expect(t.people()).toEqual([{ id: "kim", name: "Kim" }, { id: "sam", name: "Sam" }]);
+    await kim.leave(); await settle();
+    expect(kim.people()).toEqual([]);
+    expect(sam.people()).toEqual([{ id: "sam", name: "Sam" }]);
+    // Sharing again asks everyone again, so nobody is named until they join.
+    await kim.join(); await settle(); await sam.stop({}); await settle();
+    await sam.share({ copy: false }); await settle();
+    expect(sam.people().map((p) => p.name)).toEqual(["Sam"]);
+  });
+  it("the app hears of someone new, and opening the app again writes nothing", async () => {
+    const o = office(), sam = o.person("sam"), s = await sam.open();
+    await s.share({ copy: false }); await settle();
+    let heard = 0;
+    s.store("deals").subscribe(() => { heard++; });
+    const kim = await o.person("kim").open();
+    await kim.join(); await settle();
+    expect(heard).toBeGreaterThan(0);
+    const before = sam.host.requests.filter((r) => r.method === "POST").length;
+    s.close();
+    const again = await sam.open(); await settle();
+    expect(again.people().map((p) => p.name)).toEqual(["Kim", "Sam"]);
+    expect(sam.host.requests.filter((r) => r.method === "POST")).toHaveLength(before);
   });
 });
 
@@ -406,11 +547,11 @@ describe("turning it off", () => {
     expect(await rowsOf(sam)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
   });
 
-  it("can keep a copy of the shared records, without touching a private record of the same id", async () => {
+  it("can keep a copy of the shared records, the newer one where a record is there twice", async () => {
     const { sam, samP } = await started();
     await sam.store("deals").set("m", { name: "The team's" });
     await sam.stop({ keepCopy: true });
-    expect(samP.mine.rows("deals")).toMatchObject([{ id: "m", value: { name: "Sam's own" } }, { id: "a", value: { name: "Acme" } }]);
+    expect(samP.mine.rows("deals")).toMatchObject([{ id: "m", value: { name: "The team's" } }, { id: "a", value: { name: "Acme" } }]);
   });
 
   it("sharing stays on when the copy could not be saved", async () => {
@@ -419,6 +560,23 @@ describe("turning it off", () => {
     await expect(sam.stop({ keepCopy: true })).rejects.toThrow(/copy could not be saved/);
     expect(o.room("sharing")?.entries.sharing.value.on).toBe(true);
     expect(sam.state()).toMatchObject({ shared: true, using: "team" });
+  });
+
+  it("what was shared before can be deleted after stopping, also when deleting failed the first time", async () => {
+    const o = office(), ada = o.person("ada", "admin"), a = await ada.open(), kim = await o.person("kim").open();
+    await a.share({ copy: false }); await a.store("deals").set("a", { name: "Acme" });
+    const ask = ada.host.host.request as NonNullable<typeof ada.host.host.request>;
+    ada.host.host.request = (async (method: string, path: string, body?: unknown) => { if (method === "DELETE") throw new MiniApiError("network_error", "gone"); return ask(method, path, body); }) as typeof ask;
+    await expect(a.stop({ remove: true })).rejects.toThrow(/could not be deleted/);
+    ada.host.host.request = ask;
+    expect(a.state()).toMatchObject({ shared: false, kept: true, canDelete: true });
+    await settle();
+    await expect(kim.deleteKept()).rejects.toThrow("Only an owner or admin can delete the shared records.");
+    await a.deleteKept();
+    expect(o.room("t-deals")?.entries).toEqual({});
+    expect(a.state().kept).toBe(false);
+    await settle();
+    expect(kim.state().kept).toBe(false);
   });
 
   it("only an owner or admin can delete the shared records", async () => {

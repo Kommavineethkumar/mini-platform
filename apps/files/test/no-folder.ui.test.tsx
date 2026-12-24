@@ -217,13 +217,13 @@ describe("Files with no folder", () => {
     expect(panel()?.dataset.noFolder).toBe("gone");
   });
 
-  it("in a team workspace says who can set a folder and offers no dead button", async () => {
+  it("in a team workspace offers Choose folder", async () => {
     sdk.workspace = "acct/general";
     apiMocks.list.mockRejectedValue(Object.assign(new Error(NO_FOLDER.message), { code: "forbidden", detail: { detail: { reason: "no_workspace_folder", unboundWorkspace: "acct/general" } } }));
     await mount();
     expect(panel()?.dataset.noFolder).toBe("team");
-    expect(host.textContent).toContain("only you can give one to a workspace of your own, in Settings › Workspaces");
-    expect(chooseButton()).toBeUndefined();
+    expect(host.textContent).toContain("doesn't have a folder on this computer yet");
+    expect(chooseButton()).toBeDefined();
     expect(host.querySelector("button:disabled")).toBeNull();
   });
 

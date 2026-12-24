@@ -8,6 +8,7 @@ import { assignedUserId, assigneeKind, assigneeName, assigneeValue, dueInfo } fr
 import type { Column, Person, Task } from "./core";
 import { byName, namesById } from "./boardPeople";
 import { isBlocked, isOverdue, openBlockers } from "./triage";
+import { waitingColumns } from "./waiting";
 
 export type StopKind = "person" | "unassigned" | "bot";
 /** Who a stop is for. `mark` is what the assignee's picture is drawn from. */
@@ -42,7 +43,7 @@ const RANK: Record<StopKind, number> = { person: 0, unassigned: 1, bot: 2 };
 /** People first (by name), then the tasks nobody has, then bots and agents. Only those with something to go over. */
 export function walkStops(i: WalkInput): Stop[] {
   const names = namesById(i.people, i.meId);
-  const first = i.columns[0]?.id;
+  const waiting = waitingColumns(i.columns, i.doneColumn);
   const order = new Map(i.columns.map((c, n) => [c.id, n]));
   const stops = new Map<string, Stop>();
   for (const h of i.known ?? []) stops.set(h.key, { ...h, progress: [], held: [], done: [], next: [] });
@@ -64,13 +65,15 @@ export function walkStops(i: WalkInput): Stop[] {
     let stop = stops.get(head.key);
     if (!stop) { stop = { ...head, progress: [], held: [], done: [], next: [] }; stops.set(head.key, stop); }
     else if (stop.name !== head.name) stop.name = head.name;
-    const into: Section = finished ? "done" : isBlocked(t) || isOverdue(t, i.today) ? "held" : t.column === first ? "next" : "progress";
+    const into: Section = finished ? "done" : isBlocked(t) || isOverdue(t, i.today) ? "held" : waiting.has(t.column) ? "next" : "progress";
     stop[into].push(t);
   }
   const place = (a: Task, b: Task) => (order.get(a.column) ?? 0) - (order.get(b.column) ?? 0) || a.order - b.order || a.createdAt - b.createdAt;
   const out = [...stops.values()];
   for (const s of out) {
-    s.progress.sort(place); s.held.sort(place); s.next.sort(place);
+    s.progress.sort(place);
+    // the longest overdue first; what is only blocked follows, in board order
+    s.held.sort((a, b) => (isOverdue(a, i.today) ? a.due ?? "" : "~").localeCompare(isOverdue(b, i.today) ? b.due ?? "" : "~") || place(a, b)); s.next.sort(place);
     s.done.sort((a, b) => b.updatedAt - a.updatedAt);
   }
   return out.sort((a, b) => RANK[a.kind] - RANK[b.kind] || byName(a, b) || a.key.localeCompare(b.key));

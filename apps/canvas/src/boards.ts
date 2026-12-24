@@ -43,6 +43,8 @@ export function readBoards(raw: unknown): Boards {
 export function nextTitle(b: Boards): string {
   for (let n = 2; ; n++) { const t = `Board ${n}`; if (!b.boards.some((x) => x.title === t)) return t; }
 }
+/** Whether a title is one `nextTitle` gave, not one the person wrote. */
+export const isGivenName = (title: string): boolean => /^Board \d+$/.test(title);
 export const withBoard = (b: Boards, board: OwnBoard): Boards => (b.boards.some((x) => x.id === board.id) || b.boards.length >= MAX_BOARDS ? b : { ...b, boards: [...b.boards, board] });
 export const renamed = (b: Boards, id: string, title: string): Boards => {
   const t = cleanTitle(title);

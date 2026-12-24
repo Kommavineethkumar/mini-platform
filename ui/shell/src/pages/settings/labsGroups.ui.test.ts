@@ -2,6 +2,8 @@
 // The Labs page's groups and its find field, without the page.
 import { describe, expect, it } from "vitest";
 import { BROWSER_APP, CANVAS_APP, LABS, labById, type Lab } from "../../state/labs";
+import { LAB_GROUP_WORDS } from "../../state/labPlaces";
+import { searchSettings } from "./search";
 import { findLabs, labGroupId, labGroups, labScore } from "./labsGroups";
 
 const { parts, apps } = labGroups();
@@ -27,9 +29,18 @@ describe("the groups", () => {
   });
 });
 
+describe("Settings search", () => {
+  it("finds every group by its name, and opens it", () => {
+    expect(Object.entries(LAB_GROUP_WORDS).sort()).toEqual(all.map((g) => [`${g.name} experiments`, labGroupId(g.place)]).sort());
+    const labs = [{ value: "labs", label: "Labs", icon: "gear" }];
+    expect(searchSettings(labs, "canvas exp")[0]).toMatchObject({ match: "Canvas experiments", row: "labs-in-canvas" });
+    expect(searchSettings(labs, "Notices and errors")[0]?.row).toBe("labs-in-notices");
+  });
+});
+
 describe("finding a switch", () => {
   it("puts a name that starts with the words first, then the name, other words, the app, and last the sentence", () => {
-    expect(labScore(lab("tape"), "Start page and history", "tape")).toBe(0);
+    expect(labScore(lab("tape"), "Start page and history", "rewind")).toBe(0);
     expect(labScore(lab("cairn"), "Start page and history", "stones")).toBe(2);
     expect(labScore(lab("sprout"), "Canvas", "canvas")).toBe(3);
     expect(labScore(lab("sprout"), "Canvas", "zzz")).toBeNull();

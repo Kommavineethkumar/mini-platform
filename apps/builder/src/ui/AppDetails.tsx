@@ -33,6 +33,19 @@ function Section({ title, children }: { title: string; children: ComponentChildr
   return <section class="bd-about-part"><h3>{title}</h3>{children}</section>;
 }
 
+/** What a press on a screen or a list does. The person finishes the sentence, so nothing is asked that they did not mean. */
+const STARTS = "Starts the sentence in the chat. You finish it.";
+
+/** One screen of the app, or one list it keeps, with the way to change it. A big app is changed one part at a time. */
+function Part({ name, about, act, title, onPress }: { name: string; about: string; act: string; title: string; onPress: () => void }) {
+  return (
+    <div>
+      <dt>{name}</dt>
+      <dd><span>{about}</span><Button kind="ghost" size="sm" label={title} title={STARTS} onClick={onPress}>{act}</Button></dd>
+    </div>
+  );
+}
+
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
 export function AppDetails({ name, version, description, app, check, onAsk, onDownload, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
@@ -84,17 +97,20 @@ export function AppDetails({ name, version, description, app, check, onAsk, onDo
             </div>
           )}
         </Section>
-        {screens.length > 0 && (
-          <Section title="Its screens">
-            <dl class="bd-about-kept">
-              {screens.map((v) => <div key={v.name}><dt>{v.name}</dt><dd>{v.about}</dd></div>)}
-            </dl>
-          </Section>
-        )}
+        <Section title="Its screens">
+          {screens.length > 0
+            ? (
+              <dl class="bd-about-kept">
+                {screens.map((v) => <Part key={v.name} name={v.name} about={v.about} act="Change" title={`Change the ${v.name} screen`} onPress={() => ask(`On the ${v.name} screen, `)} />)}
+              </dl>
+            )
+            : <p class="muted">As the app grows, give a part of it a screen of its own.</p>}
+          <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={13} />Add a screen</Button>
+        </Section>
         {kept.length > 0 && (
           <Section title="What it keeps">
             <dl class="bd-about-kept">
-              {kept.map((k) => <div key={k.name}><dt>{k.name}</dt><dd>{k.fields}</dd></div>)}
+              {kept.map((k) => <Part key={k.name} name={k.name} about={k.fields} act="Add a detail" title={`Keep one more detail in ${k.name}`} onPress={() => ask(`In ${k.name}, also keep `)} />)}
             </dl>
           </Section>
         )}

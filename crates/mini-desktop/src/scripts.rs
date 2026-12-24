@@ -481,6 +481,17 @@ pub fn menubar_shown_script(shown: bool, kept: bool, snapshot: &Value) -> String
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarShown && window.__MINI_SHELL__.menubarShown({})", js_json(&msg))
 }
 
+/// Tell the menu bar popover which pictures of the screen this computer can take (`crate::screen_picture::offered`), as a list of ids.
+pub fn menubar_pictures_script(offered: &[crate::screen_picture::Want]) -> String {
+    let ids: Vec<&str> = offered.iter().map(|w| w.id()).collect();
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarPictures && window.__MINI_SHELL__.menubarPictures({})", js_json(&json!(ids)))
+}
+
+/// Hand the menu bar popover the picture it asked for, or why there is none (`crate::screen_picture::answer`).
+pub fn menubar_picture_script(answer: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarPicture && window.__MINI_SHELL__.menubarPicture({})", js_json(answer))
+}
+
 /// Trigger a dynamic focused-app command from the native macOS App Menu.
 pub fn app_menu_command_script(command_id: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand({})", js_string(command_id))

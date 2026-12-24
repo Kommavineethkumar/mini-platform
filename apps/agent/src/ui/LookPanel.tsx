@@ -56,7 +56,7 @@ export function LookPanel({ mini, onClose }: { mini: LookMini; onClose: () => vo
         </fieldset>
       ))}
       <div class="ag-look-foot">
-        <span>Drag the edge of the chat list or the inspector to resize it.</span>
+        <span>Drag the edge of the chat list or the details to resize it.</span>
         <span class="ag-look-acts">
           {typeof mini.ui?.openView === "function" && (
             <button type="button" class="ag-look-reset" title="Light or dark, text size and transparency are set in Mini's Settings, for every app" onClick={() => { if (openThemeSettings(mini)) onClose(); }}>Theme and text size</button>

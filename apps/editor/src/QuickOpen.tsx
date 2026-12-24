@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, Kbd, formatShortcut } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
+import { FileName } from "./fileName";
 import { rankFiles } from "./fuzzy";
 import { basename, dirname } from "./paths";
 
@@ -18,7 +19,7 @@ function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: num
  * Open in Library (`onLibrary`) in place of the folder's index. The open tabs need no read of the folder, so they are still
  * listed under it and can be picked as usual; nothing else is.
  */
-export function QuickOpen({ files, open, truncated, loading, error, onRetry, held, onLibrary, onPick, onClose }: { files: string[]; open: string[]; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; held?: string; onLibrary?(): void; onPick(p: string): void; onClose(): void }) {
+export function QuickOpen({ files, open, truncated, loading, error, onRetry, held, onLibrary, onPick, onBeside, onClose }: { files: string[]; open: string[]; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; held?: string; onLibrary?(): void; onPick(p: string): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; onClose(): void }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
@@ -49,11 +50,11 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
   const activePath = results[selected]?.path;
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [activeId, activePath]);
 
-  const pick = (path: string) => {
+  const pick = (path: string, e: MouseEvent | KeyboardEvent) => {
     // If typing reached the input before the menu repainted, the old row is not a reviewed result.
     if (dismissed.current || picked.current || composing.current || input.current?.value !== q) return;
     picked.current = true;
-    onPick(path);
+    if (onBeside && (e.metaKey || e.ctrlKey)) onBeside(path); else onPick(path);
   };
   const key = (e: KeyboardEvent) => {
     if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
@@ -61,7 +62,7 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
     if (e.key === "Escape") { e.preventDefault(); dismiss(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, index + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, index - 1)); }
-    else if (e.key === "Enter") { e.preventDefault(); if (e.repeat) return; const r = results[index]; if (r) pick(r.path); }
+    else if (e.key === "Enter") { e.preventDefault(); if (e.repeat) return; const r = results[index]; if (r) pick(r.path, e); }
   };
 
   return (
@@ -75,21 +76,22 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
             const name = basename(r.path), dir = dirname(r.path), off = r.path.length - name.length;
             const pos = new Set(r.positions);
             return (
-              <div key={r.path} class="res" role="option" id={`${listId}-${n}`} aria-selected={n === selected} onMouseMove={() => setI(n)} onClick={() => pick(r.path)}>
+              <div key={r.path} class="res" role="option" title={r.path} id={`${listId}-${n}`} aria-selected={n === selected} onMouseMove={() => setI(n)} onClick={(e) => pick(r.path, e)}>
                 <Icon name={fileIcon(name)} size={14} />
-                <span class="n"><Hl text={name} pos={pos} offset={off} /></span>
-                <span class="d">{dir}</span>
+                <span class="n"><FileName name={name} part={(text, at) => <Hl text={text} pos={pos} offset={off + at} />} /></span>
+                {dir && <span class="d"><bdi><Hl text={dir} pos={pos} offset={0} /></bdi></span>}
               </div>
             );
           })}
           {!held && error && <EmptyPanel size="compact" kind="error" title="Could not index workspace files" body={error}
             action={onRetry ? { label:"Retry file index", icon:"refresh", onClick:() => { input.current?.focus(); onRetry(); } } : undefined} />}
-          {!held && !error && !results.length && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : `No file matches “${q}”.`} />}
+          {/* Said under the open tabs too: until the list is built they looked like the only files there are. */}
+          {!held && !error && (loading || !results.length) && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : `No file matches “${q}”.`} />}
           {held && !results.length && q.trim() && <EmptyPanel size="inline" icon={null} title={`No open file matches “${q}”.`} />}
           {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>
         {/* The two editor keys wait in the tooltip so the footer stays at three hints; Go to line is also in the path bar's More menu. */}
-        <div class="qo-foot" title={`${formatShortcut("Mod+G")} go to line · ${formatShortcut("Mod+F")} find in this file`}><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> open <Kbd>esc</Kbd> close</div>
+        <div class="qo-foot" title={`${formatShortcut("Mod+G")} go to line · ${formatShortcut("Mod+F")} find in this file`}><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> open {onBeside && <><Kbd>{formatShortcut("Mod+Enter")}</Kbd> beside </>}<Kbd>esc</Kbd> close</div>
       </div>
     </>
   );

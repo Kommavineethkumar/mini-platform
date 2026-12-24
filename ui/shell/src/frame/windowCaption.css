@@ -76,7 +76,10 @@
 /* The launcher strip is the sidebar alone: it starts below the buttons, which had gone with the band. */
 .shell.frameless[data-stage="launcher-strip"]:not(.host-stage) .sidebar:not(.sheet) { top: calc(var(--win-cap-h, 32px) + var(--sp-1)); }
 /* One view as the whole window: the buttons wait above the top edge and come with the way out (.skin-exit). */
-:root:has(.shell[data-stage="full-skin"][data-skin="view"]) .win-caption { transform: translateY(-100%); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); border-radius: 0 0 0 var(--r-lg); overflow: hidden; transition: transform var(--dur-base) var(--ease); }
+:root:has(.shell[data-stage="full-skin"][data-skin="view"]) .win-caption { transform: translateY(-100%); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); border-radius: 0 0 0 var(--r-lg); overflow: hidden; }
+.win-caption { transition: transform var(--dur-base) var(--ease); }
+:root[data-motion="reduced"] .win-caption { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .win-caption { transition: none; } }
 :root:has(:is(.skin-edge:hover, .skin-exit:hover, .skin-exit:focus-within)) .win-caption, :root:has(.shell[data-stage="full-skin"][data-skin="view"]) .win-caption:hover { transform: none; }
 
 /* ───────────── the theme frames (frames/<name>/) ─────────────

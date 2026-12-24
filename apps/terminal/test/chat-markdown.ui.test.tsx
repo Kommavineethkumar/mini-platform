@@ -44,6 +44,13 @@ it("draws fenced code with a language label, and an unclosed fence to the end", 
   expect(pres[2]?.querySelector("code")?.textContent).toBe("print(1)\nstill code");
 });
 
+it("draws a task list with a box for each item in place of its marker", () => {
+  const root = draw("- [x] fix it\n- [ ] test **it**\n- [y] not a task");
+  const items = [...root.querySelectorAll("li")];
+  expect(items.map((li) => li.textContent)).toEqual(["fix it", "test it", "[y] not a task"]);
+  expect(items.map((li) => li.querySelector(".md-box")?.getAttribute("aria-label"))).toEqual(["Done", "To do", undefined]);
+});
+
 it("draws nested lists and keeps an ordered list's start", () => {
   const root = draw("- one\n  - inner\n- two\n\n3. three\n4. four");
   const ul = root.querySelector(":scope > ul");

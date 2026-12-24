@@ -46,6 +46,7 @@ import { useBoardSurface } from "../../teamboard/src/BoardSurface";
 import { personalKey } from "../../teamboard/src/personal";
 import { emptyBook, notTaken, placeToOpen, putOn, taken, viewsFor } from "../../../ui/shell/src/state/oneSurface";
 import { viewParamsCommand } from "../../../ui/shell/src/state/viewParams";
+import { leave } from "./leave";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -188,9 +189,47 @@ describe("One surface in Canvas", () => {
     await act(async () => { field.value = "Plan\ntyped on the canvas"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await tick();
     expect(sent("surface.edit")).toEqual([]);
-    await act(async () => { field.dispatchEvent(new FocusEvent("blur")); });
+    await act(async () => { leave(field); });
     await tick(80);
     expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: "Plan\ntyped on the canvas" }]);
+  });
+
+  it("a sticky changed while the canvas was closed, and the note too, sends its own words and never drops them", async () => {
+    const { id, key, state } = await takeNote();
+    const st = state("Plan\nfrom the note", 3, 2), o = need(st.objects[0], "object");
+    await act(async () => { render(null, el); });
+    await mount();
+    posted.length = 0;
+    await call("surface.state", { on: true, objects: [{ ...o, here: [{ scope: key, item: id, rev: 2, base: "Plan" }] }] });
+    expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: "Plan\nfirst line" }]);
+    expect(await stickies()).toEqual([{ id, text: "Plan\nfirst line" }]);
+  });
+
+  it("two versions kept: the selected sticky offers one press, and the one kept is asked of the shell", async () => {
+    const { state } = await takeNote();
+    const st = state("Plan\nfirst line", 3, 3);
+    await call("surface.state", { on: true, objects: st.objects.map((o) => ({ ...o, others: [{ where: "Notes", text: "Plan\nfrom the note" }] })) });
+    const strip = need(el.querySelector(".surface-strip"), "strip");
+    expect([...strip.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Choose a version"]);
+    await act(async () => { need(button("Choose a version"), "Choose a version").click(); });
+    await tick();
+    const dialog = need(document.querySelector('[role="dialog"]'), "dialog");
+    expect([...dialog.querySelectorAll("blockquote")].map((q) => q.textContent)).toEqual(["Plan\nfirst line", "Plan\nfrom the note"]);
+    await act(async () => { need(dialog.querySelector<HTMLButtonElement>('button[aria-label="Keep this version: Shown now"]'), "Keep").click(); });
+    expect(sent("surface.choose")).toEqual([{ id: "obj_abcd1", rev: 3, pick: 0 }]);
+  });
+
+  it("says why the sticky is behind when the note grew too long for it, and what to do", async () => {
+    const { state } = await takeNote();
+    await call("surface.state", { on: true, objects: state("Plan\nfirst line", 1, 1).objects.map((o) => ({ ...o, elsewhere: o.elsewhere.map((e) => ({ ...e, long: true as const })) })) });
+    expect(el.querySelector(".surface-strip")?.textContent).toContain("The text in Notes is now over 4,000 characters, too long to show here. This is the last version that fit. Shorten it there to bring this up to date.");
+  });
+
+  it("a sticky that was gone before this board opened is unlinked after a moment, not at once", async () => {
+    await mount();
+    await call("surface.state", { on: true, objects: [{ id: "obj_abcd1", text: "Plan", rev: 1, here: [{ scope: scope.key, item: "zz:9", rev: 1 }], elsewhere: [{ app: "dev.mini.notes", appName: "Notes", where: "Notes" }] }] });
+    expect(sent("surface.unlink")).toEqual([]);
+    await vi.waitFor(() => expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "deleted" }]), { timeout: 4500 });
   });
 
   it("'Make a separate copy' breaks the link and keeps the sticky", async () => {
@@ -376,7 +415,7 @@ describe("One surface in Canvas", () => {
       expect(await stickies()).toEqual(before);
       expect(sent("surface.edit")).toEqual([]);
       // A fresh explicit click when the editor has been deliberately finished still selects that exact sticky.
-      await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+      await act(() => { leave(field); });
       await tick(80);
       expect(button("Open on Personal board")).toBeNull();
       await openLinked();

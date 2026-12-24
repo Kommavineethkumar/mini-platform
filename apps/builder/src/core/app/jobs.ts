@@ -135,8 +135,10 @@ export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
+  // What the worker's own `Intl` (crates/mini-runtime/src/intl.js) refuses. The preview's browser has all of it, so only this says so.
+  [/\b(?:currencyDisplay|notation|compactDisplay|signDisplay|currencySign|unitDisplay|trailingZeroDisplay|(?:minimum|maximum)SignificantDigits|fractionalSecondDigits|dayPeriod)\s*:/, "an Intl option Mini has only in the page: currencyDisplay, notation, signDisplay, unitDisplay or significant digits (leave it out; style, currency and fraction digits work)"],
   [/(?<![\w$.])(?:import|export)(?=[\s({*])/, "import or export"],
 ];
 
@@ -471,9 +473,11 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
       },
     };
   };
+  /** Mini does not run the job by itself: it never has, or the open app had to do the last one (turned off or paused since). */
+  const asleep = (state: JobState): boolean => state.woken === undefined || (state.runs.find((r) => !r.asked)?.at ?? 0) > state.woken;
   const errorText = (err: unknown): string => clean(err instanceof Error ? err.message : String(err)) || "It did not work.";
   const sharedText = (app: string): string => clean(`Its records are shared with the workspace, so nothing was changed. Open ${app || "the app"} and press Run now.`);
-  return { clean, readState, timed, lastDue, dueSince, storageOver, addRun, noteBox, errorText, sharedText };
+  return { clean, readState, timed, lastDue, dueSince, storageOver, addRun, noteBox, asleep, errorText, sharedText };
 }
 
 /**
@@ -676,11 +680,14 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const asked = why ? {} : { asked: true };
       const box = kit.noteBox();
-      const due = missed ?? (why ? kit.lastDue(when, now) : null) ?? now;
+      // "Run now" in Mini's Settings looks like the clock from here: with no time waiting to be done, the run is for now.
+      const due = missed ?? (why && when.daily ? kit.dueSince(when, state, now) : null) ?? now;
+      let held = false;
       try {
         const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniFor(cfg, ctx, { ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(due) }, " It tries again at its next time.")));
         // Everyone's Mini runs this at its own time: each would add its own copy, and a worker cannot reach the workspace.
-        if (shared && tables?.changes().length) throw new Error(kit.sharedText(cfg.name));
+        held = Boolean(shared && tables?.changes().length);
+        if (held) throw new Error(kit.sharedText(cfg.name));
         const changes = over.changes();
         const sets = changes.filter((c): c is [string, string] => c[1] !== null);
         const gone = changes.filter((c) => c[1] === null).map(([k]) => cfg.ls + k);
@@ -704,6 +711,8 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
         await ctx.cap("storage.kv", "set", { key, value: kit.addRun(state, { at: now, ok: false, text, ...asked }) });
         // Once for each time it stops working, not at every try until it works again.
         if (cfg.tell && why && state.runs[0]?.ok !== false) await ctx.cap("notify", "toast", { text: `${cfg.name}: "${job.title}" did not work. ${text}`, deliver: true }).catch(() => undefined);
+        // Waiting for a person is no fault: five of those in a row would have Mini pause the app's other jobs too.
+        if (held && why) return { ok: false, text };
         throw err instanceof Error ? err : new Error(text);
       }
     };
@@ -955,7 +964,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       const open = panel.querySelector("details")?.open ?? false;
       const all = cfg.jobs.map((job) => ({ job, now: status(job) }));
       const bad = all.find((x) => x.now.bad);
-      const waiting = !preview && cfg.jobs.some((j) => j.closed && !states.get(j.id)?.woken);
+      const waiting = !preview && cfg.jobs.some((j) => j.closed && !off.has(j.id) && kit.asleep(states.get(j.id) ?? { runs: [] }));
       // Drawn again only when something it says changed, so a look every few seconds never takes the focus off a button.
       const sign = JSON.stringify([all.map((x) => [x.now, off.has(x.job.id), busy.has(x.job.id), whenOf(x.job).daily, refused.get(x.job.id)]), waiting]);
       if (sign === drawn) return;
@@ -1042,7 +1051,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       }
       box.append(list);
       if (preview || waiting) {
-        box.append(make("p", "sub", preview ? "It runs at its times once the app is added to Mini." : "To have it run while this app is closed too, turn on background work for this app in Mini's Settings, under Background tasks."));
+        box.append(make("p", "sub", preview ? "It runs at its times once the app is added to Mini." : "Mini is not running this while the app is closed. Turn on this app's background work, or resume it, in Mini's Settings, under Background tasks."));
       }
       panel.replaceChildren(box);
     }

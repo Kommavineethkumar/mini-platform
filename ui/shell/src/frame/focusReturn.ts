@@ -47,12 +47,22 @@ export function releaseFocus(): boolean {
  * to `ms`, then leaves focus alone. A caller can stop waiting by revoking `mayFocus`.
  */
 export function focusFrontView(ms = 1000, mayFocus = () => true): void {
+  focusOnceDrawn(() => {
+    const id = focused.peek()?.id;
+    return id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null;
+  }, ms, mayFocus);
+}
+
+/** Move focus to the home page's question (its first tile when there is no Agent), the same way. */
+export function focusHome(): void {
+  focusOnceDrawn(() => document.querySelector<HTMLElement>(".home-ask-input") ?? document.querySelector<HTMLElement>(".home-app"));
+}
+
+function focusOnceDrawn(find: () => HTMLElement | null, ms = 1000, mayFocus = () => true): void {
   const until = Date.now() + ms;
   const step = () => {
     if (!mayFocus()) return;
-    const id = focused.peek()?.id;
-    const modal = document.querySelector('[aria-modal="true"]');
-    const el = id && !modal ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null;
+    const el = document.querySelector('[aria-modal="true"]') ? null : find();
     if (el) el.focus({ preventScroll: true });
     else if (Date.now() < until) requestAnimationFrame(step);
   };

@@ -129,7 +129,8 @@ export const POLICY_OPTIONS: { value: UpdatePolicyValue; label: string }[] = [
 ];
 
 /** One line of the history in the app's Library page. */
-export interface HistoryRow { from?: string; to?: string; at?: number; via?: string; result?: string; added?: string[]; error?: string }
+export interface HistoryRow { from?: string; to?: string; at?: number; via?: string; result?: string; added?: string[]; error?: string;
+  /** On a rolled-back line: who went back. An older host leaves it out. */ by?: string }
 export function historyText(h: HistoryRow): string {
   switch (h.result) {
     case "failed": return `Update to ${h.to ?? "a new version"} failed${h.error ? `: ${h.error}` : ""}`;
@@ -137,7 +138,8 @@ export function historyText(h: HistoryRow): string {
       // Host history describes a past move, not the currently installed version or why it changed.
       const from = typeof h.from === "string" ? h.from.trim() : "";
       const to = typeof h.to === "string" ? h.to.trim() : "";
-      return from && to ? `Rolled back from ${from} to ${to}.` : "Rollback recorded.";
+      const who = h.by === "person" ? "You rolled back" : "Rolled back";
+      return from && to ? `${who} from ${from} to ${to}.` : "Rollback recorded.";
     }
     default: {
       const move = h.from && h.to ? `${h.from} to ${h.to}` : h.to ?? "";

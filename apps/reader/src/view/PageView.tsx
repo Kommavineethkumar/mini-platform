@@ -34,6 +34,8 @@ export interface PageViewProps {
   onLink?(t: LinkTarget): void;
   /** Hits to mark on the page. Absent, null, or a query of only white space: no marks. */
   find?: PageFind | null;
+  /** What this page's draws are called in the queue, so the same page can be on screen twice. "page" unless given. */
+  slot?: string;
 }
 
 /** A page's links for one document generation; `page` is null when its annotations could not be read (no links). */
@@ -79,7 +81,7 @@ const isOf = (p: Picture | null, doc: PdfDocument, gen: number, page: number, ro
 const fitsShape = (p: Picture, box: PageBox): boolean =>
   box.w > 0 && box.h > 0 && Math.abs(box.w / box.h / p.aspect - 1) <= ASPECT_TOLERANCE;
 
-export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize, onLink, find }: PageViewProps) {
+export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize, onLink, find, slot = "page" }: PageViewProps) {
   const n = box.page;
   const scale = box.scale;
   const pageRef = useRef<HTMLDivElement>(null);
@@ -177,7 +179,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   useEffect(() => {
     const canvas = canvasRef.current, text = textRef.current;
     if (!canvas || !text) return;
-    const key = `page:${n}`;
+    const key = `${slot}:${n}`;
     /** Give the visible canvas up: no picture, no memory. */
     const clear = () => { canvas.width = 0; canvas.height = 0; hold(null); };
     if (!live) {
@@ -284,7 +286,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
       queue.cancel(key);
       stop();
     };
-  }, [live, doc, n, scale, rotation, gen, attempt, queue]);
+  }, [live, doc, n, scale, rotation, gen, attempt, queue, slot]);
 
   // A page still waiting moves up or down the queue as the current page changes.
   useEffect(() => {
