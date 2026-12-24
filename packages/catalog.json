@@ -27253,14 +27253,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "sha256": "ff6e15e8726dc681456f292ce496f8edbd8e3b81ab743ed0ce409ef1d001284d",
     "size": 419845,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41257,14 +41257,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.31.0",
+    "version": "1.32.0",
     "sha256": "b439cb86823b084737f22bb3e5db0f9f5913d11fd54e40d5d49b1d2e43be5ddf",
     "size": 652857,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.31.0",
+      "version": "1.32.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -60549,17 +60549,12 @@
         {
           "intent": "share.url",
           "title": "Add as a task",
-          "action": "teamboard.task.create.v1",
-          "map": {
-            "title": "$.title",
-            "notes": "{$.url}\n\n{$.excerpt}"
-          },
-          "result": {
-            "view": "main",
-            "params": {
-              "task": "$.task.id"
-            }
-          }
+          "view": "main"
+        },
+        {
+          "intent": "share.text",
+          "title": "Add as tasks",
+          "view": "main"
         }
       ],
       "settings": [
