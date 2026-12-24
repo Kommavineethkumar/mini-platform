@@ -229,6 +229,8 @@ export interface Host {
   onShown?: (f: () => void) => () => void;
   /** Open a view in Mini: Builder's page in the Library ("Open in Library", "Open permissions") or Settings › Models ("Choose a model"). */
   openView?: (target: { app: string; view: string; params?: Record<string, unknown> }) => void;
+  /** Labs, Live cards for websites (`labs.sitecards`): whether the shell says it is on, now and later. */
+  onLiveCards?: (f: (on: boolean) => void) => () => void;
   /** The person's model (`mini.model`), for the html app engine. Absent outside Mini. */
   model?: HostModel | null;
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
@@ -373,6 +375,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [sentenceLab, setSentenceLab] = useState(() => { try { return sentenceAppOn(labs()); } catch { return false; } });
   const [sentencing, setSentencing] = useState(false);
   const [published, setPublished] = useState("");
+  // Labs: Live cards for websites, a core setting: the shell says when it is on.
+  const [liveCards, setLiveCards] = useState(false);
+  useEffect(() => host.onLiveCards?.(setLiveCards), [host]);
   // Labs: Rapid. Off unless the Builder setting `labsRapid` is on.
   const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(labs()); } catch { return false; } });
   const [rapiding, setRapiding] = useState(() => rapidLab && Boolean(host.prefill));
@@ -2049,7 +2054,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                 </>
               ) : <div class="panel"><Loading what="Loading composer…" /></div>}
-              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={closeStarting} model={host.model} themeNow={theme} onTheme={host.onTheme} {...(kitLab || host.kits ? { boardKits: { shelf: host.kits ?? null, ...(host.kitTeam ? { team: host.kitTeam } : {}), ...(kitLab ? {} : { off: true }) } } : {})} />}
+              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={closeStarting} model={host.model} themeNow={theme} onTheme={host.onTheme} {...(liveCards && host.openView ? { liveCard: (t) => host.openView?.(t) } : {})} {...(kitLab || host.kits ? { boardKits: { shelf: host.kits ?? null, ...(host.kitTeam ? { team: host.kitTeam } : {}), ...(kitLab ? {} : { off: true }) } } : {})} />}
             </section>
           )}
 

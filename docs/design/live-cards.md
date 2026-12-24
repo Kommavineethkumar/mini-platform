@@ -109,6 +109,14 @@ While the card is dragged out, the desktop moves the window to the pointer itsel
 
 The card's window asks every three seconds, not the main one, because a main window behind others has its timers slowed. The page of the tab is not put to sleep on its own while the window asks (`apps/browser/src/cardInSight.ts`); a page that is behind others may still update itself less often, as in any browser. The window goes away when the person closes it, the tab closes or turns private, the page has no card any more or the switch goes off, and by itself when Mini no longer answers. While Mini is locked, presenting or shared it is gone, and it comes back to its place after. It never reads Mini's state or calls the host. It is not kept across a restart.
 
+## From Builder
+
+"Live card" is one of the things to make in Builder's New… while the switch is on; the shell tells Builder, as it tells the Browser (`labs.sitecards {on}`). The person says what they want to see and which website. Builder opens the Browser with both (`{ url, liveCard }`), and the card's dialog opens over the page with their words in its box: they press Ask the agent or pick the parts, see the card, and save it. Only a site and not a page of it: the tab they used last there is taken, where they are signed in.
+
+Builder reads no page, makes nothing and keeps nothing (`apps/builder/src/core/liveCard.ts`), and the words only fill the box (`apps/browser/src/core/cardWish.ts`), so another app that opens the Browser this way gains nothing without the person's own presses.
+
+What this does not do: put a live part of a website inside an app that Builder makes. That app would receive what a signed-in page says, which no app does today, so it needs its own permission and its own question to the person.
+
 ## Next, each behind the same switch
 
 1. Share a card as a file. Opening one shows the site, the parts and the preview before it is added.
