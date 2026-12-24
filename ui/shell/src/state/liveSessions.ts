@@ -6,7 +6,7 @@ import { MORE_PER_KIND, dayWords } from "./crossSources";
 import { titleMatch } from "./rank";
 import { rowSubtitle, rowWhen, timesOf } from "./rowTime";
 import type { SbEntry } from "./sidebarModel";
-import { findKindly } from "./words";
+import { findKindly, hasWords } from "./words";
 
 interface LiveApp {
   /** The view params that open the session with this id. */
@@ -51,6 +51,18 @@ export function hitsFromLiveRows(entries: readonly SbEntry[], q: string, now: nu
         ...(rank === 0 && t ? { facts: { on: { from: t.start, until: t.end } } } : {}),
       };
     });
+}
+
+/**
+ * The sessions of a stretch of time that have the words, each with the moment it goes by: its start, or when it was made. What is on
+ * now and what is to come lead, the soonest first; then the rest, the latest first.
+ */
+export function sessionsWithin(entries: readonly SbEntry[], words: string, span: { from: number; to: number }, now: number): { hit: CrossHit; at: number }[] {
+  return entries.filter(isSession)
+    .map((e) => ({ e, at: timesOf(e)?.start ?? e.lastActiveAt ?? Number.NaN, over: orderOf(e, now).rank === 2 }))
+    .filter(({ e, at }) => at >= span.from && at < span.to && hasWords(words, [e.title, e.subtitle]))
+    .sort((a, b) => Number(a.over) - Number(b.over) || (a.over ? b.at - a.at : a.at - b.at))
+    .flatMap(({ e, at }) => hitsFromLiveRows([e], "", now, 1).map((hit) => ({ hit, at })));
 }
 
 /** The view params that open a found session, made from its id alone so that one opened before opens the same way. */

@@ -64,7 +64,9 @@ export function RequestsPage(props: PageProps) {
   // none yet, changes nothing.
   const held = useRef<{ read?: ApprovalRequest[]; all: ApprovalRequest[] }>({ all: [] });
   if (list.data && list.data !== held.current.read) {
-    held.current = { read: list.data, all: mergeRequests(held.current.all, list.data, pendingRequests.peek()) };
+    // The shell's own read has every request that waits, the ones past the page's read too: those run out first.
+    const waits = pendingRequests.peek();
+    held.current = { read: list.data, all: mergeRequests([...held.current.all, ...waits], list.data, waits) };
   }
   const all = held.current.all;
   const names = appNames(apps.data);
