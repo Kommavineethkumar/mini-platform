@@ -229,6 +229,7 @@ describe("show the notice again", () => {
     expect(run(noticeCall(key, "bringBack"))).toBe(true);
     await vi.advanceTimersByTimeAsync(3000);
     expect(at("n").hidden).toBe(false);
+    expect(run(noticeCall(key, "open"))).toBe(true); // a box with no name that gives it away
     run(noticeCall(key, "stop"));
     await visit("lang-de");
     expect(run(noticeCall(key, "bringBack"))).toBe(false);

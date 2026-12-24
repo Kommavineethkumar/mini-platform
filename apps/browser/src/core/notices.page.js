@@ -310,7 +310,8 @@
   function open() {
     if (TOOLS.some((t) => scopesOf(t).some((s) => all(s, [t.box, t.panel].filter(Boolean).join(","), 8).some(onScreen)))) return true;
     return all(document, `${DIALOG},[id*=cookie i],[class*=cookie i],[id*=consent i],[class*=consent i]`, 80)
-      .some((n) => (n.matches(DIALOG) || FIXED.test(styleOf(n).position)) && onScreen(n) && W.ABOUT.test(wordsOf(n)));
+      .some((n) => (n.matches(DIALOG) || FIXED.test(styleOf(n).position)) && onScreen(n) && W.ABOUT.test(wordsOf(n)))
+      || clickables().some((el) => (el.textContent || "").length <= 400 && onScreen(el) && noticeAround(el, false));
   }
   /** The person wants the notice back: press the site's own way to it, if the page has one. */
   function bringBack() {
