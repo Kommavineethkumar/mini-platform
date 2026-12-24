@@ -84,7 +84,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   listnotes: "Paste a list and each line becomes a sticky note.",
   speakernotes: "Write notes for each slide and read them while you present.",
   boardthings: "Tasks, notes, events and files on a board, as they are now.",
-  boardtime: "Set time aside for a sticky note, and open a board for a meeting from its event.",
+  boardtime: "Plan time or a team event from a sticky note, and open a board for a meeting.",
   pour: "An Add button at the top of the board keeps the shapes you use most.",
   doorway: "See people arrive on a board and leave it.",
   typeset: "Sets an article like a book page, with notes in the margin.",
@@ -389,7 +389,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
-  tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
   filesgit: "The list says which files changed since your last commit, and shows what.",
@@ -423,6 +422,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
+  keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
