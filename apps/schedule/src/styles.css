@@ -4,7 +4,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 .schedule-app { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
 .schedule-app .grow { flex: 1; }
-.schedule-app .boot { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-6); color: var(--muted); max-width: 460px; }
 
 /* The four kinds. Each is also said with an icon and a word, never by colour alone. */
 .schedule-app .meeting { --k: var(--progress); --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
