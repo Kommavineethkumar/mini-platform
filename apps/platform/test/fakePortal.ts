@@ -5,7 +5,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 type Args = { account?: string; method: string; path: string; body?: any };
 type Refusal = { status: number; code: string; message: string; reason?: string };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-export interface Channel { id: string; title: string; members: string[]; messages: Record<string, unknown>[] }
+export interface Channel { id: string; /** A channel when left out. */ kind?: "dm" | "mail"; /** What Asha has read of it. */ read?: number; /** Members from outside the organisation. */ outside?: string[]; title: string; members: string[]; messages: Record<string, unknown>[] }
 export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
@@ -16,7 +16,7 @@ export function fakePortal(init: { /** Tasks Asha gave a teammate, and her own. 
   const channels: Channel[] = [];
   const sent: Args[] = [], read: string[] = [];
   let seq = 100;
-  const wire = (c: Channel) => ({ id: c.id, org: "o1", kind: "channel", title: c.title, open: true, scope: { kind: "project", id: "p1", workspaceId: "w1" }, createdBy: "user:u_ben", createdAt: 1, lastAt: 1, head: c.messages.length, members: c.members.map((m) => `user:${m}`), mine: [], names: Object.fromEntries(Object.entries(PEOPLE).map(([id, n]) => [`user:${id}`, n])) });
+  const wire = (c: Channel) => ({ id: c.id, org: "o1", kind: c.kind ?? "channel", ...(c.kind === "dm" ? { scope: { kind: "org", id: "o1" } } : { title: c.title, open: true, scope: { kind: "project", id: "p1", workspaceId: "w1" } }), createdBy: "user:u_ben", createdAt: 1, lastAt: 1, head: c.messages.length, members: c.members.map((m) => `user:${m}`), mine: c.members.includes("u_asha") ? [{ address: "user:u_asha", readSeq: c.read ?? 0, unread: c.messages.length - (c.read ?? 0) }] : [], origins: Object.fromEntries(c.members.map((m) => [`user:${m}`, c.outside?.includes(m) ? "local" : "org"])), names: Object.fromEntries(Object.entries(PEOPLE).map(([id, n]) => [`user:${id}`, n])) });
   const channel = (title: string, members: string[]): Channel => { const c = { id: `c_${channels.length + 1}`, title, members, messages: [] }; channels.push(c); return c; };
   const say = (c: Channel, from: string, body: string, over: Record<string, unknown> = {}) => {
     const m = { id: `m_${c.id}_${c.messages.length + 1}`, conversation: c.id, seq: c.messages.length + 1, from: `user:${from}`, body, mentions: [], hops: 0, at: 1, ...over };
@@ -67,6 +67,10 @@ export function fakePortal(init: { /** Tasks Asha gave a teammate, and her own. 
       const [at, query = ""] = path.slice("orgs/o1/conversations".length).split("?");
       if (!at && method === "GET") return ok({ conversations: channels.filter((c) => c.members.includes("u_asha")).map(wire) });
       if (!at) {
+        if (body.kind === "dm") {
+          const them = String(body.members[0]).slice(5), had = channels.find((x) => x.kind === "dm" && x.members.includes(them));
+          return ok({ conversation: wire(had ?? Object.assign(channel("", ["u_asha", them]), { kind: "dm" as const })) });
+        }
         const c = channels.find((x) => x.title === body.title) ?? channel(body.title, []);
         if (!c.members.includes("u_asha")) c.members.push("u_asha");
         return ok({ conversation: wire(c) });
