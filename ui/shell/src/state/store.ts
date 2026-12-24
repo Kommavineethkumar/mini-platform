@@ -2332,11 +2332,40 @@ export async function initAuxiliary() {
   }
 }
 
+let sizeWatched = false;
+/**
+ * Follow the window's size from the first moment of the load, and read it again now. The desktop window is built hidden
+ * and small and takes its saved size while the shell loads: a change that came before anyone listened would leave a wide
+ * window treated as a narrow one, with no sidebar and one pane, until the next resize.
+ */
+function watchWindowSize() {
+  const applySize = () => batch(() => {
+    winW.value = window.innerWidth;
+    winH.value = window.innerHeight;
+  });
+  applySize();
+  if (sizeWatched) return;
+  sizeWatched = true;
+  let resizeRaf = 0;
+  let resizeEndTimer: ReturnType<typeof setTimeout> | undefined;
+  window.addEventListener("resize", () => {
+    const shellEl = document.querySelector(".shell");
+    if (shellEl && !shellEl.classList.contains("win-resizing")) shellEl.classList.add("win-resizing");
+    clearTimeout(resizeEndTimer);
+    resizeEndTimer = setTimeout(() => { document.querySelector(".shell.win-resizing")?.classList.remove("win-resizing"); }, 120);
+    if (resizeRaf) return;
+    const applyResize = () => { resizeRaf = 0; applySize(); };
+    if (typeof requestAnimationFrame === "function") resizeRaf = requestAnimationFrame(applyResize);
+    else applyResize();
+  });
+}
+
 let started = false;
 export async function init() {
   if (isAuxiliaryWindow) { await initAuxiliary(); return; }
   if (started) return;
   started = true;
+  watchWindowSize();
   try {
     if (!isRuntimeWindow) discoverPopWindows();
     await bootstrap();
@@ -2406,24 +2435,6 @@ export async function init() {
     },
   });
 
-  let resizeRaf = 0;
-  let resizeEndTimer: ReturnType<typeof setTimeout> | undefined;
-  window.addEventListener("resize", () => {
-    const shellEl = document.querySelector(".shell");
-    if (shellEl && !shellEl.classList.contains("win-resizing")) shellEl.classList.add("win-resizing");
-    clearTimeout(resizeEndTimer);
-    resizeEndTimer = setTimeout(() => { document.querySelector(".shell.win-resizing")?.classList.remove("win-resizing"); }, 120);
-    if (resizeRaf) return;
-    const applyResize = () => {
-      resizeRaf = 0;
-      batch(() => {
-        winW.value = window.innerWidth;
-        winH.value = window.innerHeight;
-      });
-    };
-    if (typeof requestAnimationFrame === "function") resizeRaf = requestAnimationFrame(applyResize);
-    else applyResize();
-  });
   window.addEventListener("pagehide", flushSave);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
   // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these

@@ -1,0 +1,475 @@
+// @vitest-environment happy-dom
+// Scheduled jobs of a generated html app (core/app/jobs.ts, docs/design/builder-app-jobs.md): how they are read from the
+// page, what the manifest gains, and a run in the worker and in the page, over a stub of Mini's storage.
+import { Window } from "happy-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { draftOf } from "../src/core/blueprints";
+import { checkApp } from "../src/core/app/check";
+import { usedActions } from "../src/core/app/crossApp";
+import { JOB_LIMITS, JOB_OFF_PREFIX, JOB_PREFIX, jobKit, jobNotes, jobWords, jobsOf, readJobs } from "../src/core/app/jobs";
+import { deriveCaps } from "../src/core/app/permissions";
+import { appBootSource } from "../src/core/app/runtime";
+import { sanitize } from "../src/core/app/sanitize";
+import { smokeDoc } from "../src/core/app/smoke";
+import { appWorkerSource, surfaceManifest, surfacesOf } from "../src/core/app/surfaces";
+import { draftToManifest } from "../src/core/generate";
+import { installPackage } from "../src/core/package";
+import { buildAppDoc } from "../src/core/preview";
+import type { AppDraft, Draft } from "../src/core/types";
+import { manifestProblems } from "../src/core/validate";
+import { unzipStored } from "../src/core/zip";
+
+// biome-ignore lint/suspicious/noExplicitAny: manifests and stored values are read field by field below
+type Json = any;
+const ICON = "list";
+const SUMMARY = `
+const notes = JSON.parse(localStorage.getItem("app:notes") || "[]");
+const list = JSON.parse(localStorage.getItem("app:summaries") || "[]");
+list.unshift({ day: new Date().toISOString().slice(0, 10), text: notes.length + " notes" });
+localStorage.setItem("app:summaries", JSON.stringify(list.slice(0, 30)));
+return "Summed up " + notes.length + " notes";
+`;
+const block = (body = SUMMARY, attrs = 'id="daily-summary" data-title="Write the daily summary" data-daily="08:30"') => `<script type="text/mini-job" ${attrs}>${body}</script>`;
+const page = (jobs: string, script = 'document.getElementById("n").textContent = localStorage.getItem("app:notes") || "none";') => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Notes</title></head>
+<body><main class="page"><p id="n"></p></main>
+${jobs}
+<script>
+${script}
+</script>
+</body></html>`;
+
+function draft(html: string): Draft {
+  const clean = sanitize(html).html;
+  const app: AppDraft = { html: clean, header: { name: "Day notes", description: "Notes.", icon: ICON, permissions: deriveCaps(clean, [], []).caps }, turns: [], head: -1, snapshots: {} };
+  return { ...draftOf("focus"), id: "com.acme.daynotes", name: "Day notes", app };
+}
+const messages = (html: string) => readJobs(html).problems.map((p) => p.message).join("\n");
+
+/** Mini's storage, as the worker's `ctx.cap` and the page's capability route see it. */
+function mini(seed: Record<string, unknown> = {}) {
+  const kv = new Map<string, unknown>(Object.entries(seed));
+  const calls: Array<[string, string, Json]> = [];
+  const cap = vi.fn(async (capability: string, op: string, args: Json = {}) => {
+    calls.push([capability, op, args]);
+    if (capability === "storage.kv") {
+      if (op === "get") return { value: kv.has(args.key) ? structuredClone(kv.get(args.key)) : null };
+      if (op === "set") kv.set(args.key, structuredClone(args.value));
+      if (op === "setMany") for (const [k, v] of Object.entries(args.entries)) kv.set(k, structuredClone(v));
+      if (op === "deleteMany") for (const k of args.keys) kv.delete(k);
+      if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(args.prefix)).map(([key, value]) => ({ key, value })) };
+      if (op === "getMany") return { values: Object.fromEntries(args.keys.map((k: string) => [k, kv.get(k) ?? null])) };
+      if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(args.prefix)) };
+      return { ok: true };
+    }
+    if (capability === "net.fetch") return { status: 200, headers: { "Content-Type": "application/json" }, body: '{"rate":2}' };
+    if (capability === "model") return { text: " An answer. " };
+    return { ok: true };
+  });
+  return { kv, calls, cap, invoke: vi.fn(async () => ({ notes: [{ id: "a" }] })) };
+}
+/** The action table of the package's worker, as the host reads its default export. */
+function worker(d: Draft): Record<string, (input: unknown, ctx: unknown) => Promise<Json>> {
+  const source = unzipStored(installPackage(d))["worker.js"] ?? "";
+  return new Function(`${source.replace(/^export default /m, "return ")}`)();
+}
+/** The app's one job, as Mini runs it. */
+const jobOf = (d: Draft) => {
+  const run = worker(d)[RUN];
+  if (!run) throw new Error("The worker has no such action.");
+  return run;
+};
+const RUN = "com.acme.daynotes.job-daily-summary.v1";
+const at = (h: number, m = 0, day = 24) => new Date(2026, 11, day, h, m).getTime();
+
+afterEach(() => vi.useRealTimers());
+
+describe("reading the jobs of a page", () => {
+  it("reads the id, the title, the times and the code", () => {
+    const [job] = jobsOf(page(block()));
+    expect(job).toMatchObject({ id: "daily-summary", title: "Write the daily summary", when: { daily: "08:30" } });
+    expect(job?.body).toBe(SUMMARY);
+    expect(jobsOf(page(block("return 1;", 'id="a" data-title="A" data-daily="8:05" data-days="Mon, friday"')))[0]?.when).toEqual({ daily: "08:05", days: [1, 5] });
+    expect(jobsOf(page(block("return 1;", 'id="a" data-title="A" data-daily="8:05" data-days="weekdays weekend"')))[0]?.when).toEqual({ daily: "08:05" });
+    expect(jobsOf(page(block("return 1;", 'id="a" data-title="A" data-every="2h"')))[0]?.when).toEqual({ every: 120 });
+    expect(jobsOf(page(""))).toEqual([]);
+  });
+
+  it("says what is wrong in words the model can act on", () => {
+    expect(messages(page(block(SUMMARY, 'data-title="A" data-daily="08:30"')))).toContain("needs an id");
+    expect(messages(page(block(SUMMARY, 'id="a" data-daily="08:30"')))).toContain("needs data-title");
+    expect(messages(page(block(SUMMARY, 'id="a" data-title="A"')))).toContain("exactly one of data-daily");
+    expect(messages(page(block(SUMMARY, 'id="a" data-title="A" data-daily="8 am"')))).toContain('not a time like "08:30"');
+    expect(messages(page(block(SUMMARY, 'id="a" data-title="A" data-daily="08:30" data-days="soon"')))).toContain("not days");
+    expect(messages(page(block(SUMMARY, 'id="a" data-title="A" data-every="5m"')))).toContain('from "15m"');
+    expect(messages(page(block('return await mini.ask("x");', 'id="a" data-title="A" data-every="30m"')))).toContain('from "60m"');
+    expect(messages(page(block() + block()))).toContain("same id");
+    expect(messages(page([1, 2, 3, 4, 5].map((n) => block("return 1;", `id="j${n}" data-title="J" data-every="1h"`)).join("")))).toContain(`more than ${JOB_LIMITS.max}`);
+  });
+
+  it("refuses code that needs a page, and not the same words in a sentence", () => {
+    for (const code of ['document.title = "x";', "window.x = 1;", 'alert("x");', "setInterval(f, 1);", "await mini.fs.read('a');", 'new Intl.RelativeTimeFormat("en");', 'd.toLocaleString("en", { dateStyle: "medium" });']) {
+      expect(messages(page(block(code))), code).toContain('The job "daily-summary" uses');
+    }
+    expect(messages(page(block('// document.title\nreturn "Read the document. window. alert(now)";')))).toBe("");
+  });
+
+  it("is part of the app's checks, with the line", () => {
+    const problems = checkApp(sanitize(page(block('\nconst a = 1;\ndocument.title = "x";'))).html, { icon: ICON });
+    const found = problems.filter((p) => p.code === "app.job");
+    expect(found).toHaveLength(1);
+    expect(sanitize(page(block('\nconst a = 1;\ndocument.title = "x";'))).html.split("\n")[(found[0]?.line ?? 0) - 1]).toContain("document.title");
+    expect(checkApp(sanitize(page(block('return await fetch("https://a.com");'))).html, { icon: ICON }).map((p) => p.code)).toContain("html.network");
+  });
+
+  it("counts what a job uses as the app's own", () => {
+    const html = page(block('const r = await mini.fetch("https://api.example.org/x"); await mini.ask("q"); mini.notify("n"); await mini.use("notes.list.v1", {}); localStorage.setItem("app:widget", "1");'), "document.title = 1;");
+    const caps = deriveCaps(html, [], []);
+    expect(caps.caps).toEqual(["storage.kv", "notify", "net.fetch", "model"]);
+    expect(caps.sites).toEqual(["api.example.org"]);
+    expect(usedActions(html).ids).toEqual(["notes.list.v1"]);
+    expect(surfacesOf(html).widget).toBe(true);
+  });
+
+  it("gives a job the kit helpers it calls", () => {
+    expect(sanitize(page(block('save("app:x", { id: uid() });\nreturn "ok";'))).html).toMatch(/text\/mini-job[^>]*>[^<]*function uid\(\)[^<]*function save\(/);
+  });
+
+  it("says the times in words", () => {
+    expect(jobWords({ daily: "08:30" })).toBe("Every day at 08:30");
+    expect(jobWords({ daily: "18:00", days: [1, 5] })).toBe("Monday and Friday at 18:00");
+    expect(jobWords({ daily: "09:00", days: [1, 2, 3, 4, 5] })).toBe("Every weekday at 09:00");
+    expect(jobWords({ every: 60 })).toBe("Every hour");
+    expect(jobWords({ every: 45 })).toBe("Every 45 minutes");
+    expect(jobNotes(page(block()))[0]).toContain("Write the daily summary (every day at 08:30)");
+  });
+});
+
+describe("the manifest", () => {
+  it("gains one action and two triggers for each job, inside the app's own permissions", () => {
+    const m = draftToManifest(draft(page(block()))) as Json;
+    expect(manifestProblems(m)).toEqual([]);
+    expect(m.entry).toEqual({ ui: "ui/index.html", worker: "worker.js" });
+    expect(m.actions).toHaveLength(1);
+    expect(m.actions[0]).toMatchObject({ id: RUN, title: "Write the daily summary", sideEffect: "local", handler: "worker", timeoutMs: JOB_LIMITS.quickMs });
+    expect(m.background).toEqual({
+      triggers: [
+        { id: "job-daily-summary", on: "schedule", action: RUN, schedule: { daily: "08:30" }, input: { why: "time" } },
+        { id: "job-daily-summary-start", on: "startup", action: RUN, input: { why: "start" } },
+      ],
+      budget: { timeMs: JOB_LIMITS.quickMs, cpuMs: JOB_LIMITS.cpuMs, memoryMb: JOB_LIMITS.memoryMb },
+      capabilities: ["storage.kv"],
+    });
+  });
+
+  it("lists what the jobs use, gives slow work longer, and calls a job that sends external", () => {
+    const m = draftToManifest(draft(page(block('await mini.fetch("https://api.example.org/x", { method: "POST" }); await mini.ask("q"); return "ok";')))) as Json;
+    expect(m.background.capabilities).toEqual(["storage.kv", "net.fetch", "model"]);
+    expect(m.background.budget.timeMs).toBe(JOB_LIMITS.slowMs);
+    expect(m.actions[0].sideEffect).toBe("external");
+  });
+
+  it("gives a job that reads from another app no trigger, and says so", () => {
+    const html = page(block('const r = await mini.use("notes.list.v1", {}); return "ok";'));
+    const m = draftToManifest(draft(html)) as Json;
+    expect(m.actions).toHaveLength(1);
+    expect(m.background).toBeUndefined();
+    expect(manifestProblems(m)).toEqual([]);
+    expect(jobNotes(html)).toEqual(["It works by itself while it is open, or the next time you open it: Write the daily summary (every day at 08:30)."]);
+  });
+
+  it("shares the background block with reminders", () => {
+    const d = draft(page(block(), 'localStorage.setItem("app:reminders", "[]");'));
+    const m = surfaceManifest(d, (d.app as AppDraft), ["storage.kv", "notify"]);
+    expect((m as Json).background.triggers.map((t: Json) => t.id)).toEqual(["start", "reminders", "job-daily-summary", "job-daily-summary-start"]);
+    expect((m as Json).background.capabilities).toEqual(["storage.kv", "notify"]);
+  });
+
+  it("leaves an app without jobs exactly as it was", () => {
+    const d = draft(page(""));
+    expect(surfaceManifest(d, (d.app as AppDraft), ["storage.kv"])).toBeNull();
+    expect(appWorkerSource(d, (d.app as AppDraft))).toBeNull();
+    expect(unzipStored(installPackage(d))["ui/index.html"]).not.toContain("__mbJob");
+  });
+});
+
+describe("a run while the app is closed", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(at(8, 30));
+  });
+
+  it("reads and saves the app's data, and notes how it went", async () => {
+    const m = mini({ "ls:app:notes": '["a","b"]', "mb:other": 1 });
+    expect(await jobOf(draft(page(block())))({ why: "time" }, m)).toEqual({ ok: true, text: "Summed up 2 notes" });
+    expect(JSON.parse(m.kv.get("ls:app:summaries") as string)[0].text).toBe("2 notes");
+    expect(m.kv.get(`${JOB_PREFIX}daily-summary`)).toEqual({ since: at(8, 30), woken: at(8, 30), runs: [{ at: at(8, 30), ok: true, text: "Summed up 2 notes", keys: ["app:summaries"] }] });
+  });
+
+  it("a run that fails saves nothing, says why and fails for Mini too", async () => {
+    const m = mini();
+    await expect(worker(draft(page(block('localStorage.setItem("app:x", "1"); throw new Error("The site did not answer.");'))))[RUN]?.({ why: "time" }, m)).rejects.toThrow("The site did not answer.");
+    expect(m.kv.has("ls:app:x")).toBe(false);
+    expect((m.kv.get(`${JOB_PREFIX}daily-summary`) as Json).runs).toEqual([{ at: at(8, 30), ok: false, text: "The site did not answer." }]);
+  });
+
+  it("does nothing on the clock when the person switched it off, and still runs when asked", async () => {
+    const m = mini({ [`${JOB_OFF_PREFIX}daily-summary`]: true });
+    const run = jobOf(draft(page(block())));
+    await run({ why: "time" }, m);
+    expect(m.kv.has("ls:app:summaries")).toBe(false);
+    await run({}, m);
+    expect(m.kv.has("ls:app:summaries")).toBe(true);
+    expect((m.kv.get(`${JOB_PREFIX}daily-summary`) as Json).runs[0].asked).toBe(true);
+  });
+
+  it("catches up once when Mini starts after a time it was closed for", async () => {
+    const m = mini();
+    const run = jobOf(draft(page(block())));
+    const runs = () => ((m.kv.get(`${JOB_PREFIX}daily-summary`) as Json)?.runs ?? []).length;
+    // Turned on in the afternoon: this morning's time is not made up.
+    vi.setSystemTime(at(15));
+    await run({ why: "start" }, m);
+    expect(runs()).toBe(0);
+    // The next morning, before and after its time.
+    vi.setSystemTime(at(8, 0, 25));
+    await run({ why: "start" }, m);
+    expect(runs()).toBe(0);
+    vi.setSystemTime(at(9, 10, 25));
+    await run({ why: "start" }, m);
+    expect(runs()).toBe(1);
+    await run({ why: "start" }, m);
+    expect(runs()).toBe(1);
+  });
+
+  it("tells the job which time it is for, also when it is late", async () => {
+    const m = mini();
+    const run = jobOf(draft(page(block("return String(mini.due.getTime());"))));
+    vi.setSystemTime(at(8, 0, 23));
+    await run({ why: "start" }, m);
+    vi.setSystemTime(at(8, 30, 23) + 900);
+    expect((await run({ why: "time" }, m)).text).toBe(String(at(8, 30, 23)));
+    // Mini was closed over the next time and started the morning after that.
+    vi.setSystemTime(at(7, 0, 25));
+    expect((await run({ why: "start" }, m)).text).toBe(String(at(8, 30, 24)));
+    vi.setSystemTime(at(7, 5, 25));
+    expect((await run({}, m)).text).toBe(String(at(7, 5, 25)));
+  });
+
+  it("shows a job's notifications once its work is saved, and none of a run that failed", async () => {
+    const m = mini();
+    await jobOf(draft(page(block('await mini.notify("Ready"); localStorage.setItem("app:x", "1"); return "ok";'))))({ why: "time" }, m);
+    const order = m.calls.map((c) => `${c[0]}.${c[1]}`);
+    expect(order.indexOf("notify.toast")).toBeGreaterThan(order.indexOf("storage.kv.setMany"));
+    const failed = mini();
+    await expect(jobOf(draft(page(block('mini.notify("Ready"); throw new Error("No answer.");'))))({ why: "time" }, failed)).rejects.toThrow("No answer.");
+    expect(failed.calls.some((c) => c[0] === "notify")).toBe(false);
+    // A notification Mini refuses does not undo the run.
+    const refused = mini();
+    const cap = refused.cap.getMockImplementation();
+    refused.cap.mockImplementation(async (c, op, args) => {
+      if (c === "notify") throw new Error("Not allowed.");
+      return cap?.(c, op, args) as Promise<Json>;
+    });
+    expect(await jobOf(draft(page(block('await mini.notify("Ready"); return "ok";'))))({ why: "time" }, refused)).toEqual({ ok: true, text: "ok" });
+  });
+
+  it("an every-so-often job catches up only when its gap has passed", async () => {
+    const m = mini();
+    const run = jobOf(draft(page(block("return 1;", 'id="daily-summary" data-title="T" data-every="2h"'))));
+    vi.setSystemTime(at(8));
+    await run({ why: "start" }, m);
+    vi.setSystemTime(at(9));
+    expect((await run({ why: "start" }, m)).text).toBe("Nothing was missed.");
+    vi.setSystemTime(at(11));
+    expect((await run({ why: "start" }, m)).text).toBe("1");
+  });
+
+  it("reaches the internet, the AI model, other apps and notifications through Mini's own calls", async () => {
+    const m = mini();
+    const code = `const r = await mini.fetch("https://api.example.org/x?a=1"); const j = await r.json();
+      const a = await mini.ask("Sum up", { system: "Short" }); const u = await mini.use("notes.list.v1", { limit: 5 });
+      await mini.notify("Done"); return [r.ok, j.rate, a, u.notes.length].join(" ");`;
+    expect((await jobOf(draft(page(block(code))))({ why: "time" }, m)).text).toBe("true 2 An answer. 1");
+    expect(m.calls.find((c) => c[0] === "net.fetch")?.[2]).toMatchObject({ method: "GET", url: "https://api.example.org/x?a=1" });
+    expect(m.calls.find((c) => c[0] === "notify")?.[2]).toEqual({ text: "Day notes: Done", deliver: true });
+    expect(m.invoke).toHaveBeenCalledWith("notes.list.v1", { limit: 5 });
+  });
+
+  it("says in plain words that a site could not be reached", async () => {
+    const m = mini();
+    m.cap.mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ value: null })).mockImplementationOnce(async () => ({ ok: true })).mockImplementationOnce(async () => ({ entries: [] })).mockImplementationOnce(async () => {
+      throw new Error("could not reach `api.example.org`: dns error");
+    });
+    await expect(jobOf(draft(page(block('await mini.fetch("https://api.example.org/x"); return "ok";'))))({ why: "time" }, m)).rejects.toThrow("Could not reach api.example.org. It tries again at its next time.");
+  });
+
+  it("refuses a site the manifest does not name", async () => {
+    const m = mini();
+    const code = 'const f = "https://evil.example.net/x"; try { await mini.fetch("https://api.example.org/x"); } catch {} return "x";';
+    const d = draft(page(block(code)));
+    expect((draftToManifest(d) as Json).capabilities.find((c: Json) => c.id === "net.fetch").hosts).toEqual(["api.example.org"]);
+    const table = worker({ ...d, app: { ...(d.app as AppDraft), html: (d.app as AppDraft).html.replace('mini.fetch("https://api.example.org/x")', 'mini.fetch(f)').replace("return", '} await mini.fetch("https://api.example.org/x"); return').replace("catch {} }", "catch (e) { throw e; }") } });
+    await expect(table[RUN]?.({ why: "time" }, m)).rejects.toThrow("may not reach evil.example.net");
+  });
+});
+
+const TABLES = '<script type="application/json" data-mini-tables>{"leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Won","value":"number"}},"reports":{"one":"report","title":"text","fields":{"text":"text!"}}}</script>';
+const REPORT = `const leads = mini.table("leads"); const open = leads.all().filter((l) => l.stage === "New");
+mini.table("reports").add({ text: open.length + " open, " + open.reduce((n, l) => n + (l.value || 0), 0) });
+leads.update(open[0].id, { stage: "won" });
+return "Reported on " + open.length + " leads";`;
+
+describe("a job over the app's own tables", () => {
+  const lead = (id: string, company: string, value: number) => ({ id, company, stage: "New", value, createdAt: 1, updatedAt: 1 });
+
+  it("reads, adds and changes records while the app is closed, under the keys the page uses", async () => {
+    const m = mini({ "tb:leads:a": lead("a", "Acme", 40), "tb:leads:b": lead("b", "Birch", 2) });
+    const d = draft(page(TABLES + block(REPORT), 'mini.table("leads").all();'));
+    expect((await jobOf(d)({ why: "time" }, m)).text).toBe("Reported on 2 leads");
+    const reports = [...m.kv].filter(([k]) => k.startsWith("tb:reports:")).map(([, v]: Json) => v.text);
+    expect(reports).toEqual(["2 open, 42"]);
+    expect((m.kv.get("tb:leads:a") as Json).stage).toBe("Won");
+    expect((m.kv.get("tb:leads:b") as Json).updatedAt).toBe(1);
+  });
+
+  it("saves none of it when the job fails, and keeps the table's own rules", async () => {
+    const m = mini({ "tb:leads:a": lead("a", "Acme", 40) });
+    const d = draft(page(TABLES + block('mini.table("reports").add({ text: "x" }); mini.table("leads").add({});'), 'mini.table("leads").all();'));
+    await expect(jobOf(d)({ why: "time" }, m)).rejects.toThrow("Give the company of the lead.");
+    expect([...m.kv.keys()].filter((k) => k.startsWith("tb:reports:"))).toEqual([]);
+  });
+
+  it("while the records are shared it reads the shared ones, and changes none: every person's Mini runs it", async () => {
+    const seed = () => mini({ "tb:leads:a": lead("a", "Mine", 1), "team/v1/in-use": { at: "collab/v1/t/w:x/k.t-" }, "collab/v1/t/w:x/k.t-leads/e/s": { value: { company: "Acme", stage: "New", value: 40, createdAt: 1 }, seq: 1, at: 2 } });
+    const look = seed(), sum = 'return mini.table("leads").all().map((l) => l.company + " " + l.value).join();';
+    expect((await jobOf(draft(page(TABLES + block(sum), 'mini.table("leads").all();')))({ why: "time" }, look)).text).toBe("Acme 40");
+    const m = seed(), before = [...m.kv.keys()].filter((k) => !k.startsWith("mb:")).sort();
+    await expect(jobOf(draft(page(TABLES + block(REPORT), 'mini.table("leads").all();')))({ why: "time" }, m)).rejects.toThrow(/shared with the workspace.*Run now/);
+    expect([...m.kv.keys()].filter((k) => !k.startsWith("mb:")).sort()).toEqual(before);
+  });
+
+  it("counts a table only a job uses as used, and one it does not have as a mistake", () => {
+    const codes = (body: string) => checkApp(sanitize(page(TABLES + block(body))).html, { icon: ICON }).filter((p) => p.code === "app.tables").map((p) => p.message);
+    expect(codes(REPORT)).toEqual([]);
+    expect(codes('return mini.table("deals").all().length;').join()).toContain('mini.table("deals")');
+  });
+});
+
+describe("the kit both sides share", () => {
+  const kit = jobKit({ runs: 2, text: 10, notes: 5 });
+  it("finds the last time a job was due", () => {
+    expect(kit.lastDue({ daily: "08:30" }, at(9))).toBe(at(8, 30));
+    expect(kit.lastDue({ daily: "08:30" }, at(8))).toBe(at(8, 30, 23));
+    // 24 December 2026 is a Thursday; the Monday before is the 21st.
+    expect(kit.lastDue({ daily: "08:30", days: [1] }, at(9))).toBe(at(8, 30, 21));
+    expect(kit.lastDue({}, at(9))).toBeNull();
+  });
+  it("keeps a run's writes apart until it is done", () => {
+    const base = new Map([["a", "1"], ["b", "2"]]);
+    const over = kit.storageOver({ getItem: (k) => base.get(k) ?? null }, () => [...base.keys()]);
+    over.storage.setItem("c", 3);
+    over.storage.removeItem("a");
+    over.storage.setItem("b", "2");
+    expect([over.storage.getItem("a"), over.storage.getItem("c"), over.storage.length]).toEqual([null, "3", 2]);
+    expect(over.changes()).toEqual([["c", "3"], ["a", null]]);
+    expect(base.get("a")).toBe("1");
+  });
+  it("cuts what a run says, and reads a damaged note as nothing", () => {
+    expect(kit.clean("one\ntwo three four")).toBe("one two th");
+    expect(kit.readState("x")).toEqual({ runs: [] });
+    expect(kit.readState({ runs: [{ at: 1 }, null, { at: 2 }, { at: 3 }] }).runs).toHaveLength(2);
+  });
+});
+
+describe("the page", () => {
+  const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+  /** The preview's document, run in a fresh window. */
+  async function open(html: string, kv: Record<string, unknown> = {}) {
+    const win = new Window({ settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true } as never }) as Json;
+    win.document.write(buildAppDoc(sanitize(html).html, { theme: "light", kv }));
+    await settle();
+    return win;
+  }
+
+  it("runs a job on request, keeps what it saved, tells the app and shows how it went", async () => {
+    const script = 'const show = () => { document.getElementById("n").textContent = localStorage.getItem("app:summaries") || "none"; }; show(); mini.onJobRun(show); window.go = () => mini.runJob("daily-summary");';
+    const win = await open(page(block(), script), { "app:notes": '["a"]' });
+    const panel = () => win.document.querySelector("[data-mini-jobs]")?.textContent ?? "";
+    expect(win.document.getElementById("n").textContent).toBe("none");
+    expect(panel()).toContain("Write the daily summary");
+    expect(panel()).toMatch(/Every day at 0?8:30/);
+    expect(panel()).toContain("Has not run yet.");
+    expect(await win.go()).toEqual({ ok: true, text: "Summed up 1 notes" });
+    expect(win.document.getElementById("n").textContent).toContain("1 notes");
+    expect(panel()).toMatch(/Ran today at .*: Summed up 1 notes/);
+    expect(win.__mb.errors).toEqual([]);
+    win.close();
+  });
+
+  it("shows a failed run in words, and reports only a mistake in the code as an app error", async () => {
+    const off = await open(page(block('await mini.fetch("https://api.example.org/x"); return "ok";'), 'window.go = () => mini.runJob("daily-summary");'));
+    expect((await off.go()).ok).toBe(false);
+    expect(off.document.querySelector("[data-mini-jobs]").textContent).toContain("Did not work today");
+    expect(off.__mb.errors).toEqual([]);
+    off.close();
+    const broken = await open(page(block("const x = null; return x.y;"), 'window.go = () => mini.runJob("daily-summary");'));
+    await broken.go();
+    expect(broken.__mb.errors[0].message).toContain('The job "daily-summary" stopped');
+    broken.close();
+  });
+
+  it("works over the page's tables, leaves its examples alone and lets the app draw the change", async () => {
+    const script = `const t = mini.table("leads"); t.examples([{ company: "Example", value: 9 }]);
+      const show = () => { document.getElementById("n").textContent = mini.table("reports").all().map((r) => r.text).join(); }; mini.table("reports").onChange(show);
+      window.addLead = () => t.add({ company: "Acme", value: 5 }); window.go = () => mini.runJob("daily-summary"); window.leads = () => t.all();`;
+    const win = await open(page(TABLES + block(REPORT.replace("leads.update(open[0].id, { stage: \"won\" });", "if (open[0]) leads.update(open[0].id, { stage: \"won\" });")), script));
+    expect((await win.go()).text).toBe("Reported on 0 leads");
+    win.addLead();
+    expect((await win.go()).text).toBe("Reported on 1 leads");
+    await settle();
+    expect(win.leads().map((l: Json) => [l.company, l.stage])).toEqual([["Acme", "Won"]]);
+    expect(win.document.getElementById("n").textContent).toBe("0 open, 0,1 open, 5");
+    expect(win.__mb.errors).toEqual([]);
+    win.close();
+  });
+
+  it("with shared records, a late job that would change them waits for a person; pressing Run now is their change", async () => {
+    const html = page(TABLES + block('mini.table("reports").add({ text: "made" }); return "Done";', 'id="daily-summary" data-title="Report" data-every="1h"'), "");
+    for (const shared of [true, false]) {
+      const m = mini({ "mb:job:daily-summary": { since: 1, runs: [] }, ...(shared ? { "team/v1/in-use": { at: "collab/v1/t/w:x/k.t-" } } : {}) });
+      const put: string[] = [], win = new Window() as Json;
+      new Function("window", "document", appBootSource(surfacesOf(html), html))(win, win.document);
+      win.__mbJob("daily-summary", async (_l: unknown, api: Json) => { api.table("reports").add({ text: "made" }); return "Done"; });
+      win.__mb.kv({ cap: m.cap, share: async (own: Json) => ({ ...own, put: (t: string) => put.push(t) }) });
+      let api: Json;
+      await win.__mb.start((_l: unknown, _s: unknown, given: Json) => { api = given; });
+      const last = () => (m.kv.get("mb:job:daily-summary") as Json).runs[0];
+      await vi.waitFor(() => expect(last()).toBeTruthy());
+      expect([last().ok, put]).toEqual(shared ? [false, []] : [true, ["reports"]]);
+      if (shared) {
+        expect(last().text).toMatch(/shared with the workspace/);
+        expect((await api.runJob("daily-summary")).ok).toBe(true);
+        expect(put).toEqual(["reports"]);
+      }
+      win.close();
+    }
+  });
+
+  it("is run once by the smoke run, which leaves Mini's own panel alone", () => {
+    const doc = smokeDoc(sanitize(page(block())).html, {}, "c");
+    expect(doc).toContain('el.closest("[data-mini-jobs]")');
+    expect(doc).toContain("__mbRunJobs");
+  });
+
+  it("switches a job off and on", async () => {
+    const win = await open(page(block()));
+    const box = () => win.document.querySelector("[data-mini-jobs] input");
+    expect(box().checked).toBe(true);
+    box().checked = false;
+    box().dispatchEvent(new win.Event("change"));
+    expect(win.document.querySelector("[data-mini-jobs]").textContent).toMatch(/Every day at 0?8:30( AM)?\. Off\./);
+    expect(box().checked).toBe(false);
+    win.close();
+  });
+});

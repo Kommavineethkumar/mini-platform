@@ -55,6 +55,7 @@ function fakeMini(seed: Record<string, unknown> = {}) {
         const starts = [...kv.keys()].filter((k) => k.startsWith(String(args.prefix ?? ""))).sort();
         if (op === "getPrefix") return { entries: starts.slice(0, Number(args.limit)).map((key) => ({ key, value: copy(kv.get(key)) })) };
         if (op === "list") return { keys: starts };
+        if (op === "get") return { value: copy(kv.get(String(args.key))) };
         if (op === "getMany") return { values: Object.fromEntries((args.keys as string[]).filter((k) => kv.has(k)).map((k) => [k, copy(kv.get(k))])) };
         if (broken > 0) {
           broken -= 1;
@@ -338,6 +339,15 @@ describe("the actions the Agent and other apps call", () => {
   });
 });
 
+describe("the kit's save() names Mini's own keys", () => {
+  it("so a widget or reminders saved with it are found, and reminders reach the background", () => {
+    const html = page(null, 'save("reminders", [{ at: 1, text: "Claim" }]); save("app:widget", { value: 3 });');
+    expect(surfacesOf(html)).toEqual({ widget: true, inbox: false, reminders: true });
+    expect(deriveCaps(html, [], []).caps).toContain("notify");
+    expect(surfacesOf(page(null, 'x.save("reminders", []); save("reminder", []);')).reminders).toBe(false);
+  });
+});
+
 describe("trying the app", () => {
   it("is a UTF-8 page even when the model did not say so", () => {
     const html = unzipStored(installPackage(draft()))["ui/index.html"] ?? "";
@@ -350,5 +360,41 @@ describe("trying the app", () => {
     for (let i = 0; i < 5; i++) saved[`tb:leads:${i}`] = "{}";
     saved["tb:contacts:1"] = "{}";
     expect(Object.keys(sampleOf(saved)).sort()).toEqual(["app:seeded", "tb:contacts:1", "tb:leads:0", "tb:leads:1", "tb:leads:2"]);
+  });
+});
+
+describe("the actions while the records are shared (docs/design/builder-team-data.md)", () => {
+  const shared = (over: Record<string, unknown> = {}) => fakeMini({
+    "tb:leads:A": { id: "A", company: "Private", createdAt: 1, updatedAt: 1 },
+    "team/v1/in-use": { at: "collab/v1/t/w:a/o/ws/k3y9.t-" },
+    "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/S": { value: { company: "Shared", stage: "Won", contact: "P", createdAt: 5 }, seq: 2, at: 9, by: "kim" },
+    "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/T": { tomb: true, seq: 3, at: 9, by: "kim" },
+    "collab/v1/t/w:a/o/ws/k3y9.t-contacts/e/P": { value: { name: "Priya", createdAt: 5 }, seq: 1, at: 9, by: "kim" },
+    ...over,
+  });
+  it("a look-up answers from the shared copy, never from the private records, and says how fresh it is", async () => {
+    const run = worker(shared());
+    const all = await run("leads.list");
+    expect(all.items).toMatchObject([{ id: "S", company: "Shared", stage: "Won", contactName: "Priya" }]);
+    expect(all.total).toBe(1);
+    expect(all.note).toMatch(/shared with the workspace.*last time Pipeline was open/);
+    expect((await run("leads.list", { id: "S" })).note).toBe(all.note);
+  });
+
+  it("a change is refused in words, and touches nothing", async () => {
+    const mini = shared(), run = worker(mini), before = JSON.stringify([...mini.kv]);
+    for (const [name, input] of [["leads.add", { company: "X" }], ["leads.update", { id: "S", company: "X" }], ["leads.remove", { id: "S" }]] as const)
+      await expect(run(name, input)).rejects.toThrow("These leads are shared with the workspace. Open Pipeline to change them.");
+    expect(JSON.stringify([...mini.kv])).toBe(before);
+  });
+
+  it("with nothing shared, everything is as before", async () => {
+    const mini = shared();
+    mini.kv.delete("team/v1/in-use");
+    const run = worker(mini), all = await run("leads.list");
+    expect(all.items).toMatchObject([{ company: "Private" }]);
+    expect(all).not.toHaveProperty("note");
+    await run("leads.update", { id: "A", company: "Changed" });
+    expect(mini.kv.get("tb:leads:A")).toMatchObject({ company: "Changed" });
   });
 });

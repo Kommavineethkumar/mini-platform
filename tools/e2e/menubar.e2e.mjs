@@ -83,7 +83,13 @@ try {
     const before = await call("POST", "/actions/invoke", { action: "agent.conversations.list.v1", input: {} }).catch(() => null);
     await box().fill("And once more");
     await box().press("Enter");
-    await until(async () => (await answers().count()) === 2, "a second answer", 30000);
+    // Written while Mini works, it is held and goes by itself.
+    await menu.locator(".mb-going").waitFor();
+    await box().fill("One last thing");
+    await box().press("Enter");
+    await menu.getByText("Sends when Mini is done").waitFor({ timeout: 3000 });
+    await until(async () => (await answers().count()) === 3, "the held message was sent and answered", 40000);
+    assert.equal(await box().inputValue(), "");
     const after = await call("POST", "/actions/invoke", { action: "agent.conversations.list.v1", input: {} }).catch(() => null);
     if (before && after) assert.equal(JSON.stringify(after.output).split("\"id\"").length, JSON.stringify(before.output).split("\"id\"").length, "no second chat was made");
     const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("And once more")));
@@ -96,11 +102,12 @@ try {
     const allow = menu.locator(".mb-req .btn.primary").first();
     await allow.waitFor({ timeout: 30000 });
     await shot("menubar-needs-you");
-    assert.match(await menu.locator(".mb-line").textContent(), /^1 waiting for you · 1 running$/);
+    assert.equal(await menu.locator(".mb-line").textContent(), "Your conversation");
+    assert.equal(await menu.locator(".mb-face").getAttribute("data-mood"), "needs-you");
     if ((await allow.textContent())?.trim() === "Allow once") {
       await until(async () => allow.isEnabled(), "Allow once wakes");
       await allow.click();
-      await until(async () => (await answers().count()) === 3, "the answer after the yes", 30000);
+      await until(async () => (await answers().count()) === 4, "the answer after the yes", 30000);
       assert.match(await answers().last().textContent(), /Saved it as a new note/);
     } else {
       await menu.getByRole("button", { name: "Stop", exact: true }).first().click();
@@ -109,7 +116,7 @@ try {
   });
 
   await check("note: saved to Notes without leaving home", async () => {
-    await menu.getByRole("button", { name: "Back" }).click();
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
     await menu.getByRole("radio", { name: "Note" }).click();
     await box().fill("Call the printer");
     await box().press("Enter");
@@ -148,6 +155,57 @@ try {
     await until(async () => /^Paused/.test((await menu.locator(".mb-line").textContent()) ?? ""), "paused");
     assert.equal(await view(), "panel");
     await menu.locator(".mb-tile", { hasText: "Pause work" }).click();
+  });
+
+  await check("pick up: a recent chat goes on in the window, in the same chat", async () => {
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
+    if (await menu.locator(".mb-row.is-held").count()) {
+      await menu.locator(".mb-row.is-held").click();
+      await menu.getByRole("button", { name: "New chat" }).click();
+    }
+    const row = menu.locator('[aria-label="Pick up where you left off"] .mb-row').first();
+    await row.waitFor({ timeout: 10000 });
+    await row.click();
+    await menu.locator(".mb-head.is-chat").waitFor({ timeout: 10000 });
+    assert.match(await menu.locator(".mb-chat").textContent(), /Hello there/);
+    await shot("menubar-pick-up");
+    const before = await answers().count();
+    await box().fill("Still with me?");
+    await box().press("Enter");
+    await until(async () => (await answers().count()) === before + 1, "an answer in the chat that was picked up", 30000);
+    const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Still with me?")));
+    assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
+  });
+
+  await check("bots: one of the person's bots is picked from the name and answers in its own chat", async () => {
+    const made = await call("POST", "/actions/invoke", { action: "agent.bot.create.v1", input: { title: "Invoices", role: "Watches what is overdue", mode: "read" } });
+    const id = made.output?.id ?? made.output?.conversationId ?? made.output?.botId;
+    assert.ok(id, JSON.stringify(made).slice(0, 300));
+    await run(main, "glanceWatch", { open: false });
+    await run(main, "glanceWatch", { open: true });
+    await menu.locator(".mb-who").click({ timeout: 10000 });
+    await menu.getByRole("menuitem", { name: /Invoices/ }).or(menu.getByRole("menuitemcheckbox", { name: /Invoices/ })).first().click();
+    await box().fill("Anything overdue?");
+    await shot("menubar-bot-hello");
+    await box().press("Enter");
+    await until(async () => (await answers().count()) === 1, "the bot answers", 30000);
+    assert.equal(latest.chat.with.id, id);
+    await shot("menubar-bot");
+    const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Anything overdue?")));
+    assert.ok(asks.length && asks.every((c) => !c.messages.some((m) => String(m.content).includes("Hello there"))), "it went to the bot's chat, not Mini's");
+  });
+
+  await check("closing: unsent words are still there in a new window", async () => {
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
+    await menu.getByRole("radio", { name: "Note" }).click();
+    await box().fill("Half a thought");
+    shown = false; await push();
+    await until(() => latest.keep?.text === "Half a thought", "Mini keeps the words");
+    await menu.reload(); // what the desktop does a minute after the window was hidden, on a Mac
+    shown = true; await push();
+    await until(async () => (await box().count()) && (await box().inputValue()) === "Half a thought", "the words are back");
+    assert.equal(await menu.getByRole("radio", { name: "Note" }).getAttribute("aria-checked"), "true");
+    await box().fill("");
   });
 
   await check("size: the window asks to be as tall as each view", async () => {

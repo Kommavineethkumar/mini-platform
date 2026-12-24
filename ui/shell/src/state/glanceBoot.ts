@@ -10,14 +10,15 @@ import { audienceContext, lockedNow, presenting, setPresenting } from "./audienc
 import { AGENT_APP, BUILDER_APP } from "./builderHook";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
 import { ASK_ACTION, createAsker } from "./glanceAsk";
-import { GLANCE_ASK_TO, type GlanceAskTo, type GlanceChat, type GlanceMade } from "./glanceChat";
-import { buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceTarget } from "./glanceModel";
+import { GLANCE_ASK_TO, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade } from "./glanceChat";
+import { buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceKeep, type GlanceTarget } from "./glanceModel";
+import { BOTS_LIST, readBots } from "./glanceBots";
 import { recentFrom, workFrom } from "./glanceRows";
 import { createGlancePublisher, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct } from "./islandActivities";
 import { wireIsland } from "./islandWire";
 import { menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
-import { dnd, dndEnds, dndNow, setDnd } from "./proactive";
+import { dnd, dndEnds, dndNow, setDnd, setDndUntil } from "./proactive";
 import { dndEndText } from "./proactiveModel";
 import { entries } from "./sidebar";
 import { stainLabOn, wireStainLab } from "./stainLab";
@@ -44,6 +45,10 @@ const ASK_APP: Record<GlanceAskTo, string> = { agent: AGENT_APP, builder: BUILDE
 /** The conversation held in the menu bar and what its box last made. In memory only: the Agent, the Builder and Notes keep their own. */
 export const glanceChat = signal<GlanceChat | null>(null);
 export const glanceMade = signal<GlanceMade | null>(null);
+/** The bots the box can talk to: read again each time the window opens. */
+export const glanceBots = signal<readonly GlanceBot[]>([]);
+/** What the menu bar window was last closed with. */
+export const glanceKeep = signal<GlanceKeep | null>(null);
 export const asker = createAsker({
   invoke: (r) => api.invoke(r),
   now: () => Date.now(),
@@ -99,8 +104,9 @@ export const glanceNow = computed(() => {
   return buildGlance({
     audience: glanceAudience.value, requests: pendingRequests.value, activities, status,
     widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
-    work: workFrom(rows.value, nameOf), recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(),
+    work: workFrom(rows.value, nameOf), recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), bots: glanceBots.value,
     chat: glanceChat.value, made: glanceMade.value,
+    keep: glanceKeep.value ?? undefined,
     switches: { dnd: dnd.value, presenting: presenting.value, ...(dnd.value && dndEnds.value !== undefined ? { dndEnds: dndEndText(dndEnds.value, dndNow.value) } : {}) },
   });
 });
@@ -150,10 +156,19 @@ export const glanceEnv: GlanceEnv = {
     await pressTopbarAction(appId, a);
   },
   open,
-  ask: (to, text) => asker.ask(to, text),
+  ask(to, text, bot) {
+    const who = bot === undefined ? undefined : glanceBots.peek().find((b) => b.id === bot) ?? glanceChat.peek()?.with;
+    asker.ask(to, text, who);
+  },
   chat: (op) => (op === "stop" ? asker.stop() : asker.clearChat()),
   clearMade: () => asker.clearMade(),
-  setSwitch: (name, on) => { if (name === "dnd") void setDnd(on); else setPresenting(on); },
+  async resume(key) {
+    const row = rowOf(key);
+    if (!row) throw new Error("No longer available");
+    await asker.resume(row.id);
+  },
+  setSwitch: (name, on, until) => { if (name === "presenting") setPresenting(on); else if (on && until) void setDndUntil(until); else void setDnd(on); },
+  keep: (k) => { glanceKeep.value = k; },
   async stopWork(key) {
     const row = rowOf(key);
     if (!row) return false;
@@ -178,8 +193,12 @@ export function wireGlance(): void {
     if (list.length) void watchWidgets(WIDGET_HOLDER, list.map((w) => ({ app: w.appId, widget: w.widget })));
     else void unwatchWidgets(WIDGET_HOLDER);
   });
+  effect(() => {
+    if (!glancePopoverOpen.value || lockedNow.value || !appById.value.get(AGENT_APP)?.manifest.actions?.some((a) => a.id === BOTS_LIST)) return;
+    void readBots((r) => api.invoke(r)).then((bots) => { glanceBots.value = bots; });
+  });
   // What was asked here is not kept while Mini is locked: the menu bar opens on nothing after an unlock.
-  effect(() => { if (lockedNow.value) asker.forget(); });
+  effect(() => { if (lockedNow.value) { asker.forget(); glanceKeep.value = null; } });
   const publisher = createGlancePublisher(postGlance);
   effect(() => { publisher.offer(glanceNow.value); });
   setGlanceResendHandler(() => publisher.resend());

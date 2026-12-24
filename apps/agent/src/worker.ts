@@ -3060,7 +3060,7 @@ export default {
    * the same way, in the same plain sentences (a bot, mail or task chat, the chat it is in, a chat that was private or in a
    * Room, a chat that is gone). Reads only. The words come back as untrusted data.
    */
-  async "agent.conversations.read.v1"(input: { id?: string; conversationId?: string }, ctx: WorkerCtx) {
+  async "agent.conversations.read.v1"(input: { id?: string; conversationId?: string; turns?: boolean }, ctx: WorkerCtx) {
     const id = trimmed(input?.id ?? input?.conversationId, 200);
     if (!id) throw invalid("id is required (a chat id from agent.conversations.search.v1)");
     const store = new AgentStore(createWorkerPlatform(ctx).store);
@@ -3071,7 +3071,7 @@ export default {
       throw Object.assign(new Error(read.message), { code: missing ? "not_found" : "forbidden", detail: { reason: read.why, conversation: id } });
     }
     const offset = await personOffsetMinutes(createWorkerPlatform(ctx).store);
-    return { id: read.id, title: read.title, date: localDay(read.updatedAt, offset), text: read.text, cut: read.cut, ...untrustedChats(read.text) };
+    return { id: read.id, title: read.title, date: localDay(read.updatedAt, offset), text: read.text, cut: read.cut, ...(input.turns === true ? { turns: read.turns } : {}), ...untrustedChats(read.text) };
   },
 
   /** The workspace's bots with their health: circuit, failures in a row, open dead letters, triggers. Most recently updated first. */

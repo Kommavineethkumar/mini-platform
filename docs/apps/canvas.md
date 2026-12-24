@@ -45,6 +45,10 @@ A layout goes in the middle of the view, in front of everything else. It is adde
 
 The layouts stay available after the first shape: `Start from a layout…` in `More` opens the same cards in a dialog, and the command menu has `Start from a layout…` and one `Add layout: …` command for each (`Add layout: Brainstorm` and so on). None of them is offered on a view-only board.
 
+### More boards
+
+Beside the board of the workspace or project you can have boards of your own: New board in the More menu, or the plus on Canvas's row in Mini's sidebar (`src/boards.ts`, `src/useBoards.ts`). Each has a row there, and a name you change in the header or with Rename… in the row's menu. They are kept on this device and shared with nobody. Delete board offers Undo for ten seconds, then empties the board. A board made with Copy is on the same list. Comments, chat, review and the pin are for the shared board only. At most 100 boards are kept per workspace.
+
 ### What view-only members can do
 
 When your access to a canvas is view only, the `Tool` group, `Undo`, `Redo`, `Delete` and `Arrange` are hidden. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only board shows `Nothing on this board yet. Shapes appear here when someone who can edit adds them.`

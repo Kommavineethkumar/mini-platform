@@ -16,6 +16,7 @@ import type { Setup } from "../core/setups";
 import type { CheckSide, CheckVerdict, NoCheck } from "../core/chat-test";
 import type { SkillDraft } from "../core/skillDraft";
 import type { SkillInput } from "../core/skillSteps";
+import type { UsageAdvice } from "../core/usage-advice";
 import type { BotRoutine, BotStatus } from "./bot";
 import { OWNER_TIMEOUT_MS } from "../core/resume";
 
@@ -296,6 +297,8 @@ export interface TasksState {
   queued: QueuedTask[];
   days: DayUsage[];
   totals: { runs: number; input: number; output: number };
+  /** Where the last 7 days' tokens went and what would use fewer (core/usage-advice.ts); absent in a light week. */
+  advice?: UsageAdvice;
   /** Runs the person asked to pause that have not reached their next step yet: shown as "Pausing…", not "Paused" (H3). */
   pausing: string[];
 }

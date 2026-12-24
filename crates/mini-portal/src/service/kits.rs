@@ -36,7 +36,7 @@ fn bad(m: impl Into<String>) -> MiniError {
     MiniError::invalid(m.into())
 }
 
-fn view(tx: &mut dyn Tx, k: &KitRow, with_body: bool) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, k: &KitRow, with_body: bool) -> MiniResult<Value> {
     let mut v = json!({
         "name": k.name, "description": k.description, "version": k.version, "bytes": k.body.len(),
         "publishedBy": user_brief(tx, &k.created_by)?, "publishedAt": k.created_at,
@@ -225,7 +225,7 @@ fn clean_input(body: &Value) -> MiniResult<(String, String, String)> {
     Ok((name, description, clean_body(&body["body"])?))
 }
 
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
@@ -235,7 +235,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     Ok(json!({"kits": out}))
 }
 
-pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str, version: Option<i64>) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str, name: &str, version: Option<i64>) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let versions = tx.kit_versions(&org.id, name)?;
@@ -247,7 +247,7 @@ pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str, version: Opt
     Ok(json!({"kit": view(tx, &row, true)?}))
 }
 
-pub fn versions(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str) -> MiniResult<Value> {
+pub fn versions(tx: &mut Tx<'_>, user: &User, org_key: &str, name: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let rows = tx.kit_versions(&org.id, name)?;
@@ -262,7 +262,7 @@ pub fn versions(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str) -> Mini
 }
 
 /// Publishing the same content again is a no-op that returns the current version, so a retry never makes a v3 nobody changed.
-pub fn publish(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn publish(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
     let (name, description, text) = clean_input(&body)?;
@@ -289,7 +289,7 @@ pub fn publish(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> Mini
     Ok(json!({"kit": view(tx, &row, true)?}))
 }
 
-pub fn retract(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str) -> MiniResult<Value> {
+pub fn retract(tx: &mut Tx<'_>, user: &User, org_key: &str, name: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
     let n = tx.retract_kit(&org.id, name, now_ms())?;

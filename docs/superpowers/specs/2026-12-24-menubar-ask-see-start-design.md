@@ -14,9 +14,11 @@ Three views of one window.
 
 - **Home.** The box on top (Chat, Build, Note; ⌘1 to ⌘3), then Needs you, Working now with Stop, Pick up where you left off, status, pinned actions and Find anything in Mini. With nothing to show, three starters that only fill the box.
 - **Conversation.** Sending in Chat opens it: Mini's face on top, the turns, the step the run is on, an approval in place, the box at the bottom. Open Mini opens the same chat in the Agent. The window opens on it when it is going or moved in the last 10 minutes (my call).
+  A recent Agent chat under Pick up where you left off goes on here too (`agent.conversations.read.v1` with `turns`); one that has to stay in the Agent, such as a bot's, opens there. A message written while Mini works is held and sent when the answer is in.
+  With bots, the name on top is a button: Mini, or a bot that can answer now (`agent.bots.list.v1`, read when the window opens). A bot is written to in its own chat, and the window shows what was said since it was picked.
 - **Control panel.** Switches first (Pause work, Do Not Disturb, Presenting), then Chat, New app, New note, Talk, Search, Background tasks and the pinned actions. The window opens on home or on the panel, whichever was used last (my call).
 
-Pause, Background tasks, Customize this window…, Settings and Quit are under More. Escape goes one step back, then closes. Typing anywhere writes in the box. Unsent words stay when the window closes.
+Pause, Background tasks, Customize this window…, Settings and Quit are under More. Escape goes one step back, then closes. Typing anywhere writes in the box. Unsent words and the view used last stay when the window closes, also after the desktop lets the hidden window go (the main shell holds them in memory; a lock forgets the words).
 
 ## How it works
 

@@ -26,7 +26,7 @@ One data block in the app's own page, so history, undo, edits and the review of 
 - A type is one of `text`, `long`, `number`, `date`, `datetime`, `yesno`, `choice: A | B`, `link: <table>`, `email`, `url`,
   `list`. `!` means it must be given. A choice left out is its first option.
 - At most 8 tables, 30 fields, 5000 records in a table, 64 KB in a record. Table names are lower case in storage.
-- `share` is reserved for tables a team shares; nothing reads it yet, and without it records stay on this Mini.
+- Records stay on this Mini until a person shares them with the workspace: `builder-team-data.md`. The declaration has no say in it.
 
 A declaration that cannot be read, or a `mini.table("x")` that is not declared, is an error of the check `app.tables` with a
 sentence the model can act on, so it goes to a repair turn like any other.
@@ -48,7 +48,8 @@ promises; writes are saved a moment later and tried again when Mini could not be
 - A value that does not fit is an `Error` whose message is a sentence for the person ("Give the company of the lead.").
 - `onChange` runs once per turn after any change, whoever made it, so an app draws from one place.
 - `examples` shows records until the person has one of their own. They live in the page only: never saved, never seen by
-  the Agent. An example a real record links to becomes real.
+  the Agent. The first record of the person's own ends them in every table, for good; an example that record links to is kept
+  as a real one.
 - A change made outside the page arrives over Mini's event stream (`storage.changed`, for this app's own keys). The
   installed page's `connect-src` therefore also names the WebSocket of the one Mini it already talks to, and only for an
   app with tables. The token stays in the connection's closure as before.
@@ -76,7 +77,6 @@ Because records change from outside the page, an app works out totals from the r
 
 ## Not here yet
 
-- Tables a team shares (`share`).
 - Rules between fields ("closed needs a date"): the page checks those for its own form; the Agent's change does not run them.
 - Functions the app offers the Agent (convert an amount, draft an invoice). Those need code from the model in the worker,
   bounded by the side effect Mini gives each one.

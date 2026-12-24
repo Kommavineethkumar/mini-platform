@@ -70,4 +70,7 @@ export * from "./parts/listRow";
 export * from "./parts/paneMark";
 export * from "./parts/permissionMark";
 export * from "./parts/toolbar";
+export * from "./gravityPlace";
+export * from "./labSwitch";
+export * from "./premended";
 export { encodeQr, qrPath, qrSvg, type QrCode } from "./qr";

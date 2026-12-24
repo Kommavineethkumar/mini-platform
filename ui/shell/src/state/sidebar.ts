@@ -345,6 +345,11 @@ export function toggleFold(key: string) {
   store.set(local, FOLD_KEY, [...s]);
 }
 
+/** The key the widgets block folds under (frame/sidebar/Widgets.tsx). */
+export const WIDGETS_FOLD = "widgets";
+/** Unfold a section, so what was just put in it is seen. */
+export function unfold(key: string) { if (folded.peek().has(key)) toggleFold(key); }
+
 const siteKey = () => `mini.sidebar.site.${activeWorkspaceId.value}`;
 export const chosenSite = signal<string | null>(null);
 export function chooseSite(host: string) { chosenSite.value = host; store.set(session, siteKey(), host); }

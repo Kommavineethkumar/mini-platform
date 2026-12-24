@@ -79,6 +79,7 @@ import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, s
 import { CairnChip } from "./Cairn";
 import { RehearseChip } from "./Rehearse";
 import { CueSheetChip } from "./CueSheet";
+import { tideRoom } from "../state/tideRoom";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
@@ -271,6 +272,12 @@ function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: Mous
       {tip}
     </>
   );
+}
+
+/** The footer's free space. The missed notices count sits here when a page covers every other spot on the window's bottom edge
+ *  (frame/TideLine.tsx), so it grows to that count's width and the account's name gives way. */
+function FootRoom() {
+  return <span class="grow sb-foot-room" style={tideRoom.value ? { minWidth: `${tideRoom.value}px` } : undefined} />;
 }
 
 /** The resize grip at the width it shows. A component of its own: a drag sets one width per frame, and that renders this, not the sidebar. */
@@ -531,14 +538,14 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       )}
 
       {/* What is live sits in one stack above the footer (SidebarStatus folds its lines); a detached window's scope is a row of
-          the sidebar menu. Status chips share one row, so a few of them read as one line of status rather than a stack. */}
+          the sidebar menu. Status chips and the time ribbon share one row, so they read as one line of status rather than a stack. */}
       <div class="sb-status-stack">
         <div class="sb-chips">
           <CairnChip rail={rail} />
           <RehearseChip rail={rail} />
           <CueSheetChip rail={rail} />
+          {!rail && lay !== "tape" && <TimeRibbon />}
         </div>
-        {!rail && lay !== "tape" && <TimeRibbon />}
         <SidebarStatus rail={rail} />
       </div>
       <div class="sb-foot-sep" aria-hidden="true" />
@@ -548,7 +555,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         {(strip || detached) && <IconButton icon="agent" label="Agent" onClick={() => openOnStage(toAgent)} />}
         <IconButton icon="gear" label="Settings" onClick={() => openOnStage(() => openCore("settings"))} />
         {strip && <IconButton icon="sidebar" label="Open workspace" onClick={attachStage} />}
-        {!rail && <span class="grow" />}
+        {!rail && <FootRoom />}
         <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} title={t?.active?.account ? undefined : "You"} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />
           {/* The workspace is named at the top: with no organisation the avatar alone stands for the person, never a second "Personal". */}

@@ -109,7 +109,7 @@ export function useTrashActions(
       }
       if (ws === workspace.current && ws === mini.context?.workspace) {
         mini.ui.toast(target.kind === "all"
-          ? `${gone.length} reviewed ${gone.length === 1 ? "note" : "notes"} deleted permanently`
+          ? `${gone.length} ${gone.length === 1 ? "note" : "notes"} deleted permanently`
           : "Note deleted permanently");
       }
     } catch (e) {
