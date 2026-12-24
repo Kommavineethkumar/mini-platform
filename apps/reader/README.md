@@ -28,6 +28,7 @@ src/reading/queries.ts outline / text slice / search / citation over a model (UI
 src/cite/            the PDF as a reference: details found in it, the person's own, the style (docs/design/sources.md, "Citations")
 src/findall/         find in all PDFs from the start screen, and the text kept for it
 src/bookmarks.ts     the person's own bookmarks (pure); useBookmarks.tsx keeps them and lists them over the Contents
+src/ownView.ts       the size and view each PDF was left in (pure); useOwnView.ts shows and keeps them
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/sample/          the sample document (written by sample/make.mjs) and the workspace folder's PDFs on the start screen
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)

@@ -35,6 +35,7 @@ import { bookmarkWords } from "./bookmarks";
 import { BookmarkList, useBookmarks } from "./useBookmarks";
 import { openRowId, shownPath, occupied } from "./openPdfs";
 import { asksForSample, SAMPLE_NAME, SAMPLE_PATH } from "./sample/start";
+import { useOwnView } from "./useOwnView";
 import { useFolderPdfs } from "./sample/useFolderPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
@@ -291,6 +292,13 @@ export function App() {
   prefsRef.current = prefs;
 
   // Fill in and sign (Labs: the Reader's `labsFillSign`; fill/): a form is filled in on its pages, whatever view is kept.
+  // What was chosen last, anywhere; the PDF on screen may be in a view of its own (useOwnView.ts).
+  const lastPrefs = useRef(prefs);
+  const ownView = useOwnView({ session, last: () => lastPrefs.current, show: (own) => {
+    const next = { ...prefsRef.current, ...own };
+    prefsRef.current = next;
+    setPrefs(next);
+  } });
   const fill = useFill({ session, pages: pagesHandle, say: (t) => say(t), tell: (t) => mini.ui.toast(t), problem: setNotice, focusPage: () => scroller.current?.focus({ preventScroll: true }),
     busy: !!notice || findOpen || !!presented }, s);
   const view = fill.on ? "page" : effectiveView(prefs.view, width, isScan(s));
@@ -430,7 +438,9 @@ export function App() {
     prefsRef.current = next;
     setPrefs(next);
     if (initialPrefEdits.current) Object.assign(initialPrefEdits.current, delta);
+    lastPrefs.current = { ...lastPrefs.current, ...delta };
     Object.assign(pendingPrefEdits.current, delta);
+    ownView.changed(delta, next);
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(flushPrefs, 400);
   }, [flushPrefs]);
@@ -474,7 +484,8 @@ export function App() {
     void api.prefs().then(({ prefs: stored }) => {
       if (!live) return;
       // Restore untouched settings without replacing preferences the person just changed.
-      const next = cleanPrefs(initialPrefEdits.current, cleanPrefs(stored));
+      lastPrefs.current = cleanPrefs(initialPrefEdits.current, cleanPrefs(stored));
+      const next = { ...lastPrefs.current, ...ownView.now() };
       initialPrefEdits.current = null;
       prefsRef.current = next;
       setPrefs(next);
@@ -659,7 +670,7 @@ export function App() {
 
   // ---- title, announcements, reading position ---------------------------------------------------------------
   useEffect(() => {
-    const flushReading = () => { session.flushSave(); flushPrefs(); };
+    const flushReading = () => { session.flushSave(); flushPrefs(); ownView.flush(); };
     // What it can touch: shown again while the folder is taken, the Reader looks once (session.lookAgain); nothing else asks.
     const off = mini.on("lifecycle", ({ state }) => {
       if (state !== "active") flushReading();
