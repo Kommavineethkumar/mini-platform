@@ -15,6 +15,7 @@ nothing of it is drawn and nothing is opened.
 | During | A bar above the text: who is in it (a press goes to where they are) and **Stop** | The text in a tab of its own, marked with a people icon, and the bar with **Save a copy…** and **Leave** |
 | Typing | Each person's caret in their colour, with shape and name while they type or on hover, and what they selected washed | the same |
 | Offline | "You are offline. What you type is kept here and goes out when you are back." | the same |
+| Closed before it went out | (the file has its own drafts) | On opening the text again: "You wrote something here before, and it did not reach your team. Your words are kept." **Copy my words**. If the text is over by then, the same is said on the next visit, with **Copy my words** and **Let them go** |
 | May only look | (a viewer cannot start one) | "You can read along." The text cannot be changed |
 | Owner gone | On the next visit: "You were editing cart.js with your team when it was closed", **Go on** or **Stop** | "Asha is away, so typing is paused." The text stays, Save a copy works, and it goes on by itself when Asha is back |
 | After | The bar goes. The file is as it is in the owner's Editor | "Asha stopped editing together. This is the text as it was." **Save a copy…** and **Close** |
@@ -66,6 +67,13 @@ without a caret is not listed as here. Names appear and go without animation.
 Presence is only sent while a window is visible. So the owner's Editor also signs its entry in the list every 25 seconds while it is out
 of sight, and a sign counts for 75 seconds. Six seconds without presence or a sign (26 after one's own connection came back) pauses the
 others.
+
+### Words that did not go out
+
+What a person typed in a teammate's text and nobody else has yet is noted on their own device (`keep.ts`, in the app's storage for that
+workspace or project): at once while it cannot go out, within a second or two when a step gets no answer, and as the window closes.
+The note has the words, who writes them and the number of the step on its way, so that what did arrive is not offered back. It goes
+when the words have gone out, when they are copied, or when the person closes the text and lets them go; after 90 days at the latest.
 
 While letters are being composed (Japanese, Chinese, Korean and others) nothing is put into the text; it follows when the word is done.
 

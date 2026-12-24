@@ -158,3 +158,40 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one face put in place of another reache
     await until("both at Asha's", () => asha.body() === `// Ben too\n// still here\n${text.replace("😀", "😄")}`, 15_000);
   } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); await t.end(); rmSync(folders, { recursive: true, force: true }); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("what Ben typed with no connection is there again after his window closed", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP] });
+  const pages: { close(): void }[] = [], folders = realpathSync(mkdtempSync(join(tmpdir(), "mini-editor-together-")));
+  try {
+    for (const p of t.people) await p.call("PUT", "/team/workspace-folder", { context: p.context, folder: mkdtempSync(join(folders, `${p.name}-`)) });
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP, { labsTogether: true }); if (who === "Asha") await mini.fs.write(FILE, TEXT); const p = await openEditor(mini); pages.push(p); return { ...p, mini }; };
+    const asha = await open("Asha");
+    await asha.open();
+    await until("her text", () => asha.body() === TEXT);
+    await asha.press("More");
+    (await until("Edit together in More", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => words(r).startsWith("Edit together")))).click();
+    await asha.press("Start", document);
+    await until("the bar", () => asha.bar().includes("Nobody else is here yet"));
+    const ben = await open("Ben");
+    await ben.press("Join Asha in cart.js");
+    await until("the text at Ben's", () => ben.body() === TEXT);
+    ben.type(0, "// Ben\n");
+    await until("his line at Asha's", () => asha.body() === `// Ben\n${TEXT}`);
+
+    await t.of("Ben").offline();
+    ben.type(0, "// on the train\n");
+    // Nobody told him yet that he is offline; it is kept within a moment all the same.
+    await until("his words on his device", async () => (await ben.mini.kv.list("mini.editor.together.words.v1:")).length === 1, 15_000);
+    ben.close();
+    await t.of("Ben").online();
+
+    const again = await open("Ben");
+    await until("Join", () => again.button("Join Asha in cart.js"), 30_000);
+    await again.press("Join Asha in cart.js");
+    await until("his words", () => again.bar().includes("You wrote something here before, and it did not reach your team."), 15_000);
+    expect(again.body()).toBe(`// Ben\n${TEXT}`);
+    expect(asha.body()).toBe(again.body());
+    const key = await until("the words, kept until he takes them", async () => { const k = await again.mini.kv.list("mini.editor.together.words.v1:"); return k.length === 1 && k[0]; });
+    expect(await again.mini.kv.get(key)).toMatchObject({ name: FILE, owner: "Asha", aside: expect.stringContaining("// on the train") });
+  } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); await t.end(); rmSync(folders, { recursive: true, force: true }); }
+}, 90_000);
