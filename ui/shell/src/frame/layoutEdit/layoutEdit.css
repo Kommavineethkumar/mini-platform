@@ -241,5 +241,5 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 }
 @media (max-width: 720px) {
   .ed-insp.floating { left: 12px; right: 12px; width: auto; top: auto; bottom: 72px; max-height: calc(45 * var(--dvh)); }
-  .ed-hint { display: none; }
+  .ed-hint, .ed-hint + .div { display: none; } /* with its divider, or two stand side by side */
 }
