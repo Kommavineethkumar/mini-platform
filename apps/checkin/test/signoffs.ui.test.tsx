@@ -124,6 +124,23 @@ it("changing a line’s words stops the sign-offs given for the old ones, and ev
   expect(focused()).toBe("More for “QA and load test”");
 });
 
+it("saves new words pressed while my last press on the line is still on its way, once", async () => {
+  line("a", "QA pass"); said("a", "me1", "QA pass");
+  await gates();
+  let arrive = () => {};
+  const usually = must(room.remove.getMockImplementation(), "remove");
+  room.remove.mockImplementationOnce(async (...a: Parameters<typeof usually>) => { await new Promise<void>(ok => { arrive = ok; }); return usually(...a); });
+  await click("Take back your word on “QA pass”");
+  await pick("QA pass", "Change the words");
+  await write(field(row("a")), "Load test");
+  await click("Save"); await click("Save");
+  expect(room.update).not.toHaveBeenCalled();
+  await act(async () => { arrive(); });
+  await settle();
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(words("a")[0]).toBe("Load test");
+});
+
 it("does not write over somebody who changed the line first", async () => {
   line("a", "QA pass");
   await gates();
