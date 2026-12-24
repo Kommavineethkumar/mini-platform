@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.93.0",
-    "sha256": "9d4d2dee1fa7483097793e7a30380ff0d781a27deb1fbf760d2898924529b6f6",
-    "size": 1944948,
+    "version": "1.92.2",
+    "sha256": "322c3a4870c44f5750da4a96a4de118cd73ffe4920a1d4d091baa34bcaf478f5",
+    "size": 1809041,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.93.0",
+      "version": "1.92.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22980,7 +22980,7 @@
               },
               "ask": {
                 "type": "string",
-                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. “New posts” (or “new jobs”, “new episodes”) tells of each new one the site or page lists and needs no model. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
                 "maxLength": 300
               },
               "part": {
@@ -23025,7 +23025,7 @@
               },
               "ask": {
                 "type": "string",
-                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. “New posts” (or “new jobs”, “new episodes”) tells of each new one the site or page lists and needs no model.",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
                 "maxLength": 300
               },
               "shop": {
@@ -23114,7 +23114,7 @@
               },
               "ask": {
                 "type": "string",
-                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. “New posts” (or “new jobs”, “new episodes”) tells of each new one the site or page lists and needs no model. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
                 "maxLength": 300
               },
               "title": {
@@ -23260,7 +23260,7 @@
               },
               "ask": {
                 "type": "string",
-                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. “New posts” (or “new jobs”, “new episodes”) tells of each new one the site or page lists and needs no model. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
                 "maxLength": 300
               },
               "title": {
