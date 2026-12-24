@@ -165,6 +165,15 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .md-list li { margin: var(--sp-05) 0; }
 .md-h strong { font-weight: inherit; }
 .md-code { font-family: var(--mono); font-size: var(--fs-sm); background: var(--fill2); border-radius: var(--r-xs); padding: 1px var(--sp-1); }
+/* A file named in an answer or a failed command's output: the words as they are, with a hairline that says they open something. */
+.ag-file-link { cursor: pointer; border-radius: var(--r-xs); text-decoration: underline 1px var(--hair3); text-underline-offset: 3px; }
+.ag-file-link:hover { color: var(--link); text-decoration-color: currentColor; }
+.ag-file-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ag-failed-places { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-05) var(--sp-2); font-size: var(--fs-meta); white-space: normal; }
+.ag-failed-places:empty { display: none; }
+.ag-failed-places .ag-file-link { overflow-wrap: anywhere; text-decoration-color: currentColor; }
+.ag-failed-places .ag-file-link:hover { color: inherit; }
+.ag-failed-places .ag-to-term { color: inherit; }
 .md-pre-wrap { display: flex; align-items: flex-start; margin: 0 0 var(--sp-2); background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: var(--r-md); }
 .md-pre { flex: 1; min-width: 0; background: transparent; color: inherit; padding: var(--sp-25) var(--sp-3); margin: 0; overflow: auto; font-size: var(--fs-sm); }
 .md-pre code { font-family: var(--mono); }
