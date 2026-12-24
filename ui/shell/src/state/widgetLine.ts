@@ -7,10 +7,11 @@ import { goneLine, openChoices, placeOf } from "./widgetOptions";
 import { statusLine, type SidebarWidget, type StatusLine } from "./widgetsModel";
 import { takenAreas, takenLibraryParams, takenWidgetText, widgetTakenBy, type WidgetTaken } from "./widgetsTaken";
 
+type Placed = Pick<SidebarWidget, "id" | "app" | "widget" | "input">;
 export interface WidgetLine { line: StatusLine | null; taken?: WidgetTaken }
 
 /** Read in a component, so it redraws as the state and the clock move on. */
-export function widgetLine(w: SidebarWidget, st: WidgetState | undefined): WidgetLine {
+export function widgetLine(w: Placed, st: WidgetState | undefined): WidgetLine {
   const name = appById.value.get(w.app)?.manifest.name;
   // Round one hundred and nine: a widget that needs an area the person took back stopped asking; its line says so and why.
   const taken = widgetTakenBy(w);
@@ -20,7 +21,7 @@ export function widgetLine(w: SidebarWidget, st: WidgetState | undefined): Widge
 }
 
 /** Press the line's button. */
-export function fixWidget(w: SidebarWidget, { line, taken }: WidgetLine): void {
+export function fixWidget(w: Placed, { line, taken }: WidgetLine): void {
   if (line?.action === "resume") void resumeWidget(w);
   else if (line?.action === "retry") void readWidget(w, true);
   else if (line?.action === "install") openCore("widgets");

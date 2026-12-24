@@ -3,13 +3,14 @@
 // stepping aside). What it draws has been through the shared redaction function at the person's own level, as on the sidebar: while
 // Presenting it shows what the sidebar would, with nothing to press, and while Mini is locked there is no chip and so no card.
 import { useEffect } from "preact/hooks";
-import { AppIcon, Icon, Popover, useCountdown, WidgetStateLine } from "@mini/kit";
+import { AppIcon, Icon, IconButton, Popover, useCountdown, WidgetStateLine } from "@mini/kit";
 import type { WidgetData, WidgetOpen } from "@mini/types";
 import { api } from "../api/client";
 import { appById } from "../state/store";
 import { recordWidgetUse } from "../state/usage";
 import { audienceFilter } from "../state/widgetAudience";
 import { runWidgetButton } from "../state/widgetButton";
+import { isKept, keepOffered, keepToggle } from "../state/keptWidgets";
 import { fixWidget, widgetLine } from "../state/widgetLine";
 import { titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, widgetStates } from "../state/widgets";
@@ -68,6 +69,7 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
           <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />
           <h2 class="tb-peek-t">{title}</h2>
           {words && <span class="tb-peek-s">{words}</span>}
+          {keepOffered.value && <span class="tb-peek-k"><IconButton icon="pin" size={14} label="Keep on screen" pressed={isKept(w)} onClick={() => { onClose(); keepToggle(w); }} /></span>}
         </div>
         {full
           ? <WidgetView data={{ ...full, footer: foot.footer }} rows={PEEK_ROWS} interactive={f?.interactive} app={w.app} onOpen={go}

@@ -401,6 +401,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
+  keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",

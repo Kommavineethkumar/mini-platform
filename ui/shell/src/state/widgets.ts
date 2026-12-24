@@ -18,6 +18,7 @@ import {
 } from "./widgetsModel";
 import { SIDEBAR_STACK_KEY } from "./widgetNow";
 import { MY_SETS_KEY, NO_SETS, parseMySets, type MySets } from "./mySets";
+import { KEPT_WIDGETS_KEY, parseKept, serializeKept, type KeptWidget } from "./keptModel";
 import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { visibleInterval } from "./visibleInterval";
 import { labTouch } from "./labSignals";
@@ -31,6 +32,8 @@ export const sidebarWidgets = signal<SidebarWidget[]>([]);
 export const sidebarStack = signal(false);
 /** The sets the person kept of the sidebar's widgets (state/mySets.ts); changed through state/mySetsStore.ts. */
 export const mySets = signal<MySets>(NO_SETS);
+/** The widgets kept on screen over the apps (labs.keepwidget); changed through state/keptWidgets.ts. */
+export const keptWidgets = signal<KeptWidget[]>([]);
 /** The person's top-bar widgets, in order (at most `TOPBAR_WIDGETS_MAX`). */
 export const topbarWidgets = signal<SidebarWidget[]>([]);
 /** The last state the shell has seen of each widget instance on screen, by `instanceKey`. */
@@ -216,6 +219,8 @@ export async function loadSidebarWidgets(): Promise<void> {
     sidebarStack.value = readSetting<unknown>(settings, SIDEBAR_STACK_KEY, false) === true;
     const sets = parseMySets(readSetting<unknown>(settings, MY_SETS_KEY, null));
     if (JSON.stringify(sets) !== JSON.stringify(mySets.peek())) mySets.value = sets;
+    const kept = parseKept(readSetting<unknown>(settings, KEPT_WIDGETS_KEY, null));
+    if (JSON.stringify(kept) !== JSON.stringify(keptWidgets.peek())) keptWidgets.value = kept;
     sidebarLoaded.value = true;
   } catch { /* offline: keep what is shown */ }
 }
@@ -255,6 +260,15 @@ export function saveMySets(sets: MySets, show?: { items: SidebarWidget[]; one: b
       if (mySets.peek() === next) mySets.value = was.sets;
       if (show && sidebarWidgets.peek() === show.items) { sidebarWidgets.value = confirmedSidebarWidgets; sidebarStack.value = was.one; }
     }));
+}
+
+/** Keep the list of widgets on screen; one save after the other, so a move and a fold in quick succession both stay. */
+export function saveKept(next: KeptWidget[]): void {
+  ++settingsGeneration;
+  if (!pendingSidebarSaves) confirmedSidebarWidgets = sidebarWidgets.peek();
+  const was = keptWidgets.peek();
+  keptWidgets.value = next;
+  queueSave({ [KEPT_WIDGETS_KEY]: serializeKept(next) }, () => {}, () => { if (keptWidgets.peek() === next) keptWidgets.value = was; });
 }
 
 function saveTopbar(next: SidebarWidget[]): void {
@@ -433,7 +447,7 @@ export function wireWidgets(): void {
       }
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY) || keys.includes(TOPBAR_WIDGETS_KEY) || keys.includes(SIDEBAR_STACK_KEY) || keys.includes(MY_SETS_KEY)) void loadSidebarWidgets();
+      if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY) || keys.includes(TOPBAR_WIDGETS_KEY) || keys.includes(SIDEBAR_STACK_KEY) || keys.includes(MY_SETS_KEY) || keys.includes(KEPT_WIDGETS_KEY)) void loadSidebarWidgets();
     } else if (ev.type === "apps.changed") {
       for (const w of watchedWidgets().values()) void readWidget(w);
     }

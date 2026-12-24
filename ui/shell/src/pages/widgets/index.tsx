@@ -10,6 +10,7 @@ import type { PageProps } from "../common/shell";
 import { useRowMotion, useSettleSm } from "../common/hooks";
 import { filterGallery, SIDEBAR_WIDGETS_MAX, TRAY, type GalleryWidget } from "../../state/widgetsModel";
 import { removeFromSidebar, sidebarWidgets, styleInSidebar } from "../../state/widgets";
+import { isKept, keepOffered, keepToggle } from "../../state/keptWidgets";
 import { canChoose, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { SaidWhenSettled } from "../common/said";
 import { PreviewCard } from "./Gallery";
@@ -103,6 +104,7 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
                 {g && <div class="wg-side-pv"><PreviewCard w={g} size="s" width={96} /></div>}
                 <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? app?.name ?? w.app}</span>
                   {/* Under the names, beside the picture, so the row is no higher for it. */}
+                  {keepOffered.value && <span data-rest="hover" class="wg-side-ch"><Button size="sm" kind="ghost" onClick={() => keepToggle(w)} label={isKept(w) ? `Take ${title} off the screen` : `Keep ${title} on screen`}>{isKept(w) ? "Take off the screen" : "Keep on screen"}</Button></span>}
                   {canChoose(w) && <span data-rest="hover" class="wg-side-ch"><Button size="sm" kind="ghost" onClick={() => openChoices("sidebar", w.id)} label={`Choose what ${title} shows`}>Choose what it shows…</Button></span>}
                 </div>
                 <span data-rest="hover">

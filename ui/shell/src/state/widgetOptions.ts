@@ -1,16 +1,17 @@
 // "Choose what it shows…": what a person chose about a placed widget (docs/CONTRACT.md § 3.7 "Choosing what it shows"). The app declares
 // the options (`widgets[].options`), the placement keeps the answers in its `input`, and the widget's own data says what was chosen.
 // Which sheet is open is here; frame/WidgetChoices.tsx draws it, for the sidebar, the top bar and the Widget Gallery alike.
-import { signal } from "@preact/signals";
+import { signal, untracked } from "@preact/signals";
 import { readWidgetChoices, withWidgetOption, type WidgetChoice, type WidgetData, type WidgetOption } from "@mini/types";
 import { api } from "../api/client";
 import { appById, dismissToast, toast } from "./store";
 import { audienceFilter } from "./widgetAudience";
 import { buttonAllowed, instanceKey, type SidebarWidget, type StatusLine } from "./widgetsModel";
-import { setSidebarInput, setTopbarInput, sidebarWidgets, topbarWidgets, widgetStates } from "./widgets";
+import { keptWidgets, saveKept, setSidebarInput, setTopbarInput, sidebarWidgets, topbarWidgets, widgetStates } from "./widgets";
 
 type Ref = Pick<SidebarWidget, "app" | "widget" | "input">;
-export type ChoicePlace = "sidebar" | "topbar";
+/** `screen`: a widget kept on screen (state/keptWidgets.ts). */
+export type ChoicePlace = "sidebar" | "topbar" | "screen";
 /** The open sheet: one that is placed, changed at once, or one more of a widget, placed with its choices by the sheet's button. */
 export type ChoiceAsk = { kind: "placed"; place: ChoicePlace; id: string } | { kind: "another"; app: string; widget: string; size: "s" | "m" };
 export const choiceAsk = signal<ChoiceAsk | null>(null);
@@ -49,7 +50,20 @@ export function goneLine(w: Ref): StatusLine | null {
 }
 
 /** Where a widget on screen is placed, to open its sheet from its own card. */
-export function placeOf(w: SidebarWidget): ChoicePlace { return topbarWidgets.peek().includes(w) ? "topbar" : "sidebar"; }
+export function placeOf(w: Ref & { id: string }): ChoicePlace {
+  const at = (list: readonly { id: string }[]) => list.some((x) => x === w);
+  return at(topbarWidgets.peek()) ? "topbar" : at(keptWidgets.peek()) ? "screen" : "sidebar";
+}
+/** The placed widget a sheet is about. Read in a component, so it follows the list. */
+export const placedAt = (place: ChoicePlace, id: string): (Ref & { id: string }) | undefined =>
+  (place === "topbar" ? topbarWidgets.value : place === "screen" ? keptWidgets.value : sidebarWidgets.value).find((x) => x.id === id);
+function setKeptInput(id: string, input: Ref["input"]): boolean {
+  const list = keptWidgets.peek(), w = list.find((x) => x.id === id);
+  if (!w || list.some((x) => x !== w && instanceKey(x.app, x.widget, x.input) === instanceKey(w.app, w.widget, input))) return false;
+  const { input: _was, ...rest } = w;
+  saveKept(list.map((x) => (x === w ? { ...rest, ...(input ? { input } : {}) } : x)));
+  return true;
+}
 export const openChoices = (place: ChoicePlace, id: string): void => { choiceAsk.value = { kind: "placed", place, id }; };
 
 /** What `from` answers for a widget that is set like this. Refused or failed is an error in words. */
@@ -64,8 +78,8 @@ export const SAME_THERE = "You have one that shows this already.";
 let lastSaid: number | undefined;
 /** Change one choice of a placed widget at once, with Undo. Answers why not, in words. */
 export function choose(place: ChoicePlace, id: string, option: string, value: string | number | boolean): string | undefined {
-  const list = place === "topbar" ? topbarWidgets : sidebarWidgets, set = place === "topbar" ? setTopbarInput : setSidebarInput;
-  const w = list.peek().find((x) => x.id === id);
+  const set = place === "topbar" ? setTopbarInput : place === "screen" ? setKeptInput : setSidebarInput;
+  const w = untracked(() => placedAt(place, id));
   if (!w) return undefined;
   const was = w.input, next = withWidgetOption(optionsOf(w), was, option, value);
   if (instanceKey(w.app, w.widget, next) === instanceKey(w.app, w.widget, was)) return undefined;
