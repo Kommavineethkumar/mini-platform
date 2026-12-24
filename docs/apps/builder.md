@@ -31,8 +31,9 @@ When they show a newer version, your copy says so and can take it in together wi
 `Asked for in <its name>` has what people there need an app for: ask for one, say that you want it too, or press `Make this` to
 start from those words. The ask leads to the app once its maker shows it
 ([Builder: showing an app to the team](../design/builder-team-apps.md)). `Ask a teammate to try it` tells one person about it, and
-`Ask which version they prefer` puts two versions beside each other for the team to choose from. `Try it together`, under an app that
-keeps records, lets everyone who presses it see what the others add, on records that are only for trying.
+`Ask which version they prefer` puts two versions beside each other for the team to choose from. `Hand it over…` asks who can carry on with an app, and `Carry on with it` makes it yours, with the comments that are open.
+`Try it together` lets everyone who presses it see which part of the app the others select, and what they add to it, on records that are
+only for trying. What people do to these apps also stands in the team's `What changed`, on the home page.
 
 ## The working screen
 
