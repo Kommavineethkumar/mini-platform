@@ -39,7 +39,7 @@ describe("platform.team.search", () => {
     ]);
     expect(r.items.map((i: Out) => i.key).sort()).toEqual(["beta", "s"]);
     expect(r.tasks.map((t: Out) => t.id)).toEqual(["t2", "t1"]);
-    expect(r.tasks[1]).toEqual({ id: "t1", title: "Beta on Friday", column: "To do", assignee: "You", at: new Date(AT).toISOString() });
+    expect(r.tasks[1]).toEqual({ id: "t1", title: "Beta on Friday", link: "mini://open?app=dev.mini.teamboard&item=task%3At1&ws=w1&prj=p1", column: "To do", assignee: "You", at: new Date(AT).toISOString() });
     expect(r.tasks[0].notes).toMatch(/^…x[\s\S]*by Friday$/);
     expect([r.note, r.more, p.sent]).toEqual([undefined, undefined, []]);
     expect(reads(p), "the Portal looks, in this project's channels alone").toEqual(["orgs/o1/conversations?kind=channel", "orgs/o1/conversations/search?q=Friday%20beta&kind=channel&project=p1&limit=20"]);

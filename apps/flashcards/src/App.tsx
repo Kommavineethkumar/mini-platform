@@ -204,7 +204,7 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onSample={addSample} tell={tell} limit={limit} dayFor={team?.dayFor} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
+          onSample={addSample} tell={tell} limit={limit} dayFor={team?.dayFor} askedOf={team?.askedOf} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} limit={limit} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
