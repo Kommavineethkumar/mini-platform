@@ -29,6 +29,7 @@ describe("eventFromLine", () => {
     expect(refused("   ")).toMatch(/Type what and when/);
     expect(refused("Lunch with Sam")).toMatch(/Add a time/);
     expect(refused("Lunch tomorrow")).toMatch(/Add a time/);
+    expect(refused("Dentist 5/3 10:00")).toBe("Write the day with its month in words, like 5 March.");
     expect(refused("tomorrow 1pm")).toMatch(/Say what it is too/);
     expect(refused("Workshop Mon-Wed 9am")).toMatch(/one day at a time/);
     expect(refused("Breakfast today 8am")).toBe("That time has already passed.");

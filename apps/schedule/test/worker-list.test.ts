@@ -2,6 +2,7 @@
 // schedule. The shaping itself is in agent-events.test.ts.
 import { describe, expect, it, vi } from "vitest";
 import { collabScopeKey } from "@mini/types";
+import { liveKey } from "../src/liveKey";
 import { personKey } from "../src/openTime";
 import { ME_KEY } from "../src/reminders";
 import { READ_CAP } from "../src/widgets";
@@ -292,6 +293,20 @@ describe("the list action in the worker", () => {
     it("says nothing once there is a copy, an empty one too, and never in a personal workspace", async () => {
       for (const kv of [{ [`${teamPrefix()}/meta`]: { seq: 0 } }, { [`${teamPrefix()}-away/meta`]: { seq: 0 } }, { [`${teamPrefix()}/e/t1`]: saved({}) }]) expect(await opened(kv)).toEqual([undefined, false]);
       expect(await opened({}, { workspace: "local:home" })).toEqual([undefined, false]);
+    });
+  });
+
+  describe("a copy that is days old", () => {
+    const key = liveKey(collabScopeKey("workspace", { account: "acc", orgId: "org", workspaceId: "ws1" })), copy = { [`${teamPrefix()}/e/t1`]: saved({}) };
+    const asOf = async (kv: Record<string, unknown>, context: object = teamContext) => { const out = await run(harness({ context, kv } as never)); return [out.asOf, /What the team shares is from (.*?),/.exec(out.text)?.[1]]; };
+    it("says from when it is, also in words, once that was a day ago or more", async () => {
+      expect(await asOf({ ...copy, [key]: at(2, 17, 5) })).toEqual(["2024-02-02T17:05", "Fri 2 Feb"]);
+      expect(await asOf({ ...copy, [key]: at(4, 18) })).toEqual([undefined, undefined]);
+    });
+    it("says nothing when it is not known, cannot be a time, or nothing of the team is here", async () => {
+      for (const kv of [copy, { ...copy, [key]: "yesterday" }, { ...copy, [key]: at(9, 8) }]) expect(await asOf(kv)).toEqual([undefined, undefined]);
+      expect(await asOf({ [key]: at(2, 17) })).toEqual([undefined, undefined]);
+      expect(await asOf({ [key]: at(2, 17) }, { workspace: "local:home" })).toEqual([undefined, undefined]);
     });
   });
 
