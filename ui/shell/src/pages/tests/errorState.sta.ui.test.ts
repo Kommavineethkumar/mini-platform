@@ -157,11 +157,11 @@ describe("a failed read is never drawn as settings or an empty list (STA-14)", (
       ["2What is safe", "No device was signed out or forgotten."],
       ["3One thing to do", "Try again."],
     ]);
-    expect(root.textContent).not.toContain("No paired devices.");
+    expect(root.textContent).not.toContain("No connected devices.");
     act(() => { button("Try again").click(); });
     await flush();
     expect(sessions).toHaveBeenCalledTimes(2);
     expect(root.querySelector(".mini-error-card")).toBeNull();
-    expect(root.textContent).toContain("No paired devices.");
+    expect(root.textContent).toContain("No connected devices.");
   });
 });
