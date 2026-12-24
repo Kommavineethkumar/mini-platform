@@ -25,8 +25,8 @@
 .wp-head { display: flex; align-items: center; gap: var(--sp-1); }
 .wp-groups { display: flex; flex-direction: column; gap: var(--sp-4); }
 .wp-visited { padding-inline: var(--sp-2); }
-.wp-groups .wp-visited .sec-title { padding-inline: 0; }
 .wp-groups .sec-title { margin: 0; padding-inline: var(--sp-2); }
+.wp-groups .wp-visited .sec-title { padding-inline: 0; }
 .hist-row.wp-row { min-height: 64px; }
 .wp-row > [aria-hidden] { align-self: flex-start; margin-top: var(--sp-25); }
 .wp-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

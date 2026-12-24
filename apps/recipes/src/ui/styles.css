@@ -802,6 +802,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rc-step-t { align-self: end; padding-bottom: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 @media (forced-colors: active) { .rq-opt[data-on] { outline: 1px solid Highlight; outline-offset: -1px; } .rq-ask { border: 1px solid CanvasText; } }
 
+.rc-none-acts > .rc-sub { flex: 1 1 100%; overflow-wrap: anywhere; }
 /* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
 .rc-before .grow > .rc-sub { display: block; }
 /* A switch to turn on in another app (ui/AskToRead.tsx): its name is long, so on a narrow sheet the button stands under it. */
@@ -824,7 +825,6 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 /* No recipe holds every word: what comes close, then the ways on. */
 .rc-none { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .rc-none-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.rc-none-acts > .rc-sub { flex: 1 1 100%; overflow-wrap: anywhere; }
 
 /* A run's own line: its state, what came of it and when. */
 .rc-result-h { display: flex; align-items: center; gap: var(--sp-1) var(--sp-2); }
