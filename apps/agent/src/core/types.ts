@@ -177,8 +177,8 @@ export interface Step {
    * person a surface in the chat (Labs: generative UI).
    */
   virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface";
-  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`). */
-  virtualKind?: "fanout" | "escalate" | "report";
+  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`, `"upkeep"` for the run keeping its own checklist, plan or goal: `UPKEEP_TOOLS`). */
+  virtualKind?: "fanout" | "escalate" | "report" | "upkeep";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
   subRunId?: string;
   /** Child sub-agent runs of a parallel `fanout` step (`delegate_parallel`). */
@@ -783,6 +783,8 @@ export interface RunAttempt {
   compacted?: boolean;
   /** This attempt used the fallback model. */
   fallback?: boolean;
+  /** How often this model call has waited for a model that cannot be reached or is busy, this time included. */
+  waits?: number;
 }
 
 export type RiskClass = "read" | "write_local" | "write_external" | "send_publish" | "destructive" | "credential";

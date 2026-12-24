@@ -7,7 +7,7 @@ const { page } = s;
 async function install(app, open) {
   await openLibrary(page);
   await page.getByPlaceholder("Search library").fill(app);
-  await page.getByRole("button", { name: `Get ${app}`, exact: true }).first().click();
+  await page.getByRole("button", { name: `Install ${app}`, exact: true }).first().click();
   await installForMe(page);
   await page.getByRole("button", { name: `Open ${app}`, exact: true }).waitFor();
   await page.getByRole("button", { name: open ? `Open ${app}` : "Done", exact: true }).click();

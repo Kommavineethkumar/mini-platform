@@ -15,7 +15,7 @@ type At = { s: SavedLayout; x: number; y: number } | null;
 const OPEN_KEY = "mini.sidebar.layoutsOpen";
 const readOpen = (): boolean => { try { return sessionStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } };
 export const layoutsOpen = signal(readOpen());
-function setLayoutsOpen(open: boolean) {
+export function setLayoutsOpen(open: boolean) {
   layoutsOpen.value = open;
   try { sessionStorage.setItem(OPEN_KEY, open ? "1" : "0"); } catch { /* private mode */ }
 }

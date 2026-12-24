@@ -7,6 +7,7 @@ import { Compartment, EditorState, type Extension, Prec, type Text } from "@code
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
+import { conflictsSlot } from "./conflicts/slot";
 import { guidesSlot } from "./guides/slot";
 import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
 import { editKeys } from "./keys/editKeys";
@@ -113,6 +114,8 @@ export interface EditorCallbacks extends IndentCallbacks {
   /** Living seams: the document changed in the view, `edits` (in order) turning `from` into `to`. Called before `onChange`. */
   onEdits?(view: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text): void;
   onSelection(view: EditorView): void;
+  /** What the code area is called for a screen reader ("Contents of notes.md"); asked again at every change, so a renamed file reads right. */
+  label?(): string;
   onSave(): void;
   onQuickOpen(): void;
   /** Tab was switched between leaving the code (`leaves`) and indenting, from the keyboard. */
@@ -200,13 +203,14 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
     indentCompartment.of(opts.indent ?? indentExtension({ indent: { tabs: false, size: 2 }, lang: null })),
     theme, sideScrolled,
-    EditorView.contentAttributes.of({ "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." }),
+    EditorView.contentAttributes.of(() => ({ "aria-label": cb.label?.() || "File contents", "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." })),
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
     runErrorsSlot.of([]),
     guidesSlot.of([]),
+    conflictsSlot.of([]),
     runSlot.of([]),
     namesSlot.of([]),
     langCompartment.of([]),

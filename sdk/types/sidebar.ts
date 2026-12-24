@@ -31,6 +31,10 @@ export interface SidebarEntry {
   lastActiveAt?: number;
   /** Hidden until then; Day's "Later" section. */
   snoozedUntil?: number;
+  /** When what the row stands for takes place (a live session, a meeting): Unix milliseconds, `end` after `start`. Mini says it in
+   * words that stay true while the app is closed ("On now, 12 min left", "In 5 min"), so the app's own words leave it out.
+   * Never kept on a redacted row. Absent: no set time. */
+  time?: { start: number; end: number };
   /** `asks` (added 2026-12-16, additive): the agent in this row waits on the person's answer, as opposed to `unread` alone,
    * which also covers a turn that ended while nobody looked. Absent: the app does not say. */
   state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };

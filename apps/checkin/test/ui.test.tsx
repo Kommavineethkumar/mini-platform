@@ -1264,6 +1264,16 @@ it("shows how many days in a row someone has checked in", async () => {
   expect(host.querySelector(".streak")?.textContent).toBe("3 days in a row");
 });
 
+it("draws the first of a long history, and searches and counts all of it", async () => {
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), Array.from({ length: 200 }, (_, n) => ({ id: `l${n}`, body: `Entry number ${n}.`, health: n === 180 ? "at_risk" : "on_track", createdAt: 10_000 - n })));
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.querySelectorAll("article.entry")).toHaveLength(20));
+  const chip = must([...host.querySelectorAll("button")].find(b => b.textContent?.startsWith("On track")), "health chip");
+  expect(chip.textContent).toContain("199");
+  const input = must(host.querySelector<HTMLInputElement>('input[aria-label="Search check-ins"]'), "search box");
+  await act(() => { input.value = "number 180."; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([...host.querySelectorAll("article.entry")].map(a => a.getAttribute("data-row"))).toEqual(["l180"]);
+});
 it("searches past check-ins, with / to jump to the search box", async () => {
   mocks.store.set(key({ workspace: "local:one" }, "updates"), ["Shipped login", "Fixed search", "Wrote docs", "Planned launch"].map((body, n) => ({ id: `s${n}`, body, health: "on_track", createdAt: 100 + n })));
   await act(async () => { render(<App />, host); });
@@ -1287,13 +1297,46 @@ it("an empty feed offers one next step that puts the cursor in the form", async 
   expect(document.activeElement).toBe(host.querySelector(".composer textarea"));
 });
 
+it("opens the check-in it was sent from again, and says when that one is gone", async () => {
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), [{ id: "c2", body: "Second", health: "on_track", createdAt: 200 }, { id: "c1", body: "Shipped login", health: "on_track", createdAt: 100 }]);
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Shipped login"));
+  await act(async () => { must(listeners.get("command"), "command")({ name: "view.params", args: { update: "c1" } }); });
+  await vi.waitFor(() => expect(host.querySelector(".entry-marked")?.textContent).toContain("Shipped login"));
+  await act(async () => { must(listeners.get("command"), "command")({ name: "view.params", args: { update: "gone" } }); });
+  await vi.waitFor(() => expect(host.textContent).toContain("That check-in is not in this list any more."));
+});
+
 it("copies a past check-in as text", async () => {
   const writeText = vi.fn(async () => {});
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   mocks.store.set(key({ workspace: "local:one" }, "updates"), [{ id: "c1", body: "Shipped login", health: "on_track", createdAt: 100 }]);
   await act(async () => { render(<App />, host); });
   await vi.waitFor(() => expect(host.textContent).toContain("Shipped login"));
-  await act(async () => { must(host.querySelector<HTMLButtonElement>('[aria-label="Copy as text"]'), "copy").click(); });
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('[aria-label="More for this check-in"]'), "more").click(); });
+  await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Copy as text"), "copy").click(); });
   await vi.waitFor(() => expect(host.textContent).toContain("Check-in copied."));
   expect(writeText).toHaveBeenCalledWith("Shipped login");
+});
+
+it("shows a worked example in the empty boxes until the first check-in, never as part of the draft, and says who will see a post", async () => {
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
+  const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s);
+  const boxes = () => [...host.querySelectorAll("textarea")];
+  expect(host.textContent).toContain("Only you can see what you post here.");
+  expect(boxes()[0]?.placeholder).toBe("What you finished since your last check-in");
+  await act(async () => { must(button("See an example"), "the example").click(); });
+  expect(boxes().map(b => b.value)).toEqual(["", "", ""]);
+  expect(boxes()[0]?.placeholder).toContain("Sent the budget draft");
+  expect(host.textContent).toContain("it is never posted");
+  // The person's own words stand in the place of the example, and only they are posted.
+  await act(async () => { const b = must(boxes()[0], "Completed"); b.value = "Wrote the plan"; b.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { must(button("Post check-in"), "Post").click(); });
+  await vi.waitFor(() => expect(host.textContent).not.toContain("No check-ins yet"));
+  expect(JSON.stringify([...mocks.store.values()])).not.toContain("budget draft");
+  expect(button("See an example")).toBeUndefined();
+  expect(button("Hide the example")).toBeUndefined();
+  expect(host.textContent).not.toContain("Only you can see what you post here.");
+  expect(boxes()[1]?.placeholder).toBe("What you will work on next");
 });

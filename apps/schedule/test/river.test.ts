@@ -267,7 +267,7 @@ describe("the next two islands", () => {
     expect(a.islands.map((x) => x.value.title)).toEqual(["Design review", "1:1 with Ama"]);
     expect(a).toMatchObject({ inFirst: false, untilFirst: 45, gap: 30 });
     expect(islandsWords(a, true)).toEqual({ now: "45 minutes free before Design review", gap: "30 minutes free between Design review and 1:1 with Ama" });
-    expect(islandsWords(a, false)).toEqual({ now: "45 minutes free before the next island", gap: "30 minutes free between them" });
+    expect(islandsWords(a, false)).toEqual({ now: "45 minutes free before the next event", gap: "30 minutes free between them" });
   });
 
   it("counts the island running now as the first", () => {
@@ -275,7 +275,7 @@ describe("the next two islands", () => {
     expect(a.islands.map((x) => x.value.title)).toEqual(["Design review", "1:1 with Ama"]);
     expect(a).toMatchObject({ inFirst: true, untilFirst: 20 });
     expect(islandsWords(a, true).now).toBe("In Design review for 20 minutes more");
-    expect(islandsWords(a, false).now).toBe("In an island for 20 minutes more");
+    expect(islandsWords(a, false).now).toBe("In an event for 20 minutes more");
   });
 
   it("says when two islands touch or overlap", () => {
@@ -306,7 +306,7 @@ describe("the next two islands", () => {
     expect(islandsWords(last, true).gap).toBe("Nothing after Release sync today");
     const none = nextIslands(tomorrow, at(5, 17, 30));
     expect(none).toEqual({ islands: [], inFirst: false, untilFirst: null, gap: null });
-    expect(islandsWords(none, true)).toEqual({ now: "No islands left today. The rest of the river is yours.", gap: null });
+    expect(islandsWords(none, true)).toEqual({ now: "Nothing more today. The rest of the day is free.", gap: null });
   });
 });
 

@@ -1,17 +1,19 @@
 // Answering from the inbox, as pure functions (no signals, no fetch): what a row says, which answers it offers, who an answer
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
-import { canWrite, mentionToken, outsideHosts, type Names } from "@mini/sdk/conversations";
-import { handoverState, isHandoverNote, takeBody, type HandoverComment } from "@mini/briefs/handover";
+import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
+import { handoverState, isHandoverNote, outcomeNote, requestNote, takeBody, type HandoverComment } from "@mini/briefs/handover";
 import { addressParts, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
+import { withoutItemLinks } from "@mini/types/itemLink";
 
 /** The most that fits in a task's comment, in characters (the Portal's own limit). */
 export const COMMENT_LIMIT = 4000;
 
 const MENTION = /@\{(?:user:)?([^{}\s]+)\}/g;
-/** Each `@{id}` as a name, on one line; an id is never shown. `me` reads as "you". */
+/** Each `@{id}` as a name, on one line; an id is never shown. `me` reads as "you", and a task or project sent alone "Shared a task". */
 export function plainWords(body: string, me?: string, nameOf: (id: string) => string | undefined = () => undefined): string {
-  return body.replace(MENTION, (_, id: string) => (id === me ? "@you" : id.startsWith("bot:") ? "@bot" : `@${nameOf(id) ?? "teammate"}`)).replace(/\s+/g, " ").trim();
+  const { text, items } = splitItems(body), only = items.length && !text.replace(MENTION, "").trim();
+  return withoutItemLinks(only ? `${text} ${itemsWords(items)}` : text).replace(MENTION, (_, id: string) => (id === me ? "@you" : id.startsWith("bot:") ? "@bot" : `@${nameOf(id) ?? "teammate"}`)).replace(/\s+/g, " ").trim();
 }
 
 /** The words that hand an item over in its discussion (`handoverBody` in itemThreadLogic.ts), and the note after them. */
@@ -30,12 +32,35 @@ export function handedOver(n: OrgNotification, me: string | undefined): Handed |
   return first.includes(`{${me}}`) || first.includes(`{user:${me}}`) ? { note: more.join(" ") } : null;
 }
 
-/** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review). */
+/** An item's "I have this" in its discussion, as `haveBody` writes it. */
+const HAVE = /^@\{user:([^{}\s]+)\} I have this\.$/;
+export interface Outcome { came: "taken" | "returned" | "finished"; /** What they wrote with it, for the row. */ note: string }
+/** The answer to something `me` handed to somebody: they have it, gave it back or finished it. Null for any other notification. */
+export function outcomeOf(n: OrgNotification, me: string | undefined): Outcome | null {
+  if (!me) return null;
+  if (n.kind === "message") return parseDiscussionTitle(n.title) && HAVE.exec(n.body)?.[1] === me ? { came: "taken", note: "" } : null;
+  return n.kind === "task" ? (outcomeNote(n.body, me) ?? null) : null;
+}
+
+export interface Asked { asks: "review" | "return" | "change"; /** What they wrote with it, for the row. */ note: string }
+/** What a note on a task asks of `me`: to look at it, to give it back, or to change what came back. Null for any other notification. */
+export const askedOf = (n: OrgNotification, me: string | undefined): Asked | null => (me && n.kind === "task" ? (requestNote(n.body, me) ?? null) : null);
+
+/** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review, "has"). */
 export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id: string) => string | undefined): string | undefined {
   if (n.kind !== "message" && n.kind !== "task") return undefined;
   // The row already says they wrote to the reader, so a leading "@you" only takes room.
-  const words = plainWords(handedOver(n, me)?.note ?? n.body, me, nameOf);
+  const words = plainWords((handedOver(n, me) ?? outcomeOf(n, me) ?? askedOf(n, me))?.note ?? n.body, me, nameOf);
   return words.replace(/^@you\b[,:]?\s*/, "") || words || undefined;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+/** A task's comment as the Portal answers it, or null for anything else. */
+export function commentIn(v: unknown): HandoverComment | null {
+  if (!isObj(v) || !str(v.id)) return null;
+  const a = isObj(v.author) ? v.author : {}, t = isObj(v.thread) ? v.thread : null, id = str(a.id);
+  return { id: str(v.id), author: { id: id.slice(id.lastIndexOf("/") + 1), name: str(a.name) || "Someone" }, from: str(v.from) || null, body: str(v.body), createdAt: Number(v.createdAt) || 0, thread: t && { parentId: str(t.parentId) || null } };
 }
 
 /** Which answers a row offers. `take` is "I have this", for something that was given to the reader. */
@@ -61,7 +86,15 @@ export interface Target {
   parentId?: string | undefined;
   /** The reader already said "I have this". */
   taken?: boolean;
+  /** Why "I have this" is not true any more: the work moved on. A reply can still go. */
+  moved?: string | undefined;
 }
+
+/** What "I have this" meets when it is not with the reader now. */
+export const movedOn = (holder: { id: string; name?: string | null } | null | undefined, me: string): string | undefined =>
+  holder === undefined || holder?.id === me ? undefined : holder?.name ? `${holder.name} has this now.` : "This is no longer with you.";
+/** The person a task is with. A bot's task is with nobody here. */
+export const holderOf = (task: TaskNow): { id: string; name?: string | null } | null => { const id = personOf(task.assignee); return id ? { id, name: task.assigneeLabel ?? null } : null; };
 
 const personOf = (a: unknown): string | undefined => { const p = typeof a === "string" ? addressParts(a) : null; return p?.kind === "user" && p.host === null ? p.id : undefined; };
 
@@ -132,6 +165,10 @@ export function givenTarget(n: OrgNotification, task: TaskNow, comments: readonl
   const to = id && id !== me ? { id, name: note?.by.name ?? comments.find((c) => c.author.id === id)?.author.name ?? n.sender } : undefined;
   return { to, reads: tells(to), parentId: note?.id, taken: state.answer === "taken" && (state.answeredAt ?? 0) >= n.createdAt };
 }
+
+/** Asking a teammate about a task the reader gave them. Closed once it is with somebody else. */
+export const heldTarget = (who: { id: string; name: string }, task: TaskNow): Target =>
+  personOf(task.assignee) === who.id ? { to: who, reads: tells(who) } : { reads: "", closed: `${who.name} does not have this task any more.` };
 
 // ---------------------------------------------------------------- what is sent
 

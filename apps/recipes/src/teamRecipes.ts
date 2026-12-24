@@ -3,7 +3,8 @@
 // "Share a recipe as a file" writes (recipeFile.ts): no ids, routines, runs or typed inputs, and no secrets. What comes back was
 // written by others: it is read like any file, never run, and becomes a recipe of the person's own only once they add a copy.
 //
-// The same room holds the changes teammates suggest (suggestions.ts).
+// The same room holds the changes teammates suggest (suggestions.ts), the results of runs they share (teamResults.ts) and who runs
+// a shared recipe (teamRuns.ts).
 //
 // Whose an entry is goes by the portal's word (`entry.by`), never by what the entry says of itself.
 import type { CollabRoomOptions, Kv, MiniCollab } from "@mini/sdk";
@@ -14,6 +15,8 @@ import { type OpenedRecipe, makeRecipeFile, readRecipeFile, stepRows } from "./r
 import { changeWords, diffValues } from "./runDiff";
 import { eachLong, whenWords } from "./stepEach";
 import { type AnswerValue, type Offer, type Suggestion, type SuggestionValue, answerId, asOpened, authorOf, hasChanges, isRecord, noteToSend, personName, readAnswer, readSuggestion, sameContent, sorted, spent, suggestId, suggestionList } from "./suggestions";
+import { type RunsValue, type TeamRunner, readRuns, runnerList, runsId } from "./teamRuns";
+import { type NewResult, type ResultValue, type TeamResult, cleanLine, cleanText, readResult, resultId, resultList, secretIn } from "./teamResults";
 
 export const TEAM_ROOM = "recipe-library";
 /** The most that one entry of a room may hold. */
@@ -52,6 +55,17 @@ export interface TeamRecipes {
   answer(s: Suggestion, did: AnswerValue["did"] | null): Promise<void>;
   /** Share `recipe`, which a teammate suggested, in place of what this person shares under `key`. Gives the way back. */
   shareInstead(key: string, recipe: Recipe): Promise<() => Promise<void>>;
+  /** What runs made, newest first. */
+  results(): TeamResult[];
+  /** Share what a run made. `instead`: this person's own results that make room for it, once it is there. */
+  shareResult(r: NewResult, instead: readonly string[]): Promise<void>;
+  /** Take a result of one's own back. */
+  stopResult(key: string): Promise<void>;
+  /** Who says they run a shared recipe, whoever said so last first. */
+  runners(): TeamRunner[];
+  /** Say that this person runs a shared recipe, and when, in place of what they said before. */
+  tellRuns(item: string, when: string): Promise<void>;
+  stopRuns(item: string): Promise<void>;
   onChange(f: () => void): () => void;
   close(): void;
 }
@@ -105,16 +119,17 @@ export function teamList(entries: readonly CollabEntry<unknown>[], me: string, n
 export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">): Promise<TeamRecipes | null> {
   const scope = collab.scope(), me = scope.self?.id;
   if (scope.kind === "personal" || !me) return null;
-  type Value = SharedValue | SuggestionValue | AnswerValue;
-  const options: CollabRoomOptions<Value> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (_id, v) => (read(v) || readSuggestion(v) || readAnswer(v) ? null : "not a shared recipe") };
+  type Value = SharedValue | SuggestionValue | AnswerValue | ResultValue | RunsValue;
+  const options: CollabRoomOptions<Value> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (_id, v) => (read(v) || readSuggestion(v) || readAnswer(v) || readResult(v) || readRuns(v) ? null : "not a shared recipe") };
   const room = await collab.room<Value, never>(TEAM_ROOM, options);
   const by = personName(scope.self?.name) || "A teammate";
   const heard = new Set<() => void>();
   /** The room says when an entry changes, not when one's own has arrived. */
-  const tried = async (go: () => Promise<unknown>) => { try { await go(); } catch (e) { throw said(e); } finally { for (const f of heard) f(); } };
+  const tried = async (go: () => Promise<unknown>, what?: string) => { try { await go(); } catch (e) { throw said(e, what); } finally { for (const f of heard) f(); } };
   const put = async (id: string, value: Value) => {
-    if (new TextEncoder().encode(JSON.stringify(value)).length > ENTRY_MOST) throw new Error("This recipe is too big to share. Make its steps or its prompt shorter.");
-    await tried(() => room.update(id, value));
+    const result = value.kind === "result";
+    if (new TextEncoder().encode(JSON.stringify(value)).length > ENTRY_MOST) throw new Error(result ? "This result is too long to share. Make it shorter." : "This recipe is too big to share. Make its steps or its prompt shorter.");
+    await tried(() => room.update(id, value), result ? "result" : undefined);
   };
   const drop = (id: string) => tried(async () => { if (room.get(id)?.by === me) await room.remove(id); });
   const list = () => teamList(room.entries(), me);
@@ -150,16 +165,35 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       // One shared again since stays as it is.
       return async () => { const cur = room.get(id); if (cur?.by === me && JSON.stringify(sorted(cur.value)) === now) await put(id, before.value); };
     },
+    results: () => resultList(room.entries(), me),
+    async shareResult(r, instead) {
+      const value: ResultValue = { v: 1, kind: "result", by, title: cleanLine(r.title), recipe: cleanLine(r.recipe), text: cleanText(r.text), ...(r.from ? { from: r.from } : {}) };
+      if (!value.title || !value.text) throw new Error("There is nothing to share yet. Give it a title and some text.");
+      if ([value.title, value.recipe, value.text].some(secretIn)) throw new Error("This holds what looks like a password or key. Take it out, then share it.");
+      await put(resultId(newId("r"), me), value);
+      // The new one is there: an old one that could not go now goes with the next.
+      for (const key of instead) await drop(key).catch(() => undefined);
+    },
+    stopResult: drop,
+    runners: () => runnerList(room.entries(), me),
+    async tellRuns(item, when) {
+      const value = readRuns({ v: 1, kind: "runs", by, when });
+      if (!value) throw new Error("No routine runs this recipe any more, so there is nothing to tell.");
+      if (!list().some((t) => t.key === item)) throw new Error("This recipe is not shared any more.");
+      await put(runsId(item, me), value);
+      await tidy();
+    },
+    stopRuns: (item) => drop(runsId(item, me)),
     onChange(f) { heard.add(f); const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { heard.delete(f); for (const o of off) o(); }; },
     close: () => room.close(),
   };
 }
 
 /** Why the team's recipes could not be changed, for the screen. */
-const said = (e: unknown): Error => {
+const said = (e: unknown, what = "recipe"): Error => {
   const code = (e as { collabCode?: unknown } | null)?.collabCode;
   if (code === "collab_forbidden") return new Error("You can look at what this team shares, but not change it. Ask someone who manages it.");
-  if (code === "collab_too_large") return new Error("There is no room for this recipe. Stop sharing one, or make this one shorter.");
+  if (code === "collab_too_large") return new Error(`There is no room for this ${what}. Stop sharing one, or make this one shorter.`);
   if (code === "collab_conflict") return new Error("This was changed somewhere else a moment ago. Look at it again, then share it once more.");
   return new Error("What the team shares could not be changed. Check your connection and try again.");
 };
@@ -206,6 +240,16 @@ export function standing(item: TeamRecipe, recipes: readonly Recipe[], links: Te
   // The author took this person's changes: the copy holds what is shared now, though it was not added from it.
   if (other && !hasChanges(copy, item.opened.recipe)) return { is: "added", recipe: copy, newer: false, edited: false };
   return { is: "added", recipe: copy, newer: other, edited: links[copy.id]?.copy !== recipeDigest(copy) };
+}
+
+/** Kept on this device: which shared recipes the person said here that they run. On another computer of theirs, where no routine
+ *  runs them, nothing is out of date. */
+const toldKey = (scope: string, item: string): string => KEY.teamRuns + definitionDigest(`${scope} ${item}`);
+export const keepTold = (kv: Pick<Kv, "set" | "delete">, scope: string, item: string, told: boolean, workspace?: string): Promise<void> =>
+  told ? kv.set(toldKey(scope, item), { scope, item }, workspace) : kv.delete(toldKey(scope, item), workspace);
+export async function readTold(kv: Pick<Kv, "get" | "list">, scope: string, workspace?: string): Promise<ReadonlySet<string>> {
+  const rows = await Promise.all((await kv.list(KEY.teamRuns, workspace)).map((k) => kv.get<unknown>(k, workspace)));
+  return new Set(rows.flatMap((v) => (isRecord(v) && v.scope === scope && typeof v.item === "string" ? [v.item] : [])));
 }
 
 /** A newer version for the person's copy: the note, task or event they chose for it stays chosen, as that is never shared. */

@@ -95,12 +95,12 @@ describe("a quote out of the Reader names the paper and page", () => {
     labSeams.value = false;
     const call = bridge({ output: { ok: true, title: "Deep-sea vents, p. 12" } });
     expect(await citeOf(sel(), { call })).toBeUndefined();
-    expect(await quoteAcross(sel(), target, "Notes", { call, toast: vi.fn() })).toEqual({ ok: false, note: "Living seams is off." });
+    expect(await quoteAcross(sel(), target, "Notes", { call, toast: vi.fn() })).toEqual({ ok: false, note: "“Remember what moved between panes” is off." });
     expect(call).not.toHaveBeenCalled();
 
     labSeams.value = true;
     const slow = bridge(async () => { labSeams.value = false; return { output: { ok: true, title: "Deep-sea vents, p. 12" } }; });
-    expect(await quoteAcross(sel(), target, "Notes", { call: slow, toast: vi.fn() })).toEqual({ ok: false, note: "Living seams is off." });
+    expect(await quoteAcross(sel(), target, "Notes", { call: slow, toast: vi.fn() })).toEqual({ ok: false, note: "“Remember what moved between panes” is off." });
     expect(slow.mock.calls.map((c) => c[2])).toEqual(["seam.cite"]);
     expect(seamLog.value).toEqual([]);
   });

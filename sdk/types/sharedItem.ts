@@ -17,12 +17,18 @@ export interface SharedItem {
   title: string;
 }
 
+/** What an app says its view shows: the item, and whether Mini offers its own discussion of it. */
+export interface ShownItem extends SharedItem {
+  /** `false` when the app has its own place to talk about the whole item: Mini then offers no discussion and no hand-over, which is one. */
+  discussion?: false;
+}
+
 /** The view param Mini opens an app with to show an item: `{ [SHARED_PARAM]: key }`, and nothing beside it. */
 export const SHARED_PARAM = "sharedItem";
 
 /** What the team has on the item this view shows. */
 export interface SharedInfo {
-  /** Mini can discuss and hand over this item: the view works in a team workspace or project, and shows an item. */
+  /** Mini can discuss and hand over this item: the view works in a team workspace or project, and shows an item it wants discussed there. */
   available: boolean;
   /** Messages in the item's discussion. */
   comments: number;
@@ -54,6 +60,18 @@ export function parseSharedItem(raw: unknown): SharedItem | null {
   if (!key || typeof r.title !== "string") return null;
   const title = [...r.title.slice(0, SHARED_TITLE_MAX * 4).split(CONTROL).join(" ").replace(HIDDEN, "").replace(/\s+/g, " ").trim()].slice(0, SHARED_TITLE_MAX).join("");
   return title ? { key, title } : null;
+}
+
+/** The most a few words about a change may hold, in characters; more is cut. */
+export const DID_MAX = 60;
+/** What an app or a teammate says a person did to an item ("added 3 tasks"): one short line without its full stop. Undefined when nothing is left of it. */
+export const parseDid = (raw: unknown): string | undefined =>
+  parseSharedItem({ key: "n", title: raw })?.title.slice(0, DID_MAX).replace(/[\ud800-\udbff]$/, "").replace(/[\s.,;:!]+$/, "") || undefined;
+
+/** What an app said its view shows (`shared.show`), or null when its key or title is not usable. Only an exact `false` turns the discussion off. */
+export function parseShownItem(raw: unknown): ShownItem | null {
+  const item = parseSharedItem(raw);
+  return item && (raw as { discussion?: unknown }).discussion === false ? { ...item, discussion: false } : item;
 }
 
 /** The key in view params Mini opened the app with, or null when they are not exactly that. */

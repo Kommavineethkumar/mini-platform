@@ -51,7 +51,7 @@ describe("Sheet", () => {
     expect(document.activeElement).toBe(opener);
   });
   it("leaves the keyboard on a newer control that took it before the panel closed", () => {
-    mount(<><button id="newer">Newer</button><Host modal={false} /></>);
+    mount(<><button type="button" id="newer">Newer</button><Host modal={false} /></>);
     const opener = must(root.querySelector<HTMLButtonElement>("#opener"));
     opener.focus();
     act(() => { opener.click(); });
@@ -67,7 +67,7 @@ describe("Sheet", () => {
       const Ask = () => {
         const [open, setOpen] = useState(false);
         shut = () => setOpen(false);
-        return <div><button id="opener" onClick={() => setOpen(true)}>Open</button>{open && <Dialog title="Name" onClose={shut} mayRestore={() => same}><input id="name" /></Dialog>}</div>;
+        return <div><button type="button" id="opener" onClick={() => setOpen(true)}>Open</button>{open && <Dialog title="Name" onClose={shut} mayRestore={() => same}><input id="name" /></Dialog>}</div>;
       };
       mount(<Ask />);
       const opener = must(root.querySelector<HTMLButtonElement>("#opener"));
