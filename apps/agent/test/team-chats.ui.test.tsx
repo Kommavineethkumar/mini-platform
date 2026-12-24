@@ -444,7 +444,9 @@ describe("how far a team can read in the owner's own chat", () => {
   const order = () => [...document.querySelectorAll<HTMLElement>("[data-item], .tc-reach")].map((e) => e.dataset.item ?? "line");
   const more = async (c: Controller) => {
     await c.store.saveRun(run("r3", "Friday, then."));
-    await c.store.saveConversation({ ...structuredClone(c.state.conv!), items: [...c.state.conv!.items, said("u3", "And Friday?"), answered("i3", "r3")] });
+    const now = c.state.conv;
+    if (!now) throw new Error("no chat");
+    await c.store.saveConversation({ ...structuredClone(now), items: [...now.items, said("u3", "And Friday?"), answered("i3", "r3")] });
     await act(async () => { await c.load(); await c.open("c1"); });
   };
 

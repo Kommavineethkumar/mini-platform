@@ -11,7 +11,8 @@ export function reachesOf(items: readonly ConvItem[], shares: Readonly<Record<st
     const sent = new Set(mine.sent), kept = new Set(mine.kept);
     const last = items.reduce((at, it, i) => sent.has(it.id) || kept.has(it.id) ? i : at, -1);
     // A chat's own lines ("Earlier messages were summarized") are nobody's message.
-    if (last < 0 || !items.slice(last + 1).some((it) => it.kind !== "note") || !items.some((it) => sent.has(it.id))) return [];
-    return [{ share, after: items[last]!.id, without: items.slice(0, last + 1).filter((it) => kept.has(it.id)).length }];
+    const end = items[last];
+    if (!end || !items.slice(last + 1).some((it) => it.kind !== "note") || !items.some((it) => sent.has(it.id))) return [];
+    return [{ share, after: end.id, without: items.slice(0, last + 1).filter((it) => kept.has(it.id)).length }];
   });
 }

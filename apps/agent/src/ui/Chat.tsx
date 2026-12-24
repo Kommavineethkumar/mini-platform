@@ -1119,7 +1119,11 @@ export function Chat({ c }: { c: Controller }) {
   const shares = useShares(c, team, convId);
   const said = s.conv?.items, reaches = useMemo(() => said ? reachesOf(said, shares.sent) : [], [said, shares.sent]);
   /** A message with the line under it up to which the team can read this chat. Beside it, not round it, so the message stays as it is. */
-  const withReach = (id: string, message: ComponentChild): ComponentChild[] => [message, ...(message && team.door && !scrubbing && replay === undefined ? reaches : []).filter((r) => r.after === id).map((r) => <LazyReachLine key={`reach-${r.share}`} c={c} door={team.door!} reach={r} chatId={convId!} />)];
+  const withReach = (id: string, message: ComponentChild): ComponentChild[] => {
+    const { door } = team;
+    if (!message || !door || !convId || scrubbing || replay !== undefined) return [message];
+    return [message, ...reaches.filter((r) => r.after === id).map((r) => <LazyReachLine key={`reach-${r.share}`} c={c} door={door} reach={r} chatId={convId} />)];
+  };
   useChatShown(c, team, convId, () => setPage("chat"));
   // The two panels off the top bar share one corner: another chat starts with neither open. A side question typed and not
   // asked is there again when its own chat is.
