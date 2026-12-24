@@ -2,6 +2,7 @@ import { watchProjectHere, watchProjectPick } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
+import { watchAcross } from "./across/useAcross";
 import { explain } from "./api";
 import { watchPremended } from "./premended";
 import "./styles.css";
@@ -14,6 +15,8 @@ watchPremended(mini);
 watchProjectHere(mini);
 // Projects (labs): whether "Add to project…" may be offered (toProject.ts).
 watchProjectPick(mini);
+// Copy to another workspace (labs): whether there is another one to copy to (across/).
+watchAcross(mini);
 mini.ready().then(
   () => render(<App />, root),
   (e) => { root.textContent = explain(e); root.className = "boot-error"; },

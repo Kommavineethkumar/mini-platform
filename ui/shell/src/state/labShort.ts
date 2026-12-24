@@ -444,6 +444,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   printnote: "Prints the open note, or saves it as a PDF, on a clean page.",
   teamnote: "One note a day that everyone in the team writes in.",
   // Files
+  copyacross: "Copies a file or folder to another workspace, and says what stays behind.",
   foldercheckpoint: "Keeps a copy of a folder, so you can see what changed and put it back.",
 };
 

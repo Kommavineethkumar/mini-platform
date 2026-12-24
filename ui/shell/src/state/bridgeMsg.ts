@@ -31,6 +31,7 @@ import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDi
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
 import { CONTACT_ASKED, type ContactAsk, parseContactAsk } from "@mini/types/contactPick";
+import { PLACE_ASKED, PLACE_COPIED, PLACE_SHOW, PLACE_UNDONE, type PlaceAsk, type PlaceCopied, isPlaceId, parsePlaceAsk, parsePlaceCopied, parsePlaceUndone } from "@mini/types/placeCopy";
 import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
@@ -158,6 +159,14 @@ export type AppMessage =
   | ({ type: "contact.pick" } & ContactAsk)
   /** Projects (labs): what a drag that started in an app's list stands for; no items when it is over (frame/projectPickFrames.ts). */
   | { type: "project.carry"; items: PickItem[] }
+  /** Copy to another workspace (labs): the person pressed it in Files; the shell only asks where to (frame/placeCopyFrames.ts). */
+  | ({ type: "place.pick" } & PlaceAsk)
+  /** Copy to another workspace (labs): what Files made in the workspace it was handed, for a project there. */
+  | ({ type: "place.copied" } & PlaceCopied)
+  /** Copy to another workspace (labs): an Undo put these in that workspace's Trash. */
+  | { type: "place.undone"; id: string; paths: string[] }
+  /** Copy to another workspace (labs): the person pressed Show after a copy. */
+  | { type: "place.show"; id: string }
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
   | { type: "stain.show"; value: string; origin: string }
   /** Stain (labs, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini; the relays ask again (frame/stainNotes.ts). */
@@ -568,6 +577,20 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const items = parsePickItems(d.items, 0);
       return items ? { type: CARRY_SAID, items } : null;
     }
+    case PLACE_ASKED: { // Copy to another workspace (labs): read only from the Files frame in use; only opens the shell's own panel (frame/placeCopyFrames.ts)
+      const ask = parsePlaceAsk(d);
+      return ask ? { type: PLACE_ASKED, ...ask } : null;
+    }
+    case PLACE_COPIED: { // Copy to another workspace (labs): heard only for a destination the shell handed that frame
+      const said = parsePlaceCopied(d);
+      return said ? { type: PLACE_COPIED, ...said } : null;
+    }
+    case PLACE_UNDONE: { // Copy to another workspace (labs): the same
+      const said = parsePlaceUndone(d);
+      return said ? { type: PLACE_UNDONE, ...said } : null;
+    }
+    case PLACE_SHOW: // Copy to another workspace (labs): the same; opens Files there
+      return isPlaceId(d.id) ? { type: PLACE_SHOW, id: d.id } : null;
     case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
       return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
     case "stain.forgot": // Stain (labs): carries nothing; heard only from an Agent frame, and only makes the Notes and Editor relays ask the Agent again (frame/stainNotes.ts)

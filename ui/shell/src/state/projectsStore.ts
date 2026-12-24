@@ -7,6 +7,7 @@
 // window is in lives in `sessionStorage`, so two windows can be in different ones. Turning the lab off hides all of it and
 // changes nothing that is saved. A file from a newer Mini, or one that does not read, is never written over.
 import type { ProjectEnv } from "@mini/types/projectEnv";
+import { isPickId } from "@mini/types/projectPick";
 import { ENV_APPS } from "./projectEnv";
 import { batch, computed, effect, signal } from "@preact/signals";
 import { announce } from "./announce";
@@ -15,7 +16,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { labProjects } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
+  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, FILES_APP, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, MAX_TITLE, newProjectId, nextColor, noteShare, OPEN_PREFIX, paired, pairProjects, followMoves,
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
@@ -173,6 +174,32 @@ export function followFileMove(ws: string, from: string, to: string): boolean {
   const was = read(ws), next = followMoves(was.state, from, to);
   if (was.keep || next === was.state) return false;
   try { local?.setItem(projectsKey(ws), serializeProjects(next)); return true; } catch { return false; }
+}
+
+/** Change the projects of any workspace: this window's as an edit, another's where they are kept. False when nothing changed. */
+function changeIn(ws: string, change: (s: ProjectsState) => ProjectsState): boolean {
+  if (!labProjects.peek() || !ws) return false;
+  if (ws === loadedWs) return !projectsLocked.peek() && commit(change(projectsState.peek()));
+  const was = read(ws), next = change(was.state);
+  if (was.keep || next === was.state) return false;
+  try { local?.setItem(projectsKey(ws), serializeProjects(next)); return true; } catch { return false; }
+}
+/** The person's own projects of any workspace, the one opened last first. None with the lab off, or while someone else may be looking. */
+export function projectsIn(ws: string): Project[] {
+  if (!labProjects.peek() || !onlyYou.peek() || !ws) return [];
+  const { state, keep } = ws === loadedWs ? { state: projectsState.peek(), keep: projectsLocked.peek() } : read(ws);
+  return keep ? [] : [...state.projects].sort((a, b) => b.openedAt - a.openedAt);
+}
+const filesItem = (path: string, dir: boolean): ProjectItem => ({ appId: FILES_APP, id: `${OPEN_PREFIX}${path}${dir ? "/" : ""}`, kind: "item", title: path.slice(path.lastIndexOf("/") + 1).slice(0, MAX_TITLE), addedAt: Date.now() });
+/** Files copied into `ws` go in one of its projects (frame/placeCopyFrames.ts). False when some could not. */
+export function addFilesIn(ws: string, id: string, files: readonly { path: string; kind: "file" | "dir" }[]): boolean {
+  const good = files.map((f) => filesItem(f.path, f.kind === "dir")).filter((i) => isPickId(i.id));
+  let went = 0;
+  return changeIn(ws, (s) => { const r = addItems(s, id, good); went = r.added.length; return r.state; }) && went === files.length;
+}
+/** An Undo put them in Trash there: their project does not point at them any more. */
+export function takeFilesOut(ws: string, id: string, paths: readonly string[]): boolean {
+  return changeIn(ws, (s) => removeItems(s, id, new Set(paths.flatMap((p) => [itemKey(filesItem(p, false)), itemKey(filesItem(p, true))]))));
 }
 
 // ---------------------------------------------------------------- things made from inside a project
