@@ -1023,7 +1023,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .rewind-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .creative-app .rewind-icon { display: inline-grid; place-items: center; color: var(--accent); }
 .creative-app .rewind-when { font-variant-numeric: tabular-nums; }
-.creative-app .rewind-moment { color: var(--accent); font-size: var(--fs-meta); }
+.creative-app .rewind-moment { color: var(--accent-text); font-size: var(--fs-meta); }
 .creative-app .rewind-track { position: relative; height: 40px; }
 .creative-app .rewind-ticks { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 var(--sp-05); }
 .creative-app .rewind-tick { flex: none; width: 2px; height: calc(4px + var(--h, 0) * 22px); border-radius: var(--r-xs); background: var(--muted); opacity: .35; transition: height var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
@@ -1050,12 +1050,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .park-icon { display: inline-grid; place-items: center; color: var(--warn); }
 .creative-app .park-title { font-weight: var(--fw-semibold); }
 .creative-app .park-count { color: var(--muted); font-variant-numeric: tabular-nums; }
-.creative-app .park-call { margin: var(--sp-1) 0 0; color: var(--warn); }
+.creative-app .park-call { margin: var(--sp-1) 0 0; color: var(--warn-ink); }
 .creative-app .park-tickets { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--sp-3); }
 .creative-app .park-ticket { position: relative; display: grid; grid-template-columns: 1fr auto; gap: var(--sp-05) var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--raised); rotate: -.6deg; transition: rotate var(--dur-base) var(--ease), translate var(--dur-base) var(--ease); }
 .creative-app .park-ticket:nth-child(even) { rotate: .6deg; }
 .creative-app .park-ticket:hover, .creative-app .park-ticket:focus-within { rotate: 0deg; translate: 0 -2px; }
-.creative-app .park-no { font-variant-numeric: tabular-nums; font-size: var(--fs-meta); letter-spacing: .06em; color: var(--warn); font-weight: var(--fw-semibold); }
+.creative-app .park-no { font-variant-numeric: tabular-nums; font-size: var(--fs-meta); letter-spacing: .06em; color: var(--warn-ink); font-weight: var(--fw-semibold); }
 .creative-app .park-lane { justify-self: end; font-size: var(--fs-micro); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .creative-app .park-text { grid-column: 1 / -1; margin: 0; padding-top: var(--sp-1); border-top: 1px dashed var(--hair); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .creative-app .park-by { font-size: var(--fs-micro); align-self: center; }
