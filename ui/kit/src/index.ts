@@ -1,3 +1,4 @@
+import "./shiftTab"; // first: before any other key listener of this window
 import "./tokens.css";
 import "./motion.css";
 import "./tactile.css";
@@ -32,6 +33,7 @@ export * from "./trafficZone";
 export * from "./tactile";
 export * from "./keys";
 export * from "./grid";
+export { useKeepFocus } from "./focusPlace";
 export * from "./textScale";
 export * from "./textFont";
 export * from "./flip";

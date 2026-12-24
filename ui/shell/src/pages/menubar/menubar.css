@@ -989,6 +989,9 @@ button.mb-stat:hover {
 :root[data-motion="reduced"] .mb-act,
 :root[data-motion="reduced"] .mb-req,
 :root[data-motion="reduced"] .mb-stat,
+:root[data-motion="reduced"] .mb-send,
+:root[data-motion="reduced"] .mb-tile,
+:root[data-motion="reduced"] .mb-app,
 :root[data-motion="reduced"] .mb-bar > span {
   transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
@@ -1003,6 +1006,9 @@ button.mb-stat:hover {
   :root:not([data-motion="full"]) .mb-act,
   :root:not([data-motion="full"]) .mb-req,
   :root:not([data-motion="full"]) .mb-stat,
+  :root:not([data-motion="full"]) .mb-send,
+  :root:not([data-motion="full"]) .mb-tile,
+  :root:not([data-motion="full"]) .mb-app,
   :root:not([data-motion="full"]) .mb-bar > span {
     transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
   }

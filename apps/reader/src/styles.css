@@ -316,7 +316,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  height: 32px;
+  height: max(32px, var(--hit-sm));
   padding: 0 var(--sp-25);
   border-radius: var(--c-field-r, var(--r-md));
   color: var(--faint);
@@ -400,7 +400,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .empty-state .more-opts > summary:hover { color: var(--ink); }
 .more-opts-body { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); margin-top: var(--sp-2); }
 /* The start screen's one quiet way to the shortcuts sheet: a text button with its key beside it. */
-.shortcuts-open { display: inline-flex; align-items: center; gap: var(--sp-15); margin: var(--sp-25) 0 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.shortcuts-open { display: inline-flex; align-items: center; min-height: var(--hit-sm); gap: var(--sp-15); margin: var(--sp-25) 0 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .shortcuts-open:hover { color: var(--ink); background: var(--fill); }
 .shortcuts-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .more-opts-body .shortcuts-open { align-self: center; margin: 0; }
