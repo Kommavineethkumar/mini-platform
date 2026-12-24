@@ -244,9 +244,11 @@ it("a lone Browser's own pane controls (pop out, view options) live in More, so 
   expect(q(".topband .tb-view")).toBeNull();
   act(() => must(q<HTMLButtonElement>('[data-testid="band-more"]')).click());
   const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
-  expect(menu.textContent).toContain("Open in new window");
+  // Its rows are in the View options menu, so More does not list two of them a second time.
+  for (const own of ["Open in new window", "Open beside"]) expect(menu.textContent).not.toContain(own);
   act(() => must([...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => must(b.textContent).includes("View options"))).click());
   expect(must(document.querySelector('[role="menu"][aria-label="View options"]')).textContent).toContain("Close view");
+  for (const own of ["Open in new window", "Open beside"]) expect(must(document.querySelector('[role="menu"][aria-label="View options"]')).textContent).toContain(own);
 });
 
 it("with several panes each pane keeps its own header, so More does not repeat the view controls", () => {
