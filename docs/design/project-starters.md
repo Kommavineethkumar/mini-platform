@@ -81,7 +81,52 @@ product tour (`state/welcomeTour.ts`), which shows Mini itself.
   who joined the organisation in the last two weeks is new in all of them, and everybody else in none. A place added later is new.
   Whoever made the place is not welcomed to it, nor is somebody alone in it.
 * **How long.** Until "Got it", or three days from when it first showed. The page's other suggestions wait while it is up.
+* **What a teammate left** for them (see "Someone joined" below) comes first.
 * **It only reads.** Nothing is written for the team, so nobody can see who has or has not looked. It is held back while Mini is
   locked or the person is presenting. A read that fails shows nothing, and it is tried again when Home next comes up.
 
 The rules are in `state/newHere.ts` (pure), what is read and kept in `state/newHereStore.ts`.
+
+## Someone joined
+
+The team's side of the same day. When somebody new is in the place, Home says so to the others, and "Get Ben started…" opens a dialog
+with three things, all optional: a first task, a time to say hello, and a few words (`frame/FirstDayCard.tsx`, `FirstDayDialog.tsx`).
+
+* **Who is told.** Each computer remembers who was in a place, so the first look says nothing and later ones know who came after. In a
+  place of up to 12 everyone is told, in a larger one only whoever leads it, made it or looks after it. Never a viewer, and nobody
+  while they are being welcomed themselves. It goes with "Not now", after three days, or when a teammate has helped. The dialog is
+  also in the command bar, for anybody in the place, at any time.
+* **A first task** is an open one that nobody has, the one due first on top. A viewer is offered none.
+* **A hello** is 30 minutes, at the times Schedule's own "Find a time" would give for the two, with the same words about what they go
+  by. It becomes an ordinary event in Schedule, so it reminds both of them, and is held in Mini where Creative is turned on.
+* **Nothing is chosen beforehand**, and the button says what it will do. All of it is done or none: when a teammate took the task a
+  moment before, the dialog says so and shows the board as it is now. The notice takes everything back, except what somebody has
+  worked on since, which it names.
+* **What the new person sees.** Their welcome shows the words with who wrote them, that task first ("From Asha"), and when the hello
+  is, read from Schedule each time so a moved one is right. It shows also to somebody who has put the welcome away or was never
+  welcomed, once for each hello, for two weeks.
+* **What is kept.** One entry in the place's `starters` room, `hello-<them>~<who left it>`. The Portal records who wrote an entry, and
+  one that names another writer is ignored. Everyone in the place can read it, and the dialog says so. Entries older than 60 days go
+  when the next hello is left. Nobody is told whether the new person has looked.
+
+The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what is read and written in `state/firstDayStore.ts`.
+
+## The story so far
+
+For somebody who joins halfway, or comes back: one page about what happened in a workspace or project and what is next
+(`frame/StoryDialog.tsx`). It opens from the welcome card, when the place is older than a day, and from the command bar for anybody in
+the place, viewers too ("Read the story so far…").
+
+* **What it says.** The latest project update from the Portal, with its health. How many tasks are finished and open. What is next: open
+  milestones, and the tasks and events of the coming three weeks, with what is late marked. Then week by week, the newest first:
+  milestones closed, tasks finished, notes written, events, earlier updates, and what was put on the team shelf. It ends with who
+  started the place and with which set. A year is told, four weeks at first.
+* **Where it comes from.** What the apps and the Portal already keep. Nothing is written, nothing is kept, and nobody is told who
+  looked. Each person sees only what they could open anyway. "Only me" events are not in the team's room, so they are not here.
+* **It says no more than is known.** A board keeps no list of when each task was finished, so a finished task stands in the week it was
+  last changed, and its line says "last changed". An event is one that was on the calendar, not one that people came to. A series is
+  one row in a week, with how often it was. What did not answer is named, so nobody takes a part for the whole.
+* **Every row opens its item** where it lives. One whose app is not here is only read, and so are milestones and updates.
+
+What is told is decided in `state/storySoFar.ts` (pure), read in `state/storySoFarStore.ts`. `storySoFar.e2e.test.ts` has one person work
+in a project and another read it.

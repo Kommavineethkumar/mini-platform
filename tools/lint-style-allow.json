@@ -20,6 +20,10 @@
     {
       "path": "apps/builder/src/core/app/look.ts",
       "reason": "The look block Mini writes into each generated html app: its fallback palettes, shadows and font stacks are values for those apps' own pages, checked for contrast by code, not styles Builder itself uses."
+    },
+    {
+      "path": "apps/builder/src/core/app/saving.ts",
+      "reason": "The line Mini draws in a generated html app when it cannot save: it is in that app's own page, in a shadow root, which has the app kit's variables and none of Mini's tokens."
     }
   ]
 }
