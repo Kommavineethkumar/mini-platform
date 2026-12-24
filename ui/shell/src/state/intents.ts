@@ -3,6 +3,7 @@
 // `{ [intent]: handlerId }`), plain-words labels and the one-line summary of what is being sent.
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
+import { type PreviewLine, readText } from "./intentPreview";
 import { clockTime } from "./offlineModel";
 
 export const DEFAULTS_KEY = "intents.defaults";
@@ -121,6 +122,16 @@ const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
+/**
+ * The one app that takes this, when a chooser of one would only be a step in the way: it opens a view (the person sees everything
+ * there before anything is done), or it does something on this device alone right after the person pressed for it in the sending
+ * app. One that sends something out of Mini, deletes, or does not say, is asked about, and so is an action nobody pressed for: an app
+ * may send at any time, and that choice is what lets it act in another app. A link is shared through the chooser, for its "Copy instead".
+ */
+export const soleHandler = (intent: string, handlers: readonly IntentHandler[], pressed: boolean): IntentHandler | undefined => {
+  const h = handlers.length === 1 && intent !== "share.url" ? handlers[0] : undefined;
+  return h && (h.kind === "view" || (pressed && (h.sideEffect === "local" || h.sideEffect === "none"))) ? h : undefined;
+};
 /** The one handler a sender named (a Lasso shortcut's `handler`) opens a view: it is used at once, with no chooser of one. */
 export const pinnedView = (handlers: readonly IntentHandler[]) => handlers.length === 1 && handlers[0]?.kind === "view";
 
@@ -142,10 +153,12 @@ export function linkChoices(defaults: unknown): LinkChoice[] {
   return out;
 }
 
+/** What the row that opens the chooser says in every app, so the window that follows says the same. */
+const SEND_TO = "Send to…";
 const LABELS: Record<string, { verb: string; noun: string }> = {
-  "share.text": { verb: "Share text", noun: "text" },
-  "share.url": { verb: "Share link", noun: "links" },
-  "share.file": { verb: "Share file", noun: "files" },
+  "share.text": { verb: SEND_TO, noun: "text" },
+  "share.url": { verb: SEND_TO, noun: "links" },
+  "share.file": { verb: SEND_TO, noun: "files" },
   "open.url": { verb: "Open with", noun: "opening links" },
   "open.file": { verb: "Open with", noun: "opening files" },
   "show.file": { verb: "Show in", noun: "showing files" },
@@ -159,7 +172,9 @@ const LABELS: Record<string, { verb: string; noun: string }> = {
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
   "recipe.run": { verb: "Run a recipe on this", noun: "recipes" },
 };
-export const intentVerb = (intent: string) => LABELS[intent]?.verb ?? "Send to";
+export const intentVerb = (intent: string) => LABELS[intent]?.verb ?? SEND_TO;
+/** The chooser's title. The person asked to pick an app (`choose`): "Send to…", unless the thing is opened, shown or asked rather than sent. */
+export const chooserTitle = (intent: string, choose: boolean) => (choose && /^(?:create|focus)\./.test(intent) ? SEND_TO : intentVerb(intent));
 /** The words on the chooser's button. */
 export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : "Send");
 export const intentNoun = (intent: string) => LABELS[intent]?.noun ?? intent;
@@ -208,19 +223,6 @@ export function linkAddress(intent: string, data: Record<string, unknown>): stri
 
 // ---------------------------------------------------------------- what is being sent, and to which app
 
-const MAX_SHOWN_LINES = 3, MAX_SHOWN_CHARS = 240;
-/** The marks at the start of a Markdown line, and the stars around words: what is sent keeps them, what is shown reads without them. */
-const unmarked = (line: string) => line.replace(/^(?:#{1,6}|>|[-*+](?: \[[ xX]\])?) /, "").replace(/\*\*(.+?)\*\*/g, "$1");
-/** The first lines of a text that say something (not `head` again), cut so a long text never fills the chooser. */
-function firstLines(text: string, head = ""): string {
-  const lines = text.slice(0, 4000).split("\n").map((l) => unmarked(l.replace(/\s+/g, " ").trim())).filter(Boolean);
-  if (head && lines.length > 1 && lines[0] === head) lines.shift();
-  const shown = lines.slice(0, MAX_SHOWN_LINES).join("\n");
-  return shown.length > MAX_SHOWN_CHARS ? `${shown.slice(0, MAX_SHOWN_CHARS - 1).trimEnd()}…` : shown;
-}
-const long = (text: string) => text.length > MAX_SHOWN_CHARS || text.trim().split("\n").length > MAX_SHOWN_LINES;
-const chars = (text: string) => `${text.length.toLocaleString("en-US")} characters`;
-
 /** A moment as an event shows it. A date with no time ("2026-12-28") is a whole day here, not midnight somewhere else. */
 function moment(v: unknown): { at: Date; allDay: boolean } | null {
   const day = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim()) : null;
@@ -240,13 +242,14 @@ export function eventWhen(start: unknown, end: unknown): string {
 }
 
 /** What the chooser shows of a send: its title, its address or its first lines, and what else goes with it. */
-export interface SentPreview { title?: string; address?: string; lines?: string; also?: string }
+export interface SentPreview { title?: string; address?: string; lines?: PreviewLine[]; /** The lines are code. */ code?: boolean; also?: string }
 export function sentPreview(intent: string, data: Record<string, unknown>): SentPreview {
   const raw = (v: unknown) => (typeof v === "string" ? v : "");
   const title = clip(str(data.title), 120);
   const words = (text: string, head: string): SentPreview => {
-    const lines = firstLines(text, head);
-    return { ...(head && head !== lines ? { title: head } : {}), ...(lines ? { lines } : {}), ...(long(text) ? { also: chars(text) } : {}) };
+    const { lines, code, size } = readText(text, head);
+    const same = lines.length === 1 && lines[0]?.text === head;
+    return { ...(head && !same ? { title: head } : {}), ...(lines.length ? { lines } : {}), ...(code ? { code } : {}), ...(size ? { also: size } : {}) };
   };
   switch (intent) {
     case "share.url": case "open.url": {
@@ -255,7 +258,7 @@ export function sentPreview(intent: string, data: Record<string, unknown>): Sent
       let address = url;
       try { if (web) address = new URL(url).href; } catch { /* as it came */ }
       // A file or mail link is named in full beside the sender already (`summarize`).
-      return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: `With ${chars(excerpt)} from the page` } : {}) };
+      return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: "With words from the page" } : {}) };
     }
     case "share.file": case "open.file": case "show.file": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
     case "create.task": return words(raw(data.notes), title);
@@ -283,10 +286,17 @@ export function filterHandlers(handlers: readonly IntentHandler[], q: string): I
   return handlers.filter((h) => { const hay = `${h.title} ${h.appName}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
 }
 
-/** The handler used last for this kind of thing leads; the others keep the host's order. */
-export function lastFirst(handlers: readonly IntentHandler[], last: string | undefined): IntentHandler[] {
-  const lead = last ? handlers.find((h) => h.id === last) : undefined;
-  return lead ? [lead, ...handlers.filter((h) => h !== lead)] : [...handlers];
+/** How often a handler must have been picked for this kind of thing to stand with the ones used often. */
+const OFTEN = 2;
+/**
+ * The order the apps are offered in: the one used last for this kind of thing, then the ones used often for it on this device, then the
+ * others in the host's order (by name). `known`: how many of them lead for having been used.
+ */
+export function ranked(handlers: readonly IntentHandler[], last: string | undefined, used: Readonly<Record<string, number>> = {}): { handlers: IntentHandler[]; known: number } {
+  const uses = (h: IntentHandler) => (Object.hasOwn(used, h.id) ? used[h.id] ?? 0 : 0);
+  const lead = handlers.filter((h) => h.id === last);
+  const often = handlers.filter((h) => h.id !== last && uses(h) >= OFTEN).sort((a, b) => uses(b) - uses(a));
+  return { handlers: [...lead, ...often, ...handlers.filter((h) => !lead.includes(h) && !often.includes(h))], known: lead.length + often.length };
 }
 
 /** The digit of a ⌘-number shortcut (⌘1 … ⌘9), or null. */
