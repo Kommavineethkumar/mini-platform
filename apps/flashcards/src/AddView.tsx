@@ -8,6 +8,8 @@ import { editNote } from "./dialogs";
 import { type CardRow, type DeckRow, FIRST_DECK, NAME_MAX, nameProblem, type Pair, pairKey, pairProblem, planAdd, sameFront, TEXT_MAX, tidy, tidyName } from "./decks";
 import { Counted, useSettled } from "./motion";
 import { EditTwin, twinLine, Twins, useTwins } from "./Twins";
+import { siteOf, type WebPage } from "./page";
+import type { ToKeep } from "./PageView";
 import { focusField, SideField, Top, useEscape, Words } from "./parts";
 import type { TeamDecks } from "./useTeamDecks";
 import { useWays } from "./useWays";
@@ -17,6 +19,7 @@ import { type BadRow, type List, type Mark, MARK_WORDS, NO_SIDES, parseList, wit
 export interface Draft {
   deck: string; name: string; front: string; back: string; list: string; both: boolean;
   /** The text another app handed over, as it came. */ sent?: string;
+  /** The page that text was read on. `keep`: others are to find it with the answer. */ page?: WebPage; keep?: boolean;
 }
 /** Also once the screen is left: the draft outlives it. */
 type SetDraft = (patch: Partial<Draft> | ((now: Draft) => Partial<Draft>)) => void;
@@ -34,9 +37,10 @@ interface There { who: (card: CardRow) => string | undefined; note: (card: CardR
 interface JustAdded extends Pair { undo: Added["undo"] }
 
 /** Adding cards: one after the other, or a whole list. */
-export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, refresh, onHow, onDeck, onBack, onListAdded }: {
+export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, refresh, onHow, onDeck, onBack, onListAdded, onKeep }: {
   deck: string; how: "one" | "list"; decks: DeckRow[]; stamp: number; draft: MutableRef<Draft>; team?: TeamDecks; tell: Tell; /** Said of a deck whose new cards go to others as well. */ forAll: (deck: DeckRow) => string; refresh: () => Promise<void>;
   onHow: (how: "one" | "list") => void; onDeck: (deck: string) => void; onBack: () => void; /** `left`: how many lines could not be read. They stay in the box, to be corrected. */ onListAdded: (r: Added, left: number) => void;
+  /** The page the new cards are from is to be kept for everyone who has the deck. */ onKeep: (k: ToKeep) => void;
 }) {
   const [d, setD] = useState<Draft>(draft.current);
   const set: SetDraft = (patch) => { const now = draft.current; draft.current = { ...now, ...(typeof patch === "function" ? patch(now) : patch) }; setD(draft.current); };
@@ -49,6 +53,7 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
   const chosen = decks.find((x) => x.id === deck);
   const making = !chosen, note = chosen ? forAll(chosen) : "";
   const ways = useWays(team, chosen?.team);
+  const mayKeepPage = !!chosen && !!ways?.mayWrite;
   /** For a card that the person can only write half of: whoever knows it writes the back (wanted.ts). */
   const ask: Ask | undefined = chosen && ways?.mayWrite ? { place: ways.place, fronts: async (fronts, back) => {
     if (fronts.some((f) => f.length > TEXT_MAX)) throw new Error(`Keep each side to ${grouped(TEXT_MAX)} characters.`);
@@ -90,6 +95,8 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
     try {
       const r = await addAll(to, pairs, d.both);
       if (r.added) team?.did(chosen?.team?.id, "added cards");
+      const { page, keep } = draft.current;
+      if (how === "one" && page && keep && mayKeepPage) onKeep({ deck: r.deck.id, cards: r.undo.flatMap((u) => u.input.cards as string[]), page });
       set({ name: "" });
       onDeck(r.deck.id);
       // First the list of decks, so that a new deck is in it and its name field is gone when the focus is placed.
@@ -111,7 +118,7 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
         </div>
         {note && <p class="muted">{note}</p>}
         {how === "one"
-          ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} cards={cards} there={there} refresh={refresh} />
+          ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} keepIn={mayKeepPage ? ways.place : undefined} cards={cards} there={there} refresh={refresh} />
           : <PasteList d={d} set={set} cards={cards} busy={busy} ask={ask && { ...ask, fronts: (fronts, back) => { setError(""); return ask.fronts(fronts, back).catch((e) => { setError(words(e)); throw e; }); } }} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
         <ErrorNote error={error} />
       </div>
@@ -135,9 +142,9 @@ function useCards(deck: string, stamp: number, wanted: boolean): CardRow[] {
   return read.deck === deck ? read.cards : NONE;
 }
 
-function OneByOne({ d, set, form, first, busy, add, ask, cards, there, refresh }: {
+function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, refresh }: {
   d: Draft; set: SetDraft; form: RefObject<HTMLDivElement>; /** Which field of the form is the front. */ first: number; busy: boolean;
-  add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: Ask; cards: CardRow[]; there: There; refresh: () => Promise<void>;
+  add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: Ask; /** Where the page a text is from can be kept for others. */ keepIn?: string; cards: CardRow[]; there: There; refresh: () => Promise<void>;
 }) {
   const [missing, setMissing] = useState<{ side: "front" | "back"; text: string } | null>(null);
   const [recent, setRecent] = useState<JustAdded[]>([]);
@@ -163,7 +170,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, cards, there, refresh }
     }
     setMissing(null);
     await add([pair], (r) => {
-      set({ front: "", back: "", sent: undefined });
+      set({ front: "", back: "", sent: undefined, page: undefined, keep: undefined });
       if (r.added) { setRecent((list) => [{ ...pair, undo: r.undo }, ...list].slice(0, 5)); setCount((n) => n + r.added); }
       setAdded(r.added ? `Added: ${pair.front}` : "");
       setSaid(r.added ? "" : `${r.deck.name} already has this card, so it was not added again.`);
@@ -175,7 +182,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, cards, there, refresh }
     if (!ask || asking.current) return;
     asking.current = true;
     setMissing(null);
-    try { await ask.fronts([tidy(d.front)]); setSaid(""); set({ front: "", back: "", sent: undefined }); setTurn((n) => n + 1); } catch (e) { setSaid(words(e)); }
+    try { await ask.fronts([tidy(d.front)]); setSaid(""); set({ front: "", back: "", sent: undefined, page: undefined, keep: undefined }); setTurn((n) => n + 1); } catch (e) { setSaid(words(e)); }
     asking.current = false;
   }
   async function undo(card: JustAdded) {
@@ -191,6 +198,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, cards, there, refresh }
       <Twins cards={twins} who={there.who} onOpen={setOpen} />
       <SideField label="Back" rows={d.sent && !d.list ? 5 : undefined} value={d.back} onInput={(back) => { set({ back }); setMissing(null); }} error={missing?.side === "back" ? missing.text : undefined} onEnter={save} />
       <BothWays on={d.both} set={set} />
+      {d.page && keepIn && <Checkbox checked={!!d.keep} onChange={(keep) => set({ keep })} label="Keep the page it is from" sub={`${d.page.title ? `${d.page.title}, ` : ""}${siteOf(d.page.url)}. Everyone in ${keepIn} who has this deck can open it from the answer.`} />}
       <div class="do">
         <BusyButton kind="primary" busy={busy} onClick={save}>Add card</BusyButton>
         {half ? <Button onClick={() => void leave()}>{`Ask ${ask.place} for the answer`}</Button> : <span class="muted hint-keys">Enter goes on, Shift and Enter starts a new line.</span>}
@@ -212,7 +220,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, cards, there, refresh }
         await there.save(open, sides);
         setOpen(null);
         // What was typed is on that card now. Something else that was typed stays to be added.
-        if (done) { set({ front: "", back: "", sent: undefined }); setSaid(""); setTurn((n) => n + 1); }
+        if (done) { set({ front: "", back: "", sent: undefined, page: undefined, keep: undefined }); setSaid(""); setTurn((n) => n + 1); }
       }} />}
     </>
   );
