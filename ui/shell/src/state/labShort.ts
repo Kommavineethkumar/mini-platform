@@ -131,6 +131,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   doorwaycreative: "See people join a session and leave it.",
   fanoutcreative: "Send the cards marked To build to Builder and get an app for each.",
   liveahead: "Live sessions planned in Schedule show on Creative's home.",
+  elsewhere: "Find and open sessions in your other projects and workspaces.",
   trailcreative: "A session shows the boards and apps it came from.",
   // Other apps
   stream: "See everything you wrote in Notes as one timeline.",
@@ -300,6 +301,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filechanges: "Marks beside the lines you changed, with what they said before.",
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
+  branchwork: "Change branch, and the Editor offers the files you had open on it.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
   wrapup: "A late afternoon card that lists what got done and moves what did not to tomorrow.",

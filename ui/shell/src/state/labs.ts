@@ -253,6 +253,7 @@ export type LabId =
   | "copytable"
   | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
+  | "elsewhere"
   | "findtime"
   | "holdfocus"
   | "secondclock"
@@ -339,6 +340,7 @@ export type LabId =
   | "scripts"
   | "runerrors"
   | "codeleftoff"
+  | "branchwork"
   | "noteconnections"
   | "asknotes"
   | "notetemplates"
@@ -2281,6 +2283,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: EDITOR_APP, key: "labsCodeLeftOff" },
   },
   {
+    id: "branchwork",
+    name: "Files for each branch",
+    sentence: "When you change branch, the Editor offers the files you had open on it. Files with unsaved changes stay open. The branch in the status bar lists the others: choose one and the command waits in Terminal for you to start.",
+    where: "Editor, when the branch of your folder changes, and the branch in the status bar",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsBranchWork" },
+  },
+  {
     id: "runerrors",
     name: "Errors from your last run, in the code",
     sentence: "When a command in Terminal fails and names lines in your files, those lines are marked in the Editor and the status bar counts them. Go from one to the next with a key, also across files, and see what is left after the next run. Commands are never run from the Editor.",
@@ -3515,6 +3524,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Say I'm in, Maybe or Can't make it, and see who else is going. You get a quiet reminder five minutes before, and Starting now takes you straight in.",
     where: "Creative, the top of the list of sessions",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsLiveAhead" },
+  },
+  // Creative: Sessions in your other projects (elsewhere.ts in the Creative app). Each place's heading comes from
+  // vibrant.design's "Scrolling World Clock List" (Swami), where pointing at a place brings out what the time is there.
+  {
+    id: "elsewhere",
+    name: "Sessions in your other projects",
+    sentence: "One press under Creative's list of sessions looks at the sessions in your other projects and workspaces, and shows what is on now, what comes next and when the last one was. Opening one takes you to its project. They are read only when you press, and nothing is kept or changed.",
+    where: "Creative, under the list of sessions",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsElsewhere" },
   },
   {
     id: "togetherbuilder",
