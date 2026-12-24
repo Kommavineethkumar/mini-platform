@@ -34,7 +34,7 @@ describe("Wave 5 Portal SWR & in-flight dedup guards", () => {
   });
 
   it("asks for one message each time, so a correction is seen at once", async () => {
-    const says = (body: string) => ({ message: { id: "m9", conversation: "c7", seq: 4, from: "user:bea", body, at: 4 } });
+    const says = (body: string) => ({ message: { id: "m9", conversation: "c7", seq: 4, from: "user:bea", body, mentions: [], hops: 0, at: 4 } });
     requestMock.mockResolvedValueOnce(says("Monday")).mockResolvedValueOnce(says("Tuesday"));
     expect((await messageById("acct_bench", "org1", "c7", "m9"))?.body).toBe("Monday");
     expect((await messageById("acct_bench", "org1", "c7", "m9"))?.body).toBe("Tuesday");
