@@ -622,7 +622,9 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     return;
   }
   if (kind === "route" && typeof payload.route === "string") {
-    navigate(payload.route);
+    // A setting found in the floating bar names its row, as it does in the window's own bar.
+    if (typeof payload.row === "string" && payload.route.startsWith("settings/")) openCore("settings", payload.route.slice("settings/".length), { row: payload.row, rowAt: Date.now() });
+    else navigate(payload.route);
     return;
   }
   if (kind === "view" && typeof payload.appId === "string") {

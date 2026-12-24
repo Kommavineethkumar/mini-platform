@@ -5,12 +5,15 @@
 // span per character, so what is read, copied or tested is exactly the value; the animation holds nothing once played and leaves
 // nothing behind. Idea from affectUI's Number Ticker pattern (ideas only).
 import type { JSX } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useReducer, useRef } from "preact/hooks";
+import { personActed } from "./acted";
 import { motionLevel } from "./motion";
 
 const FALLBACK_MS = 240;
 /** How far, in ems, a changed character travels as it rolls in. */
 export const ROLL_EM = 0.6;
+/** The most it travels, in px: a figure in large type moves as little as a badge's, and stays inside its own line. */
+export const ROLL_MAX_PX = 12;
 
 function toMs(raw: string, fallback: number): number {
   const m = /^([\d.]+)(ms|s)$/.exec(raw.trim());
@@ -49,13 +52,15 @@ export function roll(el: HTMLElement, before: string, after: string): Animation[
   const token = (name: string) => cs.getPropertyValue(name).trim();
   const way = rollWay(before, after) === "up" ? 1 : -1;
   const played: Animation[] = [];
+  const size = Number.parseFloat(cs.fontSize);
+  const far = size * ROLL_EM > ROLL_MAX_PX ? `${way * ROLL_MAX_PX}px` : `${way * ROLL_EM}em`;
   changedFromRight(before, after).forEach((fromRight, k) => {
     const span = spans[spans.length - 1 - fromRight];
     if (!span || typeof span.animate !== "function") return;
     try {
       played.push(level === "reduced"
         ? span.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: toMs(token("--dur-base"), 90), easing: "linear" })
-        : span.animate([{ transform: `translateY(${way * ROLL_EM}em)`, opacity: 0 }, { transform: "none", opacity: 1 }], {
+        : span.animate([{ transform: `translateY(${far})`, opacity: 0 }, { transform: "none", opacity: 1 }], {
           duration: toMs(token("--dur-slow"), FALLBACK_MS),
           // The higher places start a moment later, so the change ripples from the units up.
           delay: k * 30,
@@ -66,6 +71,9 @@ export function roll(el: HTMLElement, before: string, after: string): Animation[
   });
   return played;
 }
+
+/** One span per character. A space keeps its width: alone in an inline block it would collapse to nothing. */
+const Glyphs = ({ text }: { text: string }) => <>{Array.from(text).map((ch, i) => <span key={text.length - i} style={{ display: "inline-block", whiteSpace: /\s/.test(ch) ? "pre" : undefined }}>{ch}</span>)}</>;
 
 /** A number (or short figure such as "99+") whose changes roll in. `class` and other attributes go on the outer span. */
 export function RollingNumber({ value, ...rest }: { value: number | string } & Omit<JSX.HTMLAttributes<HTMLSpanElement>, "value">) {
@@ -80,7 +88,33 @@ export function RollingNumber({ value, ...rest }: { value: number | string } & O
   }, [text]);
   return (
     <span {...rest} ref={ref}>
-      {Array.from(text).map((ch, i) => <span key={text.length - i} style={{ display: "inline-block" }}>{ch}</span>)}
+      <Glyphs text={text} />
     </span>
   );
+}
+
+/** How long a count stays in single characters after a change: past the end of its roll (--dur-slow and the ripple). */
+const SPLIT_MS = 700;
+
+/**
+ * A count the kit draws inside a control (a Chip, a PageHead): it rolls like RollingNumber, but only as the answer to a
+ * press (acted.ts), so a count that changes by itself, or while someone types in a search, is simply the new count. It is
+ * plain text at rest and split into characters only while it rolls, so the control's name reads "12" and not "1 2".
+ */
+export function RollingTally({ value, ...rest }: { value: number | string } & Omit<JSX.HTMLAttributes<HTMLSpanElement>, "value">) {
+  const text = String(value);
+  const ref = useRef<HTMLSpanElement>(null);
+  const last = useRef(text);
+  const split = useRef(false);
+  const [, whole] = useReducer((n: number) => n + 1, 0);
+  if (last.current !== text) split.current = /\d/.test(text) && motionLevel() !== "off" && personActed();
+  useLayoutEffect(() => {
+    const before = last.current;
+    last.current = text;
+    if (!split.current || before === text || !ref.current) return;
+    roll(ref.current, before, text);
+    const timer = setTimeout(() => { split.current = false; whole(0); }, SPLIT_MS);
+    return () => clearTimeout(timer);
+  }, [text]);
+  return <span {...rest} ref={ref}>{split.current ? <Glyphs text={text} /> : text}</span>;
 }

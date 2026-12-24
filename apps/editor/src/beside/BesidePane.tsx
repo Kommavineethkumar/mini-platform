@@ -8,7 +8,8 @@ import { Empty } from "@mini/kit";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { renderMarkdown } from "../markdown";
 import type { StainMark } from "../stainMarks";
-import { heightOfLine, heldPart, lineAtHeight, placeInSource, readingPoint, type Scroller, scrollFor, type Spot, spotsOf, STEP, tickLine, wordAt } from "./model";
+import { Divider } from "./Divider";
+import { heightOfLine, lineAtHeight, placeInSource, readingPoint, type Scroller, scrollFor, type Spot, spotsOf, tickLine, wordAt } from "./model";
 import type { Beside } from "./useBeside";
 
 /** The page follows the text at most this often, and never takes more than about a third of the time. */
@@ -199,46 +200,8 @@ export function BesidePane({ name, view, beside, onLink, stain }: {
     return () => { for (const off of offs) off(); ro.disconnect(); clearTimeout(s.timer); s.timer = undefined; };
   }, []);
 
-  // ------------------------------------------------------------------ the divider
-  const move = (part: number, keep: boolean, area: HTMLElement) => {
-    const next = heldPart(part, area.clientWidth);
-    // While it is dragged only the style moves; the Editor hears about it once, at the end.
-    area.style.setProperty("--beside-part", String(next));
-    if (keep) beside.setPart(next, true);
-  };
-  const drag = (e: PointerEvent) => {
-    const bar = e.currentTarget as HTMLElement, area = bar.parentElement;
-    if (e.button !== 0 || !area) return;
-    e.preventDefault();
-    bar.focus();
-    bar.setPointerCapture?.(e.pointerId);
-    const box = area.getBoundingClientRect();
-    let last = beside.part;
-    const moved = (m: PointerEvent) => { last = (m.clientX - box.left) / box.width; move(last, false, area); };
-    const over = () => {
-      bar.removeEventListener("pointermove", moved);
-      bar.removeEventListener("pointerup", over);
-      bar.removeEventListener("pointercancel", over);
-      move(last, true, area);
-    };
-    bar.addEventListener("pointermove", moved);
-    bar.addEventListener("pointerup", over);
-    bar.addEventListener("pointercancel", over);
-  };
-  const keyed = (e: KeyboardEvent) => {
-    const area = (e.currentTarget as HTMLElement).parentElement;
-    const to = e.key === "ArrowLeft" ? beside.part - STEP : e.key === "ArrowRight" ? beside.part + STEP : e.key === "Home" ? 0 : e.key === "End" ? 1 : e.key === "Enter" ? 0.5 : undefined;
-    if (to === undefined || !area) return;
-    e.preventDefault();
-    move(to, true, area);
-  };
-  const share = Math.round(beside.part * 100);
-
   return <>
-    {/* biome-ignore lint/a11y/useSemanticElements: a divider the person moves is a focusable separator, which <hr> cannot be */}
-    <div class="beside-bar" role="separator" aria-orientation="vertical" aria-label="Width of the text" tabIndex={0}
-      aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} aria-valuetext={`Text ${share}%, preview ${100 - share}%`} title="Drag to change the widths. Double-click for equal halves."
-      onPointerDown={drag} onKeyDown={keyed} onDblClick={(e) => { const area = e.currentTarget.parentElement; if (area) move(0.5, true, area); }} />
+    <Divider beside={beside} label="Width of the text" sides={["Text", "preview"]} />
     <div class="ed-pane beside-page">
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a part that scrolls must be reachable to scroll it from the keyboard */}
       <section ref={page} class="pane-body" aria-label={`Preview of ${name}`} tabIndex={0}>

@@ -325,7 +325,7 @@ const UNDO_KEY = `${isApplePlatform() ? "⌘Z / Ctrl+Z" : "Ctrl+Z"} outside a te
 /** Propose plugging block `b` of Notes pane `from` into pane `to`: a cable that follows the paragraph as it changes. */
 function proposePlug(from: PaneBox, to: PaneBox, b: BlockInfo): void {
   const q = quoted(b.label), app = deps.nameOf(to.app);
-  if (!labCables.peek()) { info("Arrows need Patch cables", `An arrow plugs ${q} into ${app} as a patch cable. Turn on Patch cables in Settings › Labs to use it.`); return; }
+  if (!labCables.peek()) { info("Arrows need Patch cables", `An arrow plugs ${q} into ${app} as a patch cable. Turn on \"Connect two panes\" in Settings › Labs to use it.`); return; }
   const port = inputsOf(to.app)[0];
   if (!port) { info(`${app} takes no cable`, `An arrow plugs a block into a pane that takes one: Notes takes a new line, the Agent a message draft. ${app} takes none.`); return; }
   // Checked before asking, with a stand-in token: the real one comes from Notes only on Do it.
@@ -362,7 +362,7 @@ function proposePlug(from: PaneBox, to: PaneBox, b: BlockInfo): void {
 
 /** Propose unplugging the cables across the seam between `a` and `b`. */
 function proposeUnplug(a: PaneBox, b: PaneBox): void {
-  if (!labCables.peek()) { info("Scribbles need Patch cables", "A scribble across a seam unplugs the cable there. Turn on Patch cables in Settings › Labs to use it."); return; }
+  if (!labCables.peek()) { info("Scribbles need Patch cables", "A scribble across a seam unplugs the cable there. Turn on \"Connect two panes\" in Settings › Labs to use it."); return; }
   const list = cablesAcross(cables.peek(), a.item, b.item);
   if (!list.length) { info("No cable runs across this seam", `Nothing is plugged between ${deps.nameOf(a.app)} and ${deps.nameOf(b.app)}.`); return; }
   const one = list.length === 1 && list[0];
