@@ -86,6 +86,7 @@
   .clt-sheet { padding-inline: var(--sp-3); }
   .clt-grid { --h: 104px; gap: var(--sp-2); }
   .clt-foot { flex-direction: column; align-items: stretch; padding-inline: var(--sp-3); }
+  .clt-foot[data-kind="done"] { align-items: stretch; }
   .clt-foot[data-kind="saving"] { flex-direction: row; align-items: center; }
   .clt-into { flex: none; }
   .clt-acts { justify-content: flex-end; }
