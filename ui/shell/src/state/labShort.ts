@@ -82,6 +82,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   boardfind: "Search the notes on a board and move between the matches.",
   listnotes: "Paste a list and each line becomes a sticky note.",
   speakernotes: "Write notes for each slide and read them while you present.",
+  boardthings: "Tasks, notes, events and files on a board, as they are now.",
   boardtime: "Set time aside for a sticky note, and open a board for a meeting from its event.",
   pour: "An Add button at the top of the board keeps the shapes you use most.",
   doorway: "See people arrive on a board and leave it.",

@@ -69,7 +69,7 @@ const waits = (e: Entry, g: Group): boolean => {
 };
 
 /** What became of a share in Spending, in words. */
-const WORDS = {
+export const WORDS = {
   added: "Your share is in Spending too.", changed: "Your share in Spending is changed too.", removed: "Your share is taken out of Spending too.",
   stays: "Your share in Spending stays as it is, because you changed it there.", left: "Your share stays in Spending, because you changed it there.",
 } as const;

@@ -95,6 +95,8 @@ export function useTogether(lists: Lists | null): Together | undefined {
 
   if (!team || !place || !links || rs.status === "access-removed") return undefined;
   const here = links.list.filter((l) => l.place === place);
+  /** What two people set at the same moment does not pass for both: the entry has to be as it was read. */
+  const asRead = (id: string): { ifSeq?: number } => { const e = room?.get(id); return e?.pending ? {} : { ifSeq: e?.seq ?? 0 }; };
   const self = all.flatMap((g) => g.people).find((p) => p.me), off = self && today !== undefined && isAwayOn(self, today) ? self.away : undefined;
   return {
     place: placeName(team),
@@ -142,12 +144,14 @@ export function useTogether(lists: Lists | null): Together | undefined {
     },
     setGoal: async (group, times) => {
       if (!room || (times ?? undefined) === group.goal) return !!room;
-      try { await room.batch([times === null ? { op: "del", id: goalId(group.id) } : { op: "set", id: goalId(group.id), value: { times } }]); return true; } catch { return false; }
+      const id = goalId(group.id), at = asRead(id);
+      try { await room.batch([times === null ? { op: "del", id, ...at } : { op: "set", id, value: { times }, ...at }]); return true; } catch { return false; }
     },
     setEnd: async (group, end) => {
       if (!room) return false;
-      const id = endId(group.id);
-      try { await room.batch([end ? { op: "set", id, value: { from: dateText(end.from), until: dateText(end.until) } } : { op: "del", id }]); return true; } catch { return false; }
+      const id = endId(group.id), at = asRead(id);
+      if (!room.get(id) !== !group.end) return false;
+      try { await room.batch([end ? { op: "set", id, value: { from: dateText(end.from), until: dateText(end.until) }, ...at } : { op: "del", id, ...at }]); return true; } catch { return false; }
     },
   };
 }

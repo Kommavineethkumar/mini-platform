@@ -42,9 +42,13 @@ export function useWays(team: TeamDecks | undefined, shared: { id: string; place
     check: (card) => checkOf(rs.entries, card.id, card),
     setCheck: async (card, to) => {
       const id = checkEntry(card.id), was = room.get(id)?.value, as = saying(card);
-      const put = async (v: WayValue | Check | undefined) => { try { if (v) await room.update(id, v); else if (room.get(id)) await room.remove(id); } catch { throw away(); } };
-      await put(to === null ? undefined : to === "right" ? { right: dayOf(Date.now()), from: me, who, as } : { ask: tidyWay(to.ask), from: me, who, as });
-      return () => put(was);
+      const put = async (v: WayValue | Check | undefined) => { try { if (v) return (await room.update(id, v)).seq; if (room.get(id)) await room.remove(id); return 0; } catch { throw away(); } };
+      const now = await put(to === null ? undefined : to === "right" ? { right: dayOf(Date.now()), from: me, who, as } : { ask: tidyWay(to.ask), from: me, who, as });
+      return async () => {
+        // Somebody asked or answered since: theirs stands.
+        if ((room.get(id)?.seq ?? 0) !== now) throw new Error("Somebody else asked or answered about this card since. Their words stand.");
+        await put(was);
+      };
     },
   };
 }
