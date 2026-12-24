@@ -93,6 +93,43 @@ describe("the queue", () => {
     expect(calls.map((c) => [c.keys, c.how])).toEqual([[["small"], { keepalive: true }], [["large"], { keepalive: false }]]);
   });
 
+  it("sends a batch behind what waits, in parts, and leaves what is typed meanwhile for after it", async () => {
+    const { queue, kv, calls } = make();
+    kv.set("gone", 1);
+    queue.put("a", 1);
+    const heard: Array<[number, boolean]> = [];
+    const done = queue.batch([...Array.from({ length: 700 }, (_, i): [string, unknown] => [`k${i}`, i]), ["gone", null]], (keys, sure) => { heard.push([keys.length, sure]); if (heard.length === 1) queue.put("k0", "typed"); });
+    // As an app does that draws the new records before they are stored.
+    queueMicrotask(() => queue.put("widget", "drawn"));
+    await vi.advanceTimersByTimeAsync(SAVE_LIMITS.everyMs * 2);
+    await done;
+    expect(calls.map((c) => [c.op, c.keys.length])).toEqual([["setMany", 1], ["setMany", 500], ["setMany", 200], ["deleteMany", 1], ["setMany", 2]]);
+    expect(heard).toEqual([[500, true], [200, true], [1, true]]);
+    expect([kv.get("k0"), kv.size]).toEqual(["typed", 702]);
+  });
+
+  it("ends a batch at the first part that does not arrive, tries none of it again, and says whether it may be there", async () => {
+    let err: Error | null = no(400, "value is larger than 1 MB");
+    const { queue, kv, calls } = make((_op, a) => (Object.keys(a.entries as object).includes("k600") ? err : null));
+    const many = Array.from({ length: 700 }, (_, i): [string, unknown] => [`k${i}`, i]);
+    const heard: Array<[number, boolean]> = [];
+    const hear = (keys: string[], sure: boolean) => void heard.push([keys.length, sure]);
+    await expect(queue.batch(many, hear)).rejects.toThrow("larger than 1 MB");
+    err = new Error("Failed to fetch");
+    await expect(queue.batch(many, hear)).rejects.toThrow("Failed to fetch");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(heard).toEqual([[500, true], [500, true], [200, false]]);
+    expect([kv.size, calls.length, queue.state().unsaved, queue.held("k")]).toEqual([500, 4, 0, []]);
+  });
+
+  it("takes no batch while an earlier change is not saved", async () => {
+    const { queue, calls } = make(() => new Error("Failed to fetch"));
+    queue.put("a", 1);
+    await queue.flush();
+    await expect(queue.batch([["b", 1]], () => undefined)).rejects.toThrow("could not save the last change yet");
+    expect(calls.flatMap((c) => c.keys)).not.toContain("b");
+  });
+
   it("writes nothing before what was saved has been read", async () => {
     const kv: string[] = [];
     const queue = saveQueue(async (_op, a) => { kv.push(...Object.keys(a.entries as object)); }, SAVE_LIMITS);

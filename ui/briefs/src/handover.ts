@@ -108,6 +108,16 @@ export function outcomeNote(body: string, giver: string): { came: "taken" | "ret
 }
 
 /**
+ * What a note asks of the person it names: to look at the work (with what to look at), to give the task back, or to change
+ * what was not approved (with why). Read from the text alone; undefined unless it names `me`.
+ */
+export function requestNote(body: string, me: string): { asks: "review" | "return" | "change"; note: string } | undefined {
+  const asks = READY.test(body) ? "review" : WANTED.test(body) ? "return" : SENT_BACK.test(body) ? "change" : undefined;
+  const first = body.split("\n")[0];
+  return asks && (first.includes(mention(me)) || first.includes(mention(`user:${me}`))) ? { asks, note: rest(body) } : undefined;
+}
+
+/**
  * Where the newest hand-over stands, for the person who holds the task now. Without a written hand-over (the task was only
  * assigned), `taken` still says that its holder answered "I have this".
  */

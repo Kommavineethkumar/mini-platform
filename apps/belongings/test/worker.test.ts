@@ -324,7 +324,7 @@ describe("the team's things, where Belongings is not open", () => {
   it("puts what I have to bring back or booked in Coming up", async () => {
     const w = await there<WidgetData>("belongings.widget.coming.v1");
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["Projector", "Due back 26 Dec"], ["Test phone", "You booked it 27 to 28 Dec"]]);
+    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["Projector", "Due back 26 Dec · as of 22 Dec"], ["Test phone", "You booked it 27 to 28 Dec · as of 22 Dec"]]);
   });
   it("shows only the workspace in front, nothing in a personal one, and never loses my own things", async () => {
     const other = { context: { account: "acc", org: "org", workspace: "ws2" } }, home = { context: { workspace: "ws" } };
