@@ -98,7 +98,7 @@ enum Op {
 }
 
 impl Op {
-    fn apply(&self, tx: &mut dyn Tx, org_id: &str) -> MiniResult<()> {
+    fn apply(&self, tx: &mut Tx<'_>, org_id: &str) -> MiniResult<()> {
         match self {
             Op::Upsert(e) => {
                 tx.kn_upsert_entry(e)?;
@@ -774,7 +774,7 @@ impl Work<'_> {
 /// nothing readable sits under old rules, and the next run reads everything. False, writing nothing, when the run is
 /// stale.
 fn open_large(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     org_id: &str,
     stamp: &Stamp,
     paths: &[String],
@@ -807,7 +807,7 @@ fn nothing_to_record(row: &KnRepo, commit: &str, digest: &str) -> bool {
 /// that claims no commit may hold folder rows from a run that did not finish, so they are always rewritten then.
 #[allow(clippy::too_many_arguments)]
 fn finish(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     org_id: &str,
     stamp: &Stamp,
     ops: &[Op],
@@ -867,7 +867,7 @@ impl From<mini_contract::MiniError> for IndexError {
 }
 
 /// The organisation's workspaces and projects.
-fn org_shape(tx: &mut dyn Tx, org_id: &str) -> MiniResult<OrgShape> {
+fn org_shape(tx: &mut Tx<'_>, org_id: &str) -> MiniResult<OrgShape> {
     let mut shape = OrgShape::default();
     for w in tx.workspaces_for_org(org_id)? {
         for p in tx.projects_for_workspace(&w.id)? {

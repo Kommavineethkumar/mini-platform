@@ -117,6 +117,7 @@ OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no m
 CHANGE: <what is added or changed, one sentence>
 DATA: <new or changed tables and fields with their type, and any "app:" key; "No change" when there is none>
 DOES: <what the person does and exactly what happens, with the edge cases>
+JOB: <only when the change adds or changes a scheduled job, also when the plan above says there is none: its id, its times, what it reads, does and saves, and what it says when there is nothing to do; leave the line out otherwise>
 DONE WHEN: <1-3 plain statements that must be true after the change, which someone could check by clicking>`;
 
 export function changeSystemPrompt(): string {

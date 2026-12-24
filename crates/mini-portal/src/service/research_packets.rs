@@ -59,7 +59,7 @@ fn valid_entry(entry: &Value) -> bool {
         })
 }
 
-fn visible_project(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Project> {
+fn visible_project(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Project> {
     let project = tx
         .project_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Project not found."))?;
@@ -79,7 +79,7 @@ fn visible_project(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Project
     Ok(project)
 }
 
-fn receipt(tx: &mut dyn Tx, project: &str, row: &PacketRevision, now: i64) -> MiniResult<Value> {
+fn receipt(tx: &mut Tx<'_>, project: &str, row: &PacketRevision, now: i64) -> MiniResult<Value> {
     let readable = tx.packet_snapshot_live(project, &row.snapshot_id, now)?;
     Ok(
         json!({"revision": row.revision, "snapshotId": row.snapshot_id,
@@ -112,7 +112,7 @@ fn preparation_receipt(project: &str, packet: &str, id: &str, base: i64, expires
     result
 }
 
-fn live_preparation(tx: &mut dyn Tx, row: &PreparedPacket, key: &str, now: i64) -> MiniResult<Value> {
+fn live_preparation(tx: &mut Tx<'_>, row: &PreparedPacket, key: &str, now: i64) -> MiniResult<Value> {
     if row.closed_at.is_some() || row.expires_at <= now || tx.packet_submission(&row.project_id, &row.packet_id, &row.id)?.is_some() {
         return Err(MiniError::new(ErrorCode::Conflict, "This packet preparation is no longer open.")
             .with_detail(json!({ "code": "packet_preparation_settled" })));
@@ -120,7 +120,7 @@ fn live_preparation(tx: &mut dyn Tx, row: &PreparedPacket, key: &str, now: i64) 
     Ok(preparation_receipt(&row.project_id, &row.packet_id, &row.id, row.base_revision, row.expires_at, Some(key)))
 }
 
-pub fn read_preparation(tx: &mut dyn Tx, user: &User, project_id: &str, packet: &str, key: &str) -> MiniResult<Value> {
+pub fn read_preparation(tx: &mut Tx<'_>, user: &User, project_id: &str, packet: &str, key: &str) -> MiniResult<Value> {
     let project = visible_project(tx, user, project_id)?;
     perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(project.org_id))?;
     let missing = || MiniError::not_found("Packet preparation not found.");
@@ -132,7 +132,7 @@ pub fn read_preparation(tx: &mut dyn Tx, user: &User, project_id: &str, packet: 
 }
 
 pub fn reserve(
-    tx: &mut dyn Tx, user: &User, project_id: &str, packet: &str, input: PrepareIn,
+    tx: &mut Tx<'_>, user: &User, project_id: &str, packet: &str, input: PrepareIn,
 ) -> MiniResult<Value> {
     let project = visible_project(tx, user, project_id)?;
     perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(project.org_id))?;
@@ -170,7 +170,7 @@ pub fn reserve(
 }
 
 pub fn publish(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     packet: &str,
@@ -287,7 +287,7 @@ fn closure_receipt(project: &str, packet: &str, submission: &str, base: i64, clo
 }
 
 fn managed_published_receipt(
-    tx: &mut dyn Tx, project: &str, packet: &str, submission: &str, row: &PacketRevision, now: i64,
+    tx: &mut Tx<'_>, project: &str, packet: &str, submission: &str, row: &PacketRevision, now: i64,
 ) -> MiniResult<Value> {
     Ok(json!({ "projectId": project, "packetId": packet, "submissionId": submission,
         "baseRevision": row.revision - 1, "state": "published", "receipt": receipt(tx, project, row, now)? }))
@@ -295,7 +295,7 @@ fn managed_published_receipt(
 
 /// Bound to the existing managed send, not to another same-title packet or a local clock.
 pub fn close(
-    tx: &mut dyn Tx, user: &User, project_id: &str, packet: &str, submission: &str, input: ReserveIn,
+    tx: &mut Tx<'_>, user: &User, project_id: &str, packet: &str, submission: &str, input: ReserveIn,
 ) -> MiniResult<Value> {
     let project = visible_project(tx, user, project_id)?;
     perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(project.org_id))?;
@@ -326,7 +326,7 @@ pub fn close(
 
 /// Reconnect can inspect the exact send without posting the reviewed packet again.
 pub fn lookup_submission(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project: &str,
     packet: &str,
@@ -356,7 +356,7 @@ pub fn lookup_submission(
 }
 
 pub fn history(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     packet: &str,
