@@ -28,7 +28,7 @@ import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, labelUnder, ownBox, within, type Layout } from "./spatial";
 import type { SnapKeys } from "./Tidy";
 import { DEFAULT_SIZE, handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
-import { checkAt, toggled } from "./checklist";
+import { checkAt, tickWords, toggled } from "./checklist";
 import { apply as through, invert, turnOf } from "./transform";
 import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
@@ -625,7 +625,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const checking = useRef<{ id: ShapeId; line: number } | null>(null);
   const tick = ({ id, line }: { id: ShapeId; line: number }) => {
     const s = hostRef.current.store.current.doc.get(id), next = isBox(s) && s.text ? toggled(s.text, line) : null;
-    if (next && hostRef.current.commit([{ op: "update", id, patch: { text: next.text } }])) hostRef.current.sayMeasure?.(`${next.item}: ${next.done ? "done" : "not done"}.`);
+    if (next && hostRef.current.commit([{ op: "update", id, patch: { text: next.text } }])) hostRef.current.sayMeasure?.(tickWords(next));
   };
   /** What a press at a canvas point takes hold of: a line by its label, the topmost shape there, or a frame by its name. */
   const shapeAt = (at: Pt): ShapeId | null => {

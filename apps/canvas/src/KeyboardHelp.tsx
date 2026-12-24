@@ -43,6 +43,7 @@ export function shortcutGroups({ tools, readOnly, comment, vote, dates, find = t
       { label: "Delete", keys: ["Delete", "Backspace"] },
       { label: "Type in the selected shape, or name a frame", keys: ["Enter"] },
       { label: "While typing in a sticky note, start the next one", keys: ["Tab"] },
+      { label: "Tick the line you are typing in a checklist", keys: ["Mod+Enter"] },
       { label: "Rename a row in Layers", keys: ["F2"] },
       { label: "Move a row up or down in Layers", keys: ["Alt+Up", "Alt+Down"] },
       { label: "Place the picked tool's shape in the middle of the view", keys: ["Enter"] },

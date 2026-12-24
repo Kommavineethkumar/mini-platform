@@ -861,6 +861,8 @@ The toolbar button and the `New mind map` command are not offered on a view-only
 
 Canvas treats pasted text as an outline on its own when it has more than one non-blank line and every line after an optional first title line is a bullet (`-`, `*`, `+`, `•`), a number (`1.` or `1)`) or a Markdown heading (`#` to `######`). Text that is only indented, without bullets, is not taken automatically. Use `Paste as mind map` for that.
 
+A pasted list in which every line has a box (`- [ ] Milk`) is not taken for an outline: it becomes one sticky note with boxes to tick, and `Make 5 notes` stands beside it for a while. `Paste as mind map` still makes a map of it.
+
 An outline is read by indentation (a space counts as 1 column and a tab as 4), Markdown bullets and numbers, and headings. Task boxes such as `[ ]` and `[x]` are removed. If there are several top-level lines, they hang from the first one. A pasted outline grows to both sides of the root, the root is a pill with the neutral colour, and every other node is a rectangle. Each top-level branch gets a colour that cycles through blue, green, amber, red and purple (the board colours accent, green, progress, red and purple), and everything below it shares that colour.
 
 The message after a paste is `Added a mind map of N nodes.` When something was lost, it continues with ` Left out:` and a list. If the clipboard cannot be read, `Paste as mind map` shows `Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.` If it holds no text, the message is `Nothing to paste as a mind map: the clipboard holds no lines of text.`

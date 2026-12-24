@@ -121,7 +121,8 @@ import { CardEditor, besideCard } from "./CardEditor";
 import { cardMeasureFor, cardName, cardOf, editCard, type CardChange } from "./cards";
 import { isChatBoard } from "./chatBoard";
 import { sweepGone } from "./chatGone";
-import { fontOf, measureFor } from "./textFit";
+import { isChecklist, LIST_WIDE } from "./checklist";
+import { fontOf, heightFor, measureFor } from "./textFit";
 import { sizable, sizableIn, sizeNow, sizeOf, sizeStep, sizeWords, TEXT_SIZES, textSizeOps, type SizeChoice } from "./textSize";
 import { kitInUse } from "./kits";
 import { outsideOn } from "./outside";
@@ -2128,6 +2129,14 @@ export function App() {
     owns: (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t),
     viewport: () => vpRef.current, nextId, fits, commit: (ops) => commit(ops), setSelection, remove: () => removeSelection(),
     held: () => sources.current?.held ?? new Map(), addLinks: (data, at, aimed) => { const links = pastedLinks(data); return !!links && putLinks(links, at, !aimed); },
+    addChecklist: (text, at) => {
+      const words = asTyped(text).trim();
+      if (!isChecklist(words) || words.length > MAX_TEXT) return false;
+      const w = LIST_WIDE, h = heightFor("sticky", words, w, DEFAULT_SIZE.sticky.h, measureFor(fontOf(canvasRef.current)));
+      const id = create("sticky", placedRect(at, { w, h }, [...store.current.doc.keys()].flatMap((k) => store.current.rectOf(k) ?? [])), words);
+      if (id && linesPasted(words)) setPasted({ id, text: words, room: roomRef.current, h: DEFAULT_SIZE.sticky.h });
+      return true;
+    },
     addPictures: (files, at) => { void putPictures.current(files, at); },
     addWords: (words, size, at) => { create("text", placedRect(at, size, [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? [])), words); },
     measure: (text) => measureFor(fontOf(canvasRef.current))(text),
@@ -3262,7 +3271,7 @@ export function App() {
     palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), things: () => thingsNow.current, team: () => mini.team ?? null,
   });
   return (<>
-    <BoardView showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={things} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={things} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });

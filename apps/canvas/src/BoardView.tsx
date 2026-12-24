@@ -31,6 +31,7 @@ import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
 import type { EditConfirmation } from "./edits";
 import { cardWords } from "@mini/boardkit";
+import { nextItem, tickAt, tickWords, typeInto } from "./checklist";
 import { cardName, cardOf } from "./cards";
 import { CAPTION_H, CAPTION_SIZE, pictureOf as pictureOn } from "./pictures";
 import { frameTitle, layerName, layerRowName, layerWhere, shapeName, threadsAt } from "./review";
@@ -296,6 +297,8 @@ export interface BoardViewProps {
   /** Text pasted while typing in a shape's words: several lines in a note are offered as notes of their own. */
   pastedLines?: (id: ShapeId, text: string) => void;
   pasteOffer?: { words: string; make: string } | null;
+  /** Tells screen readers what a key did to the words being typed. */
+  saySoftly?: (text: string) => void;
   takePasteOffer?: () => void;
   dropPasteOffer?: () => void;
   /** Puts rows of Layers somewhere else in the list. */
@@ -1187,7 +1190,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                   const stage = canvasRef.current;
                   if (field.ownerDocument.activeElement === field && stage?.isConnected && !stage.hidden) stage.focus({ preventScroll: true });
                 };
-                if (e.key === "Escape" || (naming && e.key === "Enter")) {
+                const plain = !e.shiftKey && !e.altKey, listed = plain && e.key === "Enter" && store.current.doc.get(editing)?.kind === "sticky"
+                  ? e.metaKey || e.ctrlKey ? tickAt(field.value, field.selectionStart) : nextItem(field.value, field.selectionStart, field.selectionEnd) : null;
+                if (listed) {
+                  e.preventDefault();
+                  typeInto(field, listed);
+                  if (listed.ticked) p.saySoftly?.(tickWords(listed.ticked));
+                } else if (e.key === "Escape" || (naming && e.key === "Enter")) {
                   e.preventDefault();
                   focusBoard();
                   field.blur();

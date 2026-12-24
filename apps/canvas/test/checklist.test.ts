@@ -1,6 +1,6 @@
 // A checklist in a sticky note: which lines are one, what is drawn and exported, where its boxes are pressed, and what a press writes.
 import { describe, expect, it } from "vitest";
-import { checkAt, checkText, toggled } from "../src/checklist";
+import { checkAt, checkText, isChecklist, nextItem, tickAt, toggled, type CheckEdit } from "../src/checklist";
 import { exportSvg } from "../src/exportSvg";
 import { slideDeck } from "../src/exportSlides";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
@@ -52,5 +52,36 @@ describe("a checklist", () => {
     const long = note("[] one two three four five six\n[] seven", { w: 120 });
     const rows = Array.from({ length: 160 }, (_, y) => Array.from({ length: 120 }, (_x, x) => checkAt(long, { x, y }, 1, at)).filter((n) => n !== null)).flat();
     expect([...new Set(rows)]).toEqual([0, 1]);
+  });
+});
+
+/** The words after an edit, with | where the caret is. */
+const after = (text: string, e: CheckEdit | null): string | null => { if (!e) return null; const out = text.slice(0, e.from) + e.put + text.slice(e.to); return `${out.slice(0, e.caret)}|${out.slice(e.caret)}`; };
+/** `edit` at the | in `marked`. */
+const with_ = (marked: string, edit: (text: string, at: number) => CheckEdit | null): string | null => { const at = marked.indexOf("|"), text = marked.replace("|", ""); return after(text, edit(text, at)); };
+
+describe("typing a checklist", () => {
+  it("starts the next item with its box, written the way this one is, and not ticked", () => {
+    expect(with_("[] Milk|", nextItem)).toBe("[] Milk\n[] |");
+    expect(with_("Today\n  - [x] Eggs|\n- [ ] Jam", nextItem)).toBe("Today\n  - [x] Eggs\n  - [ ] |\n- [ ] Jam");
+    expect(with_("[ ] Milk| and eggs", nextItem)).toBe("[ ] Milk\n[ ] | and eggs");
+    expect(after("[] Milk now", nextItem("[] Milk now", 7, 11))).toBe("[] Milk\n[] |");
+  });
+
+  it("ends the list on an item with nothing in it, and leaves every other line to the field", () => {
+    expect(with_("[] Milk\n[] |", nextItem)).toBe("[] Milk\n|");
+    expect(with_("[] Milk\n- [ ] |\nLater", nextItem)).toBe("[] Milk\n|\nLater");
+    for (const plain of ["Milk|", "|[] Milk", "[|] Milk", "[] Milk\nEggs|", "|", "\n|", "|\n[] Milk", "[]|"]) expect(with_(plain, nextItem)).toBeNull();
+  });
+
+  it("ticks the line that holds the caret, and the caret stays by the same letter", () => {
+    expect(with_("[] Mi|lk\n[] Eggs", tickAt)).toBe("[x] Mi|lk\n[] Eggs");
+    expect(with_("[] Milk\n[x] Eg|gs", tickAt)).toBe("[] Milk\n[ ] Eg|gs");
+    expect(with_("Milk|", tickAt)).toBeNull();
+  });
+
+  it("knows a pasted list with boxes, also under a title, from an outline or a note with one box", () => {
+    for (const yes of ["[] a\n[x] b", "Today\r\n- [ ] a\r\n- [ ] b\r\n", "- [ ] a\n\n  - [ ] b"]) expect(isChecklist(yes), yes).toBe(true);
+    for (const no of ["- a\n- b", "[] a", "Today\n[] a", "[] a\nword\n[] b", ""]) expect(isChecklist(no), no).toBe(false);
   });
 });
