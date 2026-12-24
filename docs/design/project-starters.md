@@ -174,8 +174,8 @@ team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
 * **What is kept.** One entry `who-to-ask` in the place's `starters` room. It holds names and what the team typed, and nothing about how
   often somebody is asked.
 
-The rules are in `state/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
-in a team's place, when somebody is welcomed, and by its dialog.
+The rules are in `sdk/types/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
+in a team's place, when somebody is welcomed, and by its dialog. Agents read it with the team's words (below).
 
 ## The words you use
 
@@ -190,10 +190,14 @@ in one list (`frame/TeamWordsDialog.tsx`).
   shows what they wrote before it saves over it. Everything has "Undo", which leaves what somebody has changed since.
 * **A list from somewhere else** is pasted: one word to a line, then a colon, a dash, a tab or a table's bar, and what it means. Bullets
   and bold are left out. Mini shows what it read before it adds anything. Words the team has stay as they are, and a word somebody asked about is answered.
-* **What is kept.** One entry `word:<id>` for each in the workspace's `words` room: the word, what it means, who asked and who wrote it. At
+* **Agents** look a word up before they guess what it stands for, and answer "who do I ask about billing?" from the same list, with who left
+  the team and who covers for somebody who is away (`platform.team.words.read.v1`). They can write down what a word means when the person
+  tells them to: the person sees the word and the meaning first, and the list says "Ben via Claude" (`platform.team.words.explain.v1`).
+  They never change a word that is explained already.
+* **What is kept.** One entry `word:<id>` for each in the workspace's `words` room: the word, what it means, who asked, who wrote it and through which agent. At
   most 500, a word of 60 characters and a meaning of 400. An entry without a meaning is a question. Nothing is kept about who looks what up.
 
-The rules are in `state/teamWords.ts` (pure), what is read and written in `state/teamWordsStore.ts`. The list is read when a team's place
+The rules are in `sdk/types/teamWords.ts` (pure), what is read and written in `state/teamWordsStore.ts`. The list is read when a team's place
 comes up and kept live after that, because the command bar finds words by typing them.
 
 ## Hand over your work

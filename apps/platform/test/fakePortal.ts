@@ -46,8 +46,8 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
     }
     const r = /^orgs\/o1\/collab\/(?:project\/p1|workspace\/(w\d))\/core\/(\w+)(\/ops)?$/.exec(path);
     if (r) {
-      // The rooms of another workspace go by its id: "status/w2".
-      const name = r[1] && r[1] !== "w1" ? `${r[2]}/${r[1]}` : r[2];
+      // The rooms of another workspace go by its id: "status/w2". So does this one's `starters`, which its project has too.
+      const name = r[1] && (r[1] !== "w1" || r[2] === "starters") ? `${r[2]}/${r[1]}` : r[2];
       rooms[name] ??= new Map();
       const entries = rooms[name];
       if (!r[3]) return ok({ head: seq, entries: Object.fromEntries(entries) });
