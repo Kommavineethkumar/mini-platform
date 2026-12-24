@@ -1,5 +1,5 @@
 // Kept in Notes (`kept.items` v1, provider side): the PDFs a person has been reading in the Reader, for Notes, through
-// `reader.kept.list.v1` and `reader.kept.about.v1` (worker.ts). Notes shows the rows and opens each one here, in the
+// `reader.kept.list.v1`, `reader.kept.about.v1` and `reader.kept.item.v1` (worker.ts). Notes shows the rows and opens each one here, in the
 // Reader's own view at the page the person stopped on.
 //
 // What the Reader keeps of its own: the library (the recent PDFs of this workspace, each with its title, the page reached and
@@ -22,12 +22,13 @@ import {
   keptPlain as plain,
   keptUtf8Length as utf8Length,
   NOTES_APP_ID as NOTES_APP,
+  type KeptDetail,
   type KeptItem,
   type KeptSection,
   type KeptSource,
 } from "@mini/sdk/kept";
 import { KEPT_LIMITS } from "./keptLimits";
-import { EXCERPT_SOURCE, excerptRows, excerptSection } from "./keptExcerpts";
+import { EXCERPT_SOURCE, excerptDetail, excerptRows, excerptSection } from "./keptExcerpts";
 import { isBlockedPath, isPdfPath } from "./policy";
 import type { PdfExcerpts } from "./study/library";
 
@@ -120,10 +121,10 @@ export function keptList(input: unknown, records: unknown[], id: (path: string) 
   rows.sort(byNewest);
   const source = typeof p.source === "string" && p.source ? p.source : undefined;
   const excerpts = studies ? excerptRows(studies, id) : [];
-  const hay = new Map(excerpts.map((r) => [r.row, r.hay]));
+  const hay = new Map(excerpts.map((r) => [r.row, r]));
   const all = excerpts.length ? [...rows, ...excerpts.map((r) => r.row)].sort(byNewest) : rows;
-  const hits = all.filter((r) => (source === undefined || r.source === source) && words.every((w) => (hay.get(r) ?? `${r.title} ${r.snippet ?? ""}`).toLowerCase().includes(w)));
-  const items = hits.slice(offset, offset + limit);
+  const hits = all.filter((r) => (source === undefined || r.source === source) && words.every((w) => (hay.get(r)?.hay ?? `${r.title} ${r.snippet ?? ""}`).toLowerCase().includes(w)));
+  const items = hits.slice(offset, offset + limit).map((r) => (words.length ? hay.get(r)?.found(words) ?? r : r));
   const next = offset + limit;
   const sources = [{ ...RECENT_SOURCE, count: rows.length }, ...(excerpts.length ? [{ ...EXCERPT_SOURCE, count: excerpts.length }] : [])];
   return { sources, items, total: hits.length, ...(next < hits.length ? { nextCursor: String(next) } : {}) };
@@ -143,4 +144,11 @@ export function keptAbout(input: unknown, subject: { kind: string; path?: string
   const rows = records.filter((r) => isRecord(r) && r.path === path).map((r) => recordRow(r, id)).filter((r): r is KeptItem => !!r).slice(0, 1);
   const reading: KeptSection[] = rows.length ? [{ id: "reading", label: "Where you stopped reading", total: rows.length, items: rows.slice(0, limit) }] : [];
   return { sections: [...reading, ...excerptSection(study?.path === path ? study : undefined, limit, id)] };
+}
+
+/** `reader.kept.item.v1` for Notes: a row of the list again, and an excerpt's whole words. */
+export function keptItem(asked: { source: string; id: string } | null, records: unknown[], id: (path: string) => string, studies: readonly PdfExcerpts[] = []): KeptDetail {
+  if (asked?.source === EXCERPT_SOURCE.id) return excerptDetail(studies, asked.id, id) ?? { item: null };
+  if (asked?.source !== RECENT_SOURCE.id) return { item: null };
+  return { item: records.map((r) => recordRow(r, id)).find((r) => r?.id === asked.id) ?? null };
 }

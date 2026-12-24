@@ -1,6 +1,6 @@
 // All PDFs (study/library.ts): which excerpts are read, how they are found, and Notes' rows for them (keptExcerpts.ts, worker.ts).
 import { describe, expect, it } from "vitest";
-import { parseKeptAbout, parseKeptList } from "@mini/sdk/kept";
+import { parseKeptAbout, parseKeptDetail, parseKeptList } from "@mini/sdk/kept";
 import worker, { docKey } from "../src/worker";
 import { RECENT_KEY } from "../src/core";
 import { loadStudies, pathOfKey, pickKey, pickedFrom, searchStudies, withOpen } from "../src/study/library";
@@ -87,6 +87,7 @@ function ctxOf(o: { actor?: unknown; task?: string; settings?: unknown } = {}) {
   return { ctx: ctx as never, calls };
 }
 const list = async (input: unknown, ctx: never) => { const raw = await worker["reader.kept.list.v1"](input as never, ctx); expect(parseKeptList(JSON.parse(JSON.stringify(raw)))).toEqual(raw); return raw; };
+const item = async (input: unknown, ctx: never) => { const raw = await worker["reader.kept.item.v1"](input as never, ctx); expect(parseKeptDetail(JSON.parse(JSON.stringify(raw)))).toEqual(raw); return raw; };
 const about = async (path: string, ctx: never) => { const raw = await worker["reader.kept.about.v1"]({ subject: { kind: "document", path } } as never, ctx); expect(parseKeptAbout(JSON.parse(JSON.stringify(raw)))).toEqual(raw); return raw; };
 
 describe("excerpts in Notes", () => {
@@ -112,6 +113,22 @@ describe("excerpts in Notes", () => {
       expect(quote.startsWith(params.quote)).toBe(true);
       expect(params.quote.length).toBeGreaterThan(40);
     } finally { delete STORE[key]; }
+  });
+  it("a search finds words the row has no room for, and the person's own, and says where they stand", async () => {
+    const quote = `${"The harbour sleeps in winter. ".repeat(12)}Only the limestone wall is awake.`, key = studyKey(WS, "quay.pdf");
+    STORE[key] = writeStudy(setNote(study(T, n(2, quote)), id(0), "Ask Mira"), "Quays");
+    try {
+      const [found] = (await list({ query: "limestone" }, ctxOf().ctx)).items;
+      expect(found?.title).not.toContain("limestone");
+      expect(found?.match).toMatch(/^….*limestone wall is awake/);
+      expect((await list({ query: "mira" }, ctxOf().ctx)).items.map((i) => i.match)).toEqual(["Your note: Ask Mira"]);
+      expect((await list({ query: "quays harbour" }, ctxOf().ctx)).items[0]).not.toHaveProperty("match");
+      // Added to a note it is whole.
+      expect(await item({ source: "excerpts", id: found?.id }, ctxOf().ctx)).toEqual({ item: expect.objectContaining({ id: found?.id }), text: quote, facts: [{ label: "PDF", value: "Quays" }, { label: "Page", value: "2" }, { label: "Your note", value: "Ask Mira" }] });
+      for (const c of [{ settings: {} }, { actor: { kind: "agent" } }, { actor: NOTES, task: "run_1" }, { actor: { kind: "user" } }]) expect(await item({ source: "excerpts", id: found?.id }, ctxOf(c).ctx)).toEqual({ item: null });
+    } finally { delete STORE[key]; }
+    expect(await item({ source: "recent", id: docKey("a/cells.pdf") }, ctxOf().ctx)).toMatchObject({ item: { title: "Cells" } });
+    for (const bad of [undefined, { source: "excerpts", id: "nope" }, { source: "recent", id: "nope" }, { source: "other", id: "x" }]) expect(await item(bad, ctxOf().ctx)).toEqual({ item: null });
   });
   it("are not read with Study off, nor for an agent run, another app or the shell", async () => {
     for (const settings of [{}, { labsStudy: "true" }]) {
