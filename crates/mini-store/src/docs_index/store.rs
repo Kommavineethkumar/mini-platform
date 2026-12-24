@@ -622,6 +622,29 @@ mod store_tests {
         assert_eq!(keys(&s, &["alpha"]), ["note:a"]);
     }
 
+    /// A curly quote, an accent, a dash or an emoji is in most people's notes. Were each of those notes left to the
+    /// app, more than `max_candidates` of them would mean no answer to any search, however rare its word.
+    #[test]
+    fn a_large_collection_with_accents_and_emoji_is_searched() {
+        let (_d, s) = store();
+        let extras = ["café", "it’s", "a — b", "🚀", "会議の準備", "تحديث"];
+        let rows: Vec<(String, String)> = (0..2000)
+            .map(|i| {
+                let text = format!("Note {i} {} word{i}word plans for the week", extras[i % 6]);
+                let v = json!({ "text": text, "pinned": false, "createdAt": 1, "updatedAt": i });
+                (format!("note:{i:04}"), v.to_string())
+            })
+            .collect();
+        for some in rows.chunks(500) {
+            s.kv_set_many_raw(NS, some).unwrap();
+        }
+        assert_eq!(warm(&s), 2000);
+        assert_eq!(keys(&s, &["word12word"]), ["note:0012"]);
+        note(&s, "note:0012", "Ünïcode now — about zebras");
+        assert_eq!(keys(&s, &["zebras"]), ["note:0012"]);
+        assert_eq!(keys(&s, &["word12word"]), Vec::<String>::new());
+    }
+
     #[test]
     fn recent_lists_live_notes_newest_first_set() {
         let (_d, s) = store();
