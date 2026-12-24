@@ -48,7 +48,7 @@ export function ListenBar({ listener, now, scroller }: { listener: Listener; now
         {away && !now.problem && <Button kind="ghost" size="sm" onClick={() => { setAway(false); show(); }}>Show the paragraph</Button>}
         <Button kind="ghost" size="sm" class="listen-speed" label={`Speed, ${speedWords(now.speed)}`} title="Speed" haspopup="menu" expanded={!!menu}
           onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 160), y: r.top - 4 }); }}>{speedWords(now.speed)}</Button>
-        <IconButton icon="x" label="Stop reading aloud" onClick={() => { listener.stop(); scroller.current?.focus({ preventScroll: true }); }} />
+        <IconButton icon="stop" label="Stop reading aloud" onClick={() => { listener.stop(); scroller.current?.focus({ preventScroll: true }); }} />
       </section>
       {menu && (
         <Popover x={menu.x} y={menu.y} up width={160} label="Speed" onClose={closeSpeed}>
