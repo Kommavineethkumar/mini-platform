@@ -96,7 +96,7 @@ it("leaves no trace while it is off, and turns on and off in place", async () =>
   await mount();
   await open("c1");
   expect(root.querySelector('[class*="brief-"], [data-brief]')).toBeNull();
-  expect(root.querySelectorAll(".msg-items > li")).toHaveLength(3);
+  expect(root.querySelectorAll(".msg-items > .msg-item, .msg-items > .msg-notice")).toHaveLength(3);
   await act(async () => { w.settings = { labsMessagesBrief: true }; for (const f of w.on.get("settings") ?? []) f(w.settings); });
   await settle(20);
   expect(root.querySelector(".brief-letters")).not.toBeNull();
