@@ -78,10 +78,6 @@ function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: 
 }
 
 const UNIT: Record<string, string> = { d: "day", wk: "week", mo: "month" };
-const where = (data: BoardData) => data.board.project?.name ?? data.board.workspace?.name ?? undefined;
-/** Said only when the list was cut: a row opens its task, and the counts are in the heading. */
-const rest = (n: number, data: BoardData): Pick<TaskWidget, "footer"> =>
-  (n > 0 ? { footer: { text: `${n} more ${where(data) ? `in ${where(data)}` : "on the board"}`, open: { app: APP_ID, view: "main" } } } : {});
 /** "3 open, 1 overdue", or without the number, for the word beside it. */
 const counted = (word: string, overdue: number): string => `${word}${overdue ? `, ${overdue} overdue` : ""}`;
 const byDue = (a: Task, b: Task): number => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.order - b.order;

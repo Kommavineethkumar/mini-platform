@@ -36,7 +36,7 @@ export function groupsWidget(snap: MetricsSnapshot): WidgetData {
   const [total = "0", unit = ""] = bytes(snap.totals.rssBytes).split(" ");
   return {
     kind: "list", title: "Memory use", value: total, unit: `${unit} in use`, updatedAt: snap.t,
-    items: top.map((g) => ({ id: g.id, title: groupName(g, appName), subtitle: `${pct(g.cpu)} processor`, badge: bytes(g.rssBytes), open: OPEN })),
+    items: top.map((g) => ({ id: g.id, title: groupName(g, appName), subtitle: `${pct(g.cpu)} processor`, badge: bytes(g.rssBytes), icon: "cpu", open: OPEN })),
     footer: { text: "Open diagnostics", open: OPEN },
   };
 }
