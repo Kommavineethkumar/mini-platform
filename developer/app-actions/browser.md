@@ -21,6 +21,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [See the team's pages](#see-the-teams-pages) | Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. | Reads |
 | [Say what a page watch would look for](#say-what-a-page-watch-would-look-for) | Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. | Reads |
 | [List watched pages](#list-watched-pages) | The pages Mini checks for the person, what each looks for, how the last check went and when the next one is. | Reads |
+| [List watched pages to choose from](#list-watched-pages-to-choose-from) | The pages that are watched now, by name and address, for the person to choose one in Recipes. | Reads |
 | [List the checks of a watched page](#list-the-checks-of-a-watched-page) | The last checks of one watched page, newest first: what each found and which lines were new or gone. | Reads |
 | [List what watched pages had to say](#list-what-watched-pages-had-to-say) | Matches, pages that can no longer be checked, pages that can again and watches that ended, oldest first. | Reads |
 | [Open in Browser](#open-in-browser) | Open a web URL in a normal personal Browser tab. | Changes |
@@ -562,6 +563,26 @@ const out = await ctx.invoke("browser.watch.list.v1", {});
 | `id` | string |  |
 | `url` | string |  |
 | `ref` | string |  |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `watches` | list of objects |  |
+
+## List watched pages to choose from
+
+`browser.watch.choices.v1`
+
+The pages that are watched now, by name and address, for the person to choose one in Recipes. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("browser.watch.choices.v1", {});
+```
+
+It takes nothing.
 
 **What comes back**
 
