@@ -248,6 +248,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A row carries the pane's own surface, so one sliding past another (resolve, reopen: useFlip) covers it instead of mixing their words. */
 .canvas-app .fb-thread { padding: var(--sp-1) 0 var(--sp-2); border-bottom: 1px solid var(--hair); background: var(--side); }
 .canvas-app .fb-thread[data-resolved] .chat-body { color: var(--muted); }
+/* The count heads the list under it: the first thread brings its own space, so the count adds none and stays with its threads. */
+.canvas-app .chat-log > .chat-note:has(+ ol) { padding-bottom: 0; }
 /* The frame name and the thread's actions are flush text buttons: their words line up with the comment text (12 px in). */
 .canvas-app .fb-frame { padding: var(--sp-05) var(--sp-3) 0; }
 .canvas-app .chat-log ol.fb-replies { flex: none; overflow: visible; margin: 0 0 0 var(--sp-4); padding: 0; border-left: 2px solid var(--hair); }

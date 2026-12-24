@@ -782,6 +782,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A count or a label that falls to a line of its own stays nearer its card than the next card. */
 .creative-app .recap-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
 .creative-app .recap-lanes .recap-item { display: flex; flex-flow: row wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--sp-2); }
+/* A card that runs to two lines keeps its count beside it; labels too long to stand there still take a line of their own. */
+.creative-app .recap-lanes .recap-text { flex: 1 1 0; min-width: min(100%, 14ch); }
 .creative-app .recap-item .recap-meta { margin-inline-start: auto; }
 .creative-app .recap-votes { font-variant-numeric: tabular-nums; }
 .creative-app .recap-more { font-size: var(--fs-sm); margin-top: var(--sp-1); }
