@@ -175,6 +175,12 @@ export function waiting(messages: Iterable<Message>, slots: Iterable<Slot>, me: 
 
 // ------------------------------------------------------------------ tidying
 
+/** What came after the end of a question and never counted: it goes before the question is opened again, or it would count then. */
+export function lateOps(m: Message, q: Question, slots: Iterable<Slot>, now: number): CoreOp[] {
+  const all = [...slots], counted = new Set(tallyOf(m, q, all, now).picked.flat());
+  return all.flatMap((s) => (s.kind === "pick" && s.message === m.id && s.conversation === m.conversation && !counted.has(s.by) ? [del(s)] : []));
+}
+
 /** A room with more entries than this loses its oldest closed questions, until it is at `ROOM_KEEP`. The Portal takes 2 000. */
 export const ROOM_MAX = 400;
 export const ROOM_KEEP = 320;

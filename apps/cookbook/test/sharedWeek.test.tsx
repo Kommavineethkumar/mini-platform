@@ -264,6 +264,8 @@ describe("guests at a shared dinner", () => {
   it("let anyone else make it enough from the menu, and say what went wrong", async () => {
     await dinner("a1", "Dal", { serves: 1 }, dal); await put(cookKey("a1", "asha"), { name: "Asha" }); await put(eatKey("a1", "kim"), { name: "Kim", date: TODAY, in: true }, "kim"); await open();
     expect(has("Make Dal for 2")).toBe(false); await press("More for Dal");
+    // The menu stays short enough to read.
+    expect(has("Say thanks")).toBe(false); expect(document.querySelectorAll("[role=menuitem]").length).toBeLessThanOrEqual(10);
     team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Make it for 2"); expect(row()).toContain("2 people are in, and it is for 1");
     team.state.refuse = undefined; await press("More for Dal"); await press("Make it for 2"); expect(row()).not.toContain("and it is for");
     await press("More for Dal"); expect(text()).toContain("Change servings"); expect(has("Make it for 2")).toBe(false);

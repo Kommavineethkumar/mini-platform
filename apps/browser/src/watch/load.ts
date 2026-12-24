@@ -3,7 +3,7 @@
 // browser in, the page is opened out of sight in a page of its own: the private store, so it is signed in nowhere and keeps nothing,
 // muted, its downloads held, and closed as soon as it is read. What either may cost is core/backgroundLimits.ts.
 import { decodeText, fromBase64 } from "../../../articles/src/core/bytes";
-import { overLimit, BACKGROUND_LIMITS } from "../core/backgroundLimits";
+import { overLimit, restBefore, BACKGROUND_LIMITS } from "../core/backgroundLimits";
 import type { PartRef } from "../core/pagePart";
 import { outlineScript, treeOfAnswer, treeOfHtml } from "../core/pagePartTree";
 import { retryAfterMs } from "./core/cadence";
@@ -20,6 +20,8 @@ const HTML_MAX = 1_500_000, FETCH_MS = 20_000, POLL_MS = 500;
 /** The view instance of pages opened out of sight: no Browser view has this name, so none ever shows or closes them. */
 export const HIDDEN_VIEW = "mini-page-watch";
 const ACCEPT = "text/html, application/xhtml+xml;q=0.9, text/plain;q=0.6, application/json;q=0.4";
+/** When the last page opened in a Chromium was closed: it gives a page's memory back only after a while. The built-in engine does so at once. */
+let closedAt: number | undefined;
 /** How far down a page is looked for a part that comes only then. */
 const SCREENS_MAX = 12;
 const OUTLINE_SCRIPT = outlineScript();
@@ -49,8 +51,10 @@ async function fetched(ctx: LoadCtx, url: string): Promise<Loaded> {
 }
 
 /** Null when no page can be opened here: Mini runs without a window, or too many pages are open. */
-async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; part?: PartRef }): Promise<Loaded | null> {
+async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; part?: PartRef; waiting?: boolean }): Promise<Loaded | null> {
   const wv = (op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: HIDDEN_VIEW });
+  const rest = want.waiting ? 0 : restBefore(closedAt, Date.now());
+  if (rest) await wait(rest);
   const startedAt = Date.now();
   // One left over from a check that Mini's own end cut short.
   await wv("closeAll", {}).catch(() => {});
@@ -95,6 +99,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
     if (want.shop && last) sold = shopPage(await ask(shopScript()), last.url);
   } finally {
     await wv("close", { id }).catch(() => {});
+    if (id.startsWith("cr_")) closedAt = Date.now(); // CONTRACT § 3.6: the ids of an off-screen Chromium's pages
   }
   if (cut) return { ok: false, problem: cut === "data" ? "too_large" : "slow", bytes };
   if (!last) return { ok: false, problem: "mini_error", bytes };
@@ -107,12 +112,12 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
 /**
  * The page at `url`, or why it cannot be read. `via` is what worked last time. A page that has to be opened is still asked for plainly
  * first: only that answer says that the page is gone or the site is down. `enough` looks at what the plain request brought: a shop whose
- * price its script draws is opened too. With it, an opened page is read as a shop's.
+ * price its script draws is opened too. With it, an opened page is read as a shop's. `waiting`: the person is looking on, so nothing is put off.
  *
  * With `part`, the reading is that part alone. Of a page's text it is taken only when it can be trusted: a page whose script fills in
  * the value holds a dash there, so at the first look (no `via` yet) the part has to say what the person saw, or the page is opened too.
  */
-export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef } = {}): Promise<Loaded> {
+export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef; waiting?: boolean } = {}): Promise<Loaded> {
   const plain = await fetched(ctx, url);
   const problem = plain.ok ? readingProblem(plain.reading, url) : plain.problem;
   const thin = plain.ok && !problem && !o.part && !!o.enough && !o.enough(plain.reading);
@@ -121,7 +126,7 @@ export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowe
     if (held?.lines.length && o.via !== "page" && (o.via || saysAsPicked(held, o.part))) return { ok: true, reading: held, bytes: plain.bytes };
   } else if (plain.ok && !problem && !thin && o.via !== "page") return plain;
   if (problem && !worthOpening(problem)) return { ok: false, problem, bytes: plain.bytes, ...(!plain.ok && plain.retryAfter ? { retryAfter: plain.retryAfter } : {}) };
-  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, o.part ? { part: o.part } : { shop: !!o.enough });
+  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, { waiting: o.waiting === true, ...(o.part ? { part: o.part } : { shop: !!o.enough }) });
   const bytes = plain.bytes + (page?.bytes ?? 0);
   if (page?.ok) {
     const still = page.reading.part ? null : readingProblem(page.reading, url);

@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Markdown notes for each workspace, with checklists, #tags and [[links]]. Search, pin, and let the agent read and write them. Its id is `dev.mini.notes`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Write notes, to-do lists and ideas. Search, pin and link them, and let the agent read and write them. Its id is `dev.mini.notes`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
