@@ -236,7 +236,10 @@ const ROOM = 60;
  * The pressed thing with generous surroundings, inside the picture: without the empty ground beside and below what is written there, and
  * without cutting a word in two. Null when that is nearly all of the picture.
  */
-export function partAround(r: Rect, area: Rect, words: readonly { r: Rect }[] = []): Rect | null {
+export function partAround(thing: Rect, area: Rect, words: readonly { r: Rect }[] = []): Rect | null {
+  // What stands before a thing on its line often says what it is ("Extra tables  - 0 +"): that belongs to it.
+  const from = Math.min(thing.x, ...words.map((q) => q.r).filter((q) => q.y + q.h / 2 > thing.y && q.y + q.h / 2 < thing.y + thing.h && q.x < thing.x && thing.x - q.x < 640).map((q) => q.x - 12));
+  const r = { ...thing, x: Math.max(area.x, from), w: thing.x + thing.w - Math.max(area.x, from) };
   const w = Math.min(area.w, Math.max(r.w + 320, 700)), h = Math.min(area.h, Math.max(r.h + 240, 380));
   const hold = (v: number, low: number, high: number) => Math.min(Math.max(v, low), Math.max(low, high));
   // What is above a thing says what it is; what is below it seldom does.

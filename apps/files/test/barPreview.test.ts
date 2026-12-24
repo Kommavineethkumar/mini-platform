@@ -155,8 +155,8 @@ describe("whether Undo in the bar could take it back", () => {
     );
   });
   it("says a new file or a write with no checkpoint can't be taken back", () => {
-    expect(undo("files.create.v1", { path: "docs/new.md" })).toBe("Undo in the bar can't take a new file away.");
-    expect(undo("files.write.v1", { path: "docs/new.md", content: "x" })).toBe("Undo in the bar can't take a new file away.");
+    expect(undo("files.create.v1", { path: "docs/new.md" })).toBe("For 10 minutes, Undo in the bar can move the new file to Trash, if nothing else changes it first.");
+    expect(undo("files.write.v1", { path: "docs/new.md", content: "x" })).toBe("For 10 minutes, Undo in the bar can move the new file to Trash, if nothing else changes it first.");
     expect(undo("files.write.v1", { path: "docs/draft.md", content: "x", checkpoint: false })).toBe("With no checkpoint kept first, Undo in the bar can't take this write back.");
   });
   it("says nothing when nothing would change, or Files would refuse", () => {

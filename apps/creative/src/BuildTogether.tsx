@@ -33,6 +33,7 @@ import { madeTogetherText, mini, togetherBusy, togetherTurn, WORK_TOGETHER_CREDI
 import type { Board, CardAbout, Entry, Item, Kind, Person } from "./model";
 import { AboutChip, AboutLab } from "./AboutChip";
 import { aboutCountText, aboutKey, aboutOf, PART_WORD, writeAboutLabel } from "./aboutPart";
+import { onDevice } from "./kept";
 import type { Room } from "./rooms";
 import { sendTo } from "./handoff";
 import {
@@ -78,8 +79,8 @@ export function TogetherMenuRow({ kind, onPick }: { kind: Kind; onPick: () => vo
 }
 
 const KEY = (session: string) => `creative.together.${session}`;
-function readHidden(session: string): boolean { try { return localStorage.getItem(KEY(session)) === "0"; } catch { return false; } }
-function keepHidden(session: string, hidden: boolean): void { try { if (hidden) localStorage.setItem(KEY(session), "0"); else localStorage.removeItem(KEY(session)); } catch { /* this visit only */ } }
+function readHidden(session: string): boolean { return onDevice.getItem(KEY(session)) === "0"; }
+function keepHidden(session: string, hidden: boolean): void { if (hidden) onDevice.setItem(KEY(session), "0"); else onDevice.removeItem(KEY(session)); }
 
 export interface BuildTogetherProps {
   room: Room<Item>;

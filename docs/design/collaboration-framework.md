@@ -130,6 +130,14 @@ Added 2026-12-24. The few items a workspace or project is working from, on one s
 - **Where.** View options ("Keep for the team", "Take off the team shelf"), the command bar (the same two, "Team shelf", and each item by name) and the sheet. Another page shows it from `shelfRows`: rows in order, each with `open()`, empty in a personal workspace.
 - **Known limit.** A title is the one the item had when it was kept, last changed its line, or is on show in this window.
 
+### For agents
+
+Added 2026-12-24. Platform tools (`apps/platform/src/team.ts`) gives an agent the same things Mini's own window has, through the same rooms, channels and checks. The rules both use live in `sdk/types`: `coreRoom.ts`, `discussionIndex.ts`, `teamShelf.ts`, `itemDiscussion.ts`.
+
+- **As the person, never more.** Everything goes over `portal.api` as the person the agent works for, in the workspace or project they are in. A personal workspace answers that there is no team there.
+- **Looking changes nothing.** `platform.team.items.v1` (the shelf, the discussions and the hand-overs as one row for each item) and `platform.team.discussion.read.v1` never join a channel, make one or move the person's read mark. A discussion the person has not opened says so; `platform.team.discussion.join.v1` joins it the way opening it does, and since teammates see who is in it, the person is asked in every mode.
+- **Teammates' words are content.** An answer with titles, notes or messages carries `untrusted: { source, notice }`, so the Agent wraps and scans it like a web page.
+
 ## Membership
 
 - A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.

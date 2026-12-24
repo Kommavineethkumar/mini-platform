@@ -151,7 +151,7 @@ export function markInMiddle(tool: "arrow" | "box" | "cover", id: string, view: 
 // ---------------------------------------------------------------- how marks are drawn (the editor's SVG and the sent picture share this)
 
 /** Sizes in drawn pixels. */
-export const LINE = 3, HALO = 1.75, BADGE = 12;
+export const LINE = 3, HALO = 1.75, BADGE = 12, BADGE_TEXT = 13;
 
 /** An arrow with its point exactly at `to`: where the line stops (inside the head) and the head's corners. `u`: one drawn pixel in page pixels. */
 export function arrowShape(from: Point, to: Point, u: number): { end: Point; head: [Point, Point, Point] } {

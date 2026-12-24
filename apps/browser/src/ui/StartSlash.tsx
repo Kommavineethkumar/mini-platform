@@ -23,7 +23,7 @@ export function StartSlash() {
       const field = hint.current?.closest(".start")?.querySelector<HTMLInputElement>("form.start-search input[name='q']");
       if (!field || field.disabled) return;
       const target = e.target instanceof Element ? e.target : null;
-      const picker = target?.closest(".start-scopes[role='radiogroup']");
+      const picker = target?.closest(".start-scopes");
       // Search with is inline, not portalled. Keep its focused choice and Escape handling together.
       if (picker && field.closest(".start-field")?.contains(picker)) return;
       const overlay = target?.closest(".mini-portal");
