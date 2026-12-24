@@ -146,6 +146,69 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
 
+  it("Kim suggests a command for one of Sam's that failed, Sam has it at his own prompt and marks it, and Vic finds it in the list", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-tip-")), ran = join(dir, "ran");
+    const t = await team({ people: PEOPLE, apps: [APP] });
+    const rooms: { close(): void }[] = [];
+    try {
+      const [ms, mk, mv] = await Promise.all(["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini, Mini];
+      const held = await rawRoom(mv), changed = await rawRoom(mk);
+      rooms.push(held, changed);
+      const sam = await pageOf(ms), kim = await pageOf(mk), vic = await pageOf(mv);
+      for (const p of [sam, kim, vic]) await p.shell();
+      await sam.type("false\r");
+      await until("the command to end", async () => { const s = await sam.session(); return s?.commandRunning === false && s.lastExitCode === 1; });
+      await sam.press(/^Shared by your team/);
+      await sam.press("Share the last command…");
+      await until("Sam's dialog", () => dialog("Share this command"));
+      await sam.press("Share with Studio");
+      await until("the share", () => held.entries().length === 1);
+
+      // Nothing leaves Kim's Mini while she writes, and then what stands in the fields does.
+      await kim.press("Shared by your team, 1 new");
+      await kim.press(/^false/);
+      const hers = await until("Kim's dialog", () => dialog("Shared by Sam"));
+      await kim.press("Suggest a command…");
+      await write(hers, "Command to try", `echo fixed > ${ran}`);
+      await write(hers, "Why should it help?", "It worked for me");
+      await rest(500);
+      expect(held.entries()).toHaveLength(1);
+      await kim.press("Share with Studio");
+      const tip = await until("the suggestion", () => held.entries().find((e) => e.id.startsWith("g~")));
+      expect(tip.by).toBe(t.of("Kim").id);
+      expect(tip.value).toEqual({ v: 1, kind: "suggestion", by: "Kim", at: expect.any(Number), share: held.entries().find((e) => e.id.startsWith("s~"))?.id, command: `echo fixed > ${ran}`, note: "It worked for me" });
+      await kim.press("Close");
+      await until("Kim's dialog to go", () => !dialog("Shared by Sam"));
+
+      // Only the sharer's own mark counts: one from Kim's changed app shows nowhere.
+      const mark = `w${String((tip.value as { share: string }).share).slice(1)}`;
+      await changed.update(mark, { v: 1, kind: "worked", by: "Sam", at: 1, pick: tip.id, command: `echo fixed > ${ran}` });
+      await until("the forged mark at the Portal", () => held.entries().some((e) => e.id === mark));
+
+      // Sam has it at his own prompt, where it waits for his Enter. Nothing is typed anywhere else.
+      await sam.press(/^falseYou/);
+      await until("the suggestion for Sam", () => dialog("You shared this")?.textContent?.includes("It worked for me"));
+      expect(sam.root.textContent).not.toContain("Worked:");
+      await sam.press(/^Put at the prompt: echo fixed/);
+      await until("the command at Sam's prompt", async () => (await sam.screen()).includes("echo fixed"));
+      await rest(700);
+      expect(existsSync(ran)).toBe(false);
+      for (const p of [kim, vic]) expect(await p.screen()).not.toContain("echo fixed");
+      await sam.type("\r");
+      await until("it to run", () => existsSync(ran));
+
+      // He marks it, and Vic, who only reads, finds it in the list. Then he takes the mark off.
+      await sam.press(/^falseYou/);
+      await sam.press(/^This worked: echo fixed/);
+      await vic.press(/^Shared by your team/);
+      await until("what worked in Vic's list", () => vic.root.textContent?.includes("Worked: echo fixed"));
+      await sam.press(/^This worked: echo fixed/);
+      await until("the mark to go for Vic", () => vic.root.textContent?.includes("1 suggestion"));
+      await sam.press("Stop sharing");
+      await until("an empty list for Vic", () => vic.root.textContent?.includes("Nothing shared yet"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); for (const r of rooms) r.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+
   it("Sam shares one of his snippets, and Vic, who may only look, has it at his own prompt without it running", async () => {
     const dir = mkdtempSync(join(tmpdir(), "mini-terminal-snip-")), ran = join(dir, "ran");
     const t = await team({ people: ["Sam", { name: "Vic", role: "viewer" }], apps: [APP] });

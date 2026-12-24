@@ -24,13 +24,14 @@ function item(c: SharedChore, me: string, today: string): LauncherItem {
     actions: [{ do: "open", title: "Open in Chores", icon: "right", view: "main", params: { shared: row.id } }],
   };
 }
+const asOf = (c: TeamCopy, today: string): string => (c.day === today ? "" : `as of ${dateText(c.day, today)}`);
 /** Under the person's own chores in the launcher. */
 export const teamSection = (c: TeamCopy, today: string): LauncherSection =>
-  ({ title: `Shared in ${c.name}${c.day === today ? "" : `, as of ${dateText(c.day, today)}`}`.slice(0, 60), items: listOf(c, today).map((x) => item(x, c.me, today)) });
+  ({ title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: listOf(c, today).map((x) => item(x, c.me, today)) });
 
 /** The shared chores that are due and wait for this person. */
 export const teamWaiting = (c: TeamCopy, today: string): WidgetItem[] => listOf(c, today).filter((x) => isMine(x, c.me)).map(({ row }) => ({
-  id: `team:${row.id}`, title: row.name, subtitle: `Your turn · ${row.when}`, icon: "bell", open: { app: APP, view: "main", params: { shared: row.id } },
+  id: `team:${row.id}`, title: row.name, subtitle: ["Your turn", row.when, asOf(c, today)].filter(Boolean).join(" · "), icon: "bell", open: { app: APP, view: "main", params: { shared: row.id } },
 }));
 
 export interface TeamChore {

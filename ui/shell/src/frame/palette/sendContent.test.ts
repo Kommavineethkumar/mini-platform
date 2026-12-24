@@ -30,7 +30,7 @@ describe("the exact fields that leave", () => {
     expect((await gather(hit("history", { url: "https://a.example/", title: "" }), {})).got).toMatchObject({ data: { url: "https://a.example/", title: "a.example" } });
   });
 
-  it("a note: its title and text, read in the workspace it was found in", async () => {
+  it("a note: its title, text and the way back to it, read in the workspace it was found in", async () => {
     const { got, calls } = await gather(hit("note"), { note: { id: "x1", title: "Trip", text: "Pack\nPassport", kind: "note", pinned: true } });
     expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Trip", text: "Pack\nPassport", back: { view: "main", params: { noteId: "x1" } } } });
     expect(calls).toEqual([{ action: "notes.get.v1", input: { id: "x1", expectedWorkspace: "w1" }, context: { workspace: "w1" } }]);

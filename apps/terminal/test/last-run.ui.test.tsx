@@ -201,3 +201,17 @@ it("read: gives the Agent the run as Ask the Agent about it does, with secrets c
   expect(await again(id, AGENT.appId)).toMatchObject({ ok: false }); // the Agent never puts a command at a prompt this way
   expect(f.sent).not.toHaveBeenCalled();
 }, 20_000);
+
+it("tells which tests failed, by file and line, and which of them pass once only those ran again", async () => {
+  await boot(); await ask();
+  const summary = (rows: string, end: string) => `=========================== short test summary info ============================\r\n${rows}${end}\r\n`;
+  await feed(ran("pytest", `tests/test_cart.py F.F [100%]\r\n_____ test_adds _____\r\n\r\ntests/test_cart.py:9: AssertionError\r\n${summary("FAILED tests/test_cart.py::test_adds - assert 6 == 5\r\nFAILED tests/test_cart.py::TestOff::test_ten - ValueError: no\r\n", "==== 2 failed, 1 passed in 0.04s ====")}`, 1));
+  expect(state()?.tests).toEqual({ failed: 2, whole: ["/w/tests/test_cart.py"], list: [
+    { name: "test_adds", path: "/w/tests/test_cart.py", line: 9, words: "assert 6 == 5" }, { name: "TestOff > test_ten", path: "/w/tests/test_cart.py", words: "ValueError: no" },
+  ] });
+  const only = "pytest tests/test_cart.py::test_adds tests/test_cart.py::TestOff::test_ten";
+  await feed(start(only));
+  expect(state()?.running).toBe(true);
+  await feed(`==== 2 passed in 0.02s ====\r\n${osc("133;D;0")}${prompt()}`);
+  expect(state()).toMatchObject({ exit: 0, running: false, command: only, tests: { failed: 0, whole: [], list: [{ name: "test_adds", passed: true }, { name: "TestOff > test_ten", passed: true }] } });
+}, 20_000);

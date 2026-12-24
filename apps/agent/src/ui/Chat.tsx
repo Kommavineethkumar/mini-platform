@@ -28,6 +28,7 @@ import { UndoNote } from "./UndoNote";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
+import { AnswerNext } from "./AnswerNext";
 import { MessageMenu } from "./MessageMenu";
 import { makeRoutine } from "./routineFromChat";
 import { justSent, useSentMotion, useThreadSettle } from "./motion";
@@ -65,8 +66,11 @@ import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
 import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
 import { copyChatLink, exportChatFromList } from "./export";
+import { SEND_TO } from "@mini/sdk/sendTo";
+import { sendChat } from "./sendTo";
 import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
 import { TeamDoor, useShares, useTeamDoor } from "./team/door";
+import { guideCovers } from "../core/team/guide";
 import { kindRefusal } from "../core/team/shared";
 
 // The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
@@ -91,7 +95,10 @@ const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.P
 const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
 const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
 const LazyBeacon = lazyModule(() => import("./team/Beacon").then((m) => m.Beacon));
+const LazyAnswerLine = lazyModule(() => import("./team/AnswerLine").then((m) => m.AnswerLine));
 const LazyTipLine = lazyModule(() => import("./team/TipLine").then((m) => m.TipLine));
+const LazyTeamGuide = lazyModule(() => import("./team/TeamGuide").then((m) => m.TeamGuide));
+const LazyGuideLine = lazyModule(() => import("./team/GuideLine").then((m) => m.GuideLine));
 const LazyTeamPrompts = lazyModule(() => import("./team/TeamPrompts").then((m) => m.TeamPrompts));
 const LazyTeamChats = lazyModule(() => import("./team/TeamChats").then((m) => m.TeamChats));
 const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
@@ -455,6 +462,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             {door?.scope.capabilities.canWrite && !kindRefusal(cv) && <button type="button" role="menuitem" class="mrow" onClick={done(() => door.share(cv.id))}><span class="l"><Icon name="users" size={13} />Share with {door.team}…</span></button>}
             <button type="button" role="menuitem" class="mrow" onClick={done(() => copyChatLink(c, cv.id))}><span class="l"><Icon name="link" size={13} />Copy link</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={13} />Export as Markdown</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={done(() => sendChat(c, cv))}><span class="l"><Icon name="send" size={13} />{SEND_TO}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(archive)}><span class="l"><Icon name="box" size={13} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
@@ -1243,16 +1251,20 @@ export function Chat({ c }: { c: Controller }) {
   const runningChats = Object.values(s.sessions).filter((x) => x.running).length;
   const moreAttention = !listOpen && runningChats > 1 ? `${runningChats} tasks running` : undefined;
   const pause = page === "chat" ? runPauseState(s) : undefined;
+  // Playbooks are saved in a project: outside one they can only be read about, so they wait with the rarer rows.
+  const inProject = !!c.mini.context?.project || !!team.door?.scope.projectId;
+  const playbooks: BarItem = { icon: "book", label: "Playbooks", on: page === "playbooks", onPick: () => togglePage("playbooks") };
   const moreItems: BarItem[] = [
     ...(pause ? [{ icon: runPauseWords[pause.kind].icon, label: runPauseWords[pause.kind].label, onPick: () => pickRunPause(c, pause) }] : []),
     ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
     ...(team.door?.scope.capabilities.canWrite && page === "chat" && conv?.items.length && !kindRefusal(conv) ? [{ icon: "users", label: `Share with ${team.door.team}…`, onPick: () => team.door?.share(conv.id) }] : []),
-    ...(team.door ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }, { icon: "pin", label: "Team prompts", onPick: () => team.door?.prompts() }] : []),
-    { icon: "book", label: "Playbooks", on: page === "playbooks", onPick: () => togglePage("playbooks") },
+    ...(team.door ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }, { icon: "pin", label: "Team prompts", onPick: () => team.door?.prompts() }, { icon: "doc", label: "Team guidelines", onPick: () => team.door?.guide() }] : []),
+    ...(inProject ? [playbooks] : []),
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
     ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
     ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
+    ...(inProject ? [] : [{ ...playbooks, extra: true }]),
     { icon: "mail", label: "Bot mail", on: page === "mail", extra: true, onPick: () => togglePage("mail") },
     { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
     ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
@@ -1322,6 +1334,7 @@ export function Chat({ c }: { c: Controller }) {
           <HeaderMore items={moreItems} color={onArt} attention={moreAttention} />
           {!hero && <IconButton icon="edit" label="New chat" shortcut="Mod+Shift+O" color={onArt} onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
+        {team.door && team.guiding && <LazyTeamGuide key={team.door.scope.key} c={c} scope={team.door.scope} kept={team.door.kept} onKept={team.noted} onClose={team.closeGuide} />}
         {team.door && team.prompting && <LazyTeamPrompts key={team.door.scope.key} c={c} scope={team.door.scope} start={team.prompting.words} onClose={team.closePrompts} onUse={(text) => { team.closePrompts(); setPage("chat"); c.usePrompt(text); }} />}
         {(page === "shared" || team.sharing) && <LazyTeamChats c={c} door={team} page={page === "shared"} onOpenChat={(id) => { setPage("chat"); if (id && id !== convId) void c.open(id).catch(fail); }} />}
         {page === "shared" ? null : page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
@@ -1379,6 +1392,7 @@ export function Chat({ c }: { c: Controller }) {
                       onApprovePlan: (r, mode) => r.plan ? c.approvePlan(conv.id, r.plan, mode).catch(e => { fail(e); return false; }) : false,
                       onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
+                      ...(i === conv.items.length - 1 && !conv.mailOf && !scrubbing ? { next: (r: Run, reply: string) => <AnswerNext c={c} run={r} reply={reply} chat={conv} itemId={it.id} sources={keptSources(r, runWasPrivate)} /> } : {}),
                     } : {})}
                     {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
@@ -1410,6 +1424,8 @@ export function Chat({ c }: { c: Controller }) {
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
         {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
         {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
+        {team.door && Object.keys(team.door.asks).length > 0 && <LazyAnswerLine key={`ask-${team.door.scope.key}`} c={c} s={s} door={team.door} chatId={convId} />}
+        {page === "chat" && team.door?.kept && !team.guiding && guideCovers(conv, { project: team.door.scope.projectId }) && <LazyGuideLine key={`guide-${team.door.scope.key}`} c={c} scope={team.door.scope} kept={team.door.kept} onSee={team.door.guide} />}
         {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} onSee={team.see} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />

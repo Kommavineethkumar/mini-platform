@@ -1,11 +1,13 @@
 # Tables (`dev.mini.tables`)
 
 Opens the CSV and Excel (.xlsx) files of a workspace as tables, for someone who never learned a spreadsheet: ask something in plain
-words, see the rows behind a figure, find, sort, keep only some rows, change a cell, add a row, save. What reads, asks and draws a table is the shared package `ui/tables`; this app is everything around it.
+words, see the rows behind a figure, find, sort, keep only some rows, change cells, rows and columns, save. A table can also start here: typed from nothing, pasted, or handed over from a web page. What reads, asks and draws a table is the shared package `ui/tables`; this app is everything around it.
 
 ```
 src/desk.ts       the files open in one view: opening, sheets, order, typing, saving, looking at the disk again. No DOM
 src/edits.ts      what was typed, step by step; the file as opened stays the ground, so Undo also works past a save
+src/made.ts       tables that are no file yet, and the check on one another app hands over; paste.ts is the clipboard, Making.tsx their dialogs
+src/shifted.ts    a question and its conditions after a column came or went
 src/disk.ts       saving over a file and to a new name, with every way that can fail; hostDisk.ts is Mini's host behind it
 src/asking.ts     what is asked of a sheet: one list of conditions for the table and the question, the chosen group, what is kept of it
 src/asker.ts      plain words to a question: read here first, then by the person's model when that is not sure; hostModel.ts is the model
@@ -23,6 +25,19 @@ src/parts.ts      the one place the shared package's working parts come in
 opened (or last saved); the new file is written beside it under a hidden name, in parts, and one rename puts it in place. If the
 file changed, nothing is written: the person looks at the new one, with their changes set aside, or saves a copy. The toast's Undo
 puts the earlier bytes back under the same rule.
+
+**Rows and columns go by numbers they keep** (`SheetChanges` in `ui/tables/src/types.ts`): the file's own, and new ones past them. What the
+person sees by place, `edits.ts` holds by number, so taking a row out, Undo and a save in between never mix two rows up. A draft is told in
+the numbers of the file on disk, and rows taken out come back only into a file that is still the same.
+
+**A CSV can lose and gain anything. A workbook only what can be followed** (`ui/tables/src/file/xlsxShape.ts`). Formulas on every sheet, names,
+Excel tables, filters, joined cells, rules, links and charts are moved along. It refuses, in one sentence and before anything changes on screen,
+when a formula or chart uses what would go, when a formula finds its cells by itself (INDIRECT, OFFSET), and on a sheet with comments, pivot
+tables, array formulas or protection. Then the person is offered a CSV copy. `TableFile.refuses` runs the same code as the save, so the two cannot disagree.
+
+**A table that is no file yet** (New table, Paste cells, the `open.table` intent) lives under a key on this device (`keep.ts`, `tables:new:`) until it is saved
+as CSV or .xlsx in the workspace folder, and then goes on as that file. What another app hands over is text: cut to size, no hidden characters, never a formula
+in the file that is written, and the address it came from is shown and never opened. The Browser sends one from "Get a table from this page".
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list

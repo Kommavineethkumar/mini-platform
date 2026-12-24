@@ -10,12 +10,14 @@ import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { appReview } from "../state/inbox";
 import { switchSheet } from "../state/islandSwitch";
 import { launcherOpen } from "../state/launcher";
+import { connectModelAsk } from "../state/connectModel";
 import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { helpSheet } from "../state/firstDayStore";
 import { stepsSheet } from "../state/firstStepsStore";
+import { handSheet } from "../state/handWorkStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { activitySheet, wireActivity } from "../state/teamActivity";
@@ -44,6 +46,7 @@ import { CueSheetMount } from "./CueSheet";
 import { PaletteEarly } from "./palette/early";
 import { FrameOpensOverlay } from "./FrameOpensOverlay"; // ?perf=1: the last app opens as a table
 import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
+import { BringInMount } from "./bringIn/Mount"; // Bring something in: the sheet, and a file dropped on an empty pane
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
@@ -58,6 +61,8 @@ import { MoltMount } from "./Molt"; // An open app's new version changes in plac
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
 import { widgetGlanceOpen } from "../state/widgetGlance";
+import { comingSheet } from "../state/comingStore";
+import { wrapSheet } from "../state/wrapUpStore";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
@@ -71,6 +76,8 @@ const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMou
 const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").then((m) => m.JoinAppsMount));
 // The sidebar's workspace menu: rename or remove the open workspace, with the dialogs Settings › Workspaces has.
 const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Workspaces").then((m) => m.WorkspaceEditDialog));
+// Settings › Models' shortest ways to a model, over the app that asked (`settings {section: "models", connect}`).
+const ConnectModelMount = lazyComponent(() => import("./ConnectModel").then((m) => m.ConnectModelMount));
 const AppReview = lazyComponent(() => import("./AppReview").then((m) => m.AppReview));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
@@ -79,8 +86,11 @@ const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) =
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
 const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
+const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) => m.HandWorkDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
 const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
+const ComingDialog = lazyComponent(() => import("./ComingDialog").then((m) => m.ComingDialog));
+const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.WrapUpDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
 /** Start a place with a set of first items. */
@@ -139,6 +149,9 @@ export function Overlays() {
       {storySheet.value && <StoryDialog />}
       {stepsSheet.value && <FirstStepsDialog />}
       {askSheet.value && <WhoToAskDialog />}
+      {handSheet.value && <HandWorkDialog />}
+      {wrapSheet.value && <WrapUpDialog />}
+      {comingSheet.value && <ComingDialog />}
       {helpSheet.value && <FirstDayDialog />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}
@@ -148,6 +161,7 @@ export function Overlays() {
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {workspaceEdit.value && <WorkspaceEditDialog />}
+      {connectModelAsk.value && <ConnectModelMount />}
       <MakeStackMount />
       <ProjectPickMount />
       <EnvironmentSheetMount />
@@ -171,6 +185,7 @@ export function Overlays() {
       <PhoneHomeMount />
       <PaneFanMount />
       <CueSheetMount />
+      <BringInMount />
       {confirmDlg.value && <ConfirmDialog />}
       <RoomAskCardMount />
       <BuilderDialog />

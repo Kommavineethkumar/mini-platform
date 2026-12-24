@@ -10,7 +10,7 @@
 /* While an hour is dragged, the days that can take it show it, and the one under the pointer most. */
 .week-day.can-land { background: var(--a-drop-rest); }
 .week-day.is-over { background: var(--a-drop); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }
-article.week-hour { position: relative; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
+article.week-hour { position: relative; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--card-shadow); }
 article.week-hour[draggable="true"] { cursor: grab; }
 article.week-hour.is-dragged { opacity: var(--op-disabled); }
 article.week-hour > .week-open { display: grid; gap: var(--sp-05); width: 100%; padding: var(--sp-15) var(--sp-2); border-radius: inherit; background: transparent; box-shadow: none; text-align: start; white-space: normal; cursor: inherit; }

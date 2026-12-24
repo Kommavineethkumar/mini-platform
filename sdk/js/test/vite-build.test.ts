@@ -253,3 +253,85 @@ describe("the kit's base stylesheets", () => {
     expect(html(root)).not.toContain(SHARED_KIT_CSS_HREF);
   });
 });
+
+describe("vite build --watch", () => {
+  /** Starts a watch build and returns a way to wait for its next result: "ok", or the error's text. */
+  async function watch(root: string, headless = false) {
+    const watcher = (await build({ ...defineMiniApp({ root, headless, vite: { build: { watch: {} } } }), configFile: false, logLevel: "silent" })) as unknown as {
+      on(event: "event", fn: (e: { code: string; error?: Error; result?: { close(): Promise<void> } }) => void): void; close(): Promise<void>;
+    };
+    const results: string[] = [];
+    let last: string | undefined;
+    watcher.on("event", (e) => {
+      if (e.code === "ERROR") last = e.error?.message ?? "error";
+      if (e.code === "END") results.push("ok");
+      if (last !== undefined) { results.push(last); last = undefined; }
+    });
+    const next = () => vi.waitFor(() => { const r = results.shift(); if (r === undefined) throw new Error("no build yet"); return r; }, { timeout: 15_000, interval: 20 });
+    return { next, close: () => watcher.close() };
+  }
+  const files = (sum = "a + b") => ({
+    "manifest.json": manifest({ entry: { ui: "ui/index.html", worker: "worker.js" }, actions: [{ id: "t.add.v1", sideEffect: "none", handler: "worker" }] }),
+    "icon.svg": "<svg/>",
+    "index.html": '<!doctype html><html><head></head><body><script type="module" src="./src/main.ts"></script></body></html>',
+    "src/main.ts": 'document.title = "first";',
+    "src/sum.ts": `export const sum = (a: number, b: number) => ${sum};`,
+    "src/worker.ts": 'import { sum } from "./sum"; export default { "t.add.v1": async (i: any) => ({ sum: sum(i.a, i.b), mark: "one" }) };',
+  });
+  /** The watcher looks at its files again a moment after it reports an error; nobody types faster than that. */
+  const settled = () => new Promise((r) => setTimeout(r, 400));
+  const text = (root: string, rel: string) => readFileSync(join(root, "dist", rel), "utf8");
+
+  it("builds again for the worker, a file only the worker reads, and the manifest, which no page imports", async () => {
+    const root = fixture(files());
+    const w = await watch(root);
+    try {
+      expect(await w.next()).toBe("ok");
+      await vi.waitFor(() => expect(text(root, "worker.js")).toContain("one"));
+      writeFileSync(join(root, "src/worker.ts"), files()["src/worker.ts"].replace('"one"', '"two"'));
+      await vi.waitFor(() => expect(text(root, "worker.js")).toContain("two"), { timeout: 15_000 });
+      writeFileSync(join(root, "src/sum.ts"), files("a * b * 7")["src/sum.ts"]);
+      await vi.waitFor(() => expect(text(root, "worker.js")).toContain("7"), { timeout: 15_000 });
+      writeFileSync(join(root, "manifest.json"), files()["manifest.json"].replace("Fixture", "Renamed"));
+      await vi.waitFor(() => expect(text(root, "manifest.json")).toContain("Renamed"), { timeout: 15_000 });
+    } finally { await w.close(); }
+  }, 60_000);
+
+  it("keeps the last build that worked while the source is broken", async () => {
+    const root = fixture(files());
+    const w = await watch(root);
+    try {
+      expect(await w.next()).toBe("ok");
+      await vi.waitFor(() => expect(existsSync(join(root, "dist/worker.js"))).toBe(true));
+      writeFileSync(join(root, "src/main.ts"), "const x = ;");
+      expect(await w.next()).toMatch(/Unexpected|Transform failed/);
+      for (const rel of ["ui/index.html", "manifest.json", "worker.js"]) expect(existsSync(join(root, "dist", rel)), rel).toBe(true);
+      await settled();
+      writeFileSync(join(root, "src/main.ts"), 'document.title = "second";');
+      await vi.waitFor(() => expect(readdirSync(join(root, "dist/ui/assets")).map((f) => text(root, `ui/assets/${f}`)).join()).toContain("second"), { timeout: 15_000 });
+    } finally { await w.close(); }
+  }, 60_000);
+
+  it("goes on watching after a manifest or a worker that does not build", async () => {
+    const root = fixture(files());
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const w = await watch(root);
+    try {
+      expect(await w.next()).toBe("ok");
+      await vi.waitFor(() => expect(text(root, "worker.js")).toContain("one"));
+      await settled();
+      writeFileSync(join(root, "manifest.json"), files()["manifest.json"].replace('"1.0.0"', '"one"'));
+      await vi.waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/version must be semver[\s\S]*Waiting for the next change/)), { timeout: 5000 });
+      expect(text(root, "manifest.json")).toContain("1.0.0");
+      await settled();
+      writeFileSync(join(root, "manifest.json"), files()["manifest.json"].replace("Fixture", "Mended"));
+      await vi.waitFor(() => expect(text(root, "manifest.json")).toContain("Mended"), { timeout: 5000 });
+      await settled();
+      writeFileSync(join(root, "src/worker.ts"), "export default {");
+      await settled();
+      expect(text(root, "worker.js")).toContain("one");
+      writeFileSync(join(root, "src/worker.ts"), files()["src/worker.ts"].replace('"one"', '"mended"'));
+      await vi.waitFor(() => expect(text(root, "worker.js")).toContain("mended"), { timeout: 5000 });
+    } finally { await w.close(); said.mockRestore(); }
+  }, 60_000);
+});

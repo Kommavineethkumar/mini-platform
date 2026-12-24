@@ -157,7 +157,8 @@ async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown
     case "history": return pageData(h.url ?? "", h.title);
     case "note": {
       const n = (await ask(id, { id: ref, ...(ws ? { expectedWorkspace: ws } : {}) }) as { note?: { title?: unknown; text?: unknown } } | null)?.note;
-      return n ? textData(str(n.text), str(n.title)) : no("That note is no longer there.");
+      if (!n) return no("That note is no longer there.");
+      return textData(str(n.text), str(n.title));
     }
     case "file": {
       const r = await ask(id, { path: ref, maxBytes: FILE_TEXT_MAX, trackRecent: false }) as { preview?: unknown } | null;

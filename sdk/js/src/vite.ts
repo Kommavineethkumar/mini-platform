@@ -234,8 +234,8 @@ function rootDir(root: string): string {
   return root.startsWith("file:") ? dirname(fileURLToPath(root)) : resolve(root);
 }
 
-/** Bundles one worker source into the single module `out`, and answers its table of actions. */
-async function bundleWorker(entry: string, out: string): Promise<Record<string, unknown>> {
+/** Bundles one worker source into the single module `out`, and answers its table of actions and the files it was made from. */
+async function bundleWorker(entry: string, out: string): Promise<{ table: Record<string, unknown>; inputs: string[] }> {
   // Bundle and minify the worker directly with esbuild (~15ms vs ~300ms for a nested Vite/Rollup build + re-minify).
   const req = createRequire(import.meta.url);
   const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
@@ -280,65 +280,101 @@ async function bundleWorker(entry: string, out: string): Promise<Record<string, 
   const outputs = Object.values(built.metafile.outputs) as Array<{ imports?: Array<{ path: string }> }>;
   const imported = outputs.flatMap((o) => (o.imports ?? []).map((i) => i.path));
   if (imported.length) throw new Error(`[mini] dist/${basename(out)} has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
+  const inputs = Object.keys(built.metafile.inputs).map((f) => resolve(f)).filter((f) => !f.includes("node_modules") && existsSync(f));
   writeFileSync(out, built.outputFiles[0].contents);
-  return (await import(pathToFileURL(out).href + `?t=${Date.now()}`)).default ?? {};
+  return { table: (await import(pathToFileURL(out).href + `?t=${Date.now()}`)).default ?? {}, inputs };
+}
+
+/** The icon files the manifest names, wherever they are. None while the manifest cannot be read: the build says why. */
+function packageIcons(root: string): string[] {
+  try {
+    const m = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
+    return [m.icon ?? "icon.svg", ...(Array.isArray(m.iconLayers) ? m.iconLayers : [])].filter((f) => typeof f === "string").map((f) => join(root, f)).filter((f) => existsSync(f));
+  } catch { return []; }
+}
+
+/** Every file under `dir`, or none when it does not exist. */
+function filesUnder(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : e.isFile() ? [join(dir, e.name)] : []));
 }
 
 function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: boolean, workerOpt?: string): Plugin {
+  /** What the worker was last bundled from, for a file it shares that lives outside `src/`. */
+  let workerInputs: string[] = [];
+  let watching = false;
+  let failed = false;
+  async function pack() {
+    const dist = outDir;
+    mkdirSync(dist, { recursive: true });
+    const manifestPath = join(root, "manifest.json");
+    if (!existsSync(manifestPath)) throw new Error(`[mini] ${manifestPath} not found`);
+    let manifest: ReturnType<typeof JSON.parse>;
+    try { manifest = JSON.parse(readFileSync(manifestPath, "utf8")); } catch (e) { throw new Error(`[mini] manifest.json is not valid JSON: ${(e as Error).message}`); }
+    const problems = checkManifest(manifest);
+    if (problems.length) throw new Error(`[mini] manifest.json is invalid:\n  - ${problems.join("\n  - ")}`);
+    copyFileSync(manifestPath, join(dist, "manifest.json"));
+    const icon = join(root, manifest.icon ?? "icon.svg");
+    if (existsSync(icon)) copyFileSync(icon, join(dist, manifest.icon ?? "icon.svg"));
+    else console.warn(`[mini] no ${manifest.icon ?? "icon.svg"} found: the app will get a default icon`);
+    // A listed layer that is missing fails the build, naming the file: a layered icon with a hole is never shipped.
+    for (const layer of Array.isArray(manifest.iconLayers) ? (manifest.iconLayers as string[]) : []) {
+      const from = join(root, layer);
+      if (!existsSync(from)) throw new Error(`[mini] manifest.iconLayers lists ${layer} but ${from} does not exist`);
+      mkdirSync(dirname(join(dist, layer)), { recursive: true });
+      copyFileSync(from, join(dist, layer));
+    }
+
+    const staticDir = join(root, "static");
+    if (existsSync(staticDir)) cpSync(staticDir, dist, { recursive: true });
+
+    const entry = [workerOpt, "src/worker.ts", "src/worker.js"].filter(Boolean).map((f) => join(root, f!)).find((f) => existsSync(f));
+    const workerOut = join(dist, "worker.js");
+    // A watch keeps the last worker that built until the next one does.
+    if (!entry || !watching) rmSync(workerOut, { force: true });
+    const declared = manifest.entry?.worker as string | undefined;
+    if (!entry) {
+      if (declared) throw new Error(`[mini] manifest.entry.worker is "${declared}" but there is no src/worker.ts`);
+      const needs = (manifest.actions ?? []).filter((a: any) => a.handler === "worker");
+      if (needs.length) throw new Error(`[mini] actions with handler "worker" (${needs.map((a: any) => a.id).join(", ")}) need src/worker.ts`);
+      return;
+    }
+    if (!declared) console.warn('[mini] src/worker.ts exists but manifest.entry.worker is not set: add "worker": "worker.js"');
+    const { table, inputs } = await bundleWorker(entry, workerOut);
+    workerInputs = inputs;
+    const missing = (manifest.actions ?? []).filter((a: any) => a.handler === "worker" && typeof table[a.id] !== "function").map((a: any) => a.id);
+    if (missing.length) throw new Error(`[mini] worker.js does not implement: ${missing.join(", ")}`);
+
+    // The small worker the app's own widgets read from, when the manifest names one.
+    const small = manifest.entry?.widgetWorker as string | undefined;
+    if (!small) return;
+    if (small !== "widget-worker.js") throw new Error(`[mini] manifest.entry.widgetWorker must be "widget-worker.js", which is built from src/widget-worker.ts`);
+    const smallEntry = ["src/widget-worker.ts", "src/widget-worker.js"].map((f) => join(root, f)).find((f) => existsSync(f));
+    if (!smallEntry) throw new Error(`[mini] manifest.entry.widgetWorker is "${small}" but there is no src/widget-worker.ts`);
+    const read = await bundleWorker(smallEntry, join(dist, small));
+    workerInputs = [...new Set([...workerInputs, ...read.inputs])];
+    const asked = ((manifest.widgets ?? []) as { action?: string; source?: { app?: string; action?: string } }[]).map((w) => (w.source ? (w.source.app ? undefined : w.source.action) : w.action));
+    const absent = [...new Set(asked)].filter((id) => id && typeof read.table[id] !== "function");
+    if (absent.length) throw new Error(`[mini] widget-worker.js does not implement: ${absent.join(", ")}`);
+  }
   return {
     name: "mini-app-package",
     apply: "build",
     buildStart() {
-      if (!isolated) rmSync(outDir, { recursive: true, force: true });
+      watching = this.meta.watchMode;
+      failed = false;
+      // A watch keeps the last build that worked, so an open view does not go blank over a typing mistake.
+      if (!isolated && !watching) rmSync(outDir, { recursive: true, force: true });
+      // The page's own modules are watched already. The rest of the package is not part of them: the worker, the manifest, the
+      // icons and `static/`. Without this, `vite build --watch` never noticed a change to an action.
+      if (watching) for (const f of [join(root, "manifest.json"), ...["src", "static", "icon"].flatMap((d) => filesUnder(join(root, d))), ...workerInputs, ...packageIcons(root)]) this.addWatchFile(f);
     },
+    buildEnd(error) { failed = !!error; },
     async closeBundle() {
-      const dist = outDir;
-      mkdirSync(dist, { recursive: true });
-      const manifestPath = join(root, "manifest.json");
-      if (!existsSync(manifestPath)) throw new Error(`[mini] ${manifestPath} not found`);
-      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-      const problems = checkManifest(manifest);
-      if (problems.length) throw new Error(`[mini] manifest.json is invalid:\n  - ${problems.join("\n  - ")}`);
-      copyFileSync(manifestPath, join(dist, "manifest.json"));
-      const icon = join(root, manifest.icon ?? "icon.svg");
-      if (existsSync(icon)) copyFileSync(icon, join(dist, manifest.icon ?? "icon.svg"));
-      else console.warn(`[mini] no ${manifest.icon ?? "icon.svg"} found: the app will get a default icon`);
-      // A listed layer that is missing fails the build, naming the file: a layered icon with a hole is never shipped.
-      for (const layer of Array.isArray(manifest.iconLayers) ? (manifest.iconLayers as string[]) : []) {
-        const from = join(root, layer);
-        if (!existsSync(from)) throw new Error(`[mini] manifest.iconLayers lists ${layer} but ${from} does not exist`);
-        mkdirSync(dirname(join(dist, layer)), { recursive: true });
-        copyFileSync(from, join(dist, layer));
-      }
-
-      const staticDir = join(root, "static");
-      if (existsSync(staticDir)) cpSync(staticDir, dist, { recursive: true });
-
-      const entry = [workerOpt, "src/worker.ts", "src/worker.js"].filter(Boolean).map((f) => join(root, f!)).find((f) => existsSync(f));
-      const workerOut = join(dist, "worker.js");
-      rmSync(workerOut, { force: true });
-      const declared = manifest.entry?.worker as string | undefined;
-      if (!entry) {
-        if (declared) throw new Error(`[mini] manifest.entry.worker is "${declared}" but there is no src/worker.ts`);
-        const needs = (manifest.actions ?? []).filter((a: any) => a.handler === "worker");
-        if (needs.length) throw new Error(`[mini] actions with handler "worker" (${needs.map((a: any) => a.id).join(", ")}) need src/worker.ts`);
-        return;
-      }
-      if (!declared) console.warn('[mini] src/worker.ts exists but manifest.entry.worker is not set: add "worker": "worker.js"');
-      const table = await bundleWorker(entry, workerOut);
-      const missing = (manifest.actions ?? []).filter((a: any) => a.handler === "worker" && typeof table[a.id] !== "function").map((a: any) => a.id);
-      if (missing.length) throw new Error(`[mini] worker.js does not implement: ${missing.join(", ")}`);
-
-      // The small worker the app's own widgets read from, when the manifest names one.
-      const small = manifest.entry?.widgetWorker as string | undefined;
-      if (!small) return;
-      if (small !== "widget-worker.js") throw new Error(`[mini] manifest.entry.widgetWorker must be "widget-worker.js", which is built from src/widget-worker.ts`);
-      const smallEntry = ["src/widget-worker.ts", "src/widget-worker.js"].map((f) => join(root, f)).find((f) => existsSync(f));
-      if (!smallEntry) throw new Error(`[mini] manifest.entry.widgetWorker is "${small}" but there is no src/widget-worker.ts`);
-      const smallTable = await bundleWorker(smallEntry, join(dist, small));
-      const read = ((manifest.widgets ?? []) as { action?: string; source?: { app?: string; action?: string } }[]).map((w) => (w.source ? (w.source.app ? undefined : w.source.action) : w.action));
-      const absent = [...new Set(read)].filter((id) => id && typeof smallTable[id] !== "function");
-      if (absent.length) throw new Error(`[mini] widget-worker.js does not implement: ${absent.join(", ")}`);
+      if (!watching) return pack();
+      if (failed) return;
+      // An error thrown here would end the watch: Vite closes a watched bundle with nobody waiting for the answer.
+      try { await pack(); } catch (e) { console.error(`${(e as Error).message}\nThe last build that worked stays. Waiting for the next change.`); }
     },
     configResolved(c) {
       if (resolve(c.root, c.build.outDir) !== uiOutDir) {

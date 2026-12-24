@@ -76,6 +76,7 @@ export * from "./cutTip";
 export * from "./stepper";
 export * from "./parts/approvalCard";
 export * from "./parts/banner";
+export * from "./parts/offerLine";
 export * from "./parts/becauseLine";
 export * from "./parts/chip";
 export * from "./parts/disclosure";

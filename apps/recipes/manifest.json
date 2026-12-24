@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.16.0",
+  "version": "1.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’ suggest changes to theirs and share what a run made.",
+  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made and say who runs what.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -284,6 +284,10 @@
             "type": "object",
             "description": "Input values by name"
           },
+          "alone": {
+            "type": "boolean",
+            "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
+          },
           "headless": {
             "type": "boolean",
             "description": "Run the agent part in the background instead of handing it to the Agent view"
@@ -430,6 +434,10 @@
         "properties": {
           "routineId": {
             "type": "string"
+          },
+          "alone": {
+            "type": "boolean",
+            "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
           },
           "manual": {
             "type": "boolean",
@@ -999,8 +1007,10 @@
             "enum": [
               "none",
               "toast",
-              "island"
-            ]
+              "island",
+              "when-needed"
+            ],
+            "description": "What a run tells the person: toast (a pop-up after every run), island (that and the island), when-needed (only a run that did not finish or that found what it was to tell) or none (nothing but a failure). If you leave it out: when-needed for a routine that runs only when something happens, else the person's setting."
           },
           "mode": {
             "type": "string",
@@ -1019,17 +1029,33 @@
           },
           "triggerOnEvent": {
             "type": "string",
-            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, teamboard.task.assigned, teamboard.task.moved or teamboard.task.done."
+            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
+          },
+          "after": {
+            "type": "object",
+            "description": "With triggerOnEvent recipes.recipe.finished: run after another recipe. Give recipeId (however that one is run) or routineId (only that routine). Refused when the two would start each other, or for more than 5 in a row.",
+            "properties": {
+              "recipeId": {
+                "type": "string"
+              },
+              "routineId": {
+                "type": "string"
+              },
+              "evenIfFailed": {
+                "type": "boolean",
+                "description": "Also when the first one did not work. Left out, only when it worked."
+              }
+            }
           },
           "eventInputs": {
             "type": "object",
-            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved).",
+            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
             "additionalProperties": {
               "type": "string"
             }
           },
           "cooldownSec": {
-            "description": "Seconds to leave between two runs the event starts. Left out, 30 to 60 depending on the event.",
+            "description": "Seconds to leave between two runs the event starts. Left out, 10 to 60 depending on the event.",
             "type": "number",
             "minimum": 0
           },
@@ -1288,6 +1314,10 @@
           "id": {
             "type": "string"
           },
+          "alone": {
+            "type": "boolean",
+            "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
+          },
           "wait": {
             "type": "boolean",
             "description": "Answer once the run has finished, with its record. Off: answer as soon as it starts."
@@ -1447,6 +1477,10 @@
           "started": {
             "type": "number",
             "description": "How many routines were started."
+          },
+          "busy": {
+            "type": "number",
+            "description": "How many wait for this and could not take it now, because one of their runs is still going."
           }
         }
       },
@@ -2040,10 +2074,11 @@
       "key": "notify",
       "type": "enum",
       "title": "When a routine finishes",
-      "description": "Show a short pop-up, show a pop-up and add it to the island, or show no message.",
+      "description": "Show a short pop-up, show a pop-up and add it to the island, show one only when the routine needs you, or show no message. A new routine that runs when something happens starts with a message only when it needs you.",
       "options": [
         "toast",
         "island",
+        "when-needed",
         "none"
       ],
       "default": "toast"

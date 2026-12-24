@@ -8,6 +8,7 @@ import { typedText, counted } from "./sentences";
 import { backTo, entryProblem, gotKey, keyOf, lineKey, myName, opsBetween, type Person, readShared, PARTS_MAX, ROOM, SHARED_MAX, type SharedEntry, sharedOut, type SharedOp, type SharedValue, signed } from "./shared";
 import { capital, changeLine, isLeft, type Line, lineText, linesOf, type Need, type Put, put, takeOut, type Shopping, THING_MAX, typedNeeds } from "./shopping";
 import { foodKey, groupName } from "./food";
+import { told } from "./told";
 import { codeOf, placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
 
 export interface SharedShopping {
@@ -93,11 +94,13 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
         const needs = typedNeeds(text, {}).map((n) => ({ ...n, ...signed(n, me) }));
         if (!needs.length) throw problem("Say what to buy, like “2 onions” or “milk”.");
         const { out, back } = await change((s) => put(s, needs, newId, Date.now()));
+        told({ shopping: needs.length === 1 ? "added a thing" : `added ${needs.length} things` });
         return { message: typedText(out, "the list"), ...(out.lines.length ? { undo: back } : {}) };
       },
       async tick(id, ticked) {
         const s = now(), l = lineIn(s, id);
         try { await send([ticked ? { op: "set", id: gotKey(id), value: { name: me.name } } : { op: "del", id: gotKey(id) }]); } catch (e) { throw plain(e); }
+        if (ticked) told({ shopping: "got something" });
         const left = linesOf(s).filter((x) => x.id !== id && isLeft(x)).length;
         return ticked ? `Ticked ${l.name}. ${left ? `${counted(left, "thing")} left.` : "That was the last one."}` : `${l.name} is back on the list.`;
       },
@@ -109,6 +112,7 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
           s.lines[next.id] = { ...next, parts: next.parts.map((p) => (p.who ? p : signed(p, me))) };
           return { line: next, moved: next.group !== l.group };
         });
+        told({ shopping: "changed something" });
         return { message: `${lineText(out.line)}${out.moved ? ` is now under ${groupName(out.line.group)}` : " is saved"}.`, undo: back };
       },
       async remove(what) {
@@ -118,6 +122,7 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
           for (const l of gone) delete s.lines[l.id];
           return gone;
         });
+        told({ shopping: "everything" in what ? "emptied it" : "ticked" in what ? "cleared what was bought" : out.length === 1 ? "took a thing off" : `took ${out.length} things off` });
         return { message: "everything" in what ? "Emptied the shared list." : out.length === 1 ? `Took ${out[0]?.name} off the list.` : `Took ${counted(out.length, "ticked thing")} off the list.`, undo: back };
       },
     },

@@ -135,6 +135,7 @@ describe("once no block runs", () => {
   });
 
   it("shows nothing when nothing waits, and offers only what an installed app can do", async () => {
+    host.finishedBefore();
     await mount();
     expect(root.querySelector(".parked")).toBeNull();
     expect(host.callsTo("actions.list")).toHaveLength(1); // Focus's own, for Schedule

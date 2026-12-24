@@ -42,7 +42,7 @@ export function useTogether(host: EditorHost, front: string | null): Together {
       const h = () => last.current;
       const d = new Desk({
         view: () => h().view(), front: () => h().front(), state: (p) => h().state(p), change: (p, spec) => h().change(p, spec), tab: () => h().tab(), workspace: () => h().workspace(),
-        open: (p) => h().open(p), addTab: (p, name, text) => h().addTab(p, name, text), show: (p) => h().show(p), closeTab: (p) => h().closeTab(p), saveCopy: (p) => h().saveCopy(p),
+        open: (p) => h().open(p), addTab: (p, name, text) => h().addTab(p, name, text), show: (p) => h().show(p), closeTab: (p, ask) => h().closeTab(p, ask), keepTab: (p) => h().keepTab(p), saveCopy: (p) => h().saveCopy(p),
       });
       now.current = d;
       // The Editor itself is drawn again only for what it shows: the bar follows the people in the text by itself.

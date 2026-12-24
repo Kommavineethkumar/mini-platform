@@ -80,6 +80,16 @@
 .ed .gc-run .btn { flex: none; }
 .ed :is(.gc-run pre, .gc-out) { margin: 0; min-width: 0; padding: var(--sp-15) var(--sp-2); max-height: 180px; overflow: auto; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ed .gc-out { margin-top: var(--sp-15); }
+/* A check that stopped a commit: what it said as places, rules and a press, the printed text folded under them. */
+.ed .gc-stop { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-15); }
+.ed .gc-stop :is(.gc-out, .gc-more) { margin-top: 0; }
+.ed .gc-stop .gc-more[open] .gc-out { margin-top: var(--sp-15); }
+.ed .gc-places { margin: 0 calc(-1 * var(--sp-15)); padding: 0; max-height: 180px; overflow: auto; list-style: none; }
+.ed .gc-places .run-row { width: 100%; box-sizing: border-box; border-radius: var(--r-sm); }
+.ed .gc-places .run-row:hover { background: var(--hover); }
+.ed .gc-rules { margin: 0; padding-left: var(--sp-4); color: var(--ink); line-height: 1.45; }
+.ed .gc-stop-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); }
+.ed .gc-stop-row > span { flex: 1 1 24ch; }
 .ed .gc-out pre { margin: 0; font: inherit; white-space: inherit; }
 .ed .gc-out:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ed .gc-more { margin-top: var(--sp-15); color: var(--muted); }

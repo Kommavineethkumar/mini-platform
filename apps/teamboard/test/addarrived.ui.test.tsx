@@ -75,6 +75,7 @@ const mount = async (ctx: Ctx = { workspace: WS } as Ctx) => { await act(async (
 const back = { view: "main", params: { noteId: "n1" } };
 const NOTE = { title: "Launch plan", text: "Launch plan\nBook the room.\nCall Ana.", back };
 const arrive = async (data: unknown, from: string | null = "dev.mini.notes", intent = "share.text") => { await act(async () => { for (const fn of h.on.get("intent") ?? []) fn({ intent, data, ...(from ? { from } : {}) }); }); await settle(); };
+const bar = () => document.querySelector<HTMLElement>(".tb-undo");
 const mine = () => (h.kv.get(personalKey(WS)) as { tasks: Task[] } | undefined)?.tasks ?? [];
 
 it("shows the task before anything is made, says where it came from, and adds it on a personal board", async () => {
@@ -90,8 +91,26 @@ it("shows the task before anything is made, says where it came from, and adds it
   await press(byText("Add task", form() ?? document));
   expect(form()).toBeNull();
   expect(mine().map((t) => [t.title, t.notes, t.column])).toEqual([["Plan the launch", "Book the room.\nCall Ana.", "todo"]]);
-  expect(h.toast).toHaveBeenCalledWith("Added to To do");
+  expect(bar()?.querySelector(".tb-undo-msg")?.textContent).toBe("Added to To do · Plan the launch");
   expect((document.activeElement as HTMLElement | null)?.dataset.task).toBe(mine()[0]?.id);
+});
+
+it("takes a whole list back with one press, but not a task somebody has changed since", async () => {
+  const list = { title: "Offsite", text: "- [ ] Book the train\n- [ ] Collect diets\n- [ ] Send the agenda", back };
+  await mount(); await arrive(list); await press(byText("Add 3 tasks", document));
+  expect(bar()?.textContent).toContain("3 tasks added to To do");
+  expect((h.kv.get("teamboard.from") as unknown[]).length).toBe(3);
+  // Its card says where it came from, with the sender's name for a screen reader.
+  expect(root.querySelector(`[data-task="${mine()[0]?.id}"] .t-from`)?.textContent).toBe(". From Notes: Offsite");
+  await press(bar()?.querySelector("button"));
+  expect(mine()).toEqual([]);
+  expect(h.kv.get("teamboard.from")).toEqual([]);
+  expect(bar()).toBeNull();
+  await arrive({ ...list, title: "Offsite again" }); await press(byText("Add 3 tasks", document));
+  const kept = h.kv.get(personalKey(WS)) as { tasks: Task[] };
+  await act(async () => { root.querySelector<HTMLElement>(`[data-task="${kept.tasks[1]?.id}"]`)?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true })); });
+  await settle();
+  expect(mine().map((t) => t.column).sort()).toEqual(["doing", "todo", "todo"]);
 });
 
 it("keeps the way back beside a personal task on this device, not on it, until the task is gone", async () => {
@@ -113,6 +132,8 @@ it("says who can read a team's board, and stores no link to a private note there
   await mount(TEAM); await arrive({ ...NOTE, text: "Send the slides, due Fri" });
   expect([field("Title").value, field("Due date").value]).toEqual(["Send the slides", "2026-03-13"]);
   expect(form()?.textContent).toContain("Everyone on Team · Launch can read this task.");
+  // The note may be this person's alone, so it is not offered as a link the team would see.
+  expect(byText("Add to a task", form() ?? document)).toBeUndefined();
   await act(async () => { const s = field<HTMLSelectElement>("Column"); s.value = "doing"; s.dispatchEvent(new Event("change", { bubbles: true })); });
   await press(byText("Add task", form() ?? document));
   expect(sent).toEqual([expect.objectContaining({ title: "Send the slides", column: "doing", due: "2026-03-13" })]);
@@ -217,6 +238,19 @@ it("shows a page before it becomes a task, under its site's name when it has no 
   await arrive({ url: "file:///etc/hosts", title: "Hosts" }, "dev.mini.browser", "share.url");
   expect(form()).toBeNull();
   expect(h.toast).toHaveBeenLastCalledWith("That is not a web page, so there is nothing to add as a task.");
+});
+
+it("puts what was sent on a task that is there instead, as a link, and leaves the words behind", async () => {
+  await mount(); await arrive({ url: "https://www.example.org/venues?utm_source=x", title: "Venues", excerpt: "Long words" }, "dev.mini.browser", "share.url");
+  // Nothing is there yet to put it on.
+  expect(byText("Add to a task", form() ?? document)).toBeUndefined();
+  await press(byText("Add task", form() ?? document));
+  await arrive({ url: "https://www.example.org/venues?utm_source=x", title: "Venues", excerpt: "Long words" }, "dev.mini.browser", "share.url");
+  await press(byText("Add to a task", form() ?? document));
+  await vi.waitFor(async () => { await settle(); expect(document.querySelector('[role="dialog"][aria-label="Add to a task"]')?.textContent).toContain("Venues"); });
+  expect(form()).toBeNull();
+  await press(byText("Cancel"));
+  expect(mine()).toHaveLength(1);
 });
 
 it("says nothing of an app when the words are the person's own, sent from the launcher", async () => {

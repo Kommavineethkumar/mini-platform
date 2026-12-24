@@ -3,7 +3,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { conflict, notFound } from "./edits";
 import { firstYear, type Habit, type HabitView, habitView, HABITS_MAX, type Mark, Marks, markIn, readHabit, readPage, storeHabit, withMark } from "./core";
-import { yearOf } from "./days";
+import { dateText, yearOf } from "./days";
 
 const HABIT = "habit:", TICKS = "ticks:", GONE = "gone:", ORDER = "order";
 /** How long a deleted habit can still be brought back. */
@@ -57,6 +57,22 @@ export async function changeMark(ctx: WorkerCtx, h: Habit, day: number, next: (w
   await change(ctx, ticksKey(h.id, yearOf(day)), (stored) => {
     const page = readPage(stored), was = markIn(page, day), now = next(was);
     return { store: now.n === was.n && now.skip === was.skip ? stored : withMark(page, day, now), answer: undefined };
+  });
+}
+
+/** What was counted for the habits that tick themselves, by habit and day, so the same block or card is never counted twice. */
+const COUNTED = "counted";
+type Counted = Record<string, Record<string, number>>;
+export interface Found { id: string; day: number; n: number }
+
+/** Those that are more than what was counted before, and from now on counted. Days before `from`, and habits not in `found`, are let go. */
+export async function claim(ctx: WorkerCtx, found: readonly Found[], from: number): Promise<Found[]> {
+  return change(ctx, COUNTED, (stored) => {
+    const was = (stored as { habits?: Counted } | undefined)?.habits ?? {}, habits: Counted = {};
+    for (const { id } of found) habits[id] ??= Object.fromEntries(Object.entries(was[id] ?? {}).filter(([d]) => d >= dateText(from)));
+    const more = found.filter(({ id, day, n }) => n > (Number(habits[id]?.[dateText(day)]) || 0));
+    for (const { id, day, n } of more) (habits[id] as Record<string, number>)[dateText(day)] = n;
+    return { store: more.length ? { v: 1, habits } : stored, answer: more };
   });
 }
 

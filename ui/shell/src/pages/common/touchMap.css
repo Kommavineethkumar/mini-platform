@@ -59,6 +59,9 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 /* A tile revoked a moment ago: "Revoked · Undo" under it while the undo window lasts. */
 .cmap-undo { font-size: var(--fs-meta); color: var(--muted); padding: 0 var(--sp-05); overflow-wrap: anywhere; }
 .cmap-undo-btn { border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+/* The brief map (before installing): the button that lights the parts the app can't reach too. */
+.cmap-more { margin-inline-start: var(--sp-1); border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.cmap-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 .cmap-undo-btn[aria-disabled="true"] { cursor: default; color: var(--muted); }
 .cmap-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 /* Focus wins over the new and off outlines. */

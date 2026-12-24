@@ -204,7 +204,6 @@ export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
   const occurrences = expandEvents(events, { start: now, end: addDays(startOfDay(now), LOOKAHEAD_DAYS) });
   const next = upNext(occurrences, now, MAX_ROWS);
   if (!next.length) return { kind: "empty", title: "Up next", updatedAt: now, empty: { text: "Nothing coming up." }, add: ADD, glance: glanceOf(undefined, now) };
-  const open = { app: APP_ID, view: "main" };
   return {
     kind: "timeline", title: "Up next", updatedAt: now, ...countdown(next, now),
     items: next.map((o, i) => {
@@ -226,7 +225,7 @@ export function islandsWidget(events: Stored[], now = Date.now()): ScheduleWidge
   const today = startOfDay(now);
   const ahead = nextIslands(expandEvents(events, { start: today, end: addDays(today, 1) }), now);
   const words = islandsWords(ahead, false);
-  const title = "Next two islands";
+  const title = "Next two events";
   const open = { app: APP_ID, view: "main" };
   const first = ahead.islands[0];
   if (!first) return { kind: "empty", title, updatedAt: now, empty: { text: words.now }, add: ADD, glance: glanceOf(undefined, now) };

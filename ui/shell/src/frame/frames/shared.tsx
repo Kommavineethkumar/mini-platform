@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect } from "preact/hooks";
 import { Icon, formatShortcut } from "@mini/kit";
 import { findItem } from "../../state/layout";
 import { openApp } from "../../state/launcher";
+import { rowSubtitle } from "../../state/rowTime";
+import { now } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { focused, layout } from "../../state/store";
 import { hostedBands, wireToolbar } from "../../state/toolbar";
@@ -28,7 +30,9 @@ export const layerOpen = (ignoreInert = false): boolean =>
 export const paneKind = (appId: string | null | undefined): "browser" | "agent" | "app" =>
   appId === BROWSER_APP ? "browser" : appId === AGENT_APP ? "agent" : "app";
 
-export const entryHint = (e: SbEntry): string => (e.subtitle ? `${e.title}, ${e.subtitle}` : e.title);
+/** A row's second line, with when it takes place kept true by the sidebar's clock (state/rowTime.ts). */
+export const entrySub = (e: SbEntry): string => rowSubtitle(e, now);
+export const entryHint = (e: SbEntry): string => [e.title, entrySub(e)].filter(Boolean).join(", ");
 
 export function appStatusLabel(entry: ChromeApp, needs: boolean, openMode: "all" | "other" | "none" = "all"): string {
   const { app, open, current, working } = entry;

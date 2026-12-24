@@ -87,5 +87,5 @@ describe("Recent tables, the widget", () => {
 
 it("declares an action for each handler, and none that answers with what is in a table", () => {
   expect(Object.keys(worker).sort()).toEqual(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort());
-  expect(manifest.actions.map((a) => a.id).sort()).toEqual(["tables.ask.v1", "tables.choose.v1", "tables.find.v1", "tables.forget.v1", "tables.launcher.open.v1", "tables.open.v1", "tables.remember.v1", "tables.widget.recent.v1"]);
+  expect(manifest.actions.map((a) => a.id).sort()).toEqual(["tables.ask.v1", "tables.choose.v1", "tables.find.v1", "tables.forget.v1", "tables.launcher.open.v1", "tables.new.v1", "tables.open.v1", "tables.remember.v1", "tables.widget.recent.v1"]);
 });

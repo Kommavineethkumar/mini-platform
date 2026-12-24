@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Chip, ChipGroup, LinkButton, Pill, Section, ago } from "@mini/kit";
 import { mayWriteTasks } from "../answerHere";
 import { appsAt, isForbidden, mini } from "../host";
-import { appAt, appsIn, openItem, placeId, type AppHere } from "../itemDiscussions";
+import { appAt, appsIn, openItem, placeId, type AppHere, type Place } from "../itemDiscussions";
 import { useResource } from "../kitx";
 import { useOnScreen } from "../onScreen";
 import { PackageIcon } from "../PackageIcon";
@@ -20,6 +20,8 @@ import { meOf } from "./answerParts";
 const STALE_MS = 60_000;
 /** Places read at the same time. */
 const AT_ONCE = 4;
+/** Two parts of one page that ask about a place within this time share the read. */
+const SAME_LOOK_MS = 1_000;
 
 /** What one workspace or project answered. `failed`: one of its lists could not be read, and `items` is what is known. */
 interface Read { items: TeamItem[]; apps: ReadonlyMap<string, AppHere> | null; failed: boolean; at: number }
@@ -27,8 +29,30 @@ interface Read { items: TeamItem[]; apps: ReadonlyMap<string, AppHere> | null; f
 // What was read, by person, organisation and place, so that Home and a project's page show it at once when one comes back to them.
 const kept = new Map<string, Read>();
 const KEPT_MAX = 64;
+/** The reads on their way, by the same key. */
+const begun = new Map<string, { at: number; read: Promise<Read> }>();
 /** Test hook: forget what was read. */
-export function forgetTeamItems() { kept.clear(); }
+export function forgetTeamItems() { kept.clear(); begun.clear(); }
+
+/** What is installed in a place, or null when it could not be asked. */
+async function readApps(account: string, org: string, place: Place): Promise<Read["apps"]> {
+  try { return appsIn(await appsAt(place.kind === "project" ? boardContext(account, org, place.workspaceId, place.id) : boardContext(account, org, place.id))); }
+  catch { return null; }
+}
+
+/** Reads a place and keeps the answer, or waits for the read another part of the page has just begun. */
+function readOnce(key: string, start: () => Promise<Read>): Promise<Read> {
+  const other = begun.get(key);
+  if (other && Date.now() - other.at < SAME_LOOK_MS) return other.read;
+  const read = start().then((r) => {
+    kept.delete(key);
+    kept.set(key, r);
+    for (const old of kept.keys()) { if (kept.size <= KEPT_MAX) break; kept.delete(old); }
+    return r;
+  }).finally(() => { if (begun.get(key)?.read === read) begun.delete(key); });
+  begun.set(key, { at: Date.now(), read });
+  return read;
+}
 
 async function readPlace(account: string, org: string, me: string, { place }: NamedPlace, was: Read | undefined): Promise<Read> {
   const scope = { kind: place.kind, id: bare(place.id) };
@@ -40,9 +64,9 @@ async function readPlace(account: string, org: string, me: string, { place }: Na
   const failed = shelf.status === "rejected" || items.status === "rejected";
   if (failed && was) return { ...was, failed };
   const found = teamItems({ shelf: shelf.status === "fulfilled" ? shelf.value : null, items: items.status === "fulfilled" ? items.value : null }, place, me);
-  const context = place.kind === "project" ? boardContext(account, org, place.workspaceId, place.id) : boardContext(account, org, place.id);
-  const apps = found.length ? await (async () => appsIn(await appsAt(context)))().catch(() => null) : null;
-  return { items: found, apps: apps ?? was?.apps ?? null, failed, at: Date.now() };
+  // With nothing here no row needs an app's name; the project's "Open in" row asks for itself then (useProjectApps).
+  const apps = found.length ? await readApps(account, org, place) ?? was?.apps ?? null : null;
+  return { items: found, apps, failed, at: Date.now() };
 }
 
 /** The items of these places, read while `on`: what was read in the last minute is not read again, except when the organisation changed. */
@@ -60,11 +84,7 @@ function useTeamItems(places: readonly NamedPlace[], on: boolean) {
     return inTurn(places, AT_ONCE, async (at) => {
       const key = keyOf(at), was = kept.get(key);
       if (was && !was.failed && !all && Date.now() - was.at < STALE_MS) return { at, read: was };
-      const read = await readPlace(s.account, org, me, at, was);
-      kept.delete(key);
-      kept.set(key, read);
-      for (const old of kept.keys()) { if (kept.size <= KEPT_MAX) break; kept.delete(old); }
-      return { at, read };
+      return { at, read: await readOnce(key, () => readPlace(s.account, org, me, at, was)) };
     }, () => turn.current === mine);
   }, [list], !on, ["tree"]);
   const again = () => { onlyOld.current = true; return res.reload(); };
@@ -123,8 +143,35 @@ function ItemList({ rows, label }: { rows: readonly Row[]; label: string }) {
   </>;
 }
 
-function NotChecked({ words, checking, onRetry }: { words: string; checking: boolean; onRetry: () => void }) {
+export function NotChecked({ words, checking, onRetry }: { words: string; checking: boolean; onRetry: () => void }) {
   return <p class="muted pt-team-note" role="status">{checking ? "Checking…" : words} <LinkButton size="inline" disabled={checking} onClick={onRetry}>Try again</LinkButton></p>;
+}
+
+const placeOf = (row: ProjectRow, projectId: string): NamedPlace => ({ place: { kind: "project", id: projectId, workspaceId: bare(row.workspaceId) }, name: row.name });
+
+/**
+ * The apps of a project and what its team has in them, for "Open in" (ProjectApps.tsx), from the same read as the list below it.
+ * Null while the apps are not known. Once known they stay on show while they are read again.
+ */
+export function useProjectApps(row: ProjectRow, projectId: string): { items: readonly TeamItem[]; apps: ReadonlyMap<string, AppHere> } | null {
+  const s = useSession(), org = bare(s.org.id), at = placeOf(row, projectId);
+  const read = useTeamItems([at], true).reads?.[0]?.read;
+  const [, asked] = useState(0);
+  const last = useRef<Read["apps"]>(null);
+  useEffect(() => {
+    if (!read || read.items.length || read.apps) return;
+    let here = true;
+    void readApps(s.account, org, at.place).then((apps) => { read.apps = apps; if (here) asked((n) => n + 1); });
+    return () => { here = false; };
+  }, [read]);
+  if (read?.apps) last.current = read.apps;
+  return read && last.current ? { items: read.items, apps: last.current } : null;
+}
+
+/** What is discussed or kept in a project, for writing it up (WriteUp.tsx): what the page has read, or the read on its way, and only else a new one. */
+export async function projectTalk(s: Session, row: ProjectRow, projectId: string): Promise<{ items: readonly TeamItem[]; failed: boolean }> {
+  const org = bare(s.org.id), me = bare(s.me.user.id), at = placeOf(row, projectId), key = JSON.stringify([s.account, me, org, placeId(at.place)]);
+  return begun.get(key)?.read ?? kept.get(key) ?? readOnce(key, () => readPlace(s.account, org, me, at, undefined));
 }
 
 const withYou = (rows: readonly Row[], me: string): string => { const n = rows.filter((r) => isWith(r.item, me)).length; return n ? `${n} with you` : ""; };
@@ -138,7 +185,7 @@ export function ProjectItems({ row }: { row: ProjectRow }) {
 
 function ProjectItemList({ row, projectId }: { row: ProjectRow; projectId: string }) {
   const s = useSession();
-  const { reads, failed, loading, again } = useTeamItems([{ place: { kind: "project", id: projectId, workspaceId: bare(row.workspaceId) }, name: row.name }], true);
+  const { reads, failed, loading, again } = useTeamItems([placeOf(row, projectId)], true);
   const read = reads?.[0]?.read;
   if (!read) return null;
   const rows = read.items.map((i) => rowOf(i, read));

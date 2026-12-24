@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.37.0",
+  "version": "1.44.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -50,7 +50,7 @@
     {
       "id": "nightcrew",
       "keepAlive": true,
-      "title": "The night crew",
+      "title": "Overnight tasks",
       "slots": ["full-page", "pane"],
       "default": "full-page"
     },
@@ -2690,6 +2690,15 @@
       "handler": "worker"
     },
     {
+      "id": "agent.ready.v1",
+      "title": "Is the agent ready",
+      "description": "Whether Mini's agent has a model it can use here. Says only yes or no: not which model, provider or key.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "model": { "type": "boolean" } }, "required": ["model"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.runs.list.v1",
       "title": "List agent runs",
       "description": "Recent runs of Mini's agent with status, step count and tokens.",
@@ -4615,7 +4624,7 @@
       "key": "modelPrices",
       "type": "string",
       "title": "Model prices (JSON)",
-      "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Unknown models cost zero and are flagged unpriced.",
+      "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Without an entry Mini uses the price the provider lists for the model, or a middle price for one it does not know, and marks it as estimated.",
       "default": ""
     },
     {
@@ -4699,7 +4708,7 @@
       "key": "memoryLearnQuietly",
       "type": "boolean",
       "title": "Learn while it works",
-      "description": "The agent saves lasting facts and preferences on its own (you can see, edit and forget them). Off: it only suggests them and you confirm.",
+      "description": "The agent saves lasting facts and preferences you mention on its own (you can see, edit and forget them). What it only read on a web page waits for you in Memory. Off: it only suggests them and you confirm.",
       "default": true
     },
     {
@@ -4790,28 +4799,28 @@
     {
       "key": "labsStain",
       "type": "boolean",
-      "title": "Labs: Stain",
+      "title": "Labs: Warn before web text is sent",
       "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsStream",
       "type": "boolean",
-      "title": "Labs: Stream",
+      "title": "Labs: Notes as one timeline",
       "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsReplay",
       "type": "boolean",
-      "title": "Labs: Replay",
+      "title": "Labs: Rewind an Agent chat",
       "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsShades",
       "type": "boolean",
-      "title": "Labs: Shades",
+      "title": "Labs: Message box that shows the run",
       "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4825,7 +4834,7 @@
     {
       "key": "labsCrew",
       "type": "boolean",
-      "title": "Labs: Crew",
+      "title": "Labs: See the Agent's helpers",
       "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4839,7 +4848,7 @@
     {
       "key": "labsNightCrew",
       "type": "boolean",
-      "title": "Labs: The night crew",
+      "title": "Labs: Overnight tasks for helpers",
       "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4853,8 +4862,8 @@
     {
       "key": "crewConcurrency",
       "type": "number",
-      "title": "Crew: sub-agents at once",
-      "description": "With Labs: Crew on, how many sub-agents of one split run at the same time (1 to 4). The rest wait for a free slot.",
+      "title": "Helpers at once",
+      "description": "With \"See the Agent's helpers\" on, how many helpers of one split run at the same time (1 to 4). The rest wait for a free slot.",
       "default": 4
     },
     {
@@ -4895,14 +4904,14 @@
     {
       "key": "labsPorthole",
       "type": "boolean",
-      "title": "Labs: Porthole",
+      "title": "Labs: A card for each run",
       "description": "The live preview in the chat follows a run through every app it opens, keeps the places it has been, and stays for a while after the run ends. Without it the preview is there for Browser pages only. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsNotebook",
       "type": "boolean",
-      "title": "Labs: Notebook",
+      "title": "Labs: Memory as a notebook",
       "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Labs.",
       "default": false
     },

@@ -231,6 +231,26 @@ describe("Notes in a team workspace", () => {
     expect(asha.get("n_a")?.value.text).toBe(mine);
   });
 
+  it("an answered conflict gives the keyboard to the note's text", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Mine";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Theirs"));
+    await vi.waitFor(() => expect(byText("Keep theirs")).toBeTruthy());
+    const seen = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    act(() => (byText("Keep theirs") as HTMLElement).focus());
+    await click(byText("Keep theirs"));
+    seen.mockRestore();
+    expect(host.querySelector('[data-testid="conflict-banner"]')).toBeNull();
+    expect(document.activeElement).toBe(textarea());
+  });
+
   it("does not announce that a conflict choice was kept when its save was refused", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Base note"));

@@ -36,7 +36,7 @@ describe("groups", () => {
   it("puts a recipe whose app is not here last in its group, and says which app; nothing is missing while it is not known", () => {
     const here = new Set([NOTES]);
     const list = [make("tidy-folder", { apps: [FILES] }), make("old-notes"), make("backup-notes")];
-    expect(groupRecipes(list, here).map((g) => ids(g.recipes))).toEqual([["old-notes", "backup-notes", "tidy-folder"]]);
+    expect(groupRecipes(list, here).map((g) => ids(g.recipes))).toEqual([["backup-notes", "old-notes", "tidy-folder"]]);
     expect(missingApps(list[0] as Recipe, here)).toEqual(["Files"]);
     expect(missingApps(make("x", { apps: [BROWSER], prompt: "Read it" }), here)).toEqual(["Browser", "the Agent"]);
     expect(missingApps(list[0] as Recipe, new Set())).toEqual([]);

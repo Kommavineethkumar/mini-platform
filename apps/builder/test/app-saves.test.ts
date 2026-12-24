@@ -93,6 +93,43 @@ describe("the queue", () => {
     expect(calls.map((c) => [c.keys, c.how])).toEqual([[["small"], { keepalive: true }], [["large"], { keepalive: false }]]);
   });
 
+  it("sends a batch behind what waits, in parts, and leaves what is typed meanwhile for after it", async () => {
+    const { queue, kv, calls } = make();
+    kv.set("gone", 1);
+    queue.put("a", 1);
+    const heard: Array<[number, boolean]> = [];
+    const done = queue.batch([...Array.from({ length: 700 }, (_, i): [string, unknown] => [`k${i}`, i]), ["gone", null]], (keys, sure) => { heard.push([keys.length, sure]); if (heard.length === 1) queue.put("k0", "typed"); });
+    // As an app does that draws the new records before they are stored.
+    queueMicrotask(() => queue.put("widget", "drawn"));
+    await vi.advanceTimersByTimeAsync(SAVE_LIMITS.everyMs * 2);
+    await done;
+    expect(calls.map((c) => [c.op, c.keys.length])).toEqual([["setMany", 1], ["setMany", 500], ["setMany", 200], ["deleteMany", 1], ["setMany", 2]]);
+    expect(heard).toEqual([[500, true], [200, true], [1, true]]);
+    expect([kv.get("k0"), kv.size]).toEqual(["typed", 702]);
+  });
+
+  it("ends a batch at the first part that does not arrive, tries none of it again, and says whether it may be there", async () => {
+    let err: Error | null = no(400, "value is larger than 1 MB");
+    const { queue, kv, calls } = make((_op, a) => (Object.keys(a.entries as object).includes("k600") ? err : null));
+    const many = Array.from({ length: 700 }, (_, i): [string, unknown] => [`k${i}`, i]);
+    const heard: Array<[number, boolean]> = [];
+    const hear = (keys: string[], sure: boolean) => void heard.push([keys.length, sure]);
+    await expect(queue.batch(many, hear)).rejects.toThrow("larger than 1 MB");
+    err = new Error("Failed to fetch");
+    await expect(queue.batch(many, hear)).rejects.toThrow("Failed to fetch");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(heard).toEqual([[500, true], [500, true], [200, false]]);
+    expect([kv.size, calls.length, queue.state().unsaved, queue.held("k")]).toEqual([500, 4, 0, []]);
+  });
+
+  it("takes no batch while an earlier change is not saved", async () => {
+    const { queue, calls } = make(() => new Error("Failed to fetch"));
+    queue.put("a", 1);
+    await queue.flush();
+    await expect(queue.batch([["b", 1]], () => undefined)).rejects.toThrow("could not save the last change yet");
+    expect(calls.flatMap((c) => c.keys)).not.toContain("b");
+  });
+
   it("writes nothing before what was saved has been read", async () => {
     const kv: string[] = [];
     const queue = saveQueue(async (_op, a) => { kv.push(...Object.keys(a.entries as object)); }, SAVE_LIMITS);
@@ -122,11 +159,13 @@ describe("the page of an installed app", () => {
   let toShell: Array<Record<string, unknown>>;
   let sent: Array<{ op: string; keepalive?: boolean }>;
   let message: string;
+  /** What Mini waits for before it gives what was saved. */
+  let slow: Promise<void> | null;
   const shell = { postMessage: (m: Record<string, unknown>) => void toShell.push(m) };
   beforeEach(() => {
     win = new Window({ url: "http://127.0.0.1:7561/apps/com.acme.visits/ui/index.html" });
     Object.defineProperty(win, "parent", { value: shell });
-    mode = 200; kv = new Map(); toShell = []; sent = []; message = "Mini said no.";
+    mode = 200; kv = new Map(); toShell = []; sent = []; message = "Mini said no."; slow = null;
     vi.useFakeTimers();
   });
   afterEach(async () => { vi.useRealTimers(); await win.happyDOM.close(); });
@@ -143,6 +182,7 @@ describe("the page of an installed app", () => {
       sent.push({ op, ...(init.keepalive ? { keepalive: true } : {}) });
       if (mode === "away") throw new TypeError("Failed to fetch");
       if (mode !== 200) return answer(mode, { error: { message } });
+      if (op === "getPrefix" && slow) await slow;
       if (op === "getPrefix") return answer(200, { entries: [...kv].filter(([k]) => k.startsWith(a.prefix)).map(([key, value]) => ({ key, value })) });
       if (op === "setMany") for (const [k, v] of Object.entries(a.entries)) kv.set(k, v);
       if (op === "deleteMany") for (const k of a.keys) kv.delete(k);
@@ -291,6 +331,34 @@ describe("the page of an installed app", () => {
     say({ type: "lifecycle", state: "discarding" });
     await vi.advanceTimersByTimeAsync(0);
     expect(kv.get("ls:app:notes")).toBe("told to go");
+  });
+
+  it("a large import on its way holds the page open, without a word, until it is stored", async () => {
+    await start();
+    const closing = () => { const e = new win.Event("beforeunload", { cancelable: true }); win.dispatchEvent(e); return e.defaultPrevented; };
+    add("One");
+    expect(closing()).toBe(false);
+    for (let i = 0; i < 300; i++) add(`Visit ${i}`);
+    expect([closing(), said()]).toEqual([true, ""]);
+    expect(toShell.filter((m) => m.type === "unsaved")).toEqual([{ mini: 1, type: "unsaved", on: true }]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([closing(), visits().length]).toEqual([false, 301]);
+    expect(toShell.filter((m) => m.type === "unsaved").at(-1)).toMatchObject({ on: false });
+  });
+
+  it("says that it is opening when what was saved takes a while to read, and then no more", async () => {
+    boot();
+    let go = () => {};
+    slow = new Promise((r) => { go = r; });
+    init();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(line()).toBeNull();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(said()).toBe("Opening what you saved…");
+    expect(line()?.querySelector("section")?.getAttribute("role")).toBe("status");
+    go();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(line()).toBeNull();
   });
 
   it("can be put aside, and stays in reach; it moves into a dialog that opens", async () => {

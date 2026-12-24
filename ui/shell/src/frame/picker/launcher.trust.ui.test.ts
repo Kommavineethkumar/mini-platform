@@ -90,6 +90,19 @@ describe("an address in an app's screen", () => {
     expect(shown()!.querySelector(".lp-ask")!.textContent).toBe("Books wants to open https://a.example/⟨U+202E⟩gpj");
   });
 
+  it("to a shared item is said as the item it opens, and an app that came with Mini opens it at once", async () => {
+    const item = "mini://open?app=dev.t.books&item=task%3A1&ws=w1";
+    answer = () => ({ screen: "list", items: [{ id: "1", title: "Dune", actions: [{ do: "link", title: "Open the item", url: item }] }] });
+    await openShelf();
+    expect(shown()!.querySelector(".pal-foot-main")!.textContent).toMatch(/Open the item(?! ·)/);
+    await key("Enter");
+    expect(shown()!.querySelector(".lp-ask")!.textContent).toBe("Books wants to open a task in Books");
+    await act(async () => { shown()!.querySelector<HTMLElement>(".lp-back")!.click(); });
+    expect(opened).toEqual([]);
+    install(true); await flush(); await key("Enter");
+    expect(opened).toEqual([item]);
+  });
+
   it("of an app that came with Mini opens at once, with its site beside the action", async () => {
     install(true); await flush();
     await openShelf();

@@ -1,0 +1,83 @@
+// "Start by goal", the live half (the list and its rules: @mini/types startGoals.ts). Opens a goal's one or two apps ready to
+// work, and first adds the ones that are not installed, from the apps that come with Mini. First run, the command bar and the
+// choice after "Skip for now" all start a goal here.
+import { goalApps, goalMissing, goalsHere, type StartGoal } from "@mini/types";
+import { api } from "../api/client";
+import { announce } from "./announce";
+import { bundledApps, loadBundledApps } from "./bundledApps";
+import { columns } from "./layout";
+import { apps, focusView, focusedId, launchable, layout, openView, refreshApps, toast } from "./store";
+
+const openable = (): string[] => launchable.peek().map((a) => a.id);
+
+/** The goals that can start now: each app can be opened, or comes with Mini and is not here yet. An app the person turned off stays off. */
+export function goalsNow(): StartGoal[] {
+  const here = new Set(apps.value.map((a) => a.id));
+  return goalsHere(launchable.value.map((a) => a.id), [...bundledApps.value.keys()].filter((id) => !here.has(id)));
+}
+
+/** The names of the apps a goal still has to add: "Schedule", "Reader and Notes". Empty when it can open now. */
+export function goalAdds(g: StartGoal): string {
+  return goalMissing(g, launchable.value.map((a) => a.id)).map((id) => bundledApps.value.get(id)?.name ?? id).join(" and ");
+}
+
+/** Open a goal's apps: the first in front with the focus, the second beside it. False when one of them cannot be opened. */
+export function openGoal(g: StartGoal): boolean {
+  if (goalMissing(g, openable()).length) return false;
+  const [a, b] = g.open;
+  const first = openView({ appId: a.app, viewId: a.view, params: a.params });
+  if (!first || !b) return !!first;
+  // With three panes there is no room for one more, and "beside" would take the place of the pane just opened: it takes a neighbour's.
+  const cols = columns(layout.peek());
+  const at = cols.findIndex((c) => c.id === first);
+  const full = cols.length >= 3 && !cols.some((c) => c.appId === b.app && c.viewId === b.view);
+  const neighbour = full ? (cols[at + 1] ?? cols[at - 1]) : undefined;
+  if (neighbour) focusedId.value = neighbour.id;
+  openView({ appId: b.app, viewId: b.view, params: b.params, ...(neighbour ? {} : { placement: "beside" as const }) });
+  focusView(first);
+  return true;
+}
+
+const adding = new Map<string, Promise<string | null>>();
+
+/** Add one app that comes with Mini. Null when it is in, else why not, in plain words. Two asks at once are one install. */
+function addApp(id: string): Promise<string | null> {
+  const running = adding.get(id);
+  if (running) return running;
+  const run = (async () => {
+    const e = bundledApps.peek().get(id);
+    if (!e) return "One of its apps does not come with this Mini.";
+    try {
+      const r = await api.install({ kind: "catalog", from: "local", packageId: e.packageId, version: e.version }, { kind: "user", trustFirstParty: true });
+      return r.status === "installed" ? null : `${e.name} needs your review first. Add it from the Library.`;
+    } catch (err) {
+      // Already here (another window, or setup, was quicker): what counts is that it can be opened.
+      await refreshApps().catch(() => {});
+      if (openable().includes(id)) return null;
+      return `${e.name} could not be added. ${err instanceof Error && err.message ? err.message : "Try again."}`;
+    }
+  })().finally(() => adding.delete(id));
+  adding.set(id, run);
+  return run;
+}
+
+/** Add what a goal needs and open it. Null when it is open, else one plain sentence about what stopped it. */
+export async function startGoalNow(g: StartGoal): Promise<string | null> {
+  if (openGoal(g)) return null;
+  await loadBundledApps();
+  const missing = goalMissing(g, openable());
+  announce(`Adding ${goalAdds(g)}.`);
+  const problem = (await Promise.all(missing.map(addApp))).find((p) => p);
+  if (problem) return problem;
+  await refreshApps().catch(() => {});
+  return openGoal(g) ? null : `Mini could not open ${goalApps(g).length > 1 ? "its apps" : "its app"}. Try again.`;
+}
+
+/** Start a goal from a place that is gone by the time it opens (the command bar): what happens is said in toasts. True once it is open. */
+export async function startGoalWithToast(g: StartGoal): Promise<boolean> {
+  const adds = goalAdds(g);
+  if (adds) toast(`Adding ${adds}…`, { icon: "download" });
+  const problem = await startGoalNow(g);
+  if (problem) toast(problem, { icon: "warn", action: "Open the Library", onAction: () => openView({ appId: "core", viewId: "library" }) });
+  return !problem;
+}

@@ -24,6 +24,7 @@ import { canUnfold, pressedAction, rowTarget, unfoldOf, type UnfoldInput } from 
 import { createTalker, type GlanceSaid, type GlanceTalk } from "./glanceTalk";
 import { createGlancePublisher, createSteady, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
+import { wireHandedRoutines } from "./handedRoutines";
 import { broker, wireIsland } from "./islandWire";
 import { hasMenubarWidget, menubarChoices, menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
 import { dnd, dndEnds, dndNow, setDnd, setDndUntil } from "./proactive";
@@ -368,6 +369,7 @@ export function wireGlance(): void {
   wireStainLab();
   wireStatus();
   wireIsland();
+  wireHandedRoutines(); // What a teammate hands over starts the routines that wait for it
   wireWidgets();
   wireMenubarPrefs();
   // Placed widgets refresh only while the popover is on screen and Mini is unlocked, like a hidden or locked top bar.

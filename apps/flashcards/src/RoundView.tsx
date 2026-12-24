@@ -7,6 +7,7 @@ import { CountDone, Counted, useSettled } from "./motion";
 import { useEscape, Words } from "./parts";
 import { answerEntry, type Entry, hadIt, leader, mine, ROUND, type Round, roundProblem, roundRoom, type RoundValue, type Seen, type Table, tableOf } from "./round";
 import { useTeamRoom } from "./teamRoom";
+import { roundPad, roundPress } from "./roundPhone";
 import type { TeamDecks } from "./useTeamDecks";
 import { useWays } from "./useWays";
 import { LeaveWay, WayCards } from "./WaysView";
@@ -16,6 +17,7 @@ const HERE = { round: true };
 const MEET_MS = 1500;
 const NEXT_CARD = { opacity: 0.2 };
 const ONLY_LOOK = new Set(["viewer", "guest"]);
+const chosenSays = (chosen: number, of: number) => `${chosen} of ${of} have chosen.`;
 const listOf = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
 /** `again`: starts another one, for someone who has the deck. */
@@ -57,8 +59,9 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   });
   const next = () => (round && n + 1 < round.cards ? move({ n: n + 1, shown: false }) : move({ over: true }));
   const choose = (i: number) => { if (round && card && !round.shown && !rs.readOnly && i < card.choices.length && i !== pick) void write(() => room?.update(answerEntry(n, me), { tag: round.tag, pick: i })); };
-  // Whoever leaves after the end clears it away, since each keeps what it came to, and before that the last one to go does.
-  const leave = () => { if (read && (read.round.over || !others.length) && !rs.readOnly && rs.status === "live") void team.endRound(id, read.round.tag); onLeave(); };
+  // Whoever leaves after the end clears it away, since each keeps what it came to, and before that the last one to go does:
+  // not one who went again before it was known who else is here.
+  const leave = () => { if (read && (read.round.over || (!others.length && (met || read.round.from === me))) && !rs.readOnly && rs.status === "live") void team.endRound(id, read.round.tag); onLeave(); };
   const more = () => once(async () => { await again?.(); });
 
   // Everyone has chosen: the answer shows by itself. One of them writes it.
@@ -88,6 +91,20 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
     const on = (e: KeyboardEvent) => keys.current(e);
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
+  }, []);
+
+  const starter = !round ? "" : others.find((p) => p.id === leader(round, playing))?.name ?? round.who;
+  // The same card and buttons on the person's own phone while one is paired with this Mini (roundPhone.ts).
+  const onPhone = JSON.stringify(table && round ? roundPad({ round, card, pick, leads, looks: rs.readOnly, starter, had: hadIt(table, n), chosen: chosenSays(chosen, playing.length) }) : null);
+  useEffect(() => { mini.phone?.show(JSON.parse(onPhone)); }, [onPhone]);
+  const pressed = useRef<(id: string) => void>(() => {});
+  pressed.current = (id) => {
+    const what = roundPress(id, n);
+    if (what === "next") { if (leads && (n < 0 || round?.shown)) void next(); } else if (what === "show") { if (leads && round && !round.shown) void move({ shown: true }); } else if (what) choose(what.choose);
+  };
+  useEffect(() => {
+    const stop = mini.phone?.onPress((id) => pressed.current(id));
+    return () => { stop?.(); mini.phone?.show(null); };
   }, []);
 
   const slow = useDelayed(!table);
@@ -127,12 +144,11 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
     );
   }
 
-  const starter = others.find((p) => p.id === leader(round, playing))?.name ?? round.who;
   const top = (
     <header class="review-top">
       <IconButton icon="x" label="Leave the round" shortcut="Esc" onClick={leave} />
       <div class="progress">
-        {n >= 0 && <><div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(n + (round.shown ? 1 : 0)) / round.cards})` }} /></div><span class="num"><Counted text={`${n + 1} of ${round.cards}`} /></span></>}
+        {n >= 0 && <><div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${(n + (round.shown ? 1 : 0)) / round.cards})` }} /></div><span class="num" aria-hidden="true"><Counted text={`${n + 1} of ${round.cards}`} /></span><span class="sr-only">{`Card ${n + 1} of ${round.cards}`}</span></>}
       </div>
       <PresenceStack peers={others} />
     </header>
@@ -157,6 +173,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   const { shown } = round, had = hadIt(table, n);
   return (
     <div class="review">
+      <h1 class="sr-only">{`Live round: ${name}`}</h1>
       {top}
       <section class="stage round-stage" ref={stage} key={at} tabIndex={-1} aria-label="Card">
         <div class="side" data-size={card.front.length <= 28 ? "l" : card.front.length <= 120 ? "m" : "s"}><Words lines>{card.front}</Words></div>
@@ -177,7 +194,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
         <div class="round-line" ref={go}>
           <p role="status" class={shown ? "" : "muted"}>
             {shown ? [pick === undefined ? "" : pick === card.right ? "You had it." : "Not this time.", had].filter(Boolean).join(" ")
-              : rs.readOnly ? "You can look here." : pick === undefined && !others.length ? "Choose the answer." : `${chosen} of ${playing.length} have chosen.`}
+              : rs.readOnly ? "You can look here." : pick === undefined && !others.length ? "Choose the answer." : chosenSays(chosen, playing.length)}
           </p>
           {leads ? (shown ? <Button kind="primary" onClick={next}>{n + 1 < round.cards ? "Next card" : "Finish"}</Button> : <Button onClick={() => move({ shown: true })}>Show the answer</Button>)
             : shown && <span class="muted">{`${starter} goes on to the next card.`}</span>}

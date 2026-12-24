@@ -23,9 +23,12 @@ describe("built-ins", () => {
 
   it("has the eight shortcuts with the real intent and the Browser's default search engine", () => {
     expect(LASSO_KEY).toBe("lasso");
-    expect(BUILTIN_ACTIONS.map((a) => a.label)).toEqual(["Summarize", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Ask the Agent", "Add to People"]);
+    expect(BUILTIN_ACTIONS.map((a) => a.label)).toEqual(["Summarize", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Send to…", "Ask the Agent", "Add to People"]);
     // "Save to Notes" opens Notes' sheet; nothing is saved until the person presses Save there.
     expect(get("save-note").run).toEqual({ kind: "intent", intent: "share.text", handler: "dev.mini.notes/view:capture" });
+    // Send to… asks which app, each time.
+    expect(get("send-to").run).toEqual({ kind: "intent", intent: "share.text", choose: true });
+    expect(parsePrefs(serializePrefs(DEFAULT_PREFS))).toEqual(DEFAULT_PREFS);
     expect(get("search").run).toEqual({ kind: "url", template: "https://duckduckgo.com/?q={text}" });
     expect(get("copy").run).toEqual({ kind: "copy" });
     expect(get("ask-agent")).toMatchObject({ on: "any", run: { kind: "prompt", template: "{text}", answer: "agent" } });
@@ -64,7 +67,7 @@ describe("parsePrefs", () => {
     expect(parsePrefs({ enabled: "yes", answer: "elsewhere" })).toMatchObject({ enabled: true, answer: "panel" });
   });
   it("drops malformed actions and keeps the good ones", () => {
-    const p = parsePrefs({ known: ["summarize", "translate", "explain", "copy", "search", "save-note", "ask-agent", "add-person"], actions: [
+    const p = parsePrefs({ known: ["summarize", "translate", "explain", "copy", "search", "save-note", "send-to", "ask-agent", "add-person"], actions: [
       { id: "a", label: "A", icon: "star", on: "any", run: { kind: "prompt", template: "t {text}", answer: "agent" } },
       { id: "b", label: "", run: { kind: "copy" } },
       { id: "", label: "B", run: { kind: "copy" } },
@@ -107,7 +110,7 @@ describe("parsePrefs", () => {
   });
   it("keeps built-ins the person has not removed and appends ones from a later version", () => {
     const kept = parsePrefs({ known: ["summarize", "copy"], actions: [{ id: "copy", label: "Copy it", builtin: true, run: { kind: "copy" } }] });
-    expect(ids(kept)).toEqual(["copy", "translate", "explain", "search", "save-note", "ask-agent", "add-person"]);
+    expect(ids(kept)).toEqual(["copy", "translate", "explain", "search", "save-note", "send-to", "ask-agent", "add-person"]);
     expect(kept.actions[0]?.label).toBe("Copy it");
     expect(kept.actions[0]?.builtin).toBe(true);
     // Summarize was known and is absent: removed on purpose, so it stays removed.
@@ -359,7 +362,7 @@ describe("newAction, moveAction, restoreBuiltins", () => {
     const mine = newAction([]);
     const p: LassoPrefs = { enabled: true, answer: "agent", actions: [{ ...get("copy"), label: "Edited", enabled: false }, mine, { ...get("search") }, get("ask-agent")] };
     const out = restoreBuiltins(p);
-    expect(ids(out)).toEqual(["summarize", "translate", "explain", "copy", mine.id, "search", "save-note", "ask-agent", "add-person"]);
+    expect(ids(out)).toEqual(["summarize", "translate", "explain", "copy", mine.id, "search", "save-note", "send-to", "ask-agent", "add-person"]);
     expect(out.actions.find((a) => a.id === "copy")).toEqual(get("copy"));
     expect(out.answer).toBe("agent");
     expect(restoreBuiltins(out)).toEqual(out);

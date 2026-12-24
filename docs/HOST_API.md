@@ -32,7 +32,7 @@ The standard restrictions on scoped tokens still apply. Read again when support 
 | `globalShortcuts` | Boolean or `null` while the backend probe is pending. An individual chord may still be taken. |
 | `notifications` | OS permission state of `authorized`, `denied`, `unknown` or `unavailable`. User and organization settings still apply. |
 | `tray` | Whether the current desktop supports a tray icon. |
-| `screenCapture` | Whether a picture of the whole screen can be taken for the menu bar window's box (macOS, and Linux on X11). It is taken only when the person presses for it; no app, agent or page can ask for one. |
+| `screenCapture` | Whether a picture of the whole screen can be taken for the menu bar window's box (macOS, and Linux on X11; on Windows it says no while pictures wait in Labs there, `labs.winpicture`). It is taken only when the person presses for it; no app, agent or page can ask for one. |
 | `browser` | Built-in `engine` (`webKitGtk`, `wkWebView`, `webView2`) and boolean flags `fullPageCapture`, `jpegCapture`, `siteBlocking`, `projectStores`, `clearProjectStore`. |
 
 ## Accounts (portal connections)

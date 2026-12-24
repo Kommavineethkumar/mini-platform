@@ -383,6 +383,6 @@ describe("what a fresh pair of eyes found", () => {
     expect(asked.map((q) => q.prompt)).toEqual([expect.stringContaining('I\'m at your stop point before "ClickHouse"')]);
     expect(run.tune).toMatchObject({ spendNext: 5 });
     expect(conversation.tune).toEqual({ gates: [{ from: "orders", to: "reader", title: "Reader" }], spendAt: 5 });
-    expect(again.heard(0) + JSON.stringify(again.seen[0].messages)).toContain('before \\\"Reader\\\"');
+    expect(again.heard(0) + JSON.stringify(again.seen[0].messages)).toContain('before \\"Reader\\"');
   });
 });

@@ -58,6 +58,15 @@ it("starts closed, stays open once opened, shows five and then the rest, and ope
   expect(rows()[0]?.textContent).toContain("Ben · Studio · To do");
   await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Show 3 more")?.click(); });
   expect(rows()).toHaveLength(8);
+  // The button went with its press: the keyboard is on the first task it showed, and the arrows go on from there.
+  expect(document.activeElement).toBe(rows()[5]);
+  const press = (key: string) => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  press("ArrowDown");
+  expect(document.activeElement).toBe(rows()[6]);
+  press("Home");
+  expect(document.activeElement).toBe(rows()[0]);
+  press("ArrowUp");
+  expect(document.activeElement).toBe(rows()[0]);
   await act(async () => { rows()[7]?.click(); });
   expect(on.openView).toHaveBeenCalledExactlyOnceWith({ view: "main", params: { task: "Task 7" } });
 });

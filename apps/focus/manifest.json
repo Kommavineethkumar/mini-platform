@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.16.0",
+  "version": "0.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -44,7 +44,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "See what is next on your Schedule, list your Board tasks, and move a task to done when you press for it"
+      "reason": "See what is next on your Schedule, suggest what to focus on from today's plan in Capital and your Board tasks, and when you press for it move a task to done, tick a to-do in its note or add a line to the note a block came from"
     },
     {
       "id": "schedule",
@@ -345,6 +345,110 @@
       "output": {
         "type": "object",
         "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.together.times.v1",
+      "title": "Keep my times to focus together",
+      "description": "Focus hands over the times to focus together that the person said they are in for, so that the island can say when one begins. Nothing starts by itself.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "times": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "integer"
+                },
+                "end": {
+                  "type": "integer"
+                },
+                "words": {
+                  "type": "string"
+                },
+                "others": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ]
+            }
+          },
+          "place": {
+            "type": "string",
+            "description": "The team or project they were planned in."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "times"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "times": {
+            "type": "integer"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.together.due.v1",
+      "title": "A time to focus together begins",
+      "description": "Scheduled wake-up that says in the island that a planned time begins, with Start on it. Safe to run more than once.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "shown": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.together.start.v1",
+      "title": "Start the planned focus time",
+      "description": "Start your own block for a time to focus together that has begun and that you said you are in for. It ends when everyone's does.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "integer",
+            "description": "When the time began, in milliseconds since 1970."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "start"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "object"
+          }
+        }
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -772,7 +876,7 @@
       "key": "labsPlannedNext",
       "type": "boolean",
       "title": "Labs: Start what you planned",
-      "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today on the Team board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Team board nothing is shown. Off by default; also in Settings › Labs.",
+      "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today on the Team board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. After a block for to-dos from your notes, each can be ticked in its note with one press, with an undo, or opened there. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Team board nothing is shown. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
