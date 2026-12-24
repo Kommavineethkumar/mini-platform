@@ -51,10 +51,11 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   if (!settings.current.keepRecent) void host.forgetRecent();
 
   mini.on("settings", (s: Record<string, unknown>) => {
-    const kept = settings.current.keepRecent;
+    const { keepRecent: kept, keepCount: many } = settings.current;
     settings.current = readSettings(s);
     // Turned off: what was kept is deleted at once.
     if (kept && !settings.current.keepRecent) void host.forgetRecent();
+    else if (settings.current.keepCount < many) void host.trimRecent?.(settings.current.keepCount);
     shortcut = { ...shortcut, accelerator: settings.current.shortcut };
     void ctl.refreshChoice();
     session.refresh();

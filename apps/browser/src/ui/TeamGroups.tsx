@@ -1,14 +1,17 @@
 // The tab groups the team shares, above the pages on the Team side of Read later: who shared each, how many pages it has, the pages
 // themselves when the row is opened up, and one press that opens the set as a tab group here. The rules are in core/teamGroups.ts, the
-// changes in ../teamGroups.ts.
+// changes in ../teamGroups.ts. A page can be picked with its star, and a picked page can be marked as the one the team goes with
+// (../teamPicks.ts).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
 import { Button, Dialog, Icon, IconButton, useListMotion } from "@mini/kit";
 import { sitesWords, type TeamGroupRow } from "../core/teamGroups";
 import { teamPageName } from "../core/teamPages";
+import { groupPickWords, pickCount, pickedWords } from "../core/teamPicks";
 import { useOcclusion } from "../tabActions";
 import { askTeamGroup, followed, openTeamGroup, openTeamGroupPage, removeTeamGroupPage, seeTeamGroups, shareGroupRows, stopTeamGroup } from "../teamGroups";
-import { teamGroups, teamPlace } from "../teamPages";
+import { teamGroups, teamPicks, teamPlace } from "../teamPages";
+import { choosePage, pickPage } from "../teamPicks";
 import { SiteTile, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import { addedWords } from "./teamWords";
@@ -17,7 +20,7 @@ import "./TeamPages.css";
 const count = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;
 
 export function TeamGroups({ viewerId, heading }: { viewerId?: string; heading: RefObject<HTMLSpanElement> }) {
-  const rows = teamGroups.value, { readOnly } = teamPlace.value;
+  const rows = teamGroups.value, picks = teamPicks.value, { readOnly } = teamPlace.value;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [stopping, setStopping] = useState<TeamGroupRow | null>(null);
   const [problem, setProblem] = useState("");
@@ -54,8 +57,8 @@ export function TeamGroups({ viewerId, heading }: { viewerId?: string; heading: 
       {problem && <p role="alert">{problem}</p>}
       <ul ref={list} class="hist-rows">
         {rows.map((x) => {
-          const shown = open.has(x.id), here = !!followed(x.id), more = shareGroupRows.value.get(x.id);
-          const about = [addedWords(x, now), count(x.pages.length), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ");
+          const shown = open.has(x.id), here = !!followed(x.id), more = shareGroupRows.value.get(x.id), picked = picks[x.id], chosen = picked?.chosen;
+          const about = [addedWords(x, now), count(x.pages.length), groupPickWords(x, picked), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ");
           return (
             <li key={x.id} data-flip-key={x.id} class="tg-item">
               <div class="hist-row rl-row tp-row">
@@ -70,20 +73,28 @@ export function TeamGroups({ viewerId, heading }: { viewerId?: string; heading: 
                 <div class="tg-pages">
                   <ul>
                     {x.pages.map((p) => {
-                      const name = teamPageName(p);
+                      const name = teamPageName(p), at = picked?.pages[p.id], n = pickCount(at), isChosen = chosen?.page === p.id;
+                      const chosenBy = isChosen ? `Chosen by ${chosen.mine ? "you" : chosen.by.name || "someone"}` : "";
                       return (
-                        <li key={p.id}>
-                          <button type="button" class="lnk tg-lnk" onKeyDown={rowKey} title={p.url} onClick={() => void openTeamGroupPage(x, p.url)}>
+                        <li key={p.id} class={isChosen ? "tg-chosen" : undefined}>
+                          <button type="button" class="lnk tg-lnk" onKeyDown={rowKey} title={[p.url, `Shared by ${p.mine ? "you" : p.by.name || "a teammate"}`, chosenBy, pickedWords(at)].filter(Boolean).join("\n")} onClick={() => void openTeamGroupPage(x, p.url)}>
                             <SiteTile url={p.url} title={name} />
                             <span class="ti" dir="auto">{name}</span>
-                            <span class="ho">{[p.mine ? "You" : p.by.name || "A teammate", placeOf(p.url, name)].filter(Boolean).join(" · ")}</span>
+                            {isChosen && <span class="tg-mark"><Icon name="check" size={12} />{chosenBy}</span>}
+                            <span class="ho">{[pickedWords(at) || (p.mine ? "You" : p.by.name || "A teammate"), placeOf(p.url, name)].filter(Boolean).join(" · ")}</span>
                           </button>
+                          {!readOnly && (n > 0 || isChosen) && (
+                            <Button size="sm" kind="ghost" label={isChosen ? `Undo choosing ${name}` : `Choose ${name} for the team`} title={isChosen ? undefined : "Mark as the one the team goes with"}
+                              onClick={(e) => { if (isChosen && !n) (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>(".tg-star")?.focus(); void change(() => choosePage(x.id, isChosen ? null : p.id)); }}>{isChosen ? "Undo" : "Choose"}</Button>
+                          )}
+                          {!readOnly && <Button size="sm" kind="ghost" class="tg-star" icon="star" pressed={!!at?.mine} label={`Pick ${name}`} title={at?.mine ? "Take back your pick" : "Pick it for the team to see"} onClick={() => void change(() => pickPage(x.id, p.id, !at?.mine))}>{n || ""}</Button>}
                           {p.mine && !readOnly && <IconButton icon="x" size={12} label={`Remove ${name} for everyone`} title="Remove for everyone" onClick={() => void change(() => removeTeamGroupPage(x.id, p.id))} />}
+                          {!p.mine && !readOnly && x.pages.some((q) => q.mine) && <span class="tg-gap" aria-hidden="true" />}
                         </li>
                       );
                     })}
                   </ul>
-                  <p class="muted">{here ? "Pages teammates add come to your group as sleeping tabs. Pages you open in it stay yours until you share them." : x.pages.length ? "Opening the group adds these as sleeping tabs. Teammates aren’t told." : "Nobody has a page in this group now."}</p>
+                  <p class="muted">{here ? "Pages teammates add come to your group as sleeping tabs. Pages you open in it stay yours until you share them. A star shows the team your pick." : x.pages.length ? "Opening the group adds these as sleeping tabs, and nobody is told. A star shows the team your pick." : "Nobody has a page in this group now."}</p>
                   {!readOnly && (more || x.mine) && (
                     <div class="tg-acts">
                       {more && <Button size="sm" kind="ghost" icon="plus" onClick={() => askTeamGroup(x.id)}>{more}</Button>}

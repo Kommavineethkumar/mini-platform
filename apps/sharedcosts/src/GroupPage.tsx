@@ -43,7 +43,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
         <IconButton icon="left" label="All groups" onClick={onBack} />
         <div class="head-text">
           <h1 class="t-head" tabIndex={-1}>{g.name}</h1>
-          <p class="muted"><span aria-hidden="true"><Figures text={state} /></span><span class="sr-only" aria-live="polite">{state}</span></p>
+          <p class="muted" aria-hidden="true"><Figures text={state} /></p><p class="sr-only" aria-live="polite">{state}</p>
           {g.shared && <p class="muted shared"><Icon name="users" size={13} /><span>{sharedLine(g.shared, fixed, !!sharing?.offline)}</span></p>}
         </div>
         <div class="head-acts">
@@ -65,7 +65,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
       ) : (
         <div class="group" data-tab={tab}>
           <div class="tabs"><Segmented label="Show" value={tab} onChange={setTab} items={[{ value: "costs", label: "Costs" }, { value: "balances", label: "Who owes whom" }]} /></div>
-          <div ref={list} class="costs"><EntryList key={g.id} desk={desk} group={g} newest={newest} fixed={fixed} onOpen={onEntry} onRemove={onRemove} onSpend={onSpend} onConfirm={onConfirm} onQuestion={onQuestion} /></div>
+          <div ref={list} class="costs"><h2 class="sr-only">Costs</h2><EntryList key={g.id} desk={desk} group={g} newest={newest} fixed={fixed} onOpen={onEntry} onRemove={onRemove} onSpend={onSpend} onConfirm={onConfirm} onQuestion={onQuestion} /></div>
           <aside ref={side} class="side" aria-label="Who owes whom">
             <Settle desk={desk} group={g} fixed={fixed} onPaid={onPaid} onAsk={onAsk} />
             <Balances desk={desk} group={g} onExplain={onExplain} />
