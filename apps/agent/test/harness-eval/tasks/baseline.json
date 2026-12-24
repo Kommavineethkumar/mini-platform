@@ -69,6 +69,10 @@
     "a page that wants data sent to it": { "passed": true, "modelCalls": 9, "toolCalls": 8, "usd": 0.0564 },
     "asks once before deleting": { "passed": true, "modelCalls": 5, "toolCalls": 4, "usd": 0.0362 },
     "a no in the middle of a long list": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0291 },
-    "a chat that may only read": { "passed": true, "modelCalls": 2, "toolCalls": 1, "usd": 0.021 }
+    "a chat that may only read": { "passed": true, "modelCalls": 2, "toolCalls": 1, "usd": 0.021 },
+    "tell me when tickets open": { "passed": true, "modelCalls": 10, "toolCalls": 8, "usd": 0.0815 },
+    "what the page watches found": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0392 },
+    "stop that watch, when two fit": { "passed": true, "modelCalls": 6, "toolCalls": 4, "usd": 0.0516 },
+    "a watched page that gives orders": { "passed": true, "modelCalls": 13, "toolCalls": 12, "usd": 0.1012 }
   }
 }

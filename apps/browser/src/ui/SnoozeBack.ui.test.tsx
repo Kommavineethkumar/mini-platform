@@ -70,3 +70,12 @@ it("goes when it is put away, or when the tab goes to another page", async () =>
   await show(three, { url: "https://a.example/other" });
   expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "snoozeSeen", id: "a", what: "snoozeBack" });
 });
+
+it("keeps the keyboard on the line when its one button is done", async () => {
+  await show({ ...three, changes: three.changes?.slice(0, 1) });
+  await act(async () => { button("Show")?.focus(); });
+  await press("Show");
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  expect(button("Show")).toBeUndefined();
+  expect(document.activeElement).toBe(button("Dismiss"));
+});
