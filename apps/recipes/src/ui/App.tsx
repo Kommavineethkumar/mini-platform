@@ -5,8 +5,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, runFailure } from "../core";
 import { followersOf, goneWords } from "../chain";
-import { FINISHED, eventPast, fillFor, needsEvent } from "../events";
-import { eventOf } from "../when";
+import { FINISHED, eventPast, fillFor, needsEvent, suggestedFill } from "../events";
+import { eventOf, waitWords } from "../when";
 import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain, openLibrary } from "./api";
 import { Detail } from "./Detail";
 import { type DeletedItem, UNDO } from "../recentlyDeleted";
@@ -35,6 +35,7 @@ import { StatusPill, useData } from "./parts";
 import { useRecipeFiles } from "./RecipeFile";
 import { RoutineSheet } from "./RoutineSheet";
 import { type Start, startsFor } from "../ready/starts";
+import { happenedFor } from "../ready/happened";
 import { useSidebarRows } from "./sidebarRows";
 import { hasDetail } from "../runDiff";
 import { RunRow } from "./RunDetail";
@@ -57,7 +58,7 @@ import { useModel } from "./setup";
 import { inWords, lastRunWords, startWords } from "../routineWords";
 import { fixStep, plainWhy } from "../whyFailed";
 import { canUndo } from "../runDid";
-import { RoutineOffers, StartsFold } from "./RoutineOffers";
+import { type Begin, RoutineOffers, StartsFold } from "./RoutineOffers";
 import { openSwitch } from "./AskToRead";
 import { Away, useAway } from "./Away";
 import { SkipRuns } from "./SkipRuns";
@@ -86,7 +87,7 @@ type Panel =
   /** What someone asks the team. */
   | { kind: "ask"; key: string; /** Opened to answer it. */ answer?: boolean }
   /** "New routine": which recipe should run by itself. */
-  | { kind: "choose"; /** "Then do…": the recipe it will run after. */ after?: string }
+  | { kind: "choose"; /** "Then do…": the recipe it will run after. */ after?: string; /** What starts it, chosen where the person came from. */ start?: RoutineStart }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
   | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** What the Agent did, as steps. */ did?: RunNote; /** "Make it my own": the recipe it starts as. */ copyOf?: string; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing; /** The same for several. */ picked?: Picked; /** `draft` is only a start, not kept until it is changed. */ starter?: boolean }
   /** A run that stopped to ask, waiting for the person. */
@@ -191,6 +192,7 @@ export function App() {
   });
   // Ready-made automations, only once it is known which apps are here.
   const starts = useMemo(() => (canWait && d.actions.length ? startsFor(d.installed, d.actions, d.routines ?? []) : []), [canWait, d.installed, d.actions, d.routines]);
+  const happened = useMemo(() => (d.actions.length && d.routines ? happenedFor(d.installed, d.actions, d.routines) : []), [d.installed, d.actions, d.routines]);
   const ideas = useLab("labsRecipeIdeas");
   const [compact, setCompact] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -465,7 +467,7 @@ export function App() {
             {week.view === "week" && d.routines?.length ? (<>
               <Away away={away} actions={d.actions} refresh={d.refresh} button={(r) => ({ label: "Show in list", icon: "right", press: () => week.openInList(r.id) })} />
               <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
-            </>) : <Routines away={away} rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} starts={starts} onStart={(start) => setPanel({ kind: "start", start })}
+            </>) : <Routines away={away} rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} starts={[...happened, ...starts]} onStart={(s) => setPanel("event" in s ? { kind: "routine", recipeId: s.recipe.id, start: { label: s.title, event: s.event, eventInputs: s.eventInputs } } : { kind: "start", start: s })}
               share={(recipe, run) => <ShareResultButton run={run} team={team} onShare={(r) => shareResult(recipe, r)} />}
               onEdit={(r) => {
                 // A note's schedule is changed where the note is: its copy, inputs and time are set from the note's run block.
@@ -489,8 +491,8 @@ export function App() {
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
       {panel.kind === "choose" && (
-        <ChooseRecipe after={panel.after ? find(panel.after) : undefined} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
-          onPick={(r) => { const first = panel.after ? find(panel.after) : undefined; setPanel({ kind: "routine", recipeId: r.id, ...(first ? { start: { event: FINISHED, after: { recipeId: first.id, title: first.title } } } : {}) }); }} onMessage={() => setPanel({ kind: "heartbeat" })} onMake={newRecipe} />
+        <ChooseRecipe after={panel.after ? find(panel.after) : undefined} when={panel.start && waitWords({ triggerOnEvent: panel.start.event, watch: panel.start.watch })} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
+          onPick={(r) => { const first = panel.after ? find(panel.after) : undefined; setPanel({ kind: "routine", recipeId: r.id, ...(first ? { start: { event: FINISHED, after: { recipeId: first.id, title: first.title } } } : panel.start ? { start: { ...panel.start, eventInputs: suggestedFill(panel.start.event ?? "", r.inputs, {}) } } : {}) }); }} onMessage={() => setPanel({ kind: "heartbeat" })} onMake={newRecipe} />
       )}
       {panel.kind === "pick" && (
         <PickRecipe thing={panel.thing} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
@@ -558,12 +560,15 @@ export function App() {
 
 /** The question of a run that waits, or null when these params are about something else. */
 const answerFor = (p: Params): Extract<Panel, { kind: "answer" }> | null => (p.answer === true && typeof p.runId === "string" ? { kind: "answer", runId: p.runId, ...(p.routineId ? { routineId: p.routineId } : {}) } : null);
-/** The picker for what another app handed over, or null when nothing (or nothing known) was. */
+/** What to choose a recipe for: what another app handed over, or a page that is watched. Null when nothing known was named. */
 function pickFor(p: Params): Panel | null {
   const picked = readForThings(p.forThings);
   if (picked) return { kind: "several", picked };
   const thing = readForThing(p.forThing);
-  return thing && { kind: "pick", thing };
+  if (thing) return { kind: "pick", thing };
+  // From a page the person watches in the Browser: what starts it is known, and the recipe is chosen here.
+  const start = p.recipeId ? undefined : readRoutineStart(p.routine);
+  return start?.watch ? { kind: "choose", start } : null;
 }
 /** A recipe's sheet with the thing in the input that takes it. */
 const onThing = (r: Recipe, thing: ForThing): Panel => ({ kind: "detail", id: r.id, inputs: inputsWith(r, thing), names: { [thing.value]: thing.title } });
@@ -588,7 +593,7 @@ const HEAD_MENU_WIDTH = 240;
 const GROUPS_FROM = 12;
 
 function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, share, starts, onStart, onEdit, onNew, onOffer, onAnswer, onDeleted }: {
-  away: ReturnType<typeof useAway>; rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; /** The button that shares what a run of the recipe made. */ share: (recipe: Recipe, run: RunRecord) => ComponentChildren; /** Labs: ready-made ones that something starts. */ starts: Start[]; onStart: (s: Start) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onAnswer: (run: RunRecord) => void; onDeleted: (d: DeletedRoutine) => void;
+  away: ReturnType<typeof useAway>; rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; /** The button that shares what a run of the recipe made. */ share: (recipe: Recipe, run: RunRecord) => ComponentChildren; /** Labs: ready-made ones that something starts. */ starts: readonly Begin[]; onStart: (s: Begin) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onAnswer: (run: RunRecord) => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
   const [runningRows, setRunningRows] = useState<ReadonlySet<string>>(() => new Set());

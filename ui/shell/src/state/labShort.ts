@@ -332,12 +332,16 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   lookcloser: "Opens a widget large, with every row and its numbers.",
   calmboard: "Softens the widgets that say the same as when you last looked.",
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
+  weekahead: "Says how full each day of your week is, what is due and what does not fit.",
   // Terminal
   sessionnote: "Keep what you ran as a note, after you have looked it over.",
   termsetups: "Save your open tabs and folders, and open them again in one press.",
   scripts: "Lists what your project can run, and runs the one you pick.",
+  notesteps: "Opens a note's commands as steps, and shows how each one went.",
   repeatrun: "Runs a command again each time you save, until you stop it.",
   termsay: "A command from plain words, and plain words for a command that failed.",
+  runtime: "Says about how long a command still takes, and puts one on your Schedule for later.",
+  termcard: "How the last command went, its table in Tables, or the run in Notes.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
   coversecrets: "Covers what looks like keys and passwords while you share your screen.",
@@ -437,7 +441,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   linecomments: "Comment on a line of a file, and see what your team said there.",
   edittogether: "Type in one text file with your team, at the same time.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
-  commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
+  commitfiles: "Read what changed since your last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Widgets
@@ -459,6 +463,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   pointSets: "A short agenda to begin with, and your own sets of points to use again.",
   workhours: "Offers you time only in the hours and on the days you work, without your lunch.",
+  daysaway: "Lists what falls in your days off, with one press to sort out each thing.",
   catchUp: "What your meetings of the last two weeks decided, with what is new to you marked.",
   findSaid: "Search in Schedule also finds decisions and next steps written down in meetings.",
   nextSteps: "What you said you would do, over all of your meetings, in one list to tick off.",
@@ -480,6 +485,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   printnote: "Prints the open note, or saves it as a PDF, on a clean page.",
   teamnote: "One note a day that everyone in the team writes in.",
   // Files
+  copyacross: "Copies a file or folder to another workspace, and says what stays behind.",
   foldercheckpoint: "Keeps a copy of a folder, so you can see what changed and put it back.",
 };
 

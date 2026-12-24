@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
 import { keepAsk, type Loss } from "../core/app/keeps";
 import { MAX_NEWS } from "../core/app/news";
-import { lossesIn, newsToTell } from "../core/published";
+import { givenVersion, lossesIn, newsToTell } from "../core/published";
 import type { Draft } from "../core/types";
 import { LossNote } from "./LossNote";
 import { forLocalInstall, randomHex } from "./PublishMenu";
@@ -36,6 +36,8 @@ export function ShareButton(p: ShareButtonProps) {
   /** People have an earlier version: what is new in this one, and what they would stop seeing, before anything is packed. */
   const [next, setNext] = useState<{ losses: Loss[]; asked: string[] } | null>(null);
   const [text, setText] = useState("");
+  /** What the person wrote themselves, and in which app: kept until a version goes out with it, whatever stops this one. */
+  const wrote = useRef<{ project?: string; text: string } | null>(null);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
   // The check reads one version of one app: when that changes, what it was going to share is no longer what is on screen.
@@ -56,12 +58,12 @@ export function ShareButton(p: ShareButtonProps) {
     return () => window.removeEventListener("focus", back);
   }, []);
 
-  /** The version people were last given by Share, or as a file; Publish looks at the one in this Mini. */
-  const theirs = p.draft.sent?.find((x) => x.out?.includes("shared") || x.out?.includes("file"));
+  /** The version people were last given by Share, or as a file, or that waits for their admin; Publish looks at the one in this Mini. */
+  const theirs = givenVersion(p.draft);
   const start = async (sure = false) => {
     if (working) return;
     const news = newsToTell(p.draft, theirs);
-    if (news && !sure) { setText(news.text); setNext({ losses: lossesIn(p.draft, theirs), asked: news.asked }); return; }
+    if (news && !sure) { setText(wrote.current?.project === p.draft.projectId ? wrote.current?.text ?? news.text : news.text); setNext({ losses: lossesIn(p.draft, theirs), asked: news.asked }); return; }
     setNext(null);
     run.current?.abort();
     const ctl = new AbortController();
@@ -82,6 +84,7 @@ export function ShareButton(p: ShareButtonProps) {
       const out = await sendingOf(d, forLocalInstall(d, (p.hex ?? randomHex)()), true, news ? { text, before: news.before } : undefined);
       if (ctl.signal.aborted) return;
       p.keep(out.draft);
+      wrote.current = null;
       away.current = true;
       p.share({ appId: out.draft.id, version: out.draft.version, name: out.draft.name || "Your app", base64: out.base64, records: out.records });
     } catch (e) {
@@ -108,7 +111,7 @@ export function ShareButton(p: ShareButtonProps) {
           </>}>
           <div class="bd-share-next">
             {next.losses.length > 0 && <LossNote losses={next.losses} />}
-            <TextArea label="What is new in it? (optional)" value={text} rows={3} maxLength={MAX_NEWS} onInput={setText} placeholder="For example: you can give each task a due date"
+            <TextArea label="What is new in it? (optional)" value={text} rows={3} maxLength={MAX_NEWS} onInput={(v) => { wrote.current = { project: p.draft.projectId, text: v }; setText(v); }} placeholder="For example: you can give each task a due date"
               hint="People who have the app read this once at its top, after they update." />
             {next.asked.length > 0 && <div class="muted small"><p>What you asked for since the version they have. Only you see this:</p><ul>{next.asked.map((a, i) => <li key={i}>{a}</li>)}</ul></div>}
           </div>

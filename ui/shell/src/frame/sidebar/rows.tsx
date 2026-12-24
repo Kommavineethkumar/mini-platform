@@ -130,6 +130,8 @@ function Meta({ v }: { v: RowView }) {
 
 export interface MenuAt {
   e: SbEntry; x: number; y: number; snooze?: boolean;
+  /** On a project's Contents page: the project the row is of, when that need not be the one the sidebar shows. */
+  project?: string;
   /** With `snooze`: the "Pick a time…" panel (SnoozePicker.tsx) in place of the four choices. */
   pick?: boolean;
   /** Rooms with the Kin lab on, for a row that has kin: the menu offers "Show related" (or "Hide related" when it is shown). */
@@ -239,7 +241,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
           }}>
           {whole ? <EntryIcon e={e} agentMark={v.agentMark} sharing={v.sharing} /> : <span class="sb-fw" style={FAR_ICON} />}
           {live ? <span class="sb-two"><span class="t sb-head" dir="auto">{live.head}</span><span class="sb-live">{live.line}</span></span> : <span class="t" dir="auto">{e.title}</span>}
-          {whole && v.detail !== "" && !(live && !run) && <span class="sb-sub">{v.detail}</span>}
+          {whole && v.detail !== "" && !(live && !run) && <span class="sb-sub" dir="auto">{v.detail}</span>}
           {whole && <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{away && <WindowGlyph />}<Meta v={v} /></span>}
         </button>
         {whole && <span class="sb-hov">
@@ -510,7 +512,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const dangerActs = shownActs.filter((a) => a.destructive);
   const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
   // Projects (labs.projects): out of the project the sidebar shows, or into one.
-  const inProject = projectMenuFor([e], m), toTeam = shareRowMenu(e);
+  const inProject = projectMenuFor([e], m), toTeam = shareRowMenu(e, m.project);
   // Pages across workspaces (labs.pagesacross): to another of the person's workspaces.
   useAcross();
   const across = acrossMenuFor([e], m);

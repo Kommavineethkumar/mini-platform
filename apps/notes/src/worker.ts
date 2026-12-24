@@ -13,6 +13,7 @@ import { decisionOrigin } from "./board/origin";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
 import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
+import { wayOfCreate } from "./capture/keptWay";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { readsEchoes } from "./about/echoes";
@@ -34,6 +35,7 @@ import { NOTE_GONE, ONLY_READ, addedLines, linesHint, markOf, takeOut, undoAppen
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
+import { addBeside, findBeside, undoBeside, type BesideStore } from "./beside/serve";
 import { exportAll, importAdd, importCheck, importUndo, type BringStore } from "./bring/serve";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
@@ -519,6 +521,15 @@ const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
   publish: () => publishSidebar(ctx),
 });
 
+/** How "Take notes beside this" reads and changes a note (beside/serve.ts): through the update action, only while it is as it was read. */
+const besideStore = (ctx: WorkerCtx): BesideStore => ({
+  read: async (id) => (await kv.get(ctx, id, ctx.context.workspace)) ?? null,
+  write: async (note, text) => {
+    try { await worker["notes.update.v1"]({ id: note.id, text, expectedUpdatedAt: note.updatedAt, expectedWorkspace: ctx.context.workspace }, ctx); return true; }
+    catch (e) { if ((e as Error)?.message === CHANGED_SINCE) return false; throw e; }
+  },
+});
+
 /** What bringing notes in and taking all of them out reads and writes through (bring/serve.ts). */
 const bringStore = (ctx: WorkerCtx): BringStore => ({
   each: async (look) => eachWindow(manyReader(ctx), await opening(ctx), (rows) => look(rows.map((row) => row.value).filter(isNote))),
@@ -575,6 +586,13 @@ async function chosenNote(ctx: WorkerCtx, id: unknown): Promise<Note | null> {
   return n && !isTrashed(n) && typeof n.text === "string" ? n : null;
 }
 
+/** The notes that what was typed in "Choose what it shows…" finds, as a search does, best first. */
+const FOUND_NOTES = 50;
+async function foundNotes(ctx: WorkerCtx, typed: string): Promise<Note[]> {
+  const ids = (await search(ctx, typed.slice(0, 200), FOUND_NOTES)).map((h) => h.id), got = await manyReader(ctx)(ids.map((id) => KEY_PREFIX + id));
+  return ids.map((id) => got.get(KEY_PREFIX + id)).filter((n): n is Note => isNote(n) && !isTrashed(n) && typeof n.text === "string");
+}
+
 /** The live notes among one window's rows. */
 const liveIn = (rows: Row[]): Note[] => rows.map((row) => row.value).filter((n): n is Note => isNote(n) && !isTrashed(n) && typeof n.text === "string");
 
@@ -616,6 +634,9 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
+    // The way back to what an app made it of. Never a reason for the note not to be there.
+    const way = wayOfCreate(input, ctx.actor);
+    if (way) try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); }
     await publishSidebar(ctx);
     return { id: note.id, note: view(note), undo: undoCreate(note) };
   },
@@ -841,11 +862,12 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
 
   /** What "Choose what it shows…" offers for that widget: the notes edited last that have open to-dos, and the one chosen now. */
   async "notes.widget.todoNotes.v1"(input, ctx) {
-    const today = dayOf(new Date());
-    const [{ todos }, one] = [await recentTodos(ctx, today), await chosenNote(ctx, input?.note)];
+    const today = dayOf(new Date()), find = typeof input?.find === "string" ? input.find.trim() : "";
+    if (find) return { choices: noteChoices(todosIn(await foundNotes(ctx, find), today)) };
+    const [{ todos, more }, one] = [await recentTodos(ctx, today), await chosenNote(ctx, input?.note)];
     const choices = noteChoices(todos);
     const all = one && !choices.some((c) => c.value === one.id) ? [{ value: one.id, label: titleOf(one.text), hint: "0 open" }, ...choices.slice(0, 99)] : choices;
-    return { choices: all, ...(all.length ? {} : { none: "Write “- [ ]” before a line in a note, and you can show only that note's to-dos." }) };
+    return { choices: all, ...(more || choices.length > 99 ? { more: true as const } : {}), ...(all.length ? {} : { none: "Write “- [ ]” before a line in a note, and you can show only that note's to-dos." }) };
   },
 
   /** One note (onenote/widget.ts): its first lines, its open to-dos and a box that adds a line. */
@@ -855,10 +877,12 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
 
   /** What "Choose what it shows…" offers for that widget: the notes edited last, and the one chosen now. */
   async "notes.widget.notes.v1"(input, ctx) {
-    const { notes } = (await indexedLive(ctx, "updated", 100, false)) ?? (await newestLive(ctx, 100, false));
+    const find = typeof input?.find === "string" ? input.find.trim() : "";
+    if (find) return { choices: oneNoteChoices(await foundNotes(ctx, find)) };
+    const { notes, total } = (await indexedLive(ctx, "updated", 100, false)) ?? (await newestLive(ctx, 100, false));
     const one = await chosenNote(ctx, input?.note);
     const choices = oneNoteChoices(one && !notes.some((n) => n.id === one.id) ? [one, ...notes.slice(0, 99)] : notes);
-    return { choices, ...(choices.length ? {} : { none: "Write a note in Notes, and you can keep it in view here." }) };
+    return { choices, ...(total > notes.length ? { more: true as const } : {}), ...(choices.length ? {} : { none: "Write a note in Notes, and you can keep it in view here." }) };
   },
 
   /** Add a line at the end of one note, written as the line it follows (a to-do after to-dos). Saved by the append, which answers with the way back. */
@@ -1136,6 +1160,11 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (report.imported.length) await publishSidebar(ctx);
     return report;
   },
+
+  // "Take notes beside this" (beside/): the note a page or PDF writes into, for the Browser and the Reader.
+  "notes.beside.find.v1": (input, ctx) => findBeside(input, ctx, besideStore(ctx)),
+  "notes.beside.add.v1": (input, ctx) => addBeside(input, ctx, besideStore(ctx)),
+  "notes.beside.undo.v1": (input, ctx) => undoBeside(input, ctx, besideStore(ctx)),
 
   // "Kept about this" (about/match.ts): what is kept about a web page, an Agent chat or a document. A document is
   // looked up through the index (a note cites it by writing its path); a page or a chat reads the whole library a
