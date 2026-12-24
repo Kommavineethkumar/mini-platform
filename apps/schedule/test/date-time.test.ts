@@ -1,6 +1,7 @@
 // "Time for your dates" (Labs): the hours offered, the event one becomes, and what is said when the date moves.
 import { expect, it } from "vitest";
 import { aboutDate, asideBlock, asideDraft, asideFor, asideTimes, dateGone, isAhead, movedBy, movedDateSaid, movedDates, withDate } from "../src/dateTime";
+import { USUAL } from "../src/workHours";
 import { eventProblem, type ScheduleEvent, type Stored } from "../src/model";
 import { readOrigin } from "../src/origin";
 import type { OverlayItem } from "../src/overlays";
@@ -16,13 +17,13 @@ const one = <T,>(list: (T | undefined)[]): T => { const [x] = list; if (x === un
 const all = (...stored: Stored[]) => ({ stored, allMine: false });
 
 it("offers open hours up to the date, around what is there, and never after a booking starts", () => {
-  expect(asideTimes(trip(), [], NOW).map((s) => s.start)).toEqual([at(5, 8), at(5, 12), at(6, 8)]);
-  expect(asideTimes(trip(), [{ start: at(5, 8), end: at(5, 18) }], NOW)[0]?.start).toBe(at(6, 8));
+  expect(asideTimes(trip(), [], NOW, USUAL).map((s) => s.start)).toEqual([at(5, 8), at(5, 12), at(6, 8)]);
+  expect(asideTimes(trip(), [{ start: at(5, 8), end: at(5, 18) }], NOW, USUAL)[0]?.start).toBe(at(6, 8));
   // Months away: the week before it, not this one.
-  expect(asideTimes(trip({ day: "2024-02-29" }), [], NOW)[0]?.start).toBe(at(23, 8));
-  expect(asideTimes(trip({ day: "2024-02-05", start: at(5, 9), end: at(5, 10) }), [], NOW).map((s) => s.start)).toEqual([at(5, 8)]);
+  expect(asideTimes(trip({ day: "2024-02-29" }), [], NOW, USUAL)[0]?.start).toBe(at(23, 8));
+  expect(asideTimes(trip({ day: "2024-02-05", start: at(5, 9), end: at(5, 10) }), [], NOW, USUAL).map((s) => s.start)).toEqual([at(5, 8)]);
   // Today, with the working day over.
-  expect(asideTimes(trip({ day: "2024-02-05" }), [], at(5, 20))).toEqual([]);
+  expect(asideTimes(trip({ day: "2024-02-05" }), [], at(5, 20), USUAL)).toEqual([]);
 });
 
 it("makes an event only the person sees, that opens the trip and knows its day", () => {

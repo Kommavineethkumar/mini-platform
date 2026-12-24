@@ -9,6 +9,7 @@ import { cutTo, type Origin } from "./origin";
 import type { OverlayItem } from "./overlays";
 import { planDraft } from "./about";
 import { whenSaid } from "./taskBlocks";
+import type { WorkHours } from "./workHours";
 
 /** How long the offered times are, how many are offered, and how many days up to the date they are looked for in. */
 export const ASIDE_MINUTES = 60;
@@ -30,9 +31,9 @@ const fromDate = (it: OverlayItem): Origin => ({ app: it.open.app, title: cutTo(
 export const isAhead = (it: OverlayItem, now: number): boolean => (it.until ?? it.day) >= dayKey(now) && !(it.end !== undefined && it.end <= now);
 
 /** Open hours to offer: in the week up to the date and never after it starts, soonest first. */
-export function asideTimes(it: OverlayItem, busy: Span[], now: number): Span[] {
+export function asideTimes(it: OverlayItem, busy: Span[], now: number, hours: WorkHours): Span[] {
   const today = startOfDay(now), day = Math.max(dayFromKey(it.day) ?? today, today), first = Math.max(today, addDays(day, 1 - ASIDE_DAYS));
-  return spacedTimes({ busy, length: ASIDE_MINUTES * MINUTE, from: first, now, days: daysBetween(first, day) + 1, most: ASIDE_DAYS * 2 })
+  return spacedTimes({ busy, length: ASIDE_MINUTES * MINUTE, from: first, now, days: daysBetween(first, day) + 1, most: ASIDE_DAYS * 2, hours })
     .filter((s) => it.start === undefined || it.start <= now || s.end <= it.start).slice(0, ASIDE_OFFERED);
 }
 
