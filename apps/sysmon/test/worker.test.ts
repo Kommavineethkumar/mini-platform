@@ -37,13 +37,8 @@ describe("worker actions", () => {
   it("report waits for a fresh reading and holds no personal data", async () => {
     const { c, calls } = ctx();
     const r = await run("sysmon.report.v1", c);
-<<<<<<< HEAD
-    expect(calls[0]!.args).toEqual({ wait: true });
-    expect(r.report).toContain("System Monitor 9.8.7");
-=======
     expect(calls[0].args).toEqual({ wait: true });
-    expect(r.report).toContain(`System Monitor ${manifest.version}`);
->>>>>>> origin/main
+    expect(r.report).toContain("System Monitor 9.8.7");
     expect(r.report).not.toMatch(/https?:|@|\/Users\//);
   });
   it("opens and clears only the caches category", async () => {
