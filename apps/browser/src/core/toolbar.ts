@@ -2,6 +2,7 @@
 // built from plain inputs, so the same facts that drew the in-pane bar draw the band's, and a test can pin them.
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } from "@mini/types/toolbar";
+import { SNOOZE_PICK, SNOOZE_STOP } from "./sidebar";
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
@@ -116,6 +117,8 @@ export interface ToolbarInput {
   siteSearch?: string;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
+  /** When the tab in front comes back again and again: its rule in words ("every weekday at 9:00 AM"). */
+  repeats?: string;
   snoozed: { id: string; title: string; until: string }[];
   hasPrivateTabs: boolean;
   /** Two or more unpinned tabs would close (tabActions.ts `canCloseUnpinned`): the menu offers Close unpinned tabs. */
@@ -209,6 +212,7 @@ const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "snooze:tonight", label: "Tonight", icon: "clock" },
   { id: "snooze:tomorrow", label: "Tomorrow", icon: "clock" },
   { id: "snooze:nextweek", label: "Next week", icon: "clock" },
+  { id: SNOOZE_PICK, label: "Pick a time or repeat…", icon: "cal" },
 ];
 const MENU_SEP_4: ToolbarMenuEntry = { id: "s4", kind: "sep" };
 const MENU_SEP_6: ToolbarMenuEntry = { id: "s6", kind: "sep" };
@@ -351,6 +355,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.agentStorage) m.push(MENU_AGENT_STORAGE);
   if (i.canSnooze) {
     for (const entry of MENU_SNOOZE_ENTRIES) m.push(entry);
+    if (i.repeats) m.push({ id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats });
   }
   if (i.snoozed.length) {
     m.push(MENU_SEP_4, { id: "t2", kind: "title", label: `Snoozed (${i.snoozed.length})` });

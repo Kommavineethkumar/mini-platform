@@ -6,6 +6,7 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, lastTitle, ow
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { returnsAt } from "./core/snooze";
 import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, groupOpens, topOpens, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type SearchChoice, type Settings, type Tab, type TabsState } from "./core/types";
 import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
@@ -865,9 +866,17 @@ const snoozedNow = () => new Map(tabs.value.tabs.flatMap((t) => (t.snoozedUntil 
  * a tab the person opened early is not reported.
  */
 export async function wakeSnoozed(now = Date.now()): Promise<Tab[]> {
-  if (tabs.value.tabs.some((t) => t.snoozedUntil && t.snoozedUntil <= now)) await dispatch({ type: "wakeDue", now });
+  // By the clock where the person is now: a repeating tab's time moves with it, so it can be due before the time noted here.
+  const due = new Set<string>();
+  let moved = false;
+  for (const t of tabs.value.tabs) {
+    const at = returnsAt(t);
+    if (at !== null && at <= now) due.add(t.id);
+    else if (at !== null && at !== t.snoozedUntil) moved = true;
+  }
+  if (due.size || moved) await dispatch({ type: "wakeDue", now });
   const cur = snoozedNow();
-  const back = tabs.value.tabs.filter((t) => snoozedSeen.has(t.id) && !cur.has(t.id) && snoozedSeen.get(t.id)! <= now + 2000);
+  const back = tabs.value.tabs.filter((t) => snoozedSeen.has(t.id) && !cur.has(t.id) && (due.has(t.id) || snoozedSeen.get(t.id)! <= now + 2000));
   snoozedSeen = cur;
   return back;
 }

@@ -287,6 +287,18 @@ describe("browser.snooze.wake.v1", () => {
     expect(c.calls.some((x) => x.cap === "schedule" && x.op === "remove")).toBe(false); // another tab is still snoozed
   });
 
+  it("says once that several are back, and leaves a page that repeats open with its rule", async () => {
+    const s = base(Date.now() - 1000, Date.now() - 1000);
+    const slow = must(s.tabs[1], "slow tab");
+    slow.snoozeRepeat = { at: "09:00", days: [1, 2, 3, 4, 5] };
+    const c = wctx({ [KV.tabs]: s });
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 2 });
+    expect(c.calls.filter((x) => x.cap === "notify").map((x) => x.args.text)).toEqual(["Slow read and 1 more tab are back"]);
+    expect((c.kv.get(KV.tabs) as TabsState).tabs.find((t) => t.id === "s")).toMatchObject({ snoozedUntil: null, snoozeRepeat: { at: "09:00", days: [1, 2, 3, 4, 5] } });
+    // An open page needs no clock: its next time starts when it is closed.
+    expect(c.calls.find((x) => x.cap === "schedule")).toMatchObject({ op: "remove" });
+  });
+
   it("does not restore or announce a snoozed tab a view closed during the wake", async () => {
     const initial = base(Date.now() - 1000);
     const c = wctx({ [KV.tabs]: initial });

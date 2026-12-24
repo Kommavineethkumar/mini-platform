@@ -12,7 +12,7 @@
 //
 // Times are local (Date), like the clock the person sees.
 
-import type { KinLink as PublishedKin } from "@mini/types";
+import type { KinLink as PublishedKin, SnoozeRepeat } from "@mini/types";
 import { floatWaiting, floatWaitingEntries, waitsOnYou } from "./agentRow";
 
 export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "journal" | "tape";
@@ -51,6 +51,8 @@ export interface SbEntry {
   openedAt?: number;
   lastActiveAt?: number;
   snoozedUntil?: number;
+  /** The row comes back again and again (CONTRACT § 3.4 `snoozeRepeat`): a snoozed page, or an open one that goes away until its next time when it is closed. */
+  snoozeRepeat?: SnoozeRepeat;
   /** When what the row stands for takes place; `state/rowTime.ts` says it in words. */
   time?: { start: number; end: number };
   /** What the thing came to, in its app's words. Not drawn on the row: search (state/liveSessions.ts) and the home page say it. */

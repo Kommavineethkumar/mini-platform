@@ -5,6 +5,9 @@ const store = new Map<string, unknown>();
 const caps: { cap: string; op: string; args: any }[] = [];
 let capFail: Error | null = null;
 const handlers = new Map<string, (i: any) => Promise<any>>();
+const listeners = new Set<(m: any) => void>();
+/** A press on a notice's button, as the shell sends it. */
+const press = (action: string) => { for (const f of [...listeners]) f({ name: "toast.action", args: { action } }); };
 const toast = vi.fn();
 const toastError = vi.fn();
 const wv = {
@@ -16,7 +19,7 @@ vi.mock("./mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => ({ x: 250, y: 50, w: 900, h: 700 }), refreshRect: async () => ({ x: 250, y: 50, w: 900, h: 700 }),
   hostRole: async () => "server", viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}), ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
-    handle: (a: string, f: any) => handlers.set(a, f), on: () => () => {},
+    handle: (a: string, f: any) => handlers.set(a, f), on: (name: string, f: any) => { listeners.add(f); return () => listeners.delete(f); },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast, toastError, openView: vi.fn(), focus: vi.fn() },
     cap: vi.fn(async (cap: string, op: string, args: any) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),
@@ -260,13 +263,84 @@ describe("answering the sidebar", () => {
     await expect(cmd("sidebar.action", { id: "p", action: "undoClose" })).rejects.toMatchObject({ code: "conflict" });
   });
 
+  describe("a page that comes back again and again", () => {
+    const EVERY_DAY = { at: "09:00" };
+    const tab = (id: string) => S.tabs.value.tabs.find((t) => t.id === id);
+    const until = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 9).getTime(); };
+    const away = async () => { await open("a"); await open("b"); await cmd("sidebar.snooze", { id: "b", until: until(), repeat: EVERY_DAY }); };
+
+    it("is snoozed with its rule, says it, and publishes it to the sidebar", async () => {
+      await away();
+      expect(tab("b")).toMatchObject({ snoozedUntil: until(), snoozeRepeat: EVERY_DAY });
+      expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Title b snoozed until .+, then every day at 9:00/), "Undo snooze");
+      const row = B.currentEntries().find((e) => e.id === "b");
+      expect(row).toMatchObject({ snoozedUntil: until(), snoozeRepeat: EVERY_DAY });
+      expect(row?.actions?.map((x) => x.id)).toEqual(expect.arrayContaining(["unsnooze", "snooze:stop"]));
+    });
+
+    it("closing it while it is open puts it away until its next time, with a way to stop", async () => {
+      await away();
+      await cmd("sidebar.activate", { id: "b" });
+      expect(tab("b")).toMatchObject({ snoozedUntil: null, snoozeRepeat: EVERY_DAY });
+      caps.length = 0;
+      expect(await cmd("sidebar.close", { id: "b" })).toEqual({ ok: true }); // nothing was closed, so there is no Undo close
+      expect(tab("b")?.snoozedUntil).toBeGreaterThan(Date.now());
+      expect(S.tabs.value.activeId).toBe("a");
+      expect(store.get("browser.closed") ?? []).toEqual([]);
+      expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Title b comes back /), "Stop repeating");
+      await vi.waitFor(() => expect(caps.some((c) => c.cap === "schedule" && c.op === "set")).toBe(true));
+      press("Stop repeating");
+      await vi.waitFor(() => expect(tab("b")).toBeUndefined());
+      expect((store.get("browser.closed") as { tabId: string }[]).map((c) => c.tabId)).toEqual(["b"]);
+      await vi.waitFor(() => expect(toast).toHaveBeenLastCalledWith("Title b no longer comes back by itself"));
+    });
+
+    it("closing it while it is away closes it for good", async () => {
+      await away();
+      expect(await cmd("sidebar.close", { id: "b" })).toEqual({ ok: true, undo: "undoClose" });
+      expect(tab("b")).toBeUndefined();
+    });
+
+    it("Undo takes the last snooze back: open and in front again, or away until the time before", async () => {
+      await open("a"); await open("b"); // b is in front
+      await cmd("sidebar.snooze", { id: "b", until: until(), repeat: EVERY_DAY });
+      expect(S.tabs.value.activeId).toBe("a");
+      press("Undo snooze");
+      await vi.waitFor(() => expect(S.tabs.value.activeId).toBe("b"));
+      expect(tab("b")?.snoozedUntil).toBeNull();
+      expect(tab("b")?.snoozeRepeat ?? null).toBeNull();
+      await cmd("sidebar.snooze", { id: "b", until: until(), repeat: EVERY_DAY });
+      await cmd("sidebar.snooze", { id: "b", until: until() + 60_000, repeat: null, quiet: true });
+      expect(await cmd("sidebar.action", { id: "b", action: "snooze:undo" })).toEqual({ ok: true });
+      expect(tab("b")).toMatchObject({ snoozedUntil: until(), snoozeRepeat: EVERY_DAY });
+      await expect(cmd("sidebar.action", { id: "b", action: "snooze:undo" })).rejects.toMatchObject({ code: "conflict" });
+    });
+
+    it("a short choice puts it off and it goes on repeating; Stop repeating ends that", async () => {
+      await away();
+      await cmd("sidebar.action", { id: "b", action: "snooze:nextweek" });
+      expect(tab("b")?.snoozeRepeat).toEqual(EVERY_DAY);
+      await cmd("sidebar.action", { id: "b", action: "snooze:stop" });
+      expect(tab("b")?.snoozeRepeat ?? null).toBeNull();
+      expect(tab("b")?.snoozedUntil).toBeGreaterThan(Date.now());
+      expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Title b comes back once more, /));
+    });
+
+    it("refuses a rule that is not one, and a repeat for a private tab", async () => {
+      await open("a"); await open("p", { private: true });
+      await expect(cmd("sidebar.snooze", { id: "a", until: until(), repeat: { at: "nine" } })).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(cmd("sidebar.snooze", { id: "p", until: until(), repeat: EVERY_DAY })).rejects.toMatchObject({ code: "conflict" });
+      expect(tab("a")?.snoozedUntil ?? null).toBeNull();
+    });
+  });
+
   it("snooze hides the tab until the time, tells the person, and sets the headless wake-up", async () => {
     await open("a"); await open("b");
     const until = Date.now() + 2 * 3_600_000;
     await cmd("sidebar.snooze", { id: "b", until });
     expect(S.tabs.value.tabs.find((t) => t.id === "b")!.snoozedUntil).toBe(until);
     expect(S.tabs.value.activeId).toBe("a");
-    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/Title b snoozed until/));
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/Title b snoozed until/), "Undo snooze");
     await vi.waitFor(() => expect(caps.some((c) => c.cap === "schedule" && c.op === "set" && c.args.action === "browser.snooze.wake.v1")).toBe(true));
     // it is stored, so the worker and other views see it
     expect((store.get("browser.tabs") as any).tabs.find((t: any) => t.id === "b").snoozedUntil).toBe(until);

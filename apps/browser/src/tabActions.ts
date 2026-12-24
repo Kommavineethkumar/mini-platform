@@ -16,9 +16,11 @@ import { mini, openBrowserView, viewInstance } from "./mini";
 import { readBeforeClose } from "./lookAgain";
 import { startCloseTimer } from "./closeTiming";
 import { canPlace } from "./core/ownership";
+import { keepsTime, nextReturn } from "./core/snooze";
 import { canCloseDuplicates, duplicatesToClose, type DuplicatePick } from "./core/sameTabs";
 import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab, waitingScroll } from "./pages";
-import { allHistory, bookmarks, dispatch, homeUrl, refreshTabs, tabs, uid } from "./state";
+import { ensureWakeSchedule } from "./snoozeRuns";
+import { allHistory, bookmarks, dispatch, homeUrl, noteSnoozed, refreshTabs, tabs, uid } from "./state";
 import { pickClosedWindow } from "./core/windows";
 import { dropWindowRecords, listWindowRecords, putWindowRecordBack, takeWindowRecord } from "./windowMemory";
 import { storedOwners } from "./handoffClaim";
@@ -97,7 +99,7 @@ export function switchableTabs() {
 
 /**
  * What "Close unpinned tabs" would close now: this pane's unpinned ordinary tabs, least recently used first, at most what recently
- * closed tabs can hold (`left` is how many more qualify). Pinned, private, agent, Peek, snoozed, start page and blank tabs stay. From a
+ * closed tabs can hold (`left` is how many more qualify). Pinned, private, agent, Peek, snoozed (or coming back again and again), start page and blank tabs stay. From a
  * private tab nothing qualifies: the other mode's tabs are off screen.
  */
 export function unpinnedToClose(): { ids: string[]; left: number } {
@@ -110,7 +112,7 @@ export function unpinnedToClose(): { ids: string[]; left: number } {
 function closableHere(): (t: Tab) => boolean {
   const { groups } = tabs.peek();
   const held = owners.peek(), me = viewInstance(), now = Date.now();
-  return t => !t.pinned && !t.private && !t.agent && !t.peek && !t.snoozedUntil && !pagesClosing.has(t.id)
+  return t => !t.pinned && !t.private && !t.agent && !t.peek && !keepsTime(t) && !pagesClosing.has(t.id)
     && canPlace(held, t.id, me, now) && closedEntry(t, groups, undefined, now) !== null;
 }
 
@@ -149,7 +151,7 @@ export function canCloseUnpinned(): boolean {
   const held = owners.peek(), me = viewInstance(), now = Date.now();
   let n = 0;
   for (const t of list) {
-    if (t.pinned || t.private || t.agent || t.peek || t.snoozedUntil || pagesClosing.has(t.id)) continue;
+    if (t.pinned || t.private || t.agent || t.peek || keepsTime(t) || pagesClosing.has(t.id)) continue;
     if (!t.url || t.url === "about:blank" || t.url === `${INTERNAL_SCHEME}newtab`) continue; // `closedEntry` keeps no record of these
     if (canPlace(held, t.id, me, now) && ++n > 1) return true;
   }
@@ -292,10 +294,21 @@ export async function closeTab(id: string): Promise<boolean> {
   return await closeTabOutcome(id) === "remembered";
 }
 
-/** Keep an unavailable history distinct for the initiating UI; private, Agent, and blank tabs need no history notice. */
-export async function closeTabOutcome(id: string): Promise<"remembered" | "history-unconfirmed" | "no-undo"> {
+/**
+ * Keep an unavailable history distinct for the initiating UI; private, Agent, and blank tabs need no history notice. An open tab that
+ * comes back again and again is put away until its next time instead of closing ("put-away"): the caller says when that is
+ * (snoozeRuns.ts `sayPutAway`). Closing it while it is away closes it for good.
+ */
+export async function closeTabOutcome(id: string): Promise<"remembered" | "history-unconfirmed" | "no-undo" | "put-away"> {
   const t = tabs.value.tabs.find((x) => x.id === id);
   if (!t || pagesClosing.has(id)) return "no-undo";
+  const now = Date.now(), until = nextReturn(t, now);
+  if (until !== null) {
+    await dispatch(...closeActions(t).filter((a) => a.type !== "close"), { type: "snooze", id, until, now });
+    noteSnoozed();
+    void ensureWakeSchedule();
+    return "put-away";
+  }
   // Off the screen at once: the scroll position is read from the hidden page, and the close finishes after it.
   hidePageNow(id);
   // The next tab does not wait for the scroll read: it is shown now, and the close itself finishes after the read.
@@ -395,7 +408,7 @@ async function closeBatch(ids: readonly string[], ok: (cur: Tab, was: Tab, activ
 
 /** Tidy inactive tabs: also keep tabs the person just grouped or scheduled to reopen while the batch was saving. */
 export const tidyTabs = (ids: readonly string[]) => closeBatch(ids, (cur, was, activeId) =>
-  cur.id !== activeId && !cur.pinned && !cur.group && !cur.snoozedUntil && cur.lastActive === was.lastActive);
+  cur.id !== activeId && !cur.pinned && !cur.group && !keepsTime(cur) && cur.lastActive === was.lastActive);
 
 /** Close unpinned tabs: the tab in front may go (`batchCloseActions` picks where focus lands); a tab pinned or snoozed since it was picked stays. */
 /**
@@ -445,11 +458,11 @@ export async function openFolderAsGroup(opts: { name: string; urls: readonly str
 /** Undo for `openImportedTabs`: imported tabs may be pinned, so the pinned rule of the other batch closers does not apply. */
 export const closeImportedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.private && !cur.agent);
 
-export const closeUnpinnedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent);
+export const closeUnpinnedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.pinned && !keepsTime(cur) && !cur.private && !cur.agent);
 
 /** Close group: as above, and a tab moved out of the group since it was picked stays open. */
 export const closeGroupTabs = (groupId: string) => (ids: readonly string[]) =>
-  closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent && cur.group === groupId);
+  closeBatch(ids, (cur) => !cur.pinned && !keepsTime(cur) && !cur.private && !cur.agent && cur.group === groupId);
 
 /**
  * Which tabs may count as copies of a page for "Close duplicate tabs": the ones this pane could close and the ring can keep. A pinned tab
@@ -479,7 +492,7 @@ export function canCloseDuplicateTabs(): boolean {
  */
 export const closeDuplicateTabs = (ids: readonly string[]) => {
   const mine = new Set(ids);
-  return closeBatch(ids, (cur, was, activeId) => cur.id !== activeId && !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent
+  return closeBatch(ids, (cur, was, activeId) => cur.id !== activeId && !cur.pinned && !keepsTime(cur) && !cur.private && !cur.agent
     && !(typeof cur.name === "string" && cur.name.trim() !== "") && cur.url === was.url && cur.lastActive === was.lastActive
     && (cur.group ?? null) === (was.group ?? null)
     && duplicatesToClose(tabs.peek().tabs, activeId, dupEligible(mine)).ids.includes(cur.id));

@@ -1,3 +1,5 @@
+import type { SnoozeRepeat } from "./snoozeRepeat";
+
 export type SidebarEntryKind = "tab" | "task" | "session" | "chat" | "run" | "item";
 
 export interface SidebarEntry {
@@ -31,6 +33,8 @@ export interface SidebarEntry {
   lastActiveAt?: number;
   /** Hidden until then; Day's "Later" section. */
   snoozedUntil?: number;
+  /** The row comes back again and again at a time of the day (`at`, `HH:MM`), on `days` (0 is Sunday; none: every day) or once a month on `monthDay`. Never kept on a redacted row. Absent: it does not repeat. */
+  snoozeRepeat?: SnoozeRepeat;
   /** When what the row stands for takes place (a live session, a meeting): Unix milliseconds, `end` after `start`. Mini says it in
    * words that stay true while the app is closed ("On now, 12 min left", "In 5 min"), so the app's own words leave it out.
    * Never kept on a redacted row. Absent: no set time. */

@@ -10,7 +10,10 @@ import { toolbarPlaceStep } from "../core/pagePlace";
 import { gravityOn } from "../gravity";
 import { pagePlace } from "../pagePlaceRun";
 
-import { snoozeLabel } from "../core/snooze";
+import { repeatSaid } from "@mini/types/snoozeRepeat";
+import { backWords, snoozeLabel } from "../core/snooze";
+import { snoozeAsked } from "../snoozeRuns";
+import { SnoozeAsk } from "./SnoozeAsk";
 import { findTab, isUntouchedBlank, sameSnooze, tabSummary } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
@@ -50,7 +53,7 @@ import { FindInTabs, type TabHit } from "./FindInTabs";
 import { tellBookmarked } from "../tellRoutines";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { closedGroupRows, closedToday } from "../core/closed";
-import { groupNameLine } from "../core/sidebar";
+import { groupNameLine, SNOOZE_STOP } from "../core/sidebar";
 import { BookmarksPage, HistoryPage, StartPage, type StartSearchDraft } from "./Pages";
 import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
@@ -757,7 +760,9 @@ export function Main() {
     }));
     const live = liveTabs(async () => {
       await refreshTabs();
-      for (const back of await wakeSnoozed()) mini.ui.toast(`${titleOf(back)} is back`);
+      // However many come back together (a computer that was asleep, a Monday morning), it is one notice.
+      const back = await wakeSnoozed();
+      if (back.length) mini.ui.toast(backWords(back.map(titleOf)));
       void dropWakeScheduleIfIdle();
     }, () => tabSummary(tabs.value.tabs).snoozed.map((t) => t.snoozedUntil));
     const offStorage = mini.on("storage.changed", (event) => {
@@ -1436,6 +1441,7 @@ export function Main() {
     tables: canTables,
     siteSearch: siteSearchLabel,
     canSnooze: !!tab && !tab.agent && !tab.private,
+    ...(tab?.snoozeRepeat && !tab.agent && !tab.private ? { repeats: repeatSaid(tab.snoozeRepeat) } : {}),
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
     hasPrivateTabs: summary.hasPrivate,
     canCloseUnpinned: canCloseUnpinned(),
@@ -1970,6 +1976,7 @@ export function Main() {
       {auth && auth.kind === "auth" && <AuthDialog key={auth.requestId} prompt={auth} />}
       {pageDialog && pageDialog.kind === "dialog" && !auth && <PageDialog key={pageDialog.requestId} prompt={pageDialog} host={tabHost} />}
 
+      <SnoozeAsk onError={(e) => setNote((e as Error).message)} />
       {menu?.kind === "more" && (
         <Popup label="More" x={menu.x} y={menu.y} width={272} onClose={() => setMenu(null)}>
           <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { setMenu(null); openBlank(false); }}>New tab</MenuItem>
@@ -2071,6 +2078,8 @@ export function Main() {
                 {([["tonight", "Tonight"], ["tomorrow", "Tomorrow"], ["nextweek", "Next week"]] as const).map(([id, label]) => (
                   <MenuItem key={id} icon="clock" onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: `snooze:${id}` }).catch((e) => setNote((e as Error).message)); }}>{label}</MenuItem>
                 ))}
+                <MenuItem icon="cal" onClick={() => { snoozeAsked.value = { tabId: tab.id, x: menu.x, y: menu.y }; setMenu(null); }}>Pick a time or repeat…</MenuItem>
+                {tab.snoozeRepeat && <MenuItem icon="refresh" sub={repeatSaid(tab.snoozeRepeat)} onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: SNOOZE_STOP }).catch((e) => setNote((e as Error).message)); }}>Stop repeating</MenuItem>}
               </>
             )}
             {snoozed.length > 0 && <SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} />}

@@ -134,7 +134,8 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
   const mainView = app.manifest.views[0]?.id;
   const mine = cmd === "activate" ? newPress() : 0;
-  if (cmd === "close") hideOptimistically(e);
+  // An open page that repeats is not gone when it is closed: it waits under Later until its next time, so its row is not hidden.
+  if (cmd === "close" && !(e.snoozeRepeat && !e.snoozedUntil)) hideOptimistically(e);
   if (cmd === "snooze" && typeof extra.until === "number") snoozeOptimistically(e, extra.until);
 
   // A tab another window holds stays there: that window comes forward, on that tab (tabFromWindow.ts is its side).

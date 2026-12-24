@@ -2,8 +2,11 @@
 // them, never on the one under the pointer. The picks are read again when the menu opens, so a tab that closed, turned private,
 // was pinned or grouped since is left out and the counts say so. Close goes through the row's own close and offers one Undo for
 // all of them (closeUndo.ts); the rest sends each tab the command its own menu would, one after another, in the sidebar's order.
+import type { SnoozeRepeat } from "@mini/types";
+import { repeatSaid } from "@mini/types/snoozeRepeat";
 import { announce } from "../../state/announce";
 import { COMPARE_ACTION } from "../../state/groupMenu";
+import { BROWSER_APP } from "../../state/labs";
 import { canStack, clearPicked, pickedTabs } from "../../state/makeStack";
 import { hideOptimistically } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
@@ -54,13 +57,27 @@ export async function compareRows(rows: readonly SbEntry[]): Promise<void> {
   if ((await sidebarCommand(first, "activate")) !== null) await sidebarCommand(first, "action", { action: COMPARE_ACTION, ids: rows.map((e) => e.id) });
 }
 
-/** Snooze them all until the same time. The app is asked to keep its own notice to itself, so one line says it for all. */
-export async function snoozeRows(rows: readonly SbEntry[], until: number): Promise<void> {
+/** Can this row come back again and again? The Browser's pages can; a private one is gone when Mini closes, so it comes back once. */
+export const mayRepeat = (e: SbEntry): boolean => e.appId === BROWSER_APP && e.kind === "tab" && !e.private && !e.redacted && !e.state?.agent;
+
+/** The row's own actions behind the snooze menu (CONTRACT § 3.4): end its repeat, and take back its last snooze. */
+export const SNOOZE_STOP = "snooze:stop";
+const SNOOZE_UNDO = "snooze:undo";
+
+/**
+ * Snooze them all until the same time. The app is asked to keep its own notice to itself, so one line says it for all, with one Undo.
+ * `repeat` is a rule to come back on, null to come back once, and left out by the short choices: a row that repeats goes on doing so.
+ */
+export async function snoozeRows(rows: readonly SbEntry[], until: number, repeat?: SnoozeRepeat | null): Promise<void> {
   const only = rows[0];
-  if (only && rows.length === 1) { void sidebarCommand(only, "snooze", { until }); return; }
+  const how = { until, ...(repeat !== undefined ? { repeat } : {}) };
+  if (only && rows.length === 1) { void sidebarCommand(only, "snooze", how); return; }
   clearPicked();
-  const done = await each(rows, (e) => sidebarCommand(e, "snooze", { until, quiet: true }));
-  if (done.length) toast(`${tabsWord(done.length)} snoozed until ${pickWords(until)}`);
+  const done = await each(rows, (e) => sidebarCommand(e, "snooze", { ...how, quiet: true }));
+  if (!done.length) return;
+  const words = `${tabsWord(done.length)} snoozed until ${pickWords(until)}${repeat ? `, then ${repeatSaid(repeat)}` : ""}`;
+  const back = done.filter((e) => e.appId === BROWSER_APP);
+  toast(words, back.length ? { action: "Undo", ttl: CLOSE_UNDO_MS, undo: true, onAction: () => void each(back, (e) => sidebarCommand(e, "action", { action: SNOOZE_UNDO })) } : {});
 }
 
 /**

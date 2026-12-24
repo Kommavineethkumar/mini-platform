@@ -12,11 +12,12 @@ import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
 import { profileNameOf, readProfiles, type ProjectProfile } from "./core/identity";
+import { backWords, returnsAt } from "./core/snooze";
 import { emptyTabs, tabsReducer } from "./core/tabs";
 import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/tabsMarkdown";
 import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
-import { hostOf, normalizeWebUrl } from "./core/url";
+import { hostOf, normalizeWebUrl, pageTitle } from "./core/url";
 import { readClosed } from "./core/closed";
 import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
 import { recentPagesWidget, tabsWidget } from "./widgets";
@@ -328,7 +329,7 @@ export default {
   async "browser.snooze.wake.v1"(_input: unknown, ctx: Ctx) {
     const now = Date.now();
     const { state: next, result: due } = await updateSharedTabs(ctx, (current) => {
-      const due = current.tabs.filter((t) => !t.private && t.snoozedUntil && t.snoozedUntil <= now);
+      const due = current.tabs.filter((t) => !t.private && (returnsAt(t) ?? Infinity) <= now);
       return { state: due.length ? tabsReducer(current, { type: "wakeDue", now }) : current, result: due };
     });
     if (due.length) {
@@ -337,8 +338,7 @@ export default {
         const entries = wakeEntries(next, held, due.map((t) => t.id), now);
         if (entries.length) await ctx.cap("shell.sidebar", "upsert", { entries });
       } catch { /* the sidebar catches up when a Browser view opens */ }
-      const names = due.map((t) => (t.title || t.url).slice(0, 40));
-      await ctx.cap("notify", "toast", { text: names.length === 1 ? `${names[0]} is back` : `${names.length} snoozed tabs are back` }).catch(() => {});
+      await ctx.cap("notify", "toast", { text: backWords(due.map(pageTitle)) }).catch(() => {});
     }
     const hasSnoozed = (state: TabsState | undefined) => state?.tabs.some((t) => !t.private && !!t.snoozedUntil);
     if (!hasSnoozed(next)) {

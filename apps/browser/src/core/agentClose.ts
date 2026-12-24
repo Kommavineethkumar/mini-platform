@@ -8,6 +8,7 @@
 // anything past the limit. A private tab or a Peek page reads as "not_found", so a guessed id never confirms that one exists.
 // The answer carries ids and reasons only; nothing from a page's title or address is copied into it.
 import { CLOSED_CAP, closedEntry } from "./closed";
+import { keepsTime } from "./snooze";
 import type { Tab } from "./types";
 
 /**
@@ -42,7 +43,7 @@ export function pickClosable(tabs: readonly Tab[], ids: readonly string[], activ
       !t || t.private || t.peek ? "not_found"
       : t.agent ? "agent"
       : t.pinned ? "pinned"
-      : t.snoozedUntil ? "snoozed"
+      : keepsTime(t) ? "snoozed"
       // The same rule that makes closeBatch leave a tab open: a page it would not remember is not closed.
       : closedEntry(t, [], undefined, 0) === null ? "blank"
       : close.length >= AGENT_CLOSE_MAX ? "too_many"

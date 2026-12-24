@@ -3,6 +3,7 @@
 import type { KinLink } from "@mini/types";
 import { fallbackIcon, validIcon } from "./icon";
 import { accentHex } from "./pinAccent";
+import { readRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
 import { getSingleReplace, MAX_TAB_NAME, tabName, tabSummary, type TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
@@ -40,6 +41,11 @@ export const MORE_PLACE_FORGET = "forgetPlace:";
 export const MORE_PLACE_RESTORE = "restorePlace:";
 export const ADD_PLACE = "addPlace";
 
+/** Snooze: the Browser's own picker (never published: the shell has its own), the end of a repeat, and the Undo of the last snooze. */
+export const SNOOZE_PICK = "snooze:pick";
+export const SNOOZE_STOP = "snooze:stop";
+export const SNOOZE_UNDO = "snooze:undo";
+
 /**
  * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the group's "board" row, the "bookmark" row and the two "copy links" rows go first, then the
  * moves to other groups (from the last), then the engine choices, the tidy row and "Reopen group", then the end of the list.
@@ -76,6 +82,7 @@ export interface SidebarEntry {
   openedAt?: number;
   lastActiveAt?: number;
   snoozedUntil?: number;
+  snoozeRepeat?: SnoozeRepeat;
   state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; badge?: string };
   thumbnail?: string;
   /** The page's colour as #rrggbb, pinned web tabs only; the shell draws it on the selected pinned tile. */
@@ -249,6 +256,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   }
   if (t.snoozedUntil) out.push({ id: "unsnooze", label: "Bring back now" });
   else for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
+  if (t.snoozeRepeat) out.push({ id: SNOOZE_STOP, label: "Stop repeating" });
   if (!t.private) {
     if (isWebUrl(t.url)) out.push({ id: READ_LATER_ACTION, label: "Read later" });
     out.push({ id: "group:new", label: "Add to new group" });
@@ -385,6 +393,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   if (from.length) e.from = from;
   if (t.pinned) e.pinned = true;
   if (t.snoozedUntil) e.snoozedUntil = t.snoozedUntil;
+  if (t.snoozeRepeat) e.snoozeRepeat = t.snoozeRepeat;
   const state: NonNullable<SidebarEntry["state"]> = {};
   if (env.activeId === t.id && !t.snoozedUntil) state.active = true;
   if (owner?.loading ?? env.loading?.has(t.id)) state.loading = true;
@@ -1127,6 +1136,10 @@ export type Effect =
   | { kind: "reopenGroup"; id: string; groupId: string }
   | { kind: "sleep"; id: string }
   | { kind: "snoozed"; id: string; until: number; quiet?: true }
+  /** Open the Browser's own snooze picker for the tab (`SNOOZE_PICK`). */
+  | { kind: "askSnooze"; id: string }
+  /** The tab stopped repeating. Only the words for the toast. */
+  | { kind: "stoppedRepeat"; id: string }
   | { kind: "takeover"; id: string }
   | { kind: "pause"; id: string }
   | { kind: "inspect"; id: string }
@@ -1180,7 +1193,10 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
       const t = findTab(s, str(a.id, "id"));
       const until = validSnoozeUntil(a.until, env.now);
       if (until == null) throw new CommandError("invalid_input", "until must be a time in the future (milliseconds), within a year.");
-      return snoozePlan(t, until, env, a.quiet === true);
+      const repeat = a.repeat === undefined || a.repeat === null ? a.repeat : readRepeat(a.repeat);
+      if (repeat === null && a.repeat !== null) throw new CommandError("invalid_input", "repeat must be a time and the days it comes back on.");
+      if (repeat && (t.private || t.agent)) throw new CommandError("conflict", "Only your own tabs that are not private can come back again and again.");
+      return snoozePlan(t, until, env, a.quiet === true, repeat);
     }
     case "sidebar.move": {
       const t = findTab(s, str(a.id, "id"));
@@ -1330,9 +1346,9 @@ function morePlacePlan(t: Tab, action: string, env: PlanEnv): Plan {
 }
 
 /** `quiet`: the shell snoozes several picked tabs at once and says so itself, so this one raises no notice of its own. */
-function snoozePlan(t: Tab, until: number, env: PlanEnv, quiet = false): Plan {
+function snoozePlan(t: Tab, until: number, env: PlanEnv, quiet = false, repeat?: SnoozeRepeat | null): Plan {
   if (t.agent && t.control !== "person") throw new CommandError("conflict", "The agent is using this tab. Take over first, or snooze it later.");
-  return { actions: [{ type: "snooze", id: t.id, until, now: env.now }], effects: [{ kind: "snoozed", id: t.id, until, ...(quiet ? { quiet: true as const } : {}) }] };
+  return { actions: [{ type: "snooze", id: t.id, until, now: env.now, ...(repeat !== undefined ? { repeat } : {}) }], effects: [{ kind: "snoozed", id: t.id, until, ...(quiet ? { quiet: true as const } : {}) }] };
 }
 
 /**
@@ -1377,6 +1393,8 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action === MAKE_STACK_ACTION) return makeStackPlan(s, t, args.with, args.name, env);
   if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);
   if (action.startsWith(KIN_RECLOSE_ACTION)) return kinReclosePlan(t, action.slice(KIN_RECLOSE_ACTION.length));
+  if (action === SNOOZE_PICK) return { actions: [], effects: [{ kind: "askSnooze", id: t.id }] };
+  if (action === SNOOZE_STOP) return t.snoozeRepeat ? { actions: [{ type: "stopRepeat", id: t.id }], effects: [{ kind: "stoppedRepeat", id: t.id }] } : { actions: [], effects: [] };
   if (action.startsWith("snooze:")) {
     const p = action.slice(7);
     if (!isPreset(p)) throw new CommandError("invalid_input", `Unknown snooze time ${p}.`);

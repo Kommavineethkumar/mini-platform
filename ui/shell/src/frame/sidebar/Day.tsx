@@ -3,7 +3,7 @@
 import { buildDay, keyOf, type SbEntry } from "../../state/sidebarModel";
 import { closedRows, sidebarLayoutEntries as entries, folded, now, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
-import { EntryIcon, EntryRow, MoreItems, Moon, type MenuAt } from "./rows";
+import { EntryIcon, EntryRow, laterMeta, MoreItems, Moon, type MenuAt } from "./rows";
 import { ClosedToday } from "./ClosedTabs";
 
 export function DayHeader() {
@@ -69,7 +69,7 @@ export function DayList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {d.later.length > 0 && (
         <>
           <div class="sb-secrow"><div class="sb-sechead static"><Moon size={13} /><span class="grow" style={{ marginLeft: 3 }}>Later</span><span class="sb-meta num">{d.later.length}</span></div></div>
-          {d.later.map((l) => <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" metaLabel={`Snoozed until ${l.label}`} meta={<span class="sb-meta hx">{l.label}</span>} />)}
+          {d.later.map((l) => <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" {...laterMeta(l)} />)}
         </>
       )}
 

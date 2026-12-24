@@ -163,6 +163,48 @@ describe("Pick a time…", () => {
     expect(sidebarCommand).not.toHaveBeenCalled();
   });
 
+  describe("a page of the Browser", () => {
+    const BROWSER = "dev.mini.browser", WEEKDAYS = { at: "09:00", days: [1, 2, 3, 4, 5] };
+    const page = (extra: Partial<SbEntry> = {}) => entry("News", { appId: BROWSER, ...extra });
+    const repeat = (v: string) => act(() => { const s = must(dialog()?.querySelector("select"), "Repeat"); s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); });
+
+    it("can come back again and again, starting at the first time on or after the date", () => {
+      act(() => render(h(SnoozePicker, { e: page(), x: 10, y: 10, onClose: () => {} }), root));
+      type(field("Date"), "2026-12-12"); // a Saturday
+      repeat("weekday");
+      submit();
+      expect(sidebarCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "News" }), "snooze", { until: new Date(2026, 11, 14, 9, 0).getTime(), repeat: WEEKDAYS });
+    });
+
+    it("comes back once when it is private, and so do several with one that is", () => {
+      act(() => render(h(SnoozePicker, { e: page({ private: true }), x: 10, y: 10, onClose: () => {} }), root));
+      expect(dialog()?.querySelector("select")).toBeNull();
+      act(() => render(null, root));
+      act(() => render(h(SnoozePicker, { e: page(), many: [page(), page({ id: "p", private: true })], x: 10, y: 10, onClose: () => {} }), root));
+      expect(dialog()?.querySelector("select")).toBeNull();
+    });
+
+    it("opens on the repeat it has, and its menu can stop it", () => {
+      const e = page({ snoozedUntil: new Date(2026, 11, 14, 9, 0).getTime(), snoozeRepeat: WEEKDAYS });
+      act(() => render(h(SnoozePicker, { e, x: 10, y: 10, onClose: () => {} }), root));
+      expect(dialog()?.querySelector("select")?.value).toBe("weekday");
+      expect(field("Starts").value).toBe("2026-12-14");
+      act(() => render(null, root));
+      act(() => render(h(SnoozeMenu, { e, x: 10, y: 10, onClose: () => {}, onPick: () => {} }), root));
+      expect(item("Pick a time or repeat…")).toBeTruthy();
+      act(() => item("Stop repeating").click());
+      expect(sidebarCommand).toHaveBeenCalledExactlyOnceWith(e, "action", { action: "snooze:stop" });
+    });
+
+    it("waits under Later with its rule in the row's name", () => {
+      sidebarEntries.value = [page({ snoozedUntil: new Date(2026, 11, 14, 9, 0).getTime(), snoozeRepeat: WEEKDAYS })];
+      apps.value = [{ id: BROWSER, enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [] } } as never];
+      sidebarLayout.value = "day";
+      act(() => render(h(Sidebar, { sheet: true }), root));
+      expect(must(root.querySelector<HTMLElement>('[aria-label*="Snoozed until"]'), "snoozed row").getAttribute("aria-label")).toMatch(/comes back every weekday at 9:00/);
+    });
+  });
+
   it("the snoozed row says when it comes back", () => {
     sidebarEntries.value = [entry("Arc help", { snoozedUntil: new Date(2026, 11, 11, 14, 15).getTime() })];
     sidebarLayout.value = "day";
