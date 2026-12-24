@@ -4,8 +4,8 @@ import { addToWords, readingNotes, type ReadingNotesHost } from "../src/readingN
 
 const PAGE = { url: "https://example.org/tides?token=SECRET#x", title: "Tides" };
 let press: (action: string) => void, now = 1000;
-let answer: Record<string, (input: any) => unknown>;
-const call = vi.fn(async (action: string, input: unknown) => answer[action]?.(input));
+let answer: Record<string, (input: { key?: string }) => unknown>;
+const call = vi.fn(async (action: string, input: unknown) => answer[action]?.(input as { key?: string }));
 const ui = { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn() };
 const host = (): ReadingNotesHost => ({ call, ui, on: (_t, fn) => { press = (action) => fn({ name: "toast.action", args: { action } }); return () => { press = () => {}; }; } });
 const tick = () => new Promise((r) => setTimeout(r, 0));

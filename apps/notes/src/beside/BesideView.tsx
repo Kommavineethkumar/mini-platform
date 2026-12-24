@@ -192,13 +192,13 @@ function Strip({ reading, note, port, busy, error, onChange, onStop }: { reading
 
 function Choose({ reading, port, quoting, from, busy, error, onPick, onNew, onKeep }: { reading: Reading; port: NotesPort; quoting: AboutRow[]; from: Notebook | null; busy: boolean; error: string | null; onPick(id: string, title: string): Promise<void>; onNew(): void; onKeep(): void }) {
   const { team, readOnly } = port.home, room = port.home.room;
-  // Another list only where the notes themselves are others. The note in use now is kept with its own button, not picked again.
-  const skip = from?.noteId;
+  // Another list only where the notes themselves are others. The note in use now and the ones above are not listed again.
+  const skip = [from?.noteId, ...quoting.map((n) => n.id)].join(" ");
   const store = useMemo((): Pick<CaptureStore, "recent" | "search"> => {
     const target = (n: NoteView): Target => ({ id: n.id, title: titleOf(n.text), text: n.text, updatedAt: n.updatedAt });
     return {
-      recent: async (limit = 30) => (await port.store().list()).filter((n) => n.id !== skip).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit).map(target),
-      search: async (query, limit = 20) => (await port.store().search(query)).filter((n) => n.id !== skip).slice(0, limit).map(target),
+      recent: async (limit = 30) => (await port.store().list()).filter((n) => !skip.split(" ").includes(n.id)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit).map(target),
+      search: async (query, limit = 20) => (await port.store().search(query)).filter((n) => !skip.split(" ").includes(n.id)).slice(0, limit).map(target),
     };
   }, [room, team, skip]);
   const [others, setOthers] = useState(false);

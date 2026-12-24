@@ -32,6 +32,8 @@ export const FOLLOW_SITE_ITEM = "menu:followSite";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Over the rows that need words selected on the page first: the same in the band's menu and the Browser's own. */
+export const SELECTED_TITLE = "Text you selected";
 /** Add this site's search, or change the one it has (siteSearches.ts): the same row in the band's menu and the Browser's own. */
 export const SITE_SEARCH_ITEM = "menu:siteSearch";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
@@ -154,6 +156,7 @@ const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "book" };
 const MENU_SITE_NOTE: ToolbarMenuEntry = { id: "menu:siteNote", label: "Note about this site…", icon: "edit" };
+const MENU_TEAM_LINK: ToolbarMenuEntry = { id: "menu:teamLink", label: "Short link for this page…", icon: "link" };
 const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "users" };
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
@@ -189,6 +192,9 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
 const MENU_OPEN_PDF: ToolbarMenuEntry = { id: "menu:openPdf", label: "Open in Reader", icon: "reader" };
+const MENU_THIS_PAGE: readonly ToolbarMenuEntry[] = [{ id: "s8", kind: "sep" }, { id: "t3", kind: "title", label: "This page" }];
+const MENU_SELECTED: readonly ToolbarMenuEntry[] = [{ id: "s9", kind: "sep" }, { id: "t4", kind: "title", label: SELECTED_TITLE }];
+const MENU_SEP_10: ToolbarMenuEntry = { id: "s10", kind: "sep" };
 const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follow this site", icon: "plus" };
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
@@ -249,7 +255,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.reader !== "off") reader.active = true;
   if (!i.web) reader.disabled = true;
   list.push(reader);
-  list.push({ id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" });
+  list.push({ id: "readerSettings", name: "Reader appearance", title: "Reader appearance", icon: "sliders", default: "band", text: "Appearance", live: i.reader === "ready" });
   list.push({ id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `Zoom ${pct}%`, live: i.web && i.zoom !== 1 });
   list.push({ id: "engine", name: "How Mini browses", title: "How Mini browses", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) });
   if (i.saidNo && i.web) list.push({ id: NOTICE_ITEM, name: "Cookie notices", title: "Mini said no to cookies here", icon: "hand", default: "band" });
@@ -272,6 +278,18 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   return list;
 }
 
+const HEADINGS: ReadonlySet<ToolbarMenuEntry> = new Set([...MENU_THIS_PAGE, ...MENU_SELECTED, MENU_SEP_10]);
+/**
+ * The shell takes a set number of rows and cuts the rest off the end, where the rows that close tabs are. With nearly every Lab on
+ * the headings go first, then the last snoozed tabs, which come back by themselves.
+ */
+function fitMenu(m: ToolbarMenuEntry[]): ToolbarMenuEntry[] {
+  if (m.length <= TOOLBAR_LIMITS.menu) return m;
+  const plain = m.filter((e) => !HEADINGS.has(e));
+  for (let k = plain.length - 1; k >= 0 && plain.length > TOOLBAR_LIMITS.menu; k--) if (plain[k]?.id.startsWith("unsnooze:")) plain.splice(k, 1);
+  return plain;
+}
+
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   // The daily rows come first, in the same order as the Browser's own More menu; the rest follow after a separator.
   const m: ToolbarMenuEntry[] = [
@@ -291,8 +309,9 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   m.push(MENU_SEP_7);
   m.push(MENU_FIND_TABS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
+  if (i.web) m.push(...MENU_THIS_PAGE);
   if (!i.standalone) {
-    if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE, MENU_SITE_NOTE);
+    if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE, MENU_TEAM_LINK, MENU_SITE_NOTE);
     if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });
     m.push(i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
@@ -314,10 +333,12 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) {
+      if (entry.id === "page:askSelection") m.push(...MENU_SELECTED);
       m.push(entry);
       if (entry.id === "page:notePage" && i.followSite) m.push(MENU_FOLLOW_SITE);
     }
   }
+  if (i.web && (i.inspectable || i.agentStorage)) m.push(MENU_SEP_10);
   if (i.inspectable) {
     m.push(MENU_INSPECT, MENU_INSPECT_PICK);
   }
@@ -340,7 +361,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.canCloseUnpinned) m.push(MENU_CLOSE_UNPINNED);
   if (i.canCloseDuplicates) m.push(MENU_CLOSE_DUPLICATES);
   if (i.hasPrivateTabs) m.push(MENU_CLOSE_PRIVATE);
-  return m;
+  return fitMenu(m);
 }
 
 export function toolbarState(i: ToolbarInput): ToolbarState {

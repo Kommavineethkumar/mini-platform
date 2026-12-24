@@ -206,6 +206,16 @@ describe("worker actions in a local workspace", () => {
     expect(calls.every((c) => c.capability === "storage.kv")).toBe(true);
   });
 
+  it("a new task says how to take it away, and that leaves one alone that was worked on since", async () => {
+    const { ctx } = localCtx(), del = worker["teamboard.task.delete.v1"];
+    const made = await create({ title: "Book the van" }, ctx), kept = await create({ title: "Pack" }, ctx);
+    expect(made.undo).toMatchObject({ action: "teamboard.task.delete.v1", input: { id: made.task.id } });
+    await expect(del({ ...kept.undo!.input, expectedUpdatedAt: kept.undo!.input.expectedUpdatedAt - 1 }, ctx)).rejects.toThrow("That task changed since, so it was left as it is.");
+    expect(await del(made.undo!.input, ctx)).toEqual({ deleted: true });
+    expect((await list({ query: "Pack" }, ctx)).tasks).toHaveLength(1);
+    expect((await list({ query: "van" }, ctx)).tasks).toHaveLength(0);
+  });
+
   it("list, create, update, comment and delete work against storage.kv and never the portal", async () => {
     const { ctx, calls } = localCtx();
     const seeded = await list({}, ctx);

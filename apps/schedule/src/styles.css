@@ -203,6 +203,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .lbl { color: var(--muted); font-size: var(--fs-sm); }
 .kind-item { display: inline-flex; align-items: center; gap: 5px; }
 .event-form .when-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: var(--sp-2); align-items: start; }
+.event-form .when-row.whole { grid-template-columns: 1fr 1fr; }
 .event-form .repeat-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .repeat-row .unit { color: var(--muted); font-size: var(--fs-sm); pointer-events: none; padding-right: var(--sp-1); }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
@@ -228,6 +229,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .several .sv-fields { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .several .sv-title { flex: 1 1 200px; min-width: 0; }
 .several .sv-date { flex: 0 0 150px; }
+.several .sv-fields:has(.sv-to) .sv-title { flex-basis: 140px; }
+.several .sv-to { align-self: center; color: var(--muted); }
 .several .sv-time { flex: 0 0 104px; }
 .several .sv-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .several .sv-line.bad { color: var(--danger-ink); }
@@ -275,7 +278,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .grid-allday { max-height: 30vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 @container sched-app (max-width: 40em) { .schedule-app .grid-allday { max-height: 82px; /* style-ok: three rows and the top of a fourth */ } }
 .schedule-app .allday-label { position: absolute; right: 8px; top: 6px; color: var(--muted); font-size: var(--fs-micro); white-space: nowrap; }
-.schedule-app .allday-cell { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: 3px var(--sp-05); border-left: 1px solid var(--hair); }
+/* Whole days lie over the columns, one row each, and the other apps' dates start under them. */
+.schedule-app .allday-days { --whole-row: 24px; flex: 1; min-width: 0; display: grid; }
+.schedule-app .whole-ev { /* style-ok: over the days it lies on; the gaps are its row of 24px less its bar of 22px */ z-index: 1; box-sizing: border-box; min-width: 0; height: calc(var(--whole-row) - 2px); margin: 2px var(--sp-05) 0 calc(var(--sp-05) + 1px); display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15); overflow: hidden; border: 0; border-left: 3px solid var(--k); border-radius: var(--r-sm); background: linear-gradient(var(--k-wash), var(--k-wash)), var(--ground); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) var(--edge, 26%), transparent); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.schedule-app .whole-ev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.schedule-app .whole-ev .marks { flex: none; display: inline-flex; gap: var(--sp-05); }
+.schedule-app .whole-ev svg { flex: none; }
+.schedule-app .whole-ev:is(.past, .cant) { background: linear-gradient(color-mix(in srgb, var(--k-wash) 45%, transparent), color-mix(in srgb, var(--k-wash) 45%, transparent)), var(--ground); color: var(--ink2); }
+.schedule-app .whole-ev.cant { border-left-style: dashed; }
+.schedule-app .whole-ev.from-before { margin-left: 1px; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.schedule-app .whole-ev.runs-on { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.schedule-app .whole-ev.dragging { /* style-ok: over the others, as .ev.dragging */ z-index: 4; box-shadow: var(--pop-shadow); cursor: grabbing; }
+.schedule-app .whole-ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (forced-colors: active) { .schedule-app .whole-ev { border-top: 1px solid CanvasText; border-right: 1px solid CanvasText; border-bottom: 1px solid CanvasText; } }
+.schedule-app .allday-cell { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: 3px var(--sp-05); border-left: 1px solid var(--hair); }
 /* On a phone the letters of the title say more than the icon of the app it comes from. */
 .schedule-app .allday-cell { container: sched-allday / inline-size; }
 @container sched-allday (max-width: 64px) { .schedule-app .ov-chip { padding-inline: var(--sp-05) 0; } .schedule-app .ov-chip > svg { display: none; } .schedule-app .ov-chip .t { text-overflow: clip; } }
@@ -483,6 +499,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- a finger instead of a mouse */
 /* The app's own small presses grow to the kit's touch height; what stands in the hours keeps the height its time gives it. */
 @media (pointer: coarse) {
+  .schedule-app .allday-days { --whole-row: 34px; }
   .schedule-app .allday-cell .ov-chip, .schedule-app .month-more, .schedule-app .month-open { min-height: 32px; /* style-ok: seven to a screen's width, so the height is what a finger has */ }
   .schedule-app .month-ev { min-height: 28px; /* style-ok: several stand in one day */ }
   .schedule-app .clock-head .clock-name, .schedule-app .row-open, .schedule-app .river-task-pick { min-height: var(--hit); }
@@ -593,6 +610,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .hold-line svg { flex: none; }
 .schedule-app .hold-said { flex: 1 1 16em; max-width: max-content; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .schedule-app .hold-line .btn { font-variant-numeric: tabular-nums; }
+/* A meeting that landed on planned time (LandedLine.tsx): the same line, and in the dialog under the date. */
+.landed-name { color: var(--ink); font-weight: var(--fw-medium); }
+.landed-acts { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+.event-form .landed-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.event-form .landed-in .hold-said { flex: 1 1 24ch; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- second clock (Labs: labsSecondClock) */
 /* One gutter holds both: the hours here stay where they are, beside the days, and the other place's stand on their left. */
@@ -687,6 +709,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .mn-row .btn + .mn-said { padding-left: var(--sp-1); }
 .event-form .mn-bring { padding: 0 var(--sp-1); color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .mn-said { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* "Open with Asha": one folded line under them, in line with More options. */
+.event-form .open-with .mini-disc-head { min-height: 0; }
+.event-form .open-with .mini-disc-title { font-variant-numeric: tabular-nums; }
+.event-form .open-with .mini-disc-body { padding: var(--sp-05) 0 0; }
+.event-form .open-with ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.event-form .open-with li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); }
+.event-form .ow-open { display: flex; flex: 1; flex-direction: column; min-width: 0; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.event-form .ow-open:hover { background: var(--hover); }
+.event-form .ow-open:active { background: var(--press); }
+.event-form .ow-words, .event-form .ow-fact { overflow-wrap: anywhere; }
+.event-form .ow-fact { color: var(--muted); font-size: var(--fs-sm); }
+.event-form .ow-put { display: flex; flex: none; align-items: center; }
+.event-form .ow-listed { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.event-form .ow-said { flex: 1 0 100%; margin: 0; padding: var(--sp-05) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- have things ready for a meeting (Labs: labsBring, bring.ts) */
 .bring { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding-bottom: var(--sp-35); border-bottom: 1px solid var(--hair); }

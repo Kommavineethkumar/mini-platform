@@ -1,4 +1,5 @@
-// The Trust ledger (TRUST-SPEC.md 6.11): every lasting yes as one sentence, where it applies, who set it and when it ends.
+// The Trust ledger (TRUST-SPEC.md 6.11), on screen "What you've allowed" (docs/dev/SIMPLE_FIRST.md: the spec's words stay in the code
+// and these notes; a person reads permission, Remove, Allowed and Blocked): every lasting yes as one sentence, where it applies, who set it and when it ends.
 // Strike is one press with no confirm (it only tightens) and a Restore for 30 days. Org lines come first and are locked.
 // Lines come from the host's read model (GET /api/v1/trust); an older host without it gets lines built from its rules.
 // "Add a line" (spec 6.8) is offered here and nowhere else, and only by a host that makes lines (TRUST-HOST.md Part 2).
@@ -102,7 +103,7 @@ import {
 import { joinOwnPresses, ownPressHere } from "./trustOwnPresses";
 import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
 import type { LeashLevel } from "../../state/leash";
-import { ChoiceGroup, RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
+import { ChoiceGroup, MoreOptions, RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
 import { APP_EMPTY_SUB, MODE_BUTTON, MODE_PARAMS, appEmptyTitle, appLedgerLines, type LedgerApp } from "./trustForApp";
@@ -463,10 +464,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   });
   // The summary line under the bar: a search's count while it has matches, else the list's own count.
   const summaryText = searching
-    ? `${searchMatchText(shown, view, query)}${manyInDetails ? detailOnlyText(detailOnly.size, false) : detailOnlyText(shown.filter((l) => detailsOpen(l.id) && detailOnly.has(l.id)).length)}${view === "blocks" && !forApp ? " Edit them in Rules below." : ""}`
+    ? `${searchMatchText(shown, view, query)}${manyInDetails ? detailOnlyText(detailOnly.size, false) : detailOnlyText(shown.filter((l) => detailsOpen(l.id) && detailOnly.has(l.id)).length)}${view === "blocks" && !forApp ? " Change them in Rules below." : ""}`
     : readFailed ? loadFailedText(all, view, now)
     : lateFailed ? lateFailedText(all, view, readAt, now)
-    : view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}.${forApp ? "" : " Edit them in Rules below."}`;
+    : view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "rule" : "rules"}.${forApp ? "" : " Change them in Rules below."}`;
   // Round two hundred and thirty-two: the line shows each new count at once, but what a screen reader hears (`heard`, the polite
   // live region beside it) waits until `SUMMARY_SAY_MS` after the last key typed in the search, so typing "phone" is heard once,
   // as the count for "phone", not as five counts. A change that no typing made (a press, the lines read again) is heard at once.
@@ -789,7 +790,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const at = Date.now();
     const res = await held(head.id, async () => {
       try { return await api.keepTrust({ ids: targets.map((l) => l.id), days: LEGACY_KEEP_DAYS }); }
-      catch (e) { throw (e as { status?: number })?.status === 404 ? new Error("This version of Mini can't give these yeses an end here yet.") : e; }
+      catch (e) { throw (e as { status?: number })?.status === 404 ? new Error("This version of Mini can't give these permissions an end here yet.") : e; }
     });
     if (res === undefined) { pressed(); return; }
     const done = res.kept.length;
@@ -844,7 +845,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       if (file) text = exportHostJson(file, lines);
     }
     downloadText(exportName(at, ext), text, ext === "json" ? "application/json" : "text/csv");
-    setSaid(`Exported ${lines.length} ${lines.length === 1 ? "line" : "lines"}. Inputs and previews are never in the file.`);
+    setSaid(`Exported ${lines.length} ${lines.length === 1 ? "permission" : "permissions"}. Inputs and previews are never in the file.`);
   };
   // Round two hundred and twenty-nine: open every Details this search found its words in, and put the keyboard on the first such
   // row (the button goes once they are open, and the summary line, a live region, says they are).
@@ -917,30 +918,37 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // Round two hundred and forty-seven: with no lasting yes, the agent's mode alone decides what asks first (spec 6.11 Empty).
   // With no line of any kind there is nothing to search, sort or export: those controls come with the first line.
   // Once shown they stay for this visit, so a list that empties while someone is using it takes nothing from under the keyboard.
-  if (all.length > 0 || failed || query || source !== "all") hadControls.current = true;
+  if (all.length > 0 || failed || query || source !== "all" || view !== "yes") hadControls.current = true;
   const bare = !listLoading && !hadControls.current;
   const modeLink = (
     <Button size="sm" class="tl-mode" onClick={() => (openMode ? openMode() : openAgentMode(bar.current))}>{MODE_BUTTON}</Button>
   );
+  const addButton = canAdd && (
+    <span ref={(el) => { addRef.current = el?.querySelector("button") ?? null; }}>
+      <Button icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a permission</Button>
+    </span>
+  );
+  const addForm = adding && canAdd && (
+    <AddLine onCancel={closeAdd} onMaking={(sentence) => markMine([], [`s:${sentence}`])}
+      onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't add permissions here yet."); }}
+      onMade={(sentence) => { closeAdd(); setSaid(`Added: ${sentence}.`); toast("Permission added", SAID_HERE); void trust.reload(); reload(); }} />
+  );
+  const piRow = (
+    <section class="tl-static" aria-label="Pi">
+      <ul class="tl-list"><li class="tl-row static"><div class="tl-main"><div class="tl-sentence">{PI_ROW}</div></div></li></ul>
+    </section>
+  );
   return (
-    <SettingGroup id={forApp ? undefined : "trust"} title={forApp ? undefined : "Trust"}
-      sub={forApp ? undefined : "Every lasting yes, where it applies and when it ends. Strike one and the agent asks again next time."}>
+    <SettingGroup id={forApp ? undefined : "trust"} title={forApp ? undefined : "What you've allowed"}
+      sub={forApp ? undefined : "What you said may happen without asking. Remove one and Mini asks again next time."}>
       <div class="tl-bar" ref={bar} data-bare={bare ? "" : undefined}>
-        <Segmented label="Show" value={view} onChange={pickView} items={[{ value: "yes", label: "Yeses" }, { value: "blocks", label: "Blocks" }]} />
-        {!bare && <Field ariaLabel="Search the ledger" value={query} onInput={typeQuery} placeholder="Search" icon="search" />}
+        {!bare && <Segmented label="Show" value={view} onChange={pickView} items={[{ value: "yes", label: "Allowed" }, { value: "blocks", label: "Blocked" }]} />}
+        {!bare && <Field ariaLabel="Search permissions" value={query} onInput={typeQuery} placeholder="Search" icon="search" />}
         {!bare && <Select ariaLabel="Sort" value={sortBy} onChange={pickSort} options={sortOptions(fromHost)} />}
         {sources.length > 0 && <Select ariaLabel="Source" value={source} onChange={pickSource} options={sources} />}
-        {canAdd && (
-          <span ref={(el) => { addRef.current = el?.querySelector("button") ?? null; }}>
-            <Button icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a line</Button>
-          </span>
-        )}
+        {!bare && addButton}
       </div>
-      {adding && canAdd && (
-        <AddLine onCancel={closeAdd} onMaking={(sentence) => markMine([], [`s:${sentence}`])}
-          onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
-          onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made", SAID_HERE); void trust.reload(); reload(); }} />
-      )}
+      {!bare && addForm}
       {failed && (
         <div class="tl-load-failed" ref={failBox}>
           <ErrorState error={trust.error ?? rulesFailed?.error ?? ""} cause={trust.error ? trust.cause : rulesFailed?.cause} onRetry={() => void retryLoad()} title={LOAD_FAILED_TITLE} safe={LOAD_FAILED_SAFE} />
@@ -957,10 +965,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       {view === "yes" && !readFailed && yeses.some(showsNoEnd) && (
         <div class="tl-banner" role="note">
           <span>{!fromHost
-            ? "Some yeses show no end date. They were made before yeses had an end, or Mini can't read the end yet. Still right? Strike any you don't need."
+            ? "Some permissions show no end date. Remove any you don't need."
             : legacy.length
-              ? `Some yeses were made before yeses had an end date. Still right? Give them ${LEGACY_KEEP_DAYS} days, or strike any you don't need. Nothing changes until you do.`
-              : "Some yeses were made before yeses had an end date. Still right? Strike any you don't need."}</span>
+              ? `Some permissions have no end date. Give them ${LEGACY_KEEP_DAYS} days, or remove any you don't need. Nothing changes until you do.`
+              : "Some permissions have no end date. Remove any you don't need."}</span>
           {legacy.length > 0 && <Button size="sm" class="tl-keep-all" disabled={act.busy} onClick={() => void keepLegacy(legacy, "banner")}>Give them {LEGACY_KEEP_DAYS} days</Button>}
         </div>
       )}
@@ -981,7 +989,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         : view === "yes" && !query && source === "all"
           ? forApp
             ? <Empty icon="shield" title={appEmptyTitle(forApp.name)} sub={APP_EMPTY_SUB} action={modeLink} />
-            : <Empty icon="shield" title="No lasting yeses" sub="Everything that can change something outside Mini asks first." action={modeLink} />
+            : <Empty icon="shield" title="Nothing yet" sub="When you always allow something, it shows here." action={modeLink} />
           : source !== "all"
             ? (
               <div class="tl-elsewhere">
@@ -996,7 +1004,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                 <Button size="sm" onClick={() => showElsewhere(elsewhere)}>{searchElsewhereButton(elsewhere)}</Button>
               </div>
             )
-            : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "No blocks."}</div>
+            : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "Nothing is blocked."}</div>
       ) : (
         // biome-ignore lint/a11y/noStaticElementInteractions: the box only hears focus and Tab bubbling up from its rows; any role would add a node to the accessibility tree.
         <div class="tl-groups" ref={groupsBox} onFocusIn={listProps.onFocusIn} onKeyDown={listProps.onKeyDown}>
@@ -1017,17 +1025,21 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
           ))}
         </div>
       )}
-      {view === "yes" && fromHost && !query && source === "all" && !forApp && (
-        <section class="tl-static" aria-label="Pi">
-          <ul class="tl-list"><li class="tl-row static"><div class="tl-main"><div class="tl-sentence">{PI_ROW}</div></div></li></ul>
-        </section>
+      {!bare && view === "yes" && fromHost && !query && source === "all" && !forApp && piRow}
+      {/* Simple first: with nothing in the list, the card is its empty words; writing a permission by hand is for few people. */}
+      {bare && !listLoading && fromHost && !forApp && (
+        <MoreOptions name="trust-more" open={adding}>
+          {addButton && <div class="tl-bar">{addButton}</div>}
+          {addForm}
+          {piRow}
+        </MoreOptions>
       )}
       <StatusLine said={said} />
-      <div class="muted tl-foot">A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this computer"}.</div>
+      <div class="muted tl-foot" hidden={bare}>A removed permission can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this computer"}.</div>
       {/* While Disconnect asks, a refusal is said by its dialog alone, not again by the ledger behind it. */}
       <ErrorNote error={disconnecting ? undefined : act.error} />
       {disconnecting && (
-        <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once, and its yeses for panes are struck." confirm="Disconnect" danger busy={act.busy} error={act.error}
+        <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once, and its permissions for panes are removed." confirm="Disconnect" danger busy={act.busy} error={act.error}
           onClose={() => { setDisconnecting(undefined); act.setError(undefined); }} onConfirm={() => void disconnect(disconnecting)}>
           <div style={{ fontSize: "var(--fs-body)" }}>It can connect again, but it has to ask you first.</div>
         </ConfirmDialog>
@@ -1125,7 +1137,7 @@ const LedgerRow = memo(function LedgerRow({ l, rowId, timed, now, lit, busy, det
             // Struck, or ended with its conversation (listed with `?include=ended`): nothing to strike.
             l.status === "revoked" || l.status === "expired" ? <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>
               : ending ? <EndChoices busy={busy} line={`${rowId}-sentence`} layer={layer} onPick={(when) => acts.current.strike(l, when)} onCancel={() => acts.current.cancelEnding(l)} />
-              : l.decision === "allow" ? <Button size="sm" class="tl-strike" label={rowControlLabel("Strike", l)} disabled={busy} onClick={() => acts.current.startEnding(l)}>Strike</Button>
+              : l.decision === "allow" ? <Button size="sm" class="tl-strike" label={rowControlLabel("Remove", l)} disabled={busy} onClick={() => acts.current.startEnding(l)}>Remove</Button>
               : null)
           // A guest's connection (TRUST-HOST.md Part 5): its strike is Disconnect, asked once, and it can't be restored.
           : isConnectionLine(l) && l.fromHost ? (
@@ -1143,7 +1155,7 @@ const LedgerRow = memo(function LedgerRow({ l, rowId, timed, now, lit, busy, det
           : l.status === "revoked" ? <Button size="sm" class="tl-restore" label={rowControlLabel("Restore", l)} disabled={busy} onClick={() => acts.current.restore(l)}>Restore</Button>
           : canStrike(l) ? <>
             {isLegacyLine(l) && <Button size="sm" class="tl-keep" label={rowControlLabel(`Keep ${LEGACY_KEEP_DAYS} days`, l)} disabled={busy} onClick={() => acts.current.keep(l)}>Keep {LEGACY_KEEP_DAYS} days</Button>}
-            <Button size="sm" class="tl-strike" label={rowControlLabel("Strike", l)} disabled={busy} onClick={() => acts.current.strike(l)}>Strike</Button>
+            <Button size="sm" class="tl-strike" label={rowControlLabel("Remove", l)} disabled={busy} onClick={() => acts.current.strike(l)}>Remove</Button>
           </>
           : null}
         {!l.locked && <RowMenu label={`More for: ${l.sentence}`} items={() => acts.current.menuFor(l)} />}
@@ -1159,9 +1171,9 @@ function ExportMenu({ disabled, onPick }: { disabled: boolean; onPick: (ext: "js
   return (
     <>
       <Button size="sm" icon="download" haspopup="menu" expanded={!!at} disabled={disabled}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }); }}>Export lines</Button>
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }); }}>Export this list</Button>
       {at && (
-        <Popover x={at.x} y={at.y} width={200} label="Export lines" onClose={() => setAt(undefined)}>
+        <Popover x={at.x} y={at.y} width={200} label="Export this list" onClose={() => setAt(undefined)}>
           <MenuItem icon="download" onClick={() => pick("json")}>As JSON</MenuItem>
           <MenuItem icon="download" onClick={() => pick("csv")}>As CSV</MenuItem>
         </Popover>
@@ -1225,12 +1237,12 @@ function RenewLine({ preview, now, busy, onRenew, onCancel, line, layer }: {
   const matches = typedBack(typed, preview.sentence);
   const go = () => { if (!preview.needsConfirm || matches) void onRenew(preview.needsConfirm ? typed.trim() : undefined); };
   return (
-    <div class="tl-renew-line" ref={ref} role="group" aria-label="Renew this line" aria-describedby={line} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+    <div class="tl-renew-line" ref={ref} role="group" aria-label="Renew this permission" aria-describedby={line} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
       {preview.needsConfirm ? <>
         <div class="tl-add-sentence">{preview.sentence}</div>
         <Field label="Type the sentence above to confirm" value={typed} onInput={setTyped} invalid={!!typed && !matches}
           hint={typed && !matches ? "It must read exactly like the sentence." : undefined} onEnter={go} />
-      </> : <div class="muted">The same line, its limits and its uses kept, for {days} {days === 1 ? "day" : "days"} more.</div>}
+      </> : <div class="muted">The same permission, with its limits, for {days} {days === 1 ? "day" : "days"} more.</div>}
       <div class="tl-renew">
         <Button size="sm" kind="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
         <Button size="sm" kind="primary" disabled={busy || (preview.needsConfirm && !matches)} onClick={go}>
@@ -1330,8 +1342,8 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
 
   return (
     <fieldset class="tl-add" ref={ref} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
-      <legend class="tl-add-head">Add a line</legend>
-      <div class="muted tl-add-sub">The only way to make a high-risk yes, a capped payment or a low-risk yes with no end. Type it all out.</div>
+      <legend class="tl-add-head">Add a permission</legend>
+      <div class="muted tl-add-sub">For a high-risk permission, a payment with a limit, or a low-risk one with no end. Type it all out.</div>
       <div class="tl-add-grid">
         <div>
           <div class="lbl">Who</div>
@@ -1366,7 +1378,7 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
       <div class="tl-add-sentence" aria-live="polite">
         {current ? <>{current.sentence}{endsOn ? <span class="muted"> Ends {endsOn}.</span> : current.expiresAt === null ? <span class="muted"> It has no end.</span> : null}</>
           : previewErr ? null : draft ? <span class="muted">Writing the sentence…</span>
-          : <span class="muted">{Object.keys(touched).length ? `Still needed: ${Object.values(problems).join(" ")}` : "Fill in the fields to see the line as one sentence."}</span>}
+          : <span class="muted">{Object.keys(touched).length ? `Still needed: ${Object.values(problems).join(" ")}` : "Fill in the fields to see the permission as one sentence."}</span>}
       </div>
       {previewErr && <div class="tl-add-err" role="alert">{previewErr}</div>}
       {current && (
@@ -1375,7 +1387,7 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
       )}
       <div class="tl-add-row">
         <Button onClick={onCancel} disabled={act.busy}>Cancel</Button>
-        <Button kind="primary" disabled={!current || !matches || act.busy} onClick={() => void make()}>{current?.sentence ?? "Make this line"}</Button>
+        <Button kind="primary" disabled={!current || !matches || act.busy} onClick={() => void make()}>{current?.sentence ?? "Add this permission"}</Button>
       </div>
       <ErrorNote error={act.error} />
     </fieldset>
