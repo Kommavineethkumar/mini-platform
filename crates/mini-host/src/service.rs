@@ -712,7 +712,6 @@ async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, ctx: &mini_contr
     if !matches!(method, "GET" | "POST" | "PUT" | "DELETE") {
         return Err(MiniError::invalid("`method` must be GET, POST, PUT or DELETE."));
     }
-    has_room(&svc, method)?;
     let body = match args.get("body") {
         None | Some(Value::Null) => Vec::new(),
         Some(v) => serde_json::to_vec(v).map_err(|e| MiniError::invalid(e.to_string()))?,
@@ -727,6 +726,7 @@ async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, ctx: &mini_contr
         (status, ctype, Bytes::from(bytes))
     } else {
         let svc = running.ok_or_else(|| MiniError::not_found("That service is not running."))?;
+        has_room(&svc, method)?;
         let port = svc.port.ok_or_else(|| MiniError::invalid("That service has no port."))?;
         tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, method, path, (!body.is_empty()).then_some("application/json"), &body))
             .await
