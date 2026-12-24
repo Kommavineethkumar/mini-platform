@@ -10,7 +10,7 @@ import { memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, frameHidden, Popover, Spinner,
+  ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, Popover, Spinner,
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
@@ -18,7 +18,7 @@ import {
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
-import { DELETE_KEYS, KEYS, laneOfKey, SESSION_SHORTCUTS } from "./shortcuts";
+import { COPY_KEYS, DELETE_KEYS, keyLabel, KEYS, laneOfKey, SESSION_SHORTCUTS } from "./shortcuts";
 import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
@@ -93,6 +93,7 @@ const REACT_FAILED = "Your reaction did not go through";
 const STACK_FAILED = "The stack did not change";
 const NO_THEMES: readonly Theme[] = [];
 const DELETE_FAILED = "The card was not deleted";
+const COPY_CARD_FAILED = "The card could not be copied";
 const LABEL_FAILED = "The label was not changed";
 const RULES_FAILED = "The voting rules were not changed";
 const ROUND_FAILED = "The writing round was not changed";
@@ -181,6 +182,8 @@ interface CardActions {
   move(c: CardView, lane: string): void;
   /** Settles true once the new text is stored, false when it was not (the board says why). */
   rewrite(c: CardView, text: string): Promise<boolean>;
+  /** Copies the card's words. Settles true once they are on the clipboard; the board says why when they are not. */
+  copy(c: CardView): Promise<boolean>;
   remove(c: CardView): void;
   /** Make an app from this card: its words go to Builder's prompt box (handoff.ts). */
   app(c: CardView): void;
@@ -387,13 +390,14 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   // The card keeps the height it had while reading, so the field takes its place without the card jumping; any growth
   // then follows the field as it fades in.
   const [hold, setHold] = useState<number | null>(null);
-  // The quiet "Saved" tick: a new key each save, so a second save plays it again.
-  const [saved, setSaved] = useState(0);
+  // The quiet "Saved" or "Copied" tick: a new key each time, so a second save plays it again.
+  const [done, setDone] = useState<{ word: "Saved" | "Copied"; n: number } | null>(null);
+  const tell = (word: "Saved" | "Copied") => { if (alive.current) setDone((d) => ({ word, n: (d?.n ?? 0) + 1 })); };
   useEffect(() => {
-    if (!saved) return;
-    const t = setTimeout(() => setSaved(0), SAVED_MS);
+    if (!done) return;
+    const t = setTimeout(() => setDone(null), SAVED_MS);
     return () => clearTimeout(t);
-  }, [saved]);
+  }, [done]);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   // A card that moved lane while being edited opens in its new place with the draft; the keyboard follows if it was lost.
@@ -464,13 +468,14 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       const kept = { base: draft.base, text };
       void act.rewrite({ ...view, card: draft.base }, text).then((ok) => {
         if (!alive.current) return;
-        if (ok) setSaved((n) => n + 1);
+        if (ok) tell("Saved");
         // Not stored: the edit opens again with what was written, so Save tries again and nothing has to be retyped.
         else setDraftNow((d) => { if (d !== null) return d; act.keep(view.id, kept); return kept; });
       });
     }
     stopEdit();
   };
+  const copyWords = () => { void act.copy(view).then((ok) => { if (ok) tell("Copied"); }); };
   const votes = veiled ? "votes hidden" : view.votes === 1 ? "1 vote" : `${view.votes} votes`;
   // A vote this person has not given, with no votes left: still pressable, so it can say why, but not offered as a press.
   const held = spent !== undefined && !view.mine && !readonly;
@@ -546,7 +551,15 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   // Card keys work only on the card itself: never in its field or buttons, with a menu open, or with a modifier held.
   const onKeyDown = (e: KeyboardEvent) => {
     const self = el.current;
-    if (!self || e.target !== self || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || menu || draft !== null || overlayOpen()) return;
+    if (!self || e.target !== self || e.defaultPrevented || e.isComposing || menu || draft !== null || overlayOpen()) return;
+    if (modPressed(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
+      // Words someone has selected are what they mean to copy: the browser does that.
+      if (e.repeat || (getSelection()?.toString() ?? "") !== "") return;
+      e.preventDefault();
+      copyWords();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const next = cardStep(self, e.key);
     if (next !== undefined) { e.preventDefault(); next?.focus(); return; }
     if (readonly || e.repeat) return;
@@ -606,7 +619,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     <li
       ref={el} style={hold !== null || reveal !== undefined || turn !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}), ...(turn !== undefined ? { "--ti": Math.min(turn, 16) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}${turn !== undefined ? " turning" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
       onAnimationEnd={onAnimationEnd}
-      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E L 1 2 3 Delete"}
+      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight ${ariaKeyShortcuts(COPY_KEYS) ?? ""}${readonly ? "" : " V E L 1 2 3 Delete"}`}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onDragEnter={stackable ? onStackOver : undefined} onDragOver={stackable ? onStackOver : undefined} onDragLeave={stackable ? onStackLeave : undefined} onDrop={stackable ? onStackDropHere : undefined}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
@@ -699,7 +712,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         {/* Closing the loop (Trail, Labs): dealt with in Builder. */}
         <ChangedMark mark={card.changed} />
         {/* Last before the gap, so coming and going it moves none of the marks beside it. */}
-        {saved > 0 && <span key={saved} class="saved-mark"><Icon name="check" size={12} />Saved</span>}
+        {done && <span key={done.n} class="saved-mark"><Icon name="check" size={12} />{done.word}</span>}
         <span class="grow" />
         {/* The vote and the menu stay together: in a narrow lane on touch they move to their own line as one. */}
         <span class="card-acts">
@@ -771,6 +784,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Put on screen"}</MenuItem>
           )}
           <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>
+          {/* With Card stacks (Labs) on, the menu is at its ten rows already: the key still copies. */}
+          {!choicesFor && <MenuItem icon="copy" shortcut={keyLabel(COPY_KEYS)} onClick={pick(copyWords)}>Copy</MenuItem>}
           <MenuItem icon="tag" sub={label ? LABEL_TEXT[label] : undefined} onClick={showMenu("label")}><span ref={labelRow}>Label</span></MenuItem>
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
@@ -2413,6 +2428,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         return ok;
       });
     },
+    copy: (c) => copyCardNow.current(c),
     app(c) { void handoffNow.current.makeApp(c); },
     stack(c, onto) {
       const { room: r, me: self } = ctxRef.current;
@@ -2629,6 +2645,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const read = boardOf(entries, kind, me.id);
     return laneText(veiled ? veil(read) : read, lane);
   });
+  // One card's words, from its key or its menu, for people who can only look too.
+  const copyCardNow = useRef<(c: CardView) => Promise<boolean>>(async () => false);
+  copyCardNow.current = async (c) => {
+    setSaid("");
+    const ok = await copyOutline(() => c.card.text);
+    if (ok) { setNotice((n) => (n?.what === COPY_CARD_FAILED ? null : n)); setSaid(`Copied ${oneLine(c.card.text, 40)}`); }
+    else if (ok === false) setNotice({ tone: "error", what: COPY_CARD_FAILED, text: `${COPY_CARD_FAILED}: Mini was not allowed to use the clipboard. Open Recap below and select the text instead.` });
+    return ok === true;
+  };
   // The summary, as Copy summary and Save as file give it: hidden votes stay hidden in it too.
   const summaryText = () => {
     const read = boardOf(entries, kind, me.id);
