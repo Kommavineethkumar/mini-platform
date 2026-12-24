@@ -88,6 +88,7 @@ export function plainLine(text: string, nameOf: (id: string) => string | undefin
   return said.length > 160 ? `${said.slice(0, 159).trimEnd()}…` : said;
 }
 
+export const NO_ANSWER = "No answer yet";
 /**
  * What the comments say of a row besides how it is going: the words it was finished with, who has it, or that nobody answered
  * yet. `undefined` when they were not read: then nothing is claimed.
@@ -102,7 +103,7 @@ export function saidOf(row: GaveRow, comments: readonly HandoverComment[] | unde
   }
   if (handoverState(own, to).answer === "taken") return `${name} has this`;
   // Work that has begun is an answer of its own.
-  return row.group === "waiting" ? "No answer yet" : "";
+  return row.group === "waiting" ? NO_ANSWER : "";
 }
 
 /**

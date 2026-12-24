@@ -6,7 +6,6 @@ import type { OrgNotification } from "@mini/types";
 import { askedOf, toldBy } from "@mini/briefs/handover";
 import { HowAnswer } from "@mini/briefs/how-answer";
 import { useAnswer } from "@mini/briefs/answer-store";
-import * as api from "../portal";
 import { useResource } from "../kitx";
 import type { Session } from "../session";
 import { bare } from "../util";
@@ -33,8 +32,9 @@ export function SayHow({ it, n, s, mark, reading, keep, done, children }: RowPro
   const question = askedOf(comments, me), last = toldBy(comments, me);
   // A date that was moved and not told yet, or an answer nobody can vouch for, stays until that is settled.
   if (a.moved || a.phase === "unclear" || (now.kind === "yours" && question)) return <>{children({
+    actions: <Actions at={at} />,
     panel: <Under label={`Tell ${n.sender} how it is going`}>
-      <HowAnswer id={id} a={a} asker={question?.by ?? { id: comments.find(c => c.id === n.commentId)?.author.id ?? "", name: n.sender }} question={question?.id} due={task.due ?? null} ports={ports} meId={me} seen={r => read.set(r)} />
+      <HowAnswer calm id={id} a={a} asker={question?.by ?? { id: comments.find(c => c.id === n.commentId)?.author.id ?? "", name: n.sender }} question={question?.id} due={task.due ?? null} ports={ports} meId={me} seen={r => read.set(r)} />
     </Under>,
   })}</>;
   const words = now.kind === "yours" ? (last && last.at >= n.createdAt ? `You already answered: ${last.words}` : "You already answered.") : handedWords(now);

@@ -8,7 +8,7 @@ import * as api from "../portal";
 import { Async, useResource } from "../kitx";
 import { useSession } from "../session";
 import type { OrgTask } from "../types";
-import { GAVE_LABEL, GAVE_LIMIT, changedWords, commentsMark, gaveOut, gaveWords, inGroups, mayAsk, saidOf, whereOf, type GaveRow } from "../gaveOut";
+import { GAVE_LABEL, GAVE_LIMIT, NO_ANSWER, changedWords, commentsMark, gaveOut, gaveWords, inGroups, mayAsk, saidOf, whereOf, type GaveRow } from "../gaveOut";
 import { useOnScreen } from "../onScreen";
 import { dueText } from "../projects";
 import { taskComments } from "../taskComments";
@@ -121,7 +121,9 @@ function Row({ row, comments, blind, me, today, now, onOpen, onRead }: {
     id: answerKey(s, `how:${t.id}`), task: t, meId: me, holder, comments: holder.local ? comments : undefined, blind, may: open && mayAsk(row, s.org.workspaces, s.role, s.isOperator),
     nameOf: (id) => (id === me ? "you" : id === holder.id ? holder.name : undefined), ports: goingPorts(s.account, t.id), seen: (r) => onRead(r.comments),
   });
-  const words = (open && how.words) || saidOf(row, comments, me), asked = open && how.words.startsWith("You asked");
+  const said = saidOf(row, comments, me), quiet = how.words.startsWith("No news");
+  // Quiet since it was given: that nobody answered at all is said as well.
+  const words = !open || !how.words ? said : quiet && said === NO_ANSWER ? `${said}. ${how.words}` : how.words, asked = open && how.words.startsWith("You asked");
   // The button goes with its press: the keyboard goes to its row.
   const li = useRef<HTMLLIElement>(null), wasAsked = useRef(asked);
   useLayoutEffect(() => { if (asked && !wasAsked.current && document.activeElement === document.body) li.current?.querySelector("button")?.focus({ preventScroll: true }); wasAsked.current = asked; }, [asked]);

@@ -29,8 +29,14 @@ export function useBoardAsk({ api, task, meId, holder, comments, may, names, see
   const nameOf = (id: string) => (id === meId ? "you" : id === holder.id ? holder.name : names?.(id) ?? comments?.find((c) => c.author.id === id)?.author.name);
   return useAskHow({ id: JSON.stringify(["how", meId, task.id]), task, meId, holder, comments, may, nameOf, ports, seen });
 }
-export const AskPress = ({ how, title }: { how: AskState; title: string }) =>
-  how.act ? <LinkButton tone="muted" underline="always" busy={how.sending} disabled={how.sending} label={`${how.act.label}: ${title}`} onClick={how.act.press}>{how.act.label}</LinkButton> : null;
+export const AskPress = ({ how, title, inline }: { how: AskState; title: string; /** In a sentence, not beside one. */ inline?: boolean }) =>
+  how.act ? <LinkButton tone="muted" size={inline ? "inline" : undefined} underline="always" busy={how.sending} disabled={how.sending} label={`${how.act.label}: ${title}`} onClick={how.act.press}>{how.act.label}</LinkButton> : null;
+
+/** Quiet since it was given: that nobody answered at all is said as well. */
+export const unanswered = (s: Standing, how: AskState): boolean => s.answer === "waiting" && !s.replied && how.words.startsWith("No news");
+
+/** Words with a press after them end as a sentence does. */
+const ended = (words: string) => (/[.?!…]$/.test(words) ? words : `${words}.`);
 
 interface Props {
   api: BoardApi; task: Task; data: BoardData; comments: Comment[] | null; meId: string;
@@ -70,11 +76,11 @@ const people = (data: BoardData, comments: readonly Comment[]) => (id: string) =
 function Given({ api, task, data, comments, meId, locked, top, onSaid, onTask, s, place }: Side) {
   const names = people(data, comments), holder = { id: s.to, name: names(s.to) ?? "Your teammate" };
   const how = useBoardAsk({ api, task, meId, holder, comments, may: data.can.write && !locked, names, seen: (r) => { if (r.task.updatedAt > task.updatedAt) onTask(r.task); if (r.comments.length !== comments.length) onSaid(); } });
-  const asked = how.words.startsWith("You asked");
+  const asked = how.words.startsWith("You asked"), words = unanswered(s, how) ? `${holder.name} has not answered yet. ${how.words}` : how.words;
   useStay(place, asked ? "asked" : "open");
   if (!how.words && !how.notice) return <>{top}</>;
   return <>
-    <p class="ho-line"><Icon name="clock" size={12} /><span><span role={asked ? "status" : undefined}>{how.words}</span> <AskPress how={how} title={task.title} /></span></p>
+    <p class="ho-line"><Icon name="clock" size={12} /><span><span role={asked ? "status" : undefined}>{how.act ? ended(words) : words}</span> <AskPress inline how={how} title={task.title} /></span></p>
     {how.notice && <p class="ho-note" role="alert">{how.notice}</p>}
   </>;
 }
@@ -104,7 +110,7 @@ function Mine({ api, task, data, comments, meId, locked, top, onSaid, onTask, s,
   if (s.answer !== "taken" && !said) return <>{top}</>;
   const words = said ? `You told ${names(said.to) ?? "them"}, ${saidDay(said.at, now)}: ${said.words}` : done ? `You told ${asker.name}` : "You have this";
   return (
-    <p class="ho-line"><Icon name="check" size={12} /><span><span role={done ? "status" : undefined}>{words}</span>{" "}
-      <LinkButton tone="muted" underline="always" disabled={locked} onClick={() => { forget(id); setAnswer(id, { open: "say" }); }}>Say how it is going</LinkButton></span></p>
+    <p class="ho-line"><Icon name="check" size={12} /><span><span role={done ? "status" : undefined}>{ended(words)}</span>{" "}
+      <LinkButton tone="muted" size="inline" underline="always" disabled={locked} onClick={() => { forget(id); setAnswer(id, { open: "say" }); }}>Say how it is going</LinkButton></span></p>
   );
 }

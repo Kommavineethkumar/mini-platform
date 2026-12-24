@@ -1,5 +1,6 @@
 // The holder's answer to "How is it going?", drawn the same in Board's task sheet and in Portal's Needs you: on track in one
 // press, what is in the way in one line, or a new due date. What is sent and when it is not is going.ts.
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, DateField, Field, useFocusScope } from "@mini/kit";
 import { checkAnswer, setAnswer, type Answer } from "./answerStore";
@@ -24,12 +25,14 @@ export interface HowAnswerProps<T extends GoingTask> {
   seen(r: GoingRead<T>): void;
   /** Something else on the page is being saved. */
   off?: boolean;
+  /** One row of several: no button stands out from the rest of the page. */
+  calm?: boolean;
   /** Which box "Cancel" goes back to: the three buttons, by the name the caller gave them. */
   rest?: string;
 }
 
-export function HowAnswer<T extends GoingTask>({ id, a, asker, question, due, ports, meId, seen, off, rest = "" }: HowAnswerProps<T>) {
-  const root = useRef<HTMLDivElement>(null), box = a.open === "stuck" || a.open === "time" ? a.open : "";
+export function HowAnswer<T extends GoingTask>({ id, a, asker, question, due, ports, meId, seen, off, calm, rest = "" }: HowAnswerProps<T>) {
+  const root = useRef<HTMLElement>(null), box = a.open === "stuck" || a.open === "time" ? a.open : "";
   const [day, setDay] = useState("");
   /** The date it had when the box was opened, or when they were last told that it changed: what the new one is moved from. */
   const [from, setFrom] = useState(due);
@@ -56,10 +59,10 @@ export function HowAnswer<T extends GoingTask>({ id, a, asker, question, due, po
   const dayProblem = !day ? "" : day < today() ? "Choose today or a later day." : day === from ? "That is the date it has now." : "";
 
   if (a.moved) return (
-    <div ref={root} class="how">
+    <section ref={root} class="how" aria-label="How it is going">
       <p class="how-notice" role="alert"><b>The due date is changed, but {asker.name} was not told yet.</b> {a.notice}</p>
       <div class="how-acts">{a.phase === "unclear" ? check : <Button size="sm" kind="primary" disabled={wait} busy={sending} onClick={move}>{sending ? "Sending…" : `Tell ${asker.name}`}</Button>}</div>
-    </div>
+    </section>
   );
   if (box) return (
     <Box el={root} label={box === "stuck" ? "What is in the way" : "New due date"} onClose={close}>
@@ -67,7 +70,7 @@ export function HowAnswer<T extends GoingTask>({ id, a, asker, question, due, po
         ? <Field label="What is in the way" value={a.text} disabled={sending || a.phase === "unclear"} placeholder="Waiting for the printer" error={long ? `Keep it under ${STUCK_MAX} characters.` : undefined}
           onInput={(text) => setAnswer(id, { text })} onEnter={() => { if (a.text.trim() && !long && a.phase === "idle") tell(stuckBody(asker.id, a.text)); }} />
         : <DateField label="New due date" value={day} min={today()} max="2200-12-31" disabled={sending || a.phase === "unclear"} onInput={setDay}
-          hint={from ? `It is ${dateWords(from)} now.` : "It has no date now."} {...(dayProblem ? { error: dayProblem } : {})} />}
+          hint={a.notice ? undefined : from ? `It is ${dateWords(from)} now.` : "It has no date now."} {...(dayProblem ? { error: dayProblem } : {})} />}
       {notice}
       <div class="how-acts">
         {a.phase === "unclear" ? check
@@ -79,22 +82,22 @@ export function HowAnswer<T extends GoingTask>({ id, a, asker, question, due, po
     </Box>
   );
   return (
-    <div ref={root} class="how">
+    <section ref={root} class="how" aria-label="How it is going">
       {notice}
       <div class="how-acts">
         {a.phase === "unclear" ? check : <>
-          <Button size="sm" kind="primary" disabled={wait} busy={sending} onClick={() => tell(trackBody(asker.id))}>{sending ? "Sending…" : "On track"}</Button>
+          <Button size="sm" kind={calm ? "" : "primary"} disabled={wait} busy={sending} onClick={() => tell(trackBody(asker.id))}>{sending ? "Sending…" : "On track"}</Button>
           <span data-how="stuck"><Button size="sm" disabled={wait} onClick={() => open("stuck")}>Stuck…</Button></span>
           <span data-how="time"><Button size="sm" disabled={wait} onClick={() => open("time")}>Need more time…</Button></span>
         </>}
       </div>
       {told}
-    </div>
+    </section>
   );
 }
 
 /** Escape closes this, and not the sheet it is in; what was typed stays. */
-function Box({ el, label, onClose, children }: { el: { current: HTMLDivElement | null }; label: string; onClose: () => void; children: preact.ComponentChildren }) {
+function Box({ el, label, onClose, children }: { el: { current: HTMLElement | null }; label: string; onClose: () => void; children: ComponentChildren }) {
   useFocusScope(el, { autofocus: false, restore: false, onEscape: onClose });
-  return <div ref={el} class="how" role="group" aria-label={label}>{children}</div>;
+  return <section ref={el} class="how" aria-label={label}>{children}</section>;
 }

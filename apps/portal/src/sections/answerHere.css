@@ -25,4 +25,6 @@
   .pt-need > .btn, .pt-need > .pt-answer-actions > .btn, .pt-need > .pt-answer-actions > .pt-answer-done { order: 2; flex: none; align-self: center; }
   .pt-need > .pt-need-dot { margin-left: auto; }
   .pt-need .pt-answer { order: 3; }
+  /* The answers to a question that is always open come right under it, before the row's own Open. */
+  .pt-need .pt-answer:has(> .how) { order: 1; }
 }
