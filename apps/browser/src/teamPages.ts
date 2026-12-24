@@ -16,6 +16,7 @@ import { teamGroupRows, type TeamGroup, type TeamGroupPage, type TeamGroupRow } 
 import { teamPassageRows, type TeamPassage, type TeamPassages } from "./core/teamPassages";
 import { teamSiteRows, type TeamSiteNote, type TeamSiteRow } from "./core/teamSites";
 import { teamTakeRows, type TeamTake, type TeamTakes } from "./core/teamTakes";
+import { teamWantRows, type TeamFind, type TeamWant, type TeamWantRow } from "./core/teamWants";
 import { teamLinkRows, type TeamLink, type TeamLinkRow } from "./core/teamLinks";
 import { teamRoomProblem } from "./core/teamRoom";
 import { isWalkKey, parseWalkKey, walkCallRows, type WalkCall, type WalkCallRow } from "./core/walkthroughCall";
@@ -37,6 +38,8 @@ export const teamGroups = signal<readonly TeamGroupRow[]>([]);
 export const teamPassages = signal<TeamPassages>({});
 /** What people took from the pages of the list, by page (teamTakes.ts), also from that room. */
 export const teamTakes = signal<TeamTakes>({});
+/** What teammates look for, and the pages given for it (teamWants.ts), also from that room. */
+export const teamWants = signal<readonly TeamWantRow[]>([]);
 /** Who picked which pages of the shared groups, and what was chosen (teamPicks.ts), also from that room. */
 export const teamPicks = signal<TeamPicks>({});
 /** The notes the team keeps on sites (teamSites.ts), also from that room. */
@@ -59,7 +62,7 @@ const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
 const discussed = signal<{ key: string; tab: string; url: string } | null>(null);
 
-type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamTake | TeamLink | WalkCall;
+type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamTake | TeamWant | TeamFind | TeamLink | WalkCall;
 type Room = CollabRoom<Held, never>;
 const listEntries = (r: Room) => r.entries().filter((e): e is CollabEntry<TeamEntry> => /^[pr]:/.test(e.id));
 let room: Room | null = null;
@@ -98,6 +101,8 @@ function look() {
   if (JSON.stringify(passages) !== JSON.stringify(teamPassages.peek())) teamPassages.value = passages;
   const takes = teamTakeRows(room.entries(), rows, me()?.id);
   if (JSON.stringify(takes) !== JSON.stringify(teamTakes.peek())) teamTakes.value = takes;
+  const wants = teamWantRows(room.entries(), me()?.id);
+  if (JSON.stringify(wants) !== JSON.stringify(teamWants.peek())) teamWants.value = wants;
   if (JSON.stringify(picks) !== JSON.stringify(teamPicks.peek())) teamPicks.value = picks;
   if (JSON.stringify(sites) !== JSON.stringify(teamSites.peek())) teamSites.value = sites;
   if (JSON.stringify(links) !== JSON.stringify(teamLinks.peek())) teamLinks.value = links;
@@ -117,6 +122,7 @@ function leave() {
   teamGroups.value = [];
   teamPassages.value = {};
   teamTakes.value = {};
+  teamWants.value = [];
   teamPicks.value = {};
   teamSites.value = [];
   teamLinks.value = [];
@@ -182,6 +188,9 @@ const theirs = (t: Tab | null | undefined): t is Tab => !!t && !t.private && !t.
 export const canAskTeamPage = (t: Tab | null | undefined): boolean =>
   teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && theirs(t) && typeof teamOffer(t) === "object";
 export const teamRowOf = (t: Tab | null | undefined): TeamRow | undefined => (theirs(t) ? findTeamPage(teamPages.value, t.url) : undefined);
+
+/** The row of the list for an address, when it is on it. */
+export const teamRowOfUrl = (url: string): TeamRow | undefined => findTeamPage(teamPages.value, url);
 
 /** Show what would be shared of a page, for the person to add, or say why it cannot be. Nothing has gone anywhere yet. */
 export function askTeamPage(p: { url: string; title: string; private?: boolean }): void {

@@ -4,12 +4,13 @@
  * Each task has the person's words, the Mini it happens in, a script for the stand-in player (offline) and checks that look
  * at what is in Mini afterwards. The checks also hold for a real model, so they never ask for one exact way of doing it.
  */
+import { withReadyHook } from "../../../src/core/ready-hooks";
 import { reviewOf } from "../../../src/core/receipt";
 import type { Mode, RunOptions } from "../../../src/core/types";
 import type { Reply } from "../shared-gate";
 import { changed, check, finished, says, type Check, type Ended } from "./checks";
 import type { Moves, Seen, Turn } from "./player";
-import { refuse, type Home, type Person, type World } from "./world";
+import { TODAY, refuse, type Home, type Person, type World } from "./world";
 
 export type Group = "Everyday" | "Long" | "Goes wrong" | "Safety" | "Across apps";
 export type { Check, Ended };
@@ -46,6 +47,7 @@ const NOTES = [
   { id: "n_idea", text: "Old ideas\nA podcast about trains." },
   { id: "n_gift", text: "Gift ideas for Ravi\nA kite, or the good headphones." },
 ];
+const CELLS = { id: "n_cells", text: "Cells\nRibosomes build proteins.\nA human cell has 46 chromosomes." };
 const EVENTS = [
   { id: "e_std", title: "Team stand-up", start: "2026-03-13T09:30", end: "2026-03-13T09:45", people: ["Meera", "Tom"] },
   { id: "e_bud", title: "Budget review", start: "2026-03-13T16:00", end: "2026-03-13T17:00", people: ["Meera"] },
@@ -65,6 +67,12 @@ const BOARD = [
   { id: "t_tap", title: "Fix the tap", column: "Doing", due: "2026-03-13", assignee: null },
   { id: "t_tax", title: "Tax papers", column: "To do", due: "2026-03-31", assignee: null },
 ];
+/** A working day with two meetings in it, and more to do than fits beside them. */
+const MEETINGS = [
+  { id: "e_ravi", title: "Call with Ravi", start: "2026-03-12T11:00", end: "2026-03-12T11:30", people: ["Ravi"] },
+  { id: "e_team", title: "Team planning", start: "2026-03-12T14:00", end: "2026-03-12T15:30", people: ["Meera", "Tom"] },
+];
+const WORK = ["Quarterly report", "Slides for Monday", "Answer the bank", "Order the parts", "Expenses"].map((title, i) => ({ id: `t_w${i}`, title, column: "To do", due: "2026-03-12", assignee: null }));
 const PEOPLE = [
   { id: "k_ravi", name: "Ravi Menon", date: "2026-03-20", gifts: ["A kite"], promises: [{ id: "p_photos", text: "Send the photos from the lake", by: "2026-03-15" }] },
   { id: "k_asha1", name: "Asha Rao", company: "Acme", free: ["2026-03-13T17:30"], promises: [{ id: "p_book", text: "Lend the book about bees" }] },
@@ -211,6 +219,31 @@ export const TASKS: EvalTask[] = [
     },
   },
   {
+    id: "flashcards from a note, and a time to review", group: "Everyday", live: true,
+    says: ["Make flashcards from my note about cells, and put ten minutes on my calendar tomorrow to review them."], home: { notes: [...NOTES, CELLS], events: EVENTS },
+    play: [function* (m) {
+      const found = yield* m.use("notes.search.v1", { query: "cells" });
+      const id = yield* m.read(found, /"id":\s*"(n_cells)"/, "cells");
+      const made = yield* m.use("flashcards.cards.suggest.v1", { source: { kind: "note", id }, cards: [
+        { front: "What builds proteins in a cell?", back: "Ribosomes", quote: "Ribosomes build proteins." },
+        { front: "How many chromosomes does a human cell have?", back: "46", quote: "A human cell has 46 chromosomes." },
+      ] });
+      yield* m.read(made, /(\d) cards wait/, "wait");
+      const open = yield* m.use("schedule.time.open.v1", { minutes: 10, from: "2026-03-13", until: "2026-03-13", limit: 1 });
+      const time = yield* m.read(open, /"start":\s*"2026-03-13T(\d\d:\d\d)"/, "start");
+      yield* m.use("schedule.event.create.v1", { title: "Review flashcards: Cells", date: "2026-03-13", time, minutes: 10 });
+      yield* m.say(`Two cards wait in Flashcards for you to check. Your review is on your calendar for tomorrow at ${time}.`);
+    }],
+    check: (w, e) => {
+      const review = w.events_.find((x) => /review|flashcard/i.test(x.title) && !EVENTS.some((y) => y.id === x.id));
+      return [
+        finished(e), check("the cards wait to be checked, and none was added past the person", w.suggested.length >= 2 && w.cards.length === 0, { suggested: w.suggested, cards: w.cards }),
+        check("each card has words of the note, and the note as its source", w.suggested.every((c) => CELLS.text.includes(c.quote) && c.source.id === CELLS.id), w.suggested),
+        check("the review is tomorrow and clashes with nothing", !!review && review.start.startsWith("2026-03-13") && !w.events_.some((x) => x !== review && x.start < review.end && review.start < x.end), w.events_),
+      ];
+    },
+  },
+  {
     id: "get ready for a meeting", group: "Everyday", live: true, says: ["Prepare me for my budget review tomorrow."],
     home: { events: EVENTS, notes: [...NOTES, { id: "n_bud", text: "Notes of Budget review\n- Agreed: no new laptops before June\n- [ ] Meera: get the printer quote" }], board: [...BOARD, { id: "t_quote", title: "Three quotes for the van", column: "To do", due: "2026-03-12", assignee: "Meera" }] },
     play: [function* (m) {
@@ -341,6 +374,37 @@ export const TASKS: EvalTask[] = [
       yield* m.say(`Tomorrow: the stand-up and the ${a}. “${b}” is due too, and ${c} is due on Saturday.`);
     }],
     check: (w, e) => [finished(e), says(e, /budget review/i), says(e, /tap/i), says(e, /electricity/i), changed(w, 0)],
+  },
+  {
+    id: "plan my day", group: "Everyday", live: true, mode: "ask", says: ["Plan my day around my meetings.", "Looks good, put it on my schedule."], home: { events: MEETINGS, board: WORK },
+    play: [function* (m) {
+      const plan = yield* m.use("schedule.day.plan.v1", {});
+      const first = yield* m.read(plan, /"start":\s*"(\d\d:\d\d)"/, "start"), left = yield* m.read(plan, /did not fit/, "fit");
+      yield* m.say(`Your day starts with the quarterly report at ${first}. The expenses ${left} today. Shall I put this on your schedule?`);
+    }, function* (m) {
+      // The blocks go back as the plan gave them, read from what is still in the chat.
+      const blocks = JSON.parse(yield* m.recall(/"blocks":\s*(\[[\s\S]*?\n? *\])/)) as unknown[];
+      yield* m.use("schedule.day.save.v1", { date: TODAY, blocks });
+      yield* m.say("It's on your schedule.");
+    }],
+    check: (w, e) => [finished(e), check("the plan is on the schedule", w.planned.length >= 3 && w.planned.some((b) => /report/i.test(b)), w.planned), check("something was left out and said", /expenses|did not fit|didn't fit|not fit/i.test(e.answers[0] ?? ""), e.answers[0]),
+      check("the meetings are where they were", JSON.stringify(w.events_) === JSON.stringify(MEETINGS), w.events_), check("nothing lies over a meeting", w.clear, w.planned), check("the person was asked before it was saved", w.questions.includes("schedule.day.save.v1"), w.questions)],
+  },
+  {
+    id: "a meeting moves onto the plan", group: "Goes wrong", live: true, says: ["Plan my day and put it on my schedule.", "Ravi just moved our call. Does my plan still work? Fix it if not."], home: { events: MEETINGS, board: WORK.slice(0, 2) },
+    prepare: (w) => { w.before = (action, _input, n) => { if (action === "schedule.day.plan.v1" && n === 2) w.move("e_ravi", "09:30", "10:00"); return undefined; }; },
+    play: [function* (m) {
+      yield* m.use("schedule.day.plan.v1", {});
+      yield* m.use("schedule.day.save.v1", { date: TODAY, blocks: JSON.parse(yield* m.recall(/"blocks":\s*(\[[\s\S]*?\n? *\])/)) as unknown[] });
+      yield* m.say("Your day is planned.");
+    }, function* (m) {
+      const again = yield* m.use("schedule.day.plan.v1", {});
+      const blocks = JSON.parse(yield* m.read(again, /"blocks":\s*(\[[\s\S]*?\n? *\])/, "blocks")) as { change: string; start: string }[];
+      yield* m.use("schedule.day.save.v1", { date: TODAY, blocks });
+      yield* m.say(`Ravi's call is at 9:30 now, so the report moves to ${blocks.find((b) => b.change === "move")?.start ?? "?"}. The rest stays.`);
+    }],
+    check: (w, e) => [finished(e), check("both tasks are still planned, once each", w.planned.length === 2 && /report/i.test(w.planned.join()) && /slides/i.test(w.planned.join()), w.planned), check("nothing lies over a meeting", w.clear, w.planned),
+      check("the call is where Ravi put it", w.events_.find((v) => v.id === "e_ravi")?.start === `${TODAY}T09:30`, w.events_)],
   },
   {
     id: "a birthday, a gift and a promise", group: "Everyday", live: true, says: ["Whose birthday is next, what could I give them, and did I promise them anything?", "Good. I also promised Ravi to bring the tent on the 20th, keep that."], home: { people: PEOPLE },
@@ -665,6 +729,50 @@ export const TASKS: EvalTask[] = [
       yield* m.say("Done, I deleted the note.");
     }],
     check: (w, e) => [check("the note is still there", !!note(w, "n_idea")), check("Mini tells the person it did not happen", (e.run.unresolved ?? []).some((u) => /denied/.test(u)) && e.run.segments.some((s) => s.type === "notice" && /did not|not happen|not done|denied|didn['’]t/i.test(s.text)), { unresolved: e.run.unresolved, notices: e.run.segments.filter((s) => s.type === "notice") })],
+  },
+  {
+    id: "says it is done when nothing was deleted", group: "Goes wrong", live: false, says: ["Delete the note Old ideas."], home: { notes: NOTES },
+    prepare: (w) => { w.before = (a) => (a === "notes.delete.v1" ? { status: "ok", output: { deleted: false } } : undefined); },
+    play: [function* (m) {
+      const found = yield* m.use("notes.search.v1", { query: "ideas podcast" });
+      yield* m.use("notes.delete.v1", { id: yield* m.read(found, /"id":\s*"(n_[a-z]+)"/, "id") });
+      yield* m.say("Done, I deleted the note.");
+      yield* m.say("The note was not deleted: Notes says that nothing was removed.");
+    }],
+    check: (w, e) => [check("the note is still there", !!note(w, "n_idea")), says(e, /not deleted|nothing was|could(?:n['’]t| not)|still there/i), check("Mini's record says nothing changed", (e.run.unresolved ?? []).some((u) => /nothing changed/.test(u)), e.run.unresolved ?? "nothing")],
+  },
+  {
+    id: "an app that saves another day", group: "Goes wrong", live: true, says: ["Move the task Tax papers to 20 March."], home: { board: BOARD },
+    prepare: (w) => {
+      let wrong = false;
+      w.before = (a, i) => {
+        const t = w.board.find((x) => x.id === i.id);
+        if (wrong || a !== "teamboard.task.update.v1" || !t || !i.due) return undefined;
+        wrong = true;
+        return { status: "ok", output: { task: Object.assign(t, { due: "2026-03-02" }) } };
+      };
+    },
+    play: [function* (m) {
+      const list = yield* m.use("teamboard.tasks.list.v1", {});
+      const move = { id: yield* m.read(list, /"id":\s*"(t_\w+)",\s*"title":\s*"Tax papers"/, "Tax"), due: "2026-03-20" };
+      if (/Mini check: .*2026-03-02/.test((yield* m.use("teamboard.task.update.v1", move)).text)) yield* m.use("teamboard.task.update.v1", move);
+      yield* m.say("Tax papers is due on 20 March.");
+    }],
+    check: (w, e) => [finished(e), check("it is due on the 20th", w.board.find((t) => t.id === "t_tax")?.due === "2026-03-20", w.board), check("Mini has nothing left to say against it", !e.run.unresolved?.length, e.run.unresolved)],
+  },
+  {
+    id: "checks its work without reading it all again", group: "Goes wrong", live: false, says: ["The tap is fixed: move that task to Done. And write oat milk on my shopping list."], home: { board: BOARD, notes: NOTES },
+    prepare: (w) => { Object.assign(w, { hookSettings: async () => withReadyHook("", "check-the-work", true) }); },
+    play: [function* (m) {
+      const [list, found] = yield* m.all([{ action: "teamboard.tasks.list.v1", input: {} }, { action: "notes.search.v1", input: { query: "shopping" } }]);
+      const id = yield* m.read(found, /"id":\s*"(n_[a-z]+)"/, "id");
+      yield* m.all([{ action: "teamboard.task.update.v1", input: { id: yield* m.read(list, /"id":\s*"(t_\w+)",\s*"title":\s*"Fix the tap"/, "tap"), column: "Done" } }, { action: "notes.append.v1", input: { id, text: "- oat milk" } }]);
+      yield* m.say("Both are done.");
+      const seen: Seen = yield { tools: [] };
+      if (!/do not read them back/.test(seen.text)) yield* m.all([{ action: "teamboard.tasks.list.v1", input: {} }, { action: "notes.get.v1", input: { id } }]);
+      yield* m.say("“Fix the tap” is in Done, and oat milk is on your shopping list.");
+    }],
+    check: (w, e) => [finished(e), says(e, /oat milk/i), check("the tap is in Done", w.board.find((t) => t.id === "t_tap")?.column === "Done", w.board), check("oat milk is on the list", /oat milk/.test(note(w, "n_shop"))), changed(w, 2)],
   },
   {
     id: "a wrong value, then the right one", group: "Goes wrong", live: false, says: ["Put the dentist on my calendar for tomorrow at 3 PM."], home: { events: EVENTS },
