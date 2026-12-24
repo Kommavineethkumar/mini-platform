@@ -204,7 +204,7 @@
     {
       "id": "builder.app.take.v1",
       "title": "Keep a copy of an app from another workspace",
-      "description": "For Mini's own window only, after the person chose Copy to another workspace in Builder: any other caller is refused. It keeps an app the person made in one of their workspaces as a copy in this one, or as the next version of a copy that is here already. Nothing is installed, shared or published.",
+      "description": "For Mini's own window only, after the person chose Copy to another workspace in Builder: any other caller is refused. It keeps an app the person made in one of their workspaces as a copy in this one, or as the next version of a copy that is here already or of the app that it was copied from. Nothing is installed, shared or published.",
       "input": {
         "type": "object",
         "properties": {
@@ -224,7 +224,12 @@
           "icon": { "type": "object", "description": "The symbol and the colour of its icon, when the person chose them." },
           "header": { "type": "object", "description": "What the app says of itself: its name, what it is for, its icon and what it uses." },
           "html": { "type": "string", "maxLength": 98304, "description": "The app's page. It is checked and cleaned again before it is kept." },
-          "onto": { "type": "string", "maxLength": 100, "description": "The copy here that gets this as its next version. Left out: a new app." }
+          "onto": { "type": "string", "maxLength": 100, "description": "The app here that gets this as its next version: a copy of that app, or the one it was copied from. Left out: a new app." },
+          "origin": { "type": "string", "maxLength": 100, "description": "The app here that the other one says it was copied from." },
+          "at": { "type": "string", "maxLength": 64, "description": "The version that app had when the person was asked. When it has another one now, nothing is kept." },
+          "both": { "type": "boolean", "description": "Put it together with what was changed here. Refused when the two do not fit in one page." },
+          "took": { "type": "array", "maxItems": 100, "description": "Versions from this workspace that the other app took in, and when: what the two last had in common is worked out from it.", "items": { "type": "object" } },
+          "since": { "type": "number", "description": "What the other app took in before this time is not known any more." }
         },
         "required": ["from", "name", "header", "html"]
       },
@@ -233,7 +238,7 @@
         "properties": {
           "project": { "type": "string" },
           "name": { "type": "string" },
-          "number": { "type": "integer", "description": "The version that the copy is at now." }
+          "number": { "type": "integer", "description": "The version that the app is at now." }
         },
         "required": ["project", "name", "number"]
       },
@@ -243,12 +248,18 @@
     {
       "id": "builder.app.copies.v1",
       "title": "Find copies of an app from another workspace",
-      "description": "For Mini's own window only, while the person copies an app to another workspace: any other caller is refused. It says which apps here are copies of that app, from which version, and whether they were changed since.",
+      "description": "For Mini's own window only, while the person copies an app to another workspace: any other caller is refused. It says which apps here are copies of that app, or the one it was copied from, which version they have, and whether either side was changed since.",
       "input": {
         "type": "object",
         "properties": {
           "workspace": { "type": "string", "maxLength": 200, "description": "The workspace that the app was made in." },
-          "app": { "type": "string", "maxLength": 100, "description": "Builder's id of the app there." }
+          "app": { "type": "string", "maxLength": 100, "description": "Builder's id of the app there." },
+          "origin": { "type": "string", "maxLength": 100, "description": "The app here that it says it was copied from." },
+          "version": { "type": "string", "maxLength": 64 },
+          "header": { "type": "object" },
+          "html": { "type": "string", "maxLength": 98304, "description": "Its page now, to see whether both sides' changes fit in one page. Nothing is kept." },
+          "took": { "type": "array", "maxItems": 100, "description": "Versions from this workspace that the other app took in, and when: what the two last had in common is worked out from it.", "items": { "type": "object" } },
+          "since": { "type": "number", "description": "What the other app took in before this time is not known any more." }
         },
         "required": ["workspace", "app"]
       },
@@ -264,7 +275,13 @@
                 "name": { "type": "string" },
                 "number": { "type": "integer" },
                 "version": { "type": "string" },
-                "changed": { "type": "boolean" }
+                "changed": { "type": "boolean", "description": "It was changed here since the two were last the same." },
+                "news": { "type": "boolean", "description": "The other app was changed since." },
+                "now": { "type": "integer" },
+                "at": { "type": "string" },
+                "source": { "type": "boolean", "description": "It is the app that the other one was copied from." },
+                "both": { "type": "boolean", "description": "Both sides' changes fit in one page." },
+                "newer": { "type": "object", "description": "The app as it is here, when only this one was changed." }
               },
               "required": ["project", "name", "number", "version", "changed"]
             }

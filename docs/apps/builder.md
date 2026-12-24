@@ -151,7 +151,8 @@ what to do.
 
 With **Copy an app to another workspace** on in Settings › Labs, `Copy to another workspace…` is under More and in an app's menu under
 Your apps, when you have another workspace. Mini asks where it goes and says what goes along and what stays. Copy the same app again
-to bring that copy to your newest version ([how it works](../design/builder-carry.md)).
+to bring that copy to your newest version, or a copy to bring your changes back to the app it came from. When both were changed, Mini
+offers to put both together where that works ([how it works](../design/builder-carry.md)).
 
 ## Board kits (Labs)
 

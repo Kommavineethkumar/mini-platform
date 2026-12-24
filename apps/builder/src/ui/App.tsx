@@ -298,7 +298,7 @@ export interface Host extends TeamHost {
   /** Hands an app to Mini's window that copies it to another workspace (Labs), which asks where. Absent outside Mini. */
   carry?: (parcel: CarryParcel) => void;
   /** Whether the person has another workspace, now and later: yes or no, never which. */
-  onOtherWorkspace?: (f: (on: boolean) => void) => () => void;
+  onOtherWorkspace?: (f: (on: boolean, look?: boolean) => void) => () => void;
   /** Mini says where a version went once the person pressed there: shared, or saved as a file. Returns a way to stop listening. */
   onSent?: (f: (appId: string, version: string, to: SentTo) => void) => () => void;
   /** Builder is open in an organisation project, whose apps are reviewed in the Workshop. */
@@ -462,7 +462,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Copy an app to another workspace. Off unless the Builder setting `labsCarry` is on, and offered only to someone with another workspace.
   const [carryLab, setCarryLab] = useState(() => { try { return carryOn(labs()); } catch { return false; } });
   const [otherWorkspace, setOtherWorkspace] = useState(false);
-  useEffect(() => host.onOtherWorkspace?.(setOtherWorkspace), [host]);
+  // `look`: Mini's window has just brought an app here to a version from there, maybe the open one.
+  useEffect(() => host.onOtherWorkspace?.((on, look) => { setOtherWorkspace(on); if (look) { void catchUp.current(); refreshApps(); } }), [host]);
   const canCarry = carryLab && otherWorkspace && Boolean(host.carry);
   // Labs: Rapid. Off unless the Builder setting `labsRapid` is on.
   const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(labs()); } catch { return false; } });
@@ -1368,10 +1369,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Copy to another workspace (Labs): the app as it is now goes to Mini's own window, which asks where.
   const carryApp = async (of: Draft | string) => {
     try {
-      const d = typeof of === "string" ? await host.store.project(of) : of;
+      // What is not saved yet is saved first: the window may bring this very app to a version from the other workspace.
+      const open = currentDraft.current;
+      if (open && saveTimer.current !== null) { cancelPendingSave(); stored.current = open; await host.store.save(open); }
+      await catchUp.current();
+      const d = typeof of === "string" ? await host.store.project(of) : currentDraft.current ?? of;
       const { parcelOf } = await import("../core/carry");
       const team = teamNow.current, key = team && d.projectId ? team.keyOf(d.projectId) : null;
-      const parcel = await parcelOf(d, Boolean(team && key && team.list().some((a) => a.key === key)));
+      const parcel = await parcelOf(d, Boolean(team && key && team.list().some((a) => a.key === key)), Boolean(runCtl.current && d.projectId === currentDraft.current?.projectId));
       if (!parcel) throw new Error("There is no app to copy yet.");
       host.carry?.(parcel);
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be copied."); }
@@ -1668,6 +1673,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const project = projectParam(params);
     if (project) {
       const back = backArrived(params, trailLabNow.current);
+      await catchUp.current();
       if (currentDraft.current?.projectId === project && !atStart) { setBackArrival(back); return; }
       if (runCtl.current && host.another) { host.another({ project }); return; }
       await openApp(project);

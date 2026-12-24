@@ -17,7 +17,32 @@ other way round, except by saving files. This page says what a person can do now
    another copy**. Bringing it up adds one version to that copy, so Undo there goes back. When the copy was changed there since, the
    window says so first. When the copy has this version already, only another copy is offered.
 
-The copy is an app of its own, with its own id. The app it came from does not change, and nothing is installed, shared or shown to a team.
+5. **Back to where it came from.** When the app is a copy and the person picks the workspace it was copied from, the window says
+   "Personal has the app this was copied from." **Bring that app to this version** adds one version to that app. **Make another copy**
+   is there too.
+6. **Both people's work.** When the app there was changed as well since the two were last the same, and both sets of changes fit in one
+   page, the first choice is **Put both together**: one new version there with what was changed there and here. The window says to try
+   it there first, because Mini can't check that both changes work well together. When they changed the same part, this is not offered.
+   Then one of them goes on top, and Undo there brings the other back.
+7. **When only the other one has something new** the first choice is the other way round: **Bring this app to version 7 of Personal's**.
+   It is said only here, when the person asks for the window. An open Builder shows the new version at once.
+
+The copy is an app of its own, with its own id. Making it does not change the app it came from, and nothing is installed, shared or
+shown to a team.
+
+## What the two last had in common
+
+- A turn that takes in a version from another workspace says which one it was: the workspace, the app, the sha of the page there and
+  its sha here (`took` on the turn). The page is cleaned on the way, so the two can differ. Undo takes that back with the turn.
+- The last time that either side took in the other's, and did not undo it, is what the two had in common last. The parcel carries what
+  this app took in, and the shell hands each workspace only what came from that workspace.
+- A side has something new when its page now is not that page. After **Put both together** only that side has: the other one's page was
+  taken in whole, so sending the result back is a plain next version.
+- The page in common has to be among the versions that the app there keeps. A page that was put together with something is kept beside
+  them. When it is gone, or it is not known what the two had in common, nothing is put together and nothing is guessed: an older
+  version that both had is never used in its place.
+- Between the question and the press the app there may change. Then nothing is added, and the window says so.
+- A name or an icon given there since stays when both are put together. An app does not get the name "Tally copy" from its copy.
 
 ## What goes and what stays
 
@@ -39,24 +64,28 @@ nothing: the part waits. When Builder itself is off there, there is no button, o
 - **The other workspace's Builder** keeps the copy with `builder.app.take.v1`, and says which copies it has with
   `builder.app.copies.v1`. Both run in the worker, whether or not Builder is open there. Both refuse every caller but the person: an
   app (Builder's own page too), an agent, another assistant or the system gets `forbidden`.
+- An app there gets a next version only when it is a copy of the app that is sent, or the one that the sent app says it was copied from.
 - The page is cleaned and measured again there, and what it may use is read from the page, not from what was sent.
-- The copy, its row in the list and the note of where it came from are written together or not at all.
+- The app, its row in the list and the note of where a copy came from are written together or not at all.
 
 ## Where it is
 
 | Part | Where |
 | --- | --- |
-| The parcel, keeping it, finding copies | `apps/builder/src/core/carry.ts`, `src/core/carried.ts` |
+| The parcel, keeping it, finding copies, what they had in common | `apps/builder/src/core/carry.ts`, `src/core/carried.ts` |
+| Putting both together | `apps/builder/src/core/teamMerge.ts` |
 | The rows in Builder's menus | `apps/builder/src/ui/Header.tsx`, `src/ui/StartScreen.tsx` |
 | Choices and words | `ui/shell/src/state/carryApp.ts` |
 | The window | `ui/shell/src/frame/CarryApp.tsx` |
-| Telling Builder yes or no | `ui/shell/src/frame/carryBuilder.ts` |
+| Telling Builder yes or no, and to look again | `ui/shell/src/frame/carryBuilder.ts` |
 | Into a project there | `addToProjectOf` in `ui/shell/src/state/projectsStore.ts` |
 
 ## Limits
 
 - Only apps made in the chat. A page made in the visual editor has no such row.
-- One way at a time: a copy knows where it came from, but the app it came from does not know its copies. Copying a copy back makes
-  another app there.
+- Two at a time: a copy in a third workspace gets what is new from the app it was copied from, not from another copy.
+- The window asks about one app there: the one this was copied from, or else the latest copy.
+- Nothing says that the other side is newer until the person opens the window.
+- While Builder is making a change to this app, no version from there can be put in it.
 - The copy keeps a name of its own while another app there has the same one ("Tally copy").
 - A team's project that the person has put nothing in yet is not offered.
