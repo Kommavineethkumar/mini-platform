@@ -202,6 +202,24 @@ describe("one table, several people", () => {
     expect([row("rice").c0, host.toasts.at(-1)?.text]).toEqual(["Wild rice", "It was changed again since, so it was left as it is."]);
   });
 
+  it("takes back what was done last, also when Undo is pressed before the Portal has answered", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => { grid().focus(); });
+    await key("Enter"); await words("Red rice"); await key("Enter", field());
+    const first = rows()[0];
+    let answer = () => { /* set below */ };
+    team.state.answer = new Promise<void>((done) => { answer = done; });
+    await press("Add a row");
+    expect(rows()).toHaveLength(4);
+    await key("z", grid(), { ctrlKey: true });
+    // Not the cell from before: the row is still on its way, and it is what goes.
+    expect([rows()[0], rows().length]).toEqual([first, 4]);
+    await act(async () => { team.state.answer = undefined; answer(); }); await wait();
+    expect([rows()[0], rows().length]).toEqual([first, 3]);
+    await key("z", grid(), { ctrlKey: true });
+    expect(rows()).toEqual(["Dal Asha", "Rice ", "Cake Vic"]);
+  });
+
   it("finds rows, and keeps them still while others type", async () => {
     lunch(); await mount(); await open();
     await key("f", grid(), { ctrlKey: true });
