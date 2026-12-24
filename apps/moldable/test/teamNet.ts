@@ -77,7 +77,7 @@ export function portal() {
         const { heard, sent } = m.away;
         m.away = null;
         for (const e of heard) m.deliver(e);
-        for (const ops of sent) m.deliver({ k: "flushed", ops, result: take(m, copy(ops)) });
+        for (const ops of sent) m.deliver({ k: "flushed", ops, result: refusing ? { head, applied: [], rejected: ops.map((_, i) => ({ i, code: "forbidden" })) } as Sent : take(m, copy(ops)) });
         m.deliver({ k: "status", status: "live" });
       }
     },

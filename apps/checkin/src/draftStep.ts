@@ -2,8 +2,10 @@
 // Pure: App.tsx owns the form and draws the line with Undo.
 import type { Draft, Health } from "./core";
 import { bareLine, hasLine, sameWords } from "./checkinBody";
+import { answersText, type Answer } from "./questions";
 
-export type Words = Pick<Draft, "done" | "next" | "blockers">;
+/** `answers`: what was written under the project's own questions. No draft adds to them; starting over takes them too. */
+export type Words = Pick<Draft, "done" | "next" | "blockers"> & { answers?: Answer[] };
 export interface Kept extends Words { health: Health }
 /**
  * The form before and after one press, and what was done in words. `more`: open tasks a draft did not list, to add with one press.
@@ -13,8 +15,8 @@ export interface Step { kind: "tasks" | "rest" | "picked" | "cleared"; before: K
 
 const BOXES = ["done", "next", "blockers"] as const;
 const lines = (text: string) => text.split("\n").filter(l => !/^[-*•+]?$/.test(bareLine(l)));
-export const sameText = (a: Words, b: Words): boolean => BOXES.every(f => a[f] === b[f]);
-export const wordsOf = (d: Words): Words => ({ done: d.done, next: d.next, blockers: d.blockers });
+export const sameText = (a: Words, b: Words): boolean => BOXES.every(f => a[f] === b[f]) && answersText(a.answers) === answersText(b.answers);
+export const wordsOf = (d: Words): Words => ({ done: d.done, next: d.next, blockers: d.blockers, answers: d.answers });
 
 /** Lines that no box says yet. */
 export const unsaid = (list: readonly string[], form: Words): string[] => list.filter(l => !BOXES.some(f => hasLine(form[f], l)));

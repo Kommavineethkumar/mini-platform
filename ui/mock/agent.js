@@ -735,7 +735,7 @@ settings.add("Agent", () => [
   ui.setRow("Notice when a run goes wrong", "A Noticed line under a run that went wrong, and repeated problems in the Issues tab", sSw("runHealth")),
   ui.setRow("Tell me when a bot fails while I am away", "A short top-bar notice; nothing is shown while do-not-disturb is on", sSw("failureAlerts")),
   ui.setRow("Let chats flag problems", "Bots can already note a problem with a run; this lets chats do it too. The notes stay on this device", sSw("reportIssueChats")),
-  ui.setRow("Let Mini read finished runs with a cheaper model", "Coming with judged signals; nothing is sent to a model yet", sSw("backgroundAi")),
+  ui.setRow("Let Mini read finished runs with a cheaper model", "Used only when you press What went wrong? on a run; nothing is sent on its own", sSw("backgroundAi")),
   ui.setRow("Model for background reading", "provider::model; empty means none chosen", sTxt("backgroundModel", "provider::model")),
   ui.setRow("Background reading limit per day (USD)", "0 turns it off", sTxt("backgroundDailyBudgetUsd", "0.25", 90)),
 ]);

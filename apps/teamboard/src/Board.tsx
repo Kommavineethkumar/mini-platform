@@ -39,6 +39,8 @@ import { useBoardMotion } from "./boardMotion";
 import { UNDO_DELETE_MS, UNDO_MS, addedBack, addedLeft, addedWords, moveAnnouncement, planUndo, undoAnnouncement, undoFor, undoLive, undoMessage } from "./undo";
 import type { UndoAdded, UndoDelete, UndoDue, UndoStep } from "./undo";
 import type { ListItem, UnsureItem } from "./TasksFromList";
+import { BringTasks, exportTasks } from "./BringTasks";
+import { IMPORT_VIA } from "./bringBoard";
 import { isTyping, keyIntent, nearestIndex, stepIndex } from "./keys";
 import { useKeepPlace } from "./keepPlace";
 import { BlockedMoveDialog } from "./Blocked";
@@ -261,6 +263,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [fieldFilter, setFieldFilter] = useState<{ id: string; value: string } | null>(null);
   const [groupId, setGroupId] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [bringOpen, setBringOpen] = useState(false);
   const [wantTick, setWantTick] = useState(0);
   const [quick, setQuick] = useState<Quick[]>([]);
   const [view, setView] = useState<ViewMode>(DEFAULT_PREFS.view);
@@ -1256,13 +1259,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
     busy.current++;
     try {
       const made = await api.createTask({ title: item.title, column: item.column, assignee: item.person ? userAddress(item.person) ?? undefined : undefined,
-        ...(item.due ? { due: item.due } : {}), ...(item.notes ? { notes: item.notes } : {}), fields: Object.keys(fields).length ? fields : undefined });
+        ...(item.due ? { due: item.due } : {}), ...(item.notes ? { notes: item.notes } : {}), fields: Object.keys(fields).length ? fields : undefined,
+        ...(item.labels?.length ? { labels: item.labels } : {}), ...(item.via ? { via: item.via } : {}) });
       if (typeof made?.id !== "string" || !made.id.trim() || made.boardId !== now.board.id || now.tasks.some((t) => t.id === made.id))
         throw new Error("Board could not confirm this task.");
-      if (liveBoardApi.current === api) { addCard(made); madeNow.current.push(made); }
+      if (liveBoardApi.current === api) addCard(made);
       return made;
     } finally { quickAddFlight.current = false; busy.current--; flush(); }
   };
+
+  /** The same for a list, which can be taken back in one press. */
+  const addForList = async (item: ListItem): Promise<Task> => { const t = await addListed(item); madeNow.current.push(t); return t; };
 
   /** A new task for what another app sent. One that may have been made although the answer was lost is looked for before anything is said. */
   const makeForWork = async (title: string, fields: FieldValues): Promise<Task> => {
@@ -1280,7 +1287,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   /** It is on the task: show it there, unless the person has gone on or something else on the board is still open. */
   const workAdded = (work: Work, t: Task, shown: boolean) => {
-    madeNow.current = [];
     void sync(true);
     say(`${work.title} added to ${t.title}`);
     if (shown) setArrival(null);
@@ -1653,7 +1659,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, canPlan: false, selecting: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -1898,6 +1904,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && !personal && <MenuItem icon="send" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
           {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
           {labs.plan && data && <MenuItem icon="sun" shortcut="T" onClick={() => { closeMore(); labs.show("plan"); }}>Plan today</MenuItem>}
+          {data && can.write && <MenuItem icon="download" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
+          {data && tasks.length > 0 && <MenuItem icon="upload" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
           {labs.walk && data && tasks.length > 0 && <MenuItem icon="play" onClick={() => { closeMore(); labs.show("walk"); }}>Walk the board</MenuItem>}
           {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {labs.list && data && can.write && <MenuItem icon="list" onClick={() => { closeMore(); if (!keepPendingAdd()) labs.show("list"); }}>Add from a list</MenuItem>}
@@ -1928,7 +1936,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {!personal && boardReadError
             ? <Empty icon="kanban" title="Current task list unavailable" sub="The last confirmed board was empty. Use Refresh board to check again." />
             : <Empty icon="kanban" title="No tasks yet" sub={personal ? "Your personal board is empty. Add a task: it stays on this device, and the Agent can pick it up." : can.write ? "Add the first task for your team. Anyone in this workspace can pick it up, and so can an agent." : "Nothing has been added to this board yet."}
-                action={can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : undefined} />}
+                action={can.write ? <><Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> <Button onClick={() => setBringOpen(true)}>Import tasks</Button></> : undefined} />}
         </div>
       )}
 
@@ -1990,7 +1998,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {roomAt && roomColumn && view === "board" && <RoomPanel key={roomColumn.id} name={roomColumn.name} room={room.of(roomColumn.id)} opener={roomAt.opener} onChoose={(n) => room.choose(roomColumn.id, n)} onClose={() => setRoomAt(null)} />}
       {data && can.write && labs.view === "list" && (
         <TasksFromList columns={addColumns} column={firstAddColumn} people={people} meId={meId} agents={allAgents} today={today} personal={personal}
-          filtering={filtering} required={requiredDefs} tasks={tasks} draft={listDraft} unsure={listUnsure} onAdd={addListed} onRead={async () => (await api.board()).tasks} onFound={(t) => { addCard(t); madeNow.current.push(t); }}
+          filtering={filtering} required={requiredDefs} tasks={tasks} draft={listDraft} unsure={listUnsure} onAdd={addForList} onRead={async () => (await api.board()).tasks} onFound={(t) => { addCard(t); madeNow.current.push(t); }}
           onAdded={listAdded} onClose={() => labs.show(null)} />
       )}
       {arrived && data && can.write && !sentList && (
@@ -2010,9 +2018,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <TasksFromList key={`sent:${arrived.id}`} columns={addColumns} column={firstAddColumn} people={people} meId={meId} agents={allAgents} today={today} personal={personal}
           sent={{ from: originWords(arrived.arrival.from) ? <OriginLine from={arrived.arrival.from} /> : undefined, one: sentList.made.length ? undefined : () => setArrivedMany({ id: arrived.id, many: false }), onTouch: arrivals.touch }}
           filtering={filtering} required={requiredDefs} tasks={tasks} draft={sentList.draft} unsure={sentList.unsure} onRead={async () => (await api.board()).tasks}
-          onAdd={async (item) => { const t = await addListed(item); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); return t; }}
+          onAdd={async (item) => { const t = await addForList(item); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); return t; }}
           onFound={(t) => { addCard(t); madeNow.current.push(t); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); }}
           onAdded={(n, column) => { listAdded(n, column); if (sentList.made[0]) showCard(sentList.made[0]); }} onClose={() => arrivals.finish(arrived)} />
+      )}
+      {data && can.write && (
+        <BringTasks open={bringOpen} onOpen={() => setBringOpen(true)} onClose={() => setBringOpen(false)} data={data} api={api} change={local?.change ?? null} workspace={ctx.workspace} today={today} meId={meId}
+          required={requiredDefs} agents={allAgents} isTied={(id) => !!surface.linkOf(id) || (linked.links.get(id)?.length ?? 0) > 0} onRead={async () => (await api.board()).tasks} onFound={addCard}
+          onAdd={(c) => addListed({ title: c.title, column: c.column, person: null, due: c.due, notes: c.notes || null, labels: c.labels, fields: c.fields, via: IMPORT_VIA })}
+          onGone={(id) => { since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); }}
+          onChanged={(words) => { say(words); void load(true); void sync(true); }} />
       )}
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}

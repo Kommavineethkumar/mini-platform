@@ -77,7 +77,7 @@ it("goes to the matching bracket", async () => {
 });
 
 it("no key in the list is one that only Mini's window would get", async () => {
-  const text = "x\nf({\n  a\n})\nx\nx\n", v = await make(text, "javascript", 4), own = new Set(["Mod+Shift+F", "Mod+Alt+Up", "Mod+Alt+Down", "Alt+Left", "Alt+Right"]);
+  const text = "x\nf({\n  a\n})\nx\nx\n", v = await make(text, "javascript", 4), own = new Set(["Mod+Shift+F", "Mod+Alt+Up", "Mod+Alt+Down", "Alt+Left", "Alt+Right", "Alt+F8", "Shift+Alt+F8"]);
   for (const [, rows] of EDIT_KEYS) for (const r of rows) for (const chord of r.keys.split(" ")) if (!own.has(chord) && chord !== "Esc") {
     if (!chord.endsWith("]") && r.does !== "Redo") v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, selection: { anchor: 4 } });
     expect(press(v, chord).taken, `${r.does}: ${chord}`).toBe(true);

@@ -115,6 +115,9 @@ function rank(i: NeedItem): number {
 /** Whether a row still waits on the person (everything but a read notice with nothing due). */
 export const isWaiting = (i: NeedItem): boolean => rank(i) < 5;
 
+/** How many things a row stands for: the approvals and the conversations it counts, otherwise itself. */
+const things = (i: NeedItem): number => (i.type === "approvals" ? i.count : i.type === "unread" ? i.unread.conversations : 1);
+
 /**
  * Everything that needs this person, most urgent first: approvals to decide, overdue work, unread reviews, other unread
  * notices (newest first), work due this week (earliest first), then what was already read.
@@ -153,7 +156,7 @@ export function whatNeedsMe(input: NeedsInput): { items: NeedItem[]; waiting: nu
     if (da && db && (rank(a) === 1 || rank(a) === 4)) return da.date.localeCompare(db.date);
     return at(b) - at(a);
   });
-  return { items, waiting: items.filter(isWaiting).length };
+  return { items, waiting: needCounts(items).all };
 }
 
 const filterOf = (i: NeedItem): NeedFilter | null => (i.type === "approvals" || i.type === "unread" ? null : i.type === "task" ? "task" : i.kind);
@@ -164,12 +167,12 @@ export function needFilters(items: readonly NeedItem[]): NeedFilter[] {
   return present.size < 2 ? [] : NEED_FILTERS.filter((f) => f === "all" || present.has(f));
 }
 
-/** Rows still waiting, per chip. "All" counts every waiting row. */
+/** Rows still waiting, per chip. "All" counts everything that waits, so one line for five approvals is five. */
 export function needCounts(items: readonly NeedItem[]): Record<NeedFilter, number> {
   const c: Record<NeedFilter, number> = { all: 0, mention: 0, handoff: 0, review: 0, work: 0, task: 0 };
   for (const i of items) {
     if (!isWaiting(i)) continue;
-    c.all++;
+    c.all += things(i);
     const f = filterOf(i);
     if (f) c[f]++;
   }

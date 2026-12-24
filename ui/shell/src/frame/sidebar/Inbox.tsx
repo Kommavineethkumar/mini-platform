@@ -6,15 +6,17 @@ import { AskMark, EntryIcon, Moon, MoreItems, PinMark, type MenuAt } from "./row
 import { askingAway, askingOf } from "../../state/askPulse";
 import { sidebarCommand } from "./commands";
 import { closeRow } from "./closeUndo";
+import { engineLine } from "../../state/rowFacts";
 import "./inbox-sites.css";
 
+// The To do layout. The heading is the layout's own name: "Inbox" is Mini's, in the top bar (frame/Inbox.tsx), and holds other things.
 export function InboxList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const [tab, setTab] = useState<"open" | "later">("open");
   const model = buildInbox(sidebarLayoutEntries.value, now.value);
   const list = model[tab];
   return <>
-    <div class="sb-inbox-title">Inbox <span>{model.open.length + model.more.length}</span></div>
-    <div class="sb-inbox-tabs" role="group" aria-label="Inbox filter">
+    <div class="sb-inbox-title">To do <span>{model.open.length + model.more.length}</span></div>
+    <div class="sb-inbox-tabs" role="group" aria-label="To do list">
       <button type="button" aria-pressed={tab === "open"} onClick={() => setTab("open")}>Open</button>
       <button type="button" aria-pressed={tab === "later"} onClick={() => setTab("later")}>Later {model.later.length || ""}</button>
     </div>
@@ -29,7 +31,7 @@ function InboxRow({ e, later, onMenu }: { e: SbEntry; later: boolean; onMenu: (m
   return <div class={`sb-inbox-row${e.selected ? " sel" : ""}`} data-entry={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
     onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }}>
     <span class={`sb-inbox-dot${e.state?.unread ? " unread" : ""}`} aria-label={e.state?.unread ? "Unread" : undefined} />
-    <button type="button" class="sb-inbox-open" aria-current={e.selected ? "true" : undefined} aria-label={[e.title, detail, pinnedRow(e) ? "pinned" : "", e.state?.unread ? "unread" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : ""].filter(Boolean).join(", ")} onClick={() => void sidebarCommand(e, "activate")} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
+    <button type="button" class="sb-inbox-open" title={[e.title, detail, engineLine(e)].filter(Boolean).join("\n")} aria-current={e.selected ? "true" : undefined} aria-label={[e.title, detail, pinnedRow(e) ? "pinned" : "", e.state?.unread ? "unread" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : ""].filter(Boolean).join(", ")} onClick={() => void sidebarCommand(e, "activate")} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
       <EntryIcon e={e} /><span class="sb-inbox-text"><span>{e.title}</span>{detail && <small>{detail}</small>}</span>
       {e.state?.loading && <Icon name="clock" size={12} />}
       {e.state?.audible && <Icon name="speaker" size={12} />}

@@ -144,7 +144,7 @@ When an action makes something the person may want to see, say which view shows 
 | `share.text` | `{text, title?}` |
 | `share.url` | `{url, title?, excerpt?}` |
 | `share.file` | `{path}` (a `host.fs` path) or `{name, mime, base64}` (up to 2 MB) |
-| `open.url` | `{url}` |
+| `open.url` | `{url}`. For a website, Mini shows the whole address and asks the person each time. `window.open` and `target="_blank"` open nothing in an app you add to Mini |
 | `create.note` | `{text, title?}` |
 | `create.task` | `{title, notes?, due?}` |
 | `create.event` | `{title, notes?, start?, end?, url?}` (`start` and `end`: unix ms or a local ISO string such as `2026-12-28T10:00`; `url` is http or https) |
