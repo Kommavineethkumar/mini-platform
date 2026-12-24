@@ -82,7 +82,7 @@ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, tit
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
 import { readChatWithRuns } from "../core/recall";
-import { parseGoalCommand } from "../core/templates";
+import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
@@ -3466,6 +3466,9 @@ export class Controller {
   projects(): string[] {
     return [...new Set(this.state.convs.map((c) => c.project).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b));
   }
+
+  /** Set by the full view while it shows a page other than the chat (Tasks, Bots…): brings the chat back. */
+  leavePage: (() => void) | undefined;
 
   startRename(id: string | undefined) {
     this.set({ renaming: id });
@@ -8687,6 +8690,16 @@ export class Controller {
     this.set({ templates });
   }
 
+  /** Keep a message to send again: it leads the "/" list under its first words. Resolves to its name there. */
+  async savePrompt(text: string): Promise<string> {
+    const kept = savedPromptOf(text, this.state.templates);
+    if (kept) return kept.name;
+    const taken = [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...this.state.templates, ...(this.state.skills ?? [])].map((x) => x.name);
+    const prompt = savedPrompt(text, taken);
+    await this.saveTemplate(prompt);
+    return prompt.name;
+  }
+
   async deleteTemplate(id: string): Promise<void> {
     const templates = this.state.templates.filter((t) => t.id !== id);
     if (templates.length === this.state.templates.length) return;
@@ -9207,13 +9220,17 @@ export class Controller {
   }
 
   toggleInspector(open?: boolean, tab?: InspectorTab) {
+    // The details stand beside a chat: asked for on Tasks, Bots or another page, they bring the chat back with them.
+    const back = this.leavePage;
     // Asking for another tab of an open inspector shows that tab instead of closing it.
-    const next = open ?? (tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    const next = open ?? (back || tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    if (next) back?.();
     this.set({ inspectorOpen: next, ...(tab ? { inspectorTab: tab } : {}) });
   }
 
   /** Open the inspector on the Agents tab: the open run's sub-agents, or (with a focus) one of a run's opened in place. */
   openAgents(focus?: AgentFocus) {
+    this.leavePage?.();
     this.set({ inspectorOpen: true, inspectorTab: "agents", agentFocus: focus });
   }
 

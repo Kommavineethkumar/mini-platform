@@ -5,7 +5,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { MAX_ROWS, READ_CAP, asPage, describePage, recentPagesWidget } from "../src/widgets";
-import { pageRequest } from "../src/openPages";
+import { openRequest } from "../src/openPages";
 import type { Page } from "../src/core/notebook";
 
 const page = (id: string, title: string, updated: number, kinds: string[] = ["text"]): Page => ({ id, title, updated, snippets: kinds.map((kind, i) => ({ id: `s${i}`, kind: kind as never, source: "x" })) });
@@ -75,7 +75,7 @@ describe("Recent pages shaping", () => {
     // A row opens its own page, and there is always a way to start one.
     expect(one.items?.[0]?.open.params).toEqual({ page: "a" });
     expect(one.footer?.text).toBe("New page");
-    expect(pageRequest(one.footer?.open.params)).toEqual({ page: "p_a", fresh: true });
+    expect(openRequest(one.footer?.open.params)).toEqual({ page: "p_a", fresh: true });
     expect(one.glance.text).toBe("1 page");
     const pages = Array.from({ length: 9 }, (_, i) => page(`p${i}`, i === 0 ? "t".repeat(300) : i === 1 ? "  " : `<img onerror=x> ${i}`, i + 1));
     const many = recentPagesWidget(pages, 20);

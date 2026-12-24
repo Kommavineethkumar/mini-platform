@@ -12,7 +12,7 @@ import { RECIPES_POINT_PARTS, watchPointParts } from "../src/pointParts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(resolve(here, p), "utf8");
-const app = read("../src/ui/App.tsx") + read("../src/ui/Week.tsx") + read("../src/ui/Ideas.tsx");
+const app = read("../src/ui/App.tsx") + read("../src/ui/Gallery.tsx") + read("../src/ui/Week.tsx") + read("../src/ui/Ideas.tsx");
 const main = read("../src/main.tsx");
 const manifest = JSON.parse(read("../manifest.json")) as { settings?: { key: string; type: string }[] };
 

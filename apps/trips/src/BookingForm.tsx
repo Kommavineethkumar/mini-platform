@@ -23,7 +23,7 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
   const set = <K extends keyof BookingValues>(k: K) => (value: BookingValues[K]) => setV((all) => ({ ...all, [k]: value }));
   const words = momentsOf(v.type), missed = found ? SOUGHT.filter(([k]) => !found[k]).map(([, say]) => say) : [];
   return (
-    <Dialog title={booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} width={480} onClose={onClose}
+    <Dialog title={booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} onClose={onClose}
       footer={<>{onBack && <Button kind="ghost" class="tr-foot-start" onClick={onBack}>Back to the text</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{booking ? "Save changes" : "Add booking"}</BusyButton></>}>
       <div class="tr-form">
         {found && <div class="tr-found">
@@ -62,15 +62,17 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
   );
 }
 
-/** The text of a confirmation, then the form with what was found in it. */
-export function PasteBooking({ trip, onSave, onClose }: { trip: TripRow; onSave: (v: BookingValues) => Promise<void>; onClose: () => void }) {
-  const [text, setText] = useState("");
+/** The text of a confirmation, then the form with what was found in it. Text from another app comes with the trips it can go to. */
+export function PasteBooking({ trip: first, trips, text: given = "", onSave, onClose }: { trip: TripRow; trips?: readonly TripRow[]; text?: string; onSave: (v: BookingValues, trip: TripRow) => Promise<void>; onClose: () => void }) {
+  const [text, setText] = useState(given);
+  const [trip, setTrip] = useState(first);
   const [found, setFound] = useState<Suggestion | null>(null);
-  if (found) return <BookingForm found={found} trip={trip} onSave={onSave} onBack={() => setFound(null)} onClose={onClose} />;
+  if (found) return <BookingForm found={found} trip={trip} onSave={(v) => onSave(v, trip)} onBack={() => setFound(null)} onClose={onClose} />;
   return (
-    <Dialog title="Paste a booking" width={480} onClose={onClose}
+    <Dialog title={trips ? "Add to a trip" : "Paste a booking"} width={480} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!text.trim()} onClick={() => setFound(readBooking(text, trip))}>Read the text</Button></>}>
       <div class="tr-form">
+        {trips && <Select label="Trip" value={trip.id} onChange={(id) => setTrip(trips.find((t) => t.id === id) ?? trip)} options={trips.map((t) => ({ value: t.id, label: t.dates ? `${t.name}, ${t.dates}` : t.name }))} />}
         <TextArea label="Text of the confirmation mail" value={text} onInput={setText} rows={10} placeholder="Your booking at Hotel Giotto is confirmed…"
           hint="Trips looks for the title, dates, times and code, and you check them before anything is saved. The text stays on this device and is not kept." />
       </div>

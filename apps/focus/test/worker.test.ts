@@ -50,6 +50,20 @@ describe("more time for a block", () => {
   });
 });
 
+it("renames only the block that is on, with the way back", async () => {
+  const c = fake(), rename = worker["focus.session.rename.v1"];
+  await expect(rename({ title: "Spec" }, c)).rejects.toThrow("No active focus block");
+  await worker["focus.session.start.v1"]({ title: "Deep block", linkedTaskId: "t1" }, c);
+  await expect(rename({}, c)).rejects.toMatchObject({ code: "invalid_input" });
+  await expect(rename({ title: "Spec", expectedTimer: { startedAt: "x" } }, c)).rejects.toMatchObject({ code: "conflict" });
+  await expect(rename({ title: "Spec", expectedWorkspace: "local:two" }, c)).rejects.toThrow("Workspace changed; reopen Focus.");
+  const done = await rename({ title: " Spec\nfor Ana " }, c) as { undo: { action: string; input: Record<string, unknown>; title: string } };
+  expect(c.store.get("focus.session")).toMatchObject({ title: "Spec for Ana", linkedTaskId: "t1", status: "active" });
+  expect(done.undo).toMatchObject({ action: "focus.session.rename.v1", title: "Name it “Deep block” again" });
+  await rename(done.undo.input, c);
+  expect(c.store.get("focus.session")).toMatchObject({ title: "Deep block" });
+});
+
 it("claims an idle Focus session once across concurrent worker callers", async () => {
   const c = fake();
   const start = worker["focus.session.start.v1"];
