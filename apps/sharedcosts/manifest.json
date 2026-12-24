@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.16.0",
+ "version": "0.18.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -572,6 +572,132 @@
      "groups",
      "count",
      "text"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.mine.v1",
+   "title": "See my own part between two days",
+   "description": "What the person themselves paid for all their groups between two days, what their own part of it came to, and what they gave or got to settle up, with a sum for each currency. Nothing is converted. Use this when they ask what shared costs cost them. For what is left of the month's money, use spending.overview.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string",
+      "description": "First day, like 2026-12-01"
+     },
+     "to": {
+      "type": "string",
+      "description": "Last day, included. At most 400 days in all"
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "group": {
+         "type": "string"
+        },
+        "currency": {
+         "type": "string",
+         "description": "ISO 4217 code"
+        },
+        "kind": {
+         "type": "string",
+         "description": "cost or payment"
+        },
+        "date": {
+         "type": "string"
+        },
+        "what": {
+         "type": "string"
+        },
+        "paid": {
+         "type": "number",
+         "description": "What the person paid"
+        },
+        "part": {
+         "type": "number",
+         "description": "Their own part of a cost. For a payment: what they got"
+        },
+        "person": {
+         "type": "string",
+         "description": "For a payment: the other one"
+        }
+       },
+       "required": [
+        "id",
+        "group",
+        "currency",
+        "kind",
+        "date",
+        "what",
+        "paid",
+        "part"
+       ]
+      }
+     },
+     "sums": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "currency": {
+         "type": "string"
+        },
+        "paid": {
+         "type": "number"
+        },
+        "part": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "currency",
+        "paid",
+        "part"
+       ]
+      },
+      "description": "The costs together. Payments between people only settle them, so they are not in here"
+     },
+     "leftOut": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "group": {
+         "type": "string"
+        },
+        "why": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "group",
+        "why"
+       ]
+      },
+      "description": "Groups nothing can be said about"
+     }
+    },
+    "required": [
+     "lines",
+     "sums",
+     "leftOut"
     ]
    },
    "sideEffect": "none",

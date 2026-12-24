@@ -146,6 +146,36 @@ describe("before it renews", () => {
     expect(text()).toContain("Cancelled (1)");
     expect(text()).toContain("Studio no longer pays ₹18,000 a year");
   });
+  it("shows what is paid in each coming month, one currency at a time", async () => {
+    team.put("me", "s:1", hosting); team.put("me", "s:2", mail); team.put("u1", "s:3", { ...hosting, name: "Fonts", amount: 1200, currency: "USD", unit: "month", owner: asha });
+    await mount();
+    await press("Studio");
+    expect(text()).toContain("The next 12 monthsIn Indian rupees, January 2027 costs the most, ₹18,499, because of Hosting");
+    await press("The next 12 months");
+    expect(text()).toContain("December still to come");
+    await press("January 2027");
+    await press("Hosting10 Jan₹18,000");
+    expect(text()).toContain("₹18,000 every year");
+  });
+  it("counts one that is to be cancelled only until it would renew, and one alone not at all", async () => {
+    team.put("me", "s:1", { ...hosting, plan: { say: "cancel", for: "2027-01-10", name: "Ben" } });
+    await mount();
+    await press("Studio");
+    expect(text()).not.toContain("The next 12 months");
+    await act(async () => { team.put("me", "s:2", mail); }); await settle();
+    expect(text()).toContain("No month costs much more than the others");
+    await press("The next 12 months");
+    expect(text()).toContain("What is to be cancelled counts until the day it would renew.");
+  });
+  it("goes out as a message, also for somebody who may only look", async () => {
+    const copied = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: copied }, configurable: true });
+    team.put("u1", "s:1", mail);
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    await press("More"); await press("Copy as text");
+    expect(copied).toHaveBeenCalledWith(expect.stringContaining("Mailbox: ₹499 every month, renews in 6 days, 30 Dec, Asha looks after it"));
+  });
   it("takes a second decision while the first is still on its way", async () => {
     team.put("me", "s:1", hosting);
     await mount();
@@ -194,7 +224,7 @@ describe("when it cannot be changed", () => {
     await press("Keep or cancel Hosting");
     for (const no of ["I use it", "Keep it", "More for Hosting"]) expect(has(no)).toBe(false);
     // A viewer without bills of their own can still be reminded.
-    await press("Remind me in the morning");
+    await press("More"); await press("Remind me in the morning");
     expect(text()).toContain("also for a team subscription you look after");
   });
   it("shows the last list while offline", async () => {
@@ -570,7 +600,7 @@ describe("finding somebody else to look after one", () => {
   it("asks for one at once, says so on its page, and can be taken back", async () => {
     team.put("me", "s:1", hosting);
     await mount();
-    await press("Studio"); await press("Keep or cancel Hosting"); await press("More"); await press("Find someone to look after it");
+    await press("Studio"); await press("Keep or cancel Hosting"); await press("More for Hosting"); await press("Find someone to look after it");
     expect(values()["o:1"]).toEqual({ kind: "offer", id: "me", name: "Ben", on: "2026-12-24", of: "me" });
     expect(shell.did).toEqual(["Hosting: asked for someone else to look after it"]);
     expect(text()).toContain("You, until someone else does");
@@ -583,7 +613,7 @@ describe("finding somebody else to look after one", () => {
   it("offers the others that the same person looks after, only one of them picked", async () => {
     team.put("me", "s:1", hosting); team.put("me", "s:3", domain); team.put("u1", "s:2", mail);
     await mount();
-    await press("Studio"); await press("Keep or cancel Hosting"); await press("More"); await press("Find someone to look after it");
+    await press("Studio"); await press("Keep or cancel Hosting"); await press("More for Hosting"); await press("Find someone to look after it");
     const ticks = () => [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input[type=checkbox]")].map((i) => i.checked);
     expect(ticks()).toEqual([true, false]);
     await press("Pick all 2");

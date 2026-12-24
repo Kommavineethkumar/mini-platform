@@ -1,4 +1,7 @@
+import { type BroughtFile, useBrought } from "@mini/bring";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { onStartWith } from "@mini/sdk/startWith";
 import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -6,6 +9,7 @@ import { belongings, explain } from "./api";
 import { currencyOf } from "./currencies";
 import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog, MorningDialog } from "./dialogs";
 import { ExportDialog } from "./ExportDialog";
+import { ExampleLine, exampleThing, FirstThing, focusFirst, isExample } from "./FirstThing";
 import { ImportDialog } from "./ImportDialog";
 import { dateText, localDay } from "./days";
 import { type Picture, readPictures } from "./image";
@@ -18,7 +22,7 @@ import { SharedList } from "./SharedList";
 import { SharedPage } from "./SharedPage";
 import { fold, PHOTOS_MAX, type ThingFields } from "./thing";
 import { keepers } from "./keeper";
-import { ThingForm } from "./ThingForm";
+import { type Start, ThingForm } from "./ThingForm";
 import { ThingList } from "./ThingList";
 import { ThingPage } from "./ThingPage";
 import type { Morning } from "./reminder";
@@ -34,12 +38,11 @@ const TOAST_MS = 8000;
 const MORE_WIDTH = 290;
 /** Below this the whole list is in sight, and a search box is one more thing to read. */
 const SEARCH_FROM = 8;
-const STARTERS = ["Washing machine", "Laptop", "Bicycle", "Drill"];
 const FILTER_WORDS: readonly [Exclude<Filter, "gone">, string][] = [["warranty", "Under warranty"], ["lent", "Lent out"], ["returnable", "Can still be returned"]];
 
 const NONE: readonly string[] = [];
 
-type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "morning" | "import" | "export" }
+type Open = { kind: "add"; start?: Start } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "morning" | "export" } | { kind: "import"; brought?: BroughtFile[] }
   | { kind: "tell"; thing?: ThingRow } | { kind: "check" | "stepBack" } | { kind: "retell" | "day" | "ask" | "book" | "broken" | "care" | "goes"; shared: SharedRow } | { kind: "recall"; rows: SharedRow[] };
 
 /** A thing of the team's, from the launcher or the widget. */
@@ -63,6 +66,12 @@ export function App() {
   const { morning, setMorning } = useMorning();
   const [openId, setOpenId] = useState<string | null>(() => thingOf(mini.view?.params));
   const [dialog, setDialog] = useState<Open | null>(null);
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => {
+    // Which things are here already is part of the preview, and something half written stays.
+    if (!list) return false;
+    if (dialog && dialog.kind !== "import") return "Finish or close what is open in Belongings first.";
+    setDialog({ kind: "import", brought });
+  });
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
   const [adding, setAdding] = useState(false);
@@ -78,6 +87,12 @@ export function App() {
   const beside = useRef<HTMLElement>(null), goAlong = useRef(false);
   const close = () => setDialog(null);
   const sharing = dialog?.kind === "tell" ? dialog.thing : undefined, cover = useCover(sharing?.id ?? "", sharing?.photos ?? 0, version);
+
+  // Nothing here yet: the form for the first thing has the keyboard. A team's own list is another page.
+  const none = !!list && !list.things.length, [startAsked, setStartAsked] = useState(false);
+  useEffect(() => onStartWith(mini, "first", () => setStartAsked(true)), []);
+  useEffect(() => { if (none && !onTeam) focusFirst(); }, [none]);
+  useEffect(() => { if (startAsked && list) { setStartAsked(false); if (none && !dialog) focusFirst(); } }, [startAsked, list]);
 
   const rows = list?.things ?? [], today = list?.today ?? "", currency = list?.currency ?? "USD";
   const place = list?.places.find((p) => fold(p) === fold(chosenPlace)) ?? "";
@@ -144,6 +159,13 @@ export function App() {
     await attempt(async () => { for (const p of pictures) await belongings.call("belongings.photo.add.v1", { id: thing.id, ...p }); });
     await reload();
     say(`Added: ${thing.name}`, undo, thing.id);
+  }
+  /** The first thing, or the example: its page opens, with the day its warranty ends. */
+  async function addFirst(fields: ThingFields) {
+    const { thing, undo } = await belongings.call("belongings.add.v1", fields);
+    await reload();
+    setOpenId(thing.id);
+    if (!isExample(thing)) say(`Added: ${thing.name}`, undo);
   }
   async function edit(row: ThingRow, fields: ThingFields) {
     const { thing, undo } = await belongings.call("belongings.update.v1", { id: row.id, ...fields });
@@ -256,10 +278,10 @@ export function App() {
   const form = { places: list?.places ?? [], today, currency, onClose: close };
   // An import that was taken back takes the older line that offers its Undo along.
   const dialogs = dialog && (
-    dialog.kind === "add" ? <ThingForm {...form} name={dialog.name} onSave={add} />
+    dialog.kind === "add" ? <ThingForm {...form} {...(dialog.start ? { start: dialog.start } : {})} onSave={add} />
     : dialog.kind === "edit" ? <ThingForm {...form} row={dialog.row} onSave={(f) => edit(dialog.row, f)} />
     : dialog.kind === "lend" ? <LendDialog row={dialog.row} today={today} onSave={(loan) => lend(dialog.row, loan)} onClose={close} />
-    : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} currency={currency} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
+    : dialog.kind === "import" ? <ImportDialog rows={rows} brought={dialog.brought} today={today} currency={currency} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
     : dialog.kind === "export" ? <ExportDialog count={rows.length} today={today} currency={currency} onSay={say} onClose={close} />
     : dialog.kind === "tell" ? <TellDialog team={team ?? ""} own={!!dialog.thing} cover={cover} {...(dialog.thing ? { start: dialog.thing } : {})} onClose={close} onSave={async (told) => {
       const { key, back } = await shared.share(told, dialog.thing?.id);
@@ -286,6 +308,7 @@ export function App() {
   );
   const addButton = { label: "Add thing", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" as const };
   const chips = FILTER_WORDS.filter(([f]) => list && (list.counts[f] > 0 || filter === f));
+  const example = rows.find((r) => isExample(r) && !r.gone);
   const shownPage = page || sharedPage, shownName = open?.name ?? openShared?.item.name ?? "";
   const searching = rows.length >= SEARCH_FROM || !!query;
 
@@ -297,10 +320,9 @@ export function App() {
           {team && <Segmented label="Whose things" value={teamTab ? "team" : "mine"} onChange={(v) => setOnTeam(v === "team")} items={[{ value: "mine", label: "Yours" }, { value: "team", label: <span class="bl-tab">{team}{forMe > 0 && <><Badge>{forMe}</Badge><span class="sr-only"> for you</span></>}</span> }]} />}
           {error && <ErrorNote error={error} />}
           {teamTab ? <SharedList shared={shared} today={today} openKey={wide ? sharedKey : null} {...onShared} /> : rows.length === 0 ? (
-            <EmptyPanel fill level={2} icon="box" title="What do you own, and where is it?" body="Write a thing down once. Years later you still find its serial number, its warranty and who borrowed it." action={addButton}>
-              <div class="bl-first"><ChipGroup label="Start with one of these" class="bl-starters">{STARTERS.map((name) => <Chip key={name} icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", name })}>{name}</Chip>)}</ChipGroup>
-              <Button size="sm" kind="ghost" icon="upload" haspopup="dialog" onClick={() => setDialog({ kind: "import" })}>Import a list</Button>
-              {list.deleted > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setDialog({ kind: "deleted" })}>Deleted things</Button>}</div>
+            <EmptyPanel fill level={2} icon="box" title="What do you own, and where is it?" body="Write a thing down once. Years later you still find its serial number, its warranty and who borrowed it.">
+              <FirstThing today={today} onAdd={addFirst} onMore={(start) => setDialog({ kind: "add", start })} onExample={() => addFirst(exampleThing(today))} onImport={() => setDialog({ kind: "import" })} />
+              {list.deleted > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setDialog({ kind: "deleted" })}>Deleted things</Button>}
             </EmptyPanel>
           ) : <>
             <header class="bl-head">
@@ -318,6 +340,7 @@ export function App() {
             {shown.length === 0
               ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all things", onClick: () => { setQuery(""); setPlace(""); setFilter(undefined); } }} />
               : <ThingList rows={shown} today={today} narrowed={narrowed} version={version} openId={wide ? openId : null} onOpen={(r, keyboard) => openThing(r.id, keyboard)} onBack={(r) => void isBack(r)} />}
+            {example && <ExampleLine onRemove={() => void remove(example)} />}
           </>}
         </div>}
       {wide && shownPage && (

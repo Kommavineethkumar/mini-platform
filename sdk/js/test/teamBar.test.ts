@@ -13,7 +13,7 @@ function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   const subs = new Set<() => void>();
   const to = (next: Partial<TeamState>) => { state = { ...state, ...next }; for (const cb of subs) cb(); };
   const team = {
-    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], me: () => ({ id: "me", name: "Kim Park" }),
+    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], people: () => [], me: () => ({ id: "me", name: "Kim Park" }),
     share: vi.fn(async () => to({ shared: true, using: "team", sharedBy: "Me", canStop: true })), join: vi.fn(async () => to({ using: "team", undecided: false })),
     leave: vi.fn(async () => to({ using: "mine", undecided: false })), stop: vi.fn(async () => to({ shared: false, using: "mine" })), dismiss: vi.fn(() => to({ notice: undefined })),
   } as unknown as TeamRecords & Record<"share" | "join" | "leave" | "stop" | "dismiss", ReturnType<typeof vi.fn>>;
@@ -46,6 +46,25 @@ it("only a person can press it: the app's own script cannot share the records", 
   expect(caught).toEqual([]);
   await press("Open the shared records");
   expect(team.join).toHaveBeenCalledOnce();
+});
+
+it("says who has a newer version of the app, and in Manage who is still on an older one", () => {
+  const shared: TeamState = { ...base, shared: true, using: "team", canStop: true };
+  const more = (version: string | undefined, others: (string | undefined)[], panel: Parameters<typeof barView>[1] = "none", s: Partial<TeamState> = {}) => {
+    const names = ["Ben Ode", "Asha", "Lee"], { team } = fakeTeam();
+    team.people = () => [{ id: "me", name: "Kim Park", version: "9.0.0" }, ...others.map((v, i) => ({ id: `p${i}`, name: names[i] ?? "", ...(v ? { version: v } : {}) }))];
+    return barView({ ...shared, ...s }, panel, 0, team, version ? { version } : {})?.more ?? "";
+  };
+  expect(more("1.0.9", ["1.0.10"])).toBe("Ben Ode has a newer version of this app.");
+  expect(more("1.0.9", ["1.0.10"], "none", { here: ["Ben Ode"] })).toBe("Ben Ode has it open too. Ben Ode has a newer version of this app.");
+  // A maker often has the next one first: with more people, one alone is said in Manage only.
+  expect(more("1.0.9", ["1.0.10", "1.0.9"])).toBe("");
+  expect(more("1.0.9", ["1.0.10", "1.0.9"], "manage")).toContain("Ben Ode has a newer version of this app: 1.0.10, and you have 1.0.9. Look for it in Mini's Library, or ask Ben for it.");
+  expect(more("1.0.9", ["1.0.10", "1.1.0", "1.0.9"])).toBe("Ben Ode and Asha have a newer version of this app.");
+  expect(more("1.0.9", ["1.0.10", "1.1.0"], "manage")).toContain("1.1.0, and you have 1.0.9. Look for it in Mini's Library, or ask one of them for it.");
+  expect(more("1.0.9", ["1.0.8", "1.0.9", "0.9.9"], "manage")).toContain("Ben Ode and Lee have an older version of this app than you.");
+  expect(more("1.0.9", ["1.0.8", "1.0.8"])).toBe("");
+  for (const [mine, theirs] of [[undefined, "1.0.8"], ["1.0.9", undefined], ["1.0.9", "1.0.9"]]) expect(more(mine, [theirs, theirs]) + more(mine, [theirs], "manage")).not.toContain("version");
 });
 
 describe("opened from Mini's Share window", () => {

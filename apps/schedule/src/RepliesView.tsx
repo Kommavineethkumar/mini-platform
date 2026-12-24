@@ -27,8 +27,16 @@ export interface Replies {
   offline: boolean;
   turnout: (o: Asked) => Turnout | undefined;
   answer: (o: Asked, answer: Answer, note: string) => Promise<void>;
+  /** "Can’t" for each of these times, as `answer` writes it. Gives what was there before for those that were taken. */
+  decline: (list: readonly Asked[]) => Promise<Declined[]>;
+  /** Puts back what was there before `decline`; answers how many changed since and stay as they are. */
+  putBack: (list: readonly Declined[]) => Promise<number>;
   retry: () => void;
 }
+/** One time that was declined: what this person's entries for it were, by id, and what was written. */
+export interface Declined { id: string; value: Reply; had: { id: string; value: Reply }[] }
+/** What the Portal takes in one request. */
+const OPS_MAX = 50;
 
 /**
  * `room`: the shared schedule. `gone`: whether an event is no longer in it, or null while that cannot be told. `owns`: the
@@ -94,20 +102,50 @@ export function useReplies({ room, stored, known, gone, owns, carried }: {
     };
   }, [ready, rs.readOnly, said, carried, events, known, self?.id, self?.name]);
 
-  const answer = async (o: Asked, choice: Answer, note: string) => {
+  /** What an answer writes: its entry, and which older ones it takes the place of. */
+  const written = (o: Asked, choice: Answer, note: string) => {
     const event = events.get(o.eventId);
     if (!mine || !self || !event || o.private || live.current !== mine || !owns()) throw new Error("This schedule changed. Open the event again.");
     const id = replyId(o.eventId, o.day, self.id);
     const kept = noteOf(note);
     const value: Reply = { answer: choice, start: o.start, of: event.start, name: noteOf(self.name), ...(kept ? { note: kept } : {}) };
     // An answer from before the event moved to another day is replaced, not left beside this one.
-    const old = (readReplies(mine.entries()).get(o.eventId) ?? []).filter((s) => s.by === self.id && s.id !== id && dayOfReply(event, s) === o.day);
-    await mine.batch([{ op: "set", id, value }, ...old.map((s) => ({ op: "del" as const, id: s.id }))]);
+    const own = (readReplies(mine.entries()).get(o.eventId) ?? []).filter((s) => s.by === self.id && (s.id === id || dayOfReply(event, s) === o.day));
+    return { room: mine, id, value, own, ops: [{ op: "set" as const, id, value }, ...own.filter((s) => s.id !== id).map((s) => ({ op: "del" as const, id: s.id }))] };
+  };
+  const answer = async (o: Asked, choice: Answer, note: string) => { const w = written(o, choice, note); await w.room.batch(w.ops); };
+  const same = (a: unknown, b: Reply): boolean => { const r = a as Partial<Reply> | undefined; return r?.answer === b.answer && r.start === b.start && r.of === b.of && (r.note ?? "") === (b.note ?? ""); };
+  const decline = async (list: readonly Asked[]): Promise<Declined[]> => {
+    const all = list.map((o) => written(o, "no", "")), [first] = all;
+    if (!first) return [];
+    const before = all.map((w): Declined => ({ id: w.id, value: w.value, had: w.own.flatMap((s) => { const e = first.room.get(s.id); return e ? [{ id: s.id, value: e.value }] : []; }) }));
+    try {
+      let next: (typeof first.ops)[number][] = [];
+      for (const w of all) {
+        if (next.length + w.ops.length > OPS_MAX) { await first.room.batch(next); next = []; }
+        next.push(...w.ops);
+      }
+      await first.room.batch(next);
+    } catch (e) {
+      // Some may be there all the same: those can be put back, and the others are asked about again.
+      const taken = before.filter((b) => same(first.room.get(b.id)?.value, b.value));
+      if (taken.length === 0) throw new Error(explain(e));
+      return taken;
+    }
+    return before;
+  };
+  const putBack = async (list: readonly Declined[]): Promise<number> => {
+    if (!mine || live.current !== mine || !owns()) throw new Error("This schedule changed, so your answers were left as they are.");
+    const ours = list.filter((b) => same(mine.get(b.id)?.value, b.value));
+    const ops = ours.flatMap((b) => [...(b.had.some((h) => h.id === b.id) ? [] : [{ op: "del" as const, id: b.id }]), ...b.had.map((h) => ({ op: "set" as const, id: h.id, value: h.value }))]);
+    try { for (let i = 0; i < ops.length; i += OPS_MAX) await mine.batch(ops.slice(i, i + OPS_MAX)); }
+    catch (e) { throw new Error(explain(e)); }
+    return list.length - ours.length;
   };
 
   return {
     state: !room || !self?.id ? "off" : failed ? "failed" : ready ? "ready" : "opening",
-    readOnly: rs.readOnly, offline: rs.status === "offline", turnout, answer, retry: () => setAttempt((n) => n + 1),
+    readOnly: rs.readOnly, offline: rs.status === "offline", turnout, answer, decline, putBack, retry: () => setAttempt((n) => n + 1),
   };
 }
 

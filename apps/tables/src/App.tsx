@@ -1,14 +1,15 @@
 // Tables: open a CSV or Excel file, find, sort, type, save. The desk (desk.ts) holds the files; this file draws it, listens to Mini
 // and to the keys, and shows one line at a time about what needs saying.
-import { Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp } from "@mini/kit";
+import { asksFirstStep, Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp } from "@mini/kit";
 import { makeAppRequest, mini } from "@mini/sdk";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { libraryPage, takenWords } from "./access";
 import { Ask, litRows, RowsLine } from "./Ask";
-import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow } from "./api";
+import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow, type Place } from "./api";
 import { Bar, sheetName, SheetTabs } from "./Bar";
 import { Bring, type Bringing } from "./Bring";
 import type { OpenFile } from "./desk";
+import { EXAMPLE_QUESTION, exampleTable } from "./example";
 import { MAX_BYTES, Stopped, TooBig } from "./disk";
 import { tableSeed } from "./makeAppFrom";
 import { MadeDialog, madeLine, PasteDialog, RefusedDialog } from "./Making";
@@ -17,6 +18,7 @@ import { boardPath, useOnBoards } from "./onBoards";
 import { ColumnMenu, Grid, pasted, RowMenu } from "./parts";
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
+import { useSaveFolder } from "./SaveFolder";
 import { useRows } from "./rows";
 import { Start } from "./Start";
 import { TidyPanel } from "./Tidy";
@@ -28,6 +30,8 @@ export function pathIn(raw: unknown): string {
   const path = typeof o.path === "string" ? o.path : o.data && typeof o.data === "object" ? o.data.path : "";
   return typeof path === "string" ? path : "";
 }
+/** An answer the Agent gave, to be shown in the table: its sheet and its question (desk.ts, openAt). */
+const answerIn = (raw: unknown): { sheet?: unknown; ask?: unknown } => { const { sheet, ask } = (raw && typeof raw === "object" ? raw : {}) as { sheet?: unknown; ask?: unknown }; return { sheet, ask }; };
 /** A whole table another app hands over: the `open.table` intent (docs/CONTRACT.md § 3.8). */
 const givenIn = (raw: unknown): unknown => { const o = (raw && typeof raw === "object" ? raw : {}) as { intent?: unknown; data?: unknown }; return o.intent === "open.table" ? o.data ?? null : undefined; };
 
@@ -65,6 +69,8 @@ export function App() {
   const [tidying, setTidying] = useState<{ at?: number } | null>(null);
   /** A second table is being chosen, or stands beside this one (Bring.tsx). */
   const [bringing, setBringing] = useState<Bringing | null>(null);
+  /** How often Mini asked for the first step (`startWith: "first"`): the start screen shows it while nothing is open. */
+  const [first, setFirst] = useState(0);
   const [sourceSeen, setSourceSeen] = useState<string[]>([]);
   const [formulasSeen, setFormulasSeen] = useState<string[]>([]);
   const root = useRef<HTMLDivElement>(null), fileInput = useRef<HTMLInputElement>(null), findInput = useRef<HTMLInputElement>(null);
@@ -86,10 +92,10 @@ export function App() {
 
   // ---- what the person asks for ----------------------------------------------------------------------------
   const problem = (e: unknown) => mini.ui.toastError(e instanceof Error ? e.message : String(e));
-  const open = async (path: string) => {
+  const open = async (path: string, at: { sheet?: unknown; ask?: unknown } = {}) => {
     if (gate.closed) { void gate.lookAgain(() => place.disk.stat("")); if (!desk.find(path)) { mini.ui.toastError("Tables can't reach this workspace's folder right now, so the file was not opened."); return; } }
     setFinding(false);
-    try { await desk.open(path); } catch (e) { problem(e); }
+    try { await desk.openAt(path, at.sheet, at.ask); } catch (e) { problem(e); }
   };
   const openFiles = async (files: Iterable<File>) => { setFinding(false); for (const f of [...files].slice(0, MAX_DROP)) await desk.openComputer(f.name, reading(f)); };
   const home = () => { setFinding(false); desk.show(null); comeBack(0); };
@@ -137,6 +143,8 @@ export function App() {
     setPasting(true);
   };
   const given = async (data: unknown) => { setFinding(false); try { await desk.make(readGiven(data, Date.now())); } catch (e) { problem(e); } };
+  /** The example with its first question asked, so there is an answer to look at right away. */
+  const tryExample = async () => { setFinding(false); try { await desk.make(exampleTable(new Date())); if (!desk.view()?.asked) await asker.ask(EXAMPLE_QUESTION); } catch (e) { problem(e); } };
   const addColumn = async () => { const c = await desk.addColumn(); if (c !== null) requestAnimationFrame(() => grid.current?.name(c)); };
   const insertRow = async (row: number, below: boolean) => { const r = await desk.insertRow(row, below); if (r !== null) requestAnimationFrame(() => { grid.current?.reveal(r, 0); grid.current?.focus(); }); };
   /** Whether this file takes columns is asked before the person has chosen any. */
@@ -155,7 +163,7 @@ export function App() {
   useEffect(() => {
     const offs = [
       listenToasts(),
-      mini.onViewParams((params) => { const data = givenIn(params); if (data !== undefined) return now.current.given(data); const path = pathIn(params); if (path) return now.current.open(path); }),
+      mini.onViewParams((params) => { if (asksFirstStep(params)) setFirst((n) => n + 1); const data = givenIn(params); if (data !== undefined) return now.current.given(data); const path = pathIn(params); if (path) return now.current.open(path, answerIn(params)); }),
       mini.on("context", () => { for (const p of everyPlace()) p.desk.flush(); setWorkspace(workspaceNow()); }),
       mini.on("lifecycle", ({ state }) => {
         if (state !== "active") { for (const p of everyPlace()) p.desk.flush(); return; }
@@ -171,7 +179,7 @@ export function App() {
       mini.handle("tables.open.v1", async (input: { path?: unknown } | undefined) => {
         const path = pathIn(input);
         if (!path) { now.current.home(); return { opened: false }; }
-        const f = await now.current.desk.open(path);
+        const { sheet, ask } = answerIn(input), f = await now.current.desk.openAt(path, sheet, ask);
         if (f.status === "failed") throw new Error(f.problem);
         return { opened: true, name: f.name };
       }),
@@ -253,6 +261,7 @@ export function App() {
     if (n?.kind === "changed") return <Banner layout="bleed" tone="warn" title={`${file.name} changed on disk since you opened it.`} action={<>{way("copy")}{way("look")}</>}>Your {count(unsaved, "change")} {unsaved === 1 ? "is" : "are"} still here, and nothing was saved over it.</Banner>;
     if (n?.kind === "aside") return <Banner layout="bleed" tone="info" title={`Your ${count(n.cells, "change")} ${n.cells === 1 ? "was" : "were"} made in an earlier version of this file.`}
       action={<><Button size="sm" onClick={() => void desk.putBack()}>Put {n.cells === 1 ? "it" : "them"} back</Button><Button size="sm" kind="ghost" onClick={() => desk.leaveOut()}>Leave {n.cells === 1 ? "it" : "them"} out</Button></>}>Rows may have moved, so look {n.cells === 1 ? "it" : "them"} over if you put {n.cells === 1 ? "it" : "them"} back.</Banner>;
+    if (file.made?.example) return <Banner layout="bleed" tone="info" role="note" action={<Button size="sm" onClick={() => { desk.discard(file); comeBack(0); }}>Remove the example</Button>}>This is an example to try things on. Ask it something, or open a table of your own.</Banner>;
     if (file.made?.source && !sourceSeen.includes(file.id)) return <Banner layout="bleed" tone="info" role="note" onDismiss={() => setSourceSeen((s) => [...s, file.id])}>{madeLine(file.made.source, view?.base.rows ?? 0)}</Banner>;
     if (file.readOnly) return <Banner layout="bleed" tone="info" role="note" icon={file.readOnly === "computer" ? "info" : "lock"} action={way("copy")}>{{
       computer: "This file is outside your workspace, so it opens to read. Save a copy to change it.",
@@ -274,7 +283,7 @@ export function App() {
       <div class="line">{line()}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
       <main class="work" data-answer={ready && view?.asked ? "" : undefined} data-rows={ready && view?.asked && view.chosen !== null ? "" : undefined} aria-label={file ? file.name : "Tables"}>
-        {!file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} />
+        {!file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} first={first} onExample={() => void tryExample()} />
           : file.status === "opening" ? <Opening file={file} onStop={() => { desk.stopOpening(file); comeBack(0); }} />
             : file.status === "failed" ? <div class="center" role="alert"><Icon name="warn" size={22} /><p>{file.problem}</p>
               <div class="center-ways">{file.path && <Button kind="primary" onClick={() => void open(file.path)}>Try again</Button>}<Button onClick={() => { desk.close(file); home(); }}>Choose another file</Button></div></div>
@@ -299,8 +308,8 @@ export function App() {
       {ready && !!view?.base.notes.length && <footer class="foot">{view.base.notes.map((n) => <span key={n}>{n}</span>)}</footer>}
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
       {bringing && ready && file && view && <Bring key={bringing} kind={bringing} place={place} file={file} view={view} taken={gate.closed} onClose={() => setBringing(null)} onDone={(c) => requestAnimationFrame(() => grid.current?.show(c))} />}
-      {copying && <CopyDialog file={copying} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
-      {naming && <MadeDialog file={naming} onClose={() => setNaming(null)} save={(name) => desk.saveMade(name, naming)} />}
+      {copying && <CopyDialog file={copying} disk={place.disk} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
+      {naming && <MadeDialog file={naming} disk={place.disk} onClose={() => setNaming(null)} save={(name) => desk.saveMade(name, naming)} />}
       {pasting && <PasteDialog onClose={() => setPasting(false)} paste={paste} />}
       {file?.refused && <RefusedDialog file={file} canCopy={file.refused.copy && !gate.closed} onCopy={() => void desk.copyAsCsv(file)} onClose={() => desk.understood()} />}
       {closing && <Dialog alert title={`Close ${closing.name} without saving?`} sub={`Your ${count(desk.unsaved(closing), "change")} are too many to keep for later, so they would be lost.`} width={400} onClose={() => setClosing(null)}
@@ -329,7 +338,7 @@ function NoRows({ words, only, onAll }: { words: string; only: boolean; onAll: (
   return <div class="center" role="status"><Icon name={words ? "search" : "filter"} size={22} /><p>{!words ? "No row fits these conditions." : only ? `No row that fits these conditions has “${words}”.` : `No row has “${words}”.`}</p><Button onClick={onAll}>Show every row</Button></div>;
 }
 
-function CopyDialog({ file, save, onClose }: { file: OpenFile; save: (name: string) => Promise<{ ok: true; path: string } | { ok: false; words: string }>; onClose: () => void }) {
+function CopyDialog({ file, disk, save, onClose }: { file: OpenFile; disk: Place["disk"]; save: (name: string) => Promise<{ ok: true; path: string } | { ok: false; words: string }>; onClose: () => void }) {
   const [name, setName] = useState(file.path ? suggestCopy(file.name) : file.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -343,8 +352,9 @@ function CopyDialog({ file, save, onClose }: { file: OpenFile; save: (name: stri
     setBusy(false);
     if (r.ok) onClose(); else setError(r.words);
   };
+  const setUp = useSaveFolder(error, disk, () => void go());
   return (
-    <Dialog title="Save a copy" width={400} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void go()}>Save copy</Button></>}>
+    <Dialog title="Save a copy" width={400} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button>{setUp ?? <Button kind="primary" disabled={busy} onClick={() => void go()}>Save copy</Button>}</>}>
       <Field label="Name" value={name} onInput={(v) => { setName(v); setError(""); }} onEnter={() => void go()} error={error || undefined} autoFocus />
       <p class="hint">{folder ? `It goes in the folder “${folder}”, next to the original.` : "It goes in your workspace folder."}</p>
     </Dialog>

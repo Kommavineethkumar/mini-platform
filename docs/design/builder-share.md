@@ -29,7 +29,7 @@ Tried on 2026-12-24 in Mini's real window, with a workspace admin and two member
    admin said no to the app before, it says **Ask to share** or waits for that yes.
 
 The people it is for find it in the inbox, "Asha shared an app with you", and on top of the Library under **Shared with you**. From
-the inbox one press adds it, for that person only, and the end offers Open. An app that asks for a permission shows its review first.
+the inbox one press adds it, for that person only, and the end offers Open and what it can do in their day (`builder-settle-in.md`). An app that asks for a permission shows its review first.
 
 | Later | What happens |
 | --- | --- |

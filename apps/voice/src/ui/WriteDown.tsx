@@ -100,7 +100,7 @@ export function WriteDown({ draft, setDraft, agent, who, ask, first }: { draft: 
   const enter = to === "ask" ? `Enter asks ${who}` : `Enter ${DEST[to].enter}${to === "event" ? (when ? ` on ${when.said}` : ", and you pick the day there") : to === "task" && when ? `, due ${when.said.split(",").slice(0, 2).join(",")}` : ""}`;
   return (
     <form ref={form} class="wd" data-mini-region="talk/type" data-mini-region-label="Type it" onSubmit={(e) => { e.preventDefault(); void send(to); }}>
-      <textarea ref={box} rows={1} class="wd-in" value={text} aria-label="Type it" aria-describedby={blank ? undefined : "wd-hint"} placeholder={first ? "Type a note, a task, an event or a question" : "Or type it: a question, a note, a task, an event"}
+      <textarea ref={box} rows={1} class="wd-in" value={text} aria-label="Type it" aria-describedby={blank ? undefined : "wd-hint"} placeholder={!agent ? "Type a note, a task or an event" : first ? "Type a note, a task, an event or a question" : "Or type it: a question, a note, a task, an event"}
         onInput={(e) => change(e.currentTarget.value)} onKeyDown={key} onPaste={(e) => { if (blank && isLong(e.clipboardData?.getData("text/plain") ?? "")) setPasted(true); }} />
       {!blank && (
         <div class="wd-bar">

@@ -6,11 +6,11 @@ import { EntryList } from "./EntryList";
 import { andWords } from "./group";
 import { Figures } from "./motion";
 import { CameAgain, DidItCome, IsItRight } from "./Questions";
-import { type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
+import { budgetIn, type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
 import { WhoAreYou } from "./ShareDialog";
 import { capital, stateWords, payWords, settleWords } from "./words";
 
-const MENU = 230;
+const MENU = 280;
 /** "Shared with Mini HQ by Asha", and in the same line what that means for the person now. */
 function sharedLine(s: NonNullable<GroupFull["shared"]>, fixed: boolean, offline: boolean): string {
   const more = [fixed ? "You can look, not change." : "", offline ? `You are offline${fixed ? "" : ", so changes go out later"}.` : ""].filter(Boolean);
@@ -141,7 +141,7 @@ function Balances({ desk, group: g, onExplain, onBudget }: { desk: Desk; group: 
         ))}
       </ul>
       {g.budget && g.costs > 0 && <span class="budget" aria-hidden="true"><span style={{ "--part": Math.min(1, g.total / g.budget.amount) }} data-over={g.budget.left < 0 ? "" : undefined} /></span>}
-      {g.costs > 0 && <p class="all muted"><Figures text={`${g.budget ? g.budget.text : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
+      {g.costs > 0 && <p class="all muted"><Figures text={`${g.budget ? budgetIn(g, desk.say) : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
       {g.budget && g.costs > 0 && onBudget && <p class="by"><LinkButton haspopup="dialog" onClick={onBudget}>Change the budget</LinkButton></p>}
     </section>
   );

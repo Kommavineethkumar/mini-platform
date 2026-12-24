@@ -1,6 +1,8 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
 import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useListMotion } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
+import { AheadPart } from "./AheadPart";
+import { worthLooking } from "./ahead";
 import { asksFirst } from "./asking";
 import { Rows } from "./BillList";
 import { dateText, rhythmText, spokenDates, whenText } from "./days";
@@ -35,7 +37,7 @@ export function TeamNote({ subs }: { subs: TeamSubs }) {
 }
 
 /** What it all costs in a year, in place of the person's own sums. */
-export function TeamHead({ subs, onAdd, onRemind }: { subs: TeamSubs; onAdd: () => void; onRemind: () => void }) {
+export function TeamHead({ subs, onAdd, onMore }: { subs: TeamSubs; onAdd: () => void; onMore: (e: MouseEvent) => void }) {
   const { rows, wishes, can, state } = subs, sums = yearly(rows);
   if (state !== "ready" || (!rows.length && !wishes.length)) return null;
   return (
@@ -45,7 +47,7 @@ export function TeamHead({ subs, onAdd, onRemind }: { subs: TeamSubs; onAdd: () 
         {sums.length > 0 && <p class="muted">{countText(rows)}</p>}
       </div>
       {can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>Add a subscription</Button>}
-      <IconButton icon="bell" label="Remind me in the morning" haspopup="dialog" onClick={onRemind} />
+      <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />
     </header>
   );
 }
@@ -148,6 +150,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul class="bi-card" role="list">{over.map(plain)}</ul></Disclosure>}
       </Rows>
+      {!looking && worthLooking(rows) && <AheadPart rows={rows} today={today} onOpen={onOpen} />}
     </div>
   );
 }

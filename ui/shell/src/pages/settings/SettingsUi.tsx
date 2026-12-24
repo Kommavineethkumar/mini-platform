@@ -148,6 +148,9 @@ export function ChoiceGroup({ label, labelledBy, class: cls, selectOnMove = true
 
 // ---------------------------------------------------------------- groups and rows (the settings revamp)
 
+/** A table cell's heading, said beside its value where a narrow card stacks the cells and hides the headings (settingsPages.css). */
+export const CellName = ({ children }: { children: string }) => <span class="set-cell-name" aria-hidden="true">{children} </span>;
+
 /** A card of related settings, with an optional title and one line under it. Replaces the inline card styles each section repeated. */
 export function SettingGroup({ title, sub, id, flush, boxRef, children, ...rest }: { title?: ComponentChildren; sub?: ComponentChildren; id?: string; flush?: boolean; /** The card itself, for a list whose rows move (`useRowMotion`). */ boxRef?: Ref<HTMLDivElement>; children?: ComponentChildren; "data-testid"?: string }) {
   const uid = useId();

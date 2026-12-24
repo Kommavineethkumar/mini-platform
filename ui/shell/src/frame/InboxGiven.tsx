@@ -1,6 +1,6 @@
-// "Waiting on others", at the end of the inbox (frame/Inbox.tsx): what the person gave teammates that is not done, how it stands,
-// and one Ask that is written where it is; then the questions they asked that are open, with what was picked so far. The reading is
-// state/inboxGiven.ts and state/inboxAsked.ts, the sending state/inboxAnswer.ts.
+// "Waiting on others", at the end of the inbox (frame/Inbox.tsx): what the person gave teammates that is not done, or asked them
+// to look at, how it stands, and one Ask that is written where it is; then the questions they asked that are open, with what was
+// picked so far. The reading is state/inboxGiven.ts and state/inboxAsked.ts, the sending state/inboxAnswer.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Disclosure, ErrorNote, Icon, ListRow } from "@mini/kit";
 import { inboxOpen } from "../state/inbox";
@@ -12,15 +12,16 @@ import { givenNote, givenOrder, givenTitle, givenView, type GivenTask, type Give
 import { targetOf } from "../state/inboxLogic";
 import { contexts, openView } from "../state/store";
 import { Box } from "./InboxAnswer";
+import { showFold } from "./inboxFold";
 
 export function GivenGroup() {
   useEffect(() => { wireGiven(); wireAsked(); }, []);
-  const now = Date.now(), list = givenOrder(inboxGiven.value, now), asked = inboxAsked.value;
+  const now = Date.now(), list = givenOrder(inboxGiven.value, now), asked = inboxAsked.value, looks = list.filter((t) => t.look).length, tasks = list.length - looks;
   if (!list.length && !asked.length) return null;
   const rows = list.map((t) => ({ t, v: givenView(contexts.value, t, readerOf(t.item.account) ?? "", now) }));
   return (
-    <Disclosure id="inbox-given" class="inbox-aside" title={givenTitle(rows.map((r) => r.v), asked.length)} onToggle={(open) => { if (open) requestAnimationFrame(() => document.getElementById("inbox-given")?.scrollIntoView({ block: "nearest" })); }}>
-      <p class="inbox-aside-note">{givenNote(list.length, asked.length)}{inboxGivenMore.value ? ` ${asked.length ? "The tasks are" : "These are"} the ${list.length} you gave last; older ones are on their boards.` : ""}</p>
+    <Disclosure id="inbox-given" class="inbox-aside" title={givenTitle(rows.map((r) => r.v), asked.length)} onToggle={showFold("inbox-given")}>
+      <p class="inbox-aside-note">{givenNote(tasks, asked.length, looks)}{inboxGivenMore.value ? ` ${asked.length || looks ? "The tasks are" : "These are"} the ${tasks} you gave last; older ones are on their boards.` : ""}</p>
       <ul class="inbox-list" aria-label="Waiting on others">
         {rows.map(({ t, v }) => <Row key={v.key} t={t} v={v} />)}
         {asked.map((a) => <Asked key={a.item.key} a={a} v={askedView(contexts.value, a, readerOf(a.item.account) ?? "", now)} />)}

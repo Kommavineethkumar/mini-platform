@@ -512,6 +512,8 @@ export interface DetectedAgent {
   state: DetectedState;
   /** Why the last check failed, when `state` is `unreachable`. */
   reason: string | null;
+  /** Its own sign-in is on this computer, whatever Mini has made of it so far (`state`). */
+  signedIn?: boolean;
   /** The ACP registration it became, if any (absent when removed, locked or not signed in). */
   registration: AcpRegistration | null;
   /** How to launch it, for registering a not-yet-signed-in agent so it can be signed in. */
@@ -531,6 +533,7 @@ export function normalizeDetected(raw: unknown): DetectedView {
     id: x.id, name: str(x.name) ?? x.id, binaryPath: str(x.binaryPath) ?? "",
     state: DETECTED_STATES.includes(x.state) ? x.state : "installed",
     reason: str(x.reason),
+    ...(x.detectedStatus === "signedIn" ? { signedIn: true } : {}),
     registration: x.registration && typeof x.registration.id === "string" ? (x.registration as AcpRegistration) : null,
     command: str(x.command) ?? "",
     args: Array.isArray(x.args) ? x.args.filter((a: unknown): a is string => typeof a === "string") : [],

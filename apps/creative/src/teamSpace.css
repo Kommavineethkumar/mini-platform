@@ -10,11 +10,12 @@
 @keyframes team-in { from { opacity: 0; transform: translateX(var(--sp-6)); } to { opacity: 1; transform: none; } }
 .creative-app.team-space .team-bar { position: sticky; top: 0; z-index: 1; /* style-ok: the bar stays above the page as it scrolls */ background: var(--ground); }
 .creative-app .team-kicker { font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; }
-.creative-app.team-space > section, .creative-app.team-space > .team-nudge, .creative-app.team-space > .team-grid, .creative-app.team-space > .mini-empty { box-sizing: border-box; max-width: var(--team-measure); }
+.creative-app.team-space > section, .creative-app.team-space > .team-nudge, .creative-app.team-space > .team-grid, .creative-app.team-space > .mini-empty { box-sizing: border-box; width: 100%; max-width: var(--team-measure); align-self: center; }
+.creative-app.team-space > .team-hero, .creative-app.team-space > .team-nudge { width: calc(100% - 2 * var(--sp-3)); max-width: calc(var(--team-measure) - 2 * var(--sp-3)); }
 
 /* ---------------------------------------------------------------- banner */
 .creative-app .team-hero {
-  display: flex; align-items: center; gap: var(--sp-5); margin: var(--sp-3); padding: var(--sp-5) var(--sp-4);
+  flex: none; display: flex; align-items: center; gap: var(--sp-5); margin: var(--sp-3); padding: var(--sp-5) var(--sp-4);
   border-radius: var(--c-card-r, var(--r-xl)); overflow: hidden;
   background: linear-gradient(120deg, var(--agent-wash), var(--progress-wash) 55%, var(--ok-wash));
 }
@@ -106,7 +107,7 @@
 /* ---------------------------------------------------------------- pulse */
 /* Four weeks, a bar a day. Height says how lively the day was (colour only repeats it); the sentence under it says it in
    words. The bars grow in once, left to right, as the page opens; today's bar breathes while something is going. */
-.creative-app .pulse-bars { display: grid; grid-template-columns: repeat(28, minmax(0, 1fr)); align-items: end; gap: var(--sp-05); height: 56px; }
+.creative-app .pulse-bars { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(28, minmax(0, 1fr)); align-items: end; gap: var(--sp-05); height: 56px; }
 .creative-app .pulse-bars > li {
   height: 10%; border-radius: var(--r-2xs); background: var(--hair2, var(--hair));
   transform-origin: bottom; animation: team-grow var(--dur-slow) var(--ease-pop) both; animation-delay: calc(var(--i) * var(--t-stagger));

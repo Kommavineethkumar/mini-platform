@@ -1,7 +1,7 @@
 // "From your team" on the paired phone: what a teammate handed to the person, who asks them to join, and what they wrote to the person
-// (the inbox's rows that can be answered), each with the answers it takes. Only on a paired phone. It names the button that was
+// (the inbox's rows that can be answered, a question by pressing one of its answers), each with the answers it takes. Only on a paired phone. It names the button that was
 // pressed, and sends the reply that was written. The pure part is ../teamcard.ts.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, TextArea, ago } from "@mini/kit";
 import type { RemoteCommandResult } from "../protocol";
 import { newCmdId } from "../runcard";
@@ -38,7 +38,7 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
   useEffect(() => { if (done) setDraft(null); }, [done]);
   const writing = digest && !digest.locked ? draft : null;
   if (!digest || (!digest.count && !said && !writing)) return null;
-  const press = (e: TeamEntry, what: TeamPress, text?: string) => {
+  const press = (e: TeamEntry, what: TeamPress, more: Pick<TeamWire, "text" | "picks"> = {}) => {
     if (!online) return;
     haptic?.();
     const cmd = newId();
@@ -46,7 +46,7 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
     // Asking who reads a reply is not an answer to wait for: what comes of it is in the entry.
     setMine({ cmd, item: what === "look" ? "" : e.id, say: "" });
     const failed = (say: string) => { if (latest.current === cmd) setMine({ cmd, item: "", say }); };
-    void send({ team: 1, item: e.id, press: what, ...(text ? { text } : {}), cmd }).then((r) => { if (!r.ok) failed(r.error?.code === "forbidden" ? MAY_NOT : r.error?.message ?? NOT_TAKEN); }, () => failed(NOT_TAKEN));
+    void send({ team: 1, item: e.id, press: what, ...more, cmd }).then((r) => { if (!r.ok) failed(r.error?.code === "forbidden" ? MAY_NOT : r.error?.message ?? NOT_TAKEN); }, () => failed(NOT_TAKEN));
   };
   const items = writing && !digest.items.some((e) => e.id === writing.entry.id) ? [writing.entry, ...digest.items] : digest.items;
   return (
@@ -61,12 +61,14 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
             <span class="tm-who"><span>{entrySays(e)}</span>{e.kind !== "join" && e.at > 0 && <span class="num">{ago(e.at)}</span>}</span>
             <strong class="tm-what">{entryWhere(e)}</strong>
             {e.words && <p class="tm-words">{e.words}</p>}
+            {e.over && <p class="tm-sees">{e.over}</p>}
+            {e.pick && writing?.entry.id !== e.id && <Picks key={e.pick.answers.join("\n")} who={e.who} pick={e.pick} off={!online || busy} send={(picks) => press(e, "pick", { picks })} />}
             {writing?.entry.id === e.id ? (
-              <Reply entry={e} text={writing.text} off={!online || busy} busy={busy} type={(text) => setDraft({ entry: e, text })} cancel={() => setDraft(null)} send={() => press(e, "answer", writing.text.trim())} />
+              <Reply entry={e} text={writing.text} off={!online || busy} busy={busy} type={(text) => setDraft({ entry: e, text })} cancel={() => setDraft(null)} send={() => press(e, "answer", { text: writing.text.trim() })} />
             ) : (
               <div class="pp-acts">
                 {(e.kind === "said" ? [
-                  e.take && ["take", "I have this"], e.reply && ["look", "Reply"], e.read && ["later", "Mark read"],
+                  e.back && ["back", "Give back"], e.take && ["take", e.back ? "I still have this" : "I have this"], e.good && ["good", "Looks good"], e.nod && ["nod", e.nod], e.reply && ["look", "Reply"], e.read && ["later", "Mark read"],
                 ] : [
                   e.reply && ["reply", "On it"], ["open", e.kind === "join" ? "Join on computer" : "Open on computer"], ["later", "Not now"],
                 ]).map((b) => b && (
@@ -80,6 +82,22 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
       {!digest.locked && digest.count > digest.items.length && <p>{digest.count - digest.items.length} more on your computer.</p>}
       <p class="pp-said" role="status">{said}</p>
     </section>
+  );
+}
+
+/** The answers of a teammate's question. One is sent when it is pressed; where several may be picked they are chosen first and sent together. */
+function Picks({ who, pick, off, send }: { who: string; pick: NonNullable<TeamEntry["pick"]>; off: boolean; send(picks: number[]): void }) {
+  const [chosen, choose] = useState<readonly number[]>([]), id = useId();
+  const press = (i: number) => (pick.several ? choose(chosen.includes(i) ? chosen.filter((x) => x !== i) : [...chosen, i].sort((a, b) => a - b)) : send([i]));
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset has a frame and a legend of its own
+    <div class="tm-pick" role="group" aria-label={`Answers to ${who}`} aria-describedby={id}>
+      <div class="pp-acts">
+        {pick.answers.map((a, i) => <button key={a} type="button" class={`tb-btn${chosen.includes(i) ? " on" : ""}`} aria-pressed={pick.several ? chosen.includes(i) : undefined} disabled={off} onClick={() => press(i)}>{a}</button>)}
+      </div>
+      <p class="tm-sees" id={id}>{pick.several && "Pick one or several. "}Everyone in {pick.sees} sees who picked what.</p>
+      {pick.several && <Button kind="primary" disabled={off || !chosen.length} onClick={() => send([...chosen])}>Send answer</Button>}
+    </div>
   );
 }
 
