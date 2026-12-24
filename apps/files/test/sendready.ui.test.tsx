@@ -135,6 +135,8 @@ it("adds nothing and reads nothing while the switch is off, and the sheet goes w
   await rowMenu("Bike.jpg");
   expect(menuItem("Copy path")).not.toBeNull();
   expect(menuItem("Get ready to send…")).toBeNull();
+  await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  await settle();
   expect(studio.reads).toEqual([]);
   await flip(true);
   await openAll();

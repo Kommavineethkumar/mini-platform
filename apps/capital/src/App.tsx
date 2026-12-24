@@ -13,6 +13,7 @@ import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
 import { isTyping } from "./shortcuts";
 import { ShortcutsSheet, useShortcutKeys } from "./ShortcutsSheet";
+import type { TakeBack } from "./day/useOnSchedule";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
 import { type TodaySpan, TodayView } from "./TodayView";
 
@@ -97,7 +98,7 @@ export function App() {
     } catch (e) { if (started === generation.current) setError(explain(e)); }
   }
   // The last change with a way back: said with Undo for a few seconds, or until the next change. Several made with one press share one.
-  const [undoable, setUndoable] = useState<{ at: number; text: string; undos: Undo[] } | null>(null);
+  const [undoable, setUndoable] = useState<{ at: number; text: string; undos: Undo[]; /** Takes back what was done in another app. */ back?: TakeBack } | null>(null);
   /** Take a change back, its newest step first. What changed since is left as it is, and said. */
   async function takeBack(undos: Undo[]) {
     setUndoable(null); setSaid("");
@@ -113,6 +114,11 @@ export function App() {
     if (back === undos.length) setSaid("Put back as it was.");
     else if (back > 0) setError(`${back} of ${undos.length} were put back. The others changed since, so they were left as they are.`);
     else setError(failed ? explain(failed) : "That was already gone, so nothing was put back.");
+  }
+  async function takeBackThere(back: TakeBack) {
+    setUndoable(null); setSaid("");
+    const { done, words } = await back();
+    if (done) setSaid(words); else setError(words);
   }
   async function run(steps: Parameters<ActAll>[0], words: (saved: number) => { note?: string; said?: string }): Promise<number> {
     setSaid(""); setUndoable(null);
@@ -139,7 +145,8 @@ export function App() {
   const actAll: ActAll = (steps, note) => run(steps, saved => ({ note: saved === steps.length ? note : `${saved} of ${steps.length} saved` }));
   // Ctrl or Command Z presses the Undo that is on offer.
   const undoNow = useRef<(() => void) | null>(null);
-  undoNow.current = undoable && undoable.undos.length > 0 ? () => void takeBack(undoable.undos) : null;
+  const undoIt = !undoable ? null : undoable.back ? () => void takeBackThere(undoable.back as TakeBack) : undoable.undos.length > 0 ? () => void takeBack(undoable.undos) : null;
+  undoNow.current = undoIt;
   useEffect(() => {
     void refresh();
     const openCloseOut = (params: unknown) => { const id = closeHourFromParams(params); if (id) { setTab("Today"); setCloseHourId({ id }); } };
@@ -206,7 +213,7 @@ export function App() {
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
-    {tab === "Today" && <TodayView key={place} span={span} setSpan={setSpan} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} planDay={planDay} fill={fill} firstDay={loaded && !planDay && !fill && !hours.length} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
+    {tab === "Today" && <TodayView key={place} span={span} setSpan={setSpan} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} offer={(text, back) => setUndoable({ at: Date.now(), text, undos: [], back })} planDay={planDay} fill={fill} firstDay={loaded && !planDay && !fill && !hours.length} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} onToday={toToday} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}
@@ -214,7 +221,7 @@ export function App() {
     </div>
     {dryRun && <BarDryRunView drawn={dryRun} tab={tab} />}
     {undoable && <ToastStack label="Last change" center items={[{ id: `undo-${undoable.at}`, icon: "check", text: undoable.text, duration: 8000,
-      ...(undoable.undos.length > 0 ? { actions: [{ label: "Undo", run: () => void takeBack(undoable.undos) }] } : {}) }]} onDismiss={() => setUndoable(null)} pauseOnHover/>}
+      ...(undoIt ? { actions: [{ label: "Undo", run: undoIt }] } : {}) }]} onDismiss={() => setUndoable(null)} pauseOnHover/>}
     {shortcuts.open && <ShortcutsSheet onClose={shortcuts.close} />}
     {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
   </main>;

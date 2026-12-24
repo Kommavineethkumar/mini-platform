@@ -1756,6 +1756,21 @@ describe("StartPage", () => {
     });
   });
 
+  it("with nothing saved, leads with the import and offers no search; with bookmarks the search is back", async () => {
+    S.bookmarks.value = { folders: [], items: [] };
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const search = () => q('input[placeholder="Search bookmarks"]');
+    expect(root.textContent).toContain("No bookmarks yet");
+    expect(search()).toBeNull();
+    expect(btn("Import bookmarks or tabs…")?.className).toContain("primary");
+    const name = "Home and garden ideas for next year";
+    await act(() => { S.bookmarks.value = { folders: [{ id: "f1", name }], items: [{ id: "b1", url: "https://a.example/", title: "A", folder: null, addedAt: 1 }] }; });
+    expect(search()).not.toBeNull();
+    expect(btn("Import bookmarks or tabs…")?.className).not.toContain("primary");
+    // A folder's name is cut in the narrow list, so pointing at it says it whole.
+    expect([...root.querySelectorAll<HTMLElement>(".bm-folders button.row")].map((b) => b.title)).toContain(name);
+  });
+
   it("puts Import bookmarks or tabs… in the Bookmarks page header", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
     expect(btn("Import bookmarks or tabs…")).toBeTruthy();

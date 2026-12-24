@@ -43,7 +43,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
   try {
     const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openApp(mini)) }; };
-    await t.of("Asha").action("bills.currency.set.v1", { currency: "EUR" });
+    for (const who of ["Asha", "Ben"]) await t.of(who).action("bills.currency.set.v1", { currency: "EUR" });
     await t.of("Asha").action("bills.add.v1", { name: "Hosting", amount: 240, howOften: "1 year", next: day(20), cancelDaysBefore: 7, paidWith: "Visa 4242", note: "On my own card" });
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
     const teamTab = async (p: typeof asha) => { const tab = await until("the team's tab", () => [...p.root.querySelectorAll<HTMLElement>("[role=tab]")].pop()); tab.click(); };
@@ -104,6 +104,22 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     expect(copy.me).toBe(t.of("Asha").id);
     // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
     expect(await t.of("Asha").action("bills.team.v1", {})).toMatchObject({ count: 1, subscriptions: [{ name: "Hosting", state: "to cancel", cost: 300, costBefore: [{ cost: 240, currency: "EUR" }], lookedAfterBy: "You", notNeededBy: ["Ben"] }] });
+
+    // Ben asks for one that nobody pays for yet. Asha would use it, and pays for it from then on.
+    await ben.press("Add a subscription");
+    (await until("the choice", () => [...document.querySelectorAll<HTMLElement>("[role=radio]")].find((r) => words(r).includes("Ask for it first")))).click();
+    await ben.fill("Name", "Figma");
+    await ben.fill("Amount (€)", "15");
+    await ben.anywhere("Ask Studio");
+    for (const p of [asha, vic]) await p.says("Ben asked for it today · 1 would use it");
+    expect(vic.find("I would use Figma")).toBeUndefined();
+    await asha.press("I would use Figma");
+    await ben.says("2 would use it");
+    await asha.press("Figma, ");
+    await asha.press("We pay for it now");
+    await asha.fill("Renews next", day(30));
+    await asha.anywhere("Add it");
+    for (const p of [ben, vic]) await p.says("Asha looks after it · 2 use it");
 
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");
