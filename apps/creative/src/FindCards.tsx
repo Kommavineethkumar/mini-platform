@@ -1,9 +1,10 @@
-// Find a card in a big session: a search over the board's cards (their words and who wrote them) and a chip for each label
-// in use, with its count. The lanes then show only the cards that match, on this person's screen alone. It shows once the
-// board has more than FIND_FROM cards, and stays while something is being looked for.
-import { useEffect, useRef } from "preact/hooks";
-import { Field, Icon, IconButton } from "@mini/kit";
-import { finding, LABEL_ICON, LABEL_TEXT, LABELS, LIMITS, NO_FIND, type CardFind, type Label } from "./model";
+// Find a card in a big session: a search over the board's cards (their words and who wrote them), and one Filter button beside
+// it for a label or a person, each with its count. The lanes then show only the cards that match, on this person's screen
+// alone. It shows once the board has more than FIND_FROM cards, and stays while something is being looked for.
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Field, IconButton, MenuItem, Popover } from "@mini/kit";
+import { FrontRows, RestRows, rowsOf } from "./menuRows";
+import { filtering, finding, LABEL_ICON, LABEL_TEXT, LABELS, LIMITS, NO_FIND, type CardFind, type Label, type Writer } from "./model";
 import { KEYS } from "./shortcuts";
 
 export const FIND_LABEL = "Find a card";
@@ -13,11 +14,61 @@ function typingIn(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 }
 
-export function FindCards({ find, onFind, counts, found, total, onGo }: {
+const MENU_WIDTH = 240;
+
+/** The menu's rows: each label in use, then each person who wrote a card. One that is on is ticked, and pressing it lets it go. */
+function filterRows(find: CardFind, counts: Readonly<Record<Label, number>>, writers: readonly Writer[], me: string, pick: (f: CardFind) => void) {
+  return rowsOf([
+    ...LABELS.map((l) => (counts[l] > 0 || find.label === l) && {
+      key: l, rank: 1 as const, row: <MenuItem icon={LABEL_ICON[l]} sub={String(counts[l])} check={find.label === l} onClick={() => pick({ ...find, label: find.label === l ? null : l })}>{LABEL_TEXT[l]}</MenuItem>,
+    }),
+    ...writers.map((w, i) => ({
+      key: `by:${w.id}`, rank: find.by === w.id ? 1 as const : 2 as const, sep: i === 0,
+      row: <MenuItem icon="user" sub={String(w.cards)} check={find.by === w.id} onClick={() => pick({ ...find, by: find.by === w.id ? null : w.id })}>{w.id === me ? `${w.name} (you)` : w.name}</MenuItem>,
+    })),
+  ]);
+}
+
+function FilterButton({ find, onFind, counts, writers, me }: {
+  find: CardFind; onFind: (f: CardFind) => void; counts: Readonly<Record<Label, number>>; writers: readonly Writer[]; me: string;
+}) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [rest, setRest] = useState(false);
+  const moreRow = useRef<HTMLSpanElement>(null), backRow = useRef<HTMLSpanElement>(null), turned = useRef(false);
+  useLayoutEffect(() => {
+    if (!turned.current) return;
+    turned.current = false;
+    (rest ? backRow : moreRow).current?.closest<HTMLElement>("button")?.focus();
+  }, [rest]);
+  const turn = (to: boolean) => () => { turned.current = true; setRest(to); };
+  const rows = filterRows(find, counts, writers, me, (f) => { setAt(null); onFind(f); });
+  // What is on is said on the button itself. Somebody whose last card has gone is still named, so the filter can be seen and let go.
+  const name = find.by ? writers.find((w) => w.id === find.by)?.name ?? "One person" : null;
+  const words = [find.label && LABEL_TEXT[find.label], name].filter(Boolean).join(", ");
+  if (rows.length === 0 && !filtering(find)) return null;
+  return (
+    <>
+      <Button kind="ghost" size="sm" icon="filter" class={`card-filter${words ? " on" : ""}`} haspopup="menu" expanded={at !== null} label={words ? `Filter: ${words}` : "Filter by label or person"}
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setRest(false); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>
+        <span class="ell">{words || "Filter"}</span>
+      </Button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={MENU_WIDTH} label="Show only some cards" onClose={() => setAt(null)}>
+          {rest ? <RestRows rows={rows} backRef={backRow} onBack={turn(false)} /> : <FrontRows rows={rows} more="More people" moreRef={moreRow} onMore={turn(true)} />}
+        </Popover>
+      )}
+    </>
+  );
+}
+
+export function FindCards({ find, onFind, counts, writers, me, found, total, onGo }: {
   find: CardFind;
   onFind: (f: CardFind) => void;
   /** How many cards carry each label. */
   counts: Readonly<Record<Label, number>>;
+  /** Who wrote cards here, for the filter by person, and which of them is this person. */
+  writers: readonly Writer[];
+  me: string;
   /** How many cards match, and how many the board has. */
   found: number;
   total: number;
@@ -42,13 +93,11 @@ export function FindCards({ find, onFind, counts, found, total, onGo }: {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  // A label's chip shows while a card carries it, or while it is the one chosen.
-  const chips = LABELS.filter((l) => counts[l] > 0 || find.label === l);
   return (
     <search ref={box} class="card-find"
       onKeyDown={(e) => {
-        // Escape clears the words first, then the label.
-        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || (find.words === "" && find.label === null)) return;
+        // Escape clears the words first, then the filter.
+        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || (find.words === "" && !filtering(find))) return;
         e.preventDefault(); e.stopPropagation();
         onFind(find.words !== "" ? { ...find, words: "" } : NO_FIND);
       }}>
@@ -58,19 +107,9 @@ export function FindCards({ find, onFind, counts, found, total, onGo }: {
           trailing={find.words !== "" ? <IconButton icon="x" label="Clear search" size={14} onClick={() => { onFind({ ...find, words: "" }); input()?.focus(); }} />
             : <span class="kbd key-hint search-key" aria-hidden="true" title="Press S to find a card">S</span>} />
       </div>
-      {chips.length > 0 && (
-        // biome-ignore lint/a11y/useSemanticElements: a named group of buttons, not a form's fieldset
-        <div class="card-find-labels" role="group" aria-label="Show cards with one label">
-          <button type="button" class="filter-chip" aria-pressed={find.label === null} onClick={() => onFind({ ...find, label: null })}>All<span class="n">{total}</span></button>
-          {chips.map((l) => (
-            <button key={l} type="button" class="filter-chip" data-label={l} aria-pressed={find.label === l} onClick={() => onFind({ ...find, label: find.label === l ? null : l })}>
-              <Icon name={LABEL_ICON[l]} size={12} />{LABEL_TEXT[l]}<span class="n">{counts[l]}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      <FilterButton find={find} onFind={onFind} counts={counts} writers={writers} me={me} />
       <p class={on ? "card-find-count muted" : "sr-only"} aria-live="polite">{!on ? "" : found === 0 ? "No cards match" : `${found} of ${total} cards match`}</p>
-      {on && found === 0 && <button type="button" class="card-text-toggle" onClick={clear}>Show all cards</button>}
+      {on && (found === 0 || filtering(find)) && <button type="button" class="card-text-toggle" onClick={clear}>Show all cards</button>}
     </search>
   );
 }

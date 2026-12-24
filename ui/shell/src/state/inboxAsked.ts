@@ -58,10 +58,10 @@ export async function closeAsked(a: AskedQuestion): Promise<string | null> {
     // First, so that nothing that does not count is left when it is closed. It is no reason not to close.
     const tidy = tidyOps(await slots(), Date.now(), { m, q });
     if (tidy.length) await write(tidy.slice(0, 50)).catch(() => null);
-    const { people } = tallyOf(m, q, await slots(), Date.now());
-    if (!(await write([{ op: "set", id: askId(m.id), value: askValue(m, { people }) }]))?.applied.length) return "Not closed. Try again.";
+    const { people, until } = tallyOf(m, q, await slots(), Date.now());
+    if (!(await write([{ op: "set", id: askId(m.id), value: askValue(m, { people }, until) }]))?.applied.length) return "Not closed. Try again.";
     const undo = async () => {
-      const back = await write([{ op: "set", id: askId(m.id), value: askValue(m) }]).catch(() => null);
+      const back = await write([{ op: "set", id: askId(m.id), value: askValue(m, undefined, until && until > Date.now() ? until : undefined) }]).catch(() => null);
       if (back?.applied.length) announce("The question is open again."); else toast("Not opened again. Open the item to try once more.", { icon: "warn" });
       void refreshAsked();
     };
