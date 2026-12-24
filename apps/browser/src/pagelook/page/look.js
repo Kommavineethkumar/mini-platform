@@ -61,6 +61,8 @@
   // ---------------------------------------------------------------- classes that a tool makes (Tailwind and the like)
   const ROOM = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 20, 24, 28, 32], SIZES = { xs: 0.75, sm: 0.875, base: 1, lg: 1.125, xl: 1.25, "2xl": 1.5, "3xl": 1.875, "4xl": 2.25, "5xl": 3, "6xl": 3.75, "7xl": 4.5, "8xl": 6, "9xl": 8 }, CORNERS = { none: 0, sm: 0.25, md: 0.375, lg: 0.5, xl: 0.75, "2xl": 1, "3xl": 1.5, full: 624 };
   const CLASS = { "font-size": /^text-(xs|sm|base|lg|[2-9]?xl)$/, padding: /^(p[xy]?)-(\d+(?:\.5)?)$/, gap: /^(gap)-(\d+(?:\.5)?)$/, "border-radius": /^rounded(?:-(none|xs|sm|md|lg|[23]?xl|full))?$/ };
+  /** What a part is called where its classes only say how it looks. */
+  const PARTS = { a: "Link", button: "Button", p: "Text", span: "Text", img: "Picture", li: "Line", ul: "List", ol: "List", input: "Field", label: "Label", nav: "Menu", header: "Top", footer: "Bottom", body: "Page", main: "Page" };
   let tool = null;
   /** Whether the page's look comes from such classes: rules by the handful that are one class with a step in its name. */
   const byTool = () => {
@@ -82,7 +84,7 @@
   };
   const classRows = (el) => {
     const names = [...el.classList], css = getComputedStyle(el), rows = [];
-    const add = (kind, prop, label, own) => { if (own.length) rows.push({ kind, prop, label, own }); };
+    const add = (kind, prop, label, own) => { if (own.length) rows.push({ kind, prop, label, own, first: own }); };
     // A color is one by what it does: "text-lg" and "text-center" begin like "text-white".
     const color = (prop, lead) => names.filter((c) => c.startsWith(lead) && !/^(?:text-(?:xs|sm|base|lg|[2-9]?xl|left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip|opacity)|bg-(?:gradient|linear|radial|none|cover|contain|center|fixed|no-repeat|repeat|opacity|clip|origin|blend))\b/.test(c) && ruleSays(el, c, prop));
     add("color", "color", "Text", color("color", "text-"));
@@ -177,18 +179,18 @@
     card.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, under ? r.bottom + gap : over ? r.top - gap - h : r.top))}px`;
   };
   /** The part and those beside it that are drawn by the same code, as far as the page shows. */
-  const alike = (el) => [...(el.parentElement?.children || [el])].filter((e) => e === el || (e.localName === el.localName && e.getAttribute("class") === open.all));
-  const dress = (css) => { for (const e of alike(open.el)) { if (!open.inline.has(e)) open.inline.set(e, e.getAttribute("style")); for (const [k, v] of Object.entries(css)) e.style.setProperty(k, v, "important"); } };
+  const alike = (el, names) => [...(el.parentElement?.children || [el])].filter((e) => e.localName === el.localName && names.every((k) => e.classList.contains(k)));
+  const dress = (row, css) => { for (const e of alike(open.el, row.first)) { if (!open.inline.has(e)) open.inline.set(e, e.getAttribute("style")); for (const [k, v] of Object.entries(css)) e.style.setProperty(k, v, "important"); } };
   const swap = (from, to) => { const first = [...open.swaps].find(([, now]) => now === from)?.[0] ?? from; if (first === to) open.swaps.delete(first); else open.swaps.set(first, to); };
   const press = (row, dir) => {
     if (row.to) { set(row, step(open.el, row, dir)); return; }
-    row.own = row.own.map((name) => { const [to, css] = stepClass(row.prop, name, dir); swap(name, to); dress(css); return to; });
+    row.own = row.own.map((name) => { const [to, css] = stepClass(row.prop, name, dir); swap(name, to); dress(row, css); return to; });
   };
   const paint = (row, c) => {
     if (row.to) { set(row, c.value); return; }
     const lead = row.prop === "color" ? "text" : "bg", to = `${lead}-${c.made || `[${hex(c.color)}]`}`;
     row.own = row.own.map((name) => { swap(name, to); return to; });
-    dress({ [row.prop]: c.color });
+    dress(row, { [row.prop]: c.color });
   };
   const set = (row, value) => {
     const { rule } = row.to;
@@ -199,7 +201,7 @@
   const bare = (inline) => { for (const [e, style] of inline) if (style === null) e.removeAttribute("style"); else e.setAttribute("style", style); };
   const back = ({ was, inline }) => { for (const [rule, text] of was) rule.style.cssText = text; bare(inline); };
   const draw = () => {
-    const { el, card, rows, wide } = open, name = [...el.classList].find((c) => !/^svelte-|^css-/.test(c)) || el.localName;
+    const { el, card, rows, wide } = open, name = byTool() ? PARTS[el.localName] || (/^h\d$/.test(el.localName) ? "Title" : "Part") : [...el.classList].find((c) => !/^svelte-|^css-/.test(c)) || el.localName;
     card.replaceChildren();
     const head = make("div", LINE), title = make("span", "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600", name.replace(/^_([A-Za-z][\w-]*?)_[\w-]{4,8}_\d+$/, "$1").replace(/[-_]+/g, " "));
     head.append(title);

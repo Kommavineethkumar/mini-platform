@@ -10,6 +10,10 @@ describe("classes that a tool makes", () => {
   it("reads strings in code, also behind words with a quote in them", () => {
     expect(stringsOf(`a = "x y"; b = 'z'`).map((s) => s.tokens)).toEqual([["x", "y"], ["z"]]);
     expect(stringsOf(`<p>Don't</p>\n<i className="p-1 m-1">It's</i>\n<b className='x' />`).map((x) => x.tokens)).toEqual([["p-1", "m-1"], ["x"]]);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: code with a template in it
+    const t = "x = `p-4 ${best ? \"b-1\" : `b-2 ${y}`} m-${n}\n  q`;\n'z'";
+    expect(stringsOf(t)).toMatchObject([{ tokens: ["p-4", "m-$", "q"], line: 1 }, { tokens: ["b-1"], line: 1 }, { tokens: ["b-2"], line: 1 }, { tokens: ["z"], line: 3 }]);
+    for (const x of stringsOf(t).slice(1)) expect(t.slice(x.start, x.end)).toContain(x.tokens[0]);
     expect(stringsOf(`<a class="p-1\n  m-1">`)[0]).toMatchObject({ line: 1, tokens: ["p-1", "m-1"] });
   });
 

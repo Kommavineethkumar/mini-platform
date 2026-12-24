@@ -12,18 +12,44 @@ const NOT_SOURCE = /(?:^|\/)(?:node_modules|dist|build|out|coverage|vendor|\.[^/
 const NAME = /^[\w!@:./#%()[\],&*+=~<>-]{1,120}$/;
 const MAX_FILES = 80, MAX_CHARS = 1_500_000, NEAR = 14;
 
+/** Where the template string that begins at `from` ends, and the code in it, `${…}`, each as [from, to]. */
+function template(text: string, from: number): { end: number; code: [number, number][] } {
+  const code: [number, number][] = [];
+  let i = from;
+  while (i < text.length && text[i] !== "`") {
+    if (text[i] === "\\") i += 2;
+    else if (text.startsWith("${", i)) {
+      const at = i;
+      let deep = 1;
+      for (i += 2; i < text.length && deep; i++) {
+        if (text[i] === "{") deep++;
+        else if (text[i] === "}") deep--;
+        else if (text[i] === "`") i = template(text, i + 1).end;
+      }
+      code.push([at, i]);
+    } else i++;
+  }
+  return { end: i, code };
+}
 interface Text { start: number; end: number; line: number; tokens: string[] }
-/** Every quoted string, with the words in it. */
+/** Every quoted string, with the words in it; those in the code of a template string too. */
 export function stringsOf(text: string): Text[] {
   const out: Text[] = [];
   let line = 1, seen = 0;
-  const next = /(["'`])((?:\\.|(?!\1)[^\\])*?)\1/g;
+  const next = /(["'])((?:\\.|(?!\1)[^\\])*?)\1|`/g;
   for (let m = next.exec(text); m; m = next.exec(text)) {
-    const start = m.index + 1, body = m[2] ?? "";
+    const start = m.index + 1, { end, code } = m[1] ? { end: start + (m[2] ?? "").length, code: [] } : template(text, start), body = text.slice(start, end);
     // A quote in words ("Don't") is not one that opens a string: go on behind it, and not behind where it seems to end.
-    if (body.length > 4000 || (m[1] !== "`" && body.includes("\n") && text[m.index - 1] !== "=") || /\w/.test(text[m.index - 1] ?? "")) { next.lastIndex = start; continue; }
+    if (body.length > 4000 || end >= text.length || (m[1] && body.includes("\n") && text[m.index - 1] !== "=") || (m[1] && /\w/.test(text[m.index - 1] ?? ""))) { next.lastIndex = start; continue; }
+    next.lastIndex = end + 1;
     for (; seen < start; seen++) if (text[seen] === "\n") line++;
-    out.push({ start, end: start + body.length, line, tokens: body.split(/\s+/).filter(Boolean) });
+    // Code that stands against a word is part of that word, which is then not one to change.
+    const words = code.reduceRight((t, [x, y]) => `${t.slice(0, x - start)}$${t.slice(y - start)}`, body);
+    out.push({ start, end, line, tokens: words.split(/\s+/).filter((w) => w && w !== "$") });
+    for (const [x, y] of code) {
+      const before = text.slice(start, x).split("\n").length - 2;
+      out.push(...stringsOf(text.slice(x + 2, y - 1)).map((t) => ({ ...t, start: t.start + x + 2, end: t.end + x + 2, line: t.line + line + before })));
+    }
   }
   return out;
 }
@@ -44,7 +70,7 @@ export async function changeClasses(raw: unknown, d: LookDeps): Promise<ClassesA
     seen.add(path);
     const text = await d.read(path).catch(() => "");
     if (text.length > MAX_CHARS) return;
-    const has = stringsOf(text).filter((s) => from.every((f) => s.tokens.includes(f)) && s.tokens.every((t) => t.includes("$") || t.includes("{") || all.includes(t)));
+    const has = stringsOf(text).filter((s) => from.every((f) => s.tokens.includes(f)) && s.tokens.every((t) => t.includes("$") || all.includes(t)));
     const near = file && line && sameFile(path, file) ? has.filter((s) => s.line >= line && s.line <= line + NEAR).slice(0, 1) : [];
     // The lines the build named come before anything else that has the same classes.
     const exact = a.exact === true ? has.filter((s) => s.line === line) : near.length ? near : has.filter((s) => s.tokens.join(" ") === whole);

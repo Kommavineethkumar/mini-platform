@@ -69,6 +69,24 @@ describe("opening the code of a part", () => {
     expect(opened().file).toEqual({ path: "/src/Hero.jsx", line: 9, column: 7 });
   });
 
+  it("finds a component's outermost element, which WebKit leaves out of the stack, by the component's own text", async () => {
+    document.body.innerHTML = `<div id="c"><b>x</b></div>`;
+    const o = location.origin, Card = new Function(`return function Card() {\n  if (this) return j("div", { late: 1 });\n  return j("div", {\n    kids: j("b", {}) });\n}`)() as () => void;
+    const served = `import { j } from "react";\nexport ${Card.toString()}\n`, inner = `${o}/src/Card.jsx?t=2`;
+    vi.stubGlobal("fetch", async (u: string) => ({ text: async () => (u === inner ? served : "nothing") }));
+    const seen = vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ name: `${o}/src/main.jsx` }, { name: `${o}/node_modules/x.js` }, { name: inner }, { name: "https://elsewhere.example/a.js" }] as never);
+    const owner = { type: Card }, used = { type: Card, _debugStack: { stack: `App@${o}/src/App.jsx:9:1` }, return: null };
+    const child = { type: "b", _debugOwner: owner, _debugStack: { stack: `Card@${inner}:5:12` }, return: null }, el = document.getElementById("c") as unknown as Record<string, unknown>;
+    el.__reactFiber$x = { type: "div", _debugOwner: owner, _debugStack: { stack: "Error: react-stack-top-frame" }, child, return: used };
+    await openPartCode("t1", undefined, { ...deps, pick: pick("#c") });
+    expect(opened().file).toMatchObject({ path: "/src/Card.jsx", line: 4 });
+    // With nothing inside: the first of them, in whichever file of the page has the component.
+    open.mockClear(); el.__reactFiber$x = { type: "div", _debugOwner: owner, _debugStack: { stack: "" }, return: used };
+    await openPartCode("t1", undefined, { ...deps, pick: pick("#c") });
+    expect(opened().file).toMatchObject({ path: "/src/Card.jsx", line: 3 });
+    seen.mockRestore();
+  });
+
   it("still opens with the names when the map cannot be read", async () => {
     document.body.innerHTML = `<button id="b">Go now</button>`;
     vi.stubGlobal("fetch", async () => { throw new Error("offline"); });
