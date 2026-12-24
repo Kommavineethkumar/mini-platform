@@ -57,6 +57,7 @@ import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
 import { openWord, wordsIn } from "../state/teamWordsStore";
+import { openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
 import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
@@ -964,6 +965,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           else if (reg.ctx.context?.account) announce(msg.mode === "personal" ? `${a.manifest.name}: working in your personal copy.` : `${a.manifest.name}: back to the team workspace.`, { key: `collab-mode:${a.id}` });
           break;
         }
+        case "collab.who": // a hidden view opens nothing, and one that is up keeps its place (and any words typed in it)
+          if (!hid && !seeSheet.peek()) { const s = scopePayload(); if (s) openWhoSees(s.teamScope ?? s.scope, { ...(msg.item ? { item: msg.item } : {}), ...(msg.ask ? { ask: true } : {}) }); }
+          break;
         case "collab.status":
           recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers, ...(msg.waiting ? { waiting: msg.waiting } : {}) });
           break;

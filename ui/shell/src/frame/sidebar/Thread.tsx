@@ -116,10 +116,10 @@ function LensControl({ appId }: { appId: string | null }) {
         const on = l.id === cur;
         return (
           // biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radiogroup of styled buttons, per the ARIA radio group pattern
-          <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={on && auto ? `${l.hint}. The dot means Mini chose this view for this app.` : l.hint} data-rest={on ? undefined : "hover"}
+          <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={on && auto ? `${l.hint}. The dot means Mini chose this view for this app.` : l.hint}
             aria-label={on && auto ? `${l.label}, chosen for this app` : undefined} onClick={() => pick(l.id)}>
             <span class="th-lbl">{l.label}</span>
-            {on && auto && <i class="th-auto" aria-hidden="true" />}
+            {on && auto && <i class="th-auto" data-rest="hover" aria-hidden="true" />}
           </button>
         );
       })}

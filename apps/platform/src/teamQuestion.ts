@@ -10,7 +10,7 @@ import { parseConversation, parseMessage, type MailItem, type Message } from "@m
 import type { CoreOp } from "@mini/types/coreRoom";
 import { parseEntry } from "@mini/types/discussionIndex";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
-import { ANSWERS_MAX, ANSWERS_MIN, ANSWER_MAX, OPEN_MS, QUESTION_MAX, QUESTION_SUBJECT, askId, askValue, cleanAnswer, myPicks, parseQuestion, pickId, pickValue, questionBody, readyQuestion, tallyOf, tidyOps, type Question, type Slot } from "@mini/types/itemQuestion";
+import { ANSWERS_MAX, ANSWERS_MIN, ANSWER_MAX, OPEN_MS, QUESTION_MAX, QUESTION_SUBJECT, askId, askValue, cleanAnswer, isOpenAsk, myPicks, parseQuestion, pickId, pickValue, questionBody, readyQuestion, tallyOf, tidyOps, type Question, type Slot } from "@mini/types/itemQuestion";
 import { bounded, coded } from "./core";
 import { TEAM_WORDS, askedItem, channelOf, kept, linkTo, notOpened, orgPath, placeOf, portal, readPicks, readRoom, roomPath, shownMessage, shownQuestion, words, type Place, type TeamQuestion, type Untrusted } from "./team";
 import { agentName, changeEntry, flat, itemOf, mayNot, newId, saidBy, seenBy, send, seqOf, why, type Item, type ItemInput, type OpsAnswer } from "./teamWrite";
@@ -40,7 +40,7 @@ export async function openQuestions(ctx: WorkerCtx, at: Place, show: Show, limit
   const channels = new Map((Array.isArray(mine?.conversations) ? mine.conversations : []).map(parseConversation).filter((c): c is MailItem => !!c?.open).map((c) => [c.id, c]));
   const answered = new Set(slots.flatMap((s) => (s.kind === "pick" && s.by === me && s.picks.length ? [s.message] : [])));
   const theirs = (s: { by: string; message: string }) => !about || (show === "asked" ? [...about].some((id) => !slots.some((x) => x.kind === "pick" && x.message === s.message && x.by === id && x.picks.length)) : about.has(s.by));
-  const asks = slots.filter((s): s is Extract<Slot, { kind: "ask" }> => s.kind === "ask" && !s.closed && now - s.at < OPEN_MS && talks.has(s.conversation) && theirs(s)
+  const asks = slots.filter((s): s is Extract<Slot, { kind: "ask" }> => isOpenAsk(s, now) && talks.has(s.conversation) && theirs(s)
     && (show === "open" || (show === "asked" ? s.by === me : s.by !== me && !answered.has(s.message)))).sort((a, b) => b.at - a.at || b.seq - a.seq);
   const inside = asks.filter((s) => channels.has(s.conversation)), hidden = asks.length - inside.length, looked = inside.slice(0, limit);
   const names = new Map<string, Promise<Names>>();
@@ -103,7 +103,7 @@ const strings = (v: unknown, what: string): string[] => {
   return (v as string[]).map((a) => a.trim());
 };
 
-export async function askQuestion(ctx: WorkerCtx, input: ItemInput & { text?: unknown; answers?: unknown; several?: unknown }): Promise<{ asked: true; seq: number; note?: string }> {
+export async function askQuestion(ctx: WorkerCtx, input: ItemInput & { text?: unknown; answers?: unknown; several?: unknown; closes?: unknown }): Promise<{ asked: true; seq: number; note?: string }> {
   const text = saidBy(input.text, "The question", 2 * QUESTION_MAX, true), given = strings(input.answers, "answers");
   if (given.length < ANSWERS_MIN || given.length > ANSWERS_MAX) throw coded("invalid_input", `A question has ${ANSWERS_MIN} to ${ANSWERS_MAX} answers.`);
   // The person said yes to these very words, so nothing is cut or cleaned for the agent.
@@ -111,12 +111,14 @@ export async function askQuestion(ctx: WorkerCtx, input: ItemInput & { text?: un
   if (flat(text) !== text) throw coded("invalid_input", "The question must be one line.");
   const ready = readyQuestion(text, given, input.several === true);
   if (!("question" in ready)) throw coded("invalid_input", ready.why || "The question is not whole.");
+  const until = input.closes === undefined ? undefined : typeof input.closes === "string" ? Date.parse(input.closes) : Number.NaN;
+  if (until !== undefined && !(until > Date.now() && until < Date.now() + OPEN_MS)) throw coded("invalid_input", "closes must be a time in the next 30 days, as in 2027-01-08T17:00:00+01:00.");
   const asked = askedItem(input), at = await placeOf(ctx), item = itemOf(input, await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)));
   const { channel, message } = await send(ctx, at, item, questionBody(ready.question), QUESTION_SUBJECT);
   const notes: string[] = [];
   try { await changeEntry(ctx, at, item, channel.id, { kind: "said", seq: message.seq, at: message.at, by: at.me }); } catch (e) { notes.push(`The list of discussions does not show it yet: ${why(e)}`); }
   // Where the question is, so that it is found when many comments have come after it. It stands in the discussion without it too.
-  try { await writePicks(ctx, at, [{ op: "set", id: askId(message.id), value: askValue(message) }, ...tidyOps(await readPicks(ctx, at).catch(() => []), Date.now())]); } catch (e) { notes.push(`It is not among the open questions yet: ${why(e)}`); }
+  try { await writePicks(ctx, at, [{ op: "set", id: askId(message.id), value: askValue(message, undefined, until) }, ...tidyOps(await readPicks(ctx, at).catch(() => []), Date.now())]); } catch (e) { notes.push(`It is not among the open questions yet${until ? ", and does not close by itself" : ""}: ${why(e)}`); }
   return { asked: true, seq: message.seq, ...(notes.length ? { note: `The question was sent. ${notes.join(" ")}` } : {}) };
 }
 
@@ -145,7 +147,7 @@ export async function closeQuestion(ctx: WorkerCtx, input: ItemInput & { seq?: u
   if (!tallyOf(m, q, slots, Date.now()).open) return { changed: false, ...answer(slots), note: "It is closed already." };
   // What does not count goes first, so that the number of people in the closing is the number that is kept. It is no reason not to close.
   await writePicks(ctx, at, tidyOps(slots, Date.now(), { m, q })).catch(() => {});
-  const now = await readPicks(ctx, at), { people } = tallyOf(m, q, now, Date.now());
-  await writePicks(ctx, at, [{ op: "set", id: askId(m.id), value: askValue(m, { people }) }]);
+  const now = await readPicks(ctx, at), { people, until } = tallyOf(m, q, now, Date.now());
+  await writePicks(ctx, at, [{ op: "set", id: askId(m.id), value: askValue(m, { people }, until) }]);
   return { changed: true, ...answer(await readPicks(ctx, at)) };
 }

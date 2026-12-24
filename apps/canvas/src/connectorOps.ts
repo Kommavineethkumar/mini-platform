@@ -61,7 +61,7 @@ export const QUICK_GAP = 80;
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
- * Quick-add: a shape of the same kind, size and colours next to `from` in direction `dir` (in its parent's space, so
+ * Quick-add: a shape of the same kind, size and colours (not locked, as it is there to be typed in and moved) next to `from` in direction `dir` (in its parent's space, so
  * inside the same frame), and a connector from `from` to it. A spot another shape already holds is passed over, sideways,
  * so a second quick-add in the same direction makes a branch instead of a pile. Null for a frame, a connector, or a
  * shape that is gone.
@@ -81,7 +81,7 @@ export function quickAddOps(w: World, from: ShapeId, dir: Dir, ids: { shape: Sha
     dx += side.x * (own.w + QUICK_GAP / 2);
     dy += side.y * (own.h + QUICK_GAP / 2);
   }
-  const next = fronts(w), { text: _text, source: _source, ...rest } = s;
+  const next = fronts(w), { text: _text, source: _source, ...rest } = unlocked(s);
   const shape: Shape = { ...rest, parent: { id: parent, pos: next(parent) }, x: Math.round(s.x + dx), y: Math.round(s.y + dy) };
   const line: Connector = {
     kind: "connector", parent: { id: parent, pos: next(parent) },

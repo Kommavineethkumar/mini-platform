@@ -1,7 +1,7 @@
 // What a phrase about the team is read as, on a fixed clock (Thursday 24 December 2026, 11:20 on the wall), and what it finds.
 import { describe, expect, it } from "vitest";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
-import { findByTeam, mayMiss, readByTeam, widerTeam, type ByTeam, type TeamKnown, type TeamWho } from "./byTeam";
+import { findByTeam, inWhatWasSaid, mayMiss, readByTeam, widerTeam, type ByTeam, type TeamKnown, type TeamWho } from "./byTeam";
 import type { ByTimeReading } from "./byTime";
 import type { DiscussionEntry } from "./itemDiscussionsLogic";
 import type { ActivityEntry } from "./teamActivityLogic";
@@ -18,7 +18,7 @@ const known: TeamKnown = { people: new Map([priya, sam, me].map((p) => [p.id, p.
 const who = (w: TeamWho) => (w.who === "people" ? w.names.join("+") : w.who);
 const day = (t: number) => new Date(t).getDate();
 /** "Priya Nair shared [budget] in Canvas 14-21 to me +quiet" */
-const said = (b: ByTeam | null) => b && [who(b.by), b.what, b.words && `[${b.words}]`, b.app && `in ${b.app.name}`, b.span && `${day(b.span.from)}-${day(b.span.to)}`, b.to && `to ${who(b.to)}`, b.quiet && "+quiet"].filter(Boolean).join(" ");
+const said = (b: ByTeam | null) => b && [who(b.by), b.what, b.words && `[${b.words}]`, b.app && `in ${b.app.name}`, b.span && `${day(b.span.from)}-${day(b.span.to)}`, b.to && `to ${who(b.to)}`, b.quiet && "+quiet", b.each && "+each"].filter(Boolean).join(" ");
 const read = (typed: string) => said(readByTeam(typed, r, known));
 
 describe("a phrase about what the team did", () => {
@@ -50,6 +50,23 @@ describe("a phrase about what the team did", () => {
     ["what did I hand to sam", "me handed to Sam"],
     ["what did we decide about pricing", "all decided [pricing]"],
     ["what did we decide last week", "all decided 14-21"],
+    ["what did Priya say about pricing", "Priya Nair said [pricing]"],
+    ["what did priya say about the launch last week", "Priya Nair said [the launch] 14-21"],
+    ["what has the team said about pricing", "others said [pricing]"],
+    ["what did we discuss yesterday", "all said 23-24"],
+    ["who said ship it", "all said [ship it]"],
+    ["who asked about pricing last week", "all said [pricing] 14-21"],
+    ["where did we decide on the logo", "all said [the logo]"],
+    ["has anyone mentioned the budget?", "all said [the budget]"],
+    ["did anyone say anything about pricing", "all said [pricing]"],
+    ["comments about pricing", "all said [pricing]"],
+    ["who changed the launch plan?", "all changed [launch plan] +each"],
+    ["who has been working on launch plan this week", "all any [launch plan] 21-28 +each"],
+    ["who shared the logo with me", "all shared [logo] +each"],
+    ["who changed canvases today", "all changed in Canvas 24-25 +each"],
+    ["decisions about pricing", "all decided [pricing]"],
+    ["team discussions this week", "all said 21-28"],
+    ["priya's comments", "Priya Nair said"],
     ["what did we decide about pricing last week", "all decided [pricing] 14-21"],
     ["what was decided about the launch", "all decided [the launch]"],
     ["decided by priya", "Priya Nair decided"],
@@ -124,6 +141,24 @@ describe("what it finds", () => {
     const miss = (typed: string) => { const b = readByTeam(typed, r, known); return b && mayMiss(b, full); };
     expect([miss("what changed today"), miss("from priya"), miss("team decisions"), miss("what priya shared last month")]).toEqual([false, true, false, true]);
   });
+  it("has words for the Portal only where what was said or decided is asked for", () => {
+    const words = (typed: string) => { const b = readByTeam(typed, r, known); return b && inWhatWasSaid(b); };
+    expect(["what did priya say about the launch", "who said ship it", "what did we decide about pricing", "what did priya say", "team decisions", "what priya shared about pricing", "budget from priya"].map(words))
+      .toEqual(["launch", "ship it", "pricing", "", null, null, null]);
+  });
+
+  it("offers a who without its time, then whatever anybody did", () => {
+    const wide = (typed: string) => { const b = readByTeam(typed, r, known); return b && widerTeam(b); };
+    expect(wide("who shared budget today")?.typed).toBe("who shared budget");
+    expect(wide("who shared budget")).toEqual({ typed: "who worked on budget", says: "everyone who did something with it" });
+    expect(wide("who worked on budget")).toBeNull();
+    for (const t of ["who shared budget", "who handed over budget", "who changed budget", "who worked on budget"]) expect(read(t), t).toContain("[budget] +each");
+  });
+
+  it("leaves a who alone that names nothing of the team's", () => {
+    expect(["who changed this", "who changed it", "who changed", "who is priya", "who shared anything", "who to call"].map(read)).toEqual([null, null, null, null, null, null]);
+  });
+
   it("offers more in words it reads itself", () => {
     for (const typed of ["what priya shared last week", "handed to me yesterday", "what did we decide about pricing", "what changed today", "what have I shared in canvas"]) {
       const b = readByTeam(typed, r, known), wide = b && widerTeam(b);
