@@ -55,6 +55,7 @@ export function heldReason(i: MemoryItem): string | undefined {
   const instr = readsLikeInstruction(words);
   if (i.type === "episode") return instr ? `Its words came from the agent, and ${instr}.` : undefined;
   if (i.author === "external" || i.source.kind === "external") return "Another tool wrote it through the CLI or MCP, not you.";
+  if (i.source.said) return instr ? `It ${instr.replace(/^it /, "")}.` : undefined;
   if (i.source.web?.length) return `Learned after reading ${list(i.source.web.slice(0, 2))}, so its words may have come from that page.`;
   if (i.source.tools?.length) return `Learned after the agent read results from ${toolWords(i.source.tools)}, so its words may have come from there.`;
   if (instr) return `You did not write it, and ${instr}.`;

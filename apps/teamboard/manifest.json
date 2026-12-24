@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1296,6 +1296,13 @@
       "default": false
     },
     {
+      "key": "labsWalkCheckin",
+      "type": "boolean",
+      "title": "Labs: Stand-up to check-in",
+      "description": "The summary at the end of Walk the board also gets Post as a check-in. It opens a small form filled in from the walk: finished tasks that changed lately, what is late, in progress or next, and what is blocked, each with who has it, up to about 10 per part with how many more there are. You can change every word and choose how it is going yourself. Post sends it once through the Check-ins app, to the check-ins of the project whose board was walked, where everyone on the project can read it; for a personal board, or a whole workspace's, Check-ins keeps it on this device. The form says which before you post, and nothing is sent without that press. Needs Walk the board to be on and Check-ins to be installed. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsWhoHasRoom",
       "type": "boolean",
       "title": "Labs: Who has room",
@@ -1349,6 +1356,20 @@
       "type": "boolean",
       "title": "Labs: Plan today",
       "description": "Adds Plan today to the board's More menu, and the T key. Your open tasks stand on one side, the ones past their date first, and the few you pick for today on the other, in your order, each with how long it takes. A sentence adds them up and, with Schedule installed, says how much free time you have left before 6 PM. A task that slipped is added to today or given a new date in one press, one at a time or all at once, with an undo, and one that a teammate changed meanwhile is left as it is and named. Put it in my schedule gives each of them the next open time in your Schedule that is long enough, as an event only you see, with one undo for all of them, and Start focus starts a block for one. While something is picked, one line above the board says how many are done and what is next. What you pick is yours: it is kept on this device for each board, for a week, and nobody else sees it. On a team board it lists the tasks assigned to you. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHereAlready",
+      "type": "boolean",
+      "title": "Labs: Is it here already?",
+      "description": "While you type the title of a new task, up to three tasks on this board whose titles mean nearly the same show under the box, with their column and who has them. Press one to open it, or keep typing and add yours: nothing is held back. It compares the words of the titles only, in any order and without accents or endings, on this device and with no AI model, so it can miss one or show one that is another thing. Numbers must be the same. Finished tasks show too when they last changed in the past 14 days, and say so. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsComesRound",
+      "type": "boolean",
+      "title": "Labs: Tasks that come round",
+      "description": "For work that comes back. Comes round… in an open task's More menu sets every week, every two weeks, every month or a number of days, counted from its due date or today. When the day has come, one line at the top of the board says so. Look lists those tasks: add a new copy, due today, with its steps open again and the same person, labels and column as Duplicate gives, or skip this time, or stop it. Nothing is made until you press, and after a longer absence each task is offered once, not once for every time that went by. It looks on the board first, so the same copy is not added twice. This is kept on this device for each board, so teammates do not see it, and another device does not know of it. It is for people who can change the board. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -1472,7 +1493,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, open what is linked to a task in its own app, and open Recipes with a task to run one on it"
+      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, open what is linked to a task in its own app, put tasks into a session in Creative, and open Recipes with a task to run one on it"
     },
     {
       "id": "collab.messages",

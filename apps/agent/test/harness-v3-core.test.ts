@@ -414,8 +414,9 @@ describe("todos v2", () => {
       ],
     });
     const r = await runTurn(p, { text: "Do it", options: opts() });
-    expect(toolNames(p, 0)).not.toContain("todo_update");
-    expect(toolNames(p, 1)).toContain("todo_update");
+    // Offered from the first step: a tool that joins later changes the start of every request, and with it the provider's cache.
+    expect(toolNames(p, 0)).toContain("todo_update");
+    expect(toolNames(p, 1)).toEqual(toolNames(p, 0));
     expect(r.run.todo!.map((t) => [t.id, t.status])).toEqual([["a", "done"], ["b", "blocked"], ["t3", "pending"]]);
     expect(r.run.todo![0].note).toBe("200 rows");
     // The second update has the list to work for, so it is a step: named in words, not "todo_update".
@@ -456,8 +457,8 @@ describe("output spill and read_output", () => {
     expect(step.outputRef).toBe(`out:${r.run.id}:${step.id}`);
     expect(step.outputChars).toBe(long.length);
     expect(lastText(p.requests[1].messages.at(-1)!)).toContain(`call read_output({ ref: "${step.outputRef}"`);
-    expect(toolNames(p, 0)).not.toContain("read_output");
-    expect(toolNames(p, 1)).toContain("read_output");
+    expect(toolNames(p, 0)).toContain("read_output");
+    expect(toolNames(p, 1)).toEqual(toolNames(p, 0));
     expect(lastText(p.requests[2].messages.at(-1)!)).toContain("1501: the needle is here");
     const slice = await readStepOutput(p.store, step.outputRef!, { offset: 10, length: 20 });
     expect(slice).toMatchObject({ offset: 10, length: 20, total: long.length, text: long.slice(10, 30) });
@@ -483,7 +484,7 @@ describe("post-edit verification", () => {
       script: [[tool("w", "editor__write__v1", { path: "/a.md", content: "x" }), done("tool_use")], [text("Done."), done()], [text("Checked it."), done()]],
     });
     const r = await runTurn(p, { text: "write", options: opts({ verify: "require" }) });
-    expect(lastText(p.requests[1].messages.at(-1)!)).toContain("<verify>");
+    expect(p.requests[1].tail).toContain("<verify>");
     expect(p.requests).toHaveLength(3);
     expect(lastText(p.requests[2].messages.at(-1)!)).toContain("did not check the result");
     expect(r.run.segments.some((s) => s.type === "notice" && /verify/.test(s.text))).toBe(true);
@@ -497,8 +498,8 @@ describe("post-edit verification", () => {
       script: [[tool("w", "editor__write__v1", { path: "/a.md", content: "x" }), done("tool_use")], [tool("r", "editor__read__v1", { path: "/a.md" }), done("tool_use")], [text("Verified."), done()]],
     });
     await runTurn(p, { text: "write", options: opts({ verify: "remind" }) });
-    expect(lastText(p.requests[1].messages.at(-1)!)).toContain("<verify>");
-    expect(lastText(p.requests[2].messages.at(-1)!)).not.toContain("<verify>");
+    expect(p.requests[1].tail).toContain("<verify>");
+    expect(p.requests[2].tail ?? "").not.toContain("<verify>");
     const off = new FakePlatform({ actions: [action("editor.write.v1", "local", "editor")], script: [[tool("w", "editor__write__v1", { path: "/a.md", content: "x" }), done("tool_use")], [text("Done."), done()]] });
     await runTurn(off, { text: "write", options: opts() });
     expect(lastText(off.requests[1].messages.at(-1)!)).not.toContain("<verify>");
@@ -573,7 +574,7 @@ describe("structured bot memory tools", () => {
     await new AgentStore(p.store).saveConversation(botConv("bot"));
     await p.store.set("bot-mem:bot", { v: 2, keys: { notes: { value: "n".repeat(3_000), updatedAt: 1, kind: "note" }, cursor: { value: 7, updatedAt: 1 } }, updatedAt: 1 });
     await runTurn(p, { conversationId: "bot", text: "Go", options: opts() });
-    const tail = lastText(p.requests[0].messages.at(-1)!);
+    const tail = p.requests[0].tail!;
     expect(tail).toContain("<bot_state>");
     expect(tail).toContain("- cursor: 7");
     expect(tail).not.toContain("n".repeat(200));

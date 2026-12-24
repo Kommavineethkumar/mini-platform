@@ -18,7 +18,7 @@ import { explain, missingRequired } from "./core";
 import type { BoardData, FieldDef, FieldValues, Task } from "./core";
 import { FieldControl } from "./fields";
 import { dayWords } from "./listTasks";
-import { type ChangeBoard, type KvStore, personalKey, type PersonalState, validState } from "./personal";
+import { type ChangeBoard, type KvStore, type PersonalState, savedBoard } from "./personal";
 import type { BoardApi } from "./portal";
 import "./bring.css";
 
@@ -87,8 +87,8 @@ export function BringDialog(p: BringDialogProps) {
 
   const look = async () => {
     if (personal) {
-      const s = await p.store.get<unknown>(personalKey(p.workspace));
-      if (live.current && validState(s)) { setMine(s); setImports(s.imports ?? []); }
+      const s = await savedBoard(p.store, p.workspace);
+      if (live.current && s) { setMine(s); setImports(s.imports ?? []); }
     } else {
       const list = await teamImports(p.store, board.id);
       if (live.current) setImports(list);

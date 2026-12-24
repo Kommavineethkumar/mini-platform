@@ -10,7 +10,9 @@
     ".": "./src/index.ts",
     "./brought": "./src/brought.ts",
     "./csv": "./src/csv.ts",
+    "./day": "./src/day.ts",
     "./folder": "./src/folder.ts",
+    "./html": "./src/html.ts",
     "./kinds": "./src/kinds.ts",
     "./look": "./src/look.ts",
     "./ics": "./src/ics.ts",
@@ -18,7 +20,8 @@
     "./unzip": "./src/unzip.ts",
     "./zip": "./src/zip.ts",
     "./save": "./src/save.ts",
-    "./drop": "./src/drop.tsx"
+    "./drop": "./src/drop.tsx",
+    "./preview": "./src/preview.tsx"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",

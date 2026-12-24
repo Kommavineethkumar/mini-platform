@@ -14,7 +14,9 @@ import { takeDigest } from "./sayland";
 import { takeHandDigest } from "./remotehand";
 import { takeRunCardDigest } from "./runcard";
 import { takeToPhone } from "./tophone";
+import { takeTodayDigest } from "./today";
 import { takePadDigest } from "./phonepad";
+import { takeStatusDigest } from "./mystatus";
 import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
@@ -153,8 +155,10 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const cards = takeRunCardDigest(hand.rest);
   const pad = takePadDigest(cards.rest);
   const team = takeTeamDigest(pad.rest);
-  const held = takeToPhone(team.rest);
-  const status = { rest: held.rest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest };
+  const mystatus = takeStatusDigest(team.rest);
+  const held = takeToPhone(mystatus.rest);
+  const day = takeTodayDigest(held.rest);
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -191,8 +195,9 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     remotehand: status.digest,
     runcard: status.runcard,
     tophone: status.tophone,
+    today: status.today,
     phonepad: status.phonepad,
-    team: status.team,
+    team: status.team, mystatus: status.mystatus,
   };
 }
 
@@ -745,7 +750,7 @@ export function friendlyError(e: unknown): string {
   const status = (e as { status?: number } | null)?.status;
   if (status === 429) return "Too many tries. Wait a minute, then try again.";
   if (typeof status === "number" && status >= 500) return "Mini hit a problem on your computer. Try again in a moment.";
-  const network = e instanceof TypeError || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
+  const network = e instanceof TypeError || (e as { code?: string } | null)?.code === "network_error" || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
   if (network || !raw.trim()) return "Can't reach your computer. Check that Mini is open and awake, and that this phone is online, then try again.";
   if (/^Request failed \(\d+\)$/.test(raw)) return "Mini couldn't finish that. Try again in a moment.";
   return raw;

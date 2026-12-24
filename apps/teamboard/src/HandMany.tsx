@@ -129,7 +129,7 @@ export function HandMany({ api, ctx, meId, tasks, today, onChanged, onClose }: {
 
   const footer = asking === "discard" ? <><span class="hm-told" role="alert">Discard what you chose?</span><Button onClick={() => ask("")}>Keep choosing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
     : asking === "stop" ? <><span class="hm-told" role="alert">{count.left ? `${tasksWord(count.left)} not handed over yet. Stop here?` : "Stop here?"}</span><Button onClick={() => ask("")}>Keep going</Button><Button kind="danger" onClick={() => { gate.current.stop = true; ask(""); }}>Stop</Button></>
-    : asking === "unsent" ? <><span class="hm-told" role="alert">{count.unsent === 1 ? "One note was not sent." : `${count.unsent} notes were not sent.`} Close all the same?</span><Button onClick={() => ask("")}>Go back</Button><Button kind="danger" onClick={onClose}>Close</Button></>
+    : asking === "unsent" ? <><span class="hm-told" role="alert">{count.unsent === 1 ? "One note was not sent." : `${count.unsent} notes were not sent.`} Close all the same?</span><Button onClick={() => ask("")}>Go back</Button><Button kind="danger" onClick={onClose}>Close without sending</Button></>
     : running ? <Button onClick={leave}>Stop</Button>
     : jobs ? <>{count.retry > 0 && <Button onClick={() => void run(rest())}>Try {tasksWord(count.retry)} again</Button>}<Button kind="primary" onClick={leave}>Done</Button></>
     : <>
