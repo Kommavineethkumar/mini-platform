@@ -15,3 +15,7 @@ it("says No date in an empty date field, until someone is in it, and once where 
 it("keeps the faces of who has a card open above the card under it", () => {
   expect(css).toMatch(/\.task-wrap:has\(\.t-here\) \{ z-index: 1/);
 });
+
+it("gives the count's place in a narrow head to the teammates who are here", () => {
+  expect(css).toMatch(/@media \(max-width: 480px\) \{ \.tb-head-count:has\(~ \.tb-team > \.presence-stack\) \{ display: none/);
+});

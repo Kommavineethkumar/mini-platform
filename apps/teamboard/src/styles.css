@@ -15,6 +15,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-head-done { flex: none; font-size: var(--fs-meta); white-space: nowrap; }
 /* "2 of 9 done" says how many there are too; "9 tasks" stands in for it in a narrow pane. */
 @media (min-width: 481px) { .tb-head-count:has(~ .tb-head-done) { display: none; } }
+/* With teammates here a narrow head has no room for the count: their list was squeezed to an arrow and Recent activity lay over the inbox. */
+@media (max-width: 480px) { .tb-head-count:has(~ .tb-team > .presence-stack) { display: none; } }
 .tb-bar { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; flex-wrap: wrap; }
 .tb-pad { padding: var(--sp-4) var(--sp-5); max-width: 520px; }
 /* The Filters row sits under the toolbar, hidden until "Filters" is pressed or a filter is on. */
