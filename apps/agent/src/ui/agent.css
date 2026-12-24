@@ -116,6 +116,9 @@ body { background: var(--ground); overflow: hidden; }
 .req { border-radius: var(--r-xl); background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: var(--sp-3) var(--sp-35); display: flex; gap: var(--sp-25); align-items: flex-start; }
 .req .q { font-weight: 650; font-size: calc(13.5px * var(--text-scale)); white-space: pre-wrap; overflow-wrap: anywhere; }
 .req .sub { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); margin-top: var(--sp-05); }
+/* A card over the message box that asks for a value (a skill's inputs, a bot's name): each label stands off what is above it. */
+.req .q ~ .lbl, .req .q ~ div > .lbl { margin-top: var(--sp-2); }
+.req .inp + .sub { margin-top: var(--sp-15); }
 /* The approval card (kit .mini-approval) wears .req; it stays the kit's grid, not .req's row, or its head, cells, inputs
    and actions squeeze side by side. In the Agent it is calm, like the steps around it: a plain raised card with the kit's
    hairline shadow and no wash, who asks as plain words (not a mono chip in capitals), and its field labels in sentence
@@ -1115,7 +1118,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ask-parts { display: flex; flex-direction: column; gap: var(--sp-25); }
 .ask-part { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
 .ask-option { display: flex; align-items: flex-start; gap: var(--sp-2); }
-.ask-rec { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); }
+.ask-rec { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-micro); }
 .req-preview { max-height: 180px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: min(var(--c-card-r, var(--r-md)), 10px); background: var(--wash); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
 /* The steps box of a skill being saved or changed: the same text as the SKILL.md, in the same reading size as the preview it replaces. */
 .skill-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
