@@ -109,3 +109,23 @@ it("gives the shell's card the lines selected in the code, and words picked in P
   expect(await words()).toMatchObject({ text: "- [ ] Ask **Priya**", title: "plan.md" });
   document.getSelection()?.removeAllRanges();
 });
+
+const taskRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.querySelector(".t")?.textContent === "Add to a task…");
+const foldRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => /^More/.test(b.querySelector(".t")?.textContent ?? ""));
+
+it("adds the file to a task by its place and name, never what is in it, from behind More", async () => {
+  await more();
+  expect(taskRow()).toBeUndefined();
+  await more();
+  await openUtil();
+  await more();
+  expect(taskRow()).toBeUndefined();
+  await click(foldRow());
+  await click(taskRow());
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "task.link", data: { title: "util.ts", back: { view: "main", params: { path: "util.ts" } } } });
+  send.mockRejectedValueOnce(new Error("bridge"));
+  await more();
+  await click(foldRow());
+  await click(taskRow());
+  expect(toastError).toHaveBeenLastCalledWith("The Editor could not hand this file over. Try again.");
+});
