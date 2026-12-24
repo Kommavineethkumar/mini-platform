@@ -468,7 +468,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; /** Of a teammate's shared chat: which one it is. */ refId?: string }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -640,7 +640,7 @@ export interface Conversation {
   /** Tagline, about, greeting, starters and look (absent: the look comes from the bot's id). */
   botIdentity?: BotIdentity;
   /** How it may look around by itself, as the person agreed with Start (core/bot-looks.ts). Absent: it does nothing by itself. */
-  botLooks?: import("./bot-looks").BotLooks;
+  botLooks?: import("./bot-looks").BotLooks | import("./bot-looks").LooksOff;
 }
 
 export interface ConversationSummary {
@@ -686,7 +686,7 @@ export interface ConversationSummary {
   botTriggersOff?: boolean;
   /** What a row draws of the bot's identity. The about, greeting and starters stay with the bot, out of the list. */
   botIdentity?: Pick<BotIdentity, "tagline" | "look">;
-  botLooks?: import("./bot-looks").BotLooks;
+  botLooks?: import("./bot-looks").BotLooks | import("./bot-looks").LooksOff;
 }
 
 export interface RunSummary {

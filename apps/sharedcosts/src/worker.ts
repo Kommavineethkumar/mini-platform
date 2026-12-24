@@ -7,6 +7,7 @@ import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type 
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "./currencies";
 import { dayInWords, dayOf } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, tally } from "./group";
 import { costDates } from "./forSchedule";
 import { toDecimal } from "./money";
@@ -24,7 +25,7 @@ interface InGroup { group?: string }
 export interface Saved { entry: EntryOut; group: GroupRow; message: string; spending?: string; undo: Undo }
 export interface GroupSaved { group: GroupRow; message: string; spending?: string; undo: Undo }
 
-export type Actions = {
+export type Actions = FileActions & {
   "sharedcosts.groups.list.v1": { input: { archived?: boolean }; output: { groups: GroupRow[]; archived: number; currency: string; myName: string | null } };
   "sharedcosts.balances.v1": { input: InGroup; output: GroupOut };
   "sharedcosts.owed.v1": { input: Record<string, never>; output: OwedOut };
@@ -451,6 +452,8 @@ export default defineWorker<Actions>({
     await keepMyName(ctx, name);
     return { name };
   },
+
+  ...fileActions(random),
 
   async "sharedcosts.dates.list.v1"(input, ctx) {
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();

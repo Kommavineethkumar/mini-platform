@@ -21,6 +21,7 @@ import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
+import { LookOffer, LookSheet, LookThread, useBotLooks } from "./bots/Looks";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { inShell, openView, toast } from "./common";
 import { KeptAnswers } from "./KeptAnswers";
@@ -69,6 +70,8 @@ import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
 import { copyChatLink, exportChatFromList } from "./export";
 import { SEND_TO } from "@mini/sdk/sendTo";
 import { sendChat } from "./sendTo";
+import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
+import { chatOnTask, mayGoOnTask } from "./toTask";
 import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
 import { TeamDoor, useChatShown, useShares, useTeamDoor } from "./team/door";
 import { guideCovers } from "../core/team/guide";
@@ -424,6 +427,11 @@ type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefi
 
 function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor }: { onArchived?: (cv: ConversationSummary) => void; c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean; anchor: HTMLDivElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The rows few people need wait behind More…, which shows them in place and moves the keyboard to the first of them.
+  // They are open from the start while memory is off for the chat, so that it can be seen.
+  const [rest, setRest] = useState(!!cv.memoryOff);
+  const firstOfRest = useRef<HTMLButtonElement>(null), unfolded = useRef(false);
+  useEffect(() => { if (rest && unfolded.current) firstOfRest.current?.focus(); }, [rest]);
   // Counts the delete confirmation's loads: what it lists changes its height, so the menu is placed again.
   const [loaded, setLoaded] = useState(0);
   useLayoutEffect(() => {
@@ -433,7 +441,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
     const box = el.getBoundingClientRect();
     el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, a.right - box.width))}px`;
     el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, a.bottom))}px`;
-  }, [anchor, kind, loaded, s.contexts]);
+  }, [anchor, kind, loaded, rest, s.contexts]);
   // Arrow keys, Escape, and focus back on the row's button when the menu goes, however it goes.
   useFocusScope(ref, { menu: true, autofocus: false, onEscape: onClose });
   useEffect(() => { (ref.current?.querySelector("button, input") as HTMLElement | null)?.focus(); }, [kind]);
@@ -463,10 +471,13 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             <button type="button" role="menuitem" class="mrow" onClick={done(() => openNotesFromChat(c, cv))}><span class="l"><Icon name="note" size={13} />{NOTES_FROM_CHAT_LABEL}</span></button>
             {door?.scope.capabilities.canWrite && !kindRefusal(cv) && <button type="button" role="menuitem" class="mrow" onClick={done(() => door.share(cv.id))}><span class="l"><Icon name="users" size={13} />Share with {door.team}…</span></button>}
             <button type="button" role="menuitem" class="mrow" onClick={done(() => copyChatLink(c, cv.id))}><span class="l"><Icon name="link" size={13} />Copy link</span></button>
-            <button type="button" role="menuitem" class="mrow" onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={13} />Export as Markdown</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => sendChat(c, cv))}><span class="l"><Icon name="send" size={13} />{SEND_TO}</span></button>
+            {mayGoOnTask(cv, s.runs) && <button type="button" role="menuitem" class="mrow" onClick={done(() => chatOnTask(c, cv))}><span class="l"><Icon name={TASK_LINK_ICON} size={13} />{TASK_LINK_LABEL}</span></button>}
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
-            <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
+            {rest ? <>
+              <button type="button" role="menuitem" class="mrow" ref={firstOfRest} onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={13} />Export as Markdown</span></button>
+              <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
+            </> : <button type="button" role="menuitem" class="mrow" aria-expanded={false} onClick={() => { unfolded.current = true; setRest(true); }}><span class="l"><Icon name="more" size={13} />More…</span></button>}
             <button type="button" role="menuitem" class="mrow" onClick={done(archive)}><span class="l"><Icon name="box" size={13} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
             <button type="button" role="menuitem" class="mrow danger" onClick={() => onKind("delete")}><span class="l"><Icon name="trash" size={13} />Delete…</span></button>
           </>
@@ -1214,6 +1225,8 @@ export function Chat({ c }: { c: Controller }) {
   };
   // A bot's turns are shown as its own: its avatar and name before them, its state on the working row.
   const actor = conv?.bot ? botActor(s, conv) : undefined;
+  const [looksFor, setLooksOf] = useState<string | null>(null);
+  useBotLooks(c, s);
   const imode = s.interactionMode ?? "act";
   const branchCount = conv?.branches?.length ?? 0;
   const activeBranch = branchCount > 1 ? conv!.branches!.find((b) => b.id === (conv!.activeBranchId ?? MAIN_BRANCH_ID)) : undefined;
@@ -1349,10 +1362,10 @@ export function Chat({ c }: { c: Controller }) {
           {...(v2 ? { onCompare: (id: string) => { c.closeReplayPeek(); setCompare({ convId: conv.id, initial: `branch:${id}` }); } } : {})} />}
         {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
         {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: () => setCompare({ convId: conv.id }) } : {})} />}
-        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} studio={!v2} />}
+        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} onLooks={() => setLooksOf(conv.id)} studio={!v2} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <LazyRecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
-        {conv?.bot && <LazyResponsibilities c={c} s={s} conv={conv} />}
+        {conv?.bot && <LazyResponsibilities c={c} s={s} conv={conv} quiet />}
         {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
@@ -1408,6 +1421,8 @@ export function Chat({ c }: { c: Controller }) {
                   <div key={it.id} data-item={it.id} {...later(i)}><UnreadReply c={c} id={it.runId} /></div>
                 ),
               )}
+              {conv.bot && !scrubbing && replay === undefined && <LookThread c={c} s={s} conv={conv} locked={noModels || !!s.failedSend || !!s.sessions[conv.id]?.running} />}
+              {conv.bot && !scrubbing && replay === undefined && <LookOffer key={`offer-${conv.id}`} c={c} s={s} conv={conv} onChange={() => setLooksOf(conv.id)} />}
               {/* Where the run is working, live: only once it is in an app, and floating at the edge while scrolled away. */}
               {!scrubbing && <RunPreview c={c} s={s} scroller={scroller} />}
               {c.mini.git && currentRun && showsWorktreeDone(conv, currentRun, !!s.sessions[conv.id]?.running) && (
@@ -1450,6 +1465,7 @@ export function Chat({ c }: { c: Controller }) {
       {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
       {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
+      {conv?.bot && looksFor === conv.id && <LookSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setLooksOf(null)} onSettings={(tab) => { setLooksOf(null); c.openBotStudio(conv.id, tab); }} />}
       {s.profileBotId && <BotProfileModal c={c} s={s} onEdit={editBot} />}
       {/* Outside the thread, so the chat list open over a narrow window does not cover it. */}
       <UndoNote c={c} s={s} />
