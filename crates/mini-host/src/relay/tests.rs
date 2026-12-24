@@ -769,10 +769,10 @@ async fn page_shows_form_state_for_ready_unset_and_locked() {
     );
     t.running.stop().await.unwrap();
 
-    // No account connected at all.
+    // No account connected at all, on a Mini at its own address: the page may offer to choose who signs in.
     let (_dir, running, port) = started_direct_host(SIGNIN_ORIGIN).await;
     let t = SignIn { _dir, running, port, portal: login::tests::portal().await, client: reqwest::Client::new() };
-    assert!(entry_page(&t).await.contains("SIGNIN='unset'"));
+    assert!(entry_page(&t).await.contains("SIGNIN='first'"));
     let unset = t.login("right").await;
     assert_eq!(unset.status(), 503);
     assert_eq!(

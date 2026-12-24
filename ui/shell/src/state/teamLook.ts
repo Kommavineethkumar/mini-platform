@@ -1,4 +1,4 @@
-// Whose workspace this is, as it looks: the organisation's name, colour and logo (DECISIONS D100). They come with the
+// Whose workspace this is, as it looks: the organisation's name, colour and logo (DECISIONS D120). They come with the
 // contexts tree; the shell draws them where it names a team (frame/sidebar/TeamMark.tsx) and tells each app the one its
 // view belongs to (`team`, CONTRACT § 5). A personal workspace has none. The person's accent is never changed by it.
 import type { Context, ContextsTree, OrgNode, TeamLook } from "@mini/types";

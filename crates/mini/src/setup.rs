@@ -49,12 +49,13 @@ fn parse(mut p: lexopt::Parser) -> Result<Option<Args>> {
 
 /// The address as people type it: `mini.example.com` is meant as https, and a slash at the end means nothing.
 fn address(typed: &str) -> Result<String> {
-    let typed = typed.trim().trim_end_matches('/');
+    let typed = typed.trim();
     let rest = match typed.split_once("://") {
         None => typed,
         Some((scheme, rest)) if scheme.eq_ignore_ascii_case("https") => rest,
         Some(_) => bail!("the address must start with https://, because a password is typed there"),
     };
+    let rest = rest.trim_end_matches('/');
     if rest.is_empty() || rest.contains(['/', '?', '#', '@', ' ']) {
         bail!("give the address only, such as https://mini.example.com, with nothing after it");
     }
