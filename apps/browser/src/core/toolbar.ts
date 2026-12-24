@@ -395,8 +395,8 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.web, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
     ],
     selected: when(i.web, ...MENU_SELECTION),
-    snooze: [...when(i.canSnooze, ...MENU_SNOOZE), ...when(i.canSnooze && i.repeats, { id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats })],
-    tabs: [MENU_FIND_TABS, ...when(i.canSnooze && !i.sets?.length, MENU_PAGE_SET), ...when(i.comparePages, MENU_COMPARE), ...when(i.canCloseUnpinned, MENU_CLOSE_UNPINNED), ...when(i.canCloseDuplicates, MENU_CLOSE_DUPLICATES)],
+    snooze: [...when(i.canSnooze, ...MENU_SNOOZE), ...when(i.canSnooze && i.repeats, { id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats }), ...when(i.canSnooze && !i.sets?.length, MENU_PAGE_SET)],
+    tabs: [MENU_FIND_TABS, ...when(i.comparePages, MENU_COMPARE), ...when(i.canCloseUnpinned, MENU_CLOSE_UNPINNED), ...when(i.canCloseDuplicates, MENU_CLOSE_DUPLICATES)],
     dev: [
       ...when(i.inspectable, MENU_INSPECT, MENU_INSPECT_PICK), ...when(!i.standalone && i.pageChecks, MENU_PAGE_CHECKS),
       ...when(own && i.pageChecks === "record", MENU_RECORD_CHECK), ...when(own && i.pageCalls, MENU_PAGE_CALLS),

@@ -233,7 +233,7 @@ describe("toolbarMenu", () => {
   it("never makes a group of one row: it stands by itself, and gets its group once there is a second", () => {
     expect(groupOf(base, "page:notePage")).toBeUndefined();
     expect(groupOf({ ...base, tables: true }, "page:notePage")).toBe(MENU_GROUPS.save.label);
-    expect(groupOf({ ...base, canSnooze: false }, "menu:findInTabs")).toBeUndefined();
+    expect(groupOf(base, "menu:findInTabs")).toBeUndefined();
     expect(groupOf({ ...base, canCloseUnpinned: true }, "menu:findInTabs")).toBe(MENU_GROUPS.tabs.label);
     const all = toolbarMenu({ ...base, web: false, canShare: false, agentStorage: false, inspectable: false });
     all.forEach((x, k) => { if (x.fold) expect([all[k + 1]?.kind, all[k + 2]?.kind]).toEqual([undefined, undefined]); });
