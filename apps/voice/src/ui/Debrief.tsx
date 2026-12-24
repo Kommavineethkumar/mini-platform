@@ -133,7 +133,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
             ))}
           </Group>
 
-          <Disclosure title="More options" sub="Transcript lines, name fixes, full transcript" open={more} onToggle={setMore}>
+          <Disclosure class="deb-fold" title="More options" sub="Transcript lines, name fixes, full transcript" open={more} onToggle={setMore}>
             <div class="deb-more">
               {d.excerpts.length > 0 && (
                 <Group title="Transcript excerpts" sub="Uncheck anything you don't want to reach the project. Lines that look like secrets or contact details start unchecked.">
