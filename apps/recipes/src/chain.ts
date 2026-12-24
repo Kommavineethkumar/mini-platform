@@ -6,7 +6,7 @@
 // set, or something that happened to them) is followed: a recipe's own step, an agent or another app that runs one starts nothing.
 import { type Recipe, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
 import { type AfterRef, waitsFor } from "./chainWords";
-import { type KnownEvent, knownEvent } from "./events";
+import { FINISHED, type KnownEvent, isOutside, knownEvent } from "./events";
 import { madeOf, rootOf } from "./runHints";
 
 export { type AfterRef, afterWords, waitsFor } from "./chainWords";
@@ -109,18 +109,26 @@ const COMMAND = /^(platform\.command\.run|terminal\.(run|start|input|task\.run))
  * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name, and
  * in a command, straight or by way of a step before it, those would be run. The person can still write that answer themselves.
  */
-export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>, from = "another recipe"): string | null {
   for (const i of r.inputs) {
     if (fill[i.name] === undefined) continue;
-    const from = [new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)];
+    const carries = [new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)];
     for (const [n, s] of r.steps.entries()) {
       const uses = JSON.stringify([s.input ?? {}, s.each ?? ""]);
-      if (!from.some((x) => x.test(uses))) continue;
-      if (COMMAND.test(s.action)) return `“${i.label}” goes into a command, so it can’t come from another recipe. Write it here instead.`;
-      from.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
+      if (!carries.some((x) => x.test(uses))) continue;
+      if (COMMAND.test(s.action)) return `“${i.label}” goes into a command, so it can’t come from ${from}. Write it here instead.`;
+      carries.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
     }
   }
   return null;
+}
+
+/** The same for whatever starts it: another recipe, or something somebody outside Mini wrote (events.ts `outside`), also straight from the event. */
+export function commandProblem(event: string | undefined, r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+  if (event === FINISHED) return intoCommand(r, fill);
+  if (!isOutside(event)) return null;
+  const straight = r.steps.some((s) => COMMAND.test(s.action) && /\{\{\s*event\b/.test(JSON.stringify([s.input ?? {}, s.each ?? ""])));
+  return straight ? "This recipe puts what a web page says into a command, so a page can’t start it. Take that out of the command, or pick something else to wait for." : intoCommand(r, fill, "a web page");
 }
 
 export const RESULT_MAX = 4000;

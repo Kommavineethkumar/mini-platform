@@ -37,15 +37,31 @@ export interface KnownEvent {
   causes?: readonly string[];
   /** Who made it happen, when that is not the person: a routine's quote says so, and the run is not taken as the person's own press. */
   from?: string;
+  /**
+   * What it carries was written by somebody outside Mini, like a web page's name. The agent then sees it only in the quoted event,
+   * never as words of its prompt, and none of it goes into a command.
+   */
+  outside?: true;
+  /** One thing among several can make it happen, told apart by this part of it: each has a wait of its own. "for each page". */
+  each?: { key: string; words: string };
 }
 
 const TITLE = (use: string): EventThing => ({ key: "title", types: ["text"], use });
+
+/** A page the person watches in the Browser changed (pageChange.ts). */
+export const PAGE_EVENT = "browser.page.changed";
 
 /** Every event that is offered. Each one is sent by a build of Mini this one ships with. */
 export const EVENTS: Readonly<Record<string, KnownEvent>> = {
   "browser.bookmarked": {
     appId: "dev.mini.browser", app: "Browser", label: "A page is bookmarked", when: "a page is bookmarked", past: "a page was bookmarked", cooldown: 60,
     things: [{ key: "url", types: ["url", "text"], use: "the page that was bookmarked" }, TITLE("what the page is called")],
+  },
+  [PAGE_EVENT]: {
+    appId: "dev.mini.browser", app: "Browser", label: "A page you watch changes", when: "a page you watch changes", past: "a page you watch changed", cooldown: 600,
+    needs: "Runs while Mini is open. A change while it was closed counts once, at the next look at the page.",
+    things: [{ key: "url", types: ["url", "text"], use: "the page that changed", max: 2000 }, TITLE("what the page is called")],
+    outside: true, each: { key: "watchId", words: "for each page" },
   },
   "focus.session.ended": {
     appId: "dev.mini.focus", app: "Focus", label: "A focus block ends", when: "a focus block ends", past: "a focus block ended", cooldown: 60,
@@ -128,16 +144,19 @@ export const isRetired = (event: string): boolean => Object.hasOwn(RETIRED, even
 export const eventLabel = (event: string): string | undefined => knownEvent(event)?.label ?? (isRetired(event) ? RETIRED[event]?.label : undefined);
 /** "a page is bookmarked"; an event typed in by hand is named as it is. */
 export const eventWhen = (event: string): string => knownEvent(event)?.when ?? ((isRetired(event) ? RETIRED[event]?.when : undefined) ?? `“${event}” happens`);
+/** Written by somebody outside Mini, as far as anyone can tell (`KnownEvent.outside`). */
+export const isOutside = (event: string | undefined): boolean => knownEvent(event)?.outside === true;
 /** Why a kept run ran: "a page was bookmarked". */
 export const eventPast = (event: string): string => knownEvent(event)?.past ?? "something happened";
 export const eventCooldown = (event: string): number => knownEvent(event)?.cooldown ?? 30;
 
 /** What a burst comes to: one run, and the rest left out until it may start again. Empty when nothing is left out. */
-export function burstWords(cooldownSec: number): string {
+export function burstWords(cooldownSec: number, event?: string): string {
   if (!(cooldownSec > 0)) return "";
   const n = Math.round(cooldownSec);
   const often = n === 60 ? "minute" : n % 60 === 0 ? `${n / 60} minutes` : n === 1 ? "second" : `${n} seconds`;
-  return `Runs at most once every ${often}. Anything in between is left out; change that in More options.`;
+  const each = knownEvent(event)?.each?.words;
+  return `Runs at most once every ${often}${each ? ` ${each}` : ""}. Anything in between is left out; change that in More options.`;
 }
 
 // ---------------------------------------------------------------- an answer from what happened

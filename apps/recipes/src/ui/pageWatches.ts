@@ -1,0 +1,10 @@
+// The pages the person watches in the Browser, for choosing one in a routine's sheet and trying a recipe on one. Asked only
+// while the sheet is open; null when the Browser is not here or could not say, and then "any page" is all there is to choose.
+import { mini } from "@mini/sdk";
+import { type WatchedPage, watchesIn } from "../pageChange";
+
+export const WATCHES_ACTION = "browser.watches.list.v1";
+
+export async function watchedPages(): Promise<WatchedPage[] | null> {
+  try { return watchesIn(await mini.call(WATCHES_ACTION, {})); } catch { return null; }
+}

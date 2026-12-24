@@ -10,12 +10,14 @@ import type { Start } from "../ready/starts";
 import { eventOf } from "../when";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
-import { type AfterRef, chainProblem, followersOf, goneWords, intoCommand, mayOf, renamedWords } from "../chain";
-import { FINISHED, eventCooldown, fillFor, knownEvent, startsItself, suggestedFill } from "../events";
+import { type AfterRef, chainProblem, followersOf, goneWords, commandProblem, mayOf, renamedWords } from "../chain";
+import { FINISHED, PAGE_EVENT, eventCooldown, fillFor, knownEvent, startsItself, suggestedFill } from "../events";
 import { InputsForm, initialValues } from "./Detail";
 import { AfterPick, firstRecipe, handsOn } from "./After";
 import { useHeld } from "./drafts";
 import { OnlyMe } from "./OnlyMe";
+import { PagePick } from "./PagePick";
+import type { WatchRef } from "../pageChange";
 import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
 import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
@@ -53,6 +55,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.catchUp);
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? start?.event ?? "");
   const [after, setAfter] = useState<AfterRef | undefined>(routine?.after ?? start?.after);
+  const [watch, setWatch] = useState<WatchRef | undefined>(routine?.watch ?? start?.watch);
   /** What the one it runs after hands on; anything an app's event carries. */
   const givesOfNow = (a = after) => (event === FINISHED || a !== after ? handsOn(firstRecipe(a, recipes, routines)) : undefined);
   const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? (start?.event ? eventCooldown(start.event) : 30)));
@@ -114,7 +117,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const pickKind = (on: On) => { setFill(suggestedFill(eventFor(on, trigger), recipe.inputs, currentValues.current)); setError(null); };
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
-  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, ...(canWait ? wait.all : [])]);
+  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, trigger === PAGE_EVENT ? watch?.id : null, ...(canWait ? wait.all : [])]);
   const words = wordsWith(values);
   const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
@@ -161,7 +164,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
     const itself = startsItself(event, (a) => allowed(recipe.actions, a));
     if (itself) { setError(itself); return; }
     const taken = fillFor(event, recipe.inputs, fill, givesOfNow());
-    const command = event === FINISHED ? intoCommand(recipe, taken) : null;
+    const command = commandProblem(event, recipe, taken);
     if (command) { setError(command); return; }
     let inputs: Record<string, string>;
     // an answer that comes from what happened is not asked for here (a schedule beside the event still needs one)
@@ -190,6 +193,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
         ...(routine?.failures ? { failures: routine.failures } : {}),
         triggerOnEvent: trigger.trim() || undefined,
         ...(trigger === FINISHED && after ? { after } : {}),
+        ...(trigger === PAGE_EVENT && watch ? { watch } : {}),
         cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       }),
       tzOffsetMinutes: tz,
@@ -253,9 +257,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const composing = (name: string, on: boolean) => { if (on) composingInputs.current.add(name); else composingInputs.current.delete(name); };
 
   // After another recipe there is nothing to look at beforehand: what it hands on is only there once it ran.
-  const canTry = canWait && onEvent && event !== FINISHED && (own ? typeof wait.when !== "string" : !!trigger.trim());
+  // A page change can be tried without the lab: it runs with nobody there, on words from outside.
+  const canTry = (canWait || event === PAGE_EVENT) && onEvent && event !== FINISHED && (own ? typeof wait.when !== "string" : !!trigger.trim());
   const tryIt = () => trying.start({
-    recipe, routine: { ...(own && typeof wait.when !== "string" ? { when: wait.when } : { triggerOnEvent: trigger.trim() }), inputs: currentValues.current, eventInputs: fillFor(event, recipe.inputs, fill) },
+    recipe, routine: { ...(own && typeof wait.when !== "string" ? { when: wait.when } : { triggerOnEvent: trigger.trim(), ...(trigger === PAGE_EVENT && watch ? { watch } : {}) }), inputs: currentValues.current, eventInputs: fillFor(event, recipe.inputs, fill) },
     allow: keptAllow(), id: saved?.id, tz, ...(bot.id ? { after: `After it, ${bot.title ? `“${bot.title}”` : "a bot"} would be started.` } : {}),
   });
   // Tried first: what would have started it takes the form's place, and gives it back as it was. Close goes back too, not away with what was typed.
@@ -277,7 +282,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       {label.trim() !== routine?.label && label.trim() && followers.length > 0 && <div class="rc-sub" role="status">{renamedWords(followers)}</div>}
       {!ready && <WhenSwitch value={when} onChange={pickWhen} />}
       {canWait && onEvent && <WhenFields w={wait} onKind={pickKind} start={ready} />}
-      {!onEvent ? <ScheduleFields s={sched} /> : own ? (!routine && notify === WHEN_NEEDED && <div class="rc-sub">{WHEN_LINE}</div>) : <div class="rc-ev-in"><EventTrigger main events={events} value={trigger} onChange={pickEvent} />{trigger === FINISHED && <AfterPick value={after} onChange={pickAfter} recipes={recipes} routines={routines} self={{ recipeId: recipe.id, ...(routine ? { routineId: routine.id } : {}) }} />}<BurstLine event={trigger} cooldown={cooldown} />
+      {!onEvent ? <ScheduleFields s={sched} /> : own ? (!routine && notify === WHEN_NEEDED && <div class="rc-sub">{WHEN_LINE}</div>) : <div class="rc-ev-in"><EventTrigger main events={events} value={trigger} onChange={pickEvent} />{trigger === FINISHED && <AfterPick value={after} onChange={pickAfter} recipes={recipes} routines={routines} self={{ recipeId: recipe.id, ...(routine ? { routineId: routine.id } : {}) }} />}{trigger === PAGE_EVENT && <PagePick value={watch} onChange={setWatch} />}<BurstLine event={trigger} cooldown={cooldown} />
         {!routine && notify === WHEN_NEEDED && <div class="rc-sub">{WHEN_LINE}</div>}</div>}
       {!routine && <RunBeside team={team} recipe={recipe} />}
 

@@ -6,14 +6,15 @@ import { Button, Icon, LinkButton, ListRow, Skeleton, Waiting } from "@mini/kit"
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { KEY, type Recipe, formatWhen } from "../core";
-import { fillFor } from "../events";
+import { PAGE_EVENT, fillFor } from "../events";
 import { eventOf, waitWords } from "../when";
 import { type Answering, eventAnswers } from "../whenFire";
 import { NO_SCHEDULE } from "../whenHost";
-import { TRY_FIRST, type TryDay, type TryLook, type TryStart, askAhead, lookAhead, lookAtFiles, madeUp, oneOf } from "../whenTry";
+import { TRY_FIRST, type TryDay, type TryLook, type TryStart, askAhead, lookAhead, lookAtFiles, lookAtPages, madeUp, oneOf } from "../whenTry";
 import { explain } from "./api";
 import { PracticePanel, usePractice } from "./Practice";
 import { ReadableValue } from "./Readable";
+import { watchedPages } from "./pageWatches";
 import { folderProblem } from "./When";
 
 /** The routine as it is in the form right now. */
@@ -49,6 +50,10 @@ async function look(g: TryGiven): Promise<TryLook> {
     const found = lookAhead(when, answer, told ?? {}, now, at);
     if (!found) throw new Error("Schedule could not read your events just now.");
     return found;
+  }
+  if (g.routine.triggerOnEvent === PAGE_EVENT) {
+    const found = lookAtPages(g.routine, await watchedPages(), now);
+    if (found) return found;
   }
   return madeUp(g.routine, g.recipe, now);
 }
@@ -139,8 +144,8 @@ function Look({ g, found, error, from, onPick, onAgain }: { g: TryGiven; found: 
   useLayoutEffect(() => { if (from) (box.current?.querySelector<HTMLElement>(`[data-start="${CSS.escape(from)}"]`) ?? box.current)?.focus(); }, []);
   const row = (s: TryStart) => (
     <ListRow key={s.key} data-start={s.key} wrap onClick={() => onPick(s)} trail={<Icon name="right" size={12} />}
-      title={found?.madeUp ? s.name : <><span class="wt-at">{formatWhen(s.at, g.tz, Date.now())},</span> for {madeFor(s)}</>}
-      sub={found?.madeUp ? "Made up. See what it would do" : s.runs > 1 ? `${s.runs} runs, one for each file` : undefined} />
+      title={found?.madeUp || found?.pages ? s.name : <><span class="wt-at">{formatWhen(s.at, g.tz, Date.now())},</span> for {madeFor(s)}</>}
+      sub={found?.madeUp ? "Made up. See what it would do" : found?.pages ? "See what it would do" : s.runs > 1 ? `${s.runs} runs, one for each file` : undefined} />
   );
   return (
     <section ref={box} tabIndex={-1} class="wt" aria-label="What would start it">
