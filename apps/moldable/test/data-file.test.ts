@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DATA_MAX_BYTES, parseCsv, pastedTable, readData, separatorOf, variableFor } from "../src/core/dataFile";
+import { DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData, separatorOf, variableFor } from "../src/core/dataFile";
 import { Session } from "../src/core/session";
 
 describe("a data file", () => {
@@ -34,10 +34,21 @@ describe("a data file", () => {
 });
 
 describe("a file that holds no text", () => {
-  it("is not opened as one, and a spreadsheet says what to do instead", () => {
-    for (const name of ["Orders.xlsx", "old.XLS", "sheet.ods", "Budget.numbers"]) expect(() => readData(name, "PK\u0003\u0004\u0000"), name).toThrow("Save it as CSV and open that");
+  it("is not opened as one, and a spreadsheet no reader here knows says what to do instead", () => {
+    for (const name of ["sheet.ods", "Budget.numbers"]) expect(() => readData(name, "PK\u0003\u0004\u0000"), name).toThrow("Save it as .xlsx or CSV and open that");
     for (const [name, body] of [["photo.png", "\uFFFDPNG\r\n\u001a\n\u0000\u0000"], ["report.pdf", "%PDF-1.7\n1 0 obj"], ["data.zip", "PK\u0003\u0004abc"], ["notes.txt", "a\u0000b\u0000"]] as const) expect(() => readData(name, body), name).toThrow("It is not a text file.");
     expect(readData("PK.csv", "PK,n\nx,1")).toEqual([{ PK: "x", n: 1 }]);
+  });
+});
+
+describe("a workbook", () => {
+  it("is known by its name, and says which sheet is open when there are more", () => {
+    expect(["Orders.xlsx", "old.XLS", "a.xlsm", "b.xlsb"].every(isWorkbook)).toBe(true);
+    expect(["xlsx", "Orders.xlsx.csv", "sheet.ods"].some(isWorkbook)).toBe(false);
+    expect(openedLine("a.csv")).toBe("a.csv is open. Scripts can use it as");
+    expect(openedLine("a.xlsx", { sheet: "One", others: 0 })).toBe("a.xlsx is open. Scripts can use it as");
+    expect(openedLine("a.xlsx", { sheet: "May", others: 1 })).toBe("The sheet “May” of a.xlsx is open, not its other one. Scripts can use it as");
+    expect(openedLine("a.xlsx", { sheet: "May", others: 3 })).toBe("The sheet “May” of a.xlsx is open, not its 3 others. Scripts can use it as");
   });
 });
 
