@@ -32,6 +32,7 @@ import { PageView } from "./previews/PageView";
 import { PicturesGrid } from "./previews/PicturesGrid";
 import { PictureView } from "./previews/PictureView";
 import { PickBox, usePicking } from "./pick/usePicking";
+import { useNames } from "./inside/useNames";
 import { useSpace } from "./space/useSpace";
 import { useTidy } from "./tidy/useTidy";
 import { useTree } from "./tree/useTree";
@@ -1655,6 +1656,7 @@ export function App() {
     focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair,
   });
   const tidy = useTidy({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard });
+  const names = useNames({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable }); // Names from what is inside (Labs: inside/)
   const onListKey = (event: KeyboardEvent) => {
     if (picking.key(event, listKeyRow(event))) return;
     // Modified keys belong to the browser, system or assistive technology, not to Files navigation.
@@ -1862,7 +1864,7 @@ export function App() {
   // Saved folders are rows of the same menu: the first few show, the rest wait behind "More…".
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   const sortRows: MoreRow[] = SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
-  const trashRows: MoreRow[] = [...space.rows, ...tidy.rows, { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
+  const trashRows: MoreRow[] = [...space.rows, ...tidy.rows, ...names.rows, { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
   const folderItemRows: MoreRow[] = path ? [
@@ -1871,7 +1873,8 @@ export function App() {
     { key: "move-folder", label: "Move folder to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", path) },
     { key: "trash-folder", label: "Move folder to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(path) },
   ] : [];
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={[folderRows, tree.menu, sortRows, trashRows, bookmarkRows.slice(0, BOOKMARKS_SHOWN)]} extra={[...folderNote.rows, ...folderItemRows, ...bookmarkRows.slice(BOOKMARKS_SHOWN)]} /></>;
+  const marksShown = BOOKMARKS_SHOWN - names.rows.length; // its row takes a bookmark's place, so the menu is no longer than before
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={[folderRows, tree.menu, sortRows, trashRows, bookmarkRows.slice(0, marksShown)]} extra={[...folderNote.rows, ...folderItemRows, ...bookmarkRows.slice(marksShown)]} /></>;
   const crumbs = <>{path && <IconButton icon="left" label="Go to parent folder" onClick={(e) => {
     // The button goes away at the workspace root; keep focus on the bar instead of dropping it to the page.
     const button = e.currentTarget as HTMLElement;
@@ -2025,6 +2028,7 @@ export function App() {
     {space.layer}
     {comparing.layer}
     {tidy.layer}
+    {names.layer}
     {diskReview && <Dialog title="Compare with disk" sub="Read-only snapshot, up to 500 lines. Your draft and the version used for Save are unchanged." onClose={closeDiskReview} footer={<>
       {"retry" in diskReview && <Button onClick={() => {
         if (diskReview.retry === diskReviewRequest.current && openedWorkspace.current === mini.context?.workspace) void compareWithDisk();
