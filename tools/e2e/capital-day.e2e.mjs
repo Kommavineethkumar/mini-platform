@@ -17,7 +17,7 @@ const act = async (action, input) => {
 const plan = (day, startTime, intention, category = "Learning") => act("capital.hour.plan.v1", { intention, category, workMode: "human", date: iso(day), startTime });
 const today = async () => (await act("capital.hour.list.v1", { date: iso(0) })).hours.map((h) => `${h.startTime} ${h.intention}`).sort();
 const open = (o = {}) => t.open(APP, { w: 1180, h: 860, onPage: (p) => { void p.clock.setFixedTime(now); }, ...o });
-const names = (frame) => frame.locator("article, .free-gap, .now-line").evaluateAll((els) => els.map((e) => (e.matches("article") ? e.querySelector("strong") : e.firstElementChild)?.textContent));
+const names = (frame) => frame.locator("article, .free-gap, .now-line").evaluateAll((els) => els.map((e) => (e.matches("article") ? e.querySelector("strong") : e.firstElementChild)?.textContent.replace(/\u00a0/g, " ")));
 const focused = (frame) => frame.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.id ?? "");
 const until = async (what, read, want) => { let got; for (let i = 0; i < 40; i++) { got = await read(); if (JSON.stringify(got) === JSON.stringify(want)) return; await new Promise((r) => setTimeout(r, 100)); } assert.deepEqual(got, want, what); };
 
@@ -35,16 +35,16 @@ try {
     assert.equal(await f.locator("#intention").inputValue(), "");
     assert.equal(await focused(f), "intention");
     await f.getByLabel("Start time").fill("11:30");
-    await f.getByText("“Draft the announcement” is already at 11:00.").waitFor();
+    await f.getByText("“Draft the announcement” is already at 11:00 AM.").waitFor();
   });
   await check("a press on free time plans there", async () => {
     const f = a.frame;
-    await f.getByRole("button", { name: /^12:00 – 18:00/ }).click();
+    await f.getByRole("button", { name: /^12:00.PM – 6:00.PM/ }).click();
     assert.equal(await f.getByLabel("Start time").inputValue(), "12:00");
     await f.getByLabel("Start time").fill("14:00");
     await f.locator("#intention").fill("Call the bank");
     await f.getByRole("button", { name: "Plan hour" }).click();
-    await until("the day", () => names(f), ["Now, 10:13", "11:00 · Draft the announcement", "12:00 – 14:00 · 2 free hours", "14:00 · Call the bank", "15:00 – 18:00 · 3 free hours"]);
+    await until("the day", () => names(f), ["11:00 AM · Draft the announcement", "12:00 PM – 2:00 PM · 2 free hours", "2:00 PM · Call the bank", "3:00 PM – 6:00 PM · 3 free hours"]);
   });
   await check("nothing scrolls sideways, however narrow the pane", async () => {
     for (const w of [1180, 700, 420, 320]) {
@@ -103,11 +103,11 @@ try {
     await f.getByRole("button", { name: "Same as yesterday, 2 hours" }).click();
     await f.getByRole("checkbox", { name: /Learn one shortcut/ }).focus(); await b.page.keyboard.press("Space");
     if (board) { await f.getByText("On the Board, due this week").or(f.getByText("On the Board for today")).waitFor(); await f.getByRole("checkbox", { name: /Send the Q3 numbers/ }).focus(); await b.page.keyboard.press("Space"); }
-    const laid = () => f.locator(".pd-day li").evaluateAll((els) => els.map((e) => `${e.querySelector("select").selectedOptions[0].textContent} ${e.querySelector("strong").textContent}`));
+    const laid = () => f.locator(".pd-day li").evaluateAll((els) => els.map((e) => `${e.querySelector("select").selectedOptions[0].textContent.replace(/\u00a0/g, " ")} ${e.querySelector("strong").textContent}`));
     // Yesterday's hours at their own time where it is free; 9 AM has gone by.
-    await until("laid out", laid, ["12:00 Answer the mail", "13:00 Read the contract", "15:00 Learn one shortcut", ...(board ? ["16:00 Send the Q3 numbers"] : [])]);
-    await f.getByLabel("Start time of Learn one shortcut").selectOption({ label: "12:00" });
-    await until("changed places", laid, ["12:00 Learn one shortcut", "13:00 Read the contract", "15:00 Answer the mail", ...(board ? ["16:00 Send the Q3 numbers"] : [])]);
+    await until("laid out", laid, ["12:00 PM Answer the mail", "1:00 PM Read the contract", "3:00 PM Learn one shortcut", ...(board ? ["4:00 PM Send the Q3 numbers"] : [])]);
+    await f.getByLabel("Start time of Learn one shortcut").selectOption("720");
+    await until("changed places", laid, ["12:00 PM Learn one shortcut", "1:00 PM Read the contract", "3:00 PM Answer the mail", ...(board ? ["4:00 PM Send the Q3 numbers"] : [])]);
     await snap(b.page, "capital-plan-the-day");
     await f.getByRole("button", { name: board ? "Plan 4 hours" : "Plan 3 hours" }).click();
     await until("planned", today, ["11:00 Draft the announcement", "12:00 Learn one shortcut", "13:00 Read the contract", "14:00 Call the bank", "15:00 Answer the mail", ...(board ? ["16:00 Send the Q3 numbers"] : [])]);

@@ -5,6 +5,7 @@ import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WOR
 import { checkpointNameShown } from "./checkpointName";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
+import { MINE_PREFIX } from "./shelf/shelf";
 import { tidyActions, type TidyActions } from "./tidyActions";
 import { type FilesUndo, undoBookmark, undoMove, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 
@@ -223,12 +224,19 @@ const retrack = (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
 /** The same for many at once: `moved` answers where a path is now. */
 async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> {
   try {
-    const [bookmarks, recent, rows] = await Promise.all([
+    const [bookmarks, recent, rows, shared] = await Promise.all([
       kv.get<string[]>(ctx, BOOKMARK_KEY),
       kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
       checkpointRows(ctx),
+      kv.keys(ctx, MINE_PREFIX),
     ]);
     const writes: Promise<unknown>[] = [];
+    // Which file is behind something the person shared (shelf/), noted on this device only.
+    for (const key of shared) {
+      const own = await kv.get<Record<string, { path?: unknown } | null>>(ctx, key);
+      const next = Object.fromEntries(Object.entries(own ?? {}).map(([id, file]) => [id, typeof file?.path === "string" ? { ...file, path: moved(file.path) } : file]));
+      if (own && JSON.stringify(next) !== JSON.stringify(own)) writes.push(kv.set(ctx, key, next));
+    }
     if (bookmarks?.some((p) => moved(p) !== p)) {
       writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
     }

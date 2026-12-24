@@ -49,23 +49,23 @@ describe("freeGaps", () => {
 });
 
 describe("timeline", () => {
-  const words = (hours: Row[], now: string) => timeline(hours, day, m(now)).map(r => r.kind === "hour" ? `${r.hour.id}${r.now ? "*" : ""}` : r.kind === "gap" ? rangeWords(r.gap) : "now");
+  const words = (hours: Row[], now: string) => timeline(hours, day, m(now)).map(r => r.kind === "hour" ? `${r.hour.id}${r.now ? "*" : ""}` : r.kind === "gap" ? rangeWords(r.gap).replace(/\u00a0/g, " ") : "now");
   it("puts the hours in clock order with what is still free between them", () => {
-    expect(words([hour("c", "15:00"), hour("a", "09:00", { status: "completed" }), hour("b", "11:00")], "10:13")).toEqual(["a", "now", "b", "12:00 – 15:00", "c", "16:00 – 18:00"]);
+    expect(words([hour("c", "15:00"), hour("a", "09:00", { status: "completed" }), hour("b", "11:00")], "10:13")).toEqual(["a", "now", "b", "12:00 PM – 3:00 PM", "c", "4:00 PM – 6:00 PM"]);
   });
   it("marks the hour running now instead of drawing a line, and starts free time where it ends", () => {
-    expect(words([hour("a", "10:30"), hour("b", "14:00")], "11:05")).toEqual(["a*", "11:30 – 14:00", "b", "15:00 – 18:00"]);
+    expect(words([hour("a", "10:30"), hour("b", "14:00")], "11:05")).toEqual(["a*", "11:30 AM – 2:00 PM", "b", "3:00 PM – 6:00 PM"]);
   });
   it("draws the line when the hour of now is already closed", () => {
-    expect(words([hour("a", "10:00", { status: "completed" })], "10:40")).toEqual(["a", "now", "11:00 – 18:00"]);
+    expect(words([hour("a", "10:00", { status: "completed" })], "10:40")).toEqual(["a", "now", "11:00 AM – 6:00 PM"]);
   });
   it("offers no free time that has passed, and follows hours outside working hours", () => {
-    expect(words([hour("a", "06:00"), hour("z", "21:00")], "19:20")).toEqual(["a", "now", "20:00 – 21:00", "z"]);
-    expect(words([hour("a", "09:00")], "17:40")).toEqual(["a", "now"]);
+    expect(words([hour("a", "06:00"), hour("z", "21:00")], "19:20")).toEqual(["a", "now", "8:00 PM – 9:00 PM", "z"]);
+    expect(words([hour("a", "09:00")], "17:40")).toEqual(["a"]);
     expect(words([], "10:00")).toEqual([]);
   });
   it("keeps an hour with no readable time, last", () => {
-    expect(words([{ id: "x", date: day, intention: "Imported" }, hour("a", "09:00")], "08:10")).toEqual(["now", "a", "10:00 – 18:00", "x"]);
+    expect(words([{ id: "x", date: day, intention: "Imported" }, hour("a", "09:00")], "08:10")).toEqual(["a", "10:00 AM – 6:00 PM", "x"]);
     expect(dayHours([hour("b", "10:00"), hour("a", "09:00")], day).map(h => h.id)).toEqual(["a", "b"]);
     expect(takenStarts([hour("b", "10:00"), hour("a", "09:00")], day)).toEqual([m("09:00"), m("10:00")]);
   });

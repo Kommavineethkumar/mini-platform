@@ -1,6 +1,7 @@
 // Today in clock order: which hours are taken, where the free time between them is, and where now stands. Every hour Capital
 // plans is sixty minutes from its start. Pure: minutes since midnight in and out; the caller says what time it is.
 import type { Row } from "./core";
+import { clockWord } from "./planTimes";
 
 export const HOUR = 60, DAY = 24 * HOUR;
 /** The hours Mini counts as working hours: 8 AM to 6 PM, as Schedule does. */
@@ -56,14 +57,16 @@ export function freeWords(gap: Gap): string {
   return half ? `${whole}½ free hours` : `${whole} free ${whole === 1 ? "hour" : "hours"}`;
 }
 
-/** "12:00 – 14:00". */
-export const rangeWords = (gap: Gap): string => `${toTime(gap.start)} – ${toTime(gap.end)}`;
+/** Minutes since midnight as this device writes a time: "2:00 PM". */
+export const clockAt = (min: number): string => clockWord(toTime(min));
+/** "12:00 PM – 2:00 PM". */
+export const rangeWords = (gap: Gap): string => `${clockAt(gap.start)} – ${clockAt(gap.end)}`;
 
 export type TimelineRow = { kind: "hour"; hour: Row; now: boolean } | { kind: "gap"; gap: Gap } | { kind: "now" };
 
 /**
  * Today as it is drawn: every hour in clock order, the free time still ahead between them (working hours, and further when an
- * hour is planned outside them), and a line for now where no hour is running.
+ * hour is planned outside them), and a line for now between what is behind and what is to come, where no hour is running.
  */
 export function timeline(hours: readonly Row[], day: string, now: number): TimelineRow[] {
   const rows = dayHours(hours, day);
@@ -80,5 +83,6 @@ export function timeline(hours: readonly Row[], day: string, now: number): Timel
     ...gaps.map(gap => ({ at: gap.start, order: 2, row: { kind: "gap", gap } as const })),
   ];
   if (live.size === 0) placed.push({ at: now, order: 0, row: { kind: "now" } });
-  return placed.sort((a, b) => a.at - b.at || a.order - b.order).map(p => p.row);
+  return placed.sort((a, b) => a.at - b.at || a.order - b.order).map(p => p.row)
+    .filter((row, i, all) => row.kind !== "now" || (i > 0 && i < all.length - 1));
 }

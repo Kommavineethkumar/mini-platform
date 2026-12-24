@@ -3,7 +3,8 @@ import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { DryGhost, type DryMark } from "./BarDryRun";
 import type { Row } from "./core";
-import { DAY, freeWords, type Gap, minutesOf, rangeWords, timeline, type TimelineRow, toMinutes, toTime } from "./dayTime";
+import { clockAt, DAY, freeWords, type Gap, minutesOf, rangeWords, timeline, type TimelineRow, toMinutes } from "./dayTime";
+import { clockWord } from "./planTimes";
 
 /** An hour's status in plain words; an unknown one shows as it is. */
 const HOUR_WORDS: Record<string, string> = { planned: "Planned", completed: "Completed" };
@@ -27,14 +28,14 @@ export function Timeline({ hours, today, now, dryMark, actions, edit, onPlanAt }
 }) {
   return <>{withGhost(timeline(hours, today, minutesOf(now)), dryMark).map(r => {
     if (r.kind === "ghost") return dryMark?.ghost && <DryGhost key="dry-ghost" ghost={dryMark.ghost}/>;
-    if (r.kind === "now") return <p key="now" class="now-line"><span>Now, {toTime(minutesOf(now))}</span></p>;
+    if (r.kind === "now") return <p key="now" class="now-line"><span>Now, {clockAt(minutesOf(now))}</span></p>;
     if (r.kind === "gap") return <button key={`gap-${r.gap.start}`} type="button" class="free-gap" onClick={() => onPlanAt(r.gap)}>
       <span>{rangeWords(r.gap)} · {freeWords(r.gap)}</span><span class="free-gap-do"><Icon name="plus" size={12}/>Plan here</span>
     </button>;
     const h = r.hour;
-    return <article key={h.id} data-row={String(h.id)} class={`cap-row${dryMark?.id === h.id ? " dry-mark" : ""}`}>{edit(h) || <>
-      <div class="row-main"><strong><span class="time">{String(h.startTime)}</span> · {String(h.intention)}</strong>{r.now && <span class="badge-new">Now</span>}
-        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {String(h.category)}</p></div>
+    return <article key={h.id} data-row={String(h.id)} class={`cap-row${h.status === "completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}>{edit(h) || <>
+      <div class="row-main"><strong><span class="time">{clockWord(h.startTime)}</span> · {String(h.intention)}</strong>{r.now && <span class="badge-new">Now</span>}
+        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {String(h.category)}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
       {h.status !== "completed" && <div class="row-acts">{actions(h)}</div>}
     </>}</article>;
   })}</>;

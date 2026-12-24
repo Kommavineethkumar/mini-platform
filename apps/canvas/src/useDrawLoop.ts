@@ -66,6 +66,8 @@ export interface DrawLoopHost {
   madePinsRef?: { current: HTMLDivElement | null };
   /** Study from Reader (Labs; StudyWays.tsx): "Open in Reader" under a selected node, placed below its bottom-left corner. */
   studyPinsRef?: { current: HTMLDivElement | null };
+  /** Where a shape came from (useShapeSources.tsx): the button under the one selected shape, placed the same way. */
+  sourcePinsRef?: { current: HTMLDivElement | null };
   /** The theme's colours as last read; null to read them again at the next paint. */
   palette: { current: Palette | null };
   /** Where the canvas is on screen, as last measured; forgotten when the stage or the window moves. */
@@ -212,7 +214,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     // "Made in Builder" marks (Labs) just below a frame's bottom-left one.
-    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"]] as const) {
+    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"], [host.sourcePinsRef?.current ?? null, "bl"]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
         const b = hidden.has(id) ? undefined : p ? placedBounds(p) : layout.bounds(id);

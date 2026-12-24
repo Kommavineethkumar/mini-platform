@@ -1,6 +1,7 @@
-// A chat or one run as Markdown. Pure (its one run-time import, the secret patterns, is pure too), so the view
+// A chat or one run as Markdown. Pure (what it imports at run time is pure too), so the view
 // (ui/export.ts), the command palette and the worker action `agent.chat.export.v1` all write the same text.
 import { redactSecrets } from "./memory/safety";
+import { shownSources, sourceMarkdown } from "./sources";
 import type { Conversation, Run, Step } from "./types";
 
 /** A run's reply as the person reads it: its text segments, without reasoning or steps. */
@@ -105,7 +106,9 @@ export function runMarkdown(run: Run): string {
   const reply = replyText(run);
   if (reply) parts.push(`## Reply\n\n${closeOpenFence(reply)}`);
   if (run.error) parts.push(`## Error\n\n${run.error}`);
-  if (run.sources.length) parts.push(`## Sources\n\n${run.sources.map((s) => `- [${s.title ?? s.url}](${s.url})`).join("\n")}`);
+  const { read } = shownSources(run);
+  const cited = read.map(sourceMarkdown).filter(Boolean);
+  if (cited.length) parts.push(`## Sources\n\n${cited.map((s) => `- ${s}`).join("\n")}`);
   return parts.join("\n\n") + "\n";
 }
 

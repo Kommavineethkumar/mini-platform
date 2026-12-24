@@ -39,7 +39,7 @@ vi.mock("@mini/sdk", async (orig) => {
   } };
 });
 import { App } from "../src/App";
-import { toTime } from "../src/dayTime";
+import { clockAt } from "../src/dayTime";
 
 const TODAY = "2026-12-24", at = (h: number, m: number) => new Date(2026, 11, 24, h, m);
 const root = document.body.appendChild(document.createElement("div"));
@@ -49,15 +49,16 @@ const seed = (id: string, date: string, startTime: string, intention: string, ex
   host.store.set(`capital.hours.${id}`, { id, date, startTime, intention, category: "Learning", workMode: "human", expectedOutput: "", status: "planned", createdAt: `${date}T00:00:00Z`, updatedAt: `${date}T00:00:00Z`, ...extra });
 const hours = () => [...host.store.entries()].filter(([k]) => k.startsWith("capital.hours.")).map(([, v]) => v as Record<string, unknown>)
   .sort((a, b) => `${String(a.date)}${String(a.startTime)}`.localeCompare(`${String(b.date)}${String(b.startTime)}`)).map(h => `${h.date === TODAY ? "" : `${String(h.date)} `}${String(h.startTime)} ${String(h.intention)}${h.status === "completed" ? " done" : ""}`);
-const find = (name: string) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem], [role=radio]")].find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").startsWith(name));
+const plain = (text: string | null | undefined) => (text ?? "").replace(/\u00a0/g, " ");
+const find = (name: string) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem], [role=radio]")].find(b => plain(b.getAttribute("aria-label") ?? b.textContent).startsWith(name));
 const press = async (name: string) => { const b = find(name); if (!b) throw new Error(`Missing ${name}`); await act(async () => { b.focus(); b.click(); }); await settle(); };
 const field = (label: string) => { const l = [...root.querySelectorAll("label")].find(x => x.textContent?.startsWith(label)); const f = l?.querySelector("input, select") ?? document.getElementById(l?.htmlFor ?? ""); if (!f) throw new Error(`Missing ${label}`); return f as HTMLInputElement; };
 const type = (el: HTMLInputElement | HTMLSelectElement, value: string, event = "input") => act(async () => { el.value = value; el.dispatchEvent(new Event(event, { bubbles: true })); });
 const submit = async (el: HTMLElement) => { await act(async () => { el.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
 const open = async (settings: Record<string, unknown> = {}) => { host.settings = settings; await act(async () => render(<App />, root)); await settle(); };
 const said = () => root.querySelector('main > .sr-only[role="status"]')?.textContent;
-const day = () => [...root.querySelectorAll("article, .free-gap, .now-line")].map(e => (e.matches("article") ? e.querySelector("strong")?.textContent : e.firstElementChild?.textContent));
-const toast = () => root.querySelector(".mini-toasts")?.textContent;
+const day = () => [...root.querySelectorAll("article, .free-gap, .now-line")].map(e => (e.matches("article") ? plain(e.querySelector("strong")?.textContent) : plain(e.firstElementChild?.textContent)));
+const toast = () => plain(root.querySelector(".mini-toasts")?.textContent);
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(at(10, 13)); });
 afterEach(() => {
@@ -71,7 +72,7 @@ it("warns by name about a start time that is taken, and still keeps both", async
   expect(field("Start time").value).toBe("12:00");
   expect(root.querySelector("output")?.textContent).toBe("");
   await type(field("Start time"), "11:30");
-  expect(root.querySelector("output")?.textContent).toBe("“Call the bank” is already at 11:00. You can still save this one, and both are kept.");
+  expect(plain(root.querySelector("output")?.textContent)).toBe("“Call the bank” is already at 11:00 AM. You can still save this one, and both are kept.");
   await type(field("Intention"), "Beside it");
   await submit(field("Intention"));
   expect(hours()).toEqual(["11:00 Call the bank", "11:30 Beside it"]);
@@ -87,8 +88,8 @@ it("offers tomorrow when today has no hour left, and says so", async () => {
 it("draws the day in clock order with its free time, and a press on that plans there", async () => {
   seed("b", TODAY, "14:00", "Review"); seed("a", TODAY, "09:00", "Mail", { status: "completed" });
   await open();
-  expect(day()).toEqual(["09:00 · Mail", "Now, 10:13", "11:00 – 14:00 · 3 free hours", "14:00 · Review", "15:00 – 18:00 · 3 free hours"]);
-  await press("15:00 – 18:00");
+  expect(day()).toEqual(["9:00 AM · Mail", "Now, 10:13 AM", "11:00 AM – 2:00 PM · 3 free hours", "2:00 PM · Review", "3:00 PM – 6:00 PM · 3 free hours"]);
+  await press("3:00 PM – 6:00 PM");
   expect(field("Start time").value).toBe("15:00");
   expect(document.activeElement?.id).toBe("intention");
 });
@@ -102,10 +103,10 @@ it("edits an hour in its place, with Undo by button or keyboard, and focus stays
   expect(document.activeElement).toBe(input("input"));
   expect(root.querySelectorAll("button.primary")).toHaveLength(1);
   await type(input("input[type=time]"), "14:30");
-  expect(form().querySelector("output")?.textContent).toContain("“Review” is already at 14:00.");
+  expect(plain(form().querySelector("output")?.textContent)).toContain("“Review” is already at 2:00 PM.");
   await type(input("input[type=time]"), "16:00"); await submit(input("input"));
   expect(hours()).toEqual(["14:00 Review", "16:00 Draft"]);
-  expect(toast()).toContain("Moved “Draft” to 16:00");
+  expect(toast()).toContain("Moved “Draft” to 4:00 PM");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("More for Draft");
   await press("Undo");
   expect(hours()).toEqual(["11:00 Draft", "14:00 Review"]);
@@ -171,11 +172,11 @@ it("plans the day in one go behind its switch: ticks, shifts, plans it all, and 
   expect(root.querySelector(".pd-from")?.textContent).toContain("On the Board for todaySlides60 minutes · Due today");
   await press("Same as yesterday, 2 hours");
   for (const box of [...root.querySelectorAll<HTMLInputElement>(".pd-source input")]) await act(async () => box.click());
-  const laid = () => [...root.querySelectorAll(".pd-day li")].map(l => `${toTime(Number(l.querySelector<HTMLSelectElement>("select")?.value))} ${l.querySelector("strong")?.textContent}`);
-  expect(laid()).toEqual(["11:00 Mail", "13:00 Slides", "14:00 Review", "15:00 Read the notes"]);
+  const laid = () => [...root.querySelectorAll(".pd-day li")].map(l => `${plain(clockAt(Number(l.querySelector<HTMLSelectElement>("select")?.value)))} ${l.querySelector("strong")?.textContent}`);
+  expect(laid()).toEqual(["11:00 AM Mail", "1:00 PM Slides", "2:00 PM Review", "3:00 PM Read the notes"]);
   await type(root.querySelector('select[aria-label="Start time of Slides"]') as HTMLSelectElement, "660", "change");
   await type(root.querySelector('select[aria-label="Category of Slides"]') as HTMLSelectElement, "Artifact Creation", "change");
-  expect(laid()).toEqual(["11:00 Slides", "13:00 Mail", "14:00 Review", "15:00 Read the notes"]);
+  expect(laid()).toEqual(["11:00 AM Slides", "1:00 PM Mail", "2:00 PM Review", "3:00 PM Read the notes"]);
   await press("Take out Review");
   expect(root.querySelectorAll("button.primary")).toHaveLength(1);
   await press("Plan 3 hours");
@@ -230,5 +231,5 @@ it("says so when the working day has no hour left, or there is nothing to pick f
   vi.setSystemTime(at(17, 40));
   await open({ labsPlanDayHours: true });
   await press("Plan the day");
-  expect(root.querySelector(".plan-day")?.textContent).toContain("No free hour is left today before 18:00.");
+  expect(plain(root.querySelector(".plan-day")?.textContent)).toContain("No free hour is left today before 6:00 PM.");
 });

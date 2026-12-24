@@ -4,7 +4,7 @@ import { useRef, useState } from "preact/hooks";
 import type { Act, ActAll, Row } from "./core";
 import { focusSoon } from "./focusSoon";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
-import { closedAsPlanned, comingUp, dayWord, leftOpen } from "./planTimes";
+import { clockWord, closedAsPlanned, comingUp, dayWord, leftOpen } from "./planTimes";
 
 /** Rows shown before "Show all". */
 const FIRST = 3;
@@ -39,7 +39,7 @@ const Heading = ({ title, count }: { title: string; count: number }) =>
 
 function DayRow({ hour, today, edit, children }: { hour: Row; children: ComponentChildren } & Pick<Shared, "today" | "edit">) {
   return <article data-row={String(hour.id)} class="cap-row">{edit(hour) || <>
-    <div class="row-main"><strong><span class="time">{dayWord(String(hour.date), today)} {String(hour.startTime ?? "")}</span> · {String(hour.intention)}</strong>
+    <div class="row-main"><strong><span class="time">{dayWord(String(hour.date), today)} {clockWord(hour.startTime)}</span> · {String(hour.intention)}</strong>
       <p>{String(hour.category ?? "")}</p></div>
     <div class="row-acts">{children}</div>
   </>}</article>;
@@ -78,7 +78,7 @@ function StillOpen({ hours, today, items, edit, act, actAll, remove, toToday }: 
       return <DayRow key={h.id} hour={h} today={today} edit={edit}>
         <button type="button" aria-label={`Happened: ${name}`} onClick={() => void answer(at, () => act("hour.close", closedAsPlanned(h, Number(value)), `Closed “${name}” with value ${value}`))}>Happened</button>
         <button type="button" aria-label={`Did not happen: ${name}`} onClick={() => void answer(at, () => remove(h))}>Did not happen</button>
-        {move && <button type="button" aria-label={`Move to today: ${name}`} title={`Moves it to ${move.time} today`} onClick={() => void answer(at, move.run)}>Move to today</button>}
+        {move && <button type="button" aria-label={`Move to today: ${name}`} title={`Moves it to ${clockWord(move.time)} today`} onClick={() => void answer(at, move.run)}>Move to today</button>}
         <MoreMenu label={`More for ${name}`} items={items(h)}/>
       </DayRow>;
     })}
