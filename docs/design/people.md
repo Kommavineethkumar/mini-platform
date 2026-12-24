@@ -34,7 +34,8 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
 - **Add to People, from anywhere in Mini.** Text selected on a page, in a mail, a note or a PDF can be sent here (`share.text`),
   and so can a contacts file (`share.file`, for `.vcf` and `.csv` only, so it does not stand on every file). Text opens in the Add
   box, a file in the look before an import. Both go to the view, never to an action: nothing is kept before the person presses
-  the button there, and an agent gains nothing. What arrives is another app's word, so `core/handed.ts` checks it first.
+  the button there, and an agent gains nothing. The card of shortcuts beside a selection offers it by name when the text holds an
+  email address or a phone number (`ui/shell/src/state/lassoPeople.ts`). What arrives is another app's word, so `core/handed.ts` checks it first.
   Something half done stays: text that arrives while the Add box or its form is filled in waits above it with three answers
   (add it to this person, start over with it, leave it out), and an import being looked over is finished first. A file must come with what is
   in it: People cannot read the workspace, so for a path alone it asks the person to choose the file. The shell drops the
@@ -55,9 +56,38 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
   one key (`me`) in `storage.person`, not part of the card, so an edit or an export never touches them. A merge moves the mark
   to the kept card, a removal takes it along, and Undo puts it back unless another card was marked since. A detail that is new
   or has changed since is off until it is ticked.
+- **Connected.** On a person's page, a chip for each person who belongs with them and what they are ("Dev Rao, partner"); a press
+  opens that person. "Connect someone" is under More until there is one, and then "Add" at the end of the row: find someone here or
+  write a name, choose a word, type one, or leave it out. Someone who is only a name has a small menu with "Add Mira as a person".
+  See "People who belong together".
+- **Their time.** A card can hold where someone is, as a time zone the person chose under Edit, More details, by typing a city or a
+  country. Their page then has one line under the name, "10:45 PM there, 3 h 30 min behind you", which says in words when it is
+  another day or night there (22:00 to 7:00). With several people selected whose clocks differ, their times stand together with
+  an hour that suits everyone: 9:00 to 18:00 at each place and at the person's own, today, or tomorrow when today's is over.
+  Never read off a phone number. A city in the card's own address is offered as "Stockholm time?" while editing, and nothing
+  is kept before that press. All of it comes from this device's clock and the zones the engine has. It goes into a contacts file, and
+  never into a code or to Keep in touch.
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
   Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
 - **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
+
+## People who belong together
+
+- **Only what the person said.** A connection is chosen, typed, or named in a file they bring in. None is ever suggested, not from
+  a surname, an address or a meeting. A name in a file becomes a link to a card only when exactly one person in the file or here
+  has that name (and, for a single word, when it is part of nobody else's); otherwise it stays a name.
+- **One link, two pages.** It is one record, `link/<id>`, and the id is made of the two people, so there is one at most and the two
+  pages cannot drift apart. The other page turns the word round: parent and child; manager and "reports to them"; assistant and
+  "assisted by them"; the rest are the same from both sides. The person's own words show only where they were written, and the other
+  page has the name alone in its Connected row.
+- **Beside the cards, not on them.** Connecting two people writes neither card, so it is never in the way of an edit, and the list
+  is read without waiting for links. Since the id says who it is between, one person's links are found from the keys alone.
+- **It follows its people.** A merge moves the links to the kept card, whose own word wins; doubles and a link between the two go. A
+  removal takes them along and Undo brings them back; if the other person was removed too, the link comes back with the second.
+- **Files.** Read from Apple, Google, Outlook, Android and vCard 4.0; written in the contacts file in Apple's form, names only. Never
+  in a code to scan or the file saved beside it, and never given to Keep in touch.
+- **Search** finds someone by a name on their page that has no card, last, like what is written under About. It does not find people
+  through other cards: the row could not say why it is there.
 
 ## How it lives beside Keep in touch
 
@@ -98,19 +128,22 @@ time come in as arguments).
 
 | File | Exports |
 | --- | --- |
-| `core/vcard.ts` | `readVcard(text, fileName): FileRead`; `writeVcard(people: Contact[], short?): string` (3.0, which Apple, Google and Outlook all read; folded, one file; `short` for a code) |
+| `core/vcard.ts` | `readVcard(text, fileName): FileRead`; `writeVcard(people: Contact[], short?, relatedTo?): string` (3.0, which Apple, Google and Outlook all read; folded, one file; `short` for a code) |
 | `core/card.ts` | `partsOf(contact)`: what can be ticked; `startWith`, `pickCard`, `codeText`, `cardText`, `tooMuch`: the first choice, the card with only what is ticked, that card for a code and as text, and the sentence when it is too much |
 | `core/csv.ts` | `readCsv(text, fileName): FileRead` (Google, Outlook and Apple exports, and any file with plain headings) |
 | `core/file.ts` | `readContactsFile(bytes: Uint8Array, fileName): FileRead` (finds the text encoding, then which kind it is) |
 | `core/clean.ts` | `cleanDraft(value: unknown): Draft` (checks every field, throws a plain sentence); `emptyDraft(name?): Draft`; `newId(random: () => number): string` |
 | `core/keys.ts` | `emailKey(s)`, `phoneKey(s)`, `nameKey(s)`: what two cards are compared by; `initialOf(contact)` for the list's letters |
-| `core/same.ts` | `samePairs(people, notSame: string[]): SamePair[]`; `pairKey(a, b): string`; `mergeOf(keep: Contact, drop: Contact): Draft`; `planImport(drafts, people): ImportPlan` |
+| `core/same.ts` | `samePairs(people, notSame: string[]): SamePair[]`; `pairKey(a, b): string`; `mergeOf(keep: Contact, drop: Contact): Draft`; `planImport(drafts, people, connected?): ImportPlan` |
+| `core/links.ts` | `connectionsOf(id, links, nameOf): Connection[]` as one page says them; `connect` and `moveLinks`: what a change does to the links; `whoIsNamed(people)`; `cleanWord`, `turned`, `WORDS` |
 | `core/typed.ts` | `readTyped(text, today: string): TypedRead` |
 | `core/handed.ts` | `readHanded(intent, data): Handed \| null` (what another app sent: text, a file already read, or why not) |
 | `core/days.ts` | `coming(people, today: string, within: number): Coming[]`; `dayWords(day: YearDay): string` |
-| `core/find.ts` | `findPeople(people, query): Contact[]` (names, nicknames, companies, tags, numbers and addresses; every word must match) |
+| `core/find.ts` | `findPeople(people, query, named?): Contact[]` (names, nicknames, companies, tags, numbers and addresses; every word must match) |
 | `core/together.ts` | `gather(contact, sources, now): Together` from what the three apps answered |
 | `core/keepintouch.ts` | `whoIs(contact, answer): Meant`; `sentFor(contact, today): Sent` and `sentWords(sent)`: all that goes there, and the line that says it; `cardsFrom(people): FileRead` |
+| `core/zones.ts` | `zoneOf(value): string \| null` (a real zone, under the one name it is kept by), `zoneName(zone)`, `findPlaces(text)`, `placeInAddress(address)`; `timeThere(zone, here, now)` and `thereWords(...)`; `timesNow(...)`, `sharedHours(...)` for several people |
+| `core/places.ts` | the small table of countries, their zones and big cities, and the zone ids that were renamed |
 | `core/named.ts` | `nameOf(contact)`: what to call a card in a change, a message or a launcher row |
 | `ask.ts` | asking another app once a minute, only while the view is on screen; `together-client.ts` and `keepintouch-client.ts` ask through it |
 | `ui/usePicks.ts`, `ui/several.ts` | who is selected, and the words and copied values of a selection |

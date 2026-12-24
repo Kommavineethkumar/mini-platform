@@ -11,9 +11,9 @@ import { Durations } from "./Durations";
 import { WeekBars, weekBars, type FocusDay } from "./WeekBars";
 import { FocusTasks, here, useTaskLink } from "./FocusTasksView";
 import { handedTask } from "./focusTasks";
-import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, NEXT_STEP_LAB, PARK_LAB, PLANNED_LAB, QUIET_DIAL_LAB } from "./labs";
-import { breaksThatFit } from "./nextEvent";
-import { NextEventLine, RunningEventLine, useDayEvents } from "./NextEventView";
+import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, GOAL_LAB, NEXT_STEP_LAB, PARK_LAB, PLANNED_LAB, QUIET_DIAL_LAB } from "./labs";
+import { AHEAD_MS, breaksThatFit, nextOf, runsInto } from "./nextEvent";
+import { NextEventLine, RunningEventLine, UNREAD, useDayEvents } from "./NextEventView";
 import { minutesLeft, type PlanRow } from "./focusTogether";
 import { JOIN_MIN, peopleWords, type FocusRow } from "./inFocus";
 import { NotesForMe } from "./FocusNotesView";
@@ -30,15 +30,18 @@ import { TimeByTask } from "./TimeByTask";
 import { FocusSuggestions } from "./FocusSuggestions";
 import { hourPreset } from "./suggest";
 import { TaskAfterBlock } from "./TaskAfterBlock";
+import { underTimer, type UnderTimer } from "./underTimer";
 import { useFocusNotes } from "./useFocusNotes";
 import { useFocusTogether } from "./useFocusTogether";
 import { useInFocus } from "./useInFocus";
 import { useLabs } from "./useLab";
 import { useParked } from "./useParked";
 import { useTeam } from "./useTeamRoom";
+import { useWeekGoal } from "./useWeekGoal";
+import { WeekGoal } from "./WeekGoal";
 
 export const APP_NAME = "Focus";
-const LABS = [FOCUS_TASKS_LAB, PARK_LAB, BEST_HOURS_LAB, NEXT_STEP_LAB, BLOCK_PLAN_LAB, QUIET_DIAL_LAB, PLANNED_LAB] as const;
+const LABS = [FOCUS_TASKS_LAB, PARK_LAB, BEST_HOURS_LAB, NEXT_STEP_LAB, BLOCK_PLAN_LAB, QUIET_DIAL_LAB, PLANNED_LAB, GOAL_LAB] as const;
 const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 /** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -483,7 +486,7 @@ export function App() {
     return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; refreshDigests.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
   // Labs, each off by default and followed live (labs.ts).
-  const [tasksLab = false, parkLab = false, hoursLab = false, nextLab = false, planLab = false, quietLab = false, plannedLab = false] = useLabs(LABS);
+  const [tasksLab = false, parkLab = false, hoursLab = false, nextLab = false, planLab = false, quietLab = false, plannedLab = false, goalLab = false] = useLabs(LABS);
   const taskLink = useTaskLink(draftWorkspace, state?.session);
   const parked = useParked(parkLab, draftWorkspace);
   const nextStep = useNextStep(nextLab, draftWorkspace, state?.session, title);
@@ -499,7 +502,9 @@ export function App() {
   const planned = usePlanned(plannedLab, state && (state.status === "active" || state.status === "paused" ? "running" : plan.planning ? "planning" : "idle"), draftWorkspace, state?.session, taskLink.finished?.taskId, breakUntil !== undefined);
   const [addingBlock, setAddingBlock] = useState(false);
   // Read when the timer has been read, and again when a block starts or ends.
-  const events = planned.events(useDayEvents(state && `${state.status === "active" || state.status === "paused" ? "on" : "off"} ${state.session?.startedAt ?? ""}`));
+  const schedule = useDayEvents(state && `${state.status === "active" || state.status === "paused" ? "on" : "off"} ${state.session?.startedAt ?? ""}`);
+  const events = planned.events(schedule);
+  const goal = useWeekGoal(goalLab, draftWorkspace, recent.map(d => d.id).join());
   /** The end a block had before it was ended sooner for an event, for as long as the timer still has the new one. */
   const [cut, setCut] = useState<{ before: string; after: string }>();
   /** A task another app handed over while a block ran: it waits in the intention, and the timer says so. */
@@ -752,6 +757,22 @@ export function App() {
   const lastTask = taskLink.finished;
   const keepGoing = lastTask && taskLink.fromPick(title.trim())?.taskId !== lastTask.taskId
     ? () => startFor({ title: state?.session?.title ?? "", minutes: Math.min(BLOCK_MAX, Math.max(BLOCK_MIN, state?.session?.durationMin ?? minutes)), task: lastTask }) : undefined;
+  // What speaks under Start, one at a time (underTimer.ts). The goal waits until the plan and the schedule have been read, so it does not
+  // move as they arrive; opened, it stays where it was pressed.
+  const nextEvent = nextOf(events, Date.now(), AHEAD_MS);
+  const stepOffered = nextLab && composing && !(planning && plan.blocks.some(b => b.title === nextStep.offer?.step));
+  const now = underTimer({
+    planned: !!planned.shown,
+    eventClose: !!nextEvent && (breakTime || runsInto(nextEvent, dialMinutes, Date.now())),
+    step: stepOffered && !!nextStep.offer,
+    eventLater: !!nextEvent,
+    tasks: tasksLab && composing,
+    goal: goalLab && !planning,
+  });
+  const goalWas = useRef<UnderTimer["goal"]>("below");
+  if (!goal.open || active) goalWas.current = now.goal;
+  const goalAt = goalWas.current, goalView = goalLab && !active && state && draftWorkspace && planned.settled && schedule !== UNREAD
+    ? <WeekGoal key={`goal ${draftWorkspace}`} lab={goal} usual={dialMinutes} say={minutesShort} /> : null;
   const untilNext = planning || breakUntil !== undefined ? {} : { onUntil: (minutes: number) => start({ title: "", minutes }) };
   const afterBlock = <>
     {breakUntil !== undefined
@@ -781,11 +802,12 @@ export function App() {
     if (swapped && stage.current && personActed()) settle(stage.current, SETTLE_SM);
   }, [showing]);
   // The bars say the week's total themselves, so the line above them leaves it out.
-  const showWeek = !active && !hoursLab && weekBars(week).length > 0;
+  // The opened goal draws the week itself.
+  const showWeek = !active && !hoursLab && !(goalLab && goal.open) && weekBars(week).length > 0;
   const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history";
   // Notes from others wait until no block of the person's own runs, here or on another computer. Until the timer is read, that is unknown.
   const notesDue = !!state && !active && !!inFocus && !inFocus.elsewhere, notesShown = notesDue ? notes?.got.length ?? 0 : 0;
-  useListMotion(page, [...(notesShown ? ["notes"] : []), ...(inFocus?.mayShare || inFocus?.rows.length || (!active && (notes?.left.length || together?.coming.length)) ? ["in-focus"] : []), ...(hasStats ? ["stats"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .notes-for-me, :scope > .in-focus, :scope > .stats, :scope > .recent", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}/${inFocus?.rows.length ?? 0}/${notesShown}/${notes?.left.length ?? 0}/${together?.coming.length ?? 0}` });
+  useListMotion(page, [...(notesShown ? ["notes"] : []), ...(inFocus?.mayShare || inFocus?.rows.length || (!active && (notes?.left.length || together?.coming.length)) ? ["in-focus"] : []), ...(hasStats ? ["stats"] : []), ...(goalView && goalAt === "below" ? ["week-goal"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .notes-for-me, :scope > .in-focus, :scope > .stats, :scope > .week-goal, :scope > .recent", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}/${inFocus?.rows.length ?? 0}/${notesShown}/${notes?.left.length ?? 0}/${together?.coming.length ?? 0}` });
   const blocks = useRef<HTMLUListElement>(null);
   useListMotion(blocks, recent.map(d => d.id));
 
@@ -854,18 +876,18 @@ export function App() {
         : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
       <CancelledBlock key={`${draftWorkspace} ${state?.session?.startedAt}`} session={state?.session} disabled={controlling || starting || timerUnavailable} onBringBack={was => controlTimer("restore", { status: was })} />
       {/* One place speaks for the schedule: what was planned for now, with the next event in it, or that event alone. */}
-      {!planned.shown && planned.settled && <NextEventLine events={events} minutes={dialMinutes} soon={breakTime} disabled={starting || timerUnavailable} {...untilNext} />}
+      {now.event && planned.settled && <NextEventLine events={events} minutes={dialMinutes} soon={breakTime} disabled={starting || timerUnavailable} {...untilNext} />}
       {plannedLab && state && !planning && <PlannedCard key={`plan ${draftWorkspace}`} lab={planned} usual={minutes} events={events} disabled={starting || timerUnavailable} timeOf={timeOfDay} onStart={startFor} {...(title.trim() ? untilNext : {})} />}
       {plan.ready && state && !planning && <BlockPlanStart lab={plan} disabled={starting} onOpen={() => { plan.open(); toIntention(); setAnnouncement("Planning a few blocks. Add each one with its length."); }} onUndo={toIntention} />}
       {planning && <>
         <BlockPlanList key={draftWorkspace} lab={plan} breakUntil={breakUntil} breakMin={BREAK_MIN} timeOf={timeOfDay} disabled={starting} canStart={!timerUnavailable} composing={composing} onAdd={() => { setAddingBlock(true); toIntention(); }} onCleared={toIntention}
           onStart={b => startFor(b, answer => plan.started(answer, b.id))} />
       </>}
-      {/* One card at a time: a next step waits until what was planned is put aside. */}
-      {nextLab && state && composing && planned.settled && !planned.shown && !(planning && plan.blocks.some(b => b.title === nextStep.offer?.step)) && <NextStepCard key={draftWorkspace} lab={nextStep} disabled={starting}
+      {stepOffered && state && planned.settled && (now.step || !nextStep.offer) && <NextStepCard key={draftWorkspace} lab={nextStep} disabled={starting}
         onUse={step => { intend({ title: step }); intentionInput.current?.focus(); setAnnouncement(`${step} is the intention. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`); }} />}
-      {tasksLab && state && composing && <FocusTasks key={draftWorkspace} pickedId={taskLink.fromPick(title.trim())?.taskId} disabled={starting} hidden={t => t.id === taskLink.finished?.taskId || planned.has(t)} changed={tasksMoved}
+      {tasksLab && state && composing && planned.settled && <FocusTasks key={draftWorkspace} folded={now.tasks === "folded"} pickedId={taskLink.fromPick(title.trim())?.taskId} disabled={starting} hidden={t => t.id === taskLink.finished?.taskId || planned.has(t)} changed={tasksMoved}
         onPick={(task, place) => { taskLink.pick(task, place); intend({ title: task.title }); setAnnouncement(`${task.title} is the intention. ${planning ? "Press Add to plan to line it up." : "Press Start when you are ready."}`); }} />}
+      {goalAt === "under" && goalView}
       {composing && <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
@@ -902,8 +924,9 @@ export function App() {
       {today > 0 && <span class="stat"><b><RollingNumber value={today} /></b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}
       {dayStats.streak > 1 && <span class="stat streak"><b>{dayStats.streak}</b> days in a row</span>}
-      {dayStats.streak > 1 && dayStats.minutesWeek > dayStats.minutesToday && !showWeek && <span class="stat"><b>{minutesShort(dayStats.minutesWeek)}</b> in the last 7 days</span>}
+      {dayStats.streak > 1 && dayStats.minutesWeek > dayStats.minutesToday && !showWeek && !(goalView && goal.open) && <span class="stat"><b>{minutesShort(dayStats.minutesWeek)}</b> in the last 7 days</span>}
     </p>}
+    {goalAt === "below" && goalView}
     {/* When you focus best (labs) draws the days itself, so only one chart shows. */}
     {showWeek && <WeekBars days={week} say={minutesShort} />}
     {hasRecent && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">

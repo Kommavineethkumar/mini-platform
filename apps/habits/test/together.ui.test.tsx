@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => ({
-  listeners: new Map<string, Set<(e: unknown) => void>>(), shown: undefined as unknown, open: (_key: string): unknown => undefined, workspace: "w1", tick: () => {},
+  talk: true, asked: 0, listeners: new Map<string, Set<(e: unknown) => void>>(), shown: undefined as unknown, open: (_key: string): unknown => undefined, workspace: "w1", tick: () => {},
   call: async (_action: string, _input: unknown): Promise<unknown> => ({}), cap: async (_op: string, _args: unknown): Promise<unknown> => ({}), collab: undefined as unknown,
 }));
 vi.mock("@mini/sdk", async (orig) => {
@@ -17,7 +17,7 @@ vi.mock("@mini/sdk", async (orig) => {
       activeInterval: (fn: () => void) => { fake.tick = fn; return () => {}; }, ui: { setTitle: () => {} },
       typed: () => ({ call: (action: string, input: unknown) => fake.call(action, input) }), cap: (_id: string, op: string, args: unknown) => fake.cap(op, args),
       get collab() { return fake.collab; },
-      shared: { show: (item: unknown) => { fake.shown = item; }, onOpen: (fn: (key: string) => unknown) => { fake.open = fn; return () => {}; } },
+      shared: { show: (item: unknown) => { fake.shown = item; }, onOpen: (fn: (key: string) => unknown) => { fake.open = fn; return () => {}; }, onInfo: (fn: (i: { available: boolean }) => void) => { fn({ available: fake.talk }); return () => {}; }, discuss: () => { fake.asked++; } },
     },
   };
 });
@@ -37,7 +37,7 @@ const emit = async (name: string, e: unknown = {}) => { await act(async () => { 
 beforeEach(() => {
   host = createTestHost({ manifest, context: { workspace: "w1" }, now: new Date(2026, 11, 24, 9, 0) });
   restore = host.clock.install();
-  fake.listeners.clear(); fake.shown = undefined; fake.workspace = "w1";
+  fake.listeners.clear(); fake.shown = undefined; fake.talk = true; fake.asked = 0; fake.workspace = "w1";
   fake.call = async (action, input) => structuredClone(await (table[action] as (i: unknown, c: unknown) => Promise<unknown>)(structuredClone(input), host.ctx));
   fake.cap = (op, args) => host.ctx.cap("storage.kv", op, args as Record<string, unknown>);
   team.reset(); fake.collab = team.collab; team.state.scope = team.team();
@@ -93,10 +93,12 @@ describe("keeping one of your own together", () => {
     expect(text(".with")).toContain("Nobody else keeps it yet. People in Studio find it in Habits, under Together.");
     const id = team.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2) ?? "";
     expect(fake.shown).toEqual({ key: id, title: "Read" });
+    // Asking somebody is Mini's own discussion, about the habit it was just told of, and is offered until somebody keeps it.
+    await press("Ask someone to keep it too"); expect(fake.asked).toBe(1);
     const say = (who: string, done: string[]) => act(() => { team.put(who.toLowerCase(), `m:${id}:t1:${who.toLowerCase()}`, { name: who, since: "2026-12-01", done }); });
     say("Asha", [TODAY, "2026-12-22"]); say("Cara", []);
     await settle();
-    expect(text(".with")).toContain("With Asha and Cara, in Studio");
+    expect(text(".with")).toContain("With Asha and Cara, in Studio"); expect(names()).not.toContain("Ask someone to keep it too");
     expect([...root.querySelectorAll(".with-news li")].map((l) => l.querySelector(".with-who")?.textContent)).toEqual(["Asha did it today"]);
     expect(text(".with")).toContain("Done 2 times between you in the last 7 days");
     expect(text(".with")).not.toMatch(/not done|missed|not yet/i);
@@ -125,6 +127,21 @@ describe("keeping one of your own together", () => {
     expect(team.entries().map((e) => e.by)).toEqual(["me1", "asha", "asha"]);
     await press("Undo");
     expect(mine()?.done).toEqual([TODAY]);
+  });
+  it("takes a line on how it went, once it is done and somebody else keeps it, and shows theirs", async () => {
+    await run("habits.add.v1", { name: "Read" });
+    await open(); await press("More for Read"); await press("Keep it together"); await press("Keep it together"); await press("Read, Every day");
+    const id = team.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2) ?? "", line = () => team.entries().find((e) => e.id === `n:${id}:me1`)?.value;
+    act(() => { team.put("asha", `m:${id}:t1:asha`, { name: "Asha", since: "2026-12-01", done: [TODAY] }); team.put("asha", `n:${id}:asha`, { day: TODAY, text: "On the train" }); }); await settle();
+    expect(text(".with-news")).toContain("Asha did it todayOn the train"); expect(names()).not.toContain("Say how it went");
+    await run("habits.tick.v1", { name: "Read" }); await emit("storage.changed", { appId: "dev.mini.habits", key: "ticks" });
+    await press("Say how it went"); expect(dialog()).toContain("How did Read go today?");
+    const save = async () => { await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((b) => b.classList.contains("mini-btn-primary") || /^(Save|Remove)$/.test(nameOf(b)))?.click(); }); await settle(); };
+    const type = async (words: string) => { const field = document.querySelector("[role=dialog] input") as HTMLInputElement; await act(async () => { field.value = words; field.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+    await save(); expect(dialog()).toContain("Write a line first."); expect(line()).toBeUndefined();
+    await type("  Two   chapters "); await save(); expect(dialog()).toBe(""); expect(line()).toEqual({ day: TODAY, text: "Two chapters" });
+    expect(text(".with-mine")).toContain("You wrote about todayTwo chapters");
+    await press("Change what you wrote"); await type(""); await save(); expect(line()).toBeUndefined(); expect(names()).toContain("Say how it went");
   });
   it("follows ticks from the launcher, a stop and a delete, also after Habits was closed", async () => {
     const { habit } = await run("habits.add.v1", { name: "Read" });

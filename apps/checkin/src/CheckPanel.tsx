@@ -2,7 +2,7 @@
 // it, and inspect each run: when it ran, what it gathered, what failed, whether it waits for approval, and who saw it.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Disclosure, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, useListMotion } from "@mini/kit";
+import { Button, Disclosure, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, useListMotion } from "@mini/kit";
 import { useKeepFocus } from "./keepFocus";
 import { explain, personal, type Context } from "./core";
 import type { CheckRun, Digest, GatheredInputs, Member, ProjectCheck } from "./projectcheck";
@@ -63,7 +63,7 @@ function Gathered({ g }: { g: GatheredInputs }) {
 }
 
 export function CheckPanel({ ctx }: { ctx: Context }) {
-  if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in a team workspace. Open a project first.</p></section>;
+  if (personal(ctx) || !ctx.project) return <section class="stack"><Empty icon="cal" title="A weekly check is for a shared project" sub="Once a week it gathers what needs attention in the project and posts it for the team. Open a project in a team workspace to set one up." /></section>;
   return <ScopedCheckPanel key={JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project])} project={ctx.project} />;
 }
 

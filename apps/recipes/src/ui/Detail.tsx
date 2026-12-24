@@ -27,6 +27,8 @@ import { FolderField, NoteField } from "./ThingField";
 import type { Team } from "./useTeam";
 
 const MENU_WIDTH = 220;
+/** "Notes", "Notes and Agent", "Browser, Notes and Agent". */
+const inWords = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 /** What a run may do, for somebody deciding whether to press Run. The mode's own name is in the line's title. */
 const MODE_WORDS: Record<Mode, string> = {
   read: "Only reads. It changes nothing.",
@@ -98,7 +100,7 @@ type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: strin
 const NO_ROUTINES: RoutineRow[] = [];
 const NO_ACTIONS: ActionInfo[] = [];
 
-export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, onShared, onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, onShared, onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
@@ -161,7 +163,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
   // "Preview": go through the steps without changing anything. A run and a preview never overlap.
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
   practiceNow.current = practice.running;
-  const sharing = useSharing(recipe, team, (key) => onShared?.(key)); // with a team: a row in More, and a line at the top
+  const sharing = useSharing(recipe, team, (key, suggest) => onShared?.(key, suggest)); // with a team: a row in More, and a line at the top
   const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a row in More
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
@@ -279,7 +281,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
     <StepsPreview recipe={recipe} />
     <Leaves recipe={recipe} actions={actions} />
     <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
-      installed.size === 0 ? " No actions are listed here." : agentMissing ? " No Agent actions are listed here." : ""}</div>
+      installed.size === 0 ? " No actions are listed here." : ""}</div>
     {byHand && <div class="rc-sub rc-mode">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>}
   </>;
   const tiles = <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />;
@@ -295,6 +297,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
       {!list.on && sharing.line}
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
+          {catalogue === "checked" && <div class="rc-sub">It needs {inWords(getApps.map((a) => appInfo(a).name))}, which {getApps.length === 1 ? "is" : "are"} not ready here.</div>}
           {getApps.map((a) => {
             const info = appInfo(a);
             return (
@@ -305,7 +308,6 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
               </div>
             );
           })}
-          {catalogue === "checked" && missing.length > 0 && <div class="rc-sub">No actions from {missing.map((m) => appInfo(m).name).join(" or ")} are listed here.</div>}
         </div>
       )}
 

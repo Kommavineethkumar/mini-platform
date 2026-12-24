@@ -16,6 +16,7 @@ export interface AllDeps {
   tell(text: string): void;
   /** Open the PDF at `path` here, at this excerpt. */
   open(path: string, e: Excerpt): void;
+  find(path: string): void;
 }
 
 export type Scope = "this" | "all";
@@ -37,6 +38,10 @@ export interface AllApi {
   /** The picked excerpts, by PDF. */
   chosen: PdfExcerpts[];
   go(path: string, e: Excerpt): Promise<void>;
+  /** How many excerpts of the PDF at `path` are known here. */
+  countOf(path: string): number;
+  /** Look for a PDF that is missing, to put its excerpts with it again. */
+  find(path: string): void;
 }
 
 /** Files looked for at a time, and at most in one opening of the list. */
@@ -50,7 +55,7 @@ async function look(path: string): Promise<"there" | "gone" | "unknown"> {
   catch (e) { return (e as { code?: unknown } | null)?.code === "not_found" ? "gone" : "unknown"; }
 }
 
-export function useAllStudies(study: StudyApi, s: { path: string; title: string; name: string }, workspace: string | undefined, deps: AllDeps): AllApi {
+export function useAllStudies(study: StudyApi, s: { path: string; title: string; name: string }, workspace: string | undefined, deps: AllDeps, moves = 0): AllApi {
   const [read, setRead] = useState<{ workspace: string; list: PdfExcerpts[] } | null>(null);
   const [chosenScope, setChosenScope] = useState<Scope>("this");
   const [query, setQuery] = useState("");
@@ -71,7 +76,7 @@ export function useAllStudies(study: StudyApi, s: { path: string; title: string;
       if (live && showing) now.current.tell("Couldn't read the excerpts of your other PDFs. Try again.");
     });
     return () => { live = false; };
-  }, [study.on, study.open, workspace, s.path, showing]);
+  }, [study.on, study.open, workspace, s.path, showing, moves]);
   useEffect(() => { setPicked(NO_KEYS); setMissing(NO_KEYS); setQuery(""); setChosenScope("this"); }, [workspace]);
 
   const { excerpts } = study.study;
@@ -109,7 +114,9 @@ export function useAllStudies(study: StudyApi, s: { path: string; title: string;
     open(path, e);
   }, []);
 
-  return { offered, scope, setScope: setChosenScope, query, setQuery, found, missing, at: { path: s.path, id: study.focus }, picked, pick, chosen, go };
+  const countOf = (path: string) => list.find((d) => d.path === path)?.excerpts.length ?? 0;
+  const find = useCallback((path: string) => now.current.find(path), []);
+  return { offered, scope, setScope: setChosenScope, query, setQuery, found, missing, at: { path: s.path, id: study.focus }, picked, pick, chosen, go, countOf, find };
 }
 
 /** The set with `key` in it or not, as a new set only when that changes it. */

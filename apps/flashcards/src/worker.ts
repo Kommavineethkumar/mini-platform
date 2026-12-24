@@ -4,7 +4,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { WidgetData } from "@mini/types";
 import {
-  addCard, allCards, at, begin, type Book, byName, type Card, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
+  addCard, allCards, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
   findCards, learnMore, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
@@ -13,7 +13,7 @@ import { keptList } from "./kept";
 import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePlan } from "./schedule";
 import type { Item } from "./session";
 import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
-import { bringTogether, freeName, link, type Outgoing, touched } from "./team";
+import { bringTogether, freeName, link, looked, newsOf, type Outgoing, touched } from "./team";
 
 const APP = "dev.mini.flashcards";
 const ADD_MAX = 200;
@@ -33,7 +33,7 @@ export type Actions = {
   "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string }; output: { deck: DeckName; cards: string[] } };
   "flashcards.cards.delete.v1": { input: { deck: string; cards: string[]; emptyDeckToo?: boolean }; output: { removed: Card[]; deckRemoved: boolean } };
   "flashcards.cards.restore.v1": { input: { deck: string; cards: Card[] }; output: { restored: number } };
-  "flashcards.deck.get.v1": { input: { deck: string }; output: { deck: DeckRow; cards: Card[] } };
+  "flashcards.deck.get.v1": { input: { deck: string }; output: { deck: DeckRow; cards: CardRow[] } };
   "flashcards.deck.rename.v1": { input: { deck: string; name: string }; output: { deck: DeckName; before: string } };
   "flashcards.deck.delete.v1": { input: { deck: string }; output: { deck: DeckName; cards: number; undo: Undo } };
   "flashcards.deck.restore.v1": { input: { deck: string }; output: { deck: DeckName } };
@@ -44,7 +44,8 @@ export type Actions = {
   "flashcards.kept.list.v1": { input: KeptListInput; output: KeptList };
   "flashcards.team.link.v1": { input: { deck?: string; name: string; place: string; where: string; id: string; again?: boolean }; output: { deck: DeckName } };
   "flashcards.team.unlink.v1": { input: { deck: string }; output: { deck: DeckName } };
-  "flashcards.team.sync.v1": { input: { deck: string; id: string; cards: ({ id: string } & Pair)[]; all?: { ids: string[]; name: string }; write: boolean }; output: Outgoing };
+  "flashcards.team.sync.v1": { input: { deck: string; id: string; cards: ({ id: string; mine?: boolean } & Pair)[]; all?: { ids: string[]; name: string }; write: boolean }; output: Outgoing };
+  "flashcards.team.looked.v1": { input: { deck: string; cards: string[] }; output: { deck: DeckName } };
   "flashcards.widget.due.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -203,7 +204,7 @@ export default defineWorker<Actions>({
   async "flashcards.deck.get.v1"(input, ctx) {
     const { id } = await deckOf(ctx, input.deck);
     const book = await readBook(ctx, id);
-    return { deck: deckRow(book.deck, now(), perDay(ctx.settings)), cards: allCards(book) };
+    return { deck: deckRow(book.deck, now(), perDay(ctx.settings)), cards: allCards(book).map((c) => { const news = newsOf(book.deck.team, c.shared?.id); return news ? { ...c, news } : c; }) };
   },
 
   async "flashcards.deck.rename.v1"(input, ctx) {
@@ -308,7 +309,8 @@ export default defineWorker<Actions>({
   async "flashcards.team.sync.v1"(input, ctx) {
     onlyThePerson(ctx);
     const id = text(input.deck);
-    const cards = cleanCards({ cards: input.cards }).map(({ id: card, front, back }) => ({ id: card, front, back }));
+    const own = new Set((Array.isArray(input.cards) ? input.cards : []).flatMap((c) => (c?.mine === true ? [c.id] : [])));
+    const cards = cleanCards({ cards: input.cards }).map(({ id: card, front, back }) => ({ id: card, front, back, mine: own.has(card) }));
     const all = input.all && { ids: (Array.isArray(input.all.ids) ? input.all.ids : []).filter((i) => typeof i === "string"), name: tidyName(input.all.name) };
     if (all && nameProblem(all.name)) throw new Refusal("The shared deck has no name.");
     const taken = all ? (await loadDecks(ctx)).filter((d) => d.id !== id).map((d) => d.name) : [];
@@ -316,6 +318,16 @@ export default defineWorker<Actions>({
       const book = oneBook(books);
       if (book.deck.team?.id !== text(input.id)) throw new Refusal("This deck is not shared any more.", "conflict");
       return bringTogether(book, { cards, all, write: input.write === true, taken, newId: newTags() });
+    });
+  },
+
+  async "flashcards.team.looked.v1"(input, ctx) {
+    onlyThePerson(ctx);
+    const seen = new Set((Array.isArray(input.cards) ? input.cards : []).map(text));
+    return editBooks(ctx, [{ id: text(input.deck), chunks: () => [] }], (books) => {
+      const { deck } = oneBook(books);
+      if (deck.team) looked(deck.team, seen);
+      return { deck: named(deck) };
     });
   },
 

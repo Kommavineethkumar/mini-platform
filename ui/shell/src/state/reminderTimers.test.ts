@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { presenting } from "./audience";
 import { activityState, buildPresented, routeAct, sweepNow, withoutShellActivities, type RouteEnv } from "./islandActivities";
 import { readReminderTimers, timerKeys, wireReminderTimers } from "./reminderTimers";
-import { ADD_MS, NEAR_MS, TIMERS_MAX, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, type Timer } from "./reminderTimersModel";
+import { ADD_MS, NEAR_MS, TIMERS_MAX, TIMER_OWNER, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, type Timer } from "./reminderTimersModel";
 import { apps, eventTaps, layout, toasts } from "./store";
 
 const MIN = 60_000, T0 = 1_800_000_000_000;
@@ -77,6 +77,11 @@ describe("the entry in the top bar", () => {
     await readReminderTimers();
   });
   afterEach(async () => { list = []; await readReminderTimers(); presenting.value = false; toasts.value = []; vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it("goes to a paired phone, and nothing else of the shell's own does", () => {
+    expect(buildPresented(withoutShellActivities(activityState.value, [TIMER_OWNER]), [], () => "Timer", T0)).toMatchObject([{ key: "core.timer/tea", appName: "Timer", actions: [{ id: "more" }, { id: "cancel" }] }]);
+    expect(buildPresented(withoutShellActivities(activityState.value, ["core.other"]), [], () => "Mini", T0)).toEqual([]);
+  });
 
   it("counts down to it, in this window only", () => {
     expect(entry("tea")).toMatchObject({ title: "Tea", kind: "timer", endsAt: T0 + 5 * MIN });

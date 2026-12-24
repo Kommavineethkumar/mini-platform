@@ -43,6 +43,7 @@ export function skillSource(name: string, skills: readonly SkillInfo[]): string 
 export function slashSkillFilter(items: SlashSuggestion[], skills: readonly SkillInfo[], filter: SlashFilter): SlashSuggestion[] {
   if (filter === "all") return items;
   return items.filter((it) => {
+    if (it.kind === "team") return filter === "team";
     if (it.kind !== "skill") return false;
     const k = skillNamed(it.name, skills);
     return !!k && isTeamSkill(k) === (filter === "team");
@@ -177,6 +178,9 @@ function pagePick(url: unknown, title: unknown, at: unknown, from: PagePick["fro
   const host = u.hostname.replace(/^www\./, "");
   return { key, url: clean, title: tabText(title, 60) || host, host, from, at: typeof at === "number" && Number.isFinite(at) ? at : 0 };
 }
+
+/** A page handed over by its address (a tab dropped on the chat), as a pick, or nothing when the address is too long to carry whole. */
+export const pagePickOf = (url: string, title: string | undefined): PagePick | undefined => pagePick(url, title, 0, "history");
 
 /** Keeps the newest pick of each page. */
 function newestPerPage(picks: PagePick[]): PagePick[] {
