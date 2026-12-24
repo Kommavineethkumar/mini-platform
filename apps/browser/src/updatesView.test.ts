@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Watch } from "./watch/core/types";
 
 const store = new Map<string, unknown>();
-const listeners = new Map<string, Set<(v: any) => void>>();
+const listeners = new Map<string, Set<(v: unknown) => void>>();
 const emit = (event: string, v: unknown) => { for (const f of [...(listeners.get(event) ?? [])]) f(v); };
 const toast = vi.fn(), sent = vi.fn(async (..._a: unknown[]) => ({}));
 const cap = vi.fn(async (c: string, op: string, a: any = {}) => {
@@ -26,7 +26,7 @@ vi.mock("./mini", () => ({
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     app: { id: "dev.mini.browser" }, context: { workspace: "w1" }, handle: vi.fn(), request: vi.fn(async () => ({})), cap,
-    on: (event: string, fn: (v: any) => void) => { const all = listeners.get(event) ?? new Set(); listeners.set(event, all.add(fn)); return () => all.delete(fn); },
+    on: (event: string, fn: (v: unknown) => void) => { const all = listeners.get(event) ?? new Set(); listeners.set(event, all.add(fn)); return () => all.delete(fn); },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, structuredClone(v)); }, delete: async () => {}, list: async () => [] },
     ui: { toast, toastError: vi.fn(), openView: vi.fn(), focus: vi.fn() },
   },

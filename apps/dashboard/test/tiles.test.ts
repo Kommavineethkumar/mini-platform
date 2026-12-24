@@ -14,13 +14,13 @@ const memoryKv = (initial: Record<string, unknown> = {}): Kv & { data: Map<strin
   const data = new Map<string, unknown>(Object.entries(initial));
   return { data, async get(k) { return structuredClone(data.get(k) ?? null); }, async set(k, v) { data.set(k, structuredClone(v)); } };
 };
-const clock = () => { let t = 1_000_000; return { now: () => t, setTimer: () => ({}) as never, clearTimer: () => {} } as never; };
+const clock = () => { const t = 1_000_000; return { now: () => t, setTimer: () => ({}) as never, clearTimer: () => {} } as never; };
 function host(over: Partial<HostApi> = {}, decls: WidgetDecl[] = [], actions: ActionDef[] = []) {
   const calls: string[] = [];
   const h: HostApi = {
     async widgets() { return { decls, source: "widgets" }; },
     async actions() { return actions; },
-    async invokeRead(a) { calls.push("read:" + a); return { kind: "metric", value: 1 }; },
+    async invokeRead(a) { calls.push(`read:${a}`); return { kind: "metric", value: 1 }; },
     async invokePerson(a, i) { calls.push(`person:${a}:${JSON.stringify(i)}`); return {}; },
     async activity() { return []; },
     async requests() { return { ok: false, reason: "forbidden", message: "no" }; },
