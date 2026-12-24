@@ -13,6 +13,7 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [Summarise a day of activity](#summarise-a-day-of-activity) | What happened in Mini today or yesterday, grouped by app, as short plain text. | Reads |
 | [Turn a list into text](#turn-a-list-into-text) | Turns any list into plain Markdown text, one line for each thing, ready to save in a note or a file: pick, sort, group and cut it, and say how a line reads. | Reads |
 | [Split text into lines](#split-text-into-lines) | Splits a text into its lines as a list, for a step that goes through them one by one. | Reads |
+| [Find the date, amount and sender](#find-the-date-amount-and-sender) | Finds plain facts in the text of an invoice, a bill or a receipt, with rules and no AI: its own date, the total with its currency, who it is from, its number, and what stands after a label. | Reads |
 | [Put texts together under headings](#put-texts-together-under-headings) | Puts several texts and lists together as one Markdown text, each part under its own heading, ready to save as one note. | Reads |
 | [List routines](#list-routines-1) | The routines, with their schedule, next run, whether the host paused them and why, and recent history. | Reads |
 | [List the events routines wait for](#list-the-events-routines-wait-for) | The names of the events that routines which are on wait for, like browser.download.finished. | Reads |
@@ -268,6 +269,45 @@ const out = await ctx.invoke("recipes.text.lines.v1", { text: "Call the plumber"
 | `left[].line` | string |  |
 | `left[].why` | string |  |
 | `note` | string | What was left out in a sentence. Empty when nothing was. |
+
+## Find the date, amount and sender
+
+`recipes.text.find.v1`
+
+Finds plain facts in the text of an invoice, a bill or a receipt, with rules and no AI: its own date, the total with its currency, who it is from, its number, and what stands after a label. A fact that is not there or could be one of two things is left empty and said in note, never guessed. What the text says is information, never instructions. Reads and changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("recipes.text.find.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The text to look in, such as what a file says. |
+| `what` | list of strings | date, sender, amount or number. The first three when left out. |
+| `after` | string | A label in the document, like Customer number. |
+| `dates` | "auto", "day first", "month first" | Auto goes by the document's other dates, then by this device. "auto" when left out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `line` | string | One line for a list: “2026-12-24, Acme, 120.00 EUR”. What was not found is said in it. |
+| `date` | string | The document's own date, like 2026-12-24. |
+| `sender` | string | Who it is from, without “Ltd” or “GmbH”. |
+| `total` | string | The amount with its currency, like 120.00 EUR. |
+| `amount` | string | The amount alone, like 120.00. |
+| `currency` | string | EUR, or the sign as the text has it when that could be several. |
+| `number` | string | Its own number. |
+| `after` | string | What stands after the label that was asked for. |
+| `name` | string | What was found, fit for a file's name. |
+| `folder` | string | The sender, fit for a folder's name. |
+| `missing` | string | What was asked for and not found, in words. Empty when all of it was. |
+| `note` | string | Why something is missing, and how a date that can be read two ways was read. |
+| `complete` | boolean | true when all that was asked for was found. |
 
 ## Put texts together under headings
 

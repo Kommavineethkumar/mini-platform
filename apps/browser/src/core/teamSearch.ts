@@ -4,9 +4,10 @@ import type { TeamGroupRow } from "./teamGroups";
 import { linkWords, type TeamLinkRow } from "./teamLinks";
 import type { TeamPassages } from "./teamPassages";
 import { siteName, type TeamSiteRow } from "./teamSites";
+import type { TeamTakes } from "./teamTakes";
 import type { TeamWatchRow } from "./teamWatches";
 
-export interface TeamLists { pages: readonly TeamRow[]; passages: TeamPassages; groups: readonly TeamGroupRow[]; links: readonly TeamLinkRow[]; sites: readonly TeamSiteRow[]; watches: readonly TeamWatchRow[] }
+export interface TeamLists { pages: readonly TeamRow[]; passages: TeamPassages; takes?: TeamTakes; groups: readonly TeamGroupRow[]; links: readonly TeamLinkRow[]; sites: readonly TeamSiteRow[]; watches: readonly TeamWatchRow[] }
 export interface TeamHits { pages: readonly TeamRow[]; groups: readonly TeamGroupRow[]; links: readonly TeamLinkRow[]; sites: readonly TeamSiteRow[]; watches: readonly TeamWatchRow[]; count: number;
   /** The pages that were found in a group whose own name was not, by group. */
   only: ReadonlyMap<string, ReadonlySet<string>> }
@@ -17,7 +18,7 @@ export const searchWords = (typed: string): string[] => searchText(typed).split(
 /** What has every word. A group counts once, whether its own name was found or pages in it. */
 export function searchTeam(l: TeamLists, words: readonly string[]): TeamHits {
   const has = (...parts: (string | undefined)[]) => { const text = searchText(parts.filter(Boolean).join(" ")); return words.every((w) => text.includes(w)); };
-  const pages = l.pages.filter((p) => has(teamPageName(p), p.url, p.why, p.by.name, ...(l.passages[p.id] ?? []).flatMap((q) => [q.quote, q.say, q.by.name])));
+  const pages = l.pages.filter((p) => has(teamPageName(p), p.url, p.why, p.by.name, ...(l.passages[p.id] ?? []).flatMap((q) => [q.quote, q.say, q.by.name]), ...(l.takes?.[p.id] ?? []).flatMap((t) => [t.take, t.by.name])));
   const only = new Map<string, ReadonlySet<string>>();
   const groups = l.groups.filter((g) => {
     if (has(g.name, g.by.name)) return true;

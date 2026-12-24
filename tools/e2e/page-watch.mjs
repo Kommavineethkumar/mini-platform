@@ -104,7 +104,7 @@ try {
     assert.deepEqual((await call("list")).watches, []);
   });
   await check("a watch looks once right away and is on the host's schedule", async () => {
-    const r = await call("create", { url: `${SITE}/shop`, ask: 'when it no longer says "Sold out"', every: "15m", ref: "lamp" });
+    const r = await call("create", { url: `${SITE}/shop`, ask: 'when it no longer says "Sold out"', every: "15m", ref: "lamp", tell: "notice" });
     shop = r.watch.id;
     assert.equal(r.created, true); assert.equal(r.alreadyTrue, false); assert.ok(["first", "no"].includes(r.check.result), JSON.stringify(r.check)); assert.equal(r.watch.title, "Lamp");
     assert.equal((await call("create", { url: `${SITE}/shop`, ask: 'when it no longer says "Sold out"', ref: "lamp" })).created, false);
@@ -194,11 +194,11 @@ try {
     assert.equal(r.check.result, "first", JSON.stringify(r)); assert.equal(r.watch.part.name, "One dollar");
     state["/rates"] = page("Rates", `${news(2)}<h2>Exchange rate</h2><div class="rate"><span>One dollar:</span> <b class="v">84.91</b></div>`);
     assert.equal((await call("check", { id: r.watch.id })).check.result, "no");
-    const told = toasts().length;
     state["/rates"] = page("Rates", `<h2>Winter sale</h2><div class="x9f"><h2>Exchange rate</h2><p class="q1z">One dollar: <b>85.02</b></p></div>${news(3)}`);
     const c = (await call("check", { id: r.watch.id })).check;
     assert.equal(c.result, "match", JSON.stringify(c)); assert.deepEqual([c.gone, c.added], [["84.91"], ["85.02"]]);
-    await sleep(400); assert.equal(toasts().length, told + 1); assert.equal(toasts().at(-1).text, "One dollar on Rates changed from “84.91” to “85.02”.");
+    // Told in words by the tests of tell.ts; a second notice within ten minutes waits for the first's company.
+    const e = (await call("events", { kind: "match" })).events.at(-1); assert.deepEqual([e.watch.part, e.quote], ["One dollar", "85.02"], JSON.stringify(e));
     state["/rates"] = page("Rates", news(4));
     const gone = (await call("check", { id: r.watch.id })).check;
     assert.equal(gone.problem, "part_gone", JSON.stringify(gone));
