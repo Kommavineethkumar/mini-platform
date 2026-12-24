@@ -76,6 +76,9 @@ describe("putting the lines in", () => {
     const form = { done: "- Ship: It is out", next: "* waiting for Ben: pick images", blockers: "" };
     expect(notSaid(form, [more, plain])).toEqual([]);
     expect(putMoved(form, [more, plain])).toEqual({ words: form, added: 0 });
+    // What was written under the project's own questions is not touched.
+    const answers = [{ id: "q1", asked: "What did you learn?", text: "Ask early" }];
+    expect(putMoved({ done: "", next: "", blockers: "", answers }, [more]).words.answers).toBe(answers);
     expect(withoutSaid(form, { done: "- Ship\n- Shipping", next: "- Plan", blockers: "" })).toEqual({ done: "- Shipping", next: "- Plan", blockers: "" });
   });
 });

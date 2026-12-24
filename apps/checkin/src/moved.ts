@@ -17,7 +17,7 @@ export interface MovedTask extends Task {
   assigneeLabel?: string | null; assignedBy?: unknown; commentCount?: number;
   blockedBy?: { id: string; title?: string; done?: boolean }[];
 }
-export type Box = keyof Words;
+export type Box = "done" | "next" | "blockers";
 export interface MovedLine {
   key: string; box: Box;
   /** The words of the line, without its bullet. */
@@ -97,7 +97,7 @@ export const notSaid = (words: Words, lines: readonly MovedLine[]): MovedLine[] 
 
 /** Puts the lines in: over the task's own drafted line where that stands as it was drafted, else at the end of their box. Nothing else changes. */
 export function putMoved(form: Words, lines: readonly MovedLine[]): { words: Words; added: number } {
-  const words: Words = { done: form.done, next: form.next, blockers: form.blockers }, fresh = notSaid(form, lines);
+  const words: Words = { ...form }, fresh = notSaid(form, lines);
   for (const l of fresh) {
     const drafted = `- ${l.instead}`, line = `- ${l.text}`, its = (row: string) => row === drafted || row.startsWith(drafted + WAITS);
     const box = l.instead === undefined ? undefined : BOXES.find(f => words[f].split("\n").some(its));
