@@ -1011,7 +1011,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
     return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : selRows, noMatch, answers, undo, skills, words, again, instead };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glancehere.items]);
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, here.items]);
 
   // What the rows were found by, when a slip was forgiven: the title rules below go by it too.
   const instead = "instead" in ranked ? ranked.instead ?? null : null;
@@ -1088,10 +1088,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const nowNew = useNowNew({ on: (scope === "all" || scope === "views") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted, standalone, q, actions, all, usage, quick });
   const groups = useMemo((): PaletteGroup[] => nowNew(((): PaletteGroup[] => {
     const set = { keep: alias ? 1 : 0, all: scope === "all" };
-    if (alias) return placeGlanceplaceSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, "Alias"), quick, q, 1), glance.glance, glance.items, 1q, set);
+    if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, "Alias"), quick, q, 1), q, set), glance.glance, glance.items, 1);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
-    return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlanceplaceSettings(placeQuickAdd(listed, quick, q), glance.glance, glance.itemsq, set);
-  })()), [listed, alias, askedFor, every, q, quick, glancenowNewscope]);
+    return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(listed, quick, q), q, set), glance.glance, glance.items);
+  })()), [listed, alias, askedFor, every, q, quick, glance, nowNew, scope]);
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
@@ -2018,8 +2018,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   const quickCur = quickOf(cur);
-  const dayCur = glanceOfsettingCur = settingOf(cur);
-  const footVerb = quickCur ? quickVerb(quickCur) : dayCur ? glanceVerb(dayCur) :nowNewVerbsettingCur ? settings.verbisAnswerRow(cur) ?? ("open "answer" :
+  const dayCur = glanceOf(cur);
+  const settingCur = settingOf(cur);
+  const footVerb = quickCur ? quickVerb(quickCur) : dayCur ? glanceVerb(dayCur) : settingCur ? settings.verb(cur) ?? "open" : isAnswerRow(cur) ? "answer" : nowNewVerb(cur) ?? (
     (cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")) && whereTextGoes() ? "put it in"
     : answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
       ? "copy"
