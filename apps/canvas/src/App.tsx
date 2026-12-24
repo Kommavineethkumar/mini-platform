@@ -6,14 +6,16 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, parseIntentBack, serveWorkHere, sourceView, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type MiniSidebar, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
 import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, armTrailSendOff, trailSendOff, useCollabRoom, useDoorway, useTrailHere, withTrail, withTrailFrom, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
-import { wantsChat } from "./chat";
+import { mentionIn, wantsChat } from "./chat";
+import { useAsks } from "./useAsks";
+import { namesHere, useBoardSince } from "./useBoardSince";
 import type { WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import { FEEDBACK_ROOM, tally, threads, type Note } from "./feedback";
 import { collabScopeKey, type CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
-import { frameOf, layerName, pinTally, shapeName, } from "./review";
+import { frameOf, frameTitle, layerName, pinTally, shapeName, } from "./review";
 import { deletedWords, landedWords, movedWords, orderedOut, orderWords, tidiedWords, travelWords } from "./boardSay";
 import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
@@ -31,6 +33,7 @@ import {
 } from "./model";
 import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
 import { STARTERS, clearMiddle, starterOps, starterRoom, starterSize, type StarterId } from "./starters";
+import { useStartWith } from "./startWith";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
 import { setShapeUnder } from "./handleHover";
@@ -294,7 +297,12 @@ export function App() {
   const setReviewOpen = (on: boolean) => (on ? only("review") : setReviewOpenState(false));
   const [composeRequest, setComposeRequest] = useState(0);
   // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
-  useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
+  const [arrival, setArrival] = useState(() => { try { const message = mentionIn(mini.view.params); return message ? { message, n: 1 } : null; } catch { return null; /* not hosted yet */ } });
+  useEffect(() => mini.on("command", (c) => {
+    const { args } = c as { args?: unknown }, message = mentionIn(args);
+    if (wantsChat(args)) setChatOpen(true);
+    if (message) setArrival((a) => ({ message, n: (a?.n ?? 0) + 1 }));
+  }), []);
   /** Living seams (labs): what "Go to where it came from" does here (set each render below, once the board helpers exist). */
   const seamActs = useRef<(params: unknown) => Promise<void>>(async () => {});
   /** Living seams (labs): a quote put on the board, and the seam's Undo of one (set each render below). */
@@ -320,6 +328,8 @@ export function App() {
   const surfaceShow = useRef<(params: unknown) => void>(() => {});
   /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
   const linkOpen = useRef<(params: unknown) => void>(() => {});
+  /** "Start a brainstorm" (startWith.ts): set below, once the board helpers exist. */
+  const startAsked = useRef<(params: unknown) => void>(() => {});
   /** Update from the session (sessionUpdate.ts): set below, once New cards from the session exists. */
   const inStepHint = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
@@ -333,6 +343,7 @@ export function App() {
     surfaceShow.current(args);
     void seamActs.current(args);
     linkOpen.current(args);
+    startAsked.current(args);
     inStepHint.current(args);
     if (!sentActs.current(args, false)) void arrivalActs.current(args);
   }), []);
@@ -616,10 +627,16 @@ export function App() {
   // Tag a bot on the board (Labs, off by default): with the switch off this is inert.
   const tagBotsSwitch = useTagBotsSwitch(mini);
   const frameNameRef = useRef<(id: ShapeId) => string>(() => "a frame");
+  const askNames = useRef<string[]>([]);
   const tagBots = useBoardBots({
     on: tagBotsSwitch, mini, room: feedback.room, entries: fs.entries, me, kv, frameName: (id) => frameNameRef.current(id),
-    board: (frame, pinned) => frameBoard(store.current, frame, pinned),
+    board: (frame, pinned) => frameBoard(store.current, frame, pinned), people: () => askNames.current,
   });
+  const asks = useAsks({
+    room: feedback.room, scope: copyBoard ? undefined : room?.scope, views, me, chat, request, bots: tagBots.bots, arrival,
+    frameName: (id) => frameTitle(store.current.doc.get(id), frameNameRef.current(id)), go: (frame) => { if (frame) showFrame(frame); else setSelection([]); setFeedbackOpen(true); },
+  });
+  askNames.current = Array.isArray(asks?.people) ? asks.people.map((x) => x.label) : [];
   const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
   const reviewMod = useLazyPanel(loadReviewPanel, reviewOpen && reviewOn);
   // Review round's next version: the board's lineage of versions, and the one draft this device is waiting on or holding.
@@ -1830,6 +1847,7 @@ export function App() {
   });
   // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.
   useBoardViews({ room, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", vpRef, setViewport, fit });
+  startAsked.current = useStartWith({ ready: !!room && roomBoard === copyBoard && rs.status === "live" && !past.open, count, readOnly, start: startLayout });
   const nav = useNavigation({
     boardOffline: rs.status === "offline",
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
@@ -2412,6 +2430,15 @@ export function App() {
     },
     watch: [vp, store.current.doc],
   });
+  // Since you last looked (useBoardSince.tsx): what teammates did on the team's own board while the person was away.
+  const boardSince = useBoardSince({
+    board: team && copyBoard === null ? newsBoard : null, me, kv, stand: { shapes: rs.entries, notes: fs.entries, timeline: past.timeline },
+    whole: (fs.status === "live" || fs.status === "offline" || !!feedback.error) && !past.reading, blocked: past.open || nav.presenting,
+    ...namesHere({ names: chat.names, peers: rs.peers, notes: fs.entries, scope: room?.scope, request }),
+    layout: () => ({ doc: store.current.doc, tree: store.current.tree, bounds: (id) => store.current.bounds(id), frameName: (id) => frameTitle(store.current.doc.get(id), frameName(id)) }),
+    show: (b) => { const s = stageRef.current, width = s?.clientWidth ?? 0, height = s?.clientHeight ?? 0; if (width && height) easeTo(fitViewport(b, { width, height, pad: 96, zoomMin: ZOOM_MIN, zoomMax: 1 })); },
+    halo: (ids) => halo(ids, true), say, read: (thread) => asks?.open(thread), back: () => canvasRef.current?.focus({ preventScroll: true }),
+  });
   const haloStop = useRef<() => void>(() => {});
   const showSince = () => {
     const shown = sketchSince.current();
@@ -2899,6 +2926,7 @@ export function App() {
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
         : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
+      asks={asks} boardSince={boardSince}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void sendWords("agent")} saveToNotes={(scope) => void sendWords("notes", scope)}
       pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape }}

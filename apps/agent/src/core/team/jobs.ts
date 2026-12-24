@@ -4,6 +4,7 @@ import { clearRoom, type CopyRoom, LEFT, LOOK_ONLY, OFFLINE, type OpenRoom, send
 import type { Device, Mine } from "./device";
 import { chatRows, checkChat, cleanLine, cleanText, copyRoom, encodeCopy, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
 import { redactSecrets } from "../memory/safety";
+import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, MAX_PICKS, OPEN_EACH, type Reply, staleAsks } from "./asks";
 import { checkDoing, type Doing, type DoingState, staleDoing } from "./now";
 import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
@@ -318,4 +319,67 @@ export async function removePrompt(room: ListRoom, me: Person, role: string | un
   const row = promptAt(room, id);
   if (!mayRemove(row.value as TeamPrompt, me.id, role)) throw new ShareProblem("Only the person who shared this can remove it.");
   await changeNow(room, signal, { op: "del", id, ifSeq: row.seq ?? 0 });
+}
+
+// ------------------------------------------------------------------ questions to the team
+
+const HOLDS_KEY = "This looks like it holds a password or key. Take it out, then try again.";
+const ASK_GONE = "This question is no longer there.";
+const askAt = (room: ListRoom, id: string) => {
+  const row = room.get(id);
+  if (!row || !id.startsWith("q") || checkAsk(id, row.value) !== null) throw new ShareProblem(ASK_GONE);
+  return { row, ask: row.value as Ask };
+};
+const roomy = (e: unknown) => codeOf(e) === "collab_too_large" ? new ShareProblem("There is no room for more here right now. Close a question first, then try again.") : e;
+
+/** Put a question to the team. Its choices go as they are; the words are what the person left in the box. */
+export async function askTeam(room: ListRoom, me: Person, q: { text: string; choices?: readonly string[]; many?: boolean }, at = Date.now()): Promise<Ask> {
+  ready(room);
+  const text = cleanText(q.text), choices = (q.choices ?? []).slice(0, MAX_PICKS).map((c) => cleanLine(c, CHOICE_CHARS));
+  if (!text) throw new ShareProblem("Write the question first.");
+  if (text.length > ASK_CHARS) throw new ShareProblem("This is too long. Shorten it and try again.");
+  if (redactSecrets([text, ...choices].join("\n")).count) throw new ShareProblem(HOLDS_KEY);
+  if (asksOf(room.entries() as Row[], at).filter((a) => a.by.id === me.id && a.closed === undefined).length >= OPEN_EACH) throw new ShareProblem(`You have ${OPEN_EACH} questions waiting. Close one to ask another.`);
+  const value: Ask = { v: 1, id: `q${newToken()}`, by: { id: me.id, name: me.name }, at, text, ...(choices.length ? { choices, ...(q.many ? { many: true as const } : {}) } : {}) };
+  if (checkAsk(value.id, value) !== null) throw new ShareProblem("This question can't be shared.");
+  await add(room, value.id, value).catch((e) => { throw roomy(e); });
+  return value;
+}
+
+/** Answer a teammate's question, or change the answer given before. The asker decides what to tell their agent. */
+export async function answerAsk(room: ListRoom, me: Person, askId: string, a: { picks?: readonly number[]; text?: string }, signal: AbortSignal, at = Date.now()): Promise<void> {
+  ready(room);
+  const { ask } = askAt(room, askId), text = cleanText(a.text ?? ""), picks = [...(a.picks ?? [])];
+  if (ask.by.id === me.id) throw new ShareProblem("This is your own question.");
+  if (ask.closed !== undefined) throw new ShareProblem(`${ask.by.name} has closed this question.`);
+  if (!text && !picks.length) throw new ShareProblem(ask.choices ? "Pick a choice or write an answer." : "Write an answer first.");
+  if (text.length > ANSWER_CHARS) throw new ShareProblem("This is too long. Shorten it and try again.");
+  if (redactSecrets(text).count) throw new ShareProblem(HOLDS_KEY);
+  const before = asksOf(room.entries() as Row[], at).find((x) => x.id === askId)?.replies.find((r) => r.by.id === me.id), row = before && room.get(before.id);
+  const id = before?.id ?? `r${newToken()}`, value: Reply = { v: 1, id, ask: askId, by: { id: me.id, name: me.name }, at, ...(picks.length ? { picks } : {}), ...(text ? { text } : {}) };
+  if (checkAsk(id, value) !== null) throw new ShareProblem("This answer can't be sent.");
+  await (row ? changeNow(room, signal, { op: "set", id, value, ifSeq: row.seq ?? 0 }) : add(room, id, value)).catch((e) => { throw roomy(e); });
+}
+
+/** The asker has what they needed. It stays for a day, closed, for those who answered. */
+export async function closeAsk(room: ListRoom, me: Person, id: string, signal: AbortSignal, at = Date.now()): Promise<void> {
+  ready(room);
+  const { row, ask } = askAt(room, id);
+  if (ask.by.id !== me.id) throw new ShareProblem("Only the person who asked can close this.");
+  if (ask.closed === undefined) await changeNow(room, signal, { op: "set", id, value: { ...ask, closed: Math.max(at, ask.at) }, ifSeq: row.seq ?? 0 });
+}
+
+/** Take a question off the list with everything answered to it. */
+export async function removeAsk(room: ListRoom, me: Person, role: string | undefined, id: string, signal: AbortSignal): Promise<void> {
+  ready(room);
+  const { row, ask } = askAt(room, id);
+  if (!mayRemove(ask, me.id, role)) throw new ShareProblem("Only the person who asked can remove this.");
+  await changeNow(room, signal, { op: "del", id, ifSeq: row.seq ?? 0 });
+  await dropAll(room, room.entries().filter((r) => (r.value as { ask?: unknown } | null)?.ask === id).map((r) => r.id));
+}
+const dropAll = async (room: ListRoom, ids: readonly string[]) => {
+  for (let i = 0; i < ids.length; i += 50) await room.batch(ids.slice(i, i + 50).map((id) => ({ op: "del" as const, id }))).catch(() => {});
+};
+export async function sweepAsks(room: ListRoom, me: Person, now = Date.now()): Promise<void> {
+  if (!room.readOnly && room.status === "live") await dropAll(room, staleAsks(room.entries() as Row[], me.id, now).slice(0, 100));
 }
