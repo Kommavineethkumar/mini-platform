@@ -482,6 +482,12 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .nb { display: flex; flex-direction: column; gap: var(--sp-2); }
 .nb-tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding-top: var(--sp-1); }
 .ag-find-kbd { padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-micro); line-height: 1.6; }
+/* The week, a column a day across the whole card: its bar and its name share the column, so they line up at any width. */
+.tasks-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); height: 76px; }
+.tasks-days > span { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--sp-1); min-width: 0; }
+.tasks-days i { display: block; width: min(28px, 70%); max-height: calc(100% - 1.4em - var(--sp-1)); border-radius: var(--r-xs) var(--r-xs) 0 0; background: var(--ink); opacity: .55; }
+.tasks-days .today i { background: var(--agent); opacity: 1; }
+.tasks-days small { flex: none; width: 100%; padding-top: var(--sp-1); border-top: 1px solid var(--hair); text-align: center; font-size: var(--fs-micro); color: var(--muted); }
 .tasks-count { min-width: 18px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); text-align: center; line-height: 1.6; }
 .tasks-picks { display: inline-flex; gap: var(--sp-1); margin-left: auto; flex-wrap: wrap; }
 .pb-find { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }

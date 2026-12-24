@@ -2,7 +2,7 @@
 // AGT-11: the header's "7-day use", Remove (with Undo) on a queued row, opening a run in a pane with the shell's Undo
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 // AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
-import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago, textPx } from "@mini/kit";
+import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago, textPx } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
@@ -40,12 +40,17 @@ function Group({ title, sub, label, count, tools, children }: { title: string; s
 function Usage({ s }: { s: UiState }) {
   const { days, totals, readError } = s.tasks;
   const today = days.length - 1;
+  const most = Math.max(1, ...days.map((d) => d.runs));
   return (
     <Group title={readError ? "Last loaded 7-day usage" : "Last 7 days"} label="tasks-last-7" sub={`${totals.runs} run${totals.runs === 1 ? "" : "s"} · ${kTokens(totals.input + totals.output)} tokens (${kTokens(totals.input)} in, ${kTokens(totals.output)} out)`}>
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-      <Bars values={days.map((d) => d.runs)} width={280} height={54} highlight={today} />
-      <div style={{ display: "flex", gap: "var(--sp-05)", width: 280 }} aria-hidden="true">
-        {days.map((d) => <span class="muted" style={{ flex: 1, textAlign: "center", fontSize: "var(--fs-micro)" }}>{dayLabel(d.day)}</span>)}
+      <div class="tasks-days" aria-hidden="true">
+        {days.map((d, i) => (
+          <span key={d.day} class={i === today ? "today" : undefined} title={`${dayLabel(d.day)}: ${d.runs} run${d.runs === 1 ? "" : "s"}`}>
+            <i style={{ height: `${d.runs ? Math.max(8, Math.round((d.runs / most) * 100)) : 0}%` }} />
+            <small>{dayLabel(d.day)}</small>
+          </span>
+        ))}
       </div>
       <table class="visually-hidden">
         <caption>Runs and tokens per day</caption>
