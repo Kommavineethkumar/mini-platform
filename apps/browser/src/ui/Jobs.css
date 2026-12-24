@@ -1,0 +1,34 @@
+/* Jobs from the address field (Jobs.tsx): the card under the page, and the Answers page. Tokens only. */
+.job-strip { flex: none; display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); background: var(--wash); font-size: var(--fs-body); container: job / inline-size; animation: job-in var(--dur-fast) var(--ease); }
+@keyframes job-in { from { opacity: 0; transform: translateY(6px); } }
+.job-mark { flex: none; width: 24px; height: 24px; border-radius: var(--r-round); display: grid; place-items: center; color: var(--agent-ink); background: var(--agent-wash); }
+.job-strip[data-state="done"] .job-mark { color: var(--ok-ink); background: var(--fill2); }
+.job-strip[data-state="failed"] .job-mark { color: var(--danger-ink); background: var(--fill2); }
+.job-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.job-strip .job-ask { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); line-height: 24px; }
+/* Once there is an answer it is what is read, and the question is its caption. */
+.job-strip:where([data-state="done"], [data-state="failed"]) .job-ask { font-weight: 400; font-size: var(--fs-sm); color: var(--muted); }
+.job-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--ink); max-width: 80ch; }
+.job-strip .job-answer { max-height: min(30vh, 240px); overflow-y: auto; }
+.job-problem { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.job-pages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); }
+.job-page { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; max-width: 220px; padding: 0 var(--sp-2) 0 var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; cursor: pointer; }
+.job-page:hover { background: var(--hover); }
+.job-page:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.job-page > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
+.job-list ul { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.job-item { display: flex; flex-direction: column; gap: var(--sp-2); padding-block: var(--sp-4); border-block-end: 1px solid var(--hair); }
+.job-item:last-child { border-block-end: 0; }
+.job-item .job-acts { margin-inline-start: calc(-1 * var(--sp-2)); }
+.job-top { display: flex; align-items: baseline; gap: var(--sp-3); font-size: var(--fs-sm); }
+.job-top .job-ask { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.job-top .muted { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 519px) {
+  .job-strip { flex-wrap: wrap; }
+  .job-main { flex-basis: calc(100% - var(--sp-10)); }
+  .job-strip .job-acts { flex-basis: 100%; justify-content: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) { .job-strip { animation: none; } }
+@media (forced-colors: active) { .job-strip, .job-page { border: 1px solid CanvasText; } }

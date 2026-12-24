@@ -285,6 +285,7 @@ const STARTER_WORDS: Record<string, string> = {
   replay: "Replay of an earlier trigger",
   playground: "Tried out in the bot's settings",
   test: "Run as a test",
+  addressbar: "Asked from the Browser's address bar",
 };
 
 /**

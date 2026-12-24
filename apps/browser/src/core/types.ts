@@ -318,6 +318,8 @@ export const KV = {
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
   details: "browser.details",
+  /** Jobs from the address field (jobs.ts): what the person asked Mini to do on the web, the answers and the pages they came from. Never from private tabs; no agent action reads it. */
+  jobs: "browser.jobs",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**

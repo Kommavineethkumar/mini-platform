@@ -427,6 +427,24 @@ it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the foote
   expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: words, row: { kind: "ask", title: `Ask Mini: ${words}`, url: "", label: "Ask Mini", enter: true }, alt: false, meta: false });
 });
 
+it("a job row says Return starts it and that it runs in the background, and Return hands the row back", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const words = "find the ferry times for Sunday";
+  const job = { kind: "job", title: `Let Mini do it: ${words}`, url: "", label: "In the background" };
+  suggestRows = [{ kind: "search", title: words, url: "https://s.test/?q=ferries", label: "Search the web", enter: true }, job];
+  act(() => { input.value = words; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) go/);
+  // Return keeps its meaning until the person moves to the job.
+  for (let i = 0; i < 2 && !/start it/.test(must(q(".bb-foot")).textContent ?? ""); i++) act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) start it/);
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(must(calls("toolbar.commit").at(-1)).args).toMatchObject({ text: words, row: job, meta: false });
+});
+
 it("leaves modified arrows to text editing in the hosted address instead of selecting history", async () => {
   show({ mode: 1, items: [web] });
   publish("b1", state({ tabId: "current" }));

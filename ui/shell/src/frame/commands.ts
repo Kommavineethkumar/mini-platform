@@ -235,6 +235,11 @@ export const COMMANDS: Record<string, () => void> = {
     const f = frontBrowserView();
     if (f) { void notifyView(f.id, "browser.findInTabs"); focusFrontView(); }
   },
+  /** Answers: what the person asked Mini to do from the Browser's address bar, and what it found. Nothing happens when no Browser is in front. */
+  "browser.answers": () => {
+    const f = frontBrowserView();
+    if (f) notifyView(f.id, "browser.answers");
+  },
   /** Reopen closed window (⌥⇧⌘T): the Browser opens a new window on the tab that was in front in the window closed last. Nothing happens when no Browser is in front. */
   "browser.reopenWindow": () => {
     const f = frontBrowserView();
@@ -396,6 +401,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "browser.agentStorage", title: "Agent storage", sub: "See what agents saved for this site", keywords: ["agents", "agent", "storage", "saved", "site", "notes", "remember", "memory", "data", "browser"], icon: "agent", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+K" },
   // Find in all tabs: listed only while the Browser is in front, since it searches that view's tabs.
   { name: "browser.findInTabs", title: "Find in all tabs", sub: "Search the pages you have open for a word or phrase", keywords: ["find", "search", "tabs", "pages", "word", "phrase", "text", "all", "every", "open", "browser"], icon: "search", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+F" },
+  // Answers: listed only while the Browser is in front, whose page they are.
+  { name: "browser.answers", title: "Answers", sub: "What you asked Mini to look up from the address bar", keywords: ["answers", "answer", "job", "jobs", "background", "found", "look up", "asked", "mini", "browser"], icon: "agent", available: () => !!frontBrowserView() },
   // Reopen closed window: listed only while the Browser is in front, since the answer needs a Browser view.
   { name: "browser.reopenWindow", title: "Reopen closed window", sub: "Bring back the window you just closed", keywords: ["window", "reopen", "closed", "restore", "undo", "browser"], icon: "window", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+Shift+T" },
   // Print page or save as PDF: listed only while the Browser is in front. The Browser answers in plain words where its engine cannot print (no key is shown: ⌘P only reaches the Browser while its own view has focus).
