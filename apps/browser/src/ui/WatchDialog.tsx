@@ -77,12 +77,13 @@ function usePostsNow(url: string, wanted: boolean, now: PageNow | null, tabId: s
 
 function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   useOcclusion(true, "watch-page");
+  // "Follow this site" has said already what to look for. Any other words make it a watch of the page.
   const [address, setAddress] = useState(given ? "" : watch?.url ?? "");
   const typedUrl = useSettled(address, ADDRESS_MS);
   const url = given || normalizeWebUrl(typedUrl.trim()) || "";
   /** The address as it stands in the field: a press right after the last key must not save the one before. */
   const to = given || normalizeWebUrl(address.trim()) || "";
-  const [ask, setAsk] = useState(watch?.ask ?? startAsk ?? "");
+  const [ask, setAsk] = useState(watch?.ask ?? startAsk ?? ""), follows = !watch && startAsk === NEW_POSTS && ask === NEW_POSTS;
   /** Which size, or which of the page's prices, the person means. */
   const [held, setHeld] = useState<ShopState>({ ...(watch?.shop?.size ? { size: watch.shop.size } : {}), ...(watch?.shop?.pick ? { pick: watch.shop.pick } : {}) }), picked = !!(held.size || held.pick);
   const [every, setEvery] = useState(String(watch?.every ?? 60));
@@ -109,7 +110,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
 
   const box = useRef<HTMLDivElement>(null), words = () => box.current?.querySelector("textarea");
   // The words are what the form is for; an address that is still missing comes first.
-  useLayoutEffect(() => { if (given) words()?.focus(); }, []);
+  useLayoutEffect(() => { if (given) (words() ?? box.current?.closest("[role=dialog]")?.querySelector<HTMLElement>(".btn.primary"))?.focus(); }, []);
   const put = (next: string) => {
     setAsk(next); setError("");
     requestAnimationFrame(() => { const el = words(), to = next === SAYS_START ? next.length - 1 : next.length; el?.focus(); el?.setSelectionRange(...(amountIn(next) ?? [to, to] as const)); });
@@ -148,12 +149,12 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   const paces = PACES.some(([v]) => v === every) ? PACES : [...PACES, [every, sentence(everyWords(Number(every)).replace(/^every /, ""))] as const];
   const end = days ? Date.now() + Number(days) * DAY : watch?.until ?? 0;
   return (
-    <Dialog title={watch ? "Edit watch" : given ? "Watch this page" : "Watch a page"} width={440} onClose={close} typed={[address, ask, every, at, once, heard, days, allow]} class="wd"
+    <Dialog title={watch ? "Edit watch" : follows ? "Follow this site" : given ? "Watch this page" : "Watch a page"} width={440} onClose={close} typed={[address, ask, every, at, once, heard, days, allow]} class="wd"
       footer={<>
         {watch && <Button kind="danger" disabled={busy} onClick={() => void remove()}>Remove</Button>}
         <span style={{ flex: 1 }} />
         <Button disabled={busy} onClick={close}>Cancel</Button>
-        <Button kind="primary" disabled={busy || stopped} onClick={() => void save()}>{watch ? "Save" : "Watch page"}</Button>
+        <Button kind="primary" disabled={busy || stopped} onClick={() => void save()}>{watch ? "Save" : follows ? "Follow" : "Watch page"}</Button>
       </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter in the words presses the button in the footer */}
       <div ref={box} class="wd-form" onKeyDown={(e) => {
@@ -165,13 +166,13 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
           ? <PageRow url={given} title={name} part={watch?.part && partName(watch)} />
           : <Field label="Address of the page" value={address} onInput={setAddress} placeholder="example.com/tickets" error={typedUrl.trim() && !url ? "That isn’t the address of a web page." : undefined} />}
 
-        <div>
+        {!follows && <div>
           <TextArea label="What should Mini look for?" value={ask} onInput={(v) => { setAsk(v); setError(""); }} rows={2} maxLength={ASK_MAX} disabled={busy} placeholder="Leave empty for anything new" />
           {!ask && <ChipGroup label="Ways to start" class="wd-chips">
             {starters(now).filter((s) => s !== ANY_CHANGE).map((s) => <Chip key={s} size="sm" onClick={() => put(s)}>{s}</Chip>)}
             <Chip size="sm" onClick={() => put(SAYS_START)}>When it says certain words</Chip>
           </ChipGroup>}
-        </div>
+        </div>}
 
         {watch?.lastOkAt !== undefined && isShopRule(watch.rule) && <PriceHistory watch={watch} />}
         <Now page={page} onSigned={signed} busy={posts.looking ? "Looking for the posts of this site…" : ""} hint={shown} onChoose={(s) => { setHeld(s); setError(""); refocus("textarea"); }} onAgain={picked && isShopRule(rule) ? () => { setHeld({}); refocus(".wd-choices button"); } : undefined} stale={said !== ask} editing={!!watch} model={model} onPick={put}
@@ -196,7 +197,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
               <span class="lbl" aria-hidden="true">How often</span>
               <Segmented kind="choice" label="How often" value={tellOnce ? "once" : "each"} onChange={(v) => setOnce(v === "once")} items={[{ value: "once", label: "Once" }, { value: "each", label: "Every time" }]} />
             </div>
-            {signed && !(page.state === "trouble" && page.signIn) && <div class="wd-when"><Button size="sm" icon="lock" onClick={signed}>Use my sign-in…</Button><p class="muted">For a page that shows you more than a visitor. Mini reads it in your open tab.</p></div>}
+            {signed && !follows && !(page.state === "trouble" && page.signIn) && <div class="wd-when"><Button size="sm" icon="lock" onClick={signed}>Use my sign-in…</Button><p class="muted">For a page that shows you more than a visitor. Mini reads it in your open tab.</p></div>}
             <Select label="Stop after" value={days} onChange={setDays} options={[...(watch ? [{ value: "", label: `As it is: ${dayWords(watch.until, Date.now())}` }] : []), ...LASTS.map(([value, label]) => ({ value, label }))]} />
           </div>
         </Disclosure>

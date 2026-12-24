@@ -35,8 +35,10 @@ function asked(w: Pick<Watch, "rule" | "ask" | "part">): string {
 }
 export const sentence = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
 
-/** "every day at 08:00", as a watch keeps it, with the time the way the person's clock says it. */
-export const whenSaid = (when: string): string => when.replace(/\b(\d\d):(\d\d)$/, (_, h, m) => new Date(2000, 0, 1, Number(h), Number(m)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+/** "08:00", as it is kept, the way the person's clock says it. */
+export const clockWords = (clock: string): string => new Date(2000, 0, 1, Number(clock.slice(0, 2)), Number(clock.slice(3))).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+/** "every day at 08:00" with that time. */
+export const whenSaid = (when: string): string => when.replace(/\b\d\d:\d\d$/, clockWords);
 
 /** "Today at 14:05", "Tomorrow", "3 March", "3 March 2027": a day a person can place. */
 export function dayWords(at: number, now: number, time = false): string {

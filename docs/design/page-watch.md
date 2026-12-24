@@ -322,7 +322,7 @@ months.
 
 **The list** has four groups, and a heading only when there is more than one: Can't be checked, Watching, Paused, Finished. A row says what
 is waited for and how often, and how it goes; the page's own words stand in quotes. Each row has one button, for the one thing to do
-about it: Pause, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
+about it: See changes once something changed, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
 A check never moves a row. A search comes with more than eight.
 
 **Changes over time**, in each row's menu, is how that page has changed: a timeline in words, any two versions compared, and what is kept

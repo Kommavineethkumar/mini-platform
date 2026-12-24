@@ -4,14 +4,12 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Empty, Field, IconButton, PageHead, SettingRow, Toggle, ago, useDelayed, useListMotion } from "@mini/kit";
 import { QUIET_FROM, QUIET_TO, SUMMARY_AT, isClock, isQuietClock, summaryClock, type UpdatePrefs } from "../core/updateSummary";
 import { followPageUpdates, loadPageUpdates, markSeen, pageUpdates, saveUpdatePrefs, setRightAway, updatePrefs, type PageUpdate } from "../pageUpdates";
+import { clockWords } from "../watch/core/list";
 import { newWords } from "../watch/posts/words";
 import { openWatchHistory } from "../watchPages";
 import { SiteTile, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import "./PageUpdates.css";
-
-/** "9:00 AM" or "09:00", as this computer writes it. */
-export const clockWords = (clock: string): string => new Date(2000, 0, 1, Number(clock.slice(0, 2)), Number(clock.slice(3))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** The person's choices in one line, so the times are known without opening them. */
 export function timesWords(p: UpdatePrefs): string {
