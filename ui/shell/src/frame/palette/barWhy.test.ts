@@ -2,6 +2,7 @@
 import { enterWord } from "@mini/kit";
 import { describe, expect, it } from "vitest";
 import type { PaletteItem } from "../../state/rank";
+import { ALIAS_GROUP_KEY } from "../picker/rows";
 import { OWN_GROUP_KEY } from "./bar";
 import { ANSWERS_GROUP_KEY } from "./barAnswers";
 import { SELECTION_GROUP_KEY } from "./barRows";
@@ -102,5 +103,11 @@ describe("an ordinary word for a thing", () => {
     const browser: PaletteItem = { id: "app:dev.mini.browser", kind: "app", title: "Browser" };
     expect(whyHere(browser, { query: "web", first: true })).toEqual(['"web" is another word for it.']);
     expect(whyHere(browser, { query: "browser", first: true })[0]).toMatch(/^What you typed spells its name/);
+  });
+});
+
+describe("a word of the person's own", () => {
+  it("is the reason, for a command and for a found thing alike", () => {
+    for (const kind of ["app", "note"] as const) expect(whyHere({ id: "x", kind, title: "Q3 plan" }, { query: "zed", first: true, groupKey: ALIAS_GROUP_KEY })).toEqual(["What you typed is your own word for it, so it comes first."]);
   });
 });

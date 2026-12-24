@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const by = { id: "asha", name: "Asha" };
 const fx = vi.hoisted(() => ({
   rooms: new Map<string, unknown>(), kind: "workspace" as "workspace" | "personal", canWrite: true,
-  shown: [] as unknown[], open: undefined as ((key: string) => unknown) | undefined,
+  shown: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => unknown) | undefined,
 }));
 const scope = vi.hoisted(() => () => ({
   kind: fx.kind, key: "k", label: { workspace: "Studio" }, self: { id: "me", name: "Priya" }, role: fx.canWrite ? "member" : "viewer",
@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async original => ({
   ...(await original<object>()),
   mini: {
     collab: { scope, onScope: () => () => {}, room: async (name: string) => fx.rooms.get(name) ?? fx.rooms.get("*") },
-    shared: { show: (item: unknown) => { fx.shown.push(item); }, onOpen: (cb: (key: string) => unknown) => { fx.open = cb; return () => { fx.open = undefined; }; } },
+    shared: { show: (item: unknown) => { fx.shown.push(item); }, did: (words: string) => { fx.did.push(words); }, onOpen: (cb: (key: string) => unknown) => { fx.open = cb; return () => { fx.open = undefined; }; } },
     onViewParams: () => () => {}, activeInterval: () => () => {}, settings: {}, on: () => () => {}, request: async () => [],
     kv: { get: async () => undefined, set: async () => {} }, ui: { setTitle: () => {}, openView: () => {} },
   },
@@ -53,7 +53,7 @@ const mount = async () => {
 const send = async (key: string) => { await act(async () => { await fx.open?.(key); }); await flush(); };
 const session = () => root.querySelector("main.session");
 const named = () => fx.shown.at(-1);
-beforeEach(() => { root = document.body.appendChild(document.createElement("div")); fx.rooms.clear(); fx.shown.length = 0; fx.kind = "workspace"; fx.canWrite = true; });
+beforeEach(() => { root = document.body.appendChild(document.createElement("div")); fx.rooms.clear(); fx.shown.length = 0; fx.did.length = 0; fx.kind = "workspace"; fx.canWrite = true; });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
 
 it("opens a teammate's session from the list, names it, and follows a rename", async () => {
@@ -112,4 +112,23 @@ it("waits for the list to take a new session, and keeps the name while a rename 
   expect(sharedSessionOf(at("New", true), true, taken)).toBeNull();
   expect(sharedSessionOf(at("New"), true, taken)).toEqual({ key: "s-new", title: "New" });
   expect(sharedSessionOf(at("Newer", true), true, taken)).toEqual({ key: "s-new", title: "Newer" });
+});
+
+it("tells the team that cards were added, once the board has them and never what they say", async () => {
+  await mount();
+  await send("s-plan");
+  const board = fx.rooms.get("*") as ReturnType<typeof room>;
+  const field = root.querySelector<HTMLTextAreaElement>(".lane-add textarea");
+  if (!field) throw new Error("no field for a card");
+  const put = async (words: string) => {
+    await act(async () => { field.value = words; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await flush();
+  };
+  board.update.mockRejectedValueOnce(new Error("no answer"));
+  await put("Not kept");
+  expect(fx.did).toEqual([]);
+  await put("Somewhere by the sea");
+  expect(board.update).toHaveBeenCalledTimes(2);
+  expect(fx.did).toEqual(["added cards"]);
 });

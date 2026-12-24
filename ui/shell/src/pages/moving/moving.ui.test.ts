@@ -51,7 +51,7 @@ async function pick(html = FILE, name = "bookmarks.html") {
 describe("Moving day", () => {
   it("is a lab: off, the page points to Settings, Labs", async () => {
     act(() => render(h(MovingPage, props), root));
-    expect(root.textContent).toContain("Moving day is a lab");
+    expect(root.textContent).toContain("“Move in from another browser” is a lab");
     act(() => { button("Open Labs")!.click(); });
     expect(props.navigate).toHaveBeenCalledWith("settings", { section: "labs" });
     expect(invoke).not.toHaveBeenCalled();

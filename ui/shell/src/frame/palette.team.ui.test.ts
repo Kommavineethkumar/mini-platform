@@ -7,6 +7,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { SHARED_PARAM } from "@mini/types/sharedItem";
+import { FOUND_WORDS_KEY, foundWords } from "../state/foundWords";
 import { closeDiscussions, discussionSheet, resetDiscussionsForTests } from "../state/itemDiscussions";
 import { labBar } from "../state/labSignals";
 import { __resetPeopleHereForTests, wirePeopleHere } from "../state/peopleHere";
@@ -79,7 +80,7 @@ const opened = () => layout.value.items.map((i) => [i.appId, (i.params as Record
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { headers: { "content-type": "application/json" } })));
   Object.assign(portal, { rooms: {}, asked: [], down: false });
-  localStorage.clear(); copied = []; sent.length = 0; toasts.value = []; labBar.value = false;
+  localStorage.clear(); foundWords.value = []; copied = []; sent.length = 0; toasts.value = []; labBar.value = false;
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
   (window as unknown as { ipc?: unknown }).ipc = { postMessage: (m: string) => { sent.push(JSON.parse(m)); } };
   apps.value = [app(CANVAS, "Canvas"), app(BOARD, "Board")] as never;
@@ -119,7 +120,10 @@ describe("a team's item in the launcher", () => {
     expect(words(only("Launch plan")).all).toContain("Canvas · Priya has it open");
     await search("priya");
     expect(called("Launch plan")).toEqual([]);
-    expect(words(only("Go to Priya")).all).toContain("Launch plan in Canvas");
+    expect(called("Go to Priya")).toEqual([]);
+    expect(words(only("Priya")).all).toContain("Launch plan in Canvas");
+    await pick("Priya"); await key("k", { ctrlKey: true });
+    expect(menu().filter((m) => m.includes("Launch plan"))).toHaveLength(1);
   });
 
   it("has Discuss and Copy link in its Actions menu", async () => {
@@ -178,6 +182,15 @@ describe("its place in the list", () => {
     expect(menu().join()).toContain("Mark");
     // A task the team's lists do not have is the Board's own row, as before.
     await key("Escape"); expect(words(only("Launch party")).all).not.toContain("With your team");
+  });
+
+  it("is the row of the person's own word for it, when that was typed", async () => {
+    foundWords.value = [{ ws: "acc/ws", id: "task:42", kind: "task", title: "Launch checklist", appId: BOARD, ref: "42", at: 1, n: 1, word: "launch" }];
+    localStorage.setItem(FOUND_WORDS_KEY, JSON.stringify(foundWords.value));
+    onShelf("task:42", "Launch checklist", BOARD);
+    await show(); await search("launch");
+    only("Launch checklist"); expect(words(must(options()[0])).title).toBe("Launch checklist");
+    expect(root.querySelector("#pal-list")?.textContent).toContain("Your own word");
   });
 
   it("is one row when an app that lists its own things found it too", async () => {

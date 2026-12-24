@@ -31,7 +31,7 @@ export const teamPlace = signal<{ name: string; project: boolean; readOnly: bool
 /** Which list the Read later page shows. "team" counts only while there is a team. */
 export const laterSide = signal<"mine" | "team">("mine");
 /** What the dialog is asked to add or change. */
-export const teamAsk = signal<{ offer: Offer; row?: TeamRow } | null>(null);
+export const teamAsk = signal<{ offer: Offer; row?: TeamRow; /** Once it is on the list, pick the teammate to send it to. */ send?: true } | null>(null);
 /** Pages whose line over the page was put away here. It comes back with the next start, until the page is marked as read. */
 const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
@@ -155,6 +155,21 @@ export function askTeamPage(p: { url: string; title: string; private?: boolean }
   if (typeof offer === "string") { mini.ui.toast(REFUSED[offer]); return; }
   teamAsk.value = { offer, row: findTeamPage(teamPages.peek(), offer.url) };
 }
+/** Send a page to one teammate: from the list where it is on it, and otherwise once the person has added it, as the dialog says. */
+export function sendPage(p: { url: string; title: string; private?: boolean }): void {
+  const offer = teamOffer(p);
+  if (typeof offer === "string") { mini.ui.toast(REFUSED[offer]); return; }
+  const row = findTeamPage(teamPages.peek(), offer.url);
+  if (row) void discussTeamPage(row, "handOver"); else teamAsk.value = { offer, send: true };
+}
+/** Add the page, then ask who it is for. */
+export async function addAndSend(offer: Offer, title: string, words: string): Promise<string | null> {
+  const sorry = await putTeamPage(`p:${uid("t")}`, offer, title, words);
+  if (sorry) return sorry;
+  const row = findTeamPage(teamPages.peek(), offer.url);
+  if (row) void discussTeamPage(row, "handOver");
+  return null;
+}
 export const editTeamPage = (row: TeamRow): void => {
   const offer = teamOffer(row);
   if (typeof offer === "object") teamAsk.value = { offer, row };
@@ -227,8 +242,8 @@ export const teamNoteFor = (t: Tab | null | undefined): TeamRow | undefined => {
 export const hideNote = (id: string): void => { hidden.value = new Set([...hidden.value, id]); };
 
 const DISCUSS_WAIT_MS = 6_000;
-/** Open the discussion of a page that is in front, or is opened for it. */
-export async function discussTeamPage(row: TeamRow): Promise<void> {
+/** Open the discussion of a page that is in front, or is opened for it; or, there, "Hand to a teammate", where Mini tells the one picked. */
+export async function discussTeamPage(row: TeamRow, act: "discuss" | "handOver" = "discuss"): Promise<void> {
   if (!await bringUp(row)) return;
   // Mini says what it has on a page a moment after the page was named, unless it was named already.
   let off = () => {};
@@ -238,7 +253,7 @@ export async function discussTeamPage(row: TeamRow): Promise<void> {
   });
   off();
   if (discussed.peek()?.key !== row.id) return;
-  if (opened) mini.shared.discuss(); else mini.ui.toastError("Couldn’t open the discussion. Check your connection, then try again.");
+  if (opened) mini.shared[act](); else mini.ui.toastError(`Couldn’t ${act === "discuss" ? "open the discussion" : "look up your teammates"}. Check your connection, then try again.`);
 }
 
 /** The page in the tab in front, in one that has it already, or in a new one: the tab, or undefined when it is not in front after all. */

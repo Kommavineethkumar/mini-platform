@@ -273,7 +273,7 @@ describe("the room of the pins", () => {
     const dev = device(teamScope("member", "Sam"), net);
     await kimPins(text("42"));
     const ui = await open({ over: { openPins: async () => { if (fail) throw new Error("no"); return openTeamPins(dev); } } });
-    expect(ui.host.textContent).toContain("The pinned results could not be opened.");
+    expect(ui.host.textContent).toContain("Pinned results, and how the page ran for others, could not be opened.");
     await press("Run");
     expect(ui.q(".sf-done")).toBeTruthy();
     fail = false;

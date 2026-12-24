@@ -184,7 +184,7 @@ describe("the customs note (UI)", () => {
     const c = fakeCtl(open);
     await act(() => render(<StepRow step={stopStep("m_b")} c={c as never} />, root));
     const note = must(root.querySelector(".customs-note"), "customs note");
-    expect(note.getAttribute("aria-label")).toBe("Customs note from Client Birch");
+    expect(note.getAttribute("aria-label")).toBe("Note from Client Birch");
     const [ta, detail] = [...note.querySelectorAll("textarea")];
     expect(must(ta, "note textarea").value).toBe(BIRCH_NOTE);
     expect(must(detail, "detail textarea").value).toBe("Sent by Dana");
