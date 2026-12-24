@@ -9,12 +9,13 @@ import { MESSAGE_LIMITS, parseConversation, parseMessage, userAddress, type Addr
 import { CORE_APP, parseCoreDoc, type CoreDoc, type CoreRoom } from "@mini/types/coreRoom";
 import { ID, listRows, parseEntry, type Actor, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
-import { parseSharedKey } from "@mini/types/sharedItem";
+import { itemLink } from "@mini/types/itemLink";
+import { parseSharedItem, parseSharedKey } from "@mini/types/sharedItem";
 import { parseShelfEntry, shelfOrder, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
 
 /** Where the agent works: a team's workspace, or a project in it, and who it works for there. */
-export interface Place { account: string; org: string; kind: "workspace" | "project"; id: string; name: string; me: Actor }
+export interface Place { account: string; org: string; kind: "workspace" | "project"; id: string; /** The workspace it is, or is in. */ workspace: string; name: string; me: Actor }
 
 export interface Untrusted { source: string; notice: string }
 /** Goes on every answer that holds a teammate's words. The Agent wraps and scans such an answer; other agents read the notice. */
@@ -24,16 +25,18 @@ export const TEAM_WORDS: Untrusted = {
 };
 
 export interface TeamItem {
-  app: string; key: string; title: string;
+  app: string; key: string; title: string; link?: string;
+  /** With `on_screen`: the one the person was in last, which "this" means. */
+  front?: true;
   shelf?: { keptBy: string; via?: string; at: string; note?: string };
   discussion?: { messages: number; lastBy: string; lastAt: string; resolved: boolean; resolvedBy?: string; with?: { to: string; from: string; via?: string; at: string; me: boolean } };
 }
-export interface TeamItems { place: { kind: Place["kind"]; name: string }; items: TeamItem[]; total: number; untrusted: Untrusted }
+export interface TeamItems { place: { kind: Place["kind"]; name: string }; items: TeamItem[]; total: number; /** Why there is nothing, when that needs saying. */ note?: string; untrusted: Untrusted }
 
 export interface TeamMessage { seq: number; from: string; at: string; text: string; /** The app or agent that wrote it for them. */ via?: string; mine?: true; handover?: true }
-export interface TeamDiscussion { app: string; key: string; title?: string; messages: TeamMessage[]; /** Pass as `before` for the ones before these. */ before?: number; resolved: boolean; with?: string; untrusted: Untrusted }
+export interface TeamDiscussion { app: string; key: string; title?: string; link?: string; messages: TeamMessage[]; /** Pass as `before` for the ones before these. */ before?: number; resolved: boolean; with?: string; untrusted: Untrusted }
 
-export const SHOW = ["all", "shelf", "discussions", "with_me"] as const;
+export const SHOW = ["all", "shelf", "discussions", "with_me", "on_screen"] as const;
 const enc = encodeURIComponent;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -63,22 +66,29 @@ export async function placeOf(ctx: Pick<WorkerCtx, "cap" | "context">): Promise<
   const w = answer.orgs?.find((o) => o.id === org)?.workspaces?.find((x) => x.id === wsId);
   const at = project ? w?.projects?.find((p) => p.id === project) : w;
   const named = (v: unknown, or: string) => (typeof v === "string" && v.trim() ? v.trim() : or);
-  return { account, org, kind: project ? "project" : "workspace", id: project ?? wsId, name: named(at?.name, project ? "This project" : "This workspace"), me: { id: answer.user.id, name: named(answer.user.name, "A teammate") } };
+  return { account, org, kind: project ? "project" : "workspace", id: project ?? wsId, workspace: wsId, name: named(at?.name, project ? "This project" : "This workspace"), me: { id: answer.user.id, name: named(answer.user.name, "A teammate") } };
 }
 
 export const orgPath = (at: Place, rest: string): string => `orgs/${enc(at.org)}/${rest}`;
 export const roomPath = (at: Place, room: CoreRoom): string => orgPath(at, `collab/${at.kind}/${enc(at.id)}/${CORE_APP}/${room}`);
 export const readRoom = async (ctx: WorkerCtx, at: Place, room: CoreRoom): Promise<CoreDoc> => parseCoreDoc(await portal(ctx, "GET", roomPath(at, room)));
 
+/** The link that opens an item in Mini, for an answer to point to it. It names the item by its key and never by its title. */
+export function linkTo(at: Place, e: { app: string; key: string; view?: string }): { link?: string } {
+  const link = itemLink({ app: e.app, key: e.key, ...(e.view ? { view: e.view } : {}), workspace: at.workspace, ...(at.kind === "project" ? { project: at.id } : {}) });
+  return link ? { link } : {};
+}
+
 const kept = <T extends { id: string }>(doc: CoreDoc, parse: (e: CoreDoc["entries"][number]) => T | null): T[] => doc.entries.map(parse).filter((e): e is T => e !== null);
 
 // ---------------------------------------------------------------- what the team has here
 
 /** One row per item, whether it is on the shelf, discussed or both: what is with the person first, then the shelf's order, then the newest talk. */
-export function teamItems(shelf: readonly ShelfEntry[], talks: readonly DiscussionEntry[], me: string, show: (typeof SHOW)[number]): TeamItem[] {
+export function teamItems(shelf: readonly ShelfEntry[], talks: readonly DiscussionEntry[], at: Place, show: Exclude<(typeof SHOW)[number], "on_screen">): TeamItem[] {
+  const me = at.me.id;
   const rows = new Map<string, TeamItem>();
   const row = (e: ShelfEntry | DiscussionEntry): TeamItem => {
-    const r = rows.get(e.id) ?? { app: e.app, key: e.key, title: e.title };
+    const r = rows.get(e.id) ?? { app: e.app, key: e.key, title: e.title, ...linkTo(at, e) };
     rows.set(e.id, r);
     return r;
   };
@@ -102,13 +112,32 @@ export function teamItems(shelf: readonly ShelfEntry[], talks: readonly Discussi
   return [...rows.values()];
 }
 
+/**
+ * What the person's own window shows now that teammates can open too, the one they were in last first. An item goes by the title the
+ * team knows, so that what an agent then hands over or keeps is the same item to everyone. One the team has nothing on is listed too:
+ * this is where an agent learns of an item nobody shared yet.
+ */
+async function onScreen(ctx: WorkerCtx, at: Place, known: readonly TeamItem[]): Promise<{ items: TeamItem[]; note?: string }> {
+  const r = await ctx.cap<{ known?: unknown; items?: unknown }>("portal.api", "openItems", {});
+  const items = (Array.isArray(r?.items) ? r.items : []).filter(isObj).flatMap((v): TeamItem[] => {
+    const app = typeof v.app === "string" && ID.test(v.app) ? v.app : null, item = parseSharedItem(v);
+    if (!app || !item) return [];
+    const view = typeof v.view === "string" && ID.test(v.view) ? v.view : undefined;
+    const row = known.find((k) => k.app === app && k.key === item.key) ?? { app, key: item.key, title: item.title, ...linkTo(at, { app, key: item.key, view }) };
+    return [{ ...row, ...(v.front === true ? { front: true as const } : {}) }];
+  });
+  if (items.length) return { items };
+  return { items, note: r?.known === true ? `Nothing on screen is an item of this ${at.kind} that teammates can open.` : "Mini's window is closed or has not said what it shows, so ask which item they mean." };
+}
+
 export async function listItems(ctx: WorkerCtx, input: { show?: unknown; limit?: unknown }): Promise<TeamItems> {
   const show = (input.show ?? "all") as (typeof SHOW)[number];
   if (!SHOW.includes(show)) throw coded("invalid_input", `show must be one of ${SHOW.join(", ")}.`);
   const at = await placeOf(ctx);
   const [shelf, talks] = await Promise.all([readRoom(ctx, at, "shelf"), readRoom(ctx, at, "items")]);
-  const all = teamItems(kept(shelf, parseShelfEntry), kept(talks, parseEntry), at.me.id, show);
-  return { place: { kind: at.kind, name: at.name }, items: all.slice(0, bounded(input.limit, 50, 1, 200)), total: all.length, untrusted: TEAM_WORDS };
+  const known = teamItems(kept(shelf, parseShelfEntry), kept(talks, parseEntry), at, show === "on_screen" ? "all" : show);
+  const { items: all, note } = show === "on_screen" ? await onScreen(ctx, at, known) : { items: known, note: undefined };
+  return { place: { kind: at.kind, name: at.name }, items: all.slice(0, bounded(input.limit, 50, 1, 200)), total: all.length, ...(note ? { note } : {}), untrusted: TEAM_WORDS };
 }
 
 // ---------------------------------------------------------------- one item's discussion
@@ -171,7 +200,7 @@ export async function readDiscussion(ctx: WorkerCtx, input: { app?: unknown; key
   const names: Names = channel.names ?? {}, me = userAddress(at.me.id), first = got[0]?.seq ?? 0;
   const w = entry?.with;
   return {
-    ...item, ...(entry ? { title: entry.title } : {}), messages: got.map((m) => shownMessage(m, names, me)), ...(first > 1 ? { before: first } : {}),
+    ...item, ...(entry ? { title: entry.title } : {}), ...linkTo(at, entry ?? item), messages: got.map((m) => shownMessage(m, names, me)), ...(first > 1 ? { before: first } : {}),
     resolved: !!entry?.resolved, ...(w ? { with: w.to.id === at.me.id ? "You" : w.to.name } : {}), untrusted: TEAM_WORDS,
   };
 }

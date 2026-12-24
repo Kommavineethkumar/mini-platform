@@ -204,7 +204,7 @@ it("renames, moves and deletes from the keyboard with the focus kept, and puts e
   expect([list(), at(), root.querySelector(".steps-note span")?.textContent]).toEqual([["- Book the room", "- Send the deck"], 1, "“Ask Zoe” deleted."]);
   await press(byText("Undo", root));
   expect(now()).toBe(NOTES.replace("Send the slides", "Send the deck"));
-  await press(rows()[2]?.querySelector('[aria-label^="More for"]')); await press([...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent === "Move up"));
+  await press(rows()[2]?.querySelector('[aria-label^="More for"]')); await press([...document.querySelectorAll('[role="menuitem"]')].find((x) => x.querySelector(".t")?.textContent === "Move up"));
   expect(list()).toEqual(["- Book the room", "- Send the deck", "x Ask Zoe"]);
 });
 
@@ -292,4 +292,13 @@ it("works on the personal board, and keeps what an agent wrote there meanwhile",
   expect([state().tasks[0]?.notes, list(), box()?.value]).toEqual(["- [x] a\n- [x] b\nFound more.", ["x a", "x b"], "- [x] a\n- [x] b\nFound more."]);
   await press(byText("Move to Done"));
   expect(state().tasks[0]?.column).toBe(PERSONAL_COLUMNS.at(-1)?.id);
+});
+
+it("shows in a step's menu the keys that do the same from its row", async () => {
+  await mount();
+  await open("a");
+  await press(rows()[0]?.querySelector(".step-more button"));
+  const keysOf = (label: string) => [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent?.startsWith(label))?.querySelector(".mi-k")?.textContent;
+  expect(keysOf("Rename")).toBe("F2");
+  expect(keysOf("Move down")).toBe("Alt+↓");
 });

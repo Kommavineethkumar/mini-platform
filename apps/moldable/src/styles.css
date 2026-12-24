@@ -42,12 +42,14 @@
 .mo-editor-gutter .err svg { margin-right: 3px; vertical-align: -1px; }
 .mo-editor-input { flex: 1; min-width: 0; padding-left: var(--sp-25); border: 0; background: transparent; color: var(--ink); resize: vertical; tab-size: 2; white-space: pre; overflow: auto; }
 .mo-editor-input:focus-visible { outline-offset: -2px; }
-.mo-coach { padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--agent-wash); display: flex; flex-direction: column; gap: var(--sp-2); }
+.mo-coach { padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); display: flex; flex-direction: column; gap: var(--sp-2); }
 .mo-coach ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
 .mo-coach li { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 .mo-coach li[aria-current="step"] { font-weight: var(--fw-semibold); }
 .mo-coach li.done { color: var(--ok-ink); }
 .mo-coach li > span { flex: 1; }
+/* A step still to do is an open ring, as in Finish setting up: a play mark on every line looked like three more buttons. */
+.mo-coach li > .mo-todo { flex: none; box-sizing: border-box; width: 13px; height: 13px; border: 1.5px solid var(--hair3); border-radius: var(--r-round); }
 .mo-result, .mo-debugger { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .mo-done { display: flex; align-items: center; gap: var(--sp-15); color: var(--ok-ink); }
 .mo-error { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); }
@@ -172,6 +174,20 @@ th[aria-sort="descending"] .mo-sort::after { content: " \25BC"; }
 .mo-graph { width: auto; max-width: none; }
 .mo-svg-text { fill: var(--ink); font-size: calc(11.5px * var(--text-scale)); }
 .mo-num, .mo-faint { fill: var(--muted); font-variant-numeric: tabular-nums; }
+.mo-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+/* Lines are told apart by their dash and the name at their end, not by colour alone. */
+.mo-line-0 { stroke: var(--accent); }
+.mo-line-1 { stroke: var(--ink); stroke-dasharray: 7 4; }
+.mo-line-2 { stroke: var(--muted); stroke-dasharray: 2 4; }
+.mo-dot { stroke: var(--raised); stroke-width: 2; }
+.mo-dot-0 { fill: var(--accent); }
+.mo-dot-1 { fill: var(--ink); }
+.mo-dot-2 { fill: var(--muted); }
+.mo-gridline, .mo-base, .mo-cross { stroke: var(--hair); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.mo-base, .mo-cross { stroke: var(--faint); }
+.mo-tip { pointer-events: none; }
+.mo-tip rect { fill: var(--raised); stroke: var(--hair); }
+.mo-tip-n { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .mo-bar { fill: var(--accent); }
 .mo-bar-danger { fill: var(--danger); }
 .mo-bar-warn { fill: var(--warn); }

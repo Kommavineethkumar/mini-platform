@@ -1,8 +1,11 @@
 // Focus fits between your meetings: what is next on the person's Schedule today, and what that means for a block or a break.
 // Pure, and read only: NextEventView.tsx asks Schedule and draws the one line. Schedule's own answer decides what may be
-// said: an event only the person can see arrives as a busy block with no title, and one it cannot tell is theirs is called
-// the team's.
+// said: an Only me event comes with its title unless the person turned that off in Schedule's settings, when it is a busy
+// block with no title, and an event it cannot tell is theirs is called the team's.
 
+/** The day with its titles, which Schedule gives to Mini's own screens only. */
+export const DAY_ACTION = "schedule.day.v1";
+/** What a Schedule without it answers to any app: an Only me event is a busy block there. */
 export const EVENTS_ACTION = "schedule.events.list.v1";
 const MIN = 60_000;
 /** How far ahead the idle screen looks. */
@@ -48,9 +51,11 @@ export function eventsOf(answer: unknown, shared: boolean): DayEvent[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((x): DayEvent[] => {
     const e = rec(x), start = localTime(e?.start);
-    if (!e || start === null || e.yours === false) return [];
+    // `mine` in the day, `yours` in the list: the same word on whose it is.
+    const own = e?.mine ?? e?.yours;
+    if (!e || start === null || own === false) return [];
     const busy = e.busy === true;
-    return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && e.yours !== true }];
+    return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && own !== true }];
   }).sort((a, b) => a.start - b.start || Number(a.team) - Number(b.team) || Number(!a.title) - Number(!b.title));
 }
 

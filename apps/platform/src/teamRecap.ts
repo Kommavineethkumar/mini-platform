@@ -11,7 +11,7 @@ import { parseEntry, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
-import { orgPath, placeOf, portal, readRoom, shownMessage, TEAM_WORDS, words, type Place, type TeamMessage, type Untrusted } from "./team";
+import { linkTo, orgPath, placeOf, portal, readRoom, shownMessage, TEAM_WORDS, words, type Place, type TeamMessage, type Untrusted } from "./team";
 
 const HOUR = 3_600_000;
 /** A recap is read in one go: past these, it says how many more there are. */
@@ -20,7 +20,7 @@ const MAX = { discussions: 10, messages: 10, tasks: 30, forYou: 20, text: 600 };
 const FEED = { page: 500, back: [1000, 200, 40, 8] };
 
 export interface RecapDiscussion {
-  app: string; key: string; title: string; lastBy: string; lastAt: string;
+  app: string; key: string; title: string; link?: string; lastBy: string; lastAt: string;
   /** What teammates wrote since then, oldest first. */
   messages?: TeamMessage[];
   /** Written since then too, before the first one here. */
@@ -28,9 +28,9 @@ export interface RecapDiscussion {
   /** The person never opened it, so only who wrote last is known. */
   notOpened?: true;
   handedOver?: { to: string; from: string; via?: string; at: string; toYou: boolean };
-  resolved?: { by: string; at: string };
+  resolved?: { by: string; via?: string; at: string };
 }
-export interface RecapKept { app: string; key: string; title: string; keptBy: string; via?: string; at: string; note?: string }
+export interface RecapKept { app: string; key: string; title: string; link?: string; keptBy: string; via?: string; at: string; note?: string }
 export interface RecapTask { id: string; title: string; column?: string; assignee?: string; isNew?: true; removed?: true; at: string; did: { who: string; what: string; at: string }[] }
 export interface RecapForYou { who: string; what: string; title?: string; text: string; at: string; taskId?: string; read: boolean }
 export interface TeamRecap {
@@ -78,9 +78,9 @@ async function newMessages(ctx: WorkerCtx, at: Place, id: string, since: number)
 async function discussion(ctx: WorkerCtx, at: Place, e: DiscussionEntry, mine: readonly MailItem[], since: number): Promise<RecapDiscussion | null> {
   const me = at.me.id, who = (a: { id: string; name: string }) => (a.id === me ? "You" : a.name);
   const row: RecapDiscussion = {
-    app: e.app, key: e.key, title: e.title, lastBy: who(e.last), lastAt: iso(e.lastAt),
+    app: e.app, key: e.key, title: e.title, ...linkTo(at, e), lastBy: who(e.last), lastAt: iso(e.lastAt),
     ...(e.with && e.with.at > since && e.with.by.id !== me ? { handedOver: { to: who(e.with.to), from: e.with.by.name, ...(e.with.via ? { via: e.with.via } : {}), at: iso(e.with.at), toYou: e.with.to.id === me } } : {}),
-    ...(e.resolved && e.resolved.at > since && e.resolved.by.id !== me ? { resolved: { by: e.resolved.by.name, at: iso(e.resolved.at) } } : {}),
+    ...(e.resolved && e.resolved.at > since && e.resolved.by.id !== me ? { resolved: { by: e.resolved.by.name, ...(e.resolved.via ? { via: e.resolved.via } : {}), at: iso(e.resolved.at) } } : {}),
   };
   const title = discussionTitle(e.app, e.key), channel = mine.find((c) => c.open && c.title === title && c.scope.kind === at.kind && c.scope.id === at.id);
   if (!channel) return { ...row, notOpened: true };
@@ -189,7 +189,7 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
     .filter((d): d is RecapDiscussion => d !== null && !(d.notOpened && d.lastBy === "You" && !d.handedOver && !d.resolved));
 
   const shelf = (shelfDoc?.entries ?? []).map(parseShelfEntry).filter((e): e is ShelfEntry => e !== null && e.at > since && e.by.id !== me).sort((a, b) => b.at - a.at)
-    .map((e): RecapKept => ({ app: e.app, key: e.key, title: e.title, keptBy: e.by.name, ...(e.via ? { via: e.via } : {}), at: iso(e.at), ...(e.note ? { note: e.note } : {}) }));
+    .map((e): RecapKept => ({ app: e.app, key: e.key, title: e.title, ...linkTo(at, e), keptBy: e.by.name, ...(e.via ? { via: e.via } : {}), at: iso(e.at), ...(e.note ? { note: e.note } : {}) }));
 
   const tasks = board ? taskRows(board, changes ?? { events: [], whole: false }, since, me) : [];
   if (tasks.length && !changes?.whole) gaps.push("The Portal keeps who changed which task only for a while, so some changes to tasks are missing here. A task with no name beside it may have been changed by the person themselves.");

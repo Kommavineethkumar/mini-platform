@@ -66,17 +66,30 @@ body {
   white-space: nowrap;
 }
 /* The name is a button that turns into a field in the same place (BlockTitle.tsx). */
-.intent-name { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.intent-name { display: inline-flex; align-items: center; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .intent-name:hover { background: var(--hover); color: var(--ink); }
-.intent-name svg { flex: none; color: var(--faint); }
+/* The pencil follows the last word: beside a name on two lines it stood away from the words, at the edge of the box. */
+.intent-name svg { display: inline-block; margin-inline-start: var(--sp-15); vertical-align: -0.1em; color: var(--faint); }
 .intent-t { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
 .intent-field { width: 100%; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); color: var(--ink); font: inherit; text-align: center; outline: none; }
 
-/* Architectural 204px SVG ring */
+/* The block's name and, under it, what it came from. */
+.intent-row { display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); max-width: 100%; min-width: 0; }
+/* "From Notes: Launch plan" (FromLine.tsx): one quiet line, a press when it can be opened again. */
+.from-line { display: flex; align-items: center; justify-content: center; max-width: min(100%, 340px); min-width: 0; }
+.intention + .from-line { margin-top: calc(-1 * var(--sp-2)); }
+.from-line .from-open { min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.from-line .still { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
+.from-line .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.from-line svg { flex: none; }
+.from-line .from-off { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-15); }
+
+/* Architectural 204px SVG ring, larger with larger text so the time stays inside it */
 .dial {
   position: relative;
-  width: 204px;
-  height: 204px;
+  width: min(calc(204px * max(1, var(--text-scale, 1))), 100%);
+  aspect-ratio: 1;
+  container-type: inline-size;
 }
 .dial svg {
   display: block;
@@ -119,7 +132,7 @@ body {
 .time {
   margin: 0;
   font-family: var(--mono);
-  font-size: calc(48px * var(--text-scale));
+  font-size: min(calc(48px * var(--text-scale)), 23.6cqi);
   font-weight: var(--fw-regular);
   letter-spacing: -0.03em;
   line-height: 1;
@@ -208,6 +221,7 @@ body {
 /* The kit's primary button (.btn.primary), a step taller here: it is the one thing to press. */
 .btn.cta { height: auto; min-height: max(34px, var(--hit)); padding: 0 var(--sp-5); gap: 7px; }
 
+/* Mini's plain button (kit .btn), a step taller here. */
 .sec-btn {
   display: inline-flex;
   align-items: center;
@@ -222,11 +236,11 @@ body {
   font-size: calc(12.5px * var(--text-scale));
   font-weight: var(--fw-medium);
   color: var(--ink);
-  background: var(--fill2);
-  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
+  background: var(--c-btn-c, var(--pill));
+  box-shadow: var(--c-btn-sh, var(--pill-shadow));
 }
-.sec-btn:hover:not(:disabled) { background: var(--sel-strong); }
-.sec-btn:active:not(:disabled) { background: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
+.sec-btn:hover:not(:disabled) { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
+.sec-btn:active:not(:disabled) { background: color-mix(in srgb, var(--pill), var(--ink) 8%); }
 .sec-btn:disabled, .duration:disabled { opacity: var(--op-disabled); }
 .sec-btn.quiet {
   background: transparent;
@@ -235,6 +249,7 @@ body {
 }
 .sec-btn.quiet:hover:not(:disabled) {
   background: var(--hover);
+  box-shadow: none;
   color: var(--ink);
 }
 .sec-btn.quiet:active:not(:disabled) { background: var(--press); }
@@ -353,6 +368,7 @@ body {
   color: var(--muted);
 }
 .stat b {
+  margin-inline-end: var(--sp-05); /* a word space in the small text is too thin after a mono figure */
   font-family: var(--mono);
   font-weight: var(--fw-medium);
   color: var(--ink2);
@@ -363,13 +379,11 @@ body {
 .week { display: grid; justify-items: center; gap: var(--sp-15); }
 .week h2 {
   margin: 0;
-  font-size: var(--fs-meta);
+  font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--faint);
+  color: var(--ink2);
 }
-.week-total { margin-inline-start: var(--sp-1); letter-spacing: normal; text-transform: none; font-variant-numeric: tabular-nums; color: var(--ink2); }
+.week-total { margin-inline-start: var(--sp-1); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; color: var(--ink2); }
 .week ul { display: flex; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .week li { display: grid; justify-items: center; gap: var(--sp-05); width: 24px; border-radius: var(--r-xs); }
 .week li:hover { background: var(--hover); }
@@ -434,7 +448,8 @@ body {
 /* Focus together at a time: the plan whose time has come, those that are coming, and the form for one (FocusTogetherView.tsx). */
 .coming { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
 .coming-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
-.coming-words { color: var(--ink2); }
+.coming-words, .coming-news { color: var(--ink2); }
+.in-focus li > .note-box { flex: 1 1 100%; margin-top: var(--sp-1); } /* A plan being changed: the form takes the place of its buttons. */
 .coming-who { font-size: var(--fs-meta); }
 .coming-due { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); min-height: var(--hit-sm); font-variant-numeric: tabular-nums; }
 .coming > .mini-linkbtn { justify-self: start; }
@@ -455,11 +470,9 @@ body {
 }
 .recent h2 {
   margin: 0;
-  font-size: var(--fs-meta);
+  font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--faint);
+  color: var(--ink2);
 }
 .recent ul {
   margin: 0;
@@ -472,7 +485,7 @@ body {
 .recent-b { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
 .recent-m { font-variant-numeric: tabular-nums; }
 .recent li strong { font-weight: var(--fw-medium); color: var(--ink2); }
-.recent li .again { flex: none; }
+.recent li .again.mini-chip { flex: none; gap: var(--sp-1); }
 
 .error {
   margin: 0;
@@ -654,6 +667,11 @@ body {
 .planned-row .mini-linkbtn { flex: none; }
 
 /* The fold's own edges stand out, so its arrow and its rows line up with the card's words. */
+/* What a block of to-dos is for, under the timer and once it has ended (BlockTodosView.tsx). */
+.block-todos { width: min(100%, 420px); text-align: start; }
+.block-todos .planned-t { white-space: normal; text-wrap: pretty; overflow-wrap: anywhere; }
+.block-todos .ticked .planned-t { color: var(--muted); }
+.block-todo-acts { flex: none; display: flex; gap: var(--sp-3); }
 .planned-later { margin-inline: calc(-1 * var(--sp-2)); }
 /* What can be done with a finished block's task stands on one line where the pane has room. */
 .task-after { max-width: 100%; }
@@ -720,3 +738,54 @@ body {
 .kept-name { font-size: var(--fs-body); color: var(--ink2); }
 .kept-where { font-size: var(--fs-sm); color: var(--muted); }
 @media (forced-colors: active) { .sites-edit { border: 1px solid CanvasText; } }
+
+/* A goal for the week: one line that opens the week by day, the things with their share, and the form (WeekGoal.tsx). */
+.week-goal { width: 100%; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); }
+.focus > .week-goal { max-width: 320px; }
+.lab-tasks-fold { width: 100%; max-width: 320px; }
+.goal-line { display: flex; align-items: baseline; gap: var(--sp-15); font-weight: var(--fw-medium); color: var(--ink2); font-variant-numeric: tabular-nums; }
+.goal-line[data-none] { font-size: var(--fs-sm); color: var(--muted); }
+.goal-line svg { flex: none; align-self: center; color: var(--ok-ink); }
+.mini-disc-head:is(:hover, [aria-expanded="true"]) .goal-line { color: var(--ink2); }
+.goal-body { display: grid; gap: var(--sp-3); }
+.goal-body p { margin: 0; text-wrap: pretty; }
+.goal-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
+.goal-said:not(:has(button)) { display: contents; } /* Stays there for a screen reader, and takes no room. */
+.goal-problem { color: var(--danger-ink); }
+
+.goal-days { display: grid; gap: var(--sp-1); margin: 0; }
+.goal-chart { position: relative; height: 72px; border-bottom: 1px solid var(--hair2); }
+.goal-chart ul { display: flex; height: 100%; margin: 0; padding: 0; list-style: none; }
+.goal-chart li { display: flex; flex: 1; align-items: flex-end; justify-content: center; border-radius: var(--r-xs) var(--r-xs) 0 0; }
+.goal-chart li:hover { background: var(--hover); }
+.goal-chart i { width: 14px; border-radius: var(--r-2xs) var(--r-2xs) 0 0; background: var(--faint); transform-origin: bottom; }
+.goal-chart [data-when="today"] i { background: var(--ink); }
+.goal-pace { position: absolute; inset-inline: 0; border-top: 1px dashed var(--muted); pointer-events: none; }
+.goal-names { display: flex; font-size: var(--fs-micro); }
+.goal-names span { flex: 1; text-align: center; }
+.goal-names [data-when="today"] { color: var(--ink); font-weight: var(--fw-semibold); }
+.goal-days figcaption { display: flex; align-items: center; justify-content: center; gap: var(--sp-15); margin-top: var(--sp-1); font-variant-numeric: tabular-nums; }
+.goal-dash { width: var(--sp-4); border-top: 1px dashed var(--muted); }
+.goal-things { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.goal-things .spent-m { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.goal-things svg { color: var(--ok-ink); }
+.goal-things .spent-fill[data-none] { min-width: 0; }
+
+.goal-form { display: grid; gap: var(--sp-3); }
+.goal-form > div > .mini-num { max-width: 136px; }
+.goal-form .hint { margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.goal-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.goal-pick legend { padding: 0 0 var(--sp-2); color: var(--ink2); }
+.goal-thing { display: grid; grid-template-columns: minmax(0, 1fr) 104px auto; align-items: center; gap: var(--sp-2); }
+.goal-thing-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
+.goal-pick .mini-chip { max-width: 100%; }
+.goal-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.goal-off { margin-inline-start: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .goal-chart i { animation: goal-rise var(--dur-slow) var(--ease); }
+}
+@keyframes goal-rise { from { transform: scaleY(0); } }
+@media (forced-colors: active) {
+  .goal-chart i { background: CanvasText; forced-color-adjust: none; }
+  .goal-chart [data-when="today"] i { background: Highlight; }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, Kbd, formatShortcut, useFocusScope, useExit } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
+import { placesInText } from "@mini/kit/src/places";
 import { useGiveBack } from "./keyboard";
 import { FileName } from "./fileName";
 import { findFiles, type FileHit } from "./lineRef";
@@ -28,7 +29,7 @@ function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: num
  * listed under it and can be picked as usual; nothing else is.
  * `current`: the file in front, which ":12" goes to. A place in what was typed or pasted ("src/a.ts:12", lineRef.ts) goes with the file.
  */
-export function QuickOpen({ files, open, current, truncated, loading, error, onRetry, onNames, held, onLibrary, onPick, onBeside, onClose }: { files: string[]; open: string[]; current?: { path: string; name: string }; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; /** Find a name in the project instead (Labs): "@" as the first letter. */ onNames?(q: string): void; held?: string; onLibrary?(): void; onPick(p: string, at?: { line: number; column?: number }): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; onClose(): void }) {
+export function QuickOpen({ files, open, current, truncated, loading, error, onRetry, onNames, held, onLibrary, onPlaces, onPick, onBeside, onClose }: { files: string[]; open: string[]; current?: { path: string; name: string }; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; /** Find a name in the project instead (Labs): "@" as the first letter. */ onNames?(q: string): void; held?: string; onLibrary?(): void; /** Several lines were pasted that name places in files (./pasted): list those instead. */ onPlaces?(text: string): void; onPick(p: string, at?: { line: number; column?: number }): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; onClose(): void }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
@@ -80,6 +81,13 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
     picked.current = true;
     if (onBeside && (e.metaKey || e.ctrlKey)) onBeside(path); else if (line) onPick(path, { line, ...(column ? { column } : {}) }); else onPick(path);
   };
+  // A field drops the line breaks of what is pasted, so a trace or a log is caught before that.
+  const paste = (e: ClipboardEvent) => {
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    if (!onPlaces || !/\S.*[\r\n]\s*\S/.test(text) || !placesInText(text).places.length) return;
+    e.preventDefault();
+    onPlaces(text);
+  };
   const key = (e: KeyboardEvent) => {
     if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
     const index = Math.min(selection.current, results.length - 1);
@@ -93,7 +101,7 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
     <>
       <div class="qo-scrim" onClick={dismiss} />
       <div ref={root} class="qo" role="dialog" aria-label="Quick open" onKeyDown={key}>
-        <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="File name, or name:12 for line 12" value={q} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(e) => { composing.current = false; changeQuery(e.currentTarget.value); }} onInput={(e) => changeQuery(e.currentTarget.value)} /></div>
+        <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="File name, or name:12 for line 12" value={q} onPaste={paste} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(e) => { composing.current = false; changeQuery(e.currentTarget.value); }} onInput={(e) => changeQuery(e.currentTarget.value)} /></div>
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "quick-open" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
         <div class="sr-only" role="status">{found}</div>
         <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Files">
