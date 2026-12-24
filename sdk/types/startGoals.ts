@@ -18,6 +18,8 @@ export interface StartGoal {
   /** The words that mean this goal when typed, in their plain form (`week`, not `weeks`). */
   words: readonly string[];
   open: readonly [StartGoalOpen] | readonly [StartGoalOpen, StartGoalOpen];
+  /** Its apps work on files, so it starts in a workspace that has a folder. */
+  folder?: true;
 }
 
 const main = (app: string, startWith?: string): StartGoalOpen => ({ app: `dev.mini.${app}`, view: "main", ...(startWith ? { params: { startWith } } : {}) });
@@ -39,7 +41,7 @@ export const START_GOALS: readonly StartGoal[] = [
   { id: "idea", title: "Sketch out an idea", sub: "A blank canvas, ready for your first thoughts.", icon: "edit",
     words: ["sketch", "idea", "draw", "drawing", "brainstorm", "diagram", "canvas", "whiteboard", "mind"], open: [main("canvas", "brainstorm")] },
   { id: "code", title: "Work on code", sub: "An editor, with a terminal beside it.", icon: "code",
-    words: ["code", "coding", "program", "programming", "develop", "script"], open: [main("editor"), main("terminal")] },
+    words: ["code", "coding", "program", "programming", "develop", "script"], open: [main("editor"), main("terminal")], folder: true },
   { id: "tool", title: "Make a small app of my own", sub: "Describe it in your own words, then try it.", icon: "wand",
     words: ["make", "making", "build", "tool"], open: [main("builder")] },
 ];

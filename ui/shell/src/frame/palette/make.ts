@@ -20,13 +20,13 @@ export const NOTES = "dev.mini.notes", AGENT = "dev.mini.agent", TERMINAL = "dev
 export const NOTE_CREATE = "notes.create.v1", FILE_CREATE = "files.create.v1", FOLDER_CREATE = "files.folder.create.v1";
 
 /** What is made, small enough for the floating launcher to send to the main window. */
-export interface MakePick { make: "note" | "chat" | "terminal" | "tab" | "private" | "file" | "folder" | "workspace" | "snippet" | "in-app" | "choose-folder"; name?: string; appId?: string }
+export interface MakePick { make: "note" | "chat" | "terminal" | "tab" | "private" | "file" | "folder" | "workspace" | "snippet" | "in-app" | "choose-folder"; name?: string; appId?: string; /** `choose-folder`: what is made once there is a folder for it. */ next?: "file" | "folder" }
 export interface MakeRow extends MakePick {
   /** Return opens a short form first: what is still missing is its name. */
   ask?: boolean;
 }
 export const makeOf = (it: PaletteItem | undefined): MakeRow | null => (it?.id.startsWith(PREFIX) ? (it.data as { make: MakeRow }).make : null);
-export const makeVerb = (r: MakeRow): string => (r.make === "choose-folder" ? "choose a folder" : r.ask ? "name it" : "make it");
+export const makeVerb = (r: MakeRow): string => (r.make === "choose-folder" ? "set up a folder" : r.ask ? "name it" : "make it");
 
 export interface MakeHere {
   actions: readonly ActionInfo[];
@@ -82,7 +82,7 @@ const inFiles = (kind: "file" | "folder", action: string, label: string, icon: s
   const files = here.app(FILES);
   if (!files || !has(here, action)) return null;
   const at = name ? newPath(name) : null;
-  if (!here.folder) return make(kind, label, "This workspace has no folder yet", icon, { make: "choose-folder" });
+  if (!here.folder) return make(kind, at && "path" in at ? `${label}: ${clip(at.path)}` : label, "Asks for a folder to keep it in first", icon, { make: "choose-folder", next: kind, ...(at && "path" in at ? { name: at.path } : {}) });
   if (at && "path" in at && !(kind === "file" && /\/\s*$/.test(name))) return make(kind, `${label}: ${clip(at.path)}`, "In this workspace", icon, { make: kind, name: at.path });
   return make(kind, label, "In this workspace", icon, { make: kind, name, ask: true });
 };

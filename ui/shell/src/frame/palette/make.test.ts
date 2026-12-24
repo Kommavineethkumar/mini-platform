@@ -71,7 +71,7 @@ describe("with a name", () => {
 
 describe("a workspace without a folder", () => {
   it("offers to choose one instead of a file that could not be made", () => {
-    expect(rows("new file todo.md", here({ folder: false }))[0]).toMatchObject({ sub: "This workspace has no folder yet", data: { make: { make: "choose-folder" } } });
+    expect(rows("new file todo.md", here({ folder: false }))[0]).toMatchObject({ title: "New file: todo.md", sub: "Asks for a folder to keep it in first", data: { make: { make: "choose-folder", next: "file", name: "todo.md" } } });
   });
 });
 

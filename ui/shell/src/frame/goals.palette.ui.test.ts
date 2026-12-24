@@ -5,7 +5,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { noteBundledApps, resetBundledAppsForTest } from "../state/bundledApps";
 import { emptyLayout } from "../state/layout";
-import { apps, firstRunChoice, layout, paletteOpen, skipOnboarding, toasts } from "../state/store";
+import { api } from "../api/client";
+import { apps, contexts, firstRunChoice, layout, paletteOpen, skipOnboarding, toasts } from "../state/store";
 import { must } from "../testSupport";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { GOALS_GROUP_KEY, withGoals } from "./goalCommands";
@@ -95,4 +96,26 @@ it("after Skip for now offers goals in place of a blank page, and adds what one 
   expect(install).toHaveBeenCalledExactlyOnceWith({ kind: "catalog", from: "local", packageId: "dev.mini.schedule", version: "1.0.0" }, { kind: "user", trustFirstParty: true });
   expect(open()).toEqual([["dev.mini.schedule", { startWith: "week" }]]);
   expect(firstRunChoice.value).toBe(false);
+});
+
+it("gives a workspace with no folder one, for a goal that works on files, and says so in its row", async () => {
+  apps.value = [app("dev.mini.editor", "Editor"), app("dev.mini.terminal", "Terminal")];
+  list.ids = ["dev.mini.editor", "dev.mini.terminal"];
+  const has = (folder?: string) => ({ local: [{ id: "local:ws_1", name: "Personal", ...(folder ? { folder } : {}) }], accounts: [], active: { workspace: "local:ws_1" } }) as never;
+  contexts.value = has();
+  const seed = vi.spyOn(api, "seedWorkspace").mockImplementation(async () => { expect(open()).toEqual([]); return { id: "local:ws_1", name: "Personal", folder: "/x" }; });
+  vi.spyOn(api, "contexts").mockResolvedValue(has("/x"));
+  vi.spyOn(api, "status").mockResolvedValue({ profile: "/home/pat/.mini" } as never);
+  try {
+    paletteOpen.value = true;
+    act(() => render(h(Palette, {}), root));
+    await flush();
+    await type("coding");
+    expect(goals()[0]?.textContent).toContain("Makes a folder for your files first.");
+    expect(seed).not.toHaveBeenCalled();
+    act(() => must(goals()[0]).click());
+    await vi.waitFor(() => expect(open().map(([id]) => id)).toEqual(["dev.mini.editor", "dev.mini.terminal"]));
+    expect(seed).toHaveBeenCalledExactlyOnceWith("local:ws_1");
+    expect(toasts.value.at(-1)?.text).toBe("Your files go in ~/.mini/workspaces/personal");
+  } finally { contexts.value = null; vi.restoreAllMocks(); }
 });

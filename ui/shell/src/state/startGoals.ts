@@ -6,7 +6,8 @@ import { api } from "../api/client";
 import { announce } from "./announce";
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { columns } from "./layout";
-import { apps, focusView, focusedId, launchable, layout, openView, refreshApps, toast } from "./store";
+import { activeWorkspaceId, apps, focusView, focusedId, launchable, layout, openView, refreshApps, toast } from "./store";
+import { canMakeFolder, folderPlace, makeFolder } from "./workspaceFolder";
 
 const openable = (): string[] => launchable.peek().map((a) => a.id);
 
@@ -19,6 +20,21 @@ export function goalsNow(): StartGoal[] {
 /** The names of the apps a goal still has to add: "Schedule", "Reader and Notes". Empty when it can open now. */
 export function goalAdds(g: StartGoal): string {
   return goalMissing(g, launchable.value.map((a) => a.id)).map((id) => bundledApps.value.get(id)?.name ?? id).join(" and ");
+}
+
+/** Starting it makes the workspace's folder, so its row has to say so. */
+export const goalMakesFolder = (g: StartGoal): boolean => !!g.folder && canMakeFolder();
+
+/** What starting it does, under its title. A workspace with no folder gets one first, for a goal that works on files. */
+export const goalSub = (g: StartGoal): string => (goalMakesFolder(g) ? `Makes a folder for your files first. ${g.sub}` : g.sub);
+
+/** Make the folder a goal needs, as its row said, and say where it is. Left undone, its apps ask for one themselves. */
+async function goalFolder(g: StartGoal): Promise<void> {
+  const id = activeWorkspaceId.peek();
+  if (!g.folder || !canMakeFolder(id)) return;
+  try { await makeFolder(id); } catch { return; }
+  const at = await folderPlace();
+  toast(`Your files go in ${at ?? "a folder Mini made"}`, { icon: "folder" });
 }
 
 /** Open a goal's apps: the first in front with the focus, the second beside it. False when one of them cannot be opened. */
@@ -63,6 +79,7 @@ function addApp(id: string): Promise<string | null> {
 
 /** Add what a goal needs and open it. Null when it is open, else one plain sentence about what stopped it. */
 export async function startGoalNow(g: StartGoal): Promise<string | null> {
+  if (!goalMissing(g, openable()).length) await goalFolder(g);
   if (openGoal(g)) return null;
   await loadBundledApps();
   const missing = goalMissing(g, openable());
@@ -70,6 +87,7 @@ export async function startGoalNow(g: StartGoal): Promise<string | null> {
   const problem = (await Promise.all(missing.map(addApp))).find((p) => p);
   if (problem) return problem;
   await refreshApps().catch(() => {});
+  if (!goalMissing(g, openable()).length) await goalFolder(g);
   return openGoal(g) ? null : `Mini could not open ${goalApps(g).length > 1 ? "its apps" : "its app"}. Try again.`;
 }
 
