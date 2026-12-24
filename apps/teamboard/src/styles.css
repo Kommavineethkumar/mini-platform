@@ -973,8 +973,8 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 }
 
 /* Cards gone quiet (Labs): one muted line on a card, and what the filter goes by while it is on. */
-.t-quiet { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
-.t-quiet > svg { flex: none; }
+.t-quiet { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
+.t-quiet > svg { flex: none; margin-top: var(--sp-05); }
 .tb-quiet-hint { flex: 1 1 100%; font-size: var(--fs-sm); }
 
 /* Since you last looked (Labs): one line on coming back, and what changed on the cards while only those are shown. */
