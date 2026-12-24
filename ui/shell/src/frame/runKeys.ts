@@ -173,6 +173,11 @@ export function runPageRunKey(key: string): boolean {
   return true;
 }
 
+/** The names a native web page gives a run key by itself (mini-desktop's page script); every other chord has to be told to it. */
+const PAGE_KNOWS: ReadonlySet<string | null> = new Set([...(shortcutOs === "mac" ? [...MAC_KEYS, "Ctrl+Mod+N"] : OTHER_KEYS), "F11", ...Object.keys(PAGE_NAMES)].map((k) => canonical(k, shortcutOs)));
+/** The run keys the person moved, for this window's native web pages to listen for: the desktop hands them on (`{type:"pageKeys"}`). */
+export const pageKeysOn = computed<RunChord[]>(() => runChordsOn.value.filter((c) => !PAGE_KNOWS.has(c.key)));
+
 /** Every name a frame of `appId` was told: its default keys and the chords it was sent. */
 const namesFor = (appId: string): string[] => [...runKeysFor(appId), ...runChordsFor(appId).map((c) => c.key)];
 
@@ -202,6 +207,14 @@ export function wireRunKeys(): () => void {
       if (!same) post(c, chords.length ? { type: "shell.runkeys", keys, chords } : { type: "shell.runkeys", keys });
     }
   });
-  dispose = () => { off(); offReady(); dispose = null; };
+  let toldPages: string | null = null;
+  const offPages = effect(() => {
+    const keys = pageKeysOn.value;
+    const told = JSON.stringify(keys);
+    if (told === toldPages) return;
+    toldPages = told;
+    postDesktop({ type: "pageKeys", keys });
+  });
+  dispose = () => { off(); offPages(); offReady(); dispose = null; };
   return dispose;
 }

@@ -90,10 +90,22 @@
     if (e.code === 'F11' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return 'F11';
     return null;
   };
+  // A run key the person moved in Settings > Shortcuts is told to the page as what a press of it looks like (`RunChord` in the same
+  // file), when the page is made and again when it changes; it answers with that chord's name, and the desktop takes only a name it told.
+  let chords = __MINI_PAGE_KEYS__;
+  window.addEventListener('__MINI_PAGE_KEYS_EVENT__', (e) => { chords = e.detail || []; });
+  const chordOf = (e) => {
+    for (let i = 0; i < chords.length; i++) {
+      const c = chords[i];
+      if (e.code === c.code && e.ctrlKey === c.ctrl && e.altKey === c.alt && e.shiftKey === c.shift && e.metaKey === c.meta) return c.key;
+    }
+    return null;
+  };
   window.addEventListener('keydown', (e) => {
     if (!e.isTrusted || e.defaultPrevented || e.repeat || e.isComposing) return;
-    const key = runKeyOf(e);
+    const moved = chordOf(e);
+    const key = moved || runKeyOf(e);
     if (!key) return;
-    try { send({ k: 'shellRun', key }); } catch { /* The page is closing. */ }
+    try { send({ k: moved ? 'shellChord' : 'shellRun', key }); } catch { /* The page is closing. */ }
   }, { passive: true });
 })();

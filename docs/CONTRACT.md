@@ -1761,6 +1761,7 @@ A hidden `main` comes back with `{type: "window", op: "showMain"}` from any wind
 | `runtime.focus` | `windowId` | brings that window to the front; the main window is shown if it was hidden |
 | `runtime.showTab` | `windowId`, `id` (a sidebar row's id, 1 to 200 characters) | a Browser tab whose page that window holds was pressed in this window's sidebar: asks that window to put it in front (`__MINI_SHELL__.runtimeShowTab({id})`). The shell sends `runtime.focus` first. Same environment only |
 | `runtime.pull` | `windowId`, `edge?` (default `auto`) | asks that window to send every view it holds to the asking window (`__MINI_SHELL__.runtimeSendAll({to, edge})`) |
+| `pageKeys` | `keys: [{key, code, ctrl, alt, shift, meta}…]` (at most 32; Ctrl, Alt or ⌘ held in each) | the run keys the person moved in Settings, for this window's own Browser pages to listen for, open ones too. A press comes back as `__MINI_SHELL__.shellRun(key)`, only by a `key` this window told, never from an agent's page. A frame inside a page that was already loaded hears of a change when its page next loads in a new tab |
 
 The sender removes a view from its own layout only after the target accepted it, so a refused or unanswered transfer loses nothing. In `mini serve` the same conversation runs between browser windows over `BroadcastChannel("mini.runtimes")`.
 

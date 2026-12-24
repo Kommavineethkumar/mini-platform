@@ -43,7 +43,7 @@ The rows are the list itself in the Browser layout. The other layouts sort items
 | no key | Next and previous open app, in the sidebar's order (Settings › Shortcuts can give them one) |
 | Hyper+E, with the Hyper lab | The launcher on everything that is open, the view used last first. Typing "go to", "switch" or "open" there does the same (`frame/palette/openNow.ts`). It has no plain key by default, since every one that would suit it belongs to an app or a terminal |
 
-They are Control on a Mac too: ⌘` belongs to macOS and switches windows. The keys work while an app has the keyboard, the Terminal included. They also work while a native web page has it (`RUN_KEYS` in `sdk/types/shellKeys.ts`; `assets/automation/page-peek.js`), and going back from the sidebar gives the page the keyboard again. A page that uses a key itself keeps it, and a page knows only the default keys. The agent's own pages hand over no key.
+They are Control on a Mac too: ⌘` belongs to macOS and switches windows. The keys work while an app has the keyboard, the Terminal included. They also work while a native web page has it (`RUN_KEYS` in `sdk/types/shellKeys.ts`; `assets/automation/page-peek.js`), and going back from the sidebar gives the page the keyboard again. A page that uses a key itself keeps it, and a key moved in Settings works there too. In a window of its own, the sidebar's key goes to that window's sidebar. The agent's own pages hand over no key.
 
 F6, the usual key for going from part to part of a window, is not used for the sidebar: terminal programs and web pages have it, and a bare key is never taken from an app.
 

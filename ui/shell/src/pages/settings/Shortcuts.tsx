@@ -399,7 +399,7 @@ export function Shortcuts(props: PageProps) {
           <summary>Where a key works</summary>
           <ul>
             <li>The standard keys for jumping to a workspace, making a group and full screen work inside an app or a page too.</li>
-            <li>A workspace or group key you change works inside an app too, but not on a web page.</li>
+            <li>A workspace, group or sidebar key you change works inside an app and on a web page too.</li>
             <li>Other keys you change work while the sidebar or Mini's own window has the keyboard.</li>
           </ul>
         </details>
