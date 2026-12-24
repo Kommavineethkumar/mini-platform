@@ -535,6 +535,11 @@ describe("the sidebar widget block", () => {
     expect(root.querySelector(".sw-subtitle")?.textContent).toBe("3 open, 1 overdue");
   });
 
+  it("says a list's whole count with its words", async () => {
+    await mountBlock(st({ data: { kind: "list", value: 20, subtitle: "tabs", items: [{ title: "One" }] } as never }));
+    expect(root.querySelector(".sw-subtitle")?.textContent).toBe("20 tabs");
+  });
+
   it("says how fresh a widget is after its detail, not instead of it", async () => {
     const data = { kind: "metric", title: "Notes", value: 12 } as never;
     await mountBlock(st({ status: "stale", updatedAt: Date.now() - 14 * 60_000, data }));

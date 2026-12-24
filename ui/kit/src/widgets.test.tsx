@@ -92,6 +92,8 @@ describe("rich slots and hidden rows", () => {
     render(<WidgetCard size="m" title="Rows" data={many} />, root);
     expect(root.querySelectorAll(".wg-solid .wv-title")).toHaveLength(3);
     expect(root.querySelector(".wv-more")!.textContent).toBe("+6 more");
+    render(<WidgetCard size="m" title="Rows" data={{ ...many, value: 40 }} />, root);
+    expect(root.querySelector(".wv-more")?.textContent).toBe("+37 more");
     render(<WidgetBody data={{ kind: "table", columns: ["A"], rows: [[1], [2], [3], [4]] }} size="m" />, root);
     expect(root.querySelector(".wv-more")!.textContent).toBe("+1 more");
   });
@@ -112,6 +114,16 @@ describe("bodies", () => {
     render(<WidgetCard size="m" title="Delivered today" data={{ kind: "progress", progress: { value: 3, max: 5 }, items: [{ title: "Lee Wong" }, { title: "Sara Holm" }] }} />, root);
     expect(root.querySelector(".wg-glass")?.textContent).toContain("3 of 5");
     expect(root.querySelector(".wg-solid")?.textContent).toMatch(/Lee Wong.*Sara Holm/);
+  });
+
+  it("keeps what is left readable: beside the ring when a small card has a button, and never said twice", () => {
+    const data: WgData = { kind: "progress", progress: { value: 13, max: 25, label: "12 min left" }, actions: [{ id: "x.pause.v1", label: "Pause" }] };
+    render(<WidgetCard size="s" title="Timer" data={data} act={{ run: () => true }} />, root);
+    expect(root.querySelector(".wv-progress .wv-ptext")?.textContent).toBe("12 min left");
+    expect(root.querySelector(".wv-acts button")?.textContent).toBe("Pause");
+    render(<WidgetCard size="m" title="Timer" data={data} />, root);
+    expect(root.querySelector(".wg-solid")?.textContent).toContain("13 of 25");
+    expect(root.textContent?.split("left")).toHaveLength(2);
   });
 
   it("says a chart's caption once", () => {

@@ -55,7 +55,9 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
   const paused = pausedByAppOff(st);
   // A list at rest says its counts in full ("3 open, 1 overdue"): its subtitle is only the word beside the number, which a folded card does not draw.
   const counts = data && ["list", "timeline", "empty"].includes(data.kind) ? data.glance?.text : undefined;
-  const subtitle = paused ? "Paused" : counts ?? data?.subtitle ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
+  // A list that counts more than it shows says the number with its words ("20" and "tabs"), as its card does.
+  const counted = data?.subtitle && typeof data.value === "number" && (data.kind === "list" || data.kind === "timeline") ? `${data.value} ${data.subtitle}` : data?.subtitle;
+  const subtitle = paused ? "Paused" : counts ?? counted ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
   const size = w.size ?? "s";
   // At rest the state line takes the detail line's place, so a card stays one row high: in full when there is something to do about
   // it, after the detail when it only says how fresh that is. A line about a taken area is a sentence to read, so it keeps its own row.

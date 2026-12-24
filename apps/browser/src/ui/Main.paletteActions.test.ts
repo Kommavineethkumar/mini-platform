@@ -29,6 +29,7 @@ const IDS = {
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
   backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1",
+  readLater: "browser.page.readLater.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -244,6 +245,34 @@ describe("Let agents only read this page", () => {
     expect(await refusal(IDS.agentsRead, ctxOf(user))).toMatchObject({ code: "conflict" });
     await fresh(() => open("start", { url: "mini://newtab" }));
     expect(await refusal(IDS.agentsRead, ctxOf(user))).toMatchObject({ code: "conflict" });
+  });
+});
+
+describe("Read this page later", () => {
+  const kept = async () => await mini.kv.get<{ folders: { id: string; name: string }[]; items: { url: string; title: string; folder: string | null }[] }>("browser.bookmarks");
+  it("puts the page in the Read later folder once, and says so", async () => {
+    await mini.kv.set("browser.bookmarks", { folders: [], items: [] });
+    await fresh(() => open("news"));
+    expect(await run(IDS.readLater, ctxOf(user))).toEqual({ ok: true });
+    expect(toastText()).toContain("Saved to read later.");
+    await run(IDS.readLater, ctxOf(user));
+    expect(toastText()).toContain("already waiting");
+    const b = await kept();
+    expect(b?.folders.map((f) => f.name)).toEqual(["Read later"]);
+    expect(b?.items.map((x) => [x.url, x.folder === b.folders[0]?.id])).toEqual([[tabs.peek().tabs[0]?.url, true]]);
+  });
+  it("leaves a page bookmarked elsewhere alone, and refuses a private tab and the start page", async () => {
+    await fresh(() => open("news"));
+    const url = tabs.peek().tabs[0]?.url;
+    const before = { folders: [{ id: "w", name: "Work" }], items: [{ id: "1", url, title: "N", folder: "w", addedAt: 1 }] };
+    await mini.kv.set("browser.bookmarks", before);
+    expect(await refusal(IDS.readLater, ctxOf(user))).toMatchObject({ code: "conflict", message: "This page is already in your bookmarks." });
+    await fresh(() => open("hush", { private: true, title: "Secret plans" }));
+    await front("hush");
+    expect(await refusal(IDS.readLater, ctxOf(user))).toMatchObject({ code: "conflict" });
+    await fresh(() => open("start", { url: "mini://newtab" }));
+    expect(await refusal(IDS.readLater, ctxOf(user))).toMatchObject({ message: "Open a web page first." });
+    expect(await kept()).toEqual(before);
   });
 });
 

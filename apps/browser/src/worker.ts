@@ -14,7 +14,9 @@ import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/ta
 import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
-import { recentPagesWidget, tabsWidget } from "./widgets";
+import { readClosed } from "./core/closed";
+import { addReadLater, doneReadLater } from "./core/readLater";
+import { readLaterWidget, recentPagesWidget, tabsWidget } from "./widgets";
 import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 
@@ -331,15 +333,58 @@ export default {
     return { woken: due.length };
   },
 
-  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), shaped by `tabsWidget`. */
+  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), and whether a closed tab can come back. */
   async "browser.widget.tabs.v1"(_input: unknown, ctx: Ctx) {
-    return tabsWidget(await get<TabsState>(ctx, KV.tabs));
+    const [tabs, closed] = await Promise.all([get<TabsState>(ctx, KV.tabs), get<unknown>(ctx, KV.closed)]);
+    return tabsWidget(tabs, Date.now(), readClosed(closed).length > 0);
   },
 
   /** The "Recent pages" widget: the newest pages from the stored history (private tabs are never recorded there). */
   async "browser.widget.recent.v1"(_input: unknown, ctx: Ctx) {
     const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
     return recentPagesWidget(history, bookmarks);
+  },
+
+  /** The "Read later" widget (core/readLater.ts). */
+  async "browser.widget.readLater.v1"(_input: unknown, ctx: Ctx) {
+    return readLaterWidget(await get<BookmarksState>(ctx, KV.bookmarks));
+  },
+
+  /**
+   * Put a page aside to read. With no title, the one it had when it was last visited. A page bookmarked in another place is left
+   * there and refused in words: moving it would lose its folder, and ticking it off would then delete the bookmark.
+   */
+  async "browser.readLater.add.v1"(input: { url?: unknown; title?: unknown } | undefined, ctx: Ctx) {
+    const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
+    if (!url) throw new InvalidInput("That is not a web address. Try one such as example.com.");
+    let title = typeof input?.title === "string" ? input.title : "";
+    if (!title.trim()) {
+      const history = await get<HistoryEntry[]>(ctx, KV.history).catch(() => undefined);
+      for (const h of Array.isArray(history) ? history : []) if (h?.url === url && typeof h.title === "string" && h.title) title = h.title;
+    }
+    const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
+    for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+      const stored = await get<BookmarksState>(ctx, KV.bookmarks);
+      const r = addReadLater(stored ?? emptyBookmarks(), { url, title, at: Date.now() }, id);
+      if (r.how === "bookmarked") throw Object.assign(new Error("That page is already in your bookmarks."), { code: "conflict" });
+      if (r.how === "there" || await write(KV.bookmarks, stored, r.state)) return { id: r.id, added: r.how === "added" };
+    }
+    throw new Error("Bookmarks kept changing while saving.");
+  },
+
+  /** A page put aside was read: it leaves the list. One moved to another folder since stays a bookmark. */
+  async "browser.readLater.done.v1"(input: { id?: unknown } | undefined, ctx: Ctx) {
+    const want = typeof input?.id === "string" ? input.id : "";
+    if (!want) throw new InvalidInput("id must be the id of a page in Read later.");
+    const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
+    for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+      const stored = await get<BookmarksState>(ctx, KV.bookmarks);
+      const cur = stored ?? emptyBookmarks();
+      const next = doneReadLater(cur, want);
+      if (next === cur) return { done: false };
+      if (await write(KV.bookmarks, stored, next)) return { done: true };
+    }
+    throw new Error("Bookmarks kept changing while saving.");
   },
 
   /** "Switch to a tab" in Mini's launcher: every shared tab, or the main list alone when a part of a long one cannot be read. */
