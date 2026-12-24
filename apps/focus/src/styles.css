@@ -6,6 +6,8 @@
 }
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
+/* What the keyboard goes to stops short of the window's edge, so its ring is whole. */
+html { scroll-padding-block: var(--sp-4); }
 body {
   margin: 0;
   background: var(--ground);
@@ -495,19 +497,21 @@ body {
 .coming > ul > li { padding-block: var(--sp-15); } /* A plan is two or three lines: with less room, one ran into the next. */
 .coming-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
 .coming-words, .coming-news { color: var(--ink2); }
-.in-focus li > .note-box { flex: 1 1 100%; margin-top: var(--sp-1); } /* A plan being changed: the form takes the place of its buttons. */
+.in-focus li > .note-box { flex: 1 1 100%; margin-top: var(--sp-25); } /* A plan being changed: the form takes the place of its buttons. */
 .coming-who { font-size: var(--fs-meta); }
 .coming-due { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); min-height: var(--hit-sm); font-variant-numeric: tabular-nums; }
 .coming > .mini-linkbtn { justify-self: start; }
 .propose-open { margin: 0; }
 .propose-open .mini-linkbtn { max-width: 100%; white-space: normal; text-align: start; }
-.propose-row { display: flex; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); }
+/* A label stands nearer its own field than the one above it. */
+.propose-row { display: flex; flex-wrap: wrap; gap: var(--sp-25) var(--sp-2); }
+.note-box:has(> .propose-row) { gap: var(--sp-25); }
 .propose-row label { display: grid; flex: 1 1 132px; gap: var(--sp-05); min-width: 0; } /* Two in a row in every pane: three cut "Every weekday". */
 .propose-row .inp { min-width: 0; }
 .propose-fit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); font-variant-numeric: tabular-nums; }
 .propose-kept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
 .propose-kept .note-line { flex: 1 1 160px; min-width: 0; }
-.propose-clash:empty { margin-top: calc(-1 * var(--sp-15)); } /* Stays there for a screen reader, and takes no room. */
+.propose-clash:empty { margin-top: calc(-1 * var(--sp-25)); } /* Stays there for a screen reader, and takes no room. */
 
 /* One line for the note a block came from. */
 .line-note { width: 100%; max-width: 420px; display: grid; gap: var(--sp-15); }

@@ -185,7 +185,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.30.0",
+    "version": "0.30.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -577,7 +577,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.34.1",
+    "version": "1.34.2",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -759,7 +759,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.27.2",
+    "version": "0.27.3",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -810,7 +810,7 @@
     }
   },
   "dev.mini.watchread": {
-    "version": "0.1.0",
+    "version": "0.1.1",
     "permissions": {
       "storage.kv": {}
     }
