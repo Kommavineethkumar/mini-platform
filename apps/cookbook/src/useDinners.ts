@@ -6,7 +6,7 @@ import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
-  BRING_MAX, bringKey, cookKey, dayFull, dinnerOf, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
+  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
@@ -15,6 +15,7 @@ import { DAY_MAX } from "./plan";
 import { counted, neededText } from "./sentences";
 import { myName, type Person, same } from "./shared";
 import { needsOf } from "./shopping";
+import { clock, isClock } from "./remind";
 import { told } from "./told";
 import type { NotEaten } from "./useNotEaten";
 import type { SharedShopping } from "./useSharedList";
@@ -70,7 +71,7 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
     if (!old) throw problem(`The shared week holds up to ${DINNERS_MAX} dinners. Take some off first.`, "conflict");
     for (const date of new Set(fresh.map((d) => d.date))) if (dayFull(have, date, fresh.filter((d) => d.date === date).length)) throw problem(`A day holds up to ${DAY_MAX} entries.`, "conflict");
     const made = fresh.map((d) => { const id = idOf(d); return { id: id ?? newId(), d, ...(id ? { only: true } : {}) }; });
-    await send([...lostOps(all(), today), ...removeOps(all(), old), ...made.flatMap(({ id, d, only }) => planOps(id, d).map((o) => (only && o.op === "set" && o.id === dinnerKey(id) ? { ...o, ifSeq: 0 } : o)))]);
+    await send([...lostOps(all(), today), ...removeOps(all(), old), ...made.flatMap(({ id, d, only }) => planOps(id, d).map((o) => (only ? { ...o, ifSeq: 0 } : o)))]);
     const put = new Map(made.map((m) => [m.id, valueAt(dinnerKey(m.id))]));
     return {
       ids: made.map((m) => m.id),
@@ -114,7 +115,13 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
       const used = new Set(all().map((e) => dinnerOf(e.id)?.dinner));
       return planned(fresh, (d) => { const id = `fill-${d.date}`; return used.has(id) ? undefined : id; });
     },
-    again: async (list) => planned(list.map(({ id, date }, i): NewDinner => { const { name, serves, dish, from } = now(id); return { date, at: Date.now() + i, name, ...(serves ? { serves } : {}), ...(dish ? { dish } : {}), ...(from ? { from } : {}) }; })),
+    async again(list) {
+      const fresh = list.map(({ id, date }, i) => { const { name, serves, dish, from } = now(id); return { id, d: { date, at: Date.now() + i, name, ...(serves ? { serves } : {}), ...(dish ? { dish } : {}), ...(from ? { from } : {}) } satisfies NewDinner }; });
+      // The same of two people who repeat a week at once. One that was itself planned again goes by the first, or its name would grow each week.
+      const used = new Set(all().map((e) => dinnerOf(e.id)?.dinner));
+      const ids = new Map(fresh.map(({ id, d }) => { const as = `again-${id.replace(/^again-(.+)-\d{4}-\d\d-\d\d$/, "$1")}-${d.date}`, free = !used.has(as); used.add(as); return [d, free ? as : undefined] as const; }));
+      return planned(fresh.map((x) => x.d), (d) => ids.get(d as (typeof fresh)[number]["d"]));
+    },
     async keep(id) {
       const { dish } = now(id);
       if (!dish) throw problem(GONE, "not_found");
@@ -153,10 +160,20 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         return { message: `Took ${m.name} off ${dayInWords(m.date, today)}.`, undo: () => send(gone) };
       },
       async takeOn(m, on) {
-        const d = now(m.id), key = cookKey(m.id, meId), say = (yes: boolean): Promise<void> => send([yes ? { op: "set", id: key, value: { name: me.name } } : { op: "del", id: key }]);
-        if (mine(d, meId) !== on) await say(on);
+        const d = now(m.id), key = cookKey(m.id, meId), back = backTo([key]);
+        if (mine(d, meId) !== on) await send([on ? { op: "set", id: key, value: { name: me.name } } : { op: "del", id: key }]);
         told({ dinners: on ? "will cook a dinner" : "will not cook a dinner after all" });
-        return { message: on ? `You cook ${d.name}, ${dayInWords(d.date, today)}.` : `You do not cook ${d.name} any more.`, undo: () => say(!on) };
+        return { message: on ? `You cook ${d.name}, ${dayInWords(d.date, today)}.` : `You do not cook ${d.name} any more.`, undo: () => send(back) };
+      },
+      async readyAt(m, at) {
+        const d = now(m.id), key = cookKey(m.id, meId), back = backTo([key]);
+        if (!mine(d, meId)) throw problem("Only who cooks it says when it is ready.", "forbidden");
+        if (at && !isClock(at)) throw problem("Give a time, like 19:30.");
+        const value: CookValue = { name: me.name, ...(at ? { ready: at } : {}) };
+        await send([{ op: "set", id: key, value }]);
+        told({ dinners: at ? "said when a dinner is ready" : "took back when a dinner is ready" });
+        const what = `${d.name}, ${dayInWords(d.date, today)}`;
+        return { message: at ? `${what}: ready about ${clock(at)}.` : `${what}: no time given any more.`, undo: () => send(back) };
       },
       async eat(m, yes) {
         const d = now(m.id), key = eatKey(m.id, meId), brings = bringKey(m.id, meId), back = backTo([key, brings]);

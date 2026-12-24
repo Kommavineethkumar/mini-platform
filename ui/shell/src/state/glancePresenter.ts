@@ -53,16 +53,20 @@ export function receiveGlanceResult(raw: unknown): boolean {
   return true;
 }
 
-/** How the desktop placed the island window: in a notch (and how tall it is) or under the menu bar, compact or expanded. */
-export interface IslandShape { notch: boolean; safeTop: number; expanded: boolean }
+/**
+ * How the desktop placed the island window: in a notch (and how tall it is) or under the menu bar, compact or expanded.
+ * `width`: how wide the compact island is; the window itself is the card's size from the moment the card is asked for.
+ */
+export interface IslandShape { notch: boolean; safeTop: number; expanded: boolean; width?: number }
 export const islandShape = signal<IslandShape>({ notch: false, safeTop: 0, expanded: false });
 
-/** `window.__MINI_SHELL__.islandShape({notch, safeTop, expanded})`. */
+/** `window.__MINI_SHELL__.islandShape({notch, safeTop, width, expanded})`. */
 export function receiveIslandShape(raw: unknown): boolean {
   if (typeof raw !== "object" || raw === null) return false;
   const r = raw as Record<string, unknown>;
   if (typeof r.notch !== "boolean" || typeof r.expanded !== "boolean") return false;
   const top = typeof r.safeTop === "number" && Number.isFinite(r.safeTop) ? Math.min(Math.max(r.safeTop, 0), 80) : 0;
-  islandShape.value = { notch: r.notch, safeTop: top, expanded: r.expanded };
+  const width = typeof r.width === "number" && Number.isFinite(r.width) && r.width > 0 ? r.width : undefined;
+  islandShape.value = { notch: r.notch, safeTop: top, expanded: r.expanded, ...(width ? { width } : {}) };
   return true;
 }

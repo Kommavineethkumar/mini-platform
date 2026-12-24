@@ -12,7 +12,7 @@
 
 /* ---------------------------------------------------------------- the card */
 
-.creative-app .launch-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--pill-shadow)); color: var(--ink); }
+.creative-app .launch-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid transparent; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--pill-shadow)); color: var(--ink); }
 .creative-app .launch-cover { position: relative; min-height: 112px; padding: var(--sp-25) var(--sp-25) var(--sp-3); background: var(--lc-wash); border-bottom: 1px solid var(--hair); }
 .creative-app .launch-lanes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-2); }
 .creative-app .launch-lane { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }

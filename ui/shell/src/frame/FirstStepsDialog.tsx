@@ -6,6 +6,8 @@ import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconButton, Select, Sk
 import type { CollabScope } from "@mini/types";
 import { STEPS_MAX, STEP_MAX, cleanSteps, doneWords, itemKey, moveStep, sameSteps, walkers, type Step, type StepItem } from "../state/firstSteps";
 import { closeSteps, keepSteps, mySteps, newStepId, readSteps, showOnHome, stepsSheet, tellsTeam, undoSteps, type Steps } from "../state/firstStepsStore";
+import type { Missing } from "../state/stepsMissing";
+import { addFirst, lookedAt, putMissingAway } from "../state/stepsMissingStore";
 import { sharedViews } from "../state/sharedItems";
 import { placeName, placeWord } from "../state/starters";
 import { appById, toast } from "../state/store";
@@ -35,11 +37,18 @@ function Write({ scope }: { scope: CollabScope }) {
   const [read, setRead] = useState<Steps | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0);
   const [steps, setSteps] = useState<Step[] | null>(null), [focus, setFocus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>();
+  /** What a teammate missed and is a step now, by that step, and what was put away. */
+  const [taken, setTaken] = useState<Record<string, string>>({}), [gone, setGone] = useState<readonly string[]>([]);
   const live = useRef(true), rows = useRef<HTMLUListElement>(null);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
     setFailed(false);
-    readSteps(scope).then((r) => { if (live.current) { setRead(r); setSteps(r.list?.steps ?? [blank(), blank(), blank()]); } }, () => { if (live.current) setFailed(true); });
+    readSteps(scope).then((r) => {
+      if (!live.current) return;
+      const steps = r.list?.steps ?? [blank(), blank(), blank()], first = r.missing.find((m) => m.id === addFirst.peek());
+      addFirst.value = null; setRead(r);
+      if (first && steps.length < STEPS_MAX) { const s = { ...blank(), text: first.text }; setSteps([...steps, s]); setTaken({ [s.id]: first.id }); setFocus(s.id); } else setSteps(steps);
+    }, () => { if (live.current) setFailed(true); });
     void loadShelf(scope);
   }, [turn]);
   useEffect(() => { if (focus) { rows.current?.querySelector<HTMLElement>(`[data-step="${focus}"] input`)?.focus(); setFocus(null); } }, [focus]);
@@ -49,6 +58,8 @@ function Write({ scope }: { scope: CollabScope }) {
   const change = (id: string, to: Partial<Step>) => { setSteps(draft.map((s) => (s.id === id ? { ...s, ...to } : s))); setError(undefined); };
   const add = (after = draft.length - 1) => { if (draft.length >= STEPS_MAX) return; const s = blank(); setSteps([...draft.slice(0, after + 1), s, ...draft.slice(after + 1)]); setFocus(s.id); };
   const drop = (i: number) => { const next = draft.filter((_, n) => n !== i), near = next[Math.min(i, next.length - 1)]; if (near) { setSteps(next); setFocus(near.id); } else { const s = blank(); setSteps([s]); setFocus(s.id); } };
+  const missed = (may ? read?.missing ?? [] : []).filter((m) => m.who.id !== me && !gone.includes(m.id) && !draft.some((s) => taken[s.id] === m.id));
+  const take = (m: Missing) => { if (draft.length >= STEPS_MAX) return; const s = { ...blank(), text: m.text }; setSteps([...draft.filter((x) => x.text.trim()), s]); setTaken({ ...taken, [s.id]: m.id }); setFocus(s.id); setError(undefined); };
   const choices = (s: Step) => {
     const all = !s.item || items.some((i) => itemKey(i) === itemKey(s.item as StepItem)) ? items : [s.item, ...items];
     return { all, options: [{ value: "", label: "Opens nothing" }, ...all.map((i) => ({ value: itemKey(i), label: `${i.title} (${appById.value.get(i.app)?.manifest.name ?? "an app that is not here"})` }))] };
@@ -58,9 +69,11 @@ function Write({ scope }: { scope: CollabScope }) {
     if (busy || same) return;
     setBusy(true); setError(undefined);
     try {
-      const kept = await keepSteps(scope, draft, was);
+      const kept = await keepSteps(scope, draft, was), used = clean.flatMap((s) => taken[s.id] ?? []);
+      // The steps are kept either way: what could not be crossed off is only offered once more.
+      const crossed = await lookedAt(scope, used).then(() => used, () => []);
       if (live.current) closeSteps();
-      toast(empty ? `Nobody new to ${place} gets first steps now` : `Everyone new to ${place} finds ${clean.length === 1 ? "this step" : `these ${clean.length} steps`} on Home`, { action: "Undo", undo: true, onAction: () => { void undoSteps(scope, kept); } });
+      toast(empty ? `Nobody new to ${place} gets first steps now` : `Everyone new to ${place} finds ${clean.length === 1 ? "this step" : `these ${clean.length} steps`} on Home`, { action: "Undo", undo: true, onAction: () => { void undoSteps(scope, kept); void lookedAt(scope, crossed, false).catch(() => undefined); } });
     } catch (e) {
       // What is there now comes first, so that the next save goes over that.
       const now = await readSteps(scope).catch(() => null);
@@ -102,6 +115,16 @@ function Write({ scope }: { scope: CollabScope }) {
           <p>{draft.length >= STEPS_MAX ? `${STEPS_MAX} steps are the most a list holds.` : items.length ? "A step can open what is on the team shelf or open here now." : "Keep something on the team shelf, and a step can open it."}</p>
         </div>
       </>}
+      {!!missed.length && (
+        <section class="steps-who" aria-labelledby="steps-missing">
+          <h3 id="steps-missing">What new teammates missed</h3>
+          <ul>{missed.map((m) => (
+            <li key={m.id}><span class="steps-missing">{m.text}<small>{m.who.name}, {ago(m.at)}</small></span>
+              <Button size="sm" label={`Add “${m.text}” as a step`} disabled={busy || draft.length >= STEPS_MAX} onClick={() => take(m)}>Add as a step</Button>
+              <Button size="sm" kind="ghost" label={`Put “${m.text}” away`} disabled={busy} onClick={() => { void putMissingAway(scope, m).then((ok) => { if (ok && live.current) setGone((g) => [...g, m.id]); }); }}>Put away</Button>
+            </li>))}</ul>
+        </section>
+      )}
       {was && who.length > 0 && (
         <section class="steps-who" aria-labelledby="steps-who">
           <h3 id="steps-who">How far everyone is</h3>

@@ -11,14 +11,14 @@ const fx = await vi.hoisted(async () => {
 vi.mock("./walkthroughState", () => ({ joinWalkthrough: fx.join, walkthroughOn: () => fx.on.value, walkItem: { value: null, peek: () => null } }));
 vi.mock("../teamGroups", () => ({ newTeamGroups: signal([]) }));
 vi.mock("../teamPassages", async () => { const { computed } = await import("@preact/signals"); return { teamNews: computed(() => ({ pages: fx.pages.value, passages: [] })) }; });
-const { StartTeam } = await import("./StartTeam");
+const { StartWalks, teamNewsLine } = await import("./StartTeam");
 const { teamWalks } = await import("../teamPages");
 
 const walk = (over: object = {}) => ({ v: 1 as const, id: "w:u1", room: "walkthrough-abc", title: "Harbour tour", at: Date.now(), by: { id: "u1", name: "Asha" }, ...over });
 let root: HTMLDivElement;
 beforeEach(() => { vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] }); fx.on.value = false; fx.pages.value = []; root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); teamWalks.value = []; fx.join.mockClear(); vi.useRealTimers(); });
-const show = () => act(() => render(<StartTeam onAll={() => {}} />, root));
+const show = () => act(() => render(<StartWalks />, root));
 
 it("says who is showing pages now, and joins with one press", async () => {
   teamWalks.value = [walk()];
@@ -39,11 +39,10 @@ it("drops one whose presenter is gone without a word, and shows none while the p
   expect(root.textContent).toBe("");
 });
 
-it("stands above what is new, and neither needs the other", async () => {
-  fx.pages.value = [{ by: { name: "Ben" } }, { by: { name: "Ben" } }];
+it("says what is new in one line, with or without a walkthrough", async () => {
+  expect(teamNewsLine()).toBeNull();
+  fx.pages.value = [{}, {}];
   await show();
   expect(root.querySelector(".start-walks")).toBeNull();
-  expect(root.textContent).toContain("2 new pages");
-  await act(async () => { teamWalks.value = [walk()]; });
-  expect(root.textContent?.indexOf("Asha")).toBeLessThan(root.textContent?.indexOf("2 new pages") ?? 0);
+  expect(teamNewsLine()).toBe("2 new pages on the team reading list");
 });

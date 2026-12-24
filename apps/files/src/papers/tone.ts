@@ -147,7 +147,7 @@ export function lightOf({ rgba, w, h }: Raster): Light {
 }
 
 /** The paper's colour along row `y` of the page, mixed from the cells. */
-function paperRow({ cols, rows, paper }: Light, w: number, h: number, y: number, out: Float32Array): void {
+export function paperRow({ cols, rows, paper }: Light, w: number, h: number, y: number, out: Float32Array): void {
   // Past the middle of the outermost cells the light goes on falling as it did, so a shadow is as well measured at the very edge.
   const cy = ((y + 0.5) * rows) / h - 0.5, y0 = Math.min(rows - 2, Math.max(0, Math.floor(cy))), y1 = y0 + 1, fy = cy - y0;
   for (let x = 0; x < w; x++) {
