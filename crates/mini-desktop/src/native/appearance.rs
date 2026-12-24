@@ -262,6 +262,24 @@ impl Native {
         }
     }
 
+    /// The shell of window `win` says which run keys the person has moved: its open Browser pages hear of a change at once.
+    pub fn set_page_keys(&self, win: &str, keys: Vec<crate::autostate::PageKey>) {
+        if self.shared.set_page_keys(win, keys) {
+            for page in self.children.iter().filter(|(_, c)| c.window == win).map(|(id, _)| id) {
+                self.tell_page_keys(page);
+            }
+        }
+    }
+
+    /// Tell one open Browser page the moved run keys of its window. The page's top document only: a frame inside it that was there
+    /// before keeps the keys the page was made with.
+    pub(super) fn tell_page_keys(&self, page: &str) {
+        let Some(child) = self.children.get(page) else { return };
+        if let Some(event) = &child.keys_event {
+            let _ = child.view.evaluate_script(&scripts::page_keys_script(event, &self.shared.page_keys(&child.window)));
+        }
+    }
+
     /// Tell window `id`'s shell whether the window is key (`key`), so it dims its chrome while the window is not. macOS
     /// only: the shells of other platforms are never told, and keep their chrome as it is. Windows without a shell of
     /// their own (palette, menu bar popover, island) are not in the table and are skipped.

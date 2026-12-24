@@ -79,7 +79,7 @@ it("after a run, lists what changed by name with Open, and folds what only read"
 it("undoes with one press when nothing is deleted, saying beforehand what happens, and marks the rows", async () => {
   await afterRun(safe());
   const button = must(buttons("Undo this run")[0]);
-  expect(document.getElementById(must(button.getAttribute("aria-describedby")))?.textContent).toBe("Puts “log.md” back as it was before the write. “Fix login” stays: it was shared with your team.");
+  expect(must(button.getAttribute("aria-describedby")).split(" ").map((id) => document.getElementById(id)?.textContent)).toEqual(["Puts “log.md” back as it was before the write. A file edited since the run is left as it is.", "“Fix login” stays: your team may have seen it."]);
   undoRun.mockResolvedValue({ undone: [2], left: [], text: "" });
   await press(button);
   expect(undoRun.mock.calls.map((c) => c.slice(1))).toEqual([[[2], []]]);
@@ -87,6 +87,14 @@ it("undoes with one press when nothing is deleted, saying beforehand what happen
   expect(did().querySelector('[role="status"]')?.textContent).toContain("Undone: Write the log");
   expect(buttons("Undo this run")).toEqual([]);
   expect(buttons("Undo the rest")).toEqual([]);
+  expect(did().querySelector(".rdid-stays")?.textContent).toBe("“Fix login” stays: your team may have seen it.");
+});
+
+it("says so when nothing in the run can be undone, and offers no button", async () => {
+  const r = run();
+  await afterRun({ ...r, steps: r.steps.filter((s) => s.action === "teamboard.task.create.v1") });
+  expect(buttons("Undo this run")).toEqual([]);
+  expect(did().querySelector(".rdid-stays")?.textContent).toBe("This run can’t be undone. “Fix login” stays: your team may have seen it.");
 });
 
 it("asks first, naming it, when an undo deletes something; Cancel does nothing", async () => {

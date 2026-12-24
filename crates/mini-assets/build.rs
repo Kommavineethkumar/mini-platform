@@ -7,8 +7,7 @@
 // trigger a rebuild (directory-only directives miss nested in-place updates).
 //
 // Speed & disk:
-// - `.minipkg` files are synced into `OUT_DIR/packages` via hardlinks (falling back to copy across
-//   filesystems), using 0 extra bytes on disk and <1ms for unchanged packages.
+// - What several packages share (the kit's and SDK's chunks) is embedded once: `src/pieces.rs`.
 // - Shell files are gzipped using a content-addressed cache under `OUT_DIR/shell-gz-cache` so
 //   unchanged assets are never re-compressed. Release builds keep `Compression::best()` (preserving
 //   the <=25 MiB binary budget); non-release builds use `Compression::fast()`.
@@ -16,6 +15,9 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+
+#[path = "src/pieces.rs"]
+mod pieces;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -39,7 +41,7 @@ fn main() {
         if key == "MINI_LOCAL_PACKAGES" {
             let catalog = root.join("catalog.json");
             println!("cargo:rerun-if-changed={}", catalog.display());
-            println!("cargo:rustc-env={key}={}", stage_packages(root, &out_dir).display());
+            embed_packages(root, &out_dir);
             packages = path;
         }
     }
@@ -117,62 +119,26 @@ impl StatHashCache {
     }
 }
 
-/// Syncs just the `*.minipkg` files into `OUT_DIR/packages`, which is what `LOCAL_PACKAGES` embeds.
-/// Uses hardlinks when possible (0 extra disk space, instant) and removes stale staged packages.
-fn stage_packages(packages: &Path, out_dir: &Path) -> PathBuf {
-    let staged = out_dir.join("packages");
-    std::fs::create_dir_all(&staged).expect("create OUT_DIR/packages");
-
-    let mut active = HashSet::new();
-    let mut entries: Vec<_> = std::fs::read_dir(packages).into_iter().flatten().flatten().collect();
-    entries.sort_by_key(|e| e.file_name());
-    for entry in entries {
-        let path = entry.path();
-        if !path.extension().is_some_and(|e| e == "minipkg") {
-            continue;
-        }
+/// Writes the `*.minipkg` files as `OUT_DIR/packages.bin` (each different piece once) and `OUT_DIR/packages.rs`, the
+/// `LOCAL_PACKAGES` table, sorted by package id (`src/pieces.rs`).
+fn embed_packages(packages: &Path, out_dir: &Path) {
+    let mut files: Vec<(String, PathBuf)> = std::fs::read_dir(packages)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Some((e.file_name().to_str()?.strip_suffix(".minipkg")?.to_string(), e.path())))
+        .collect();
+    files.sort();
+    let mut pieces = pieces::Pieces::default();
+    let mut table = String::from("pub static LOCAL_PACKAGES: &[LocalPackage] = &[\n");
+    for (id, path) in files {
         println!("cargo:rerun-if-changed={}", path.display());
-        let name = entry.file_name();
-        let dest = staged.join(&name);
-        active.insert(name);
-        if same_file_meta(&path, &dest) {
-            continue;
-        }
-        let _ = std::fs::remove_file(&dest);
-        if std::fs::hard_link(&path, &dest).is_err() {
-            std::fs::copy(&path, &dest).expect("stage a package for embedding");
-        }
+        let cut = pieces.add(&std::fs::read(&path).expect("read a package for embedding"));
+        writeln!(table, "    LocalPackage {{ id: {id:?}, pieces: &{cut:?} }},").unwrap();
     }
-
-    for entry in std::fs::read_dir(&staged).into_iter().flatten().flatten() {
-        if !active.contains(&entry.file_name()) {
-            let p = entry.path();
-            if p.is_dir() {
-                let _ = std::fs::remove_dir_all(&p);
-            } else {
-                let _ = std::fs::remove_file(&p);
-            }
-        }
-    }
-    staged
-}
-
-fn same_file_meta(src: &Path, dst: &Path) -> bool {
-    let (Ok(a), Ok(b)) = (std::fs::metadata(src), std::fs::metadata(dst)) else {
-        return false;
-    };
-    if a.len() != b.len() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if a.dev() == b.dev() && a.ino() == b.ino() {
-            return true;
-        }
-    }
-    // Atomic replacements and restored archives can retain both length and mtime.
-    false
+    table.push_str("];\n");
+    write_if_changed(&out_dir.join("packages.bin"), &pieces.data);
+    write_if_changed(&out_dir.join("packages.rs"), table.as_bytes());
 }
 
 /// Every file under `dist` with its path, length, and precomputed SHA-256 hex, in sorted

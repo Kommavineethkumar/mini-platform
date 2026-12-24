@@ -93,8 +93,8 @@ export class Draft {
     return t.entry;
   }
 
-  /** The write: the group with its new sums, and the months that changed. */
-  batch(): { entries: Values; deleteKeys: string[] } {
+  /** The write: the group with its new sums, and the months that changed. A quiet one keeps the group's place among the others. */
+  batch(quiet = false): { entries: Values; deleteKeys: string[] } {
     const { id } = this.group, entries: Values = {}, deleteKeys: string[] = [];
     for (const m of this.touched) {
       const kept = (this.months.get(m) ?? []).sort(newestFirst);
@@ -102,7 +102,7 @@ export class Draft {
       entries[monthKey(id, m)] = { v: 1, entries: kept };
       if (JSON.stringify(entries[monthKey(id, m)]).length > MONTH_BYTES) throw refuse("That month is full. Settle this group and start a new one.", "conflict");
     }
-    this.group = { ...this.group, months: [...this.months.keys()].sort(), sums: sumsOf(this.group, this.entries), changed: this.now };
+    this.group = { ...this.group, months: [...this.months.keys()].sort(), sums: sumsOf(this.group, this.entries), changed: quiet ? this.group.changed + 1 : this.now };
     entries[groupKey(id)] = { v: 1, ...this.group };
     if (this.trash.length) entries[trashKey(id)] = { v: 1, items: this.trash };
     else if (this.before[trashKey(id)] !== undefined) deleteKeys.push(trashKey(id));
@@ -127,10 +127,10 @@ export const open = async (ctx: WorkerCtx, id: string): Promise<Draft> => (await
 
 /** Runs `work` on the group and writes the result in one step. `work` may run again, so it keeps nothing outside; what it gives
  *  back makes the answer, from the group as it was written. */
-export async function change<T>(ctx: WorkerCtx, id: string, work: (d: Draft) => () => T, deletedToo = false): Promise<T> {
+export async function change<T>(ctx: WorkerCtx, id: string, work: (d: Draft) => () => T, { deletedToo = false, quiet = false } = {}): Promise<T> {
   for (let i = 0; i < TRIES; i++) {
     const { draft, stored } = await load(ctx, id, deletedToo);
-    const answer = work(draft), { entries, deleteKeys } = draft.batch();
+    const answer = work(draft), { entries, deleteKeys } = draft.batch(quiet);
     // Every change writes the group's own record, so checking that one is checking all of it.
     if (await swap(ctx, { [groupKey(id)]: { present: true, value: stored } }, entries, deleteKeys)) return answer();
   }

@@ -2,12 +2,12 @@
 // left stays for the next time in the same workspace, and never follows the person to another one.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Select, TextArea } from "@mini/kit";
-import { ADDRESS_WANTED } from "../core/links";
 import { DAYS_MAX, TEXT_MAX, dayValue, endOfDay, noticesNow, untilChoices, untilOf, type Until } from "../core/notices";
-import { HAS_LOGIN, hasLogin, teamAddress } from "../core/teamLinks";
+import { addressProblem, teamAddress } from "../core/teamLinks";
 import { plain } from "../core/teamToday";
 import { notices } from "../noticesState";
 import { modal, useStore } from "./ctx";
+import { LinkField, useSameTeam } from "./teamSheet";
 
 type Bad = "text" | "day" | "url" | null;
 /** How many characters may be left before they are counted. */
@@ -25,19 +25,11 @@ export function NoticeDialog({ id }: { /** One's own notice to change (its entry
     const kept = id ? null : team.draft.peek();
     return { text: was?.text ?? kept?.text ?? "", until: (was ? "day" : "tomorrow") as Until, day: dayValue(was ? was.until - 1 : endOfDay(opened, 1) - 1), url: was?.url ?? kept?.url ?? "" };
   });
-  const [link, setLink] = useState(!!form.url);
   const [problem, setProblem] = useState<{ what: Bad; why: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const scope = useRef(team.scope.peek()?.key), key = team.scope.value?.key;
   const saved = useRef(false);
-
-  // Another workspace, or a notice of one's own that is gone: there is nothing to write here any more.
-  useEffect(() => {
-    if (key === scope.current && (!id || was)) return;
-    modal.value = null;
-    if (!saved.current && key !== scope.current) store.say("The workspace changed, so your notice was not put up.", "warn");
-  }, [key]);
+  useSameTeam(team, saved, "The workspace changed, so your notice was not put up.", !id || !!was);
 
   const set = (v: Partial<typeof form>) => { setForm({ ...form, ...v }); setProblem(null); };
   const focus = (what: Exclude<Bad, null>) => box.current?.querySelector<HTMLElement>(what === "text" ? "textarea" : `[name="notice-${what}"]`)?.focus();
@@ -54,7 +46,7 @@ export function NoticeDialog({ id }: { /** One's own notice to change (its entry
     const until = was && form.until === "day" && form.day === dayValue(was.until - 1) && was.until > at ? was.until : untilOf(form.until, form.day, at);
     if (until === null) return refuse("day", `Choose a day from today to ${new Date(endOfDay(at, DAYS_MAX) - 1).toLocaleDateString(undefined, { day: "numeric", month: "long" })}.`);
     const url = form.url.trim() ? teamAddress(form.url) : undefined;
-    if (url === null) return refuse("url", hasLogin(form.url) ? HAS_LOGIN : ADDRESS_WANTED);
+    if (url === null) return refuse("url", addressProblem(form.url));
     setBusy(true); setProblem(null);
     const v = { text, until, ...(url ? { url } : {}) };
     const why = await (was ? team.edit(was, v) : team.put(v));
@@ -81,8 +73,7 @@ export function NoticeDialog({ id }: { /** One's own notice to change (its entry
           <Select label="Show it until" value={form.until} options={untilChoices(now)} onChange={(until) => set({ until })} />
           {form.until === "day" && <Field label="Last day" name="notice-day" type="date" value={form.day} error={err("day")} onInput={(v) => set({ day: v })} />}
         </div>
-        {link ? <Field label="Link (optional)" name="notice-url" value={form.url} placeholder="example.com" error={err("url")} onInput={(url) => set({ url })} onEnter={() => void save()} />
-          : <span class="nd-add"><Button size="sm" kind="ghost" icon="link" onClick={() => { setLink(true); setTimeout(() => focus("url"), 0); }}>Add a link</Button></span>}
+        <LinkField name="notice-url" value={form.url} error={err("url")} onInput={(url) => set({ url })} onEnter={() => void save()} />
         {problem && problem.what === null && <p class="nd-problem" role="alert">{problem.why}</p>}
         {team.offline.value && <p class="nd-say" role="status">{`You are offline. ${id ? "Your change is sent" : "Your notice goes up"} when Mini is back online.`}</p>}
       </div>

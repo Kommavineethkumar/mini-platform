@@ -49,6 +49,21 @@ async function mount(items: Doc["items"] = [], h = host()) {
 }
 const btn = (label: string) => [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
 
+it("a card with no sample says its name and what it is once, and is dragged by its name", async () => {
+  await mount();
+  const card = (title: string) => {
+    const c = [...root.querySelectorAll(".cat-card")].find((x) => x.querySelector(".cat-name")?.textContent === title);
+    if (!c) throw new Error(`No card ${title}`);
+    return c;
+  };
+  const plain = card("Needs you"), drawn = card("pinned widget");
+  expect(plain.textContent?.split("Needs you")).toHaveLength(2);
+  expect(plain.textContent?.split("Requests waiting for your decision.")).toHaveLength(2);
+  expect(plain.querySelector(".cat-pv")).toBeNull();
+  expect(plain.querySelector(".cat-grab .cat-name")).not.toBeNull();
+  expect(drawn.querySelector(".cat-grab .cat-pv")?.textContent).toContain("pinned one");
+});
+
 describe("the glass preset", () => {
   it("defines every widget token for light and dark", () => {
     const glass = WIDGET_PRESETS.find((p) => p.id === "glass")!;

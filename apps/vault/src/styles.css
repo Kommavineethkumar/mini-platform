@@ -203,15 +203,6 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   overflow: hidden;
 }
-.key-hint {
-  margin: var(--sp-2) 0 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-1);
-  color: var(--faint);
-  font-size: var(--fs-sm);
-}
 .item-row + .item-row { border-top: 1px solid var(--hair); }
 .item-row.selected { background: var(--c-row-sel-c, var(--sel)); }
 .item {
@@ -261,6 +252,7 @@ h1, h2, h3, p { margin: 0; }
 .item-text small { color: var(--muted); font: calc(11.5px * var(--text-scale)) var(--mono); margin-top: 1px; }
 
 /* Detail inspector */
+@media (min-width: 641px) { .shell:not(.changing) .detail { position: sticky; top: var(--sp-3); } }
 .detail {
   position: relative;
   padding: var(--sp-35) var(--sp-4);
@@ -587,6 +579,13 @@ h1, h2, h3, p { margin: 0; }
 .studio > .gen-option { margin-top: 0; }
 .gen-worth { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; text-wrap: pretty; }
 
+/* What is plainly weak about a password as it is typed, and the answer to "Check an older passphrase". */
+.easy-note, .check-answer.easy { color: var(--warn-ink); }
+.easy-note, .check-answer { font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.easy-note:empty, .check-answer:empty { display: none; }
+.check-answer { margin-top: var(--sp-2); }
+.easy-note { margin-bottom: var(--sp-25); }
+
 .strength {
   display: inline-flex;
   align-items: center;
@@ -610,6 +609,8 @@ h1, h2, h3, p { margin: 0; }
 
 @media (max-width: 640px) {
   .browse.with-detail { grid-template-columns: 1fr; }
+  /* No room for both: an open item takes the place of the list, which is back where it was once the item is closed. */
+  .browse.with-detail .item-list, .library:has(> .browse.with-detail) > .find { display: none; }
   .secret-box { flex-wrap: wrap; padding: var(--sp-15) var(--sp-2); }
   /* With min-width 0 the field shrank to one dot (Spine, 334px) and the buttons never wrapped; now the buttons go to a
      second line before the password gets narrower than 12 characters. */
@@ -671,8 +672,12 @@ h1, h2, h3, p { margin: 0; }
 .change-body p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
 .change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair)); }
 .change-ask p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.change-ask p + p { margin-top: var(--sp-15); }
+/* On a login whose new password waits in a note of its own (KeptNote). */
+.kept-note { margin: 0 0 var(--sp-3); overflow-wrap: anywhere; }
+.change-card { overflow-wrap: anywhere; }
 .change-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
-.change-body .secret-box + p { margin-top: var(--sp-15); }
+.change-body :is(.secret-box, .change-actions) + p { margin-top: var(--sp-15); }
 .change-link { border: 0; padding: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 /* The card is narrow, so the generator is part of it rather than a card in a card, and its buttons go under the password. */
 .change-card .studio { padding: 0; margin-top: var(--sp-2); background: none; box-shadow: none; }
@@ -682,7 +687,7 @@ h1, h2, h3, p { margin: 0; }
 /* One generator at a time: the page's own steps aside. In one column (the side panel) so does the list, and the steps are in sight. */
 .shell.changing .layout > :not(.library) { display: none; }
 @media (max-width: 640px) {
-  .shell.changing :is(.find, .item-list, .key-hint) { display: none; }
+  .shell.changing :is(.find, .item-list) { display: none; }
 }
 .change-foot { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 

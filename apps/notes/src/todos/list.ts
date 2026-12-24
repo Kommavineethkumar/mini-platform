@@ -9,7 +9,7 @@ const WORDS_MAX = 200;
 const TODOS = 200, TODOS_MOST = 500;
 const cut = (s: string): string => (s.length > WORDS_MAX ? `${s.slice(0, WORDS_MAX - 1)}…` : s);
 
-export interface OpenTodosInput { olderThanDays?: number; limit?: number; query?: string }
+export interface OpenTodosInput { olderThanDays?: number; limit?: number; query?: string; /** Only the to-dos of this note. */ noteId?: string }
 export interface OpenTodo {
   noteId: string; noteTitle: string; text: string;
   /** The line in the note, counted from 1. */
@@ -41,22 +41,24 @@ function byNote(items: readonly { noteId: string; noteTitle: string; text: strin
   for (const t of items) {
     if (t.noteId !== last) parts.push(`${parts.length ? "\n" : ""}### ${plainWords(t.noteTitle)}\n`);
     last = t.noteId;
-    parts.push(`- ${t.text}`);
+    // A box in the words themselves stays words.
+    parts.push(`- ${t.text.replace(/^\[(?=[ xX]\])/, "\\[")}`);
   }
   if (left > 0) parts.push(`\nAnd ${left} more.`);
   return parts.join("\n");
 }
 
-export interface OpenAsk { before: number; limit: number; query: string }
+export interface OpenAsk { before: number; limit: number; query: string; noteId?: string }
 export function openAsk(input: OpenTodosInput | undefined, now: number): OpenAsk {
   const older = daysOf(input?.olderThanDays, "olderThanDays", 0);
   if (input?.query !== undefined && input.query !== null && typeof input.query !== "string") throw new Error('"query" must be a string');
-  return { before: older ? now - older * DAY : Number.POSITIVE_INFINITY, limit: clampLimit(input?.limit, TODOS, TODOS_MOST), query: input?.query ?? "" };
+  if (input?.noteId !== undefined && input.noteId !== null && typeof input.noteId !== "string") throw new Error('"noteId" must be a string');
+  return { ...(input?.noteId ? { noteId: input.noteId } : {}), before: older ? now - older * DAY : Number.POSITIVE_INFINITY, limit: clampLimit(input?.limit, TODOS, TODOS_MOST), query: input?.query ?? "" };
 }
 
 /** The open to-dos of `notes` that fit `ask`, note by note. */
 export function openTodos(notes: readonly Note[], ask: OpenAsk, today: string): OpenTodo[] {
-  return notes.filter((n) => n.updatedAt <= ask.before).flatMap((n) => filterTodos(todosIn([n], today), ask.query).map((t) => ({
+  return notes.filter((n) => n.updatedAt <= ask.before && (!ask.noteId || n.id === ask.noteId)).flatMap((n) => filterTodos(todosIn([n], today), ask.query).map((t) => ({
     noteId: t.noteId, noteTitle: t.note, text: cut(t.shown), line: t.line + 1, ...(t.due ? { due: t.due } : {}), updatedAt: n.updatedAt,
   })));
 }
