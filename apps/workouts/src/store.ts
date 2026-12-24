@@ -1,8 +1,10 @@
 // Storage: `setup` (units, rest), `exercises` and `plans` (small lists), `current` (the workout under way), one key per month of
 // workouts (`month:2026-12`), `used` (for each month, the last day of each exercise in it: what "last time" and an exercise's
 // page read, so they open only the months they need) and `trash` (deleted lately, for undo). Every change reads what it touches
-// and is written in one step only if nothing else changed it meanwhile; otherwise it starts again.
+// and is written in one step only if nothing else changed it meanwhile; otherwise it starts again. What could not be read whole is
+// put aside as it was (`aside:<key>:<time>`) in the same step that writes over it.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { ASIDE } from "./aside";
 import { isDay, isMonth, monthOf } from "./days";
 import { type Exercise, EXERCISES_MAX, readExercises } from "./exercises";
 import { guessUnits, type SetVals, type Units } from "./sets";
@@ -49,6 +51,10 @@ export type Trashed = { id: string; at: number } & (
 );
 const readTrash = (v: unknown): Trashed[] => (isObj(v) && Array.isArray(v.items) ? v.items.filter((t): t is Trashed => isObj(t) && typeof t.id === "string" && typeof t.at === "number" && typeof t.kind === "string" && isObj(t[t.kind])) : []);
 
+/** Something is kept here, and not all of the list in it was read. */
+const partly = (v: unknown, read: number): boolean => v !== undefined && v !== null && !(isObj(v) && Array.isArray(v.items) && v.items.length === read);
+const asideKey = (key: string, now: number): string => `${ASIDE}${key}:${now}`;
+
 async function getMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Values> {
   return (await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys: [...keys] })).values ?? {};
 }
@@ -81,6 +87,8 @@ export class Draft {
   trash: Trashed[];
   readonly months = new Map<string, Workout[]>();
   private readonly touched = new Set<string>();
+  /** The keys that would lose something when they are written. */
+  private readonly unread = new Set<string>();
 
   constructor(private readonly before: Values, months: readonly string[], private readonly used: Used, readonly now: number) {
     this.setup = readSetup(before.setup);
@@ -89,6 +97,10 @@ export class Draft {
     this.current = readUnderWay(before.current);
     this.trash = readTrash(before.trash);
     for (const m of months) this.months.set(m, readMonth(before[MONTH + m], m));
+    if (partly(before.exercises, this.exercises.length)) this.unread.add("exercises");
+    if (partly(before.plans, this.plans.length)) this.unread.add("plans");
+    if (before.current && !this.current) this.unread.add("current");
+    for (const [m, workouts] of this.months) if (partly(before[MONTH + m], workouts.length)) this.unread.add(MONTH + m);
   }
 
   private month(date: string): Workout[] {
@@ -137,6 +149,7 @@ export class Draft {
       if (workouts.length) used[m] = daysUsed(workouts); else delete used[m];
     }
     set("used", { v: 1, months: used }, !Object.keys(used).length);
+    for (const key of this.unread) if (Object.hasOwn(entries, key) || deleteKeys.includes(key)) entries[asideKey(key, this.now)] = this.before[key];
     return { checks, entries, deleteKeys };
   }
 }
@@ -162,9 +175,9 @@ export async function change<T>(ctx: WorkerCtx, months: readonly string[], work:
 /** The workout under way is saved with every number typed, so that write touches nothing else. */
 export async function changeCurrent(ctx: WorkerCtx, work: (now: UnderWay | null, exercises: readonly Exercise[]) => UnderWay): Promise<UnderWay> {
   for (let i = 0; i < TRIES; i++) {
-    const before = await getMany(ctx, ["current", "exercises"]), next = work(readUnderWay(before.current), readExercises(before.exercises));
+    const before = await getMany(ctx, ["current", "exercises"]), was = readUnderWay(before.current), next = work(was, readExercises(before.exercises));
     const checks = { current: Object.hasOwn(before, "current") ? { present: true, value: before.current } : { present: false } };
-    if ((await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: { current: keepUnderWay(next) }, deleteKeys: [] })).swapped) return next;
+    if ((await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: { current: keepUnderWay(next), ...(before.current && !was ? { [asideKey("current", Date.now())]: before.current } : {}) }, deleteKeys: [] })).swapped) return next;
   }
   throw refuse("This workout was changed from another place at the same moment. Try again.", "conflict");
 }

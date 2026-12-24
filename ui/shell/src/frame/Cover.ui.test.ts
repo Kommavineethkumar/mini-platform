@@ -122,6 +122,13 @@ describe("going away", () => {
     expect(field("Who covers for you").querySelectorAll("option")).toHaveLength(2);
   });
 
+  it("starts with the words of a status that already says you are away, and not with those of one that does not", async () => {
+    await show(); await act(async () => { await sayStatus("Out sick", { until: start, day }); openAway(); }); await flush();
+    expect(field("In a few words").value).toBe("Out sick");
+    await click("Cancel");
+    await act(async () => { await sayStatus("In a meeting", { until: Date.now() + 3_600_000 }); openAway(); }); await flush();
+    expect(field("In a few words").value).toBe("Away");
+  });
   it("opens again with what was said, keeps the cover while only the words change, and ends with one press", async () => {
     await show(); await act(async () => { await sayStatus("Away", { until: start, day }, { id: "u_ben", name: "Ben", note: "Ana may call" }); }); await flush();
     await act(async () => { await sayStatus("On holiday", { until: start, day }); }); await flush();

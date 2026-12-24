@@ -2,7 +2,7 @@
 import { addName, BusyButton, Button, DateField, Dialog, ErrorNote, Field, PickContact, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { currencyOptions } from "./CostForm";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayInWords, isDay } from "./days";
 import { andWords, NAME_MAX, splitNames } from "./group";
 import { decimalsToShow, example, readAmount } from "./money";
