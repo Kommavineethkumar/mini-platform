@@ -39,7 +39,7 @@ function fakeRoom() {
 }
 
 let root: HTMLDivElement;
-beforeEach(() => { root = document.body.appendChild(document.createElement("div")); });
+beforeEach(() => { localStorage.clear(); root = document.body.appendChild(document.createElement("div")); });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); for (const n of document.body.querySelectorAll("[role=menu]")) n.remove(); });
 
 async function open() {
@@ -469,4 +469,19 @@ it("re-fits the same card draft only when the editor width changes", async () =>
     if (host) { await act(() => { if (host) render(null, host); }); host.remove(); }
     vi.unstubAllGlobals();
   }
+});
+
+it("says how to start a new line until the first card is sent with it in sight, then never again", async () => {
+  await open();
+  const el = addField(), hint = () => lane("Ideas").querySelector(".field-hint")?.textContent;
+  act(() => { el.focus(); });
+  await type(el, "First");
+  expect(hint()).toBe("Shift+Enter for a new line");
+  key(el, "Enter", { shiftKey: true });
+  await type(el, "First\nand more");
+  expect(hint()).toBe("Shift+Enter for a new line");
+  key(el, "Enter");
+  await vi.waitFor(() => expect(el.value).toBe(""));
+  await type(el, "Second");
+  expect(hint()).toBeUndefined();
 });

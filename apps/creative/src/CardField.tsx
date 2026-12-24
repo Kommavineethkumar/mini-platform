@@ -2,12 +2,13 @@
 //
 // It grows with what is typed, up to about six lines, then scrolls. Enter sends the card; Shift+Enter starts a new line,
 // which a card keeps (its text is drawn with white-space: pre-wrap). Under the field, one quiet line says so while the
-// field is in use, and says how many characters are left once the card is near its limit. That line keeps its place
+// field is in use, until a first card has been sent from this device with it in sight, and says how many characters are left once the card is near its limit. That line keeps its place
 // for a moment after the focus leaves, so nothing beside the field moves under a press; in a lane it then goes, so a field that
 // holds unsent words stands level with its neighbours.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fieldSpellcheck, motionLevel, pointerKind } from "@mini/kit";
+import { onDevice } from "./kept";
 import { LIMITS } from "./model";
 
 /** How many lines the field grows to before it scrolls. */
@@ -16,6 +17,8 @@ export const FIELD_LINES = 6;
 export const KEYBOARD_SETTLE = 300;
 /** How long a lane's field keeps the line under it once it is out of use and nothing is being pressed, in ms: past the click that took the focus. */
 export const FOOT_REST = 150;
+/** Where this device remembers that a card was sent with the line about a new line in sight, so it is not said again. */
+export const NEW_LINE_SAID = "creative.newline.said";
 /** The counter shows from this many characters left. */
 export const NEAR_LIMIT = 20;
 /** A paste of `min` lines or more is offered as separate cards, one per line; one press adds up to `group` of them. */
@@ -66,7 +69,7 @@ let seq = 0;
 export function CardField(props: {
   ariaLabel: string; value: string; onInput: (v: string) => void; onEnter: () => void;
   placeholder?: string; trailing?: ComponentChildren; onPaste?: (e: ClipboardEvent) => void;
-  /** Shown in the line under the field in place of the new-line hint (the lane's "Add N cards"). */
+  /** Shown in the line under the field in place of the new-line hint (the lane's "Add N cards", "Kept as a draft"). */
   offer?: ComponentChildren;
   /** Out of use, the empty line under the field goes (a lane's add field, level with the ones beside it). */
   rests?: boolean;
@@ -177,6 +180,7 @@ export function CardField(props: {
         e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
     e.preventDefault();
     if (e.repeat) return;
+    if (hinted) onDevice.setItem(NEW_LINE_SAID, "1");
     props.onEnter();
   };
 
@@ -184,7 +188,8 @@ export function CardField(props: {
   // The line under the field stays in place as the field loses focus: the hint is only hidden then (styles.css), and in a lane
   // taken out once the press is over (`kept`). A press on the lane's "+" first takes the focus away, so a line that
   // came and went with the focus moved the button out from under the pointer before the click landed.
-  const hint = props.offer ?? (props.value !== "" && (focused || kept || !props.rests) ? <span class="field-hint" aria-hidden={focused ? undefined : "true"}>Shift+Enter for a new line</span> : null);
+  const hinted = !props.offer && props.value !== "" && (focused || kept || !props.rests) && onDevice.getItem(NEW_LINE_SAID) === null;
+  const hint = props.offer ?? (hinted ? <span class="field-hint" aria-hidden={focused ? undefined : "true"}>Shift+Enter for a new line</span> : null);
   const foot = hint !== null || left !== null;
   return (
     <div class="card-field">

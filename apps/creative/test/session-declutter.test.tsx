@@ -615,7 +615,7 @@ it("puts the pointer in the first lane's add field when / is pressed outside a f
   expect(document.activeElement).toBe(other);
 });
 
-it("clears a typed card with Escape, then lets go of the field", async () => {
+it("lets go of the field with Escape and keeps a typed card as a draft, saying so", async () => {
   await open();
   const field = lane("Ideas").querySelector('textarea[aria-label="Add an idea"]') as HTMLInputElement;
   field.focus();
@@ -623,8 +623,13 @@ it("clears a typed card with Escape, then lets go of the field", async () => {
   expect(lane("Ideas").querySelector(".key-hint")).toBeNull();
   const esc = () => act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await esc();
-  expect(field.value).toBe("");
-  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe("Half a thought");
+  expect(document.activeElement).not.toBe(field);
+  expect(lane("Ideas").querySelector(".card-field-foot")?.textContent).toBe("Kept as a draft");
+  // Typing on puts the line away; an empty field has nothing to keep.
+  field.focus();
+  await act(() => { field.value = ""; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await esc();
   expect(document.activeElement).not.toBe(field);
+  expect(lane("Ideas").textContent).not.toContain("Kept as a draft");
 });

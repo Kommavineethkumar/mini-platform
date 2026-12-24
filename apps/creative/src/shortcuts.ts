@@ -102,7 +102,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: ["Enter"], what: "Add the card, save the edit or send the answer", writes: true },
       { keys: ["Shift+Enter"], what: "Start a new line", writes: true },
-      { keys: ["Escape"], what: "Clear the field or cancel the edit", writes: true },
+      { keys: ["Escape"], what: "Leave the field, words kept as a draft, or cancel the edit", writes: true },
     ],
   },
   {

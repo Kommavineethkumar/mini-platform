@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { boardOf, cardMatches, FIND_FROM, findCards, labelCounts, NO_FIND, voteId, type Card, type Entry, type Item } from "../src/model";
+import { boardOf, cardMatches, FIND_FROM, findCards, labelCounts, NO_FIND, voteId, writersOnBoard, type Card, type Entry, type Item } from "../src/model";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 vi.mock("@mini/sdk", async (original) => {
@@ -54,6 +54,15 @@ describe("finding cards in the model", () => {
     expect(cardMatches({ text: "Budget", by: rico }, { words: "budget", label: "risk" })).toBe(false);
     expect(labelCounts(board)).toEqual({ idea: 0, question: 0, risk: 1, action: 1 });
   });
+
+  it("narrows to a person, by who they are and not by their name in the words", () => {
+    expect(writersOnBoard(board)).toEqual([{ id: "u1", name: "Rico", cards: 12 }, { id: "u2", name: "Zoë", cards: 2 }]);
+    expect([...(findCards(board, { ...NO_FIND, by: "u2" }) ?? [])].sort()).toEqual(["risk", "who"]);
+    expect([...(findCards(board, { words: "", label: "risk", by: "u1" }) ?? [])]).toEqual([]);
+    // A card without a name belongs to nobody, so no filter gives its writer away.
+    const unnamed = boardOf([{ id: "n", value: { t: "card", text: "Quiet", lane: "ideas", anon: true, at: T0 } as Item }], "brainstorm", "u1");
+    expect(writersOnBoard(unnamed)).toEqual([]);
+  });
 });
 
 // ---------------------------------------------------------------- on screen
@@ -86,7 +95,14 @@ async function open(entries: Entry<Item>[], readOnly = false) {
 }
 const search = () => root.querySelector<HTMLInputElement>('search input[aria-label="Find a card"]');
 const type = (text: string) => act(() => { const i = search() as HTMLInputElement; i.value = text; i.dispatchEvent(new Event("input", { bubbles: true })); });
-const chip = (word: string) => [...root.querySelectorAll<HTMLButtonElement>(".card-find .filter-chip")].find((b) => b.textContent?.startsWith(word));
+const filter = () => root.querySelector<HTMLButtonElement>(".card-find .card-filter");
+const rows = () => [...document.body.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')];
+const words = (r: HTMLElement) => r.querySelector(".t")?.textContent;
+const pickRow = async (word: string) => {
+  await act(() => { filter()?.click(); });
+  await act(() => { rows().find((r) => words(r)?.startsWith(word))?.click(); });
+};
+const showAll = () => [...root.querySelectorAll<HTMLButtonElement>(".card-find button")].find((b) => b.textContent === "Show all cards");
 const lane = (title: string) => root.querySelector(`section.lane[aria-label="${title}"]`) as HTMLElement;
 const shown = (title: string) => [...lane(title).querySelectorAll<HTMLElement>(".card[data-card]")].map((c) => c.dataset.card);
 const key = (k: string, target: EventTarget = document.body) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
@@ -98,8 +114,11 @@ describe("finding cards in a session", () => {
     await act(() => render(null, root));
     await open(big());
     expect(search()).not.toBeNull();
-    // A chip for each label in use, with its count, and none for the others.
-    expect([...root.querySelectorAll(".card-find .filter-chip")].map((b) => b.textContent)).toEqual(["All14", "Risk1", "Action1"]);
+    // One button; its menu has the labels in use and the people who wrote, with their counts, and nothing else.
+    expect(filter()?.textContent).toBe("Filter");
+    expect(root.querySelectorAll(".card-find button")).toHaveLength(1);
+    await act(() => { filter()?.click(); });
+    expect(rows().map(words)).toEqual(["Risk, 1", "Action, 1", "Rico (you), 12", "Zoë, 2"]);
   });
 
   it("narrows the lanes to what matches, says how many, and leaves the board whole", async () => {
@@ -119,17 +138,59 @@ describe("finding cards in a session", () => {
     expect(shown("Ideas")).toHaveLength(12);
   });
 
-  it("narrows to a label with its chip, and Show all cards brings everything back", async () => {
+  it("narrows to a person from the same button, says so on it and how many, and one press shows all again", async () => {
     await open(big());
-    await act(() => { chip("Risk")?.click(); });
-    expect(chip("Risk")?.getAttribute("aria-pressed")).toBe("true");
+    expect(showAll()).toBeUndefined();
+    await pickRow("Zoë");
+    expect(filter()?.textContent).toBe("Zoë");
+    expect(filter()?.getAttribute("aria-label")).toBe("Filter: Zoë");
+    expect([...shown("Ideas"), ...shown("Shortlist")]).toEqual(["risk", "who"]);
+    expect(lane("Ideas").querySelector(".count")?.textContent).toBe("1 of 12");
+    expect(root.querySelector(".card-find [aria-live]")?.textContent).toBe("2 of 14 cards match");
+    // A label narrows it further; picking the person again lets only them go.
+    await pickRow("Risk");
+    expect(filter()?.textContent).toBe("Risk, Zoë");
+    expect(shown("Shortlist")).toEqual([]);
+    await pickRow("Zoë");
+    expect(filter()?.textContent).toBe("Risk");
+    await act(() => { showAll()?.click(); });
+    expect(shown("Ideas")).toHaveLength(12);
+    expect(filter()?.textContent).toBe("Filter");
+    expect(showAll()).toBeUndefined();
+  });
+
+  it("keeps the menu at ten rows, with the other people one step behind", async () => {
+    const crowd = Array.from({ length: 12 }, (_, i) => card(`w${i}`, { text: `From ${i}`, by: { id: `w${i}`, name: `Person ${String(i).padStart(2, "0")}` }, at: T0 + 30 + i }));
+    await open([...big(), ...crowd]);
+    await act(() => { filter()?.click(); });
+    expect(rows()).toHaveLength(10);
+    await act(() => { rows().find((r) => words(r) === "More people")?.click(); });
+    expect(rows().map(words)).toContain("Person 11, 1");
+    expect(document.activeElement?.textContent).toBe("Back");
+    await act(() => { rows().find((r) => words(r) === "Person 11, 1")?.click(); });
+    expect(shown("Ideas")).toEqual(["w11"]);
+  });
+
+  it("narrows to a label, and Show all cards brings everything back", async () => {
+    await open(big());
+    await pickRow("Risk");
+    expect(filter()?.textContent).toBe("Risk");
     expect(shown("Ideas")).toEqual(["risk"]);
     await type("lunch");
     expect(root.querySelector(".card-find [aria-live]")?.textContent).toBe("No cards match");
-    const all = [...root.querySelectorAll<HTMLButtonElement>(".card-find button")].find((b) => b.textContent === "Show all cards");
-    await act(() => { all?.click(); });
+    await act(() => { showAll()?.click(); });
     expect(shown("Ideas")).toHaveLength(12);
     expect(document.activeElement).toBe(search());
+  });
+
+  it("lets go of a filter that hides the card a row of the recap goes to", async () => {
+    await open(big());
+    await pickRow("Zoë");
+    await act(() => { root.querySelector<HTMLButtonElement>(".recap-toggle")?.click(); });
+    const row = [...root.querySelectorAll<HTMLElement>(".recap-item")].find((r) => r.textContent?.includes("Budget for lunch"));
+    await act(() => { row?.click(); });
+    await vi.waitFor(() => expect((document.activeElement as HTMLElement | null)?.dataset.card).toBe("late"));
+    expect(filter()?.textContent).toBe("Filter");
   });
 
   it("goes to the search with S and from it to the first card found with Enter", async () => {
