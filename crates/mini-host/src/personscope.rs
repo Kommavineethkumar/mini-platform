@@ -16,12 +16,16 @@
 //!   deleting is always allowed (forgetting must never be blocked). No org admin can read this store: it is local kv and no
 //!   portal endpoint reads it.
 //!
+//! * One loan ([`lend`]): while the person's own chat with Mini's Agent runs `people.lookup.v1`, People's worker may read
+//!   People's store although the Agent is the caller. It covers `get`, `getMany` and `list` of that one run of that one
+//!   action, asked for by the Agent's own window with nothing in between, and nothing else.
+//!
 //! The extra op `contexts` returns the workspaces and projects the person can scope data to (ids and names only, no roles
 //! and no folder paths): an app token cannot read `GET /contexts`, and a project picker needs real project ids.
 
 use crate::portal;
 use crate::state::{HostState, S};
-use mini_contract::{Actor, BoxFuture, CapCall, CapOutput, Capability, Context, MiniError, MiniResult, SideEffect};
+use mini_contract::{ActionDef, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, InstalledApp, MiniError, MiniResult, SideEffect};
 use serde_json::{json, Value};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -46,6 +50,50 @@ impl PersonCap {
     pub fn bind(&self, state: &S) {
         let _ = self.state.set(Arc::downgrade(state));
     }
+}
+
+/// The actions `(app, action)` that may read their own app's store for a run of Mini's Agent. Adding one is the owner's call:
+/// what it answers goes to the person's model.
+const LENT_ACTIONS: &[(&str, &str)] = &[("dev.mini.people", "people.lookup.v1")];
+const LENT_OPS: &[&str] = &["get", "getMany", "list"];
+const AGENT_APP: &str = "dev.mini.agent";
+
+/// The store of one app, lent for reading to one execution of one action. It ends with the `Arc` that [`lend`] gave with it.
+pub(crate) struct Lend {
+    app_id: String,
+    run: Actor,
+    open: Weak<()>,
+}
+
+impl Lend {
+    /// Is this capability call a read of the lent store, by the run it was lent to, while the action still runs?
+    pub(crate) fn covers(&self, actor: &Actor, app_id: &str, capability: &str, op: &str) -> bool {
+        self.open.strong_count() > 0 && capability == CAPABILITY && LENT_OPS.contains(&op) && app_id == self.app_id && actor == &self.run
+    }
+}
+
+/// Lends `app`'s store to the call that is about to run `def`, when all of this holds; otherwise the store stays shut.
+///
+/// * The action is one of [`LENT_ACTIONS`], runs in the worker of Mini's own copy of its app (or of a folder linked in developer
+///   mode, `dev`), and is declared to change nothing.
+/// * `window` is Mini's own Agent: the app whose window made the call itself (`dispatch::invoke_from_view`). A call from a
+///   worker (the Agent's too), another app, a recipe, a guest or the command line has none.
+/// * The call is a run of that Agent, and no surface is behind it.
+/// * The Agent says that the person is there: `unattended` is `false`. True, missing or anything else will not do.
+pub(crate) fn lend(dev: bool, window: Option<&InstalledApp>, actor: &Actor, task: Option<&str>, app: &InstalledApp, def: &ActionDef, input: &Value) -> Option<(Lend, Arc<()>)> {
+    use crate::apps::{is_first_party, DEV_SOURCE};
+    let action = LENT_ACTIONS.contains(&(app.id.as_str(), def.id.as_str()))
+        && (is_first_party(app) || (dev && app.source == DEV_SOURCE))
+        && def.side_effect == SideEffect::None
+        && matches!(def.handler, mini_contract::Handler::Worker);
+    let own_window = window.is_some_and(|w| w.id == AGENT_APP && is_first_party(w)) && crate::surfaces::current_claim().is_none();
+    let own_run = matches!(actor, Actor::Agent { app_id, run_id } if app_id == AGENT_APP && !run_id.is_empty() && task == Some(run_id.as_str()));
+    let attended = input.get("unattended") == Some(&Value::Bool(false));
+    if !(action && own_window && own_run && attended) {
+        return None;
+    }
+    let open = Arc::new(());
+    Some((Lend { app_id: app.id.clone(), run: actor.clone(), open: Arc::downgrade(&open) }, open))
 }
 
 /// The app whose store this is: the caller itself (or its own agent runs). Anyone else is refused.
@@ -284,5 +332,112 @@ mod tests {
             let e = cap(&h, who.clone(), "dev.test.mem", ctx(None), "getMany", json!({ "keys": ["k"] })).await.unwrap_err();
             assert_eq!(e.code, mini_contract::ErrorCode::Forbidden, "{who:?}");
         }
+    }
+
+    // ---- the loan to the Agent's lookup. The whole way, through People's real worker: tests/integration/person_scope.rs
+
+    const PEOPLE: &str = "dev.mini.people";
+    const LOOKUP: &str = "people.lookup.v1";
+
+    fn app(id: &str, source: &str) -> InstalledApp {
+        serde_json::from_value(json!({
+            "id": id, "version": "1.0.0", "manifest": crate::dispatch::blank_manifest(), "scope": { "kind": "user" }, "enabled": true,
+            "source": source, "sha256": "", "installedAt": 0, "dir": "/nowhere",
+        }))
+        .unwrap()
+    }
+    fn def(id: &str, side_effect: &str, handler: &str) -> ActionDef {
+        serde_json::from_value(json!({ "id": id, "title": "Look someone up", "input": {}, "output": {}, "sideEffect": side_effect, "handler": handler })).unwrap()
+    }
+    fn agent(app_id: &str, run_id: &str) -> Actor {
+        Actor::Agent { app_id: app_id.into(), run_id: run_id.into() }
+    }
+
+    /// The one call that is lent to, to change in one place at a time.
+    struct Ask {
+        dev: bool,
+        window: Option<InstalledApp>,
+        actor: Actor,
+        task: Option<&'static str>,
+        app: InstalledApp,
+        def: ActionDef,
+        input: Value,
+    }
+    fn ask() -> Ask {
+        Ask {
+            dev: false,
+            window: Some(app(AGENT_APP, "local")),
+            actor: agent(AGENT_APP, "run_1"),
+            task: Some("run_1"),
+            app: app(PEOPLE, "local"),
+            def: def(LOOKUP, "none", "worker"),
+            input: json!({ "name": "Asha", "unattended": false }),
+        }
+    }
+    fn lent(change: impl FnOnce(&mut Ask)) -> Option<(Lend, Arc<()>)> {
+        let mut a = ask();
+        change(&mut a);
+        lend(a.dev, a.window.as_ref(), &a.actor, a.task, &a.app, &a.def, &a.input)
+    }
+
+    #[test]
+    fn the_store_is_lent_to_one_lookup_asked_for_in_the_agents_own_window() {
+        assert!(lent(|_| ()).is_some());
+        // A linked People counts in developer mode only.
+        assert!(lent(|a| (a.app, a.dev) = (app(PEOPLE, "dev"), true)).is_some());
+
+        type Change = fn(&mut Ask);
+        let refused: &[(&str, Change)] = &[
+            ("nobody is there", |a| a.input = json!({ "name": "Asha", "unattended": true })),
+            ("nobody said who is there", |a| a.input = json!({ "name": "Asha" })),
+            ("that is not a no", |a| a.input = json!({ "name": "Asha", "unattended": "false" })),
+            ("nor is that", |a| a.input = json!({ "name": "Asha", "unattended": null })),
+            ("a worker, another app, a recipe, a guest or the command line made the call", |a| a.window = None),
+            ("another app's window", |a| a.window = Some(app("dev.test.helper", "local"))),
+            ("an app that says it is the Agent", |a| a.window = Some(app(AGENT_APP, "file"))),
+            ("a linked Agent", |a| (a.window, a.dev) = (Some(app(AGENT_APP, "dev")), true)),
+            ("another agent app", |a| a.actor = agent("dev.test.helper", "run_1")),
+            ("a guest", |a| a.actor = Actor::External { agent_id: "x".into(), name: "x".into() }),
+            ("the Agent's window outside a run", |a| a.actor = Actor::App { app_id: AGENT_APP.into() }),
+            ("the person", |a| a.actor = Actor::User),
+            ("Mini", |a| a.actor = Actor::System),
+            ("another run's call", |a| a.task = Some("run_2")),
+            ("no run", |a| a.task = None),
+            ("a run without a name", |a| (a.actor, a.task) = (agent(AGENT_APP, ""), Some(""))),
+            ("another action of People", |a| a.def = def("people.list.v1", "none", "worker")),
+            ("a lookup of another app", |a| a.app = app("dev.test.people", "local")),
+            ("a People that is not Mini's", |a| a.app = app(PEOPLE, "file")),
+            ("a linked People outside developer mode", |a| a.app = app(PEOPLE, "dev")),
+            ("a lookup that changes something", |a| a.def = def(LOOKUP, "local", "worker")),
+            ("a lookup in a view", |a| a.def = def(LOOKUP, "none", "ui")),
+        ];
+        for (why, change) in refused {
+            assert!(lent(change).is_none(), "{why}");
+        }
+    }
+
+    #[tokio::test]
+    async fn nothing_is_lent_behind_a_surface() {
+        let surface = serde_json::from_value(json!({ "id": "s", "type": "status", "title": "S", "action": "a.b.v1", "needs": [CAPABILITY] })).unwrap();
+        let claim = crate::surfaces::Claim { app_id: AGENT_APP.into(), app_name: "Agent".into(), surface };
+        assert!(crate::surfaces::with_claim(claim, async { lent(|_| ()) }).await.is_none());
+    }
+
+    #[test]
+    fn what_is_lent_is_reading_that_store_until_the_action_is_over() {
+        let (it, open) = lent(|_| ()).unwrap();
+        let run = agent(AGENT_APP, "run_1");
+        for op in ["get", "getMany", "list"] {
+            assert!(it.covers(&run, PEOPLE, CAPABILITY, op), "{op}");
+        }
+        for op in ["set", "delete", "contexts", "anything"] {
+            assert!(!it.covers(&run, PEOPLE, CAPABILITY, op), "{op}");
+        }
+        assert!(!it.covers(&run, "dev.mini.keep", CAPABILITY, "get"), "another app's store");
+        assert!(!it.covers(&run, PEOPLE, "storage.kv", "get"), "another capability");
+        assert!(!it.covers(&agent(AGENT_APP, "run_2"), PEOPLE, CAPABILITY, "get"), "another run");
+        assert!(!it.covers(&agent("dev.test.helper", "run_1"), PEOPLE, CAPABILITY, "get"));
+        drop(open);
+        assert!(!it.covers(&run, PEOPLE, CAPABILITY, "get"), "the action is over");
     }
 }

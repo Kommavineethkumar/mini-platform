@@ -198,10 +198,9 @@ talked" and no widget of days, and Keep in touch knows nothing of People. What j
 "What is Asha's number?", "where does Ravi live?", "what time is it for Mei?", "whose number is this?". The step reads "Look someone
 up in People · Asha Rao" in the run, and is in Activity like every action.
 
-**Not working yet: the host keeps the store shut.** `storage.person` answers only the app whose store it is (`owner` in
-`crates/mini-host/src/personscope.rs`). While People's worker runs an action for the Agent, its capability calls carry the Agent as
-the caller, so `get`, `getMany` and `list` are refused ("Only the app itself can use its person-wide storage."). People says then
-that this Mini does not let the Agent open contacts yet. What it needs is under "What the host has to do".
+**How People's worker gets to the cards.** `storage.person` answers only the app whose store it is (`owner` in
+`crates/mini-host/src/personscope.rs`), and while People's worker runs an action for the Agent, the Agent is the caller. For this one
+action the host lends the store: see "What the host lends".
 
 **What is said** (`core/lookup.ts`)
 
@@ -213,9 +212,14 @@ that this Mini does not let the Agent open contacts yet. What it needs is under 
   is no next page. Someone set on it could still try name after name, five at a time, each one a step in sight of the person.
 - *Marked:* `untrusted`, so the Agent fences the words off as data, scans them for text aimed at agents, and with the Stain lab on
   notices when they are about to leave; and `private`, so the chat is left out of what is shared with other chats and Rooms.
-- *What stays:* the answer is a part of that chat, as every step is. It is on this device, and goes to the model again with
-  each later message in the same chat, also one the person left on a schedule there. The notice asks the Agent not to keep it in
-  memory; that rests on the model.
+- *For that question only* (`apps/agent/src/core/one-question.ts`): what was found goes to the model while the run that asked goes
+  on. When it is over, and when a goal goes on by itself, the chat's history keeps "[Contact details were looked up here for an earlier
+  question and are not repeated. Look them up again if they are needed.]" in its place, and the model's reasoning after it is left
+  out. So a later message, a branch or a copy of the chat does not have it, and a summary never takes it in.
+- *What stays:* **what the Agent wrote stays in the chat**, and goes to the model with each later message there, as every answer does.
+  If it wrote a phone number, the number is in the chat. The step stays too, with what was found, on this device and for the person: the
+  model is not shown it again. The name that was asked for stays in the call. The chat is not searched or brought into other chats,
+  and nothing of the run is kept in memory by itself. The notice asks the Agent not to keep it there either; that rests on the model.
 
 **Who is let in** (`access.ts` `agentAsks`): a caller that the host says is a run of `dev.mini.agent`, with its own run as the task, and
 with `unattended: false`. That word comes from the Agent's loop (`apps/agent/src/core/asked.ts`); what the model writes there is dropped.
@@ -227,7 +231,7 @@ It is true in a run nobody is in, false in the person's own chat, and left out i
 | Another agent app; an outside agent (MCP, or `mini call --as-agent`) | the caller, which the host names |
 | A routine's or an app's "ask the Agent" step, digests, connected chats (WhatsApp and the like), a bot's triggers, mail and tasks run without a window | the Agent's word: `unattended: true` |
 | A message on a schedule, new mail, a task from the team, the night crew, a bot's chat (also when the person writes in it), a sub-agent, a goal the run goes on with by itself: all run in the window | the Agent's word: left out |
-| A call that a recipe or another app passes on while a run of the Agent is behind it | the word is missing, unless the recipe or app writes `unattended: false` itself. The host names the Agent as the caller here, so People cannot tell. **Open** until the host does |
+| A call that a recipe, another app or the Agent's own worker passes on while a run of the Agent is behind it, also when it writes `unattended: false` itself | the host, which lends the store only to a call the Agent's own window made |
 | Anything, once "Let the Agent look people up" is off | People |
 
 **What rests on the Agent's own word:** every row that says so, and that the person's message, not a page or a mail, is why it asks. The
@@ -240,14 +244,22 @@ that was so before, and is held only by what the run may do in the Terminal.
 app" does not do this job: it lists the yeses an agent was given to change something, and a look needs none, so there is
 nothing to take away there.
 
-**What the host has to do.** Lend the store for this one action, for reading, to a call that came straight from the Agent:
+**What the host lends** (`lend` in `crates/mini-host/src/personscope.rs`, called where `dispatch.rs` runs an action). People's worker may
+`get`, `getMany` and `list` in People's own store, for that one run of the action and not a moment longer, when all of this holds:
 
-1. In `dispatch::execute`, when the caller is a run of the first-party `dev.mini.agent`, the app is Mini's own, the action is on a short list in
-   the host (as `BUILTIN_SEALED` in `release.rs` is one; it would hold `people.lookup.v1`) and changes nothing, wrap the worker's
-   `HostEnv` as `surfaces::narrow` does. The wrapper turns the caller of `storage.person` `get`, `getMany` and `list` into the app itself,
-   and passes on everything else untouched. `personscope.rs` and every other app stay as they are.
-2. Only when the call is direct: `invoke_inner` knows the app that made it (`caller`), so it has to be the Agent. A recipe or another
-   app that passes a call on is not, and gets the store's refusal. That closes the open row above without anybody's word.
+- the action is on a short list in the host, which holds `people.lookup.v1` alone; People is Mini's own copy (or a folder linked in
+  developer mode); and the manifest says that the action changes nothing;
+- the Agent's own open window made the call, with its own token, and Mini's own copy of the Agent is what is in that window. A worker,
+  the Agent's too, a recipe, another app, a surface, an outside agent and the command line come another way. A linked Agent does not count;
+- the call is a run of the Agent (`actor` and `task` name the same run), and `unattended` is `false`: the host reads that word itself too.
+
+`set`, `delete` and `contexts` stay refused in it, and so does everything else that was refused before.
+
+**What is kept of it.** The host keeps one Activity row for the action and one for each read ("Agent (run) used storage.person.getMany"):
+which action, which run, when, never the name, a key or what was found. Nothing is cached, and there is no receipt, because the action changes
+nothing. If the person made a rule that asks first, the request holds the name that was asked for. The Agent's run record holds the step
+with the name and what was found, for the person to see, until the chat is deleted; the full text of an answer too long for the step is
+kept beside it.
 
 ## Turning it on
 

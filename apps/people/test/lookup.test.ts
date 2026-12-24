@@ -168,8 +168,8 @@ describe("when it may not", () => {
     expect((await h.ask("Asha")).name).toBe("Asha Rao");
     expect((await thrown(h.run("people.agent.set.v1", { on: "no" } as never))).code).toBe("invalid_input");
   });
-  it("says so on a Mini that keeps People's store shut to every run, as today's does", async () => {
+  it("says so when the host keeps People's store shut to the call, as it does to one that was passed on", async () => {
     const h = people([ASHA], {});
-    expect(await thrown(h.ask("Asha", ["phone"]))).toMatchObject({ code: "forbidden", message: "This Mini does not let the Agent open your contacts yet. Open People to look it up.", detail: { reason: "host" } });
+    expect(await thrown(h.ask("Asha", ["phone"]))).toMatchObject({ code: "forbidden", message: "Contacts can only be looked up by the Agent itself, in its own window. Open People to look it up.", detail: { reason: "host" } });
   });
 });

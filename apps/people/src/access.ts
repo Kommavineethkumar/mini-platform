@@ -47,5 +47,8 @@ export const refused = (): Error =>
 /** What everyone else hears of a lookup, for the Agent to pass on. */
 export const notAsked = (): Error => problem("forbidden", "Contacts can only be looked up in a chat, when you ask.", "not_asked");
 export const turnedOff = (): Error => problem("forbidden", "Looking people up is turned off. It can be turned on in People, under More.", "turned_off");
-/** The host keeps `storage.person` for the app's own code, and a run of the Agent is not that (docs/design/people.md, "Asked by the Agent"). */
-export const cannotOpen = (): Error => problem("forbidden", "This Mini does not let the Agent open your contacts yet. Open People to look it up.", "host");
+/**
+ * The host lends `storage.person` to a lookup only when the Agent's own window made the call (personscope.rs `lend`). It did not
+ * here: something passed the call on, or this Mini is older (docs/design/people.md, "Asked by the Agent").
+ */
+export const cannotOpen = (): Error => problem("forbidden", "Contacts can only be looked up by the Agent itself, in its own window. Open People to look it up.", "host");

@@ -41,6 +41,7 @@ import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
 import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { askedByPerson, sayAttended } from "./asked";
+import { forOneQuestion, markOneQuestion, withoutMarks, withoutOneQuestion } from "./one-question";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
 import { helperBorderWords, helperCarry, helperStops } from "./customs-helpers";
@@ -1002,6 +1003,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     assertReviewedEdit(edit, conv);
     conv = { ...conv, ...structuredCopy(edit.prefix) };
   }
+  // What was looked up for an earlier question: gone already, unless Mini stopped before that run could end.
+  if (!input.resume) conv.history = withoutOneQuestion(conv.history);
   if (setup) conv.setup = setup;
   const opts = withSetup(asked, setup);
   const maxSteps = effectiveMaxSteps(opts);
@@ -1525,7 +1528,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const stop = botMemStop(w);
     if (stop) customsBorder(stop, botMemWords(w));
   }
-  const walled = (history: readonly ModelMessage[]) => walledHistory(history, runRoom?.id).messages;
+  const walled = (history: readonly ModelMessage[]) => walledHistory(withoutMarks(history), runRoom?.id).messages;
   if (runRoom && !isSub) {
     for (const w of walledHistory(conv.history, runRoom.id).rooms) {
       customsBorder(resultsStop(conv.id, w), `${w.count === 1 && !w.replies && !w.messages ? "a tool result" : movedWords({ results: w.count, replies: w.replies ?? 0, messages: w.messages ?? 0 })} from ${w.roomName ?? "another room"}`);
@@ -1737,7 +1740,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     goalAccountedAt = at;
     goalAccountedTokens = tokens;
     if (phase === "final") previousGoalFinal = detail.text;
-    if (phase === "final" && decision?.continue) goalDriven = true;
+    if (phase === "final" && decision?.continue) {
+      goalDriven = true;
+      // It goes on by itself from here, which is no longer the question something was looked up for.
+      conv!.history = withoutOneQuestion(conv!.history);
+    }
     if (run.resume && goalId) run.resume.goalState = { id: goalId, driven: goalDriven, previousFinal: previousGoalFinal, mutations: goalMutations };
     // Cleared or replaced by the person while this run was carrying on by itself: stop.
     if (phase === "check" && goalDriven && goalSeen === null) decision = { continue: false, reason: "cleared" };
@@ -1947,6 +1954,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     offGuard();
     repairHistory(conv!.history);
+    // What the person let it look up for this question goes no further than this run. The step keeps it, for them.
+    if (run.steps.some(forOneQuestion)) conv!.history = withoutOneQuestion(conv!.history, true);
     // Labs (Stain): a run that touched a private tab or ran Incognito leaves its chat before it ends.
     await leaveStainChatIfWalled(p, runId, run, stainChat);
     try {
@@ -4827,7 +4836,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         return await finish("done", "quiet_check");
       }
       // Customs (labs): each result is kept with the Room the run is in, so a run in another Room does not read it.
-      appendUser(conv.history, tagResults(results, runRoom));
+      appendUser(conv.history, tagResults(markOneQuestion(results, uses, run.steps), runRoom));
       // Customs (labs): and the run's "It carries" record counts what it just read (counts only; it changes nothing read).
       if (run.carrying) run.carrying = carriedRead(run.carrying, results);
       // The parent has now taken in its sub-agents' reports.

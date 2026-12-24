@@ -661,7 +661,8 @@ const actions: WorkerActions<Actions> = {
  * Every action checks its caller before anything else. The host opens an app's person storage only to the app's own code
  * (personscope.rs `owner`), never to a call that runs as the person, which is how the shell asks for a launcher screen: such a
  * call is passed to the same action once more, as People. `ctx.invoke` keeps an agent an agent, so this lets nobody else in.
- * A lookup asked for in the person's chat runs as the Agent (access.ts `agentAsks`).
+ * A lookup asked for in the person's chat runs as the Agent (access.ts `agentAsks`), and for that call the host lends the store
+ * for reading (personscope.rs `lend`).
  */
 function guarded(all: WorkerActions<Actions>): WorkerActions<Actions> {
   const out: Record<string, unknown> = {};
