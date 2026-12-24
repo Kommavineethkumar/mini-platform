@@ -40,9 +40,10 @@ export interface MeetingStartInput {
 }
 export interface MeetingStartOutput { noteId: string; created: boolean; /** To-dos moved here from last time. */ moved: number; /** Things that were waiting to be brought up and are in the note now. Left out when there were none. */ brought?: number }
 
-export interface TeamMeetingInput { key: string }
-/** Never a note's words. `noteId`: left out while nobody has started it, or this device has not heard of it. */
-export interface TeamMeetingOutput { /** The place in front is a team's, so its members can share notes. */ team: boolean; noteId?: string }
+/** `todos`: its open to-dos are asked for too, to be offered as the meeting's next steps. */
+export interface TeamMeetingInput { key: string; todos?: boolean }
+/** No word of the note but the open to-dos, and those only when asked. `noteId`: left out while nobody has started it, or this device has not heard of it. */
+export interface TeamMeetingOutput { /** The place in front is a team's, so its members can share notes. */ team: boolean; noteId?: string; todos?: { text: string; due?: string }[] }
 
 const PEOPLE_MOST = 70, NAME_MOST = 80, AGENDA_MOST = 4000, AGENDA_LINES = 80, WORDS_MOST = 80, TITLE_MOST = 300;
 /** `titleOf` cuts a longer one, and a link to the note goes by its title. */
