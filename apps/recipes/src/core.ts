@@ -646,7 +646,7 @@ const ITEM_TEXT_MAX = 2_000_000;
 /**
  * One text of a step's input, filled in. As `render`, except where the text is one template and nothing else:
  *   a time ({{weekAgoMs}}) arrives as a number, as other apps take one
- *   {{item.content}} of a step that goes through a list arrives whole
+ *   {{item.content}} of a step that goes through a list, and the {{steps.0.output.content}} of a file a step read, arrive whole
  *   Recipes' own actions get the value itself, a list as a list
  * and the words of `recipes.text.list.v1` keep their {{item…}}, which that action fills in for each line.
  */
@@ -659,7 +659,7 @@ export function fillText(text: string, vars: Record<string, unknown>, action: st
     const v = lookup(vars, path);
     if (isOwn(action)) return v ?? "";
     if (typeof v === "number" && path.endsWith("Ms") && !path.includes(".")) return v;
-    if (/^item(?:\.|$)/.test(path)) return asText(v).slice(0, ITEM_TEXT_MAX);
+    if (/^item(?:\.|$)|^steps\.\d+\.output\.content$/.test(path)) return asText(v).slice(0, ITEM_TEXT_MAX);
   }
   return render(text, vars);
 }

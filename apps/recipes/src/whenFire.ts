@@ -34,7 +34,7 @@ export function fileFacts(raw: unknown, now: number): EventFacts | string {
   const first = files[0];
   if (!first) return "It was not told which file arrived, so nothing ran.";
   const count = typeof raw.count === "number" && Number.isInteger(raw.count) && raw.count > files.length ? raw.count : files.length;
-  const folder = pathText(raw.folder, PATH_MAX);
+  const folder = raw.folder === "" ? "." : pathText(raw.folder, PATH_MAX); // "" is the workspace folder, which an input names "."
   return { type: "file", at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : now, name: first.name, path: first.path, ...(folder ? { folder } : {}), files, count };
 }
 
@@ -189,8 +189,19 @@ export function meetingsIn(answer: unknown): Meeting[] | null {
   }).sort((a, b) => a.start - b.start);
 }
 
+/** "24 December 2026, 10:00 to 10:45", for a line a person reads. */
+export function timeWords(startText: string, endText?: string): string {
+  const say = (text: string | undefined) => {
+    const at = localTime(text);
+    return at === undefined ? undefined : { day: new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }), clock: String(text).slice(11) };
+  };
+  const from = say(startText), to = say(endText);
+  if (!from) return startText;
+  return `${from.day}, ${from.clock}${to ? ` to ${to.day === from.day ? "" : `${to.day}, `}${to.clock}` : ""}`;
+}
+
 export function meetingContext(m: Meeting, now: number): { facts: EventFacts; context: EventContext } {
-  const facts: EventFacts = { type: "meeting", at: now, title: m.title, start: m.startText, ...(m.endText ? { end: m.endText } : {}), ...(m.people ? { people: m.people } : {}), ...(m.link ? { link: m.link } : {}) };
+  const facts: EventFacts = { type: "meeting", at: now, title: m.title, start: m.startText, time: timeWords(m.startText, m.endText), ...(m.endText ? { end: m.endText } : {}), ...(m.people ? { people: m.people } : {}), ...(m.link ? { link: m.link } : {}) };
   return { facts, context: contextOf(MEETING_EVENT, facts, "app:dev.mini.schedule") };
 }
 

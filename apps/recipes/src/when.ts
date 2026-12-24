@@ -78,6 +78,8 @@ export function kindWords(match: string | undefined, noun = "file"): string {
   if (!m) return `a ${noun}`;
   const one = /^\*\.([a-z0-9]+)$/i.exec(m)?.[1]?.toLowerCase();
   if (one) return KINDS[one] ?? `a .${one} file`;
+  const many = m.split(",").map((p) => /^\s*\*(\.[a-z0-9]+)\s*$/i.exec(p)?.[1]?.toLowerCase());
+  if (many.every(Boolean)) return `a ${many.slice(0, -1).join(", ")} or ${many[many.length - 1]} file`;
   return `a ${noun} named “${m}”`;
 }
 
@@ -96,24 +98,24 @@ export function whenWords(w: When, eventLabel: (event: string) => string = (e) =
 
 export interface EventFile { name: string; path: string; size?: number }
 /** What a step can use as `{{event.…}}`. Every value is text somebody else may have written. */
-export interface EventFacts { type: When["on"]; at: number; name?: string; path?: string; files?: EventFile[]; count?: number; kind?: string; site?: string; title?: string; start?: string; end?: string; people?: string[]; link?: string; [more: string]: unknown }
+export interface EventFacts { type: When["on"]; at: number; name?: string; path?: string; files?: EventFile[]; count?: number; kind?: string; site?: string; title?: string; start?: string; end?: string; /** Its day and times in words. */ time?: string; people?: string[]; link?: string; [more: string]: unknown }
 
 export interface EventFill { field: string; label: string }
 /** What an input can be filled with, by what the routine waits for. The first one that suits the input's type is offered first. */
 export function eventFills(w: Pick<When, "on">): EventFill[] {
   switch (w.on) {
-    case "file": return [{ field: "path", label: "The file that arrived" }, { field: "name", label: "Its name" }];
+    case "file": return [{ field: "path", label: "The file that arrived" }, { field: "name", label: "Its name" }, { field: "folder", label: "The folder it arrived in" }];
     case "download": return [{ field: "name", label: "The file’s name" }, { field: "site", label: "The site it came from" }];
-    case "meeting": return [{ field: "title", label: "The event’s title" }, { field: "start", label: "When it starts" }, { field: "people", label: "Who is coming" }, { field: "link", label: "The link to join" }];
+    case "meeting": return [{ field: "title", label: "The event’s title" }, { field: "start", label: "When it starts" }, { field: "people", label: "Who is coming" }, { field: "link", label: "The link to join" }, { field: "time", label: "Its day and time" }];
     case "app": return [{ field: "title", label: "Its title" }];
   }
 }
 export const fillValue = (field: string): string => `{{event.${field}}}`;
 export const filledBy = (value: string | undefined): string | undefined => /^\{\{\s*event\.([a-zA-Z]+)\s*\}\}$/.exec(value ?? "")?.[1];
 
-/** The parts of an event that suit an input: a path only takes a file in the workspace, an address only a link. A choice takes none. */
+/** The parts of an event that suit an input: a path only takes a file in the workspace, a folder the one it arrived in, an address only a link. A choice takes none. */
 export const fillsFor = (on: When["on"], type: string): EventFill[] =>
-  eventFills({ on }).filter((f) => (type === "path" ? on === "file" && f.field === "path" : type === "url" ? f.field === "link" : type === "text"));
+  eventFills({ on }).filter((f) => (type === "path" ? on === "file" && f.field === "path" : f.field === "folder" ? type === "folder" : type === "url" ? f.field === "link" : type === "text"));
 
 /** Why a run started, kept with it. */
 export interface RunWhy { kind: "event" | "schedule" | "you" | "agent" | "app"; text: string; /** What the event was about, to open it again. */ path?: string }
