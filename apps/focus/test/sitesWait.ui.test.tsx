@@ -228,7 +228,7 @@ describe("kept for you", () => {
     host.store().set("focus.taskLink", { startedAt: s.startedAt, taskId: "tsk_1", place: { workspace: "local:one" } });
     await act(async () => { host.emit("storage.changed", { appId: "dev.mini.focus", workspace: "local:one", key: "focus.taskLink" }); });
     await keep("one"); await control("complete");
-    expect([...root.querySelectorAll(".cta, .done-row, .task-after, .kept-pages, .sites-row")].map((e) => [...e.classList].at(-1) === "next-card" ? "kept-pages" : [...e.classList].at(-1))).toEqual(["cta", "done-row", "task-after", "kept-pages", "sites-row"]);
+    expect([...root.querySelectorAll(".cta, .done-row, .task-after, .kept-pages, .sites-row")].map((e) => [...e.classList].at(-1) === "next-card" ? "kept-pages" : [...e.classList].at(-1))).toEqual(["done-row", "task-after", "kept-pages", "cta", "sites-row"]);
     expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
   });
 
