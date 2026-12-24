@@ -48,24 +48,39 @@ function fieldValue(v: unknown, type: string): string {
   }
   return short(v, 40);
 }
-/** The fields that are not what they were, as they are now: "Status: Done, Due date: 4 Jan 2027". Up to `FIELDS` of them. */
-function fieldsOf(c: TeamChange, w: TableWords[string] | undefined): string {
-  const { was } = c;
-  if (!was || c.back || !w?.fields) return "";
-  const other = w.fields.filter((f) => !sameData(was[f.name] ?? null, c.value[f.name] ?? null));
-  const said = other.slice(0, FIELDS).map((f) => { const v = fieldValue(c.value[f.name], f.type); return v ? `${fieldName(f.name)}: ${v}` : fieldName(f.name); });
+const plainName = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().toLowerCase() : "");
+/**
+ * The fields where someone else has just put this person's name (`mini.people` gives an app the names for that): a task's owner, a
+ * shift's list of people. Not the field that names the record: a contact called Kim is not work for Kim.
+ */
+function fieldsNaming(c: TeamChange, w: TableWords[string] | undefined, me: string): string[] {
+  const name = plainName(me);
+  if (!name || c.gone || c.back || !w?.fields || !(c.was || c.added)) return [];
+  const has = (v: unknown) => (Array.isArray(v) ? v.some((x) => plainName(x) === name) : plainName(v) === name);
+  return w.fields.filter((f) => f.name !== w.title && has(c.value[f.name]) && !has(c.was?.[f.name])).map((f) => f.name);
+}
+/** Whether a change gave this person something, by name. */
+export const namesMe = (c: TeamChange, words: TableWords | undefined, me: string): boolean => fieldsNaming(c, words?.[c.table], me).length > 0;
+/** The fields that are not what they were, as they are now: "Status: Done, Due date: 4 Jan 2027". Up to `FIELDS` of them, one's own name first. */
+function fieldsOf(c: TeamChange, w: TableWords[string] | undefined, me: string): string {
+  const { was } = c, mine = fieldsNaming(c, w, me);
+  if (!w?.fields || c.gone || c.back || !(was || mine.length)) return "";
+  const own = w.fields.filter((f) => mine.includes(f.name));
+  // Of a new record everything is new: only where one's name stands is worth a line.
+  const other = c.added || !was ? own : [...own, ...w.fields.filter((f) => !mine.includes(f.name) && !sameData(was[f.name] ?? null, c.value[f.name] ?? null))];
+  const said = other.slice(0, FIELDS).map((f) => { const x = c.value[f.name], you = Array.isArray(x) ? "you too" : "you", v = mine.includes(f.name) ? you : fieldValue(x, f.type); return v ? `${fieldName(f.name)}: ${v}` : fieldName(f.name); });
   return said.join(", ") + (other.length > FIELDS ? ` and ${other.length - FIELDS} more` : "");
 }
 /** One change in words: "Asha added Acme". A record with no name of its own is called what the app calls one. */
-export function newsRow(c: TeamChange, words: TableWords | undefined, now: number): NewsRow {
+export function newsRow(c: TeamChange, words: TableWords | undefined, now: number, me = ""): NewsRow {
   const w = words?.[c.table], v = w ? c.value[w.title] : undefined;
   const one = w?.one || "record", title = short(typeof v === "string" ? v : typeof v === "number" ? String(v) : "", 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
-  const more = c.gone || c.added ? "" : fieldsOf(c, w);
+  const more = fieldsOf(c, w, me);
   return { text: `${c.by || "Someone"} ${c.gone ? "removed" : c.back ? "put back" : c.added ? "added" : "changed"} ${title}`, when: whenOf(c.at, now), ...(more ? { more } : {}) };
 }
 
 /** What the line says and offers, as plain data. */
-export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack">, app: BarApp = {}, now = Date.now()): BarView | null {
+export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack">, app: BarApp = {}, now = Date.now()): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
   const lost: Choice[] = s.unsent ? [{ label: "Send again", primary: true, run: () => team.resend() }, { label: "Let them go", danger: true, run: () => team.letGo() }] : [];
   if (s.notice && lost.length) return { icon: s.using, text: s.notice, choices: [...lost, { label: "Later", run: async () => team.dismiss() }] };
@@ -74,11 +89,13 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   if (!s.available) return null;
   if (s.using === "team") {
     if (panel === "news" && s.news) {
-      const all = team.news(), { open } = app;
+      // What has one's own name in it stands first; the rest stays newest first.
+      const { open } = app, me = team.me().name, news = team.news(), yours = news.filter((c) => namesMe(c, app.words, me));
+      const all = [...yours, ...news.filter((c) => !yours.includes(c))];
       return {
         icon: "team", text: "New since you were last here",
         rows: all.slice(0, ROWS).map((c) => {
-          const row = newsRow(c, app.words, now);
+          const row = newsRow(c, app.words, now, me);
           if (!c.gone) return open ? { ...row, open: () => open(c.table, c.id) } : row;
           // Removed for everyone, so it comes back for everyone: only for someone who may change the records, while the Portal answers.
           return s.readOnly || s.offline ? row : { ...row, act: { label: "Put it back", about: row.text, run: () => team.putBack(c.table, c.id) } };
@@ -108,8 +125,9 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       ],
     };
     const peers = s.here.length ? `${namesOf(s.here)} ${s.here.length === 1 ? "has" : "have"} it open too.` : "";
+    const named = s.news ? team.news().filter((c) => namesMe(c, app.words, team.me().name)).length : 0;
     const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : peers || undefined;
-    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: `${n(s.news, "new change")}`, go: "news" as const }] : []), { label: "Manage", go: "manage" }] };
+    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: n(s.news, "new change") + (named ? `, ${s.news > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), { label: "Manage", go: "manage" }] };
   }
   if (s.shared && s.undecided) return {
     icon: "team", text: `${s.sharedBy ?? "Someone"} shares this app's records with ${s.workspace}.`,

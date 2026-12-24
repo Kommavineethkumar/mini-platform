@@ -1,10 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead, QuietSelect } from "../kitx";
-import { can, mayTry } from "../perms";
+import { Async, EmptyState, Note, Page, SaidWith, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead, QuietSelect } from "../kitx";
+import { mayTry } from "../perms";
 import { useSession } from "../session";
 import { Fold } from "../fold";
 import { bare, fmtDate, midName, plural } from "../util";
@@ -296,7 +296,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <Tile icon="box" size={36} svg={listing.icon ?? undefined} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 650, fontSize: "var(--fs-title)" }}>{name} <span class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{listing.version}</span></div>
+          <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>{name} <span class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{listing.version}</span></div>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{scopeName} · requested by {midName(requesterName(listing, s.nameOf))} · {ago(listing.requestedAt)}</div>
         </div>
         <StatusPill status={listing.status} />
@@ -372,6 +372,8 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
     onClose();
   };
   const [err, setErr] = useState("");
+  /** The field the error is about; none when the portal refused. */
+  const [errAt, setErrAt] = useState<"file" | "path" | "target" | null>(null);
   const markUnconfirmed = () => {
     phase.current = "unconfirmed";
     setUnconfirmed(true);
@@ -394,7 +396,8 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
   const submit = async () => {
     if (phase.current !== "open" || latestAudience.current !== audience) return;
     setErr("");
-    if ((kind === "workspace" || kind === "project") && !targets.some(item => item.id === target)) { setErr(`Choose a ${kind}.`); return; }
+    setErrAt(null);
+    if ((kind === "workspace" || kind === "project") && !targets.some(item => item.id === target)) { setErr(`Choose a ${kind}.`); setErrAt("target"); return; }
     const scopeId = kind === "org" ? org : kind === "user" ? undefined : target;
     const avail = canRequire ? availability : undefined;
     phase.current = "publishing";
@@ -403,13 +406,13 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
     try {
       let r: PublishResult;
       if (mode === "file") {
-        if (!file) { setErr("Choose a .minipkg file."); return; }
-        if (!/\.minipkg$/i.test(file.name)) { setErr("The file must end in .minipkg. Build one with “mini app pack”."); return; }
+        if (!file) { setErr("Choose a .minipkg file."); setErrAt("file"); return; }
+        if (!/\.minipkg$/i.test(file.name)) { setErr("The file must end in .minipkg. Build one with “mini app pack”."); setErrAt("file"); return; }
         r = await uploadPackage(s.account, file, { scopeKind: kind, scopeId, availability: avail });
       } else {
         const p = latestPath.current.trim();
-        if (!/^(\/|[a-zA-Z]:[\\/])/.test(p)) { setErr("Enter the full path of the file, starting with / (or a drive letter on Windows)."); return; }
-        if (!/\.minipkg$/i.test(p)) { setErr("The file must end in .minipkg."); return; }
+        if (!/^(\/|[a-zA-Z]:[\\/])/.test(p)) { setErr("Enter the full path of the file, starting with / (or a drive letter on Windows)."); setErrAt("path"); return; }
+        if (!/\.minipkg$/i.test(p)) { setErr("The file must end in .minipkg."); setErrAt("path"); return; }
         r = await publishPackage({ path: p, account: s.account, scope: { kind, id: scopeId }, availability: avail });
       }
       if (!publishing()) return;
@@ -437,23 +440,23 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
       {unconfirmed && kind !== "user" && <Button onClick={() => { if (phase.current === "unconfirmed") { dismiss(); s.go("requests"); } }}>Open Requests</Button>}
       <Button kind="primary" disabled={locked} onClick={submit}>{busy ? "Publishing…" : "Publish"}</Button>
     </>}>
-      <Segmented label="How to pick the file" value={mode} onChange={next => { if (phase.current === "open") setMode(next); }} items={[{ value: "file", label: "Choose a file" }, { value: "path", label: "Use a file path" }]} />
+      <Segmented kind="choice" label="How to pick the file" value={mode} onChange={next => { if (phase.current === "open") setMode(next); }} items={[{ value: "file", label: "Choose a file" }, { value: "path", label: "Use a file path" }]} />
       {mode === "file" ? (
         <div>
-          <FilePicker label="Package file" disabled={locked} accept=".minipkg,application/zip" fileNames={file ? [file.name] : []} onFiles={fs => { if (phase.current === "open") setFile(fs[0] ?? null); }} />
+          <FilePicker label="Package file" disabled={locked} accept=".minipkg,application/zip" fileNames={file ? [file.name] : []} onFiles={fs => { if (phase.current === "open") setFile(fs[0] ?? null); }} invalid={errAt === "file"} describedBy="publish-e" />
           <div class="hint">A .minipkg built with “mini app pack”.</div>
         </div>
       ) : (
-        <Field label="File path on this computer" mono value={path} disabled={locked} placeholder="/path/to/app.minipkg" onInput={editPath} onEnter={submit} hint="Mini reads the file on this computer and uploads it to the portal." />
+        <Field label="File path on this computer" mono value={path} disabled={locked} placeholder="/path/to/app.minipkg" onInput={editPath} onEnter={submit} hint="Mini reads the file on this computer and uploads it to the portal." invalid={errAt === "path"} describedBy="publish-e" />
       )}
       <div style={{ display: "grid", gridTemplateColumns: kind === "workspace" || kind === "project" ? "1fr 1fr" : "1fr", gap: "var(--sp-35)" }}>
         <Select label="Who gets it" value={kind} disabled={locked} onChange={(kind) => changeAudience({ kind, target: "", availability: "available" })} options={[{ value: "user", label: "Only me (private)" }, { value: "project", label: "A project" }, { value: "workspace", label: "A workspace" }, { value: "org", label: `Everyone in ${s.org.name}` }]} />
-        {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} disabled={locked} onChange={(target) => changeAudience({ target })} options={[{ value: "", label: targets.length ? "Choose…" : "None available" }, ...targets.map((t) => ({ value: t.id, label: duplicates.has(t.name) ? `${t.name} · ${t.path}` : t.name }))]} />}
+        {(kind === "workspace" || kind === "project") && <SaidWith ids={errAt === "target" ? "publish-e" : ""}><Select label={kind === "workspace" ? "Workspace" : "Project"} invalid={errAt === "target"} value={target} disabled={locked} onChange={(target) => changeAudience({ target })} options={[{ value: "", label: targets.length ? "Choose…" : "None available" }, ...targets.map((t) => ({ value: t.id, label: duplicates.has(t.name) ? `${t.name} · ${t.path}` : t.name }))]} /></SaidWith>}
       </div>
       {canRequire && <Select label="Make it" value={availability} disabled={locked} onChange={(availability) => changeAudience({ availability })} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
       <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you may approve them there yourself."}</Note>
       {unconfirmed && <div role="status">Portal did not confirm this publication. {kind === "user" ? "Look for this version in Mini Library before uploading again." : "Open Requests to check before uploading again."} Nothing was resent.</div>}
-      {err && <div role="alert" style={{ fontSize: "var(--pt-fs-sm)", color: "var(--danger-ink)" }}>{err}</div>}
+      {err && <div id="publish-e" role="alert" style={{ fontSize: "var(--pt-fs-sm)", color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>
   );
 }
@@ -759,7 +762,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
               <small class="muted" style={{ display: "block" }}>{templateVersionLabel(i.version)}</small>
             </span>
           </span> },
-          { key: "req", title: "Template setting", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
+          { key: "req", title: "Template setting", width: 210, render: (i) => <Segmented kind="choice" label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
           { key: "rm", title: <span class="sr-only">Remove</span>, width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} /></TableRows>
       )}

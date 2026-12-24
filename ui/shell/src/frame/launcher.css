@@ -7,14 +7,14 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .lc-panel { animation-name: mini-fade-c; } }
 
 .lc-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--hair); }
-.lc-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), calc(17px * var(--text-scale))); letter-spacing: -.012em; color: var(--ink); outline: none; padding: var(--sp-1) 0; }
+.lc-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), var(--fs-lg)); letter-spacing: var(--track-title); color: var(--ink); outline: none; padding: var(--sp-1) 0; }
 .lc-head input::placeholder { color: var(--faint); }
 .lc-count { flex: none; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .lc-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-25) var(--sp-3); }
 .lc-sec { margin: 0; display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-3) var(--sp-2) var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
-.lc-sec .n { font-weight: var(--fw-medium); color: var(--faint); font-variant-numeric: tabular-nums; }
-.lc-sec .hint { margin-left: auto; font-weight: var(--fw-regular); color: var(--faint); }
+.lc-sec .n { font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
+.lc-sec .hint { margin-left: auto; font-weight: var(--fw-regular); color: var(--muted); }
 .lc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--sp-05) var(--sp-15); }
 /* Pinned is an icon grid (the order is the person's); the other groups stay lists, for their descriptions and badges. */
 .lc-grid[data-group="pinned"] { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--sp-2); }
@@ -42,8 +42,8 @@
 .lc-ico { flex: none; width: 32px; height: 32px; border-radius: var(--c-tile-r, 9px); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, var(--card-shadow)); display: grid; place-items: center; color: var(--ink); }
 .lc-ico:has(.mini-app-icon) { background: transparent; box-shadow: none; }
 .lc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.lc-n { font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lc-s { display: flex; align-items: center; gap: var(--sp-15); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); line-height: 1.3; white-space: nowrap; overflow: hidden; }
+.lc-n { font-size: var(--fs-body); line-height: var(--lh-tight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lc-s { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); line-height: var(--lh-tight); white-space: nowrap; overflow: hidden; }
 .lc-s .d { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .lc-badge { flex: none; }
 .lc-pin { flex: none; width: var(--hit); height: var(--hit); margin-right: var(--sp-15); border: 0; padding: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--faint); display: grid; place-items: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
@@ -65,7 +65,7 @@
 .lc-drop { position: fixed; z-index: 62; border-radius: var(--r-2xl); border: 2px dashed var(--hair3, var(--hair)); background: color-mix(in srgb, var(--sys-accent) 8%, transparent); display: grid; place-items: center; padding: var(--sp-2); text-align: center; font-size: var(--fs-body); color: var(--muted); pointer-events: none; animation: mini-fade var(--dur-base) var(--ease); }
 .lc-drop span { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .lc-drop.hot { border-color: var(--sys-accent); color: var(--ink); background: color-mix(in srgb, var(--sys-accent) 16%, transparent); }
-.lc-drop.off { border-style: dotted; background: transparent; color: var(--faint); font-size: var(--fs-sm); }
+.lc-drop.off { border-style: dotted; background: transparent; color: var(--muted); font-size: var(--fs-sm); }
 /* Tiles that lean (labs.tilt; frame/launcher/tilt.ts): a pinned icon turns toward the pointer and a soft light sits under it. */
 .lc-grid[data-group="pinned"] .lc-ico[data-tilt] { position: relative; transform: perspective(240px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg)) scale(var(--tilt-s, 1)); transition: transform var(--dur-slow) var(--ease-pop); }
 .lc-grid[data-group="pinned"] .lc-ico[data-tilt="on"] { --tilt-s: 1.06; transition-duration: var(--dur-fast); transition-timing-function: var(--ease); }

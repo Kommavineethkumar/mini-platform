@@ -12,7 +12,7 @@
 .pt-today > * { flex: none; }
 
 .pt-gh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); min-height: var(--hit); margin-bottom: var(--sp-1); }
-.pt-gh > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.pt-gh > h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .pt-gh > h3 > .num { margin-left: var(--sp-05); font-weight: var(--fw-medium); }
 .pt-hint { font-size: var(--fs-sm); }
 .pt-rows, .pt-picks { list-style: none; margin: 0; padding: 0; }

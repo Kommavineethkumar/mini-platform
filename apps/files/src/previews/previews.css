@@ -47,13 +47,15 @@
 .pv-outline > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; color: var(--ink); }
 .pv [data-heading] { scroll-margin-top: var(--sp-3); outline: 0; }
 .pv-empty { margin: 0; padding: var(--sp-5); color: var(--muted); }
-.pv-page { max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-6) var(--sp-10); font-size: var(--fs-title); line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.pv-page { max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-6) var(--sp-10); font-size: var(--fs-title); line-height: var(--lh-loose); color: var(--ink); overflow-wrap: anywhere; }
 .pv-page > :first-child { margin-top: 0; }
 .pv-page :is(h1, h2, h3, h4, h5, h6) { margin: var(--sp-5) 0 var(--sp-2); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
-.pv-page h1 { font-size: calc(var(--fs-head) * 1.1); }
-.pv-page h2 { font-size: var(--fs-lg); }
-.pv-page h3 { font-size: var(--fs-lead); }
-.pv-page :is(h4, h5, h6) { font-size: inherit; }
+.pv-page h1 { font-size: calc(var(--fs-head) * 1.1); letter-spacing: var(--track-head); }
+.pv-page h2 { font-size: calc(var(--fs-head) * .9); }
+.pv-page h3 { font-size: var(--fs-lg); }
+.pv-page h4 { font-size: inherit; }
+.pv-page h5 { font-size: var(--fs-body); color: var(--ink2); }
+.pv-page h6 { font-size: var(--fs-sm); color: var(--muted); }
 .pv-page :is(p, ul, ol, pre, blockquote, .pv-table) { margin: 0 0 var(--sp-3); }
 .pv-page :is(ul, ol) { padding-inline-start: var(--sp-6); }
 .pv-page li { margin: var(--sp-05) 0; }
@@ -71,12 +73,12 @@
 .pv-link { display: inline; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; }
 .pv-link:hover { color: color-mix(in srgb, var(--link) 80%, var(--ink)); } /* a button, so the kit's hover for a link does not reach it */
 .pv-page :is(a, .pv-link):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
-.pv-page code { padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-sm); }
-.pv-page pre { flex: none; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); overflow-x: auto; background: var(--fill2); color: var(--ink); font-size: inherit; line-height: 1.5; white-space: pre; }
-.pv-page pre code { padding: 0; background: transparent; overflow-wrap: normal; }
+.pv-page code { padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); font-family: var(--mono); font-size: .88em; } /* style-ok: a share of the words it stands in, which carry the text size */
+.pv-page pre { flex: none; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); overflow-x: auto; background: var(--fill2); color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre; }
+.pv-page pre code { padding: 0; background: transparent; font-size: inherit; overflow-wrap: normal; }
 .pv-page blockquote { padding-inline-start: var(--sp-3); border-inline-start: 3px solid var(--hair2); color: var(--muted); }
 .pv-page blockquote > :last-child { margin-bottom: 0; }
-.pv-page hr { margin: var(--sp-5) 0; border: 0; border-top: 1px solid var(--hair); }
+.pv-page hr { margin: var(--sp-4) 0; border: 0; border-top: 1px solid var(--hair); }
 .pv-table { overflow-x: auto; }
 .pv-table table { border-collapse: collapse; font-size: var(--fs-body); }
 .pv-table :is(th, td) { padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); text-align: start; vertical-align: top; overflow-wrap: normal; }

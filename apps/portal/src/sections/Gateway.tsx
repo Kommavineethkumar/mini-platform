@@ -1,12 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, IconButton, Pill, Section, Select, SettingRow, Table, TextArea, Toggle, Field, textPx } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, run, useBusy, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, SaidWith, run, useBusy, useResource, PageHead } from "../kitx";
 import { Fold } from "../fold";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtTime, plural } from "../util";
-import { PROVIDER_KINDS, blankProvider, dollarsToMicros, draftFromConfig, formatTokens, formatUsd, gatewayBody, hasErrors, isDirty, providerLabel, utilization, validateGateway, type GatewayDraft, type ProviderDraft } from "../gateway";
+import { PROVIDER_KINDS, blankProvider, dollarsToMicros, draftFromConfig, formatTokens, formatUsd, gatewayBody, hasErrors, isDirty, providerLabel, providerProblem, utilization, validateGateway, type GatewayDraft, type ProviderDraft } from "../gateway";
 import { toPortalError } from "../host";
 import type { GatewayCapacity, GatewayConfig, GatewayView, Workspace } from "../types";
 import { GatewayRequests } from "./GatewayRequests";
@@ -199,8 +199,8 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-6)", minWidth: 0 }}>
           <Section title="AI access">
             <SettingRow first title="Let members use the organisation’s AI models" sub={saved.enabled ? "Members' agents can use the organisation's models." : "Off: no one can spend through the portal."}
-              control={<Toggle on={draft.enabled} label="Let members use the organisation’s AI models" disabled={!editable} onChange={(v) => set("enabled", v)} />} />
-            {err(errors.providers) && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{errors.providers}</div>}
+              control={<SaidWith ids={err(errors.providers) ? "gateway-enabled-e" : ""}><Toggle on={draft.enabled} label="Let members use the organisation’s AI models" disabled={!editable} onChange={(v) => set("enabled", v)} /></SaidWith>} />
+            {err(errors.providers) && <div id="gateway-enabled-e" role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{errors.providers}</div>}
           </Section>
 
           <Section title="Budgets" sub="in US dollars · leave empty for no limit">
@@ -219,8 +219,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
             <Field label="Default model" placeholder="e.g. claude-sonnet-5-5" mono disabled={!editable} value={draft.defaultModel} onInput={(v) => set("defaultModel", v)} error={err(errors.defaultModel)}
               hint={err(errors.defaultModel) ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.defaultModel}</span> : undefined} />
             <div>
-              <TextArea label="Allowed models (one per line)" rows={4} mono disabled={!editable} value={draft.allowedModels} onInput={(v) => editable && set("allowedModels", v)} placeholder={"claude-sonnet-5-5\nclaude-haiku-5-5"} />
-              <div class="hint">Leave empty to allow any model your providers offer.</div>
+              <TextArea label="Allowed models (one per line)" rows={4} mono disabled={!editable} value={draft.allowedModels} onInput={(v) => editable && set("allowedModels", v)} placeholder={"claude-sonnet-5-5\nclaude-haiku-5-5"} hint="Leave empty to allow any model your providers offer." />
             </div>
           </Section>
 
@@ -258,7 +257,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
               {month.level === "warn" && <Pill kind="warn">Almost used</Pill>}
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
-              <span style={{ fontSize: textPx(26), fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{orgCapacity ? capacityUsd(orgCapacity.committedMicros) : formatUsd(u.spentMicros)}</span>
+              <span style={{ fontSize: textPx(26), fontWeight: "var(--fw-semibold)", fontVariantNumeric: "tabular-nums" }}>{orgCapacity ? capacityUsd(orgCapacity.committedMicros) : formatUsd(u.spentMicros)}</span>
               <span class="muted" style={{ fontSize: "var(--fs-body)" }}>{monthly > 0 ? `of ${formatUsd(monthly)}` : "no limit set"}</span>
             </div>
             <Meter pct={month.pct} level={month.level} label={`Monthly budget ${orgCapacity ? "committed" : "recorded AI spend"}: ${monthly > 0 ? `${month.pct}%` : "no limit"}`} />
@@ -271,7 +270,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
           <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
             <span class="cap">Your spend today</span>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
-              <span style={{ fontSize: textPx(18), fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatUsd(u.myTodayMicros)}</span>
+              <span style={{ fontSize: textPx(18), fontWeight: "var(--fw-semibold)", fontVariantNumeric: "tabular-nums" }}>{formatUsd(u.myTodayMicros)}</span>
               <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{saved.perMemberDailyMicros > 0 ? `of ${formatUsd(saved.perMemberDailyMicros)}` : "no daily limit"}</span>
             </div>
             <Meter pct={today.pct} level={today.level} label={`Your daily allowance used: ${saved.perMemberDailyMicros > 0 ? `${today.pct}%` : "no limit"}`} />
@@ -297,9 +296,11 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
               const used = utilization(r.capacity?.committedMicros ?? r.w?.spentMicros ?? 0, limit);
               return (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-                  <input class="inp num" aria-label={`Monthly budget for ${r.name}, in dollars`} placeholder="No limit" inputMode="decimal" disabled={!editable} value={draft.workspaceUsd[id] ?? ""}
+                  <input class="inp num" aria-label={`Monthly budget for ${r.name}, in dollars`} aria-invalid={err(errors.workspaces?.[id]) ? true : undefined} aria-describedby={err(errors.workspaces?.[id]) ? `gateway-ws-${id}-e` : undefined} placeholder="No limit" inputMode="decimal" disabled={!editable} value={draft.workspaceUsd[id] ?? ""}
                     onInput={(e) => set("workspaceUsd", { ...draft.workspaceUsd, [id]: (e.target as HTMLInputElement).value })}
                     style={{ width: 110, boxShadow: err(errors.workspaces?.[id]) ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
+                  {/* On screen the red edge says it. */}
+                  {err(errors.workspaces?.[id]) && <span id={`gateway-ws-${id}-e`} class="sr-only" role="alert">{r.name}: {errors.workspaces?.[id]}</span>}
                   {used.level !== "none" && <Meter pct={used.pct} level={used.level} label={`${r.name} budget ${r.capacity ? "committed" : "recorded AI spend"}: ${used.pct}%`} />}
                   {r.capacity && <CapacityDetail capacity={r.capacity} />}
                 </div>
@@ -337,7 +338,9 @@ function BudgetComparison({ base, current, draft, workspaces }: {
 
 function ProviderCard({ p, index, editable, error, onChange, onRemove }: { p: ProviderDraft; index: number; editable: boolean; error?: string; onChange: (patch: Partial<ProviderDraft>) => void; onRemove: () => void }) {
   const hasKey = p.keySet && !p.removeKey;
+  const errId = useId(), field = error ? providerProblem(p)?.field : undefined;
   return (
+    <fieldset aria-label={`Provider ${index + 1}, ${providerLabel(p.kind)}`} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <b style={{ fontSize: "var(--pt-fs-body)" }}>{providerLabel(p.kind)}</b>
@@ -347,14 +350,15 @@ function ProviderCard({ p, index, editable, error, onChange, onRemove }: { p: Pr
       </div>
       <div class="portal-provider">
         <Select label="Kind" value={p.kind} options={PROVIDER_KINDS} disabled={!editable || !!p.id} onChange={(v) => onChange({ kind: v })} />
-        <Field label="Provider address (optional)" hint="The base URL. Leave empty for the provider's usual address." placeholder="https://" mono disabled={!editable} value={p.baseUrl} onInput={(v) => onChange({ baseUrl: v })} />
+        <Field label="Provider address (optional)" hint="The base URL. Leave empty for the provider's usual address." placeholder="https://" mono disabled={!editable} value={p.baseUrl} onInput={(v) => onChange({ baseUrl: v })} invalid={field === "baseUrl"} describedBy={errId} />
         <div style={{ gridColumn: "1 / -1" }}>
-          <Field label={p.keySet ? "Replace API key" : "API key"} type="password" mono disabled={!editable} value={p.secret} placeholder={hasKey ? "Leave empty to keep the current key" : "Paste the key"} name={`provider-key-${index}`}
+          <Field label={p.keySet ? "Replace API key" : "API key"} type="password" mono disabled={!editable} value={p.secret} placeholder={hasKey ? "Leave empty to keep the current key" : "Paste the key"} name={`provider-key-${index}`} invalid={field === "secret"} describedBy={errId}
             onInput={(v) => onChange({ secret: v, removeKey: false })}
             trailing={editable && p.keySet ? <Button size="sm" kind="ghost" onClick={() => onChange({ removeKey: !p.removeKey, secret: "" })}>{p.removeKey ? "Keep key" : "Remove key"}</Button> : undefined} />
-          {error ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div> : <div class="hint">The key is stored on the portal and is never shown again{p.keySet ? "; only its last four characters are" : ""}.</div>}
+          {error ? <div id={errId} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div> : <div class="hint">The key is stored on the portal and is never shown again{p.keySet ? "; only its last four characters are" : ""}.</div>}
         </div>
       </div>
     </Card>
+    </fieldset>
   );
 }

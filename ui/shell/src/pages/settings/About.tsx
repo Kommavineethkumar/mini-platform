@@ -1,7 +1,7 @@
 // About: one card with the version (and Copy details for a report: SET-31), updates (check, download, Install and restart: UPD-03) and the data folder; then how updates install, this build and the data by hand; then Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Kbd, Toggle, textPx, useAutoChunk } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Kbd, Toggle, useAutoChunk } from "@mini/kit";
 import { api, hostUrl, normalizeEngines, type EngineInfo } from "../../api/client";
 import { status as statusSignal } from "../../state";
 import { useAction, useLoad } from "../common/hooks";
@@ -82,17 +82,17 @@ function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
     <div class="lic-row" data-name={c.name}>
       <button type="button" class="lic-hit" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: "var(--fw-regular)" }}>{c.version}</span></span>
-        {c.copyleft?.length ? <span class="muted" style={{ fontSize: textPx(11.5) }}>source available</span> : null}
+        {c.copyleft?.length ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>source available</span> : null}
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{licenceWords(c.declaredLicense)}</span>
       </button>
       {open && (
-        <div style={{ padding: "0 0 var(--sp-3)", display: "grid", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
+        <div style={{ padding: "0 0 var(--sp-3)", display: "grid", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
           {c.copyright?.length ? <div>{c.copyright.map((l) => <div>{l}</div>)}</div> : <div class="muted">No copyright line is published for this package.</div>}
           {c.copyleft?.length && link ? <div>{c.copyleft.join(", ")} applies to this package's own files. Unmodified; its source is at <span class="mono">{link}</span>.</div> : link ? <div class="muted mono">{link}</div> : null}
           {(c.texts ?? []).map((id) => texts[id] && (
             <details>
               <summary>{texts[id].license} text</summary>
-              <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "var(--sp-15) 0 0", maxHeight: 280, overflow: "auto" }}>{texts[id].text}</pre>
+              <pre style={{ whiteSpace: "pre-wrap", fontSize: "var(--fs-sm)", margin: "var(--sp-15) 0 0", maxHeight: 280, overflow: "auto" }}>{texts[id].text}</pre>
             </details>
           ))}
         </div>
@@ -152,7 +152,7 @@ export function Licences({ data }: { data: Licenses }) {
         <div style={{ padding: "var(--sp-2) 0 var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <div style={{ fontSize: "var(--fs-body)" }}>{SYSTEM_NOTE}</div>
           {data.notBundled.map((n) => (
-            <div style={{ fontSize: textPx(12.5) }}><b>{n.name}</b> <span class="muted">({n.license}, {n.where})</span><div class="muted">{n.how}</div></div>
+            <div style={{ fontSize: "var(--fs-sm)" }}><b style={{ fontWeight: "var(--fw-semibold)" }}>{n.name}</b> <span class="muted">({n.license}, {n.where})</span><div class="muted">{n.how}</div></div>
           ))}
         </div>
       </SettingGroup>
@@ -288,7 +288,7 @@ export function About() {
             control={<Button onClick={() => setShow(show === "license" ? undefined : "license")}>{show === "license" ? "Hide licence" : "Show licence"}</Button>} />
           <Setting id="notice" title="Notice" sub="Credits and attributions that ship with Mini."
             control={<Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>} />
-          {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
+          {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: "var(--fs-sm)", margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
         </SettingGroup>
         {notices.loading && !d ? <Loading rows={4} /> : null}
         <ErrorNote error={notices.error} />

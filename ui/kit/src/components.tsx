@@ -559,9 +559,9 @@ export function Stat({ n, unit, label, size = 30 }: { n: ComponentChildren; unit
   );
 }
 
-export function StepsBar({ done, total, current, height = 6 }: { done: number; total: number; current?: number; height?: number }) {
+export function StepsBar({ done, total, current, height = 6, label = "Steps" }: { done: number; total: number; current?: number; height?: number; label?: string }) {
   return (
-    <div style={{ display: "flex", gap: "var(--sp-1)" }} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+    <div style={{ display: "flex", gap: "var(--sp-1)" }} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-valuetext={`${done} of ${total}`}>
       {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height, borderRadius: height / 2, background: i < done ? "var(--ink)" : i === current ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
     </div>
   );
@@ -576,23 +576,25 @@ const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "r
  * Heat cells: columns are weeks (7 rows each), value 0..4 or raw counts (auto-bucketed). `titles` says each cell in words (its
  * date) when pointed at. Where there is no room for every week the oldest are left out, whole weeks at a time, so the newest
  * always shows: the weeks run from the end and wrap, and only the first line of them has height.
+ * `label` is what a screen reader hears for the picture; say what it shows ("Activity per day: 40 actions, most on 3 May").
  */
-export function HeatGrid({ days, titles, cell = 11, gap = 3 }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number }) {
+export function HeatGrid({ days, titles, cell = 11, gap = 3, label = "Activity per day" }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number; label?: string }) {
   const max = Math.max(1, ...days);
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
   const cols: number[] = [];
   for (let i = 0; i < days.length; i += 7) cols.unshift(i);
   return (
-    <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label="Activity per day">
+    <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label={label}>
       {cols.map((at) => <div key={at} style={{ display: "flex", flexDirection: "column", gap, height: "100%" }}>{days.slice(at, at + 7).map((v, i) => <span title={titles ? titles[at + i] || undefined : String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}
     </div>
   );
 }
 
-export function Bars({ values, width = 200, height = 60, highlight }: { values: number[]; width?: number; height?: number; highlight?: number }) {
+/** Small bars side by side. `label` is what a screen reader hears for the picture; say what it shows ("Checks per hour, most at 14:00"). */
+export function Bars({ values, width = 200, height = 60, highlight, label = "Bar chart" }: { values: number[]; width?: number; height?: number; highlight?: number; label?: string }) {
   const max = Math.max(1, ...values);
   return (
-    <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-05)", height, width }} role="img" aria-label="Bar chart">
+    <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-05)", height, width }} role="img" aria-label={label}>
       {values.map((v, i) => <span style={{ flex: 1, height: Math.max(2, Math.round((v / max) * height)), borderRadius: "var(--r-2xs) var(--r-2xs) 1px 1px", background: highlight === i ? "var(--agent)" : "var(--ink)", opacity: highlight === undefined || highlight === i ? 1 : 0.55 }} />)}
     </div>
   );
