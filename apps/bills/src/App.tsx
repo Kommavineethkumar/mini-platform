@@ -12,7 +12,7 @@ import { CostsView } from "./CostsView";
 import { CurrencyDialog } from "./CurrencyDialog";
 import { MonthsView } from "./MonthsView";
 import { Figures, useBeside, useShown } from "./motion";
-import { asText, averageText, type BillOut, billsWord, capital, type Decision, type PastPayment, type Say, toComeText } from "./outlook";
+import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type Say, toComeText } from "./outlook";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { type Starter, STARTERS } from "./starters";
@@ -86,7 +86,7 @@ export function App() {
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
   const attempt = async (work: () => Promise<void>) => { try { await work(); } catch (e) { failed(e); } };
 
-  const next = (b: BillOut) => (b.group === "over" ? undefined : b.waiting ? capital(b.when) : `Next payment ${b.when}`);
+  const next = (b: BillOut) => (b.group === "over" ? undefined : nextText(b));
   /** Says that a payment is marked, and offers to write it into Spending while that is there. Undo takes both back. */
   function sayPaid(b: BillOut, r: { bill: BillOut; dates: string[]; undo: Undo; spending?: string }, holds?: boolean) {
     const text = `Marked as paid: ${b.name}`, about = { undo: r.undo, of: b.id, holds };
@@ -126,7 +126,7 @@ export function App() {
     const r = await bills.call("bills.delete.v1", { id: b.id });
     if (openId === b.id) setOpenId(null);
     await reload();
-    say(`Deleted: ${b.name}`, { undo: r.undo, of: b.id });
+    say(`Deleted: ${b.name}`, { sub: r.spending, undo: r.undo, of: b.id });
   });
   const copy = () => attempt(async () => {
     if (!list) return;
