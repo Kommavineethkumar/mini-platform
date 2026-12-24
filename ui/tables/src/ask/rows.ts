@@ -1,6 +1,7 @@
 // Which rows, and in what order: the conditions of a question, the words typed in the find box, a heading pressed to sort.
-import type { Filter, RowSort, Sheet } from "../types";
+import type { Filter, Question, RowSort, Sheet } from "../types";
 import { codeOf, EMPTY, fold, hayOf, keysOf, NUMBER, ranksOf, rowRanks, wordsOf } from "./cells";
+import { weekdayOf } from "./show";
 
 const YES = new Set(["yes", "y", "true"]), NO = new Set(["no", "n", "false"]);
 
@@ -26,6 +27,16 @@ function test(sheet: Sheet, f: Filter): (row: number) => boolean {
     case "between": {
       const { key } = keysOf(sheet, f.column), from = f.from ?? Number.NEGATIVE_INFINITY, to = f.to ?? Number.POSITIVE_INFINITY;
       return (r) => key[r] >= from && key[r] <= to;
+    }
+    case "outside": {
+      // Turned round whole, as "is not" is: a row with no date is no row of March.
+      const { key } = keysOf(sheet, f.column), from = f.from ?? Number.NEGATIVE_INFINITY, to = f.to ?? Number.POSITIVE_INFINITY;
+      return (r) => !(key[r] >= from && key[r] <= to);
+    }
+    case "weekday": {
+      const { key, state } = keysOf(sheet, f.column), on = new Uint8Array(7);
+      for (const d of f.days) on[d] = 1;
+      return (r) => state[r] === NUMBER && on[weekdayOf(key[r])] === 1;
     }
     case "has": {
       const { code, folds } = wordsOf(sheet, f.column), text = fold(f.text), holds = folds.map((w) => w.includes(text));
@@ -104,6 +115,22 @@ export function order(sheet: Sheet, rows: readonly number[], sort: RowSort | nul
   }
   empties.sort((a, b) => a - b);
   return fits.concat(others, empties);
+}
+
+/**
+ * The rows with the highest or lowest number or date in a column, those first that stand first in the file, and the rows that have
+ * the same value as the last of them and did not fit in. A row with nothing in that column is never one of them.
+ */
+export function pickRows(sheet: Sheet, rows: readonly number[], { column, down, top }: NonNullable<Question["pick"]>): { rows: number[]; tied: number[]; edge: number } {
+  const { key, state } = keysOf(sheet, column), able = rows.filter((r) => state[r] === NUMBER), n = able.length;
+  const way = down ? -1 : 1, better = (a: number, b: number): number => way * (key[a] - key[b]) || a - b;
+  if (n <= top) return { rows: able.sort(better), tied: [], edge: Number.NaN };
+  // Only the value at the edge has to be known to tell the first few from many thousands.
+  const edge = Float64Array.from(able, (r) => key[r]).sort()[down ? n - top : top - 1], first: number[] = [], same: number[] = [];
+  for (const r of able) if (key[r] === edge) same.push(r); else if (down ? key[r] > edge : key[r] < edge) first.push(r);
+  const room = top - first.length;
+  same.sort((a, b) => a - b);
+  return { rows: first.sort(better).concat(same.slice(0, room)), tied: same.slice(room), edge };
 }
 
 /** The different things a column says, the most common first. "" stands for an empty cell. */

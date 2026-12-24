@@ -1,7 +1,8 @@
 // The five views that need no drawing: text, code, list, table and tree. Composite widgets use one tab stop and arrow keys.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Field, Icon } from "@mini/kit";
 import { cellBar, compareCells, groupName, groupRuns, groupSize } from "../core/molds";
+import { rowsWith } from "../core/tableText";
 import { preview, typeName, type Row, type Tone, type TreeNode, type ViewSpec } from "../core/views";
 import { LIMIT, press, useLimit, useRoving } from "./lists";
 
@@ -64,11 +65,17 @@ export function Cell({ table, column, cell }: { table: Pick<Spec<"table">, "bars
   );
 }
 
+/** A table this long gets a search field over it. */
+const FILTER_FROM = 8;
+
 /**
  * `groupBy`: rows grouped by a change made by talking, each group under a header with its value and its count. `bars`: number
- * columns drawn as small bars in their cells.
+ * columns drawn as small bars in their cells. `shownRows` is told which rows are in it now, in order, for "Copy as a table". `max`: a glance at
+ * the first rows, without the search.
  */
-export function TableView({ columns, rows, groupBy, groups, bars, onInspect }: Spec<"table"> & { onInspect: Inspect }) {
+export function TableView({ columns, rows: every, groupBy, groups, bars, onInspect, shownRows, max }: Spec<"table"> & { onInspect: Inspect; max?: number; shownRows?: { current?: Spec<"table">["rows"] } }) {
+  const [query, setQuery] = useState("");
+  const rows = useMemo(() => rowsWith(every, query), [every, query]);
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
   const { limit, more } = useLimit();
   const sorted = useMemo(() => {
@@ -80,23 +87,35 @@ export function TableView({ columns, rows, groupBy, groups, bars, onInspect }: S
     for (const r of rows) if (!order.has(r.group ?? "")) order.set(r.group ?? "", order.size);
     return byCell.map((r, k) => ({ r, k })).sort((a, b) => (order.get(a.r.group ?? "") ?? 0) - (order.get(b.r.group ?? "") ?? 0) || a.k - b.k).map((x) => x.r);
   }, [rows, sort, groupBy]);
-  const roving = useRoving(Math.min(limit, rows.length), "tbody tr.mo-item");
+  useEffect(() => {
+    if (shownRows) shownRows.current = sorted;
+    return () => { if (shownRows) shownRows.current = undefined; };
+  }, [shownRows, sorted]);
+  const roving = useRoving(Math.min(max ?? limit, rows.length), "tbody tr.mo-item");
   const cycle = (col: number) => setSort(sort?.col !== col ? { col, dir: 1 } : sort.dir === 1 ? { col, dir: -1 } : null);
-  const shown = sorted.slice(0, limit);
+  const shown = sorted.slice(0, max ?? limit);
+  // A column of numbers reads down its right edge, its name above it.
+  const nums = useMemo(() => columns.map((_, i) => { const cells = every.slice(0, 50).map((r) => r.cells[i] ?? "").filter(Boolean); return cells.length > 0 && cells.every((c) => /^-?[\d.,]*\d$/.test(c)); }), [columns, every]);
   const line = (row: Spec<"table">["rows"][number], i: number) => (
     <tr {...roving.item(i)} class={`mo-item${toneClass(row.tone)}`} {...press(() => onInspect(row.value, row.cells[0] ?? ""))}>
-      {row.cells.map((cell, k) => <td>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}<Cell table={{ bars }} column={columns[k] ?? ""} cell={cell} /></td>)}
+      {row.cells.map((cell, k) => <td class={nums[k] ? "mo-num" : undefined}>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}<Cell table={{ bars }} column={columns[k] ?? ""} cell={cell} /></td>)}
     </tr>
   );
   let at = 0;
   return (
     <>
+      {max === undefined && every.length >= FILTER_FROM && (
+        <div class="mo-find">
+          <Field placeholder="Search rows" icon="search" value={query} onInput={setQuery} />
+          <span class="mo-find-n" role="status">{!query.trim() ? `${every.length} rows` : rows.length ? `${rows.length} of ${every.length} rows` : "No matches"}</span>
+        </div>
+      )}
       <div class="mo-scroll">
         <table class="tbl mo-table" onKeyDown={roving.onKeyDown}>
           <thead>
             <tr>
               {columns.map((c, i) => (
-                <th aria-sort={sort?.col !== i ? undefined : sort.dir === 1 ? "ascending" : "descending"}>
+                <th class={nums[i] ? "mo-num" : undefined} aria-sort={sort?.col !== i ? undefined : sort.dir === 1 ? "ascending" : "descending"}>
                   <button type="button" class="mo-sort" onClick={() => cycle(i)}>{c}</button>
                 </th>
               ))}
@@ -105,7 +124,7 @@ export function TableView({ columns, rows, groupBy, groups, bars, onInspect }: S
           {groupBy === undefined ? <tbody>{shown.map((row, i) => line(row, i))}</tbody> : groupRuns(shown).map((run) => {
             const start = at;
             at += run.rows.length;
-            const size = groupSize({ kind: "table", columns, rows, groupBy, groups }, run.key, run.rows.length);
+            const size = groupSize({ kind: "table", columns, rows, groupBy, groups: query.trim() ? undefined : groups }, run.key, run.rows.length);
             return (
               <tbody class="mo-group">
                 <GroupHead columns={columns.length} groupBy={groupBy} name={run.key} size={size} />
@@ -115,7 +134,7 @@ export function TableView({ columns, rows, groupBy, groups, bars, onInspect }: S
           })}
         </table>
       </div>
-      {more(rows.length)}
+      {max === undefined && more(rows.length)}
     </>
   );
 }

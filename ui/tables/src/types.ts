@@ -10,6 +10,8 @@ export interface Look {
   prefix: string;
   suffix: string;
   decimals: number;
+  /** Digits after the point that most of its cells are written with, so that 959.9 in such a column is "959.90". Left out for whole numbers. */
+  usual?: number;
   /** Percentages have an average, but adding them up says nothing. Their `key` is the number as read: 12 for "12%". */
   percent: boolean;
 }
@@ -92,6 +94,10 @@ export type Filter =
   | { column: number; is: "has"; text: string }
   /** From and to, both included; either may be left out. Numbers, or ms of a date column (`to` is then the last ms wanted). */
   | { column: number; is: "between"; from?: number; to?: number }
+  /** Every row that "between" would not keep ("except March"), those with nothing in the cell among them. */
+  | { column: number; is: "outside"; from?: number; to?: number }
+  /** Dates on these days of the week: 0 is Monday and 6 is Sunday. */
+  | { column: number; is: "weekday"; days: number[] }
   | { column: number; is: "empty" }
   | { column: number; is: "filled" };
 
@@ -99,7 +105,8 @@ export type Measure =
   | { of: "rows" }
   | { of: "sum" | "average" | "middle" | "lowest" | "highest" | "different"; column: number };
 
-export type Every = "day" | "week" | "month" | "quarter" | "year";
+/** "weekday" puts all Mondays together, all Tuesdays, and so on: seven groups, Monday first. The others are steps of time that follow each other. */
+export type Every = "day" | "week" | "month" | "quarter" | "year" | "weekday";
 
 /**
  * A question about a sheet, as data: "Add up Amount for each Category, only where Month is March, highest first". The person
@@ -110,11 +117,29 @@ export interface Question {
   /** One answer for each value of this column; dates in steps of `every`. Left out: one answer for all the rows. */
   by?: { column: number; every?: Every };
   only: Filter[];
-  /** The order of the groups. "own" is the order of time, of size for numbers, and of the alphabet for words. */
-  order?: "most" | "least" | "own";
+  /** The order of the groups. "own" is the order of time, of size for numbers, and of the alphabet for words. "latest" is that of time turned round, for dates and months only. */
+  order?: "most" | "least" | "own" | "latest";
   /** Only the first so many groups; the rest are put together as "Everything else". */
   top?: number;
+  /** Each group's figure is also given as a part of the whole (`Group.part`). Only with `by`, and for "rows" and "sum". */
+  share?: boolean;
+  /** The groups the person named, so that they stand out: "Lunch" in "what percentage of the spending is lunch". Changes no figure. */
+  mark?: string[];
+  /**
+   * Of the rows that `only` keeps, just these: the `top` with the highest (`down`) or lowest number or date in a column. They are then
+   * the kept rows, in that order, and everything else is worked out from them. "The 5 biggest orders" counts them (`measure` rows).
+   */
+  pick?: { column: number; down: boolean; top: number };
+  /** Only groups whose own figure lies here, both ends included: "people who spent over 100 in total". Only with `by`. */
+  groupsWhere?: { from?: number; to?: number };
+  /** Two stretches of one date column side by side, the earlier one first. They are the two groups, and `Answer.change` is the difference. Not with `by`. */
+  compare?: { column: number; of: [Period, Period] };
+  /** The figure on top is the average of the groups' figures ("average per month"), in `Answer.mean`. Only with `by`, and for "rows", "sum" and "different". */
+  mean?: boolean;
 }
+
+/** A stretch of time in ms, both ends included. */
+export interface Period { from: number; to: number }
 
 export interface Group {
   /** What the group is, as a person reads it: "March 2026", "Lin", "No category". */
@@ -127,6 +152,12 @@ export interface Group {
   rows: readonly number[];
   /** The groups put together because of `top`. */
   rest?: boolean;
+  /** With `share`: the group's figure as a part of `Answer.all`, from 0 to 1. Left out when a share would say nothing (`Answer.unshared`). */
+  part?: number;
+  /** `part` as written: "23%", "under 1%", "over 99%". */
+  partShown?: string;
+  /** Named in `Question.mark`. */
+  marked?: boolean;
 }
 
 export interface Answer {
@@ -139,6 +170,30 @@ export interface Answer {
   rows: readonly number[];
   /** Kept rows whose cell in the measured column was empty, or was not a number: they are in `rows` but not in the figures. */
   left: { empty: number; other: number };
+  /** With `share`, why no group has a part: some figures are below zero and others above ("mixed"), or it all comes to nothing ("nothing"). */
+  unshared?: "mixed" | "nothing";
+  /** With `pick`: rows that were not kept though they have the same value as the last one that was. Left out when there are none. */
+  tied?: { rows: readonly number[]; /** That value, as written. */ shown: string };
+  /** With `groupsWhere`: what it left out. Left out when that is nothing. `all` and `rows` still cover these. */
+  dropped?: { groups: number; rows: number };
+  /** With `groupsWhere`: how many groups lie within the limit, of how many there are. */
+  kept?: { groups: number; of: number };
+  /** With `compare`: the later stretch less the earlier one. */
+  change?: Change;
+  /** With `mean`: the average of the groups' figures, and over how many. Steps of time nothing happened in count as nought; rows without a value to group by are in no group. */
+  mean?: { value: number | null; shown: string; groups: number; /** Kept rows that are in none of them. */ out: number };
+}
+
+/** How far the later of two figures is from the earlier. */
+export interface Change {
+  /** Null when either figure is. */
+  value: number | null;
+  /** The difference in words that go with the figure: "$98.60 less", "3 more", "0.4 higher", "the same". "–" for null. */
+  shown: string;
+  /** The size of the difference as a part of the earlier figure: "34%", "under 1%". Left out where that says nothing: from zero, below zero, or between percentages. */
+  percent?: string;
+  /** All of it as one sentence: "Apr 2026 is $98.60 less than Mar 2026 (34% less)." */
+  words: string;
 }
 
 /** An order for the rows on screen. */

@@ -36,6 +36,15 @@ export const isMoneyColumn = (sheet: Sheet, col: number): boolean => {
   const c = sheet.columns[col];
   return canAdd(c) && (/\p{Sc}/u.test(c.look.prefix + c.look.suffix) || has(sheet, col, MONEY));
 };
+/**
+ * A column of money that cannot be added up: every cell waits for a formula to be worked out, or they are in several currencies.
+ * Whoever asks for "the total" means it, and must not be given the pieces instead.
+ */
+export const isLostMoney = (sheet: Sheet, col: number): boolean => {
+  const c = sheet.columns[col];
+  if (canAdd(c) || c.look.percent || isId(sheet, col) || !has(sheet, col, MONEY)) return false;
+  return c.kind === "number" || (c.kind === "text" && sheet.rows > 0 && spread(sheet, col).filled === 0);
+};
 const LEVEL_WITHOUT_UNIT = /^(price|cost|rate|level|value)$/;
 const LEVEL = /^(price|rate|rating|score|age|balance|temperature|temp|grade|mark|height|weight|speed|percent|percentage|satisfaction|level|margin|discount|each|unit)$/;
 const PIECES = /^(quantity|qty|unit|piece|stock)$/;

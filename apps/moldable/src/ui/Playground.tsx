@@ -1,7 +1,8 @@
 // Play: a script, its result and the variables it left behind. Always mounted (the App only hides it), so the text, the result
 // and the Coach's progress survive a visit to another surface.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
+import { ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
+import { DATA_ACCEPT, DATA_MAX_BYTES, readData } from "../core/dataFile";
 import { earlier, pageFromScript, readHistory, remember, scriptTitle } from "../core/playHistory";
 import { ADD_VIEW_SNIPPET, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
@@ -57,6 +58,22 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
     onOpenSurface("notebook");
   };
 
+  // A data file, chosen or dropped: it opens in the inspector and is a variable for the scripts from then on.
+  const picker = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  const [data, setData] = useState<{ said?: string; error?: string }>({});
+  const openData = async (file: File | null | undefined) => {
+    if (!file) return;
+    if (file.size > DATA_MAX_BYTES) return setData({ error: `${file.name} is too big. Play opens files up to ${DATA_MAX_BYTES / 1024 / 1024} MB.` });
+    try {
+      const value = readData(file.name, await file.text());
+      const name = session.addData(file.name, value);
+      setData({ said: `${file.name} is open. Scripts can use it as ${name}.` });
+      inspect(value, name);
+    } catch (e) { setData({ error: `Couldn't open ${file.name}. ${e instanceof Error ? e.message : ""}`.trim() }); }
+  };
+  const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+
   async function run(mode: RunMode) {
     if (source === null || signal.current) return;
     keep(source);
@@ -78,7 +95,12 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
   const vars = session.variables();
   const varCount = Object.keys(vars).length;
   return (
-    <section class="mo-play" aria-label="Play">
+    <section class="mo-play" aria-label="Play" data-drop={over ? "" : undefined}
+      onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setOver(false); }}
+      onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); setOver(false); void openData(e.dataTransfer?.files[0]); }}>
+      <input ref={picker} type="file" accept={DATA_ACCEPT} hidden aria-hidden="true" tabIndex={-1} data-data-file
+        onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void openData(f); }} />
       <Toolbar roving={false} role="group" label="Script actions" class="mo-toolbar">
         <ToolbarButton kind="primary" icon="play" disabled={running} onClick={() => run("run")}>Run</ToolbarButton>
         <ToolbarButton kind="plain" icon="eye" disabled={running} title="Open the result as an object you can explore" onClick={() => run("inspect")}>Run and inspect</ToolbarButton>
@@ -88,6 +110,7 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
             <>
               <MenuItem shortcut={formatShortcut("Mod+P")} disabled={running} onClick={() => { close(); void run("print"); }}>Run and print</MenuItem>
               {result.state !== "idle" && !running && <MenuItem icon="x" onClick={() => { close(); setResult({ state: "idle" }); }}>Clear result</MenuItem>}
+              <MenuItem icon="upload" onClick={() => { close(); picker.current?.click(); }}>Open a data file…</MenuItem>
               <MenuItem icon="book" disabled={!source?.trim()} onClick={() => { close(); void saveAsPage(); }}>Save as a notebook page</MenuItem>
               {source !== null && earlier(history, source).length > 0 && <>
                 <MenuSep />
@@ -98,6 +121,8 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
           )}
         </MenuButton>
       </Toolbar>
+      {data.error && <ErrorNote error={data.error} />}
+      {data.said && <p role="status" class="mo-note">{data.said}</p>}
       <Coach services={services} ran={ran} running={running}
         onAddView={() => setSource((s) => (s === null ? s : `${s.trimEnd()}\n\n${ADD_VIEW_SNIPPET}`))}
         onLoadSample={async () => { await services.loadSample(); onOpenSurface("notebook"); }} />
@@ -108,10 +133,10 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
       {result.state === "done" && (failed
         ? <Debugger error={failed} source={result.source} onInspect={inspect}
             onCopy={async (text) => announce((await services.copy(text)) ? "Copied." : "Could not copy.")} />
-        : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} onInspect={inspect} />)}
+        : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} session={session} onInspect={inspect} />)}
       <details class="mo-vars">
         <summary>{varCount ? `Variables (${varCount})` : "Variables"}</summary>
-        {varCount ? <ViewHost spec={namedValues(vars)} onInspect={inspect} /> : <p class="mo-note">Variables you declare appear here.</p>}
+        {varCount ? <ViewHost spec={namedValues(vars)} onInspect={inspect} /> : <p class="mo-note">Variables you declare appear here. Drop a CSV or JSON file on Play to look at it.</p>}
       </details>
     </section>
   );

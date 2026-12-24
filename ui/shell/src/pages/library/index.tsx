@@ -16,6 +16,7 @@ import { appTags, missingFor, missingLine } from "./appTags";
 import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
 import { agentInstalled, openAgentToBuild } from "../../state/builderHook";
+import { openApp } from "../../state/launcher";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { updateIsIn } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
@@ -243,7 +244,8 @@ export function LibraryPage(props: PageProps) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  useSettleSm(panel, tab === "apps" ? `apps|${streetMode}` : tab);
+  // A chip, a scope or another order puts other cards in the same places, so the panel settles for those too; a search never moves it.
+  useSettleSm(panel, tab === "installed" ? tab : [tab, streetMode, kind, scope, sort].join("|"));
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
   useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
@@ -586,8 +588,8 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check again</Button>
           </div>
         )}
-        {/* Another tab (or the street/list view) replaces the panel below the bar: it settles into place. The search box and the
-            kind chips narrow it without moving it (no settle while typing). */}
+        {/* Another tab (or the street/list view) replaces the panel below the bar: it settles into place. So do a kind
+            chip, a scope and another order; the search box narrows it without moving it. */}
         {tab === "apps" && !filtersActive && recentEntries.length > 0 && (
           <section class="lib-recent" aria-labelledby="lib-recent-h">
             <h3 id="lib-recent-h" class="lib-recent-h muted">Recently viewed</h3>
@@ -686,6 +688,9 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
   const showUpdate = e.packageId !== BROWSER_ID || !!offer;
   const dev = installedApp?.source === "dev";
   const id = useFieldId("lib");
+  // An app that is here and has a screen opens from its own card; only one without a screen, or switched off, just says Installed.
+  const openButton = installedApp?.enabled && installedApp.manifest.views?.length
+    ? <Button size="sm" label={`Open ${e.name}`} tabIndex={tabIndex} onClick={() => openApp(installedApp)}>Open</Button> : null;
   // LIB-23 (labs.libblocked): Blocked or Yanked with who and when, and a plain line in place of Get.
   const block = labLibBlocked.value && !dev ? blockLine(e, installedApp) : undefined;
   // An engine pack's card already says what it is and whether it runs here; its asks are on the details sheet.
@@ -709,9 +714,10 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
           {block.update && <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>}
         </> : <>
           {!dev && status?.kind === "danger" && <Pill kind="danger">{status.text}</Pill>}
-          {dev ? <Pill kind="progress">Dev</Pill>
+          {dev ? <><Pill kind="progress">Dev</Pill>{openButton}</>
             : status?.kind === "danger" && !e.updateAvailable ? null
             : e.updateAvailable ? <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>
+            : status?.kind === "ok" && openButton ? openButton
             : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
             : engine ? <Button size="sm" label={`Set up ${engine.label} in Settings, Browser engine`} tabIndex={tabIndex} onClick={onGet}>Set up</Button>
             : e.savedAt ? <Pill kind="warn">Offline</Pill>

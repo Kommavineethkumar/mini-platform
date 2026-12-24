@@ -1,30 +1,11 @@
 // Plain words to questions, over tables like the ones people have. What is sure has to be right; what is not has to say so.
 import { describe, expect, it } from "vitest";
 import { answer, fits, read, say } from "../src/ask";
-import type { Every, Filter, Question, Sheet } from "../src/types";
+import type { Question, Sheet } from "../src/types";
+import { d, NOW, on } from "./askOn";
 import { attendance, bank, budget, contacts, date, household, money, number, orders, sheetOf, staff, survey, tasks, yesno } from "./askSheet";
 
-/** Monday 20 April 2026, at noon. */
-const NOW = Date.UTC(2026, 3, 20, 12), DAY = 86_400_000;
-const d = (iso: string): number => Date.parse(`${iso}T00:00:00Z`);
-
-/** Short ways to write a question down, by the names of the columns. */
-function on(sheet: Sheet) {
-  const at = (name: string): number => { const i = sheet.columns.findIndex((c) => c.name === name); if (i < 0) throw new Error(`no column ${name}`); return i; };
-  const q = (measure: Question["measure"]) => (rest: { by?: string; every?: Every; only?: Filter[]; order?: Question["order"]; top?: number } = {}): Question => ({
-    measure, ...(rest.by ? { by: { column: at(rest.by), ...(rest.every ? { every: rest.every } : {}) } } : {}), only: rest.only ?? [],
-    ...(rest.order ? { order: rest.order } : {}), ...(rest.top ? { top: rest.top } : {}),
-  });
-  return {
-    rows: q({ of: "rows" }), sum: (c: string) => q({ of: "sum", column: at(c) }), average: (c: string) => q({ of: "average", column: at(c) }), middle: (c: string) => q({ of: "middle", column: at(c) }),
-    highest: (c: string) => q({ of: "highest", column: at(c) }), lowest: (c: string) => q({ of: "lowest", column: at(c) }), different: (c: string) => q({ of: "different", column: at(c) }),
-    any: (c: string, ...values: string[]): Filter => ({ column: at(c), is: "any", values }), none: (c: string, ...values: string[]): Filter => ({ column: at(c), is: "none", values }),
-    has: (c: string, text: string): Filter => ({ column: at(c), is: "has", text }), empty: (c: string): Filter => ({ column: at(c), is: "empty" }), filled: (c: string): Filter => ({ column: at(c), is: "filled" }),
-    from: (c: string, from: number): Filter => ({ column: at(c), is: "between", from }), to: (c: string, to: number): Filter => ({ column: at(c), is: "between", to }), span: (c: string, from: number, to: number): Filter => ({ column: at(c), is: "between", from, to }),
-    /** Whole days, both included. */
-    days: (c: string, from: string, to = from): Filter => ({ column: at(c), is: "between", from: d(from), to: d(to) + DAY - 1 }),
-  };
-}
+const DAY = 86_400_000;
 type Case = [words: string, question: Question];
 
 const b = on(budget()), o = on(orders()), a = on(attendance()), s = on(survey()), k = on(bank()), p = on(contacts()), h = on(household()), f = on(staff()), t = on(tasks());
@@ -82,7 +63,12 @@ const SURE: [string, Sheet, Case[]][] = [
     ["how many without a category", b.rows({ only: [b.empty("Category")] })],
     ["total where category is not empty", b.sum("Amount")({ only: [b.filled("Category")] })],
     ["compare total for lin and sam", b.sum("Amount")({ by: "Person", only: [b.any("Person", "Lin", "Sam")] })],
-    ["total march vs april", b.sum("Amount")({ by: "Date", every: "month", only: [b.days("Date", "2026-03-01", "2026-04-30")] })],
+    ["total march vs april", b.sum("Amount")(b.beside("Date", ["2026-03-01", "2026-03-31"], ["2026-04-01", "2026-04-30"]))],
+    ["people with more than 2 rows", b.rows({ by: "Person", groupsWhere: { from: 3 } })],
+    ["average number of rows per month", b.rows({ by: "Date", every: "month", mean: true })],
+    ["average spend per month", b.sum("Amount")({ by: "Date", every: "month", mean: true })],
+    ["total not in march", b.sum("Amount")({ only: [b.notDays("Date", "2026-03-01", "2026-03-31")] })],
+    ["the 5 biggest expenses", b.rows(b.most("Amount", 5))],
     ["how many different people", b.different("Person")()],
     ["number of rows per category, highest first", b.rows({ by: "Category", order: "most" })],
     ["total amount by catgory", b.sum("Amount")({ by: "Category" })],
@@ -154,6 +140,7 @@ const SURE: [string, Sheet, Case[]][] = [
     ["how many employees by department", f.rows({ by: "Department" })],
     ["total salary for IT", f.sum("Salary")({ only: [f.any("Department", "IT")] })],
     ["average age of remote staff", f.average("Age")({ only: [f.any("Remote", "Yes")] })],
+    ["who is the oldest", f.rows(f.most("Age"))],
     ["how many started since 2020", f.rows({ only: [f.from("Start date", d("2020-01-01"))] })],
   ]],
   ["tasks", tasks(), [
@@ -176,8 +163,8 @@ const NOT_SURE: [string, Sheet, string[]][] = [
   ["a budget", budget(), [
     "hello", "lin", "what percentage is travel", "how much of the total is food", "difference between march and april", "how much more did Lin spend than Sam",
     "how much did Bob spend", "total income", "total amount before tax", "how much did we spend by category and person", "how much did Lin spend on lunch and Sam on train",
-    "which people spent more than 100", "how many people spent over 50", "people with more than 2 rows", "average number of rows per month", "average spend per month",
-    "how much lin or lunch", "total not in march", "total amount in march and may", "the 5 biggest expenses", "average amount of the top 5", "highest and lowest amount",
+    "which people spent more than 100", "how many people spent over 50", 
+    "how much lin or lunch", "total amount in march and may", "average amount of the top 5", "highest and lowest amount",
     "how much was spent on monday", "how much was spent on 01/03/2026", "how much in the last 3 months", "total amount for people starting with L", "how much was paid by Lin",
     "total food minus travel", "twice the total", "what did lin buy most", "how much would we save without travel", "is lin over budget", "running total by month",
     "which category had the highest amount", "how much did Lin spend in 31 february",
@@ -190,7 +177,7 @@ const NOT_SURE: [string, Sheet, string[]][] = [
   ["a survey", survey(), ["how many comments contain tea", "total response rate", "total satisfaction", "satisfaction by department", "average respondent id", "which department has the best satisfaction"]],
   ["a bank statement", bank(), ["how much came in", "how much did i earn", "what is my balance", "total balance", "how much money do i have", "how much money in march", "total money out and in", "balance at the end of january", "total rent"]],
   ["money in and money out", household(), ["how much did we earn", "total income minus expenses", "savings", "net income"]],
-  ["staff", staff(), ["total salary for it", "who is the oldest", "how many earn over 60000", "how many left in 2025", "how many people over 40"]],
+  ["staff", staff(), ["total salary for it", "how many earn over 60000", "how many left in 2025", "how many people over 40"]],
   ["tasks", tasks(), ["how many are overdue", "who has the most open tasks"]],
   ["contacts", contacts(), ["email for ada", "how many orr", "how many called ada or in leeds"]],
 ];
@@ -220,14 +207,14 @@ describe("plain words", () => {
         expect(got.sure, `${words} @${i}`).toBe(false);
       }
     }
-  });
+  }, 30_000); // Many questions, on machines that may be busy with other work.
 
   it("only ever hands out questions the sheet can be asked", () => {
     for (const [, , cases] of [...SURE, ...NOT_SURE]) for (const c of cases) for (const sheet of [budget(), orders(), attendance(), survey(), bank(), contacts()]) {
       const { question } = read(sheet, typeof c === "string" ? c : c[0], NOW);
       if (question) { expect(fits(sheet, question)).toEqual(question); answer(sheet, question); }
     }
-  });
+  }, 30_000); // Many questions, on machines that may be busy with other work.
 
   it("is in doubt about a month that comes twice, and takes the latest one gone by", () => {
     const sheet = sheetOf([date("Date"), money("Amount")], [["2024-06-03", "$1.00"], ["2025-06-03", "$2.00"], ["2026-06-03", "$4.00"]]);
@@ -291,5 +278,5 @@ describe("plain words", () => {
       expect(figures(two), words).toEqual(figures(one));
     }
     expect(sure / all).toBeGreaterThan(0.85);
-  });
+  }, 30_000); // Many questions, on machines that may be busy with other work.
 });

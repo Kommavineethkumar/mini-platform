@@ -14,6 +14,8 @@ const CSV = "Item,Category,Cost\npear,Food,$10.00\ntrain,Travel,$30.00\nsoup,Foo
 const food: Filter = { column: 1, is: "any", values: ["Food"] }, travel: Filter = { column: 1, is: "any", values: ["Travel"] }, dear: Filter = { column: 2, is: "between", from: 5 };
 const total: Question = { measure: { of: "sum", column: 2 }, by: { column: 1 }, only: [], order: "most" };
 
+const kept = (raw: unknown) => readPlace(JSON.parse(JSON.stringify({ sort: null, words: "", top: 0, left: 0, ask: raw })))?.ask;
+
 describe("one list of conditions", () => {
   it("asks a new question over the rows narrowed by hand, unless it says otherwise of the same column", () => {
     expect(together([food, dear], total).only).toEqual([food, dear]);
@@ -36,7 +38,6 @@ it("finds the chosen group by its name, wherever it stands after a change", asyn
 describe("kept for another day", () => {
   const { only: _only, ...asked } = total;
   const place: AskPlace = { only: [food], asked, chosen: { label: "Food" }, was: [], byModel: true };
-  const kept = (raw: unknown) => readPlace(JSON.parse(JSON.stringify({ sort: null, words: "", top: 0, left: 0, ask: raw })))?.ask;
   it("comes back as it was in the same table", async () => { const s = await sheet(CSV); expect(unpackAsk(s, kept(packAsk(s, place)))).toEqual(place); });
   it("is not asked of a table whose columns moved: it would answer something else", async () => {
     const raw = kept(packAsk(await sheet(CSV), place));
@@ -50,7 +51,28 @@ describe("kept for another day", () => {
   });
 });
 
+describe("a question about a few rows, or about two months", () => {
+  const pick = { measure: { of: "rows" as const }, pick: { column: 1, down: true, top: 2 } }, compare = { measure: { of: "sum" as const, column: 1 }, compare: { column: 0, of: [{ from: 0, to: 9 }, { from: 10, to: 19 }] as [{ from: number; to: number }, { from: number; to: number }] } };
+  it("comes back only while the column it goes by is the same one", async () => {
+    const s = await sheet("Day,Cost\n2026-01-02,$10.00\n2026-02-02,$1.00\n");
+    for (const asked of [pick, compare]) {
+      const raw = kept(packAsk(s, { ...NOTHING, asked }));
+      expect(unpackAsk(s, raw).asked).toEqual(asked);
+      expect(unpackAsk(await sheet("When,Price\n2026-01-02,$10.00\n2026-02-02,$1.00\n"), raw)).toEqual(NOTHING);
+    }
+  });
+});
+
 describe("an answer as a file", () => {
+  it("holds both months and the change, or the very rows that were picked", async () => {
+    const s = await sheet("Day,Cost\n2026-01-02,$10.00\n2026-02-02,$1.00\n2026-02-03,$2.00\n"), at = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+    const two = answer(s, { measure: { of: "sum", column: 1 }, only: [], compare: { column: 0, of: [{ from: at("2026-01-01"), to: at("2026-02-01") - 1 }, { from: at("2026-02-01"), to: at("2026-03-01") - 1 }] } });
+    expect(answerCsv(s, two)).toBe("\ufeffDay,Cost added up\r\nJan 2026,$10.00\r\nFeb 2026,$3.00\r\nChange,-$7.00\r\n");
+    expect(answerName("Trip.csv", "", s, two)).toBe("Trip, Cost added up, Jan 2026 and Feb 2026.csv");
+    const top = answer(s, { measure: { of: "rows" }, only: [], pick: { column: 1, down: true, top: 2 } });
+    expect(answerCsv(s, top)).toBe("\ufeffDay,Cost\r\n2026-01-02,$10.00\r\n2026-02-03,$2.00\r\n");
+    expect(answerName("Trip.csv", "", s, top)).toBe("Trip, the 2 rows with the highest Cost.csv");
+  });
   it("holds the groups and not the total, written so a spreadsheet reads it back", async () => {
     const s = await sheet('Who,Cost\n"Lin, A.","$1,204.50"\n=HYPERLINK(1),$2.00\nLin; B.,-$3.00\n'), csv = answerCsv(s, answer(s, { measure: { of: "sum", column: 1 }, by: { column: 0 }, only: [], order: "most" }));
     expect(csv).toBe("\ufeffWho,Cost added up\r\n\"Lin, A.\",\"$1,204.50\"\r\n'=HYPERLINK(1),$2.00\r\n\"Lin; B.\",-$3.00\r\n");

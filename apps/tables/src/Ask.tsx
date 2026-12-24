@@ -10,14 +10,14 @@ import { groupOf, placeOfGroup, questionOf } from "./asking";
 import { copyTable } from "./clipboard";
 import type { Desk, OpenFile, SheetView } from "./desk";
 import { answerNote } from "./noteText";
-import { answerTable, AnswerView, AskBox, Conditions, forms, Sentence } from "./parts";
+import { answerTable, AnswerView, AskBox, Conditions, forms, headline, Sentence } from "./parts";
 import { gathered, modelLine } from "./words";
 
 const NO_STARTERS: Question[] = [];
 type Say = { toast(text: string): void; error(text: string): void; /** Hands an answer to Notes; Mini asks the person which app, and says how it went. */ note(note: { title: string; text: string }): void };
 
-export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, onAway, say }: {
-  desk: Desk; asker: Asker; file: OpenFile; view: SheetView; canSave: boolean; fieldRef: Ref<HTMLInputElement>; answerRef: Ref<HTMLElement>; onAway: () => void; say: Say;
+export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, onAway, onRow, say }: {
+  desk: Desk; asker: Asker; file: OpenFile; view: SheetView; canSave: boolean; fieldRef: Ref<HTMLInputElement>; answerRef: Ref<HTMLElement>; onAway: () => void; onRow: (row: number, column?: number) => void; say: Say;
 }) {
   const question = questionOf(v), a = v.answer, sheet = v.shown, note = useMemo(() => caveat(v), [a]);
   return (
@@ -28,8 +28,8 @@ export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, 
       {question && <section class="answer" ref={answerRef} tabIndex={-1} aria-label="The question and its answer">
         <AnswerTools desk={desk} file={file} view={v} canSave={canSave} onAway={onAway} say={say} />
         <Sentence sheet={sheet} question={question} onChange={(q) => { asker.drop(); desk.change(q); }} />
-        {a && <AnswerView sheet={sheet} answer={a} chosen={v.chosen === "all" ? "all" : v.chosen ? placeOfGroup(a, v.chosen) : null} onChoose={(g) => desk.choose(g)} note={note} origin={v.byModel || v.talk.sent ? modelLine(!!v.byModel) : undefined} />}
-        <p class="sr-only" role="status">{a ? `${a.all.shown}, from ${a.rows.length} of ${sheet.rows} rows` : ""}</p>
+        {a && <AnswerView sheet={sheet} answer={a} chosen={v.chosen === "all" ? "all" : v.chosen ? placeOfGroup(a, v.chosen) : null} onChoose={(g) => desk.choose(g)} onRow={(row) => onRow(row, a.question.pick?.column)} note={note} origin={v.byModel || v.talk.sent ? modelLine(!!v.byModel) : undefined} />}
+        <p class="sr-only" role="status">{a ? headline(sheet, a).said : ""}</p>
       </section>}
     </section>
   );
@@ -41,9 +41,11 @@ export function caveat(v: SheetView): string | undefined {
   if (!a || !m) return undefined;
   const out: string[] = [], { base } = v;
   if (!base.whole) out.push(`${base.notes.find((n) => /^Only the first/.test(n)) ?? "Not all of the file is open."} The figures cover only what is open.`);
-  if (m.of !== "rows" && a.rows.includes(base.rows - 1)) out.push(...base.notes.filter((n) => /^The last row adds up/.test(n)));
+  // "The 5 highest" are judged by a column too: a line of totals would be the first of them.
+  const column = m.of === "rows" ? a.question.pick?.column : m.column;
+  if (column !== undefined && a.rows.includes(base.rows - 1)) out.push(...base.notes.filter((n) => /^The last row adds up/.test(n)));
   // Only when the figure is made of such cells: a note about another column would cast doubt where there is none.
-  if (m.of !== "rows" && base.formulas) { const note = base.notes.filter((n) => /worked out by formulas/.test(n)); if (note.length && a.rows.some((r) => r < base.rows && base.formula(r, m.column) !== null)) out.push(...note); }
+  if (column !== undefined && base.formulas) { const note = base.notes.filter((n) => /worked out by formulas/.test(n)); if (note.length && a.rows.some((r) => r < base.rows && base.formula(r, column) !== null)) out.push(...note); }
   return out.join(" ") || undefined;
 }
 

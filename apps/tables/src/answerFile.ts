@@ -1,6 +1,6 @@
 // An answer as a small CSV file of its own, beside the table it came from: its name and what is in it. Pure.
 import type { Answer, Sheet } from "@mini/tables";
-import { answerTable, figureTitle } from "./parts";
+import { answerTable, answerTitle } from "./parts";
 import { copyName } from "./policy";
 
 /** Excel reads a file without this mark as if it were written in another alphabet. */
@@ -14,10 +14,9 @@ export const answerCsv = (sheet: Sheet, a: Answer): string => [BOM, ...answerTab
 
 /** "Workshop budget.csv" → "Workshop budget, Actual added up for each Category.csv". */
 export function answerName(file: string, sheetName: string, sheet: Sheet, a: Answer): string {
-  const { by, measure } = a.question, each = by ? ` for each ${sheet.columns[by.column]?.name ?? "group"}` : "";
   const words = (s: string, most: number): string => [...s.replace(/[\p{Cc}<>:"|?*\\/]+/gu, " ").replace(/\s+/g, " ").trim()].slice(0, most).join("").trim();
   const from = words(file.replace(/\.[a-z]+$/i, ""), 50).replace(/^\.+/, "") || "Table", of = sheetName ? ` ${words(sheetName, 24)}` : "";
-  return copyName(`${from}${of}, ${words(`${figureTitle(sheet, measure)}${each}`, 60)}`, ".csv");
+  return copyName(`${from}${of}, ${words(answerTitle(sheet, a), 60)}`, ".csv");
 }
 /** The same name again when it is taken: "… 2.csv". */
 export const another = (name: string, n: number): string => (n < 2 ? name : name.replace(/\.csv$/, ` ${n}.csv`));

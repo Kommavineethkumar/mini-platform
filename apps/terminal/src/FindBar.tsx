@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, Kbd } from "@mini/kit";
+import { Icon, IconButton, Kbd, useExit } from "@mini/kit";
 import { invalidFindRegex } from "./live";
 
 export interface FindState { open: boolean; query: string; caseSensitive: boolean; regex: boolean; index: number; count: number }
@@ -23,6 +23,8 @@ export function FindBar(props: {
   const { state: f } = props;
   const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
+  const bar = useRef<HTMLDivElement>(null);
+  useExit(bar);
   const closed = useRef(false);
   const close = () => {
     if (closed.current) return;
@@ -53,7 +55,7 @@ export function FindBar(props: {
   const invalid = invalidFindRegex(f.regex, f.query);
   const label = invalid ? "Invalid regular expression" : findLabel(f);
   return (
-    <div class="findbar" role="search" aria-label="Find in terminal output" onKeyDown={(e) => {
+    <div ref={bar} class="findbar" role="search" aria-label="Find in terminal output" onKeyDown={(e) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.repeat || closed.current ||
           composing.current || e.isComposing || e.keyCode === 229 ||
           e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;

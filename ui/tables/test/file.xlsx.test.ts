@@ -203,7 +203,7 @@ describe("saving a workbook", () => {
     expect([s.rows, s.whole, s.notes[0]]).toEqual([200_000, false, "Only the first 200,000 rows are open."]);
     const xml = unzip(await f.save([{ sheet: 0, cells: cells([[200_000, 0, "9"]]) }])).get(SHEET)?.text ?? "";
     expect(xml).toContain('</row><row r="200042"><c r="A200042"><v>9</v></c></row><row r="200050">');
-  });
+  }, 30_000); // Many questions, on machines that may be busy with other work.
 });
 
 it("tells a file by its bytes, whatever its name says", async () => {

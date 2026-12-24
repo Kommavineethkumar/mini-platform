@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
@@ -44,10 +44,6 @@ export function Members() {
   // Under 600 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 600;
-  const box = useRef<HTMLDivElement>(null);
-  const setBox = useCallback((el: HTMLDivElement | null) => { box.current = el; boxRef(el); }, [boxRef]);
-  // The page buttons follow the table when a row leaves it.
-  const underTable = { box, selector: ".portal-pager" };
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
   const [tab, setTab] = useState<Tab>(asTab(s.nav.params.tab));
@@ -244,11 +240,11 @@ export function Members() {
         </dl></Arrive>
       )}
 
-      <Panel shows={tab} box={setBox} class={narrow ? "portal-stacked" : ""} style={{ minWidth: 0 }}>
+      <Panel shows={tab} box={boxRef} class={narrow ? "portal-stacked" : ""} style={{ minWidth: 0 }}>
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
         <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
-            <TableRows key="active" keys={rows.map((m) => m.userId)} under={underTable}><Table rows={rows} label="Members" columns={narrow ? [
+            <TableRows key="active" keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} />
@@ -270,7 +266,7 @@ export function Members() {
         <Async res={list} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="users" title="Nobody removed" sub={`People you remove stay here for 30 days. ${RESTORE_SCOPE}`} />}>
           {({ rows: rowsR }) => (<>
             <Note icon="info">{RESTORE_SCOPE}</Note>
-            <TableRows key="removed" keys={rowsR.map((m) => m.userId)} under={underTable}><Table rows={rowsR} label="Removed people" columns={narrow ? [
+            <TableRows key="removed" keys={rowsR.map((m) => m.userId)}><Table rows={rowsR} label="Removed people" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} />

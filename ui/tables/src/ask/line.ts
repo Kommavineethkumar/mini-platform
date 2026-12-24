@@ -1,6 +1,6 @@
 // A typed question on its way to being understood: a line of small marks. A word stays a word until something of the table is
 // found in it, and is then a mark that points there: C1 a column, V2 a value, N3 a number, T4 a time, Q5 words in quotation
-// marks. What has been understood becomes ";" (or "F" for a condition), so what is left at the end is what was not.
+// marks, D6 days of the week. What has been understood becomes ";" (or "F" for a condition), so what is left at the end is what was not.
 import type { Span } from "./time";
 
 export interface Hit { col: number; value: string }
@@ -9,8 +9,10 @@ export type Ref =
   | { is: "value"; hits: Hit[]; /** The word is inside several values: any cell that holds it. */ has?: string; doubt?: boolean }
   | { is: "number"; n: number; money: boolean; percent: boolean; year: boolean; text: string }
   | { is: "time"; span: Span }
-  | { is: "quote"; text: string };
-const MARK = { col: "C", value: "V", number: "N", time: "T", quote: "Q" } as const;
+  | { is: "quote"; text: string }
+  /** Days of the week, 0 for Monday. `one`: said of a single day ("on Monday"), which may be the last one gone by. */
+  | { is: "days"; days: number[]; one: boolean };
+const MARK = { col: "C", value: "V", number: "N", time: "T", quote: "Q", days: "D" } as const;
 
 /** A name or a value as plain words: lower case, no apostrophes, nothing but letters and digits. */
 export const plain = (s: string): string[] => s.toLowerCase().replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -26,7 +28,7 @@ export class Line {
 
   mark(ref: Ref): string { this.refs.push(ref); return `${MARK[ref.is]}${this.refs.length - 1}`; }
   ref<K extends Ref["is"]>(mark: string | undefined, is: K): Extract<Ref, { is: K }> | null {
-    const r = mark && /^[CVNTQ]\d+$/.test(mark) ? this.refs[Number(mark.slice(1))] : undefined;
+    const r = mark && /^[CVNTQD]\d+$/.test(mark) ? this.refs[Number(mark.slice(1))] : undefined;
     return r?.is === is ? r as Extract<Ref, { is: K }> : null;
   }
   push(mark: string, raw: string): void { this.marks.push(mark); this.at.push(this.raws.length); this.raws.push(raw); }
@@ -66,10 +68,13 @@ const TOKEN = new RegExp([
   String.raw`(?<dmy>\d{1,2}(?<sep>[/.-])\d{1,2}\k<sep>\d{4})(?!\d)`,
   String.raw`(?<num>(?:(?<![\p{L}\p{N}])[-−])?(?<cur>\p{Sc}\s?)?(?<n>\d{1,3}(?:,\d{2,3})+(?!\d)|\d+)(?<f>\.\d+)?(?:\s?(?<sign>%|\p{Sc})|(?<unit>k|m|st|nd|rd|th))?)(?![\p{L}\p{N}])`,
   String.raw`(?<word>[\p{L}\p{M}\p{N}]+(?:['’]\p{L}+)*['’]?)`,
-  `(?<mark>>=|<=|[≥≤><=,;&]| - )`,
+  `(?<mark>>=|<=|[≥≤><=,;&%]| - )`,
 ].join("|"), "giu");
 
 const SHORT: Record<string, string[]> = { cant: ["can", "not"], cannot: ["can", "not"], wont: ["will", "not"], shant: ["not"], lets: [], im: ["i"], ive: ["i"], weve: ["we"], were: ["we"], whats: ["what", "is"], whos: ["who", "is"], hows: ["how", "is"], wheres: ["where", "is"], thats: ["that", "is"], isnt: ["is", "not"], arent: ["are", "not"], wasnt: ["was", "not"], werent: ["were", "not"], didnt: ["did", "not"], doesnt: ["does", "not"], dont: ["do", "not"], hasnt: ["has", "not"], havent: ["have", "not"] };
+
+/** Those of them that are no word without the apostrophe either, and "wat", which is one letter away. */
+const BARE: Record<string, string[]> = { ...Object.fromEntries(["whats", "whos", "hows", "wheres", "thats", "isnt", "arent", "wasnt", "werent", "didnt", "doesnt", "dont", "hasnt", "havent", "cant", "ive", "weve"].map((w) => [w, SHORT[w]])), wat: ["what"], wats: ["what", "is"] };
 
 /** Longer than this is a letter, not a question. */
 export const LONGEST = 500;
@@ -92,9 +97,10 @@ export function lineOf(words: string, dateOf: (y: number, m: number, d: number) 
       line.push(line.mark({ is: "number", n: /^[-−]/.test(raw) ? -n : n, money: !!g.cur || (!!g.sign && g.sign !== "%"), percent: g.sign === "%", year: /^(19|20)\d\d$/.test(raw), text: raw.toLowerCase() }), raw);
       continue;
     }
-    if (g.mark) { line.push({ "≥": ">=", "≤": "<=", "&": "and", " - ": "-", ";": "," }[g.mark] ?? g.mark, raw); continue; }
+    if (g.mark) { line.push({ "≥": ">=", "≤": "<=", "&": "and", " - ": "-", ";": ",", "%": "percent" }[g.mark] ?? g.mark, raw); continue; }
     const lower = raw.toLowerCase().replace(/’/g, "'"), bare = lower.replace(/'/g, "");
     if (lower.includes("'") && Object.hasOwn(SHORT, bare)) { for (const w of SHORT[bare]) line.push(w, raw); continue; }
+    if (Object.hasOwn(BARE, lower)) { for (const w of BARE[lower]) line.push(w, raw); continue; }
     if (count.has(bare)) { line.push(line.mark({ is: "number", n: count.get(bare) ?? 0, money: false, percent: false, year: false, text: bare }), raw); continue; }
     const owner = /^(.+)'(s|re|ve|ll|d|m)?$/.exec(lower);
     if (owner) line.owned.set(line.raws.length, bare);

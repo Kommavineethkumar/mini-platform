@@ -40,6 +40,8 @@ export interface SessionPinsProps {
   /** Everyone here, for their colours and to mention them. */
   peers: readonly CollabPeerLike[];
   readonly?: boolean;
+  /** The comment the session was opened for (landing.ts): its thread is open once the comments have loaded. */
+  open?: string;
 }
 
 /** Comment pins on a session's board, when the lab is on. */
@@ -56,7 +58,7 @@ const isTyping = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 const liveOf = (p: CollabPeerLike): Record<string, unknown> | undefined => (p as { live?: Record<string, unknown> | null }).live ?? undefined;
 
-function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: SessionPinsProps) {
+function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false, open: opened }: SessionPinsProps) {
   const { room, error: openError } = useRoom<PinItem>(pinsRoomOf(session), validPin);
   const [entries, setEntries] = useState<{ id: string; value: unknown }[]>([]);
   const [pinPeers, setPinPeers] = useState<CollabPeerLike[]>([]);
@@ -92,7 +94,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
 
   const [placing, setPlacing] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(opened ?? null);
   const [fanned, setFanned] = useState<string | null>(null);
   const [listAt, setListAt] = useState<{ x: number; y: number } | null>(null);
   const [said, setSaid] = useState("");

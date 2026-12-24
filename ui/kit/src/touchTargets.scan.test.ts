@@ -35,7 +35,9 @@ describe("controls that follow the shared target sizes", () => {
 
   it("Terminal's head grows with its buttons", () => {
     const css = readFileSync(join(root, "apps/terminal/src/styles.css"), "utf8");
-    expect(rule(css, ".term .phead, .term .tabs")).toMatch(/height:[^;]*var\(--icon-hit\)/);
+    // Through --bar-h, which Sessions and the panel heads share.
+    expect(rule(css, ".term .phead, .term .tabs")).toMatch(/height: var\(--bar-h\)/);
+    expect(css).toMatch(/--bar-h:[^;]*var\(--icon-hit\)/);
   });
 });
 

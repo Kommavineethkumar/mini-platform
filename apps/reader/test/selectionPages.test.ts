@@ -1,0 +1,73 @@
+// @vitest-environment happy-dom
+// The words selected in the open PDF and the pages they run over (selectionPages.ts), and how the Reader cites them.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { pagesWords, rangeText, selectedPages, selectionOn } from "../src/selectionPages";
+import { citation } from "../src/reading/queries";
+import { passageSource } from "../src/notesHandoff";
+import { modelOf, must } from "./labs-kit";
+
+let stage: HTMLElement;
+const page = (n: number) => must(stage.querySelector<HTMLElement>(`[data-page="${n}"]`));
+const textIn = (el: HTMLElement) => must(el.querySelector("span")?.firstChild);
+function select(a: Node, from: number, b: Node, to: number) {
+  const r = document.createRange();
+  r.setStart(a, from); r.setEnd(b, to);
+  const s = must(window.getSelection());
+  s.removeAllRanges(); s.addRange(r);
+}
+beforeEach(() => {
+  document.body.innerHTML = `<main><div class="pages">${[1, 2, 3, 4].map((n) => `<div class="page" data-page="${n}"><div class="textLayer"><span>Start of ${n}</span><br><span>end of ${n}</span></div></div>`).join("")}</div></main><aside><span>Outside</span></aside>`;
+  stage = must(document.querySelector("main"));
+});
+afterEach(() => { window.getSelection()?.removeAllRanges(); document.body.innerHTML = ""; });
+
+describe("selectedPages", () => {
+  it("one page, and two pages with the words of both", () => {
+    select(textIn(page(2)), 0, textIn(page(2)), 5);
+    expect(selectedPages(stage)).toEqual({ text: "Start", from: 2, to: 2 });
+    select(textIn(page(2)), 0, textIn(page(3)), 5);
+    expect(selectedPages(stage)).toMatchObject({ from: 2, to: 3 });
+    expect(selectedPages(stage)?.text).toContain("end of 2");
+  });
+  it("a drag that ends in the gap, or at the very start of the next page, is still one page", () => {
+    select(textIn(page(2)), 0, textIn(page(3)), 0);
+    expect(selectedPages(stage)).toMatchObject({ from: 2, to: 2 });
+    select(textIn(page(2)), 0, must(stage.querySelector(".pages")), 2);
+    expect(selectedPages(stage)).toMatchObject({ from: 2, to: 2 });
+  });
+  it("nothing for a selection outside the document, or running out of it", () => {
+    const outside = must(document.querySelector("aside span")?.firstChild);
+    select(outside, 0, outside, 4);
+    expect(selectedPages(stage)).toBeNull();
+    select(textIn(page(4)), 0, outside, 4);
+    expect(selectedPages(stage)).toBeNull();
+    window.getSelection()?.removeAllRanges();
+    expect(selectedPages(stage)).toBeNull();
+    expect(selectedPages(null)).toBeNull();
+  });
+  it("is used only while the page being read is part of it", () => {
+    select(textIn(page(2)), 0, textIn(page(3)), 5);
+    expect([1, 2, 3, 4].map((n) => !!selectionOn(stage, n))).toEqual([false, true, true, false]);
+  });
+  it("keeps the line breaks the page drew, so words do not run together", () => {
+    const r = document.createRange();
+    r.selectNodeContents(page(2));
+    expect(rangeText(r).trim()).toBe("Start of 2\nend of 2");
+  });
+});
+
+describe("what it is cited as", () => {
+  it("both pages in the citation, one page as before", () => {
+    const model = modelOf(["One."], ["Two."], ["Three."], ["Four."]);
+    expect(citation("Cells", model, 3, "a b", 4).text).toBe("[Cells, pages 3 to 4] “a b”");
+    expect(citation("Cells", model, 3, "a b", 3).text).toBe("[Cells, p. 3] “a b”");
+    expect(citation("Cells", model, 3).text).toBe("[Cells, p. 3]");
+    expect(pagesWords(3, 4)).toBe("pages 3 to 4");
+    expect(pagesWords(3, 3)).toBe("page 3");
+  });
+  it("names the PDF, the page and the words as a source, and nothing for a PDF with no path", () => {
+    expect(passageSource({ title: "Cells", path: "a/cells.pdf" }, 3, "two\nwords")).toEqual({ kind: "document", path: "a/cells.pdf", page: 3, title: "Cells", quote: "two words" });
+    expect(passageSource({ title: "Cells", path: "a/cells.pdf" }, 3)).toEqual({ kind: "document", path: "a/cells.pdf", page: 3, title: "Cells" });
+    expect(passageSource({ title: "Scan", path: "" }, 3, "words")).toBeNull();
+  });
+});

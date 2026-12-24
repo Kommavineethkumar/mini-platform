@@ -1,0 +1,108 @@
+// One person: when you last talked, what is worth remembering, their dates, gift ideas, how to reach them, and every talk. Beside
+// the list where there is room (App.tsx), else in a sheet over it.
+import { Button, ErrorNote, Field, Icon, IconButton, ListRow, Skeleton, useKeepFocus } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { birthdayText, leapText, otherDateText, talkFacts, type Gift, type Note, type PersonRow, type Talk } from "./core";
+import { dateText, fullDate } from "./days";
+import { Asked } from "./FormDialog";
+import { Facts } from "./PeopleList";
+import { menuAt, type MenuAt } from "./PersonMenu";
+import { explain, keep } from "./usePeople";
+import type { Changed, PersonOut } from "./worker";
+
+const TALKS_SHOWN = 8;
+
+/** One line to write in, that stays open for the next one. */
+function AddLine({ label, placeholder, button, onAdd }: { label: string; placeholder: string; button: string; onAdd: (text: string) => Promise<unknown> }) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  async function add() {
+    if (!text.trim()) return;
+    try { await onAdd(text); setText(""); setError(""); } catch (e) { setError(explain(e)); }
+    box.current?.querySelector("input")?.focus();
+  }
+  return (
+    <div ref={box} class="kt-add">
+      <Field ariaLabel={label} placeholder={placeholder} value={text} onInput={(v) => { setText(v); setError(""); }} onEnter={() => void add()} error={error || undefined} />
+      {text.trim() && <Button label={button} onClick={() => void add()}>Add</Button>}
+    </div>
+  );
+}
+
+function CopyRow({ label, value, onCopied }: { label: string; value: string; onCopied: (text: string, ok: boolean) => void }) {
+  const copy = () => navigator.clipboard.writeText(value).then(() => onCopied(`${label} copied`, true), () => onCopied(`${label} could not be copied. Select the text and copy it instead.`, false));
+  return <div><dt>{label}</dt><dd class="kt-copy"><span>{value.split("\n").map((l, i) => <span key={i}>{l}</span>)}</span><IconButton icon="copy" label={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} /></dd></div>;
+}
+
+const Part = ({ title, children }: { title: string; children: ComponentChildren }) => <section><h3 class="kt-group">{title}</h3>{children}</section>;
+
+interface PersonPageProps {
+  row: PersonRow; version: number; today: string;
+  onTalked: (row: PersonRow) => void; onAnotherDay: (row: PersonRow) => void; onMenu: (at: MenuAt) => void;
+  /** Runs a change and says it, with the way back. A problem is thrown, for the field that asked. */
+  onChange: (said: string, work: () => Promise<Changed>) => Promise<void>;
+  onEntry: (row: PersonRow, entry: { talk: Talk } | { note: Note } | { gift: Gift }) => void;
+  onSay: (text: string, ok: boolean) => void;
+}
+
+export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu, onChange, onEntry, onSay }: PersonPageProps) {
+  const [person, setPerson] = useState<PersonOut | null>(null);
+  const [error, setError] = useState("");
+  const [all, setAll] = useState(false);
+  const [gifting, setGifting] = useState(false);
+  // A new version means the records changed, so they are read again.
+  useEffect(() => {
+    let live = true;
+    keep.call("keepintouch.person.get.v1", { id: row.id, contact: true, talks: 1000 }).then((r) => { if (live) { setPerson(r.person); setError(""); } }, (e) => { if (live) setError(explain(e)); });
+    return () => { live = false; };
+  }, [row.id, version]);
+  const page = useRef<HTMLDivElement>(null);
+  useKeepFocus(page);
+
+  const facts = talkFacts(row), known = [row.circles?.join(", "), row.how].filter(Boolean).join(" · ");
+  const contact = person?.contact, given = (g: Gift) => () => void onChange(`Given: ${g.idea}`, () => keep.call("keepintouch.gift.update.v1", { id: row.id, gift: g.id, given: "today" })).catch((e) => onSay(explain(e), false));
+  return (
+    <div ref={page} class="kt-page">
+      {known && <p class="muted kt-known">{known}</p>}
+      <p class="kt-state">{facts.length ? <Facts facts={facts} /> : "No talk noted yet"}{row.later ? <span class="muted">{` · not now, until ${dateText(row.later, today)}`}</span> : null}</p>
+      <div class="kt-acts">
+        {row.talkedToday ? <span class="kt-did"><Icon name="check" size={14} />Talked today</span> : <Button icon="chat" onClick={() => onTalked(row)}>Talked today</Button>}
+        <Button haspopup="dialog" onClick={() => onAnotherDay(row)}>Another day</Button>
+        <span class="kt-grow" />
+        <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
+      </div>
+      {error ? <ErrorNote error={error} /> : !person ? <Skeleton height={120} /> : <>
+        <Part title="Worth remembering">
+          {person.notes.length > 0 && <ul class="kt-lines">{person.notes.map((n) => <li key={n.id}><ListRow wrap title={n.text} meta="Change" aria-label={`Change: ${n.text}`} onClick={() => onEntry(row, { note: n })} /></li>)}</ul>}
+          <AddLine label="Something worth remembering" placeholder={person.notes.length ? "Add another" : "Moving in March, children's names"} button="Add this note" onAdd={(text) => onChange("Note added", () => keep.call("keepintouch.note.add.v1", { id: row.id, text }))} />
+        </Part>
+        {(row.birthday || person.dates.length > 0) && <Part title="Dates">
+          <dl class="kt-facts">
+            {row.birthday && <div><dt>Birthday</dt><dd>{birthdayText(row.birthday, today)}{leapText(row.birthday) && <span class="hint kt-leap">{leapText(row.birthday)}</span>}</dd></div>}
+            {person.dates.map((d) => <div key={`${d.title}${d.date}`}><dt>{d.title}</dt><dd>{otherDateText(d, today)}</dd></div>)}
+          </dl>
+        </Part>}
+        {(person.gifts.length > 0 || gifting) ? <Part title="Gift ideas">
+          {person.gifts.length > 0 && <ul class="kt-lines">{person.gifts.map((g) => (
+            <li key={g.id}><ListRow wrap title={g.idea} sub={g.given ? `Given ${fullDate(g.given)}` : undefined} meta={g.given ? "Change" : undefined} aria-label={`Change: ${g.idea}${g.given ? `, given ${fullDate(g.given)}` : ""}`} onClick={() => onEntry(row, { gift: g })}
+              actions={g.given ? undefined : <Button size="sm" label={`${g.idea}, given today`} onClick={given(g)}>Given</Button>} /></li>
+          ))}</ul>}
+          <Asked on={gifting}><AddLine label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} /></Asked>
+        </Part> : <span><Button size="sm" icon="plus" onClick={() => setGifting(true)}>Add a gift idea</Button></span>}
+        {contact && Object.keys(contact).length > 0 && <Part title="Contact">
+          <dl class="kt-facts">
+            {contact.phone && <CopyRow label="Phone" value={contact.phone} onCopied={onSay} />}
+            {contact.email && <CopyRow label="Email" value={contact.email} onCopied={onSay} />}
+            {contact.address && <CopyRow label="Address" value={contact.address} onCopied={onSay} />}
+          </dl>
+        </Part>}
+        {person.talks.length > 0 && <Part title="Talks">
+          <ul class="kt-lines" data-days="">{(all ? person.talks : person.talks.slice(0, TALKS_SHOWN)).map((t) => <li key={t.id}><ListRow wrap title={fullDate(t.date)} sub={t.note} meta="Change" aria-label={`Change ${fullDate(t.date)}${t.note ? `, ${t.note}` : ""}`} onClick={() => onEntry(row, { talk: t })} /></li>)}</ul>
+          {person.talks.length > TALKS_SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${person.talks.length}`}</Button>}
+        </Part>}
+      </>}
+    </div>
+  );
+}

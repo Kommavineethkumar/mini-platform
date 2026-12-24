@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 /// The constraint key.
 pub const KEY: &str = "actions";
 /// Most patterns one declaration may list.
-pub const MAX: usize = 16;
+pub const MAX: usize = 24;
 const PATTERN_MAX: usize = 120;
 
 fn segment_ok(s: &str) -> bool {
@@ -63,7 +63,7 @@ pub fn matches(pattern: &str, action: &str) -> bool {
     }
 }
 
-/// The declared list, checked: `None` when the key is absent; an error for anything but 1 to 16 valid, distinct patterns.
+/// The declared list, checked: `None` when the key is absent; an error for anything but 1 to 24 valid, distinct patterns.
 pub fn parse(constraints: &Map<String, Value>) -> MiniResult<Option<Vec<String>>> {
     let Some(v) = constraints.get(KEY) else { return Ok(None) };
     let bad = || MiniError::invalid(format!(
@@ -200,7 +200,7 @@ mod tests {
     fn parse_takes_one_to_sixteen_distinct_patterns() {
         assert_eq!(parse(&map(json!({}))).unwrap(), None);
         assert_eq!(parse(&map(json!({ "actions": ["*.kept.list.v1"] }))).unwrap(), Some(vec!["*.kept.list.v1".to_string()]));
-        for bad in [json!([]), json!("*.kept.list.v1"), json!([1]), json!(["*"]), json!(["a.b.v1", "a.b.v1"]), json!((0..17).map(|i| format!("a.b{i}.v1")).collect::<Vec<_>>())] {
+        for bad in [json!([]), json!("*.kept.list.v1"), json!([1]), json!(["*"]), json!(["a.b.v1", "a.b.v1"]), json!((0..=MAX).map(|i| format!("a.b{i}.v1")).collect::<Vec<_>>())] {
             assert!(parse(&map(json!({ "actions": bad }))).is_err(), "{bad}");
         }
     }

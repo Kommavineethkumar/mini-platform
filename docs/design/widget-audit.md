@@ -41,6 +41,12 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `chores` | new | 1 | `due` | s m l (m) | sidebar, dashboard, menubar | private | list | Filled from the chores that are due or due soon, with Done on each row. |
 | `spending` | new | 1 | `month` | s m (m) | sidebar, dashboard | private | metric | Filled from this month's entries: the total, what is left of a limit and the top categories. |
 | `flashcards` | new | 1 | `due` | s m (s) | sidebar, dashboard, menubar | private | list | Filled from the decks with cards ready to review. |
+| `bills` | new | 1 | `upcoming` | s m l (m) | sidebar, dashboard, menubar | private | list | Filled from the next payments, and what to decide or pay first. |
+| `cookbook` | new | 1 | `tonight` | s m (s) | sidebar, dashboard | private | list | Filled from tonight's dinner and how much is left to buy. |
+| `keepintouch` | new | 1 | `coming` | s m l (m) | sidebar, dashboard, menubar | private | list | Filled from the next dates and one or two people to say hello to. |
+| `belongings` | new | 1 | `coming` | s m l (m) | sidebar, dashboard | private | list | Filled from returns and warranties ending soon, and what is lent out. |
+| `trips` | new | 1 | `next` | s m (m) | sidebar, dashboard, menubar | private | list | Filled from the next trip: days to go, what is next and what is packed. No booking codes. |
+| `sharedcosts` | new | 1 | `balances` | s m (s) | sidebar, dashboard | private | list | Filled from your own balance in each group, in words. |
 
 Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16. Apps with no widget by design: `browser-chromium`, `island`, `voice-island`; `tables`, added later, has none either.
 
@@ -64,6 +70,12 @@ Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: b
 | `chores/due` | `storage.kv` | kv `chore:*` (at most 300) | nothing marked, so all of it is redacted; the glance is a count |
 | `spending/month` | `storage.kv` | kv `book` and `month:<this month>` | nothing marked, so all of it is redacted; the glance is a number of entries, never an amount |
 | `flashcards/due` | `storage.kv` | kv `deck:*` (counts only, no cards) | nothing marked, so all of it is redacted; the glance is a count |
+| `bills/upcoming` | `storage.kv` | kv `bill:*` (at most 300) | nothing marked, so all of it is redacted; the glance is a count, never an amount |
+| `cookbook/tonight` | `storage.kv` | kv: this week's plan and the shopping list | nothing marked, so all of it is redacted |
+| `keepintouch/coming` | `storage.kv` | kv: people's names, dates and rhythm; never phone, email or address | every row `private: true`; the glance has no names |
+| `belongings/coming` | `storage.kv` | kv: the list of things, never a photo | nothing marked, so all of it is redacted |
+| `trips/next` | `storage.kv` | kv: the list of trips and the next one | nothing marked, so all of it is redacted; the glance is a number of days |
+| `sharedcosts/balances` | `storage.kv` | kv: one summary per group | nothing marked, so all of it is redacted; the glance is a count, never an amount |
 
 Every `needs` is a subset of the app's own capabilities; no capability was added to any app. The Editor and Voice `recent` widgets (2026-12-16) also use capabilities those apps already declared.
 

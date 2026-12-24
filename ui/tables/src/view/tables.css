@@ -132,10 +132,13 @@
 .tb-cond .tb-word[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .tb-drop { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--muted); }
 .tb-drop:hover { color: var(--ink); }
-.tb-adds { display: inline; font-size: var(--fs-sm); }
+.tb-adds { display: inline-flex; flex-wrap: wrap; margin-left: calc(var(--sp-15) * -1); font-size: var(--fs-sm); }
 .tb-adds .tb-word { background: transparent; color: var(--muted); }
 .tb-adds .tb-word svg { margin-right: var(--sp-1); vertical-align: -1px; }
 .tb-adds .tb-word:hover, .tb-adds .tb-word[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+/* In a narrow column what can be added stands in a line of its own, together. The app says which box is measured: made one itself, the
+   sentence would no longer run on under what floats beside its first line. */
+@container (max-width: 559px) { .tb-adds { display: flex; } }
 :root[data-pointer="coarse"] .tb-say { line-height: 2.7; }
 :root[data-pointer="coarse"] :is(.tb-word, .tb-cond) { line-height: 2.2; }
 :root[data-pointer="coarse"] .tb-drop { width: 36px; }
@@ -172,6 +175,9 @@
 .tb-quick { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-2); }
 .tb-pill { min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
 .tb-pill:hover { background: var(--sel-strong); }
+.tb-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--sp-05); padding: 0 var(--sp-1) var(--sp-2); }
+.tb-days .tb-pill { padding: 0; }
+.tb-week .tb-hush { padding-block: var(--sp-05); }
 .tb-pill[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); }
 .mi.tb-askrow { white-space: normal; align-items: flex-start; padding-block: var(--sp-1); line-height: var(--lh-tight); }
 
@@ -183,7 +189,7 @@
 .tb-figure:hover:not(:disabled) { background: var(--hover); }
 .tb-figure[aria-pressed="true"] { background: var(--sel); }
 .tb-title { color: var(--ink2); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-.tb-big { font-size: calc(34px * var(--text-scale)); font-weight: var(--fw-semibold); line-height: 1.2; letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+.tb-big { font-size: calc(34px * var(--text-scale)); font-weight: var(--fw-semibold); line-height: 1.2; letter-spacing: var(--track-head); overflow-wrap: break-word; }
 .tb-from { color: var(--muted); font-size: var(--fs-sm); }
 .tb-copy { flex: none; margin-right: calc(var(--sp-2) * -1); }
 .tb-left { margin: var(--sp-1) 0 0; text-wrap: pretty; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); max-width: 64ch; }
@@ -209,6 +215,46 @@
 .tb-bar.rest .tb-fill { background: var(--faint); opacity: .45; }
 .tb-bars.picked .tb-bar:not([aria-pressed="true"]) .tb-fill { opacity: .32; }
 .tb-bar[aria-pressed="true"] .tb-fill { opacity: 1; }
+/* Shares: the track is the whole, so a part is seen as one. The share leads and the figure stands beside it. */
+.tb-bars.parts .tb-bar { grid-template-columns: minmax(0, min(38%, var(--tb-label))) minmax(40px, 1fr) minmax(var(--tb-part), max-content) minmax(var(--tb-digits), max-content); }
+.tb-bars.parts .tb-run { right: 0; border-radius: var(--r-xs); background: var(--fill2); }
+.tb-bar-p { justify-self: end; font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); }
+.tb-bars.parts .tb-bar-v { color: var(--muted); font-size: var(--fs-sm); }
+.tb-bar.marked .tb-bar-l { font-weight: var(--fw-semibold); }
+.tb-bar.marked .tb-fill { opacity: 1; }
+.tb-bars.marks .tb-bar:not(.marked) .tb-fill { opacity: .32; }
+.tb-bars.marks .tb-bar:not(.marked) .tb-bar-p { font-weight: var(--fw-regular); }
+/* The average across the bars it is the average of. */
+.tb-level { position: absolute; top: -8px; bottom: -8px; width: 0; border-left: 1.5px dashed var(--ink2); }
+.tb-mean { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px dashed var(--ink2); pointer-events: none; z-index: 1; /* style-ok: the average is drawn over the columns it is of */ }
+
+/* Two periods side by side */
+.tb-figure.still { padding-inline: var(--sp-2); }
+.tb-beside { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-3); }
+.tb-side { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: transparent; color: inherit; font: inherit; text-align: start; }
+.tb-side:hover:not(:disabled) { background: var(--hover); }
+.tb-side[aria-pressed="true"] { background: var(--sel); border-color: transparent; }
+.tb-side-l { max-width: 100%; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tb-side-v { max-width: 100%; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tb-side-track { align-self: stretch; overflow: hidden; height: 8px; margin: var(--sp-1) 0; }
+.tb-side-track .tb-fill { border-radius: 0 var(--r-xs) var(--r-xs) 0; }
+.tb-side:not(.last) .tb-fill { background: var(--faint); opacity: .6; }
+
+/* A few rows, best first */
+.tb-few { list-style: none; margin: 0 calc(var(--sp-2) * -1); padding: 0; }
+.tb-answer-say + .tb-answer-show > .tb-few { margin-top: var(--sp-3); }
+.tb-few li + li { border-top: var(--bw) solid var(--hair-0); }
+.tb-told { width: 100%; display: flex; align-items: baseline; gap: var(--sp-25); padding: var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; text-align: start; }
+.tb-told:hover:not(:disabled) { background: var(--hover); }
+.tb-told:focus-visible { outline-offset: -2px; }
+.tb-told-n { flex: none; min-width: 1.4ch; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: end; }
+.tb-told-l { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.tb-told-t { overflow-wrap: anywhere; font-weight: var(--fw-medium); }
+.tb-told-m { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tb-told-v { flex: none; max-width: 55%; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: end; }
+.tb-few.one .tb-told-t { font-size: var(--fs-lead); }
+.tb-few.one .tb-told-v { font-size: var(--fs-head); letter-spacing: var(--track-head); }
+
 .tb-under-row { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: var(--sp-1) 0 0 calc(var(--sp-15) * -1); }
 
 /* Over time */
@@ -242,7 +288,10 @@
 
 /* Wide and low, as over a table: the figure on the left, what it is made of beside it. */
 @container (min-width: 600px) {
-  .tb-answer-in:has(> .tb-answer-show) { grid-template-columns: minmax(170px, 1fr) minmax(0, 2.4fr); column-gap: var(--sp-6); }
+  /* As wide as the figure needs, so that it is never broken in two. */
+  .tb-answer-in.two { grid-template-columns: minmax(min-content, 1fr) minmax(0, 2.4fr); column-gap: var(--sp-6); }
+  .tb-answer-say { min-width: 170px; }
+  .tb-big { font-size: calc(28px * var(--text-scale)); }
   .tb-answer-show > :first-child { margin-top: var(--sp-1); }
   .tb-chart { grid-template-rows: 124px auto; }
 }
@@ -250,7 +299,8 @@
   /* Too narrow for three columns: the bar goes under its words. */
   .tb-bars:not(.plain) .tb-bar { grid-template-columns: minmax(0, 1fr) max-content; row-gap: var(--sp-1); padding-block: var(--sp-15); }
   .tb-bars:not(.plain) .tb-track { grid-row: 2; grid-column: 1 / -1; height: 8px; }
-  .tb-zero { top: -3px; bottom: -3px; }
+  .tb-zero, .tb-level { top: -3px; bottom: -3px; }
+  .tb-bars.parts .tb-bar { grid-template-columns: minmax(0, 1fr) max-content max-content; }
   .tb-big { font-size: calc(28px * var(--text-scale)); }
 }
 

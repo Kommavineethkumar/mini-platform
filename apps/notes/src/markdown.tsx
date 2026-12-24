@@ -4,6 +4,9 @@ import { Component, isValidElement, type ComponentChildren, type VNode } from "p
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
 import { trimBareLinkTail } from "./kinLinks";
+import type { NotePicture } from "./pictures/model";
+import { citesOf } from "./sources/parse";
+import { QuoteOpen, SourceLine, sourceMarks, type OpenSource, type SourceMarks } from "./sources/QuoteSource";
 import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
 export interface MarkdownProps {
@@ -27,6 +30,14 @@ export interface MarkdownProps {
    * where it came from; the text itself is never changed. Without it nothing is marked.
    */
   stain?: readonly StainMark[];
+  /**
+   * Pictures in notes (Labs): how `![label](Pictures/name.png)` is drawn. `row` reads a line that holds nothing but pictures
+   * (null for any other), `block` draws neighbouring ones, `inline` one among words (null when its address is not a picture
+   * of this workspace). Without it a picture is shown as its link, as it always was. Keep it the same object between renders.
+   */
+  pictures?: PictureDraw;
+  /** A quote's source was pressed (sources/): open the page or PDF again. Without it a source line is drawn as any other text. */
+  onSource?: OpenSource;
   /** Draws a table of the note in place of `plain`, the way it is drawn without this (tablecard/). Tables inside a quote stay plain. */
   table?: (t: MarkdownTable) => ComponentChildren;
   /** The text is a whole note: its first line is the note's title and is drawn as one, also when written without a "#". */
@@ -45,9 +56,15 @@ export interface MarkdownTable {
   plain: VNode;
 }
 
+export interface PictureDraw {
+  row: (line: string) => NotePicture[] | null;
+  block: (pictures: NotePicture[], line: number | undefined) => ComponentChildren;
+  inline: (label: string, url: string) => ComponentChildren | null;
+}
+
 type Line = { text: string; n: number };
 /** `inLink`: the text sits inside a link, whose press opens the link (a mark there is not pressed on its own). */
-type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean };
+type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks };
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -121,6 +138,8 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
         </button>,
       );
     } else if (m[5] !== undefined) {
+      const picture = c.pictures && m[0].startsWith("!") ? c.pictures.inline(m[5], m[6] ?? "") : null;
+      if (picture) { out.push(picture); continue; }
       const url = safeUrl(m[6]);
       const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined, inLink: !!url });
       // A link whose address is not http(s) or mailto is shown as its text, never as something to press.
@@ -178,10 +197,19 @@ const startsBlock = (lines: Line[], i: number) => { const t = lines[i]!.text; re
 function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [], tables = new Map<string, number>();
   let i = 0;
+  const pictures = (at: number) => c.pictures?.row(lines[at]?.text ?? "") ?? null;
+  const starts = (at: number) => startsBlock(lines, at) || !!pictures(at);
   if (c.note) {
     i = Math.max(0, lines.findIndex((l) => l.text.trim()));
+    // Pictures at the top stand over the title, which is the first line with words (core.ts `titleSpan`).
+    for (let top = pictures(i); top; top = pictures(i)) {
+      const at = lines[i]?.n, all: NotePicture[] = [];
+      for (let more: NotePicture[] | null = top; more; more = pictures(i)) { all.push(...more); i++; }
+      out.push(c.pictures?.block(all, at));
+      while (lines[i] && !lines[i]?.text.trim()) i++;
+    }
     const first = lines[i];
-    if (first?.text.trim() && first.text.trim().length <= TITLE_MAX && !startsBlock(lines, i)) { out.push(<h1 data-block-line={first.n}>{inline(first.text.trim(), c)}</h1>); i++; }
+    if (first?.text.trim() && first.text.trim().length <= TITLE_MAX && !starts(i)) { out.push(<h1 data-block-line={first.n}>{inline(first.text.trim(), c)}</h1>); i++; }
   }
   while (i < lines.length) {
     const { text } = lines[i]!;
@@ -219,7 +247,8 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const at = lines[i]?.n;
       while (i < lines.length && QUOTE.test(lines[i]!.text)) { inner.push({ text: lines[i]!.text.match(QUOTE)![1]!, n: lines[i]!.n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
-      out.push(<blockquote data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined })}</blockquote>);
+      const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
+      out.push(<blockquote class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
       continue;
     }
 
@@ -276,11 +305,21 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       continue;
     }
 
+    const top = pictures(i);
+    if (top) {
+      const at = lines[i]?.n, all: NotePicture[] = [];
+      for (let more: NotePicture[] | null = top; more; more = pictures(i)) { all.push(...more); i++; }
+      out.push(c.pictures?.block(all, at));
+      continue;
+    }
+
     const para: ComponentChildren[] = [];
     const at = lines[i]?.n;
-    while (i < lines.length && lines[i]!.text.trim() && (para.length === 0 || !startsBlock(lines, i))) {
+    while (i < lines.length && lines[i]!.text.trim() && (para.length === 0 || !starts(i))) {
       if (para.length) para.push(<br />);
-      para.push(...inline(lines[i]!.text.trim(), c));
+      const cite = c.sources?.lines.get(lines[i]?.n ?? -1);
+      if (cite && c.onSource) para.push(<SourceLine cite={cite} onOpen={c.onSource} words={(t) => marked(t, c)} />);
+      else para.push(...inline(lines[i]!.text.trim(), c));
       i++;
     }
     out.push(<p data-block-line={at}>{para}</p>);
@@ -300,14 +339,16 @@ export class Markdown extends Component<MarkdownProps> {
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||
       next.onLink !== p.onLink ||
+      next.onSource !== p.onSource ||
       next.stain !== p.stain ||
       next.table !== p.table ||
+      next.pictures !== p.pictures ||
       next.note !== p.note
     );
   }
   render({ text, ...c }: MarkdownProps) {
     const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
-    const out = blocks(lines, c);
+    const out = blocks(lines, c.onSource ? { ...c, sources: sourceMarks(citesOf(text)) } : c);
     return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;
   }
 }

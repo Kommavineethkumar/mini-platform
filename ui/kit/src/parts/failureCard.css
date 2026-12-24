@@ -71,6 +71,8 @@
 }
 .mini-fail-offer-mark { flex: none; display: inline-flex; color: var(--agent-ink); }
 .mini-fail-offer-text { flex: 1; min-width: 0; text-wrap: pretty; overflow-wrap: anywhere; }
+/* In a narrow pane its button goes under the sentence, instead of squeezing it to a word a line. */
+.mini-fail-offer > .mini-fail-offer-text { flex-basis: calc(var(--sp-10) * 4); }
 
 /* Recovery actions: the one primary, a quieter second, the caller's extras, Undo, then Details pushed to the end. */
 .mini-fail-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }

@@ -3,7 +3,7 @@
 // without one. It owns no words of the start screen and no DOM.
 import type { Answer, FileSheet, Filter, Question, RowSort, TableFile } from "@mini/tables";
 import { another, answerCsv, answerName } from "./answerFile";
-import { chosenAt, groupOf, handAfter, has, packAsk, questionOf, together, unpackAsk, type AskPlace } from "./asking";
+import { chosenAt, groupOf, handAfter, has, packAsk, questionOf, rowsOf, together, unpackAsk, type Asked, type AskPlace } from "./asking";
 import { fingerprint, readAll, replaceFile, same, Stopped, writeNew, type Disk, type Stamp } from "./disk";
 import { Edits, type Typed } from "./edits";
 import { fitsDraft, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
@@ -42,7 +42,7 @@ export interface SheetView extends SheetPlace, AskPlace {
   /** Where the table is to be scrolled to. Another object: go there now. */
   at: Spot;
   /** Where the person was before the answer, and before one group's rows were gathered. */
-  before: { answer?: Spot; group?: Spot };
+  before: { answer?: Spot; group?: Spot; /** The order the rows were in before "the 5 highest" put its own first. */ sort?: RowSort | null };
 }
 
 /** The one line under the bar, the most important first (App draws one at a time). */
@@ -348,7 +348,7 @@ export class Desk {
 
   private arrange(v: SheetView): void {
     const g = v.answer && groupOf(v.answer, v.chosen), m = v.answer?.question.measure;
-    const kept = g ? g.rows : v.answer ? v.answer.rows : v.only.length ? keep(v.shown, v.only) : all(v.shown.rows);
+    const kept = g ? g.rows : v.answer ? rowsOf(v.answer) : v.only.length ? keep(v.shown, v.only) : all(v.shown.rows);
     // "The highest" is a row to be looked at: it comes first, unless the person has an order of their own.
     const found = g && (m?.of === "highest" || m?.of === "lowest") ? { column: m.column, down: m.of === "highest" } : null;
     v.rows = order(v.shown, v.words.trim() ? find(v.shown, v.words, kept) : kept, v.sort ?? found);
@@ -377,6 +377,11 @@ export class Desk {
     v.answer = q ? answer(v.shown, q) : null;
     if (v.chosen && !(v.answer && groupOf(v.answer, v.chosen))) v.chosen = null;
   }
+  /** "The 5 highest" come in their own order. The one the person had chosen waits until those rows are gone again. */
+  private inOrder(v: SheetView, now: Asked | null): void {
+    if (now?.pick && !v.asked?.pick) { v.before.sort = v.sort; v.sort = null; }
+    else if (!now?.pick && v.before.sort !== undefined) { v.sort ??= v.before.sort; v.before.sort = undefined; }
+  }
   private counted(f: OpenFile, v: SheetView): void { this.reckon(v); this.arrange(v); this.note(f); this.tell(); }
 
   /** Shows the answer to a question over the rows the person narrowed the table to. `v` may be behind another sheet by now. */
@@ -385,6 +390,7 @@ export class Desk {
     const { only, ...asked } = together(v.hand, q);
     if (!v.asked) { v.was = v.only; v.before.answer = { top: v.top, left: v.left }; }
     v.before.group = undefined;
+    this.inOrder(v, asked);
     Object.assign(v, { asked, only, chosen: null, byModel: how.byModel, talk: { words: how.words ?? "", note: how.note, sent: how.sent } });
     this.counted(f, v);
   }
@@ -394,6 +400,7 @@ export class Desk {
   change(q: Question): void {
     const f = this.front, v = this.view(), { only, ...asked } = q;
     if (!f || !v) return;
+    this.inOrder(v, asked);
     Object.assign(v, { hand: handAfter(v.hand, v.only, only), asked, only, byModel: undefined, talk: { words: "" } });
     this.counted(f, v);
   }
@@ -423,6 +430,7 @@ export class Desk {
     const { asked } = v;
     v.talk = talk;
     if (asked) {
+      this.inOrder(v, null);
       Object.assign(v, { asked: null, only: v.was, hand: v.was, was: [], chosen: null, byModel: undefined });
       if (v.before.answer) v.at = v.before.answer;
       v.before = {};

@@ -1,6 +1,6 @@
 // Tables against the real host: opening a file of the workspace, finding, sorting, typing, saving over the real rename, a file that
 // changed on disk meanwhile, changes that come back, a locked file, the narrow view, and asking: a question pressed and typed, the
-// rows behind a figure, one set of conditions, an answer saved or put in a note, and Escape. No model is set up here, so none is ever asked.
+// rows behind a figure, one set of conditions, shares, the few highest rows, two months side by side, an answer saved or put in a note, and Escape. No model is set up here, so none is ever asked.
 import assert from "node:assert/strict";
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -214,6 +214,63 @@ await check("in a narrow view the rows take the place of the answer, and Show al
   await frame.getByRole("button", { name: "Show all" }).click();
   await figure(frame, "$152.50");
   assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page does not slide sideways");
+  await page.close();
+});
+
+const SPENT = ["Date,What,Cost", "2026-01-05,train,$30.00", "2026-01-20,soup,$10.00", "2026-02-03,lamp,$24.00", "2026-02-11,bus,$2.00", "2026-02-27,pear,$6.00", ""].join("\n");
+put("Spent.csv", SPENT);
+const spent = async (words, opts = {}) => {
+  const v = await t.open(APP, { w: 1100, h: 700, ...opts });
+  await v.frame.getByRole("button", { name: "Spent.csv" }).first().click();
+  await v.frame.locator(".tb-foot").getByText("5 rows", { exact: true }).waitFor();
+  await v.page.keyboard.press("/");
+  await v.page.keyboard.type(words);
+  await v.page.keyboard.press("Enter");
+  return v;
+};
+
+await check("a share leads with the part that was asked about, and is turned back into plain figures", async () => {
+  const { page, frame } = await budget();
+  await page.keyboard.press("/");
+  await page.keyboard.type("what percentage of cost is home");
+  await page.keyboard.press("Enter");
+  await figure(frame, "68%");
+  await frame.getByRole("button", { name: "Home: 68%, $104.00, 2 rows" }).waitFor();
+  await snap(page, "tables-share");
+  await frame.getByRole("button", { name: "Share of the total" }).click();
+  await frame.getByRole("option", { name: "Add up" }).click();
+  await figure(frame, "$152.50");
+  await page.close();
+});
+
+await check("the highest few are rows, in their own order, and pressing one goes to it in the table", async () => {
+  const { page, frame } = await spent("the 3 highest cost");
+  await frame.locator(".tb-told").first().waitFor();
+  assert.deepEqual(await frame.locator(".tb-told-t").allTextContents(), ["train", "lamp", "soup"]);
+  assert.equal(await frame.locator(".tb-row").count(), 3);
+  await snap(page, "tables-few-rows");
+  await frame.locator(".tb-told").nth(1).click();
+  await frame.locator(".tb-foot").getByText("$24.00").waitFor();
+  await page.close();
+  const narrow = await spent("the 3 highest cost", { w: 320, h: 560 });
+  await narrow.frame.locator(".tb-told").first().click();
+  await narrow.frame.locator(".answer").waitFor({ state: "hidden" });
+  await narrow.frame.getByRole("button", { name: "Show all" }).click();
+  await narrow.frame.locator(".tb-told").first().waitFor();
+  await narrow.page.close();
+});
+
+await check("two months stand side by side under their difference, and a file of it holds both and the change", async () => {
+  const { page, frame } = await spent("cost in january vs february", { theme: "dark" });
+  await figure(frame, "$8.00 less");
+  await frame.getByRole("button", { name: "Feb 2026: $32.00, 3 rows" }).click();
+  await frame.getByText("3 rows make up").waitFor();
+  await snap(page, "tables-two-months-dark");
+  await frame.getByRole("button", { name: "More for this answer" }).click();
+  await frame.getByRole("menuitem", { name: "Save as a CSV file" }).click();
+  await page.getByText("Saved as Spent, Cost added up, Jan 2026 and Feb 2026.csv").first().waitFor();
+  assert.equal(text("Spent, Cost added up, Jan 2026 and Feb 2026.csv").replace(/^\ufeff/, ""), "Date,Cost added up\r\nJan 2026,$40.00\r\nFeb 2026,$32.00\r\nChange,-$8.00\r\n");
+  clean();
   await page.close();
 });
 

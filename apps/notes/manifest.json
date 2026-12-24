@@ -1591,7 +1591,7 @@
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent and open Board"
+      "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it"
     },
     {
       "id": "storage.kv",
@@ -1609,7 +1609,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -1626,7 +1626,9 @@
         "teamboard.fields.list.v1",
         "teamboard.task.create.v1",
         "portal.page.publish.v1",
-        "portal.page.takeDown.v1"
+        "portal.page.takeDown.v1",
+        "files.picture.keep.v1",
+        "files.picture.read.v1"
       ]
     }
   ],
@@ -1702,6 +1704,13 @@
       "type": "boolean",
       "title": "Labs: Ask a table in a note",
       "description": "In Preview, press a heading of a table to sort it, and read what each column of numbers adds up to under it. Ask about this table takes a question in plain words, such as cost for each person; the answer opens under the table, worked out on this device from the table's own cells. Keep this answer in the note writes it under the table as a sentence and a small table, with Undo. Nothing else changes the note, and no model is called. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPictures",
+      "type": "boolean",
+      "title": "Labs: Pictures in notes",
+      "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

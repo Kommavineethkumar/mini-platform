@@ -29,6 +29,22 @@ under that, and in place of it once a group's rows are shown in a view narrower 
 (`only` in `asking.ts`), shown as chips over the table or as words of the sentence, never both. Conditions the person set by hand stay
 when a new question is typed; those of the last question do not. Closing the answer gives the table back as it was before it.
 
+**What an answer leads with is what was asked** (`ui/tables/src/view/headline.ts`), never a sum that happens to be there too:
+
+| Asked | Leads with | Under it |
+| --- | --- | --- |
+| "what percentage of the spending is travel" | that part: 24% | every part of the whole, the one asked about standing out |
+| "the 5 biggest orders" | the rows themselves, in their order | which rows have the same value and did not fit; the table shows the same rows |
+| "categories over 1,000 in total" | 4 of 6 | the ones within the limit; the table leaves the others' rows out |
+| "March against April" | $924.69 less | both months side by side; says so when one of them is not over yet |
+| "average spend per month" | the average, and over how many months | each month, with the average as a line across them |
+| "orders per day of the week", "newest first" | the figure for all of it | a list: days of the week do not run on, and time turned round is no chart |
+
+Every one of these is made of words of the sentence, and each word opens its own choices (`view/Sentence.tsx`, `view/further.ts`). "Show as…"
+offers shares, the average and the last two months to whoever does not know that they can be asked for. After any press the question goes
+through `mended()`, which drops what no longer fits. While "the 5 biggest" are shown the table has their order; the order the person had
+chosen waits and comes back.
+
 **A model never sees a row and never gives a figure.** `read()` runs on this device first. Only when it is not sure, and the setting
 "Use my model when a question is not clear" is on, `modelRequest()` goes to the person's model with the question, the headings, how far
 numbers and dates run and a few common values. What comes back counts only if `modelAnswer()` finds a question this very sheet can be

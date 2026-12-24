@@ -99,8 +99,9 @@ describe("groups", () => {
     const q: Question = { measure: { of: "rows" }, by: { column: 0, every: "month" }, only: [] };
     expect(labels(days, q)).toEqual([["Dec 2025", 1], ["Jan 2026", 2], ["Feb 2026", 0], ["Mar 2026", 0], ["Apr 2026", 1], ["Not a date", 1], ["No D", 1]]);
     expect(answer(days, q).groups[2]?.rows).toEqual([]);
-    // An average of nothing is not a nought, and a list from the most down has no use for them.
-    expect(labels(days, { ...q, order: "most" }).map((l) => l[0])).not.toContain("Feb 2026");
+    // The months nothing happened in are the ones with the least. An average of nothing is not a nought.
+    expect(labels(days, { ...q, order: "least" }).slice(0, 2)).toEqual([["Feb 2026", 0], ["Mar 2026", 0]]);
+    expect(labels(days, { ...q, measure: { of: "average", column: 0 } as const, order: "least" }).map((l) => l[0])).not.toContain("Feb 2026");
     expect(labels(days, { ...q, by: { column: 0, every: "quarter" } }).map((l) => l[0]).slice(0, 3)).toEqual(["Q4 2025", "Q1 2026", "Q2 2026"]);
     expect(labels(days, { ...q, by: { column: 0, every: "year" } }).map((l) => l[0]).slice(0, 2)).toEqual(["2025", "2026"]);
     // 28 Dec 2025 was a Sunday, so its week began on the 22nd.

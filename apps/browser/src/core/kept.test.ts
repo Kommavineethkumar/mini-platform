@@ -103,3 +103,20 @@ describe("a bookmark saved from a private tab", () => {
     expect(out.sections.map((s) => s.id)).toEqual(["site-bookmarks"]);
   });
 });
+
+describe("a highlight's row opens at the passage", () => {
+  it("carries the words, cut at a word with nothing added, so the page can be searched for them", () => {
+    expect(openAt("https://a.example/p", "  the\nwords  ")).toEqual({ view: "main", params: { url: "https://a.example/p", quote: "the words" } });
+    const quote = String(openAt("https://a.example/p", "word ".repeat(200))?.params?.quote);
+    expect(quote.length).toBeLessThanOrEqual(300);
+    expect(quote.endsWith("word")).toBe(true);
+  });
+  it("gives up words before the address when both do not fit in 1 KB, and never opens what is not a web page", () => {
+    const long = `https://a.example/${"x".repeat(850)}`;
+    const some = openAt(long, "\u6f22".repeat(300));
+    expect(String(some?.params?.quote).length).toBeGreaterThan(10);
+    expect(new TextEncoder().encode(JSON.stringify(some?.params)).length).toBeLessThanOrEqual(1024);
+    expect(openAt(`https://a.example/${"x".repeat(990)}`, "some words here")).toEqual({ view: "main", params: { url: `https://a.example/${"x".repeat(990)}` } });
+    expect(openAt("file:///etc/passwd", "root")).toBeNull();
+  });
+});

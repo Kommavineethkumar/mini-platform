@@ -20,6 +20,8 @@ export const KEYS = {
   vote: "v",
   edit: "e",
   label: "l",
+  /** On a card that asks something. */
+  answer: "a",
 } as const;
 
 /** On a card: these keys delete it (the key a Mac calls "delete" is Backspace). Undo is offered, as from the card's menu. */
@@ -70,6 +72,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
+      { keys: [shown(KEYS.answer)], what: "Answer a question, or change your answer", writes: true },
       { keys: ["1", "2", "3"], what: "Move the card to the first, second or third lane", writes: true },
       { keys: DELETE_KEYS, what: "Delete the card; Undo shows for a few seconds", writes: true },
     ],
@@ -77,7 +80,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
   {
     title: "Writing a card",
     rows: [
-      { keys: ["Enter"], what: "Add the card, or save the edit", writes: true },
+      { keys: ["Enter"], what: "Add the card, save the edit or send the answer", writes: true },
       { keys: ["Shift+Enter"], what: "Start a new line", writes: true },
       { keys: ["Escape"], what: "Clear the field or cancel the edit", writes: true },
     ],

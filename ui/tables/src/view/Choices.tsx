@@ -3,8 +3,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Checkbox, DateField, Icon, NumberField } from "@mini/kit";
-import { keep, showDate, showNumber, values } from "../ask";
-import type { Column, Filter, Kind, Sheet } from "../types";
+import { answer, endsOf, figureStep, keep, showDate, showNumber, stepOf, values, WEEKDAYS } from "../ask";
+import type { Column, Filter, Kind, Question, Sheet } from "../types";
 import { many } from "./words";
 
 export const DAY = 86_400_000;
@@ -96,19 +96,19 @@ export function ConditionPanel({ sheet, column, filter, others, onChange, title 
   const col = sheet.columns[column] as Column, body = useRef<HTMLDivElement>(null);
   const rows = useMemo(() => (others.length ? keep(sheet, others) : undefined), [sheet, others]);
   const found = useMemo(() => values(sheet, column, rows), [sheet, column, rows]);
-  const range = (col.kind === "number" || col.kind === "date") && !listed(filter) && filter?.is !== "has" && (filter?.is === "between" || col.kind === "date" || found.length > SHORT);
+  const range = (col.kind === "number" || col.kind === "date") && !listed(filter) && filter?.is !== "has" && (filter?.is === "between" || filter?.is === "outside" || col.kind === "date" || found.length > SHORT);
   // Coming from the list of columns, the keyboard goes on in here.
   useEffect(() => { const el = body.current; if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>("input, button")?.focus(); }, []);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the controls inside
     <div class="tb-panel" ref={body} onKeyDown={walk}>
-      <div class="tb-panel-title">{title ?? <>Only where <b>{col.name}</b> is…</>}</div>
+      <div class="tb-panel-title">{title ?? <>Only where <b>{col.name}</b> {filter?.is === "outside" || filter?.is === "none" ? "is not…" : "is…"}</>}</div>
       {range ? <Between sheet={sheet} column={column} filter={filter} rows={rows} empties={found.find((v) => !v.value.trim())?.count ?? 0} onChange={onChange} /> : <Values column={column} kind={col.kind} filter={filter} found={found} onChange={onChange} />}
     </div>
   );
 }
 
-function Values({ column, kind, filter, found, onChange }: { column: number; kind: Kind; filter: Filter | null; found: { value: string; count: number }[]; onChange: (f: Filter | null) => void }) {
+function Values({ column, kind, filter, found, onChange, plain }: { /** Only ticks: nothing to turn round. */ plain?: boolean; column: number; kind: Kind; filter: Filter | null; found: { value: string; count: number }[]; onChange: (f: Filter | null) => void }) {
   const [words, setWords] = useState("");
   const out = filter?.is === "none", chosen = listed(filter) ? filter.values : [], on = new Set(chosen.map(fold));
   // What is ticked stays in its place while the person ticks; it leads the list the next time.
@@ -135,7 +135,7 @@ function Values({ column, kind, filter, found, onChange }: { column: number; kin
         {!list.length && !words.trim() && <p class="tb-hush">This column is empty.</p>}
         {list.length > SHOWN && <p class="tb-hush">{(list.length - SHOWN).toLocaleString("en-US")} more. Type to find one.</p>}
       </div>
-      {chosen.length > 0 && (
+      {chosen.length > 0 && !plain && (
         <div class="tb-panel-foot">
           <button type="button" data-walk class="tb-quiet" onClick={() => set(chosen, !out)}>{out ? "Keep only these instead" : "Leave these out instead"}</button>
         </div>
@@ -151,8 +151,12 @@ function Tick({ checked, label, count, onChange }: { checked: boolean; label: Co
 const isoOf = (ms: number | undefined): string => { if (ms === undefined || !Number.isFinite(ms)) return ""; const d = new Date(ms); return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10); };
 const msOf = (iso: string): number | undefined => { const ms = /^\d{4}-\d\d-\d\d$/.test(iso) ? Date.parse(`${iso}T00:00:00Z`) : Number.NaN; return Number.isFinite(ms) ? ms : undefined; };
 
+/** Every one of the days, Monday first. */
+const WEEK = [0, 1, 2, 3, 4, 5, 6];
+type Spanned = Extract<Filter, { is: "between" | "outside" }>;
+
 function Between({ sheet, column, filter, rows, empties, onChange }: { sheet: Sheet; column: number; filter: Filter | null; rows?: readonly number[]; empties: number; onChange: (f: Filter | null) => void }) {
-  const col = sheet.columns[column] as Column, date = col.kind === "date", now = filter?.is === "between" ? filter : null;
+  const col = sheet.columns[column] as Column, date = col.kind === "date", now = filter?.is === "between" || filter?.is === "outside" ? filter : null, days = filter?.is === "weekday" ? filter.days : [];
   const span = useMemo(() => {
     let low = Number.POSITIVE_INFINITY, high = Number.NEGATIVE_INFINITY;
     const months = new Set<number>(), n = rows ? rows.length : sheet.rows;
@@ -166,30 +170,91 @@ function Between({ sheet, column, filter, rows, empties, onChange }: { sheet: Sh
     return { low, high, months: [...months].sort((a, b) => a - b) };
   }, [sheet, rows, column]);
   // The fields keep what is typed even while it is not yet a range (from 100, to 9 on the way to 900).
-  const [from, setFrom] = useState(now?.from), [to, setTo] = useState(now?.to);
+  const [from, setFrom] = useState(now?.from), [to, setTo] = useState(now?.to), [out, setOut] = useState(now?.is === "outside");
   const wrong = from !== undefined && to !== undefined && from > to;
-  const set = (a: number | undefined, b: number | undefined): void => {
+  const set = (a: number | undefined, b: number | undefined, is: Spanned["is"] = out ? "outside" : "between"): void => {
     setFrom(a); setTo(b);
     if (a !== undefined && b !== undefined && a > b) return;
-    onChange(a === undefined && b === undefined ? null : { column, is: "between", ...(a === undefined ? {} : { from: a }), ...(b === undefined ? {} : { to: b }) });
+    onChange(a === undefined && b === undefined ? null : { column, is, ...(a === undefined ? {} : { from: a }), ...(b === undefined ? {} : { to: b }) });
   };
+  const other = (f: Filter | null): void => { setFrom(undefined); setTo(undefined); setOut(false); onChange(f); };
+  const flip = (day: number): void => { const next = days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b); other(next.length ? { column, is: "weekday", days: next } : null); };
   const some = Number.isFinite(span.low), show = (n: number): string => (date ? showDate(n) : showNumber(col, n));
   const quick = useMemo(() => (date && some ? spans(span.months) : []), [span]);
   return (
     <>
-      <div class="tb-range">
-        {date ? <DateField label="From" value={isoOf(from)} onInput={(v) => set(msOf(v), to)} /> : <NumberField label="From" value={from ?? null} step={1} placeholder={some ? String(span.low) : ""} onInput={(v) => set(v ?? undefined, to)} />}
-        {date ? <DateField label="To" value={isoOf(to)} onInput={(v) => { const ms = msOf(v); set(from, ms === undefined ? undefined : ms + DAY - 1); }} /> : <NumberField label="To" value={to ?? null} step={1} placeholder={some ? String(span.high) : ""} onInput={(v) => set(from, v ?? undefined)} />}
-      </div>
-      <p class="tb-hush" role={wrong ? "alert" : undefined}>{wrong ? "The first is after the second, so nothing has changed yet." : some ? `This column goes from ${show(span.low)} to ${show(span.high)}.` : "There is nothing to choose from here."}</p>
+      {date ? (
+        <div class="tb-range">
+          <DateField label="From" value={isoOf(from)} onInput={(v) => set(msOf(v), to)} />
+          <DateField label="To" value={isoOf(to)} onInput={(v) => { const d = msOf(v); set(from, d === undefined ? undefined : d + DAY - 1); }} />
+        </div>
+      ) : <Ends step={stepOf(sheet, column)} from={from} to={to} low={some ? span.low : undefined} high={some ? span.high : undefined} onEnds={(a, b) => set(a, b)} />}
+      <p class="tb-hush">{wrong ? "The first one has to be the smaller one." : some ? `The column runs from ${show(span.low)} to ${show(span.high)}.` : `This column has no ${date ? "dates" : "numbers"}.`}</p>
       {quick.length > 1 && (
         // biome-ignore lint/a11y/useSemanticElements: a row of buttons, not form fields
         <div class="tb-quick" role="group" aria-label="Pick a time">
           {quick.map((q) => { const on = from === q.from && to === q.to; return <button key={q.label} type="button" data-walk class="tb-pill" aria-pressed={on} onClick={() => (on ? set(undefined, undefined) : set(q.from, q.to))}>{q.label}</button>; })}
         </div>
       )}
-      {(empties > 0 || filter?.is === "empty") && <div class="tb-list"><Tick checked={filter?.is === "empty"} label="Only the empty ones" count={empties} onChange={(v) => { setFrom(undefined); setTo(undefined); onChange(v ? { column, is: "empty" } : null); }} /></div>}
+      {date && some && (
+        // biome-ignore lint/a11y/useSemanticElements: a row of buttons, not form fields
+        <div class="tb-week" role="group" aria-label="Or on these days of the week">
+          <p class="tb-hush">Or on these days of the week</p>
+          <div class="tb-days">{WEEK.map((d) => <button key={d} type="button" data-walk class="tb-pill" aria-pressed={days.includes(d)} aria-label={WEEKDAYS[d]} title={WEEKDAYS[d]} onClick={() => flip(d)}>{WEEKDAYS[d]?.slice(0, 3)}</button>)}</div>
+        </div>
+      )}
+      {(empties > 0 || filter?.is === "empty") && <div class="tb-list"><Tick checked={filter?.is === "empty"} label="Only the empty ones" count={empties} onChange={(v) => other(v ? { column, is: "empty" } : null)} /></div>}
+      {now && !wrong && (from !== undefined || to !== undefined) && (
+        <div class="tb-panel-foot"><button type="button" data-walk class="tb-quiet" onClick={() => { setOut(!out); set(from, to, out ? "between" : "outside"); }}>{out ? "Only in this range instead" : "Not in this range instead"}</button></div>
+      )}
     </>
+  );
+}
+
+/** From and to of numbers. "Over 500" is kept as 500.01, and shown the way it was put: the field says "Over" and holds 500. */
+function Ends({ step, from, to, low, high, onEnds }: { step: number; from?: number; to?: number; low?: number; high?: number; onEnds: (from: number | undefined, to: number | undefined) => void }) {
+  const first = useRef(endsOf(step, from, to)).current, [over] = useState(first.over), [under] = useState(first.under), whole = (n: number): number => Math.round(n * 1e9) / 1e9;
+  return (
+    <div class="tb-range">
+      <NumberField label={over ? "Over" : "From"} value={from === undefined ? null : whole(over ? from - step : from)} step={1} placeholder={low === undefined ? "" : String(low)} onInput={(v) => onEnds(v === null ? undefined : whole(over ? v + step : v), to)} />
+      <NumberField label={under ? "Under" : "To"} value={to === undefined ? null : whole(under ? to + step : to)} step={1} placeholder={high === undefined ? "" : String(high)} onInput={(v) => onEnds(from, v === null ? undefined : whole(under ? v - step : v))} />
+    </div>
+  );
+}
+
+/** Only the groups whose own figure lies between two ends. */
+export function LimitPanel({ sheet, question: q, onChange, onDone }: { sheet: Sheet; question: Question; onChange: (q: Question) => void; onDone: () => void }) {
+  const { groupsWhere: limit, ...bare } = q, body = useRef<HTMLDivElement>(null);
+  const [from, setFrom] = useState(limit?.from), [to, setTo] = useState(limit?.to), wrong = from !== undefined && to !== undefined && from > to;
+  // How far the figures run without the limit: what there is to choose from.
+  const span = useMemo(() => { const all = answer(sheet, bare).groups.flatMap((g) => (g.value === null || g.rest ? [] : [g])).sort((a, b) => (a.value ?? 0) - (b.value ?? 0)); return { low: all[0], high: all.at(-1) }; }, [sheet]);
+  useEffect(() => { body.current?.querySelector<HTMLElement>("input")?.focus(); }, []);
+  const set = (a: number | undefined, b: number | undefined): void => {
+    setFrom(a); setTo(b);
+    if (a !== undefined && b !== undefined && a > b) return;
+    onChange(a === undefined && b === undefined ? bare : { ...bare, groupsWhere: { ...(a === undefined ? {} : { from: a }), ...(b === undefined ? {} : { to: b }) } });
+  };
+  return (
+    <div class="tb-panel" ref={body}>
+      <div class="tb-panel-title">Keep only results…</div>
+      <Ends step={figureStep(sheet, q.measure)} from={from} to={to} low={span.low?.value ?? undefined} high={span.high?.value ?? undefined} onEnds={set} />
+      <p class="tb-hush">{wrong ? "The first one has to be the smaller one." : span.low && span.high ? `They run from ${span.low.shown} to ${span.high.shown}.` : ""}</p>
+      {limit && <div class="tb-panel-foot"><button type="button" class="tb-quiet" onClick={() => { onChange(bare); onDone(); }}>Keep every result</button></div>}
+    </div>
+  );
+}
+
+/** Which groups stand out among the shares. None ticked: all of them stand alike. */
+export function MarkPanel({ sheet, question: q, onChange }: { sheet: Sheet; question: Question; onChange: (q: Question) => void }) {
+  const { mark, ...bare } = q, column = q.by?.column ?? 0, body = useRef<HTMLDivElement>(null);
+  const found = useMemo(() => values(sheet, column, q.only.length ? keep(sheet, q.only) : undefined), [sheet, column]);
+  useEffect(() => { body.current?.querySelector<HTMLElement>("input")?.focus(); }, []);
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the controls inside
+    <div class="tb-panel" ref={body} onKeyDown={walk}>
+      <div class="tb-panel-title">Which <b>{sheet.columns[column]?.name}</b> stands out?</div>
+      <Values column={column} kind="yesno" plain filter={mark?.length ? { column, is: "any", values: mark } : null} found={found} onChange={(f) => onChange(f?.is === "any" ? { ...bare, mark: f.values } : bare)} />
+    </div>
   );
 }
 

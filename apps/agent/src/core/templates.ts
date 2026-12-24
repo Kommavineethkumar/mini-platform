@@ -168,7 +168,7 @@ export function findTemplate(name: string, templates: readonly PromptTemplate[] 
 
 // ---------------------------------------------------------------- @ mentions
 
-export type MentionKind = "file" | "skill" | "bot" | "memory" | "doc" | "run" | "tab" | "chat" | "history";
+export type MentionKind = "file" | "skill" | "bot" | "memory" | "doc" | "run" | "tab" | "chat" | "history" | "note";
 export interface AtMention {
   kind: MentionKind;
   query: string;
@@ -178,12 +178,12 @@ export interface AtMention {
   end: number;
 }
 
-const MENTION_KINDS: readonly MentionKind[] = ["file", "skill", "bot", "memory", "doc", "run", "tab", "chat", "history"];
-const MENTION = /(^|[\s([{,;])@(?:(file|skill|bot|memory|doc|run|tab|chat|history):)?(?:"((?:[^"\\]|\\.)*)"?|([^\s@"]*))/g;
+const MENTION_KINDS: readonly MentionKind[] = ["file", "skill", "bot", "memory", "doc", "run", "tab", "chat", "history", "note"];
+const MENTION = /(^|[\s([{,;])@(?:(file|skill|bot|memory|doc|run|tab|chat|history|note):)?(?:"((?:[^"\\]|\\.)*)"?|([^\s@"]*))/g;
 const PATH_LIKE = /[/\\]|^\.{1,2}$|\.[A-Za-z0-9]{1,8}$/;
 
 /**
- * `@` mentions in composer text: `@file:src/a.ts`, `@bot:"Inbox triage"`, `@memory:lisbon`, `@tab:news`, `@chat:trip`, `@history:recipe`, or a bare `@name` (a file
+ * `@` mentions in composer text: `@file:src/a.ts`, `@bot:"Inbox triage"`, `@memory:lisbon`, `@tab:news`, `@chat:trip`, `@history:recipe`, `@note:plan`, or a bare `@name` (a file
  * when it looks like a path, else a bot). A lone `@` at the end is an empty mention, for autocomplete. Email addresses
  * and `@` inside words are not mentions; trailing punctuation is not part of the query.
  */

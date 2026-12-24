@@ -7,21 +7,24 @@ import { DAY, MONTH_NAMES, monthStart, nextOf, startOf } from "./show";
 export const MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
 export const monthOf = (w: string): number => MONTH_NAMES.findIndex((m) => m.slice(0, 3).toLowerCase() === w.slice(0, 3));
 
+/** Steps of time that follow each other. */
+export type Step = Exclude<Every, "weekday">;
+
 /** A span of time. Without a year it waits for the column it is asked of. */
 export type Span =
-  | { from: number; to: number; unit: Every; doubt?: boolean }
-  | { month: number; months: number; day?: number; /** The last day, of a span within the month. */ last?: number; unit: Every };
+  | { from: number; to: number; unit: Step; doubt?: boolean }
+  | { month: number; months: number; day?: number; /** The last day, of a span within the month. */ last?: number; unit: Step };
 
 /** `now` as the clock on the wall reads, kept the way the tables keep theirs: as if it were UTC. */
 export const todayOf = (now: number): number => { const d = new Date(now); return monthStart(d.getFullYear(), d.getMonth(), d.getDate()); };
-export const whole = (start: number, unit: Every): Span => { const from = startOf(start, unit); return { from, to: nextOf(from, unit) - 1, unit }; };
+export const whole = (start: number, unit: Step): Span => { const from = startOf(start, unit); return { from, to: nextOf(from, unit) - 1, unit }; };
 /** Null for a day that does not exist, such as 31 February. */
 export function dayOf(year: number, month: number, day: number): Span | null {
   const ms = monthStart(year, month, day), d = new Date(ms);
   return d.getUTCMonth() === month && d.getUTCDate() === day ? whole(ms, "day") : null;
 }
 /** The step so many before (or after) the one that today is in. */
-export function shifted(today: number, unit: Every, by: number): Span {
+export function shifted(today: number, unit: Step, by: number): Span {
   if (unit === "day" || unit === "week") return whole(today + by * DAY * (unit === "week" ? 7 : 1), unit);
   const d = new Date(startOf(today, unit));
   return whole(monthStart(d.getUTCFullYear(), d.getUTCMonth() + by * { month: 1, quarter: 3, year: 12 }[unit]), unit);

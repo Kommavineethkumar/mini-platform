@@ -34,6 +34,8 @@ const reading = (file: File) => async (signal: AbortSignal, onProgress: (done: n
   return out;
 };
 const MAX_DROP = 5;
+/** Up to this width the answer and the rows behind it take turns (styles.css). */
+const NARROW = 560;
 
 type Reveal = { reveal(row: number, col?: number): void; show(col: number): void; focus(): void };
 
@@ -59,7 +61,7 @@ export function App() {
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
   // only, what the rows are matters more.
   const measured = view?.chosen && view.asked && view.asked.measure.of !== "rows" ? view.asked.measure.column : -1;
-  useEffect(() => { if (measured < 0 || window.innerWidth < 560) return; const frame = requestAnimationFrame(() => grid.current?.show(measured)); return () => cancelAnimationFrame(frame); }, [measured, view?.chosen]);
+  useEffect(() => { if (measured < 0 || window.innerWidth <= NARROW) return; const frame = requestAnimationFrame(() => grid.current?.show(measured)); return () => cancelAnimationFrame(frame); }, [measured, view?.chosen]);
 
   useEffect(() => { const offs = [desk.subscribe(() => paint(0)), gate.subscribe(() => paint(0))]; return () => { for (const off of offs) off(); }; }, [desk, gate]);
 
@@ -80,6 +82,13 @@ export function App() {
     return true;
   };
   const go = (at: { row: number; col: number } | null) => { if (at) requestAnimationFrame(() => grid.current?.reveal(at.row, at.col)); };
+  /** One row of an answer, in the table. A narrow view shows one at a time, so there the rows take the answer's place first. */
+  const goRow = (row: number, col?: number) => {
+    const narrow = window.innerWidth <= NARROW;
+    if (narrow && desk.view()?.chosen === null) desk.choose("all");
+    // With room for two or three columns, which row it is matters more than the figure that was in the list already.
+    requestAnimationFrame(() => { grid.current?.reveal(row, narrow ? 0 : col); grid.current?.focus(); });
+  };
   const startFind = () => { setFinding(true); requestAnimationFrame(() => { findInput.current?.focus(); findInput.current?.select(); }); };
   const saveNow = () => { void desk.save(); };
   const startAsk = () => { askInput.current?.focus(); askInput.current?.select(); };
@@ -217,7 +226,7 @@ export function App() {
             : file.status === "failed" ? <div class="center" role="alert"><Icon name="warn" size={22} /><p>{file.problem}</p>
               <div class="center-ways">{file.path && <Button kind="primary" onClick={() => void open(file.path)}>Try again</Button>}<Button onClick={() => { desk.close(file); home(); }}>Choose another file</Button></div></div>
               : view && <>
-                {view.shown.columns.length > 0 && view.shown.rows > 0 && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t), note: (data) => { mini.intents.send({ intent: "create.note", data }).catch(() => mini.ui.toastError("Mini could not hand the answer to Notes. Copy it as a table instead.")); } }} />}
+                {view.shown.columns.length > 0 && view.shown.rows > 0 && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} onRow={goRow} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t), note: (data) => { mini.intents.send({ intent: "create.note", data }).catch(() => mini.ui.toastError("Mini could not hand the answer to Notes. Copy it as a table instead.")); } }} />}
                 <div class="table-side">
                   <RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} />
                   <div class="table-area" key={`${file.id}\n${file.sheet}`}>

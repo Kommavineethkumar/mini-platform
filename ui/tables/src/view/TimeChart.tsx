@@ -8,8 +8,10 @@ import { many } from "./words";
 /** One step of time, and its place among the groups of the answer. */
 export interface Step { g: Group; i: number }
 const COLUMNS = 31;
+/** What stands beside the figure of a step. A count of rows is not said twice. */
+const beside = (g: Group): string => { const rows = many(g.rows.length, "row"), said = rows.startsWith(`${g.shown} `); return g.partShown ? (said ? rows : `${g.shown} · ${rows}`) : said ? rows.slice(g.shown.length + 1) : rows; };
 
-export function TimeChart({ steps, look, chosen, onChoose, label }: { steps: readonly Step[]; look?: Look; chosen: number | null; onChoose: (g: number | null) => void; label: string }) {
+export function TimeChart({ steps, look, level, chosen, onChoose, label }: { steps: readonly Step[]; look?: Look; /** The average of the steps, drawn as a line across. */ level?: { value: number; shown: string }; chosen: number | null; onChoose: (g: number | null) => void; label: string }) {
   const plot = useRef<HTMLDivElement>(null), [width, setWidth] = useState(600), [over, setOver] = useState<number | null>(null), [stop, setStop] = useState(0);
   useLayoutEffect(() => {
     const el = plot.current;
@@ -26,7 +28,8 @@ export function TimeChart({ steps, look, chosen, onChoose, label }: { steps: rea
   const ticks = scale.ticks.map((t) => shortNumber(t, look));
   const picked = steps.findIndex((s) => s.i === chosen);
   // Said without being asked: the highest step, or the one chosen, or the one under the pointer.
-  const top = values.indexOf(found.length ? Math.max(...found) : null), at = over ?? (picked >= 0 ? picked : top), tell = steps[at];
+  // Where all of them lie below nought, as money that went out does, the one that goes furthest down is the largest.
+  const below = found.length > 0 && Math.max(...found) <= 0 && Math.min(...found) < 0, top = values.indexOf(found.length ? (below ? Math.min(...found) : Math.max(...found)) : null), at = over ?? (picked >= 0 ? picked : top), tell = steps[at];
   const focusAt = Math.min(picked >= 0 ? picked : stop, n - 1);
 
   const go = (e: KeyboardEvent): void => {
@@ -37,7 +40,7 @@ export function TimeChart({ steps, look, chosen, onChoose, label }: { steps: rea
     setStop(next); setOver(next);
     if (!line) plot.current?.querySelectorAll<HTMLElement>(".tb-slot")[next]?.focus();
   };
-  const name = (s: Step): string => `${s.g.label}: ${s.g.shown}, ${many(s.g.rows.length, "row")}`;
+  const name = (s: Step): string => `${s.g.label}: ${s.g.partShown ? `${s.g.partShown}, ` : ""}${s.g.shown}, ${many(s.g.rows.length, "row")}`;
   const press = (k: number): void => { const s = steps[k]; if (s?.g.rows.length) onChoose(s.i === chosen ? null : s.i); };
   const near = (e: PointerEvent): number => { const r = plot.current?.getBoundingClientRect(); return r?.width ? Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - r.left) / r.width) * n))) : 0; };
   const x = (k: number): number => ((k + 0.5) / n) * 100, y = (v: number): number => (1 - share(v, scale)) * 100;
@@ -54,13 +57,14 @@ export function TimeChart({ steps, look, chosen, onChoose, label }: { steps: rea
 
   return (
     <div class="tb-time">
-      <p class="tb-tell" aria-hidden="true">{tell && <><span class="tb-dim">{over === null && picked < 0 ? "Highest: " : ""}{tell.g.label}</span> <b>{tell.g.shown}</b> <span class="tb-dim">{many(tell.g.rows.length, "row")}</span></>}</p>
+      <p class="tb-tell" aria-hidden="true">{tell && <><span class="tb-dim">{over === null && picked < 0 ? (below ? "Lowest: " : "Highest: ") : ""}{tell.g.label}</span> <b>{tell.g.partShown ?? tell.g.shown}</b> <span class="tb-dim">{beside(tell.g)}</span></>}</p>
       <div class="tb-chart">
         <div class="tb-ticks" aria-hidden="true" style={{ width: `${Math.max(...ticks.map((t) => t.length)) + 0.5}ch` }}>{scale.ticks.map((t, i) => <span key={t} style={{ bottom: `${share(t, scale) * 100}%` }}>{ticks[i]}</span>)}</div>
         {/* biome-ignore lint/a11y/useSemanticElements: a picture whose parts are buttons, not a set of form fields */}
         <div ref={plot} class={`tb-plot${line ? " line" : ""}${picked >= 0 ? " picked" : ""}`} role="group" aria-label={label} onKeyDown={go} onPointerLeave={() => setOver(null)}
           onPointerMove={(e) => setOver(near(e))} onPointerDown={(e) => setOver(near(e))}>
           {scale.ticks.map((t) => <span key={t} class={`tb-rule${t === 0 ? " zero" : ""}`} aria-hidden="true" style={{ bottom: `${share(t, scale) * 100}%` }} />)}
+          {level && <span class="tb-mean" aria-hidden="true" style={{ bottom: `${share(level.value, scale) * 100}%` }} />}
           {!line && steps.map((s, k) => {
             const v = s.g.value, up = (v ?? 0) >= 0, part = v === null ? 0 : Math.abs(share(v, scale) - zero) / ((up ? 1 - zero : zero) || 1);
             return (

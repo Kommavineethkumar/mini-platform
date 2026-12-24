@@ -2,7 +2,7 @@
 // lands in exactly one, so that the groups always add up to the whole.
 import type { Every, Question, Sheet } from "../types";
 import { compareWords, EMPTY, keysOf, NUMBER, ranksOf, wordsOf } from "./cells";
-import { DAY, MONTH_NAMES, nextOf, showDate, showEdge, startOf } from "./show";
+import { DAY, MONTH_NAMES, nextOf, showDate, showEdge, startOf, WEEKDAYS, weekdayOf } from "./show";
 
 export interface Split {
   /** For each of the rows given, in the same order, its group. */
@@ -10,7 +10,11 @@ export interface Split {
   labels: string[];
   /** Where a group stands in the order of its own kind: time, size, the alphabet. */
   place: number[];
+  /** Steps of time between the first and the last that no row is in and that got no group, for there are too many. */
+  unshown: number;
 }
+/** Whether a group is one of its kind, and not the rows with no date, or with something there that is none. */
+export const isKind = (s: Split, group: number): boolean => s.place[group] < BEFORE_LAST;
 
 /** More groups than this for quiet days would say nothing, and a year typed as 0206 would ask for thousands. */
 const MOST_QUIET = 4_000;
@@ -30,8 +34,7 @@ export function everyFor(sheet: Sheet, col: number, rows: readonly number[]): Ev
   return days <= 31 ? "day" : days <= 70 ? "week" : days <= 3 * 366 ? "month" : days <= 8 * 366 ? "quarter" : "year";
 }
 
-const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
-const nameAt = (names: readonly string[], w: string): number => w.length < 3 ? -1 : names.findIndex((n) => n.toLowerCase() === w || n.slice(0, 3).toLowerCase() === w || (w === "sept" && n === "September") || (w.length > 3 && WEEKDAYS.includes(n) && n.startsWith(w)));
+const nameAt = (names: readonly string[], w: string): number => w.length < 3 ? -1 : names.findIndex((n) => n.toLowerCase() === w || n.slice(0, 3).toLowerCase() === w || (w === "sept" && n === "September") || (w.length > 3 && WEEKDAYS.includes(n) && n.toLowerCase().startsWith(w)));
 /** "Mar", "March 2026", "Tue", "Q2 2026" in the order of the calendar, or null when a word is none of these. */
 function calendarPlace(word: string): { of: "month" | "day" | "quarter"; at: number } | null {
   const m = /^([a-z]{3,9})\.?(?:[\s-]+'?(\d{4}|\d{2}))?$/.exec(word), q = /^q([1-4])(?:[\s-]+(\d{4}))?$/.exec(word);
@@ -42,6 +45,8 @@ function calendarPlace(word: string): { of: "month" | "day" | "quarter"; at: num
   const day = m[2] ? -1 : nameAt(WEEKDAYS, m[1]);
   return day >= 0 ? { of: "day", at: day } : null;
 }
+/** Which day of the week a word names, 0 for Monday, or -1. */
+export const weekdayNamed = (word: string): number => { const p = calendarPlace(word.trim().toLowerCase()); return p?.of === "day" ? p.at : -1; };
 /** The places of a column whose words are all months, all weekdays or all quarters: "Apr" before "Mar" helps nobody. */
 export function calendarOf(sheet: Sheet, col: number): number[] | null {
   if (sheet.columns[col]?.kind !== "text") return null;
@@ -57,9 +62,12 @@ export function calendarOf(sheet: Sheet, col: number): number[] | null {
   return out;
 }
 
+/** Whether groups follow each other in time, so that the latest can come first. */
+export const canBeLatest = (sheet: Sheet, by: Question["by"]): boolean => !!by && by.every !== "weekday" && (sheet.columns[by.column]?.kind === "date" || !!calendarOf(sheet, by.column));
+
 /** The order the groups come in when the question names none: time and sizes run on, words start with the most. */
-export const orderOf = (sheet: Sheet, q: Question): "most" | "least" | "own" => {
-  if (q.order) return q.order;
+export const orderOf = (sheet: Sheet, q: Question): NonNullable<Question["order"]> => {
+  if (q.order && (q.order !== "latest" || canBeLatest(sheet, q.by))) return q.order;
   const kind = q.by && sheet.columns[q.by.column]?.kind;
   return kind === "date" || kind === "number" || (q.by && calendarOf(sheet, q.by.column)) ? "own" : "most";
 };
@@ -76,11 +84,12 @@ class Groups {
   }
 }
 
-/** `quiet`: also a group for each step of time (or range) between the first and the last that no row is in. */
-export function split(sheet: Sheet, by: NonNullable<Question["by"]>, rows: readonly number[], quiet: boolean): Split {
+/** `quiet`: also a group for each step of time (or range) between the first and the last that no row is in, and for each of the `days` of the week. */
+export function split(sheet: Sheet, by: NonNullable<Question["by"]>, rows: readonly number[], quiet: boolean, days: readonly number[] = [0, 1, 2, 3, 4, 5, 6]): Split {
   const col = by.column, column = sheet.columns[col], at = new Int32Array(rows.length), groups = new Groups();
   const empty = () => groups.of("empty", () => none(sheet, col), LAST);
-  const done = (): Split => ({ at, labels: groups.labels, place: groups.place });
+  let unshown = 0;
+  const done = (): Split => ({ at, labels: groups.labels, place: groups.place, unshown });
 
   if (column.kind === "text") {
     const { code, labels } = wordsOf(sheet, col), place = calendarOf(sheet, col) ?? ranksOf(sheet, col), seen = new Int32Array(labels.length).fill(-1);
@@ -102,28 +111,36 @@ export function split(sheet: Sheet, by: NonNullable<Question["by"]>, rows: reado
     return done();
   }
 
+  if (column.kind === "date" && by.every === "weekday") {
+    for (let i = 0; i < rows.length; i++) { const r = rows[i], day = weekdayOf(key[r]); at[i] = state[r] === NUMBER ? groups.of(day, () => WEEKDAYS[day], day) : odd(r, "Not a date"); }
+    if (quiet && rows.length) for (const day of days) groups.of(day, () => WEEKDAYS[day], day);
+    return done();
+  }
+
   if (column.kind === "date") {
-    const every = by.every ?? everyFor(sheet, col, rows), days = new Map<number, number>();
+    const every = by.every ?? everyFor(sheet, col, rows), seen = new Map<number, number>();
     const group = (start: number): number => groups.of(start, () => showDate(start, every), start);
     let first = Number.POSITIVE_INFINITY, last = Number.NEGATIVE_INFINITY;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (state[r] !== NUMBER) { at[i] = odd(r, "Not a date"); continue; }
       const day = Math.floor(key[r] / DAY);
-      let g = days.get(day);
+      let g = seen.get(day);
       if (g === undefined) {
         const start = startOf(key[r], every);
         if (start < first) first = start;
         if (start > last) last = start;
         g = group(start);
-        days.set(day, g);
+        seen.set(day, g);
       }
       at[i] = g;
     }
     if (quiet && last > first) {
       const steps: number[] = [];
-      for (let t = nextOf(first, every); t < last && steps.length <= MOST_QUIET; t = nextOf(t, every)) steps.push(t);
-      if (steps.length <= MOST_QUIET) for (const t of steps) group(t);
+      let between = 0;
+      for (let t = nextOf(first, every); t < last; t = nextOf(t, every)) if (++between <= MOST_QUIET) steps.push(t);
+      if (between <= MOST_QUIET) for (const t of steps) group(t);
+      else unshown = between - (new Set(seen.values()).size - 2);
     }
     return done();
   }

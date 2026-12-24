@@ -3,11 +3,9 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Filter, Question, Sheet } from "../src/types";
-import { answer, starters } from "./viewAsk";
+import { answer, starters } from "../src/ask";
+import { AnswerView, answerTable, AskBox, ColumnMenu, Conditions, Sentence } from "../src/view";
 import { sheetOf, spending } from "./viewSheet";
-
-vi.mock("../src/ask", () => import("./viewAsk"));
-const { AnswerView, answerTable, AskBox, ColumnMenu, Conditions, Sentence } = await import("../src/view");
 
 let root: HTMLDivElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
@@ -36,7 +34,7 @@ it("leads with the figure, says what it is, and says plainly what it leaves out"
 
 it("shows the rows behind a figure when it is pressed, and lets go of them when it is pressed again", () => {
   const onChoose = showAnswer(byCategory);
-  expect(bars().map((b) => b.getAttribute("aria-label"))).toEqual(["Travel: $18.00, 2 rows", "Food: $10.50, 2 rows", "Home: $0.00, 2 rows"]);
+  expect(bars().map((b) => b.getAttribute("aria-label"))).toEqual(["Travel: $18.00, 2 rows", "Food: $10.50, 2 rows", "Home: –, 2 rows"]);
   press(bars()[1]);
   expect(onChoose).toHaveBeenLastCalledWith(1);
   const again = showAnswer(byCategory, { chosen: 1 });
@@ -75,9 +73,9 @@ it("shows the first twelve of many groups, and all of them when asked, with a ch
 it("draws groups over time as columns that can be pressed, or as a list", () => {
   const q: Question = { measure: { of: "sum", column: 3 }, by: { column: 2, every: "month" }, only: [] }, onChoose = showAnswer(q);
   const slots = [...root.querySelectorAll<HTMLElement>(".tb-slot")];
-  expect(slots.map((s) => s.getAttribute("aria-label"))).toEqual(["January 2026: $34.00, 2 rows", "February 2026: $6.50, 1 row", "March 2026: -$12.00, 3 rows"]);
+  expect(slots.map((s) => s.getAttribute("aria-label"))).toEqual(["Jan 2026: $34.00, 2 rows", "Feb 2026: $6.50, 1 row", "Mar 2026: −$12.00, 3 rows"]);
   expect(root.querySelector(".tb-along")?.textContent).toBe("Jan2026FebMar");
-  expect(root.querySelector(".tb-tell")?.textContent).toBe("Highest: January 2026 $34.00 2 rows");
+  expect(root.querySelector(".tb-tell")?.textContent).toBe("Highest: Jan 2026 $34.00 2 rows");
   press(slots[2]);
   expect(onChoose).toHaveBeenLastCalledWith(2);
   press(button("Show as a list", root));
@@ -92,7 +90,7 @@ it("draws many steps of time as a line with one button that goes along it", () =
   const spot = root.querySelector<HTMLElement>(".tb-spot");
   expect(root.querySelectorAll(".tb-plot button")).toHaveLength(1);
   act(() => { spot?.focus(); spot?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
-  expect(spot?.getAttribute("aria-label")).toContain("1 March 2026: 59, 1 row");
+  expect(spot?.getAttribute("aria-label")).toContain("1 Mar 2026: 59, 1 row");
   press(spot);
   expect(onChoose).toHaveBeenLastCalledWith(59);
 });
@@ -101,7 +99,7 @@ it("copies the answer as a small table and says so once it is done", async () =>
   const onCopy = vi.fn();
   showAnswer(byCategory, { onCopy });
   await act(async () => { button("Copy", root)?.click(); });
-  expect(onCopy.mock.calls[0]?.[0].text).toBe("Category\tAmount added up\nTravel\t$18.00\nFood\t$10.50\nHome\t$0.00\nAll together\t$28.50");
+  expect(onCopy.mock.calls[0]?.[0].text).toBe("Category\tAmount added up\nTravel\t$18.00\nFood\t$10.50\nHome\t–\nAll together\t$28.50");
   expect(button("Copied", root)).toBeTruthy();
   showAnswer(byCategory, { onCopy: () => Promise.reject(new Error("no")) });
   await act(async () => { button("Copied", root)?.click(); });
@@ -116,13 +114,13 @@ const words = () => root.querySelector(".tb-say")?.textContent;
 
 it("reads as a sentence, and only the words that can change are buttons", () => {
   showSentence({ ...byCategory, only: [{ column: 0, is: "any", values: ["Soup"] }] });
-  expect(words()).toBe("Add up Amount for each Category, only where Item is Soup, highest first Another");
-  expect([...root.querySelectorAll(".tb-word")].map((b) => b.textContent)).toEqual(["Add up", "Amount", "Category", "Item is Soup", "highest first", "Another"]);
+  expect(words()).toBe("Add up Amount for each Category, only where Item is Soup, highest first\u00a0 AnotherShow as…");
+  expect([...root.querySelectorAll(".tb-word")].map((b) => b.textContent)).toEqual(["Add up", "Amount", "Category", "Item is Soup", "highest first", "Another", "Show as…"]);
 });
 
 it("changes what is worked out, and takes a column that suits it", () => {
   const onChange = showSentence({ measure: { of: "different", column: 1 }, only: [] });
-  press(button("Count the different", root));
+  press(button("Count the different values of", root));
   expect(options().map((o) => o.querySelector(".t")?.firstChild?.textContent)).toEqual(["Add up", "Average", "Middle value", "Lowest", "Highest", "Count the rows", "Count the different"]);
   pick("Add up");
   expect(onChange).toHaveBeenLastCalledWith({ measure: { of: "sum", column: 3 }, only: [] });
@@ -180,7 +178,7 @@ it("takes a range of dates to the end of its last day, and whole months at one p
   const onChange = showSentence({ ...byCategory, only: [{ column: 2, is: "between", from: Date.UTC(2026, 0, 1) }] });
   press([...root.querySelectorAll(".tb-cond .tb-word")][0]);
   await wait();
-  press(button("February"));
+  press(button("Feb"));
   expect(onChange.mock.lastCall?.[0].only).toEqual([{ column: 2, is: "between", from: Date.UTC(2026, 1, 1), to: Date.UTC(2026, 2, 1) - 1 }]);
   const to = document.querySelectorAll<HTMLInputElement>('input[type="date"]')[1];
   act(() => { if (to) { to.value = "2026-03-12"; to.dispatchEvent(new Event("input", { bubbles: true })); } });
@@ -203,7 +201,7 @@ it("asks on Enter, keeps quiet while busy, and offers up to three questions", ()
   expect(root.querySelector('[role="status"]')?.textContent).toBe("");
   show(false);
   expect(root.querySelector('[role="status"]')?.textContent).toBe("No column is called “colour”.");
-  press(button("Add up Amount for each Item", root));
+  press(button("Add up Amount for each Category", root));
   expect(onStart).toHaveBeenCalledWith(starters(sheet)[0]);
 });
 
@@ -214,8 +212,8 @@ it("sorts, keeps some rows and asks from a column's menu, in words that fit the 
   show(2, [], { column: 2, down: true });
   expect(items().slice(0, 4)).toEqual(["Oldest first", "Newest first", "Back to the order of the file", "Keep only some rows…"]);
   show(3);
-  expect(items()).toEqual(["Smallest first", "Largest first", "Keep only some rows…", "Add up Amount for each Item", "Average Amount"]);
-  press([...document.querySelectorAll('[role="menuitem"]')].find((i) => i.textContent === "Average Amount"));
+  expect(items()).toEqual(["Smallest first", "Largest first", "Keep only some rows…", "Add up Amount for each Category", "Average of Amount"]);
+  press([...document.querySelectorAll('[role="menuitem"]')].find((i) => i.textContent === "Average of Amount"));
   expect(onAsk).toHaveBeenCalledWith({ measure: { of: "average", column: 3 }, only: [] });
   expect(onClose).toHaveBeenCalled();
   const other: Filter = { column: 0, is: "filled" };
@@ -257,7 +255,7 @@ it("says the conditions on the rows as a line whose parts can be changed and tak
 
 it("writes an answer out as a table, with the total only where it is asked for", () => {
   const sheet = spending(), a = answer(sheet, byCategory);
-  expect(answerTable(sheet, a)).toEqual([["Category", "Amount added up"], ["Travel", "$18.00"], ["Food", "$10.50"], ["Home", "$0.00"], ["All together", "$28.50"]]);
+  expect(answerTable(sheet, a)).toEqual([["Category", "Amount added up"], ["Travel", "$18.00"], ["Food", "$10.50"], ["Home", "–"], ["All together", "$28.50"]]);
   expect(answerTable(sheet, a, false)).toHaveLength(4);
   expect(answerTable(sheet, answer(sheet, { measure: { of: "rows" }, only: [] }))).toEqual([["Rows"], ["6"]]);
 });
