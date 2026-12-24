@@ -67,6 +67,8 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 **One view for each thing open** (`sdk/js/src/openItems.ts`). Files, Reader, Moldable, Recipes and Board share one small module for this. A view shows one thing (a folder, a PDF, a page, a recipe being written, a task) and says so with a row it owns. A press on the row of something else never takes its place: that opens in a view of its own, and the first stays as it was, with what was typed in it. A row stays when its view goes, and opens the thing again. At most 20 are kept, the ones left alone longest go first. An app that lists other rows as well publishes those with `setRest`, because `set` would take the open ones away.
 
+**Long lists fold.** Past the newest five, an app's open items wait behind "More", under an open app and in every layout's own list, whether the app is open or not. The one on screen, and one that works or waits for the person, always shows.
+
 | App | A row for | The plus on its row |
 | --- | --- | --- |
 | Files | Each folder or file the person went to, one per view; going on to another folder renames it | Open another folder |

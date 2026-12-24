@@ -1174,3 +1174,34 @@ button.mb-stat:hover {
   align-items: center;
   gap: var(--sp-1);
 }
+
+/* A picture of the screen is shown large enough to check before it is sent. */
+.mb-file[data-look] {
+  flex-wrap: wrap;
+  padding: var(--sp-1) 0 0 var(--sp-1);
+}
+
+.mb-file[data-look] img {
+  flex: 0 0 calc(100% - var(--sp-1));
+  height: 132px;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  object-fit: contain;
+}
+
+.mb-file[data-look] .mb-file-t {
+  padding-left: var(--sp-1);
+}
+
+/* macOS does not let Mini see the screen yet. */
+.mb-unseen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-15) var(--sp-1);
+  font-size: var(--fs-sm);
+}
+
+.mb-unseen .t {
+  flex: 1 0 100%;
+}
