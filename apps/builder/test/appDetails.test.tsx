@@ -105,6 +105,13 @@ describe("what the sheet does", () => {
     expect(p.onAsk).toHaveBeenCalledWith("In Deals, also keep ");
   });
 
+  it("offers a small app its second screen", async () => {
+    const p = await show({ app: { ...rich, turns: rich.turns.map((t) => ({ ...t, plan: undefined })) } });
+    expect(root.textContent).toContain("give a part of it a screen of its own");
+    await press("Add a screen");
+    expect(p.onAsk).toHaveBeenCalledWith("Add a screen that shows ");
+  });
+
   it("says when the check finds nothing", async () => {
     await show();
     await press("Check");

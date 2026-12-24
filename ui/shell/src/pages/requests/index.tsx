@@ -5,6 +5,7 @@
 // ledger does), with every row drawn at once first for the keyboard, the browser's find and printing.
 // Round two hundred and ninety-eight: each read is merged into the requests the page holds (`mergeRequests`), so a request it showed
 // stays when newer ones push it out of the host's newest 200, as Activity's events have since round two hundred and ninety-five.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ApprovalRequest } from "@mini/types";
@@ -33,7 +34,7 @@ import { RequestStainPlaces } from "./RequestStainPlaces";
 import { narrowDecisions } from "../../state/refusalWords";
 import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, splitDetailRows, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -112,7 +113,7 @@ export function RequestsPage(props: PageProps) {
         {showList && <div style={{ width: narrow ? "100%" : 360, flex: narrow ? 1 : "none", minWidth: 0, borderRight: narrow ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-4) var(--sp-4) var(--sp-25)" }}>
             <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
-            <Badge>{pendingCountLabel(pending.length)}</Badge>
+            {pending.length > 0 && <Badge>{pendingCountLabel(pending.length)}</Badge>}
             <span style={{ flex: 1 }} />
             <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
@@ -129,7 +130,7 @@ export function RequestsPage(props: PageProps) {
               : list.loading && !list.data ? <div style={{ padding: "var(--sp-2)" }}><Loading /></div>
               : tab === "waiting" ? (
                 pending.length === 0
-                  ? <Empty icon="check" title="Nothing waiting" sub="When an app or the agent needs you, it shows here and in the island." />
+                  ? <Empty icon="check" title="Nothing waiting" sub="When an app or the agent needs you, it shows here and at the top of the window." />
                   : shownPending.length === 0 ? <NoMatch onClear={() => setFilter({})} />
                   : shownPending.slice(0, fill.upTo).map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} pick={setSel} />)
               ) : allGroups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="Requests you allow or deny are kept here." />
@@ -149,7 +150,7 @@ export function RequestsPage(props: PageProps) {
           {current
             ? <Detail key={current.id} settle={chosen} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
                 onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); setSel(undefined); void list.reload(); }} />
-            : <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
+            : (tab === "waiting" ? pending.length > 0 : allGroups.length > 0) && <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
         </div>}
       </div>
     </Page>
@@ -246,6 +247,8 @@ function checkLook(ok: boolean | "warn"): { icon: string; ink: string; word: str
   return { icon: "x", ink: "var(--danger-ink)", word: "Failed" };
 }
 
+const detailRow = ([a, b]: [string, string]): [string, ComponentChildren] => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>];
+
 function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void; /** Mounted by the person's own choice: settle into place (kit `.mini-settle-sm`), read once as it mounts. */ settle?: boolean }) {
   const k = KIND_META[r.kind];
   const risk = RISK_META[r.risk];
@@ -255,6 +258,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
   // An install request that carries its permission lines shows them in the install review's words, in place of the raw rows.
   const ask = installAsk(r.kind, detailShown);
   const dv = detailView(detailShown);
+  const { plain, technical } = splitDetailRows(dv.rows);
   const nodes = chain(r, names);
   const site = siteOf(r);
   const [limits, setLimits] = useState<LimitChoice>({ for: "default", where: "default" });
@@ -326,7 +330,8 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
         <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="cap">{r.status === "pending" ? "What happens if you allow" : "What was asked"}</div>
           {ask ? <InstallAskLines ask={ask} /> : dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
-          {!ask && dv.rows.length > 0 && <KV keyWidth={160} rows={dv.rows.map(([a, b]) => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>])} />}
+          {!ask && plain.length > 0 && <KV keyWidth={160} rows={plain.map(detailRow)} />}
+          {!ask && technical.length > 0 && <details><summary class="muted" style={{ fontSize: "var(--fs-sm)", cursor: "pointer" }}>Technical details</summary><div style={{ paddingTop: "var(--sp-2)" }}><KV keyWidth={160} rows={technical.map(detailRow)} /></div></details>}
           {!ask && !dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.summary ? `It wants to: ${r.summary.replace(/[.\s]+$/, "")}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every decision is saved in Activity.</div>
         </div>

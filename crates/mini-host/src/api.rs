@@ -109,6 +109,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
+        .route("/apps/{id}/rollback", post(roll_back_app))
         .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
@@ -1648,6 +1649,23 @@ async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     // Off the async runtime: a rollback can wait seconds for the failed version's terminals to exit.
     let s2 = s.clone();
     ok(blocking(move || updates::report_started(&s2, &id, &scope, &sha256, installed_at, b.ok, msg.as_deref())).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RollBackBody {
+    scope: ScopeBody,
+    sha256: String,
+    installed_at: i64,
+}
+
+/// `POST /api/v1/apps/{id}/rollback` (shell only): the person puts the version before back while the new one is on probation.
+/// The body names the exact installation they were looking at. Never an app, an agent or the command line.
+async fn roll_back_app(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<RollBackBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let scope = scope_of(&s, Some(b.scope))?;
+    // Off the async runtime: a rollback can wait seconds for the new version's terminals to exit.
+    ok(blocking(move || updates::rollback_by_person(&s, &id, &scope, &b.sha256, b.installed_at)).await?)
 }
 
 /// `POST /api/v1/packages/inspect {path}`: what a .minipkg on disk is and asks for, so Publish can show it before sending.

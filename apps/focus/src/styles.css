@@ -145,7 +145,7 @@ body {
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
   cursor: text;
 }
-.intention:focus-within { box-shadow: 0 0 0 1.5px var(--focus-ring); }
+.intention:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); }
 .intention input {
   flex: 1;
   min-width: 0;
@@ -193,25 +193,8 @@ body {
 }
 
 /* Primary & secondary controls */
-.cta {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: max(34px, var(--hit));
-  padding: 0 var(--sp-5);
-  border: 0;
-  border-radius: var(--c-btn-r, var(--r-md));
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--fs-body);
-  font-weight: var(--fw-medium);
-  color: var(--on-ink);
-  background: var(--ink-fill);
-  transition: opacity 120ms ease;
-}
-.cta:hover { opacity: 0.9; }
-.cta:active { transform: translateY(0.5px); }
+/* The kit's primary button (.btn.primary), a step taller here: it is the one thing to press. */
+.btn.cta { height: auto; min-height: max(34px, var(--hit)); padding: 0 var(--sp-5); gap: 7px; }
 
 .sec-btn {
   display: inline-flex;
@@ -455,10 +438,10 @@ body {
 .recent-count {
   margin-inline-start: var(--sp-2);
   padding: 0 var(--sp-15);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--hover);
   color: var(--muted);
-  font-size: .8em;
+  font-size: 80%;
   font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
   vertical-align: middle;

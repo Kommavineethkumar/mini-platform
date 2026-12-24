@@ -97,14 +97,16 @@ export function AppDetails({ name, version, description, app, check, onAsk, onDo
             </div>
           )}
         </Section>
-        {screens.length > 0 && (
-          <Section title="Its screens">
-            <dl class="bd-about-kept">
-              {screens.map((v) => <Part key={v.name} name={v.name} about={v.about} act="Change" title={`Change the ${v.name} screen`} onPress={() => ask(`On the ${v.name} screen, `)} />)}
-            </dl>
-            <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={13} />Add a screen</Button>
-          </Section>
-        )}
+        <Section title="Its screens">
+          {screens.length > 0
+            ? (
+              <dl class="bd-about-kept">
+                {screens.map((v) => <Part key={v.name} name={v.name} about={v.about} act="Change" title={`Change the ${v.name} screen`} onPress={() => ask(`On the ${v.name} screen, `)} />)}
+              </dl>
+            )
+            : <p class="muted">As the app grows, give a part of it a screen of its own.</p>}
+          <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={13} />Add a screen</Button>
+        </Section>
         {kept.length > 0 && (
           <Section title="What it keeps">
             <dl class="bd-about-kept">

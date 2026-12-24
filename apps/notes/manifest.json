@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1169,10 +1169,38 @@
       "default": false
     },
     {
+      "key": "labsFindInNote",
+      "type": "boolean",
+      "title": "Labs: Find and replace in a note",
+      "description": "Press Cmd+F (Ctrl+F on Windows and Linux) in an open note, or choose Find in this note in its More menu, for a bar that marks every match in the text and counts them. Enter goes to the next one, and Replace changes one or all of them, with one Undo to take it back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTodos",
       "type": "boolean",
       "title": "Labs: To-dos in one place",
       "description": "Adds To-dos to the notes list: every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRelated",
+      "type": "boolean",
+      "title": "Labs: Notes that belong together",
+      "description": "Under the open note, shows up to three other notes that share its unusual words or tags and are not linked to it yet, each with what they share. Press one to open it, or Link to add it at the end of the note, with Undo. Worked out on this device; nothing shows when nothing clearly belongs. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFollowUp",
+      "type": "boolean",
+      "title": "Labs: A follow-up from meeting notes",
+      "description": "Adds Write a follow-up to a note's More menu: a message ready to copy, made on this device from the note's own lines. It gathers what was decided, open to-dos under the people they name, and open questions. Change the words, choose which lines go in, then copy it or save it as a new note. Nothing is sent. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNoteTables",
+      "type": "boolean",
+      "title": "Labs: Tables that are easy to fill in",
+      "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

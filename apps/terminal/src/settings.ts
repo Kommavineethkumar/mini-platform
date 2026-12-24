@@ -38,6 +38,12 @@ export interface TermSettings {
   labsStickyCommand: boolean;
   /** Labs: Errors you can open. When a command fails, the files and lines its output names can be opened from a list. */
   labsOpenErrors: boolean;
+  /** Labs: Open what just started. A running command that prints a web address on this computer gets a button that opens it. */
+  labsLocalSite: boolean;
+  /** Labs: Only the lines that match. A command's output is read through a filter, without running it again. */
+  labsOutputFilter: boolean;
+  /** Labs: Cover secrets on screen. Values that look like keys, tokens or passwords are covered in the terminal until they are pressed. */
+  labsCoverSecrets: boolean;
   /** Ask the host to load its hooks into zsh, bash and fish, so commands (and coding agents) are noticed without prompt setup. */
   shellIntegration: boolean;
   /** Show coding agents running in sessions. Off: the host's `agent` is ignored everywhere. */
@@ -77,6 +83,9 @@ export const DEFAULTS: TermSettings = {
   labsCommandList: false,
   labsStickyCommand: false,
   labsOpenErrors: false,
+  labsLocalSite: false,
+  labsOutputFilter: false,
+  labsCoverSecrets: false,
   shellIntegration: true,
   agentDetect: true,
   agentNotifyWaiting: true,
@@ -172,6 +181,9 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     labsTermDrop: typeof r.labsTermDrop === "boolean" ? r.labsTermDrop : DEFAULTS.labsTermDrop,
     labsCommandList: typeof r.labsCommandList === "boolean" ? r.labsCommandList : DEFAULTS.labsCommandList,
     labsStickyCommand: typeof r.labsStickyCommand === "boolean" ? r.labsStickyCommand : DEFAULTS.labsStickyCommand,
+    labsLocalSite: typeof r.labsLocalSite === "boolean" ? r.labsLocalSite : DEFAULTS.labsLocalSite,
+    labsOutputFilter: typeof r.labsOutputFilter === "boolean" ? r.labsOutputFilter : DEFAULTS.labsOutputFilter,
+    labsCoverSecrets: typeof r.labsCoverSecrets === "boolean" ? r.labsCoverSecrets : DEFAULTS.labsCoverSecrets,
     labsOpenErrors: typeof r.labsOpenErrors === "boolean" ? r.labsOpenErrors : DEFAULTS.labsOpenErrors,
     shellIntegration: typeof r.shellIntegration === "boolean" ? r.shellIntegration : DEFAULTS.shellIntegration,
     agentDetect: typeof r.agentDetect === "boolean" ? r.agentDetect : DEFAULTS.agentDetect,

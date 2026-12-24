@@ -35,6 +35,7 @@ import { startVoice, voiceAvailable } from "./voice/start";
 import { dock, pillW, takeover } from "./voice/hostState";
 import { routeEnv } from "./voice/routeEnv";
 import { tailShown } from "../state/pointerTailStore";
+import { runEnding } from "../state/agentAttentionLogic";
 import { labIslandControls } from "../state/labSignals";
 import { CC_HINT } from "../state/islandControls";
 import { ccOpen, ccPress, openControls, openEntry, pressAbort, pressCancel, pressEnd, pressMove, pressStart } from "../state/islandControlsStore";
@@ -73,7 +74,11 @@ function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
   const ls = legacyState(a);
   if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span style={{ color: "var(--agent-ink)", fontWeight: "var(--fw-medium)" }}>Review</span></>;
   if (ls === "listening") return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "var(--r-round)", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{a.title || "Listening…"}</span></>;
-  if (ls === "done") return <><span style={{ color: "var(--ok-ink)", display: "flex" }}><Icon name="check" size={13} /></span><span class="tx">{a.title || "Done"}</span><span style={{ color: "var(--link)" }}>Open</span></>;
+  // A tick is for a run that got to its end; one that failed or was stopped has its own mark.
+  if (ls === "done") {
+    const how = runEnding(a.title).how;
+    return <><span style={{ color: how === "done" ? "var(--ok-ink)" : how === "failed" ? "var(--danger-ink)" : "var(--muted)", display: "flex" }}><Icon name={how === "done" ? "check" : how === "failed" ? "warn" : "stop"} size={13} /></span><span class="tx">{a.title || "Done"}</span><span style={{ color: "var(--link)" }}>Open</span></>;
+  }
   if (ls === "admin") return <><Icon name="org" size={13} /><span class="tx">{a.title}</span><span class="muted">{nameOf(a.appId)}</span></>;
   if (a.endedAt) return <><span style={{ color: tint(a.tint ?? "ok"), display: "flex" }}><Icon name={a.icon ?? "check"} size={13} /></span><span class="tx">{a.title}</span></>;
   const icon = a.compact?.icon ?? a.icon ?? KIND_ICON[a.kind];

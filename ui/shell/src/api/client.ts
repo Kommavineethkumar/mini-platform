@@ -703,6 +703,11 @@ export const api = {
     req<{ probation: boolean; rolledBack?: boolean; kept?: string; version?: string }>("POST", `/api/v1/apps/${encodeURIComponent(app.id)}/started`, {
       scope: app.scope, sha256: app.sha256, installedAt: app.installedAt, ok, error,
     }),
+  /** The person puts the version before back, while the host keeps it (24 hours after an update). Not a failed start: that is `started`. */
+  rollBackApp: (app: Pick<InstalledApp, "id" | "scope" | "sha256" | "installedAt">) =>
+    req<{ rolledBack: boolean; from: string; version: string }>("POST", `/api/v1/apps/${encodeURIComponent(app.id)}/rollback`, {
+      scope: app.scope, sha256: app.sha256, installedAt: app.installedAt,
+    }),
   uninstall: (id: string, scope?: string, purge = false) => req("DELETE", `/api/v1/apps/${id}${q({ scope, purge: purge ? 1 : undefined })}`),
   uninstallReviewed: (id: string, scope: string, review: string, purge: boolean) =>
     req("POST", `/api/v1/apps/${encodeURIComponent(id)}/uninstall-reviewed`, { scope, review, purge }),
