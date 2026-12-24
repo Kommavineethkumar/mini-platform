@@ -102,6 +102,12 @@ export interface ActionDef {
   view?: string;
   /** `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). */
   reads?: "sealed";
+  /**
+   * `"every-time"`: the person is asked before every single run Mini's Agent starts, whatever a rule, a mode or an earlier yes says,
+   * and only from a chat they are in. Outside agents, other apps and runs with nobody there are refused. The worker's
+   * `describeCall` handler says what the run will do (CONTRACT § 4.2).
+   */
+  asks?: "every-time";
   /** Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. */
   card?: ActionCardHint;
   /** What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed
@@ -275,7 +281,15 @@ export interface WidgetAction {
  * A one-line box in the widget: what the person types is sent as `field` of the action's input, with `input` beside it.
  * It is the way to capture something without opening the app ("Add a task").
  */
-export interface WidgetAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
+export interface WidgetAdd {
+  id: string; label: string; field: string;
+  /**
+   * The field of the action's input that takes a day, `YYYY-MM-DD`. A day in the words ("Pay rent tomorrow", "Call Priya 28 Dec") is then
+   * read on this device and shown in the box; it goes to this field and the rest of the words to `field`. The person can leave it in the
+   * words with a press. An older Mini sends the words as they are.
+   */
+  day?: string;
+  placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
  * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it,
@@ -326,7 +340,8 @@ export interface WidgetData {
   markdown?: string;
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: WidgetOpen };
-  empty?: { text: string; action?: WidgetAction };
+  /** `icon`: what stands beside the words; without it, the glance's icon. Use `check` only when all is done ("Nothing due today"), never for "Connect an account". */
+  empty?: { text: string; icon?: string; action?: WidgetAction };
   /** Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. */
   actions?: WidgetAction[];
   /** A box to type one line into, any kind. */
@@ -485,6 +500,8 @@ export interface InvokeRequest {
    * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
    */
   idempotencyKey?: string;
+  /** The person is in the chat this call comes from. Counted only for Mini's own Agent calling from its open view (CONTRACT § 4.2). */
+  attended?: boolean;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
 /**
@@ -1153,6 +1170,10 @@ export type BridgeMessage =
   // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
   // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
   | { mini: 1; type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
+  // Projects (labs, core setting `labs.projects`): an app made one of its own things (`id`, as its sidebar row has it) for a project: the one
+  // named, or without it the one the window is in. The shell puts it in once it is listed, only for the sender's own app, in the workspace in
+  // front, and says nothing back.
+  | { mini: 1; type: "project.keep"; id: string; project?: string }
   // Projects (labs, core setting `labs.projects`): the person pressed "Add to project…" in an app. The app names its own things by their
   // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
   // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).

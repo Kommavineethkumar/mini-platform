@@ -16,6 +16,8 @@ export interface OpenUrlDeps {
   ask: (dialog: AskDialog) => void;
   /** Go to the person's own tab that shows this page already, at `quote`; false when none does. */
   again?: (url: string, quote?: string) => Promise<boolean>;
+  /** Labs, A link goes to the page you already have open (given only while it is on): shows that tab, or false when there is none. */
+  goToOpen?: (url: string, id: Identity, openedBy?: OpenedBy) => Promise<boolean>;
 }
 
 /**
@@ -23,6 +25,7 @@ export interface OpenUrlDeps {
  * for a project this computer has no profile for). With `again: true` and a personal profile it goes to the tab that shows the page
  * already, at the words in `quote` when they are given, and opens a tab only when there is none. With `peek: true` (strictly `true`, the Agent's Shift-click) and a personal
  * profile, it first tries a temporary preview over the page in front; when that cannot be shown it opens the tab as usual.
+ * With `goToOpen`, a plain link from another app goes to the tab that already shows its page in that profile, if there is one.
  */
 export async function handleOpenUrlIntent(i: { intent: string; data: unknown }, deps: OpenUrlDeps): Promise<void> {
   const url = openUrlOf(i); if (!url) return;
@@ -36,6 +39,8 @@ export async function handleOpenUrlIntent(i: { intent: string; data: unknown }, 
     const peek = (data as { peek?: unknown } | null)?.peek === true;
     // A preview that fails for any reason is not a reason to lose the link: fall through to a normal tab.
     if (peek && plan.open.kind === "personal" && await deps.peekFromIntent(url, openedBy).catch(() => false)) return;
+    // Not for the Browser's own links. Failing to show the open tab is not a reason to lose the link either.
+    if (!peek && deps.goToOpen && (i as { from?: unknown }).from !== deps.appId && await deps.goToOpen(url, plan.open, openedBy).catch(() => false)) return;
     if (plan.open.kind === "personal" && await deps.showLocal?.(url).catch(() => false)) return;
     await (openedBy ? deps.openIn(url, plan.open, { openedBy }) : deps.openIn(url, plan.open));
   } else deps.ask({ kind: "ask", url, ask: plan.ask, ...(openedBy ? { openedBy } : {}) });

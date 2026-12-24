@@ -26,6 +26,8 @@ export interface Sent {
   /** A day and a time may be read from `text`: not from the notes of an event (`create.event`). */
   reads: boolean;
   origin: Origin | null;
+  /** The sender means an event for everyone on this schedule, so it is not made as an Only me event instead. */
+  everyone?: true;
 }
 
 /** How much of what arrives is looked at, how much of that is read for a date, and in how many pieces. */
@@ -64,10 +66,12 @@ export function readSent(params: unknown): Sent | null {
   const title = oneLine(data.title, LIMITS.title);
   if (!title && !text && !url) return null;
   const app = appId(params.from), back = readBack(data.back);
+  const everyone = event && data.everyone === true ? { everyone: true as const } : {};
   const named = title || firstLine(text)?.words || hostOf(url) || "";
   return {
     title, text, url, words, card: words && !!text && typeof back?.params.card === "string", reads: !event, when: event ? whenOf(data.start, data.end) : null,
-    origin: app && named ? { app, title: cutTo(named, ORIGIN_LIMITS.title), ...(back ? { back } : {}), ...(url ? { url } : {}) } : null,
+    origin: app && named ? { app, title: cutTo(named, ORIGIN_LIMITS.title), ...(back ? { back } : {}), ...(url ? { url } : {}), ...everyone } : null,
+    ...everyone,
   };
 }
 

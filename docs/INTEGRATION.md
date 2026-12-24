@@ -114,6 +114,8 @@ The shell answers only the apps and rooms listed in `ui/shell/src/state/elsewher
 
 To let a person take something to another place, call `mini.places.take({view, params, carries, what})` when they press for it (CONTRACT § 5, "Taking something to another place"). They choose the place in Mini's own dialog and your `view` opens there with `params`: show what came, and add it only on their press. Say `carries: "words"` whenever anything a person wrote goes along; a team's words stay in its organisation. The app never learns which place was chosen. Only for the apps listed in `ui/shell/src/state/takeTo.ts` (Creative today).
 
+You need nothing for "Another project…" in the "Send to…" window (Labs): Mini opens your view for `share.text`, `share.url` or `create.event` in the other project. Its `data` has the words alone, with no `back`, and `from` may name an app that is not there (CONTRACT § 3.8, "To another project").
+
 To let a person bring something from another place, call `mini.places.look(context, "<room>")` for the one place and thing they picked (CONTRACT § 5, "Looking into one room of another place"), show what may be brought, and add only what they tick. The shell refuses a team's room outside its organisation. Apply your own rules about what is hidden from this person before you show anything.
 
 ## `kept.items`: an interface consumed by action
@@ -165,7 +167,7 @@ Status: v1, 2026-12, part of Labs (Schedule, "Dates from your apps"). The full p
 A trip, a bill, a chore or a birthday has a day, and Schedule is where a person looks at days. Each app keeps its things and
 answers one read-only worker action, `<ns>.dates.list.v1` with `{ from, to }`, consumed by action for the same reasons as
 `kept.items`: no window needs to be open, the provider's own rules apply, and the host logs the call. Trips, Bills, Chores,
-Keep in touch, Cookbook, Shared costs (the costs that come every month) and the Portal (project target dates and milestones) provide it; Schedule consumes it, `optional`.
+Keep in touch, Cookbook, Shared costs (the costs that come every month), the Portal (project target dates and milestones), Canvas (what stands on a board's timelines) and the Reader (dates circled in PDFs, with its Labs switch on) provide it; Schedule consumes it, `optional`.
 
 What is different from `kept.items`:
 

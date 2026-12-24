@@ -5,7 +5,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
@@ -125,6 +125,13 @@ describe("toolbarItems", () => {
     const s = toolbarState(withOffer);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
+  it("counts what links to this page in the band only when something does, with the whole sentence as its name", () => {
+    expect(byId(base)[PAGE_LINKS_ITEM]).toBeUndefined();
+    const linked = { ...base, pageLinks: { label: "2 in Notes", sentence: "2 things in Notes link to this page" } };
+    expect(byId(linked)[PAGE_LINKS_ITEM]).toEqual({ id: "pageLinks", name: "Links to this page", title: "2 things in Notes link to this page", icon: "link", default: "band", text: "2 in Notes" });
+    const s = toolbarState(linked);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
   it("offers to save a login in the band only after a sign-in form was sent, in words the band can hold", () => {
     expect(byId(base)[LOGIN_SAVE_ITEM]).toBeUndefined();
     const save = { ...base, loginSave: { host: "northwind.example", update: false } };
@@ -225,6 +232,12 @@ describe("toolbarMenu", () => {
     expect(m[at + 1]?.id).toBe("s9");
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);
   });
+  it("offers Make an app from this right after the recipe row, only while Mini offers it", () => {
+    expect(ids(base)).not.toContain("page:makeApp");
+    const m = toolbarMenu({ ...base, makeApp: true });
+    expect(m[m.findIndex((x) => x.id === "page:recipe") + 1]).toEqual({ id: "page:makeApp", label: "Make an app from this…", icon: "puzzle" });
+    expect(ids({ ...base, makeApp: true, web: false })).not.toContain("page:makeApp");
+  });
   it("offers pointing a part out to the Agent only with the Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
@@ -314,6 +327,12 @@ describe("toolbarMenu", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
     expect(new Set(m).size).toBe(m.length);
   });
+});
+
+it("offers a page's files only where the page can be saved from", () => {
+  expect(toolbarMenu({ ...base, files: true }).find((m) => m.id === "menu:files")).toEqual({ id: "menu:files", label: "Save files from this page…", icon: "download" });
+  expect(toolbarMenu(base).some((m) => m.id === "menu:files")).toBe(false);
+  expect(toolbarMenu({ ...base, files: true, web: false }).some((m) => m.id === "menu:files")).toBe(false);
 });
 
 describe("suggestionRows", () => {

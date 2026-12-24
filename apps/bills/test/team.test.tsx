@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", () => {
     get settings() { return shell.settings; }, updateSettings: async () => ({}), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
-    shared: { did: (words: string, item: { key: string; title: string }) => { shell.did.push(`${item.title}: ${words}`); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -275,6 +275,49 @@ describe("when the price changes", () => {
   });
 });
 
+describe("a free trial", () => {
+  const free = "It is a free trial until then", tick = () => does(() => [...document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")].find((i) => [...(i.labels ?? [])].some((l) => plain(l.textContent) === free))?.click());
+  it("is told with a new one, asks before its first payment, and goes with Undo", async () => {
+    await mount();
+    await press("Studio");
+    await press("Add a subscription");
+    await type("Name", "Design tool"); await type("Amount (₹)", "999"); await tick();
+    await press("Add it");
+    expect(text()).toContain("Choose the day of the first payment.");
+    await type("First payment", "2026-12-24"); await press("Add it");
+    expect(text()).toContain("A free trial ends on a later day.");
+    await type("First payment", "2026-12-30"); await press("Add it");
+    const [key = ""] = Object.keys(values()).filter((k) => k.startsWith("t:"));
+    expect(values()[key]).toEqual({ kind: "trial", until: "2026-12-30" });
+    expect(group("Decide soon")).toContain("Keep or cancel Design tool by 29 DecFree until 30 Dec, then ₹999 every month");
+    await press("Undo");
+    expect(values()).toEqual({});
+  });
+  it("is kept for good with one press, as it is paid often after that", async () => {
+    team.put("me", "s:1", { ...mail, name: "Design tool", owner: me, start: "2026-12-30" }); team.put("me", "t:1", { kind: "trial", until: "2026-12-30" });
+    await mount();
+    await press("Studio");
+    await press("Keep Design tool");
+    expect(group("Running")).toContain("Free until 30 Dec");
+    expect(text()).not.toContain("Bills asks again");
+    await press("Design tool");
+    expect(text()).toContain("First payment");
+  });
+  it("can be put right, and taken back", async () => {
+    team.put("me", "s:1", { ...mail, name: "Design tool", owner: me, start: "2026-12-30" }); team.put("me", "t:1", { kind: "trial", until: "2026-12-30" });
+    await mount();
+    await press("Studio");
+    await press("Keep or cancel Design tool");
+    await press("More for Design tool"); await press("Change what Studio sees…"); await type("First payment", "2027-01-20"); await press("Save changes");
+    expect(values()).toMatchObject({ "s:1": { start: "2027-01-20" }, "t:1": { until: "2027-01-20" } });
+    expect(shell.did).toEqual(["Design tool: changed what it says"]);
+    await press("More for Design tool"); await press("Change what Studio sees…"); await tick(); await press("Save changes");
+    expect(values()).not.toHaveProperty("t:1");
+    await does(() => buttons().find((b) => nameOf(b) === "Undo")?.click());
+    expect(values()["t:1"]).toEqual({ kind: "trial", until: "2027-01-20" });
+  });
+});
+
 describe("how many seats are paid for", () => {
   it("is typed once, stands beside who uses it, and goes and comes back with the subscription", async () => {
     team.put("u1", "s:1", { ...hosting, name: "Design tool" }); team.put("u1", "u:1~u1", { kind: "use", name: "Asha", uses: true });
@@ -490,6 +533,68 @@ describe("asking everyone whether they use it", () => {
     await mount(team.scope("viewer"));
     await press("Studio");
     expect([text().includes("Do you use this?"), has("I use Mailbox")]).toEqual([false, false]);
+    expect(group("Running")).toContain("Mailbox");
+  });
+});
+
+describe("finding somebody else to look after one", () => {
+  const undoOf = (words: string) => buttons().find((b) => nameOf(b) === "Undo" && plain(b.closest("[role=status],[role=alert],li,.mini-toast")?.textContent).includes(words));
+  const domain = { ...hosting, name: "Domain", start: "2027-08-01" }, offer = { kind: "offer", ...asha, on: "2026-12-24", of: "u1" };
+  it("asks for one at once, says so on its page, and can be taken back", async () => {
+    team.put("me", "s:1", hosting);
+    await mount();
+    await press("Studio"); await press("Keep or cancel Hosting"); await press("More"); await press("Find someone to look after it");
+    expect(values()["o:1"]).toEqual({ kind: "offer", id: "me", name: "Ben", on: "2026-12-24", of: "me" });
+    expect(shell.did).toEqual(["Hosting: asked for someone else to look after it"]);
+    expect(text()).toContain("You, until someone else does");
+    expect(has("I'll look after it")).toBe(false);
+    await press("Stop asking");
+    expect(values()["o:1"]).toBeUndefined();
+    await does(() => undoOf("No longer asked")?.click());
+    expect(values()["o:1"]).toMatchObject({ id: "me" });
+  });
+  it("offers the others that the same person looks after, only one of them picked", async () => {
+    team.put("me", "s:1", hosting); team.put("me", "s:3", domain); team.put("u1", "s:2", mail);
+    await mount();
+    await press("Studio"); await press("Keep or cancel Hosting"); await press("More"); await press("Find someone to look after it");
+    const ticks = () => [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input[type=checkbox]")].map((i) => i.checked);
+    expect(ticks()).toEqual([true, false]);
+    await press("Pick all 2");
+    expect(ticks()).toEqual([true, true]);
+    await press("Ask everyone");
+    expect(Object.keys(values()).filter((k) => k.startsWith("o:")).sort()).toEqual(["o:1", "o:3"]);
+    expect(shell.did).toEqual(["asked for someone else to look after 2 subscriptions"]);
+    await does(() => undoOf("2 subscriptions need someone")?.click());
+    expect(Object.keys(values()).filter((k) => k.startsWith("o:"))).toEqual([]);
+  });
+  it("is taken over from the list, and undone with the ask back in place", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "o:2", offer);
+    await mount();
+    await press("Studio");
+    expect(group("Needs someone to look after it")).toContain("Mailbox");
+    expect(group("Running")).toBe("");
+    await press("I'll look after Mailbox");
+    expect(values()["s:2"]).toMatchObject({ owner: me });
+    expect(values()["o:2"]).toBeUndefined();
+    expect(shell.did).toEqual(["Mailbox: looks after it now"]);
+    expect(text()).not.toContain("Needs someone to look after it");
+    await does(() => undoOf("You look after Mailbox")?.click());
+    expect(values()["s:2"]).toMatchObject({ owner: asha });
+    expect(values()["o:2"]).toEqual(offer);
+  });
+  it("never writes over what a teammate changed since", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "o:2", offer);
+    await mount();
+    await press("Studio"); await press("I'll look after Mailbox");
+    await does(() => { team.put("u1", "s:2", { ...mail, owner: me, amount: 59900 }); });
+    await does(() => undoOf("You look after Mailbox")?.click());
+    expect(values()["s:2"]).toMatchObject({ owner: me, amount: 59900 });
+  });
+  it("offers nothing to who may only look", async () => {
+    team.put("u1", "s:2", mail); team.put("u1", "o:2", offer);
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    expect([text().includes("Needs someone to look after it"), has("I'll look after Mailbox")]).toEqual([false, false]);
     expect(group("Running")).toContain("Mailbox");
   });
 });

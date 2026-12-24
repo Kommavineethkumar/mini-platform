@@ -32,7 +32,8 @@ import { messageBox } from "./keyFocus";
 import { DiffView } from "./DiffView";
 import { PathName } from "./PathName";
 import { TimelinePane } from "./TimelinePane";
-import { PlanCard } from "./PlanReviewCards";
+import { PlanCard } from "./PlanCard";
+import { planActions } from "./planActions";
 import { ConsumedContextView } from "./ContextReviewPanel";
 import { MemorySection } from "./ChatMemory";
 import { TaskGraphCard } from "./TaskGraphCard";
@@ -167,7 +168,7 @@ function GoalCard({ goal, c, chatId }: { goal: Goal; c: Controller; chatId: stri
     `Continuations: ${goal.usage.continuations} / ${goal.limits.maxContinuations}`,
   ];
   return (
-    <section aria-label="Goal" style={{ border: "1px solid var(--agent-line)", borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 }}>
+    <section aria-label="Goal" style={{ border: "1px solid transparent", borderRadius: "var(--r-xl)", background: "var(--raised)", boxShadow: "var(--c-card-sh, var(--card-shadow))", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 }}>
       {head("Goal")}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}>
         <div style={{ flex: 1, fontWeight: 650, overflowWrap: "anywhere" }}>{goal.objective}</div>
@@ -294,7 +295,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
             c.mini.context.workspace, c.mini.context.project])} observe={() => c.previewTaskGraphProgress(graph.id)} />
       )}
       {savedProgress}
-      {conv && plan && <PlanCard key={JSON.stringify([conv.id, plan.id])} plan={plan} busy={s.session.running} onApprovePlan={(mode) => c.approvePlan(conv.id, plan, mode).catch(e => { fail(e); return false; })} onRevisePlan={(feedback) => c.revisePlan(conv.id, plan, feedback).catch(e => { fail(e); return false; })} />}
+      {conv && plan && <PlanCard key={JSON.stringify([conv.id, plan.id])} plan={plan} busy={s.session.running} noAsk={s.mode === "full"} actions={planActions(c, conv.id)} />}
       {todo.length > 0 && <div>{head("Checklist")}<TodoList items={todo} /></div>}
     </>
   );
@@ -931,7 +932,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
             <>
               {agentsRun && runId && agentsRun.id !== runId && (
                 <div class="ag-agents-earlier" role="note">
-                  <span>Sub-agents of an earlier run.</span>
+                  <span>Helpers of an earlier run.</span>
                   {run ? <LinkButton onClick={() => c.set({ agentFocus: undefined })}>Show the latest run</LinkButton>
                     : <span>The latest run’s details aren’t available.</span>}
                 </div>

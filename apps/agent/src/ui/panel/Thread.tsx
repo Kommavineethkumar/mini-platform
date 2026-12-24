@@ -8,6 +8,7 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
+import { runFailureWords } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
 import { PageAfter } from "../pageafter/PageAfter";
 import { UseAnswer } from "../answerBack";
@@ -379,7 +380,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {needs}
-      {run.status === "error" && run.error && <div class="pn-error">{run.error}</div>}
+      {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailureWords(run.error)?.text ?? run.error}</div>}
     </div>
     </>
   );
@@ -423,7 +424,7 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
         <span class="pn-past-t">{prompt}</span>
         {status && <span class="visually-hidden">{STATUS_LABEL[status] ?? status}</span>}
         {agents.length > 0 && <AgentFaceStack s={s} agents={agents} max={2} size="xs" />}
-        {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 sub-agent" : `Used ${agents.length} sub-agents`}</span>}
+        {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 helper" : `Used ${agents.length} helpers`}</span>}
         {/* How long it took is read out; on screen it waits for the opened turn's activity line, at every width. */}
         {took && <span class="pn-past-dur visually-hidden">Took {took}</span>}
         <time class="pn-past-at num" dateTime={new Date(turn.at).toISOString()}>{ago(turn.at)}</time>
