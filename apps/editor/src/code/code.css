@@ -111,7 +111,7 @@
 .ed .ed-code-mark::after { content: ""; position: absolute; right: -4px; bottom: -2px; width: 5px; height: 5px; box-sizing: border-box; border-radius: var(--r-round); background: var(--ok-ink); outline: 1.5px solid var(--ground); }
 .ed .ed-code-mark[data-is="busy"]::after { width: 6px; height: 6px; background: var(--ground); border: 1.5px solid var(--muted); }
 .ed .ed-code-mark[data-is="note"]::after { background: var(--warn-ink); }
-.ed .ed-code-mark[data-is="stopped"]::after { content: "!"; display: grid; place-items: center; width: 9px; height: 9px; right: -6px; background: var(--warn-ink); color: var(--ground); font: 8px/1 var(--font); /* style-ok: a sign inside a 9 px dot */ font-weight: var(--fw-semibold); }
+.ed .ed-code-mark[data-is="stopped"]::after { content: "!"; display: grid; place-items: center; width: calc(9px * var(--text-scale)); height: calc(9px * var(--text-scale)); right: -6px; background: var(--warn-ink); color: var(--ground); font: calc(8px * var(--text-scale))/1 var(--font); /* style-ok: a sign inside its dot */ font-weight: var(--fw-semibold); }
 .ed .ed-code-mark + .ed-code-name { margin-left: var(--sp-05); }
 /* A narrow bar keeps the sign alone; the button's name is said in full either way. */
 .ed.compact .ed-code-state :is(.ed-code-name, .num) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
