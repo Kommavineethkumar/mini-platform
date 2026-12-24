@@ -13,6 +13,7 @@
 // (`letGoBeforeScope`, `letGoCopiesBefore`), leaving out runs Undo rewind needs and runs in a set-aside branch, and only
 // when the runs are the ones the person was shown. `undoLetGoAll` puts them all back, or none.
 import { findCheckpointForItem } from "./branch";
+import { deepCopy } from "./copy";
 import { replayTurns, snapshotLabel } from "./replay";
 import { stepUndoHolds } from "./replay-step-undo";
 import { byteSize, deleteRefs, snapshotRefs } from "./snapshots";
@@ -229,7 +230,7 @@ async function letGoMany(h: CopyHost, conv: Conversation, ids: readonly string[]
     cps.push(cp);
   }
   const read = new Map<string, Promise<CopySize>>();
-  const before = cps.map((cp) => ({ id: cp.id, runId: cp.runId, files: structuredClone(cp.files) }));
+  const before = cps.map((cp) => ({ id: cp.id, runId: cp.runId, files: deepCopy(cp.files) }));
   let copies = 0;
   let bytes = 0;
   for (const cp of cps) {
@@ -337,7 +338,7 @@ export async function undoLetGoAll(h: CopyHost, undos: readonly LetGoUndo[]): Pr
         if (!same(strip(cur.files), strip(expected))) { why = one ? "This run's copies changed since, so they were not put back." : "Some of these copies changed since, so none were put back."; return false; }
         curs.push([cur, undo]);
       }
-      for (const [cur, undo] of curs) cur.files = structuredClone(undo.files);
+      for (const [cur, undo] of curs) cur.files = deepCopy(undo.files);
     });
   } catch (e) {
     why = e instanceof Error ? e.message : String(e);

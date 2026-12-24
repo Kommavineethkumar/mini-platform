@@ -1004,6 +1004,16 @@ describe("StartPage", () => {
     }
   });
 
+  it("shows a bookmarks file brought in from Mini on the Bookmarks page, and adds nothing by itself", async () => {
+    P.broughtBookmarks.value = new File([CHROME], "bookmarks.html", { type: "text/html" });
+    await act(async () => { render(<P.BookmarksPage onOpen={() => {}} />, root); });
+    await flush();
+    expect(P.broughtBookmarks.value).toBeNull();
+    expect(S.bookmarks.value.items).toEqual([]);
+    await importNow();
+    expect(S.bookmarks.value.items.length).toBe(4);
+  });
+
   it("imports a bookmarks file and announces the count", async () => {
     await mount();
     const input = q<HTMLInputElement>('input[type="file"]')!;
