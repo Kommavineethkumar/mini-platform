@@ -1,8 +1,8 @@
 //! The Linux desktop Mini runs on: which one it is, what it calls its own things, the person's folders
 //! (`xdg-user-dirs`), and the AppImage Mini may run from, which nothing it starts should inherit.
 //!
-//! Everything that decides something is a plain function over the environment or a file's text, so it is tested on every
-//! OS. Callers ask on Linux only (`Os::current().is_linux()`).
+//! Everything that decides something is a plain function over the environment or a file's text, so it is tested on macOS
+//! too. Callers ask on Linux only (`Os::current().is_linux()`).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -296,7 +296,8 @@ pub fn open_folder(folder: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+// The paths below are Unix paths.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::collections::HashMap;
