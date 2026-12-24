@@ -124,7 +124,7 @@ export function useBoardKeys(host: KeyHost): void {
         const m = mode.current;
         if (m.kind !== "idle") { a.dispatch({ type: "cancel" }); if (m.kind === "drawing" || (m.kind === "connecting" && m.id === null)) a.putToolDown?.(); return; }
         // From the toolbar too, where the focus stays after a press on a tool; a menu open there closes first.
-        if ((onCanvas || (!e.defaultPrevented && t?.closest(".bar") && !t.closest('[role="menu"]'))) && a.putToolDown?.()) return;
+        if ((onCanvas || (!e.defaultPrevented && t?.closest?.(".bar") && !t.closest('[role="menu"]'))) && a.putToolDown?.()) return;
         if (!onCanvas || (!selRef.current.length && a.focusKey?.("escape"))) return;
         a.setSelection([]);
         return;
