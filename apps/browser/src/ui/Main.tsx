@@ -1,4 +1,5 @@
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
+import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx } from "@mini/kit";
@@ -108,8 +109,6 @@ import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
-import { LensPanel } from "./EngineLens";
-import { lensLabel, lensOn, lensView } from "../lens";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PageActions } from "./PageActions";
@@ -194,7 +193,7 @@ function opaquePreviewSource() {
 function ActiveLoadBar() {
   const { loading, progress } = activeLoad.value;
   const page = activeShellPage.value;
-  return <LoadBar loading={loading || !!page?.starting} progress={progress} completion={page?.loadCompletion} />;
+  return <LoadBar loading={loading || !!page?.starting} progress={progress} completion={page?.loadCompletion} title={activeTab.value ? titleOf(activeTab.value) : undefined} />;
 }
 
 const readerExcerpt = (id: string, limit: number) => {
@@ -209,7 +208,7 @@ const shellSidebar = signal<boolean | null>(null);
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
 type ReaderMenuSource = { tabId: string; visit: ReaderState & { state: "ready" }; retired: boolean };
-type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
 
 const currentReaderMenu = (source: ReaderMenuSource) =>
   !source.retired && activeTab.value?.id === source.tabId && readerFor(source.tabId) === source.visit;
@@ -440,12 +439,7 @@ export function Main() {
   const covered = !!internal || !!rd;
   const engInfo = activeEngine.value;
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
-  // Labs, Engine as a lens: the colour ring on the address for a web page (browse.html#engine-lens).
-  const lens = lensOn.value && web && tab ? lensView(tab) : undefined;
-  // The switch turned off (or the page stopped being a web page) while the lens is open: close it rather than leave it hanging, and
-  // never bring it back by itself when the switch comes on again.
-  useEffect(() => { if (!lens) setMenu((m) => (m?.kind === "lens" ? null : m)); }, [!lens]);
-  // Labs, The extension-shaped hole: the dashed piece on a store listing (browse.html#extensions). Its panel closes, like the lens,
+  // Labs, The extension-shaped hole: the dashed piece on a store listing (browse.html#extensions). Its panel closes
   // when the switch goes off or the tab leaves the listing.
   const holeAt = holeLink(tab);
   const hole = holeAt ? holeFor(tab) : undefined;
@@ -1250,7 +1244,6 @@ export function Main() {
     hosted: hosted.on, hostedTabs: hosted.tabs, tabStrip: stripMode,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
-    lens: lens ? { kind: lens.kind, name: lens.name, label: lensLabel(lens), site: !!lens.remembered } : undefined,
     extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
     loginOffer: offer ? { host: offer.host } : undefined,
     loginSave: saving ? { host: saving.host, update: saving.kind === "update" } : undefined,
@@ -1336,7 +1329,7 @@ export function Main() {
         case "zoom:out": changePageZoom("out"); break;
         case "zoom:in": changePageZoom("in"); break;
         case "downloads": pop("downloads", 340); break;
-        case "engine": pop(lens ? "lens" : "engine", 320); break;
+        case "engine": pop("engine", 320); break;
         case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
         case LOGIN_OFFER_ITEM: if (offer) pop("login", 300); break;
         case LOGIN_SAVE_ITEM: if (saving) pop("loginSave", 320); break;
@@ -1491,6 +1484,15 @@ export function Main() {
     () => (readerZoomOn ? { condenser: mini.condense, private: readerTabPrivate } : undefined),
     [readerZoomOn, readerTabPrivate],
   );
+  // The article's links go where the page's own would: this tab, a tab behind it or beside it. A private tab's stay in that tab,
+  // and a tab the agent is driving is not the person's to steer.
+  const readerLinks = useMemo<ReaderLinks | undefined>(() => (!tab || agentDriving ? undefined : {
+    open: (u) => goFromStart(tab, u),
+    ...(tab.private ? {} : {
+      background: (u: string) => void openTab(u, { after: tab.id, activate: false, profile: tab.profile ?? null }).catch(toastErr),
+      beside,
+    }),
+  }), [tab?.id, tab?.url, tab?.private, tab?.profile, agentDriving]);
 
   return (
     <div class="br" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e).catch(toastErr)} onKeyDown={(e) => { if (e.key === "Escape" && find.open && !menu && !findComposing.current && !e.isComposing && e.keyCode !== 229) closeFind(); }}>
@@ -1505,7 +1507,7 @@ export function Main() {
         </>}
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         {showIdentityChip && <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />}
-        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} onCopyLink={() => { if (tab) void copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }} />
+        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} onCopyLink={() => { if (tab) void copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }} />
         <LookAgainChip tab={tab} />
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
@@ -1563,7 +1565,7 @@ export function Main() {
 
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
-        <div class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
+        <main class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
           {mode.value === "iframe" && Object.keys(iframeSrc.value).map((id) => {
             const src = iframeSrc.value[id];
             const t = src ? findTab(allTabs, id) : undefined;
@@ -1596,11 +1598,11 @@ export function Main() {
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
           {rd?.state === "ready" && !internal && !rewriteFront && !settings.value.labsTypeset && <LazyReaderView key={tab?.id} article={rd.article} prefs={prefs} position={rd.position}
             gather={readerGatherProp}
-            onOpenPage={(u, id) => void openGathered(u, id)} tab={kinTabOf(tab)}
+            onOpenPage={(u, id) => void openGathered(u, id)} tab={kinTabOf(tab)} links={readerLinks}
             zoom={readerZoomProp} />}
           {rd?.state === "ready" && !internal && !rewriteFront && settings.value.labsTypeset && <LazyTypesetView key={tab?.id} article={rd.article} prefs={prefs}
             page={typesetPageProp}
-            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed} tab={kinTabOf(tab)}
+            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed} tab={kinTabOf(tab)} links={readerLinks}
             zoom={readerZoomProp} />}
           {/* The web, rewritten for you (Labs): the rewrite in front of Reader, or the way into it. The original stays as it is. */}
           {rd?.state === "ready" && !internal && tab && rewriteFront && <LazyRewriteView tabId={tab.id} article={rd.article} prefs={prefs} condenser={mini.condense} isPrivate={!!tab.private} />}
@@ -1643,7 +1645,7 @@ export function Main() {
           )}
           {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
           {!tab && <StartPage privateTab={false} onOpen={(u) => goFromStart(null, u)} />}
-        </div>
+        </main>
         {recent.view}
         <div class="quiet-toasts" aria-live="polite">
           {toasts.value.map((t) => (
@@ -1784,11 +1786,6 @@ export function Main() {
         <Popup label="How Mini browses" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
           {badge?.title && <div class="sec-title">{badge.title}</div>}
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
-        </Popup>
-      )}
-      {menu?.kind === "lens" && tab && (
-        <Popup label="Engine lens" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
-          <LensPanel tab={tab} onDone={() => setMenu(null)} onMore={() => setMenu({ ...menu, kind: "engine" })} />
         </Popup>
       )}
       {menu?.kind === "exthole" && tab && holeAt && (

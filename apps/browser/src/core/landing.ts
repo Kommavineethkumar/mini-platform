@@ -2,6 +2,7 @@
 // the pane that started it, instead of only adding a row to the Downloads list; a shelf keeps recent ones. This file decides
 // which download just landed, what is on the shelf, and what a card carries when it is dragged. It never opens or runs a file.
 import type { Download } from "./downloads";
+import { sizeStep } from "./sizeStep";
 
 /** A landed card settles onto the shelf this long after it lands, unless the pointer or focus is on the strip. */
 export const SETTLE_MS = 20_000;
@@ -90,14 +91,14 @@ export function dragPayload(d: Download): Record<string, string> | null {
   return { "text/uri-list": url, "text/plain": d.path, [DOWNLOAD_MIME]: JSON.stringify({ name: d.name, path: d.path }) };
 }
 
-const bytes = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : n >= 1000 ? `${Math.round(n / 1000)} KB` : `${n} B`);
+const bytes = (n: number, step: number) => (n >= step * step ? `${(n / (step * step)).toFixed(1)} MB` : n >= step ? `${Math.round(n / step)} KB` : `${n} B`);
 
 /** The small line under a card's name: size when known, and where it came from. */
-export function cardLine(d: Download): string {
+export function cardLine(d: Download, step: number = sizeStep()): string {
   const size = d.totalBytes || d.receivedBytes;
   let host = "";
   try { host = d.url ? new URL(d.url).hostname.replace(/^www\./, "") : ""; } catch { /* not a URL */ }
-  const parts = [size ? bytes(size) : "", host ? `from ${host}` : "", d.private ? "Private" : ""].filter(Boolean);
+  const parts = [size ? bytes(size, step) : "", host ? `from ${host}` : "", d.private ? "Private" : ""].filter(Boolean);
   return parts.join(" · ") || "Downloaded";
 }
 

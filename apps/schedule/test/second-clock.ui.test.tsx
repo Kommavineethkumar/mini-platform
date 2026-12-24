@@ -115,6 +115,8 @@ it("works for this session when storage fails, ignores nonsense, and says when n
   await type("Short name", "HQ");
   await press("Show this clock");
   expect(button("HQ, change the second clock")).toBeTruthy();
+  // The day names beside it are hidden from screen readers; the clock is not.
+  expect(button("HQ, change the second clock")?.closest("[aria-hidden]")).toBeNull();
 });
 
 it("a day on which the clocks change there carries its own times, and the week says so", async () => {

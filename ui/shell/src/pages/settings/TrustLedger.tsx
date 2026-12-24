@@ -76,7 +76,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { memo } from "preact/compat";
 import { useRowFill } from "../common/rowFill";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
-import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx, useFocusScope } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, csvForSaving, platformKind, textPx, useFocusScope } from "@mini/kit";
+import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { openCore, openView, rulesTick } from "../../state";
 import { AGENT_APP } from "./harnessLogic";
@@ -837,7 +838,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const exportShown = async (ext: "json" | "csv") => {
     const at = Date.now();
     const lines = shown;
-    let text = ext === "csv" ? exportCsv(lines) : exportJson(lines, at);
+    let text = ext === "csv" ? csvForSaving(exportCsv(lines), platformKind()) : exportJson(lines, at);
     if (ext === "json" && fromHost) {
       const file = await api.trustExport().catch(() => null);
       if (file) text = exportHostJson(file, lines);
@@ -1334,17 +1335,17 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
       <div class="tl-add-grid">
         <div>
           <div class="lbl">Who</div>
-          <Segmented label="Who" value={f.who} onChange={(who) => set({ who })} items={[{ value: "agent", label: "The agent" }, { value: "external", label: "External guests" }]} />
+          <Segmented kind="choice" label="Who" value={f.who} onChange={(who) => set({ who })} items={[{ value: "agent", label: "The agent" }, { value: "external", label: "External guests" }]} />
         </div>
         <Field label="Action" mono value={f.action} placeholder="mail.send.v1" error={err("action")}
           onInput={(action) => set({ action, ...(kindSet ? {} : { kind: guessKind(action) }) }, "action")} />
         <Select label="Kind" value={f.kind} options={LINE_KIND_OPTIONS} onChange={(kind: ActionKind) => { setKindSet(true); set({ kind }); }} />
-        <Field label="Place" value={f.where} placeholder="northwind.example or ~/Projects" error={err("where")}
+        <Field label="Place" value={f.where} placeholder={`northwind.example or ${pathExample("~/Projects")}`} error={err("where")}
           hint={EXACT_KINDS.includes(f.kind) || risk === "high" ? "Required for this kind and risk." : "Leave empty for anywhere."}
           onInput={(where) => set({ where }, "where")} />
         <div>
           <div class="lbl">Risk</div>
-          <Segmented label="Risk" value={f.risk} onChange={(r) => set({ risk: r })} items={RISK_ITEMS} />
+          <Segmented kind="choice" label="Risk" value={f.risk} onChange={(r) => set({ risk: r })} items={RISK_ITEMS} />
           {risk !== f.risk && <div class="hint">{KIND_TITLE[f.kind]} is {RISK_WORD[risk].toLowerCase()} at least.</div>}
         </div>
         {f.kind === "pay" && (

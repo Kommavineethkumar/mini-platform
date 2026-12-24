@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
-import { Button, EmptyPanel, Icon, Kbd, Spinner, useFocusScope } from "@mini/kit";
+import { Button, EmptyPanel, Icon, Kbd, Spinner, useFocusScope, formatShortcut } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
 import { useGiveBack } from "./keyboard";
 import { basename, dirname } from "./paths";
@@ -193,7 +193,7 @@ export function FindInFiles({ initial = "", run, replace, held, onLibrary, onQue
             );
           })}
         </div>
-        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open at line <Kbd>esc</Kbd> close</div></>}
+        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> open at line <Kbd>esc</Kbd> close</div></>}
       </div>
     </>
   );

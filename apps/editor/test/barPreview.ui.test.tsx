@@ -78,7 +78,7 @@ it("draws a ghost tab for a file an open would bring in, and the line for one al
   const ghost = root.querySelector(".tab.dry-ghost");
   expect(ghost?.textContent).toBe("b.txt");
   expect(ghost?.getAttribute("aria-hidden")).toBe("true");
-  expect(root.querySelectorAll('.tabs [role="tab"]')).toHaveLength(1);
+  expect(root.querySelectorAll('.tabs li:not([aria-hidden])')).toHaveLength(1);
   const here = await ask("editor.open.v1", { path: "util.ts", line: 5 });
   expect(root.querySelector(".tab.dry-ghost")).toBeNull();
   expect(here?.label).toBe("“util.ts” is already in front; the cursor would go to line 5");
@@ -86,7 +86,7 @@ it("draws a ghost tab for a file an open would bring in, and the line for one al
   await act(async () => { here?.end(); });
   expect(strip()).toBeNull();
   expect(calls()).toEqual(before);
-  expect(root.querySelectorAll('.tabs [role="tab"]')).toHaveLength(1);
+  expect(root.querySelectorAll('.tabs li:not([aria-hidden])')).toHaveLength(1);
 });
 
 it("draws nothing for the Editor's reads or for an action it does not know, and stops listening when it goes", async () => {

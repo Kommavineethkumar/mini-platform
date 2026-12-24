@@ -23,6 +23,10 @@ pub(super) struct Menubar {
     pub kept: bool,
     /// When it last lost the keyboard.
     pub left: Option<Instant>,
+    /// It is coming out of its icon: from where, and the latest moment it may still be on its way.
+    pub unfold: Option<((f64, bool), Instant)>,
+    /// It is on screen but not to be seen until then: what its page last drew is the finished window of the time before.
+    pub veiled: Option<Instant>,
 }
 
 /// The person moving the window by its head.
@@ -58,6 +62,14 @@ pub(super) enum MenubarPress {
 /// How far a drag moves the window before it is torn off its icon, in points: less is a click that slipped.
 const TORN: f64 = 8.0;
 const LATE_MOVE: std::time::Duration = std::time::Duration::from_millis(500);
+/// How long the window may show nothing while its page gets ready to unfold it, and, once the page has been told to, until it must have.
+/// After that it is an ordinary window, whatever the page does.
+const UNFOLD_WAIT: std::time::Duration = std::time::Duration::from_millis(900);
+const UNFOLD_PLAY: std::time::Duration = std::time::Duration::from_millis(600);
+/// A page draws nothing while its window is hidden, so the window is not to be seen until the page says that it has drawn, or this long.
+const VEIL: std::time::Duration = std::time::Duration::from_millis(250);
+/// On screen, so that its page draws, and not to be seen.
+const HARDLY: f64 = 0.01;
 /// How soon after the window lost the keyboard a press is the one that took it. On Windows and Linux the press on the icon moves the
 /// keyboard and its release reports the click; on X11 a system-wide key takes the keyboard for as long as it is held.
 const SAME_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
@@ -315,9 +327,12 @@ impl Native {
         }
     }
 
-    pub fn push_menubar_state(&self) {
+    pub fn push_menubar_state(&mut self) {
+        if let Some((_, by)) = self.menubar_state.unfold.as_mut() {
+            *by = Instant::now() + UNFOLD_PLAY;
+        }
         if let Some(m) = &self.menubar {
-            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, self.menubar_state.kept, &self.last_snapshot));
+            let _ = m.view.evaluate_script(&self.menubar_shown(m.shown));
             let _ = m.view.evaluate_script(&scripts::menubar_pictures_script(crate::screen_picture::offered()));
             match self.glance.latest() {
                 Some(model) => {
@@ -522,8 +537,9 @@ impl Native {
         }
     }
 
-    /// Open the menu bar window, or close it when it is open: a click on the icon, its system-wide key, or the shell's command.
-    pub fn toggle_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
+    /// Open the menu bar window, or close it when it is open: a click on the icon, its system-wide key, or the shell's command. Whether
+    /// it came out of its icon.
+    pub fn toggle_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) -> bool {
         let left = self.menubar_state.left.take().map(|at| at.elapsed());
         let (shown, focused) = self.menubar.as_ref().map_or((false, false), |m| (m.shown, m.window.is_focused()));
         match menubar_press(shown, self.menubar_state.kept, focused, left) {
@@ -539,24 +555,80 @@ impl Native {
                 }
             }
             MenubarPress::Nothing => {}
-            MenubarPress::Open => self.open_menubar(target, ask),
+            MenubarPress::Open => {
+                self.open_menubar(target, ask);
+                return !self.menubar_state.kept;
+            }
         }
+        false
+    }
+
+    /// The switch and the motion setting of the lab that unfolds the window from its icon (`labs.unfold`).
+    pub fn set_unfold(&mut self, pref: crate::unfold_dock::Pref) {
+        self.unfold = pref;
+    }
+
+    /// The message that tells the window's page how things stand.
+    fn menubar_shown(&self, shown: bool) -> String {
+        let state = &self.menubar_state;
+        scripts::menubar_shown_script(shown, state.kept, &self.last_snapshot, state.unfold.filter(|_| shown).map(|(from, _)| from))
+    }
+
+    /// The window has unfolded (its page says so, or it has had its time), or will not: it looks like any other from here on.
+    pub fn menubar_unfolded(&mut self) {
+        self.unveil_menubar();
+        if self.menubar_state.unfold.take().is_some() {
+            #[cfg(target_os = "macos")]
+            if let Some(m) = &self.menubar {
+                crate::macos::show_panel(&m.window, true);
+            }
+        }
+    }
+
+    /// Its page has drawn the first frames of the opening.
+    pub fn unveil_menubar(&mut self) {
+        if self.menubar_state.veiled.take().is_some() {
+            if let Some(m) = &self.menubar {
+                Current::set_alpha(&m.window, 1.0);
+            }
+        }
+    }
+
+    /// Keep the window's opening going. Says when the event loop has to come back for it.
+    pub fn tick_menubar(&mut self, now: Instant) -> Option<Instant> {
+        if self.menubar_state.veiled.is_some_and(|t| t <= now) {
+            self.unveil_menubar();
+        }
+        if self.menubar_state.unfold.is_some_and(|(_, by)| by <= now) {
+            self.menubar_unfolded();
+        }
+        [self.menubar_state.veiled, self.menubar_state.unfold.map(|(_, by)| by)].into_iter().flatten().min()
     }
 
     fn open_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
         self.hide_palette();
-        if self.menubar.is_none() {
+        let drawn = self.menubar.is_some();
+        if !drawn {
             let url = crate::ipc::menubar_url(&self.environments.local.url);
             // Like the palette, it takes the keyboard without bringing Mini forward, so closing it leaves the person in the app they were in.
             self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", (MENUBAR_W, self.menubar_h), AuxStyle::QuickEntry(12.0));
         }
         let kept = self.menubar_state.placed.filter(|_| self.menubar_state.kept).and_then(|at| crate::window_state::kept_rect(at, (MENUBAR_W, self.menubar_h), &work_areas(target)));
         self.menubar_state.kept = kept.is_some();
+        let mut from = None;
         let rect = kept.unwrap_or_else(|| {
             let (anchor, work_area) = menubar_place(target, ask);
             self.menubar_state.at = Some((anchor, work_area));
-            crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, self.menubar_h)
+            let rect = crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, self.menubar_h);
+            from = Some(crate::window_state::popover_origin(anchor, rect));
+            rect
         });
+        self.menubar_state.unfold = from.filter(|_| crate::platform::may_move(self.unfold)).map(|from| (from, Instant::now() + UNFOLD_WAIT));
+        self.menubar_state.veiled = self.menubar_state.unfold.filter(|_| drawn).map(|_| Instant::now() + VEIL);
+        #[cfg(target_os = "macos")]
+        if let Some(m) = self.menubar.as_ref().filter(|_| self.menubar_state.unfold.is_some()) {
+            crate::macos::show_panel(&m.window, false);
+        }
         self.show_menubar(rect);
     }
 
@@ -564,7 +636,10 @@ impl Native {
     fn show_menubar(&mut self, (x, y, w, h): (f64, f64, f64, f64)) {
         self.menubar_state.placed = Some((x, y));
         self.menubar_state.drag = Drag::No;
-        let kept = self.menubar_state.kept;
+        let shown = self.menubar_shown(true);
+        if let Some(m) = &self.menubar {
+            Current::set_alpha(&m.window, if self.menubar_state.veiled.is_some() { HARDLY } else { 1.0 });
+        }
 
         #[cfg(target_os = "linux")]
         if let Some(m) = &self.menubar {
@@ -578,7 +653,7 @@ impl Native {
             m.show_with_keyboard();
             m.shown = true;
             m.idle.shown();
-            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(true, kept, &self.last_snapshot));
+            let _ = m.view.evaluate_script(&shown);
             if let Some(model) = self.glance.latest() {
                 let _ = m.view.evaluate_script(&scripts::glance_script(model));
             }
@@ -690,7 +765,7 @@ impl Native {
     pub fn keep_menubar(&mut self) {
         let Some(m) = self.menubar.as_ref().filter(|m| m.shown) else { return };
         self.menubar_state.kept = true;
-        let _ = m.view.evaluate_script(&scripts::menubar_shown_script(true, true, &self.last_snapshot));
+        let _ = m.view.evaluate_script(&self.menubar_shown(true));
     }
 
     /// The window lost the keyboard: it closes, unless it is kept or a drag took the keyboard.
@@ -719,6 +794,7 @@ impl Native {
 
     fn close_menubar(&mut self) {
         self.menubar_state.drag = Drag::No;
+        let hidden = self.menubar_shown(false);
         if let Some(m) = self.menubar.as_mut() {
             if m.shown {
                 m.shown = false;
@@ -726,7 +802,14 @@ impl Native {
                     m.idle.hidden(Instant::now(), self.pressure);
                 }
                 m.window.set_visible(false);
-                let _ = m.view.evaluate_script(&scripts::menubar_shown_script(false, self.menubar_state.kept, &self.last_snapshot));
+                let _ = m.view.evaluate_script(&hidden);
+                self.menubar_unfolded();
+                // Now, not when it opens: a compositor may show a window's first frame before it hears how faint it is.
+                if crate::platform::may_move(self.unfold) {
+                    if let Some(m) = &self.menubar {
+                        Current::set_alpha(&m.window, HARDLY);
+                    }
+                }
                 self.run_in_shell(&scripts::glance_watch_script(false, false));
             }
         }
@@ -769,7 +852,7 @@ impl Native {
             }
         }
         if let Some(m) = &self.menubar {
-            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, self.menubar_state.kept, &self.last_snapshot));
+            let _ = m.view.evaluate_script(&self.menubar_shown(m.shown));
         }
     }
 

@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { FOCUS_MS, focusAlpha, focusAmount, focusKeep, type FocusLook } from "./focus";
 import { measure } from "./measure";
-import { frameHidden, reducedMotion } from "@mini/kit";
+import { frameHidden, onDisplayScale, reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath, type ConnectorPath } from "./connector";
@@ -811,6 +811,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { clearRect(); paintNow(); }) : null;
     ro?.observe(stage);
     window.addEventListener("resize", clearRect);
+    const offScale = onDisplayScale(() => { clearRect(); paintNow(); });
     window.addEventListener("scroll", clearRect, true);
     // The theme lives in classes and attributes on <html>: read its colours again when they change.
     const mo = new MutationObserver(() => { palette.current = null; invalidate(); });
@@ -820,6 +821,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     return () => {
       offGrow();
       ro?.disconnect();
+      offScale();
       mo.disconnect();
       window.removeEventListener("resize", clearRect);
       window.removeEventListener("scroll", clearRect, true);

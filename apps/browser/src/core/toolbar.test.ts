@@ -1,15 +1,14 @@
 // What the Browser hands the shell's top band (core/toolbar.ts) and what Return in the address field does (core/omnibox.ts).
+import { altName } from "./keyNames";
 import { describe, expect, it } from "vitest";
-import { isApplePlatform } from "@mini/kit";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
-const ALT = isApplePlatform() ? "Option" : "Alt";
 
 function must<T>(x: T | null | undefined): T {
   if (x == null) throw new Error("expected a value");
@@ -65,7 +64,7 @@ describe("toolbarState", () => {
   it("says Reload is Look again where the bar's own control would, with its label and dot, and the shell keeps it", () => {
     const s = toolbarState({ ...base, lookAgain: true });
     expect(s.reload).toMatchObject({ id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, dot: true });
-    expect(s.reload?.title).toContain(`${ALT}-click to only reload`);
+    expect(s.reload?.title).toContain(`${altName()}-click to only reload`);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
   it("plain Reload otherwise: nothing kept, the switch off, a built-in page, or while loading", () => {
@@ -81,22 +80,6 @@ describe("toolbarState", () => {
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
     expect(toolbarState({ ...base, changes: { ...changes, open: true } }).changes?.open).toBe(true);
     expect(LOOK_AGAIN_CHANGES_ITEM).not.toBe(LOOK_AGAIN_ITEM);
-  });
-  it("carries the engine lens (kind, name, sentence, remembered site) for the band, and the shell keeps it", () => {
-    const lens = { kind: "chromium" as const, name: "Chromium", label: "Engine lens: Chromium. You chose it in Settings.", site: false };
-    const s = toolbarState({ ...base, lens });
-    expect(s.lens).toEqual({ id: LENS_ITEM, kind: "chromium", name: "Chromium", label: lens.label });
-    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
-    expect(toolbarState({ ...base, lens: { ...lens, site: true } }).lens?.site).toBe(true);
-    // Loading does not hide it: the engine is known before the page is.
-    expect(toolbarState({ ...base, lens, loading: true }).lens).toBeDefined();
-    // The band's press is the How Mini browses item, which the Browser answers with the lens while the switch is on.
-    expect(toolbarItems(base).some((i) => i.id === LENS_ITEM)).toBe(true);
-  });
-  it("no lens with the switch off (nothing passed) or on a built-in page", () => {
-    const lens = { kind: "builtin" as const, name: "Built-in", label: "Engine lens: Built-in.", site: false };
-    expect(toolbarState(base).lens).toBeUndefined();
-    expect(toolbarState({ ...base, lens, web: false }).lens).toBeUndefined();
   });
   it("no change chip with nothing to show, on a built-in page, or while loading", () => {
     const changes = { label: "Changed since Tue: 1 paragraph added", count: 1, open: false };

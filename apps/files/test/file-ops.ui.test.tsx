@@ -75,7 +75,7 @@ const modal = (label: string) => document.body.querySelector<HTMLElement>(`[aria
 const buttonIn = (scope: ParentNode | null, text: string) =>
   [...(scope?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text) ?? null;
 const toasts = () => sdk.toast.mock.calls.map((c) => String(c[0]));
-const opened = async (name: string) => vi.waitFor(() => expect(root.querySelector(".preview-title strong")?.textContent).toBe(name));
+const opened = async (name: string) => vi.waitFor(() => expect(root.querySelector(".preview-title h2")?.textContent).toBe(name));
 const enter = async (name: string) => {
   const row = [...root.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((r) => r.querySelector(".file-name")?.textContent === name);
   await press(row);
@@ -89,7 +89,7 @@ it("moves a file to Trash from its More menu and puts it back from Trash", async
   await settle();
   expect(rows()).toEqual(["notes"]);
   expect(toasts()).toContain("Moved README.md to Trash. Open Trash from More to put it back.");
-  expect(root.querySelector(".preview-title strong")?.textContent).toBe("Preview");
+  expect(root.querySelector(".preview-title h2")?.textContent).toBe("Preview");
   expect(disk.fake.files.has("README.md")).toBe(false);
 
   await press(moreRow(root, "Open Trash"));

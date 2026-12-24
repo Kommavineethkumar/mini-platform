@@ -31,7 +31,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   askwhere: "Answer a site's permission request right under its address.",
   downloads: "A finished download shows as a card you can drag, open or copy.",
   xray: "Lists the other sites a page contacts, and shows what each one added.",
-  lens: "A coloured ring shows which browser engine a tab uses.",
   exthole: "On an extension's store page, see what it does and what Mini can already do.",
   designpick: "Pick part of a page and tell the Agent what to change.",
   practice: "Build and test an action for a website on a safe copy of the page.",
@@ -217,7 +216,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   materials: "Give Mini's sidebar and bars a paper, slate or linen look.",
   pointertail: "What is running follows your pointer as a small tail.",
   tilt: "Pinned apps lean a little toward your pointer.",
-  unfold: "A short animation plays when Mini starts.",
+  unfold: "Mini opens with a short animation, and its icon moves while it works.",
   // Library and app updates
   grow: "The apps you use most look bigger in your Library.",
   street: "Browse the Library as a street of small shops.",

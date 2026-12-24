@@ -3,7 +3,7 @@
 // "Glass on this machine" says what this machine really draws (glassCapability.ts); Fog and its meter keep chrome text readable over
 // the wallpaper (glassFog.ts), from docs/design/mini-vision/settings.html#looks.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Field, Segmented, Select, Toggle, Range } from "@mini/kit";
+import { Button, Field, Segmented, Select, Toggle, Range, platformKind, systemName } from "@mini/kit";
 import {
   batterySaver, GLASS_DEFAULTS, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassSupported, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, REFLECTION_MAX,
   REFLECTION_PRESETS, reflectionPreset, setGlassClarity, setGlassFog, setGlassMotion, setGlassReflection, setGlassStyle, setGlassTint, setGlassTintStrength, setGlassWallpaper, setLook,
@@ -19,7 +19,8 @@ const ROW = { display: "flex", alignItems: "center", gap: 8 };
 const FIELDSET = { border: 0, padding: 0, margin: 0, minWidth: 0 };
 
 function lookSub(): string {
-  if (!glassSupported.value) return "Liquid Glass needs macOS 26 or later.";
+  // On Windows "needs macOS 26" reads as an update to wait for.
+  if (!glassSupported.value) return platformKind() === "windows" ? "Liquid Glass is only on a Mac, so this PC shows Classic." : "Liquid Glass needs macOS 26 or later.";
   if (lookPref.value === "liquid" && reduceTransparency.value) return "Classic while Reduce transparency is on in macOS.";
   if (lookPref.value === "liquid" && transparencyReduced.value) return "Classic while Reduce transparency is on in Mini.";
   if (lookPref.value === "liquid" && lowPowerMode.value) return "Classic while Low Power Mode is on.";
@@ -84,9 +85,9 @@ function contrastSub(): string {
 export function LookSetting() {
   const supported = glassSupported.value;
   return (
-    <Setting id="look" title="Look" sub={lookSub()} help="Classic is the Mini you know. Liquid Glass draws the sidebar, top bar and app surfaces as native glass over a wallpaper or your desktop. Mini shows Classic whenever macOS asks for less transparency."
+    <Setting id="look" title="Look" sub={lookSub()} help={`Classic is the Mini you know. Liquid Glass draws the sidebar, top bar and app surfaces as native glass over a wallpaper or your desktop. Mini shows Classic whenever ${systemName()} asks for less transparency.`}
       control={<fieldset disabled={!supported} style={{ ...FIELDSET, opacity: supported ? 1 : "var(--op-disabled)" }}>
-        <Segmented<Look> label="Look" value={supported ? lookPref.value : "classic"} onChange={setLook} items={[{ value: "classic", label: "Classic" }, { value: "liquid", label: "Liquid Glass" }]} />
+        <Segmented<Look> kind="choice" label="Look" value={supported ? lookPref.value : "classic"} onChange={setLook} items={[{ value: "classic", label: "Classic" }, { value: "liquid", label: "Liquid Glass" }]} />
       </fieldset>} />
   );
 }
@@ -135,7 +136,7 @@ export function LiquidGlassGroup() {
         <Setting id="glass-wallpaper" title="Wallpaper" sub="The picture behind the glass." help="Mini draws it behind its own windows only. Leave it empty to let your real desktop show through."
           control={<WallpaperControl />} />
         <Setting id="glass-style" title="Glass" sub="Regular frosts; Clear shows more behind it."
-          control={<Segmented<GlassStyle> label="Glass" value={glassStyle.value} onChange={setGlassStyle} items={[{ value: "regular", label: "Regular" }, { value: "clear", label: "Clear" }]} />} />
+          control={<Segmented<GlassStyle> kind="choice" label="Glass" value={glassStyle.value} onChange={setGlassStyle} items={[{ value: "regular", label: "Regular" }, { value: "clear", label: "Clear" }]} />} />
         <Setting id="glass-contrast" title="Text contrast" sub={contrastSub()}
           control={<ContrastMeter ratio={glassContrast.value} />} />
         <Setting id="glass-tint" title="Tint" sub="Colour the glass."
@@ -148,13 +149,13 @@ export function LiquidGlassGroup() {
         {tint !== "none" && <Setting id="glass-tint-strength" title="Tint strength" sub="How much colour the glass takes."
           control={<Slider label="Tint strength" value={glassTintStrength.value} max={100} unit="%" onInput={setGlassTintStrength} />} />}
         <Setting id="glass-motion" title="Glass motion" sub="Reduced stops springs and pulses on glass." help="Mini also stops them whenever your Motion setting or macOS asks for reduced motion."
-          control={<Segmented<GlassMotion> label="Glass motion" value={glassMotion.value} onChange={setGlassMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
+          control={<Segmented<GlassMotion> kind="choice" label="Glass motion" value={glassMotion.value} onChange={setGlassMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
         </MoreOptions>
       </SettingGroup>
       <MoreOptions groups name="glass-light" summary="More options · extra light effects (reflections, rim, sheen, bloom)" open={lit}>
       <SettingGroup title="Extra light effects" sub="Mini uses Apple's glass as it is. These add light of our own on top. Off by default.">
         <Setting id="glass-reflection" title="Reflections" sub="Light on the glass edges and surface." help="Reference matches the look Liquid Glass was designed against. Moving a slider below makes your own mix."
-          control={<Segmented<ReflectionPreset | "custom"> label="Reflections" value={preset} onChange={pickPreset} items={presets} />} />
+          control={<Segmented<ReflectionPreset | "custom"> kind="choice" label="Reflections" value={preset} onChange={pickPreset} items={presets} />} />
         <Setting id="glass-rim" title="Rim" sub="The highlight along each edge."
           control={<Slider label="Rim" value={r.rim} max={REFLECTION_MAX.rim} unit="%" onInput={(rim) => setGlassReflection({ rim })} />} />
         <Setting id="glass-sheen" title="Sheen" sub="The diagonal sweep across the surface."

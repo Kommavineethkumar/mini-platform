@@ -6,9 +6,9 @@
 // A kind whose job is to change prices or pay (coupon finders, cashback, crypto wallets) is matched to nothing on purpose, and the
 // panel says so. Pure: the live half is src/extHole.ts and the piece and its panel are ui/ExtHole.tsx.
 
-import { formatShortcut } from "@mini/kit/src/platform";
 
 /** Which store a listing is on. */
+import { modChord } from "./keyNames";
 export type Store = "chrome" | "firefox";
 
 /** A store listing address, read from the address alone. */
@@ -34,8 +34,8 @@ export interface Listing {
 
 /** A Browser Labs switch an offer depends on: the manifest key, the lab's id in Settings › Labs and its name. */
 export interface LabRef {
-  key: "labsXray" | "labsDownloads" | "labsLookAgain" | "labsGathered" | "labsRewrite" | "labsLens";
-  id: "xray" | "downloads" | "lookagain" | "gathered" | "rewrite" | "lens";
+  key: "labsXray" | "labsDownloads" | "labsLookAgain" | "labsGathered" | "labsRewrite";
+  id: "xray" | "downloads" | "lookagain" | "gathered" | "rewrite";
   name: string;
 }
 
@@ -85,7 +85,6 @@ const LAB = {
   lookagain: { key: "labsLookAgain", id: "lookagain", name: "Look again" },
   gathered: { key: "labsGathered", id: "gathered", name: "Gathered highlights" },
   rewrite: { key: "labsRewrite", id: "rewrite", name: "The web, rewritten for you" },
-  lens: { key: "labsLens", id: "lens", name: "Engine as a lens" },
 } as const satisfies Record<string, LabRef>;
 
 const NO_PAY = "Mini won't fill this hole: nothing in Mini changes prices, tries codes at checkout or pays for you, and no recipe will.";
@@ -148,7 +147,7 @@ export const KINDS: readonly Kind[] = [
     does: "saves pages to read later",
     words: ["read later", "read it later", "reading list", "pocket", "raindrop", "instapaper", "bookmark manager", "bookmarks"],
     offers: [
-      { via: "builtin", name: "Bookmarks", how: `Bookmark a page with ${formatShortcut("Mod+D")} into a folder of its own; Bookmarks lists them.`, target: { kind: "bookmarks" } },
+      { via: "builtin", name: "Bookmarks", get how() { return `Bookmark a page with ${modChord("D")} into a folder of its own; Bookmarks lists them.`; }, target: { kind: "bookmarks" } },
       { via: "recipe", name: "Read later digest", how: "A recipe that groups your bookmarks by topic in one note, to read when you have time.", target: { kind: "recipe", id: "read-later-digest" } },
     ],
   },
@@ -186,7 +185,7 @@ export const KINDS: readonly Kind[] = [
     id: "useragent", label: "Browser switcher",
     does: "makes sites see another browser, or opens them in one",
     words: ["user-agent", "user agent", "useragent", "ie tab", "internet explorer", "open in chrome", "open in firefox", "browser switcher"],
-    offers: [{ via: "lab", name: "Engine as a lens", how: "A ring on the address says which engine draws the tab; turn it to reopen the tab in another engine and remember it for the site.", target: { kind: "lab", lab: LAB.lens } }],
+    offers: [{ via: "builtin", name: "How Mini browses", how: "How Mini browses, in More, says which engine this tab uses, reopens it in another one this computer has, and can keep one for a site.", target: { kind: "menu", label: "How Mini browses is in More." } }],
   },
   {
     id: "translator", label: "Translator",

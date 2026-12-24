@@ -8,6 +8,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, paletteOpen } from "../state/store";
 import { clipboardHistory } from "../state/desktopBridge";
+import { SAID_AFTER_MS } from "../pages/common/said";
 import { Palette, optionId } from "./Palette";
 import { Launcher, launcherOptionId } from "./Launcher";
 import { must } from "../testSupport";
@@ -72,6 +73,7 @@ describe("palette", () => {
     key("ArrowDown");
     expect(f.getAttribute("aria-activedescendant")).toBe(options()[1]!.id);
     const live = root.querySelector('[aria-live="polite"]')!;
+    await flush(SAID_AFTER_MS + 60); // said once the list stops changing
     expect(live.textContent).toMatch(/^\d+ results?$/);
   });
 
@@ -82,6 +84,7 @@ describe("palette", () => {
     const first = options()[0]!;
     expect(first.id).toBe(optionId("calc"));
     expect(first.textContent).toContain("558.5333333");
+    await flush(SAID_AFTER_MS + 60);
     expect(root.querySelector('[aria-live="polite"]')!.textContent).toContain("558.5333333.");
     expect(root.querySelector(".pal-foot-main")!.textContent).toBe(`Copy ${formatShortcut("Enter")}`);
     key("Enter");

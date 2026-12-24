@@ -3,7 +3,7 @@ import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, PageHead, Pill, Segmented, Select, inShell, isApplePlatform, textPx } from "@mini/kit";
+import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, PageHead, Pill, Segmented, Select, inShell, textPx, isApplePlatform, keyClick } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog, ImportTabsDialog } from "./ImportPreview";
@@ -11,7 +11,6 @@ import { TAB_IMPORT_MAX, parseTabFile, selectTabs, type TabImport } from "../cor
 import { quietToast } from "../live";
 import { RenameField, type RenameResult } from "./RenameField";
 import { createPortal } from "preact/compat";
-import { Fragment } from "preact";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { Bookmark, BookmarkFolder, HistoryEntry, SearchChoice } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
@@ -558,8 +557,8 @@ function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: Mous
 /** A row's hover text: the address (and the chip's words), then what a Cmd-click and an Option-click do here. */
 function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFor>, now: number, ways: OpenWays, onOpenAtChange?: (url: string) => void): string {
   const hints: string[] = [];
-  if (ways.background) hints.push(`${isApplePlatform() ? "Cmd- or Ctrl" : "Ctrl"}-click opens it in a new tab behind this one`);
-  if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push(`${isApplePlatform() ? "Option" : "Alt"}-click opens it beside this tab`);
+  if (ways.background) hints.push(`${isApplePlatform() ? "Cmd- or Ctrl-click" : "Ctrl-click"} opens it in a new tab behind this one`);
+  if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push(`${keyClick("Alt")} opens it beside this tab`);
   const title = historyRowTitle(url, change, now);
   return hints.length ? `${title}\n${hints.join(". ")}.` : title;
 }
@@ -630,8 +629,8 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
   useEffect(() => { if (lookOn) void lookUpTileChanges(tileUrls, viewer); }, [tileUrls.join("\n"), lookOn, viewer?.id, viewer?.profile, viewer?.private, viewer?.agent]);
   return (
     <div class="int int-start"><div class={`start${privateTab ? " private" : ""}`}><div class="start-rise">
-      {/* Inside Mini the shell already titles this tab; the heading is kept for standalone use only. */}
-      {!inShell() && <h1 class="sr-only">{privateTab ? "Private tab" : "New tab"}</h1>}
+      {/* Mini's band already shows this tab's title, but not as a heading: this is where a screen reader lands. */}
+      <h1 class="sr-only">{privateTab ? "Private tab" : "New tab"}</h1>
       <StartMark privateTab={privateTab} />
       <StartSearch onOpen={onOpen} privateTab={privateTab} draft={searchDraft} onDraftChange={onSearchDraftChange} />
       {privateTab && <PrivateNote />}
@@ -922,6 +921,14 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   };
   useEffect(() => { resetHistoryChanges(); }, []);
   useEffect(() => { if (lookOn) void lookUpHistoryChanges(rows, viewer); }, [rows, lookOn, viewer?.private, viewer?.agent]);
+  // How many pages a search found, said once the typing pauses.
+  const [foundSaid, setFoundSaid] = useState("");
+  const found = q.trim() && status !== "loading" ? rows.length : null;
+  useEffect(() => {
+    if (found === null) return;
+    const t = setTimeout(() => setFoundSaid(found === 0 ? "No matching pages" : found === 1 ? "1 matching page" : `${found} matching pages`), 600);
+    return () => clearTimeout(t);
+  }, [found, q]);
   const now = Date.now();
   const time = (t: number) => HIST_TIME_FMT.format(t);
   return (
@@ -958,9 +965,10 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       <div ref={list}>
       {groups.map((g) => (
         <section key={g.day} aria-label={g.label}>
-          <div class="start-sec">{g.label}</div>
+          <h2 class="start-sec" style={{ margin: "var(--sp-15) 0", font: "inherit", letterSpacing: "inherit" }}>{g.label}</h2>
+          <ul class="hist-rows" aria-label={g.label}>
           {g.entries.map((h) => { const ch = lookOn ? historyChangeFor(h, viewer) : undefined; return (
-            <Fragment key={historyRenderKey(h)}>
+            <li key={historyRenderKey(h)}>
             <div class="hist-row">
               <span class="time num">{time(h.visitedAt)}</span>
               <SiteTile url={h.url} title={h.title} />
@@ -971,11 +979,13 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
               <span class="row-acts"><IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={(e) => removeRow(e, h)} /></span>
             </div>
             {lookOn && <LookAgainRowAsk row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} />}
-            </Fragment>
+            </li>
           ); })}
+          </ul>
         </section>
       ))}
       </div>
+      <div class="sr-only" role="status">{foundSaid}</div>
     </div></div>
   );
 }

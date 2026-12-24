@@ -5,7 +5,6 @@
 //
 // Angles are degrees, 0 straight ahead, negative to your left, wrapped to [-180, 180). The pane you face is the shell's
 // focused pane (state/store.ts `focusView`), the one signal ⌘K and everything that acts on "this pane" already follow.
-
 import { formatShortcut } from "@mini/kit";
 
 /** How the cards stand around you. */

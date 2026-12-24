@@ -44,19 +44,19 @@ const rememberTech = (open: boolean) => {
 function Tile({ label, value, caption, spark, title }: { label: string; value: string; caption: string; spark?: { values: number[]; max: number }; title?: string }) {
   return (
     <div class="tile" title={title}>
-      <div class="tile-l">{label}</div>
-      <div class="tile-v num">{value}</div>
-      <div class="t-meta">{caption}</div>
-      {spark && <Spark values={spark.values} max={spark.max} width={150} height={30} />}
+      <dt class="tile-l">{label}</dt>
+      <dd class="tile-v num">{value}</dd>
+      <dd class="t-meta">{caption}</dd>
+      {spark && <dd aria-hidden="true"><Spark values={spark.values} max={spark.max} width={150} height={30} /></dd>}
     </div>
   );
 }
 
-function SeriesTable({ times, series, format }: { times: number[]; series: Series[]; format: (v: number) => string }) {
+function SeriesTable({ times, series, format, label }: { label: string; times: number[]; series: Series[]; format: (v: number) => string }) {
   const rows = times.map((t, i) => ({ t, i })).slice(-20).reverse();
   return (
     <div class="tbl-wrap">
-      <table class="tbl">
+      <table class="tbl" aria-label={label}>
         <thead><tr><th scope="col">Time</th>{series.map((s) => <th scope="col" key={s.id} class="r">{s.name}</th>)}</tr></thead>
         <tbody>{rows.map(({ t, i }) => <tr key={t}><td class="num">{clock(t)}</td>{series.map((s) => <td key={s.id} class="r num">{s.values[i] === null || s.values[i] === undefined ? "–" : format(s.values[i]!)}</td>)}</tr>)}</tbody>
       </table>
@@ -97,7 +97,7 @@ function ChartCard({ title, sub, times, series, format, floor, label, table }: {
         <div><h2>{title}</h2><p class="muted">{sub}</p></div>
       </header>
       {times.length < 2 ? <div class="chart-wait"><EmptyPanel size="compact" icon={null} title="Collecting samples." body="The chart fills in as Mini is measured." /></div>
-        : table ? <SeriesTable times={times} series={series} format={format} />
+        : table ? <SeriesTable times={times} series={series} format={format} label={label} />
         : <><LineChart times={times} series={series} format={format} floor={floor} label={label} /><Legend series={series} format={format} /></>}
     </section>
   );
@@ -271,8 +271,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     <main class="sm page">
       <header class="page-h" data-mini-region="page-head" data-mini-region-label="Diagnostics header">
         <div>
-          {/* Inside Mini the shell already names this view; the heading is kept for standalone use only. */}
-          {!inShell() && <h1>Diagnostics</h1>}
+          {/* Inside Mini the shell already names this view, so there the heading is only for screen readers to jump to. */}
+          <h1 class={inShell() ? "sr-only" : undefined}>Diagnostics</h1>
           <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.</p>
         </div>
         <div class="row-gap">
@@ -282,7 +282,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           <PageMore rows={moreRows} />
         </div>
       </header>
-      {said && <p class="muted sm-said" role="status">{said.text}</p>}
+      {/* Always there (out of the layout while empty), so a result that appears is heard. */}
+      <div role="status" class={said ? undefined : "sr-only"}>{said && <p class="muted sm-said">{said.text}</p>}</div>
 
       {/* One banner at a time: access taken back (it holds the way to the Library), else an error, else the add-on note.
           A held-back add-on note loses nothing: its rows still say "add-on in …" in Processes. */}
@@ -302,12 +303,12 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       {shown !== "numbers" ? (
         <PondSection snap={snap} hist={hist} view={shown} nameOf={nameOf} onNumbers={(id) => { setView("numbers"); setFocusGroup(id); }} />
       ) : <>
-      <div class="tiles">
+      <dl class="tiles">
         <Tile label="Processor" value={pct(snap.totals.cpu)} caption={`of one core · ${plural(snap.host.cores, "core")} in this computer`} spark={cpuSpark} />
         <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={`${plural(snap.totals.processes, "process", "processes")} · of ${bytes(snap.host.totalMemoryBytes)}`} spark={memSpark} />
         <Tile label="Disk" value={disk.scannedAt ? bytes(disk.totalBytes) : "Measuring"} caption="Mini's own folders" />
         <Tile label="Health" value={`${snap.health.eventLoopLagMs} ms`} caption={`response delay · ${plural(connections, "open connection")}`} title="Event loop lag" />
-      </div>
+      </dl>
 
       <ChartCard title="Processor" sub="Percent of one core, by part of Mini" times={times} series={cpuSeries} format={(v) => pct(v)} floor={10} label="Processor use by part of Mini over the last minutes" table={tables} />
 
@@ -336,7 +337,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
             </div>
           </div>
         )}
-        {diskSaid && <p class="sm-said" role={diskSaid.ok ? "status" : "alert"} data-fail={diskSaid.ok ? undefined : ""}>{diskSaid.text}</p>}
+        <div role="status" class={diskSaid?.ok ? undefined : "sr-only"}>{diskSaid?.ok && <p class="sm-said">{diskSaid.text}</p>}</div>
+        {diskSaid && !diskSaid.ok && <p class="sm-said" role="alert" data-fail="">{diskSaid.text}</p>}
       </section>
 
       {/* Closed at rest; opens itself for an add-on hand-off and for Show all numbers. */}
@@ -362,8 +364,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         {procGroups.length === 0 ? (
           <EmptyPanel size="compact" icon={null} announce title={`Nothing matches "${procQ.trim()}".`} body="Try part of a name, like a browser or terminal." secondary={{ label: "Show all processes", onClick: () => setProcQ("") }} />
         ) : <div class="tbl-wrap">
-          <table class="tbl">
-            <thead><tr><th scope="col">Part of Mini</th><th scope="col">Process</th><th scope="col" class="r">Processor</th><th scope="col" class="r">Memory</th></tr></thead>
+          <table class="tbl" aria-label="Processes">
+            <thead><tr><th scope="col" aria-sort={procSort === "name" ? "ascending" : undefined}>Part of Mini</th><th scope="col">Process</th><th scope="col" class="r" aria-sort={procSort === "cpu" ? "descending" : undefined}>Processor</th><th scope="col" class="r" aria-sort={procSort === "memory" ? "descending" : undefined}>Memory</th></tr></thead>
             <tbody ref={procRows}>
               {procGroups.flatMap((g) => [
                 <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}{marked.has(g.id) && <span class="muted"> · add-on in {focus?.hostName}</span>}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,

@@ -1,6 +1,7 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
+import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
-import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useScrollEdges, textPx, Waiting } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
@@ -20,6 +21,7 @@ import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { MessageMenu } from "./MessageMenu";
+import { justSent, useSentMotion, useThreadSettle } from "./motion";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
 import { messageBox, useDrawerKeys, useRovingRows } from "./keyFocus";
@@ -41,6 +43,7 @@ import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { ReplayBranchPeek } from "./ReplayBranchPeek";
 import { replayLocked } from "./replayModel";
 import { ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
+import { RunAnnouncer } from "./RunAnnouncer";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { Rewind } from "./RunReceipt";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -117,6 +120,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   useEffect(() => { if (!canEdit && !busy) setEditing(false); }, [canEdit, busy]);
   // Cancel and Escape take the box away: the keyboard goes back to the pencil that opened it. A resend goes on in the message box.
   const shown = useRef<HTMLDivElement>(null);
+  useSentMotion(shown, it.at);
   const wasEditing = useRef(false);
   useLayoutEffect(() => {
     const closed = wasEditing.current && !editing;
@@ -490,7 +494,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   const branchCount = (current ? s.conv?.branches?.length : undefined) ?? cv.branchCount ?? 0;
   const renaming = c.state.renaming === cv.id;
   return (
-    <div ref={row} class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
+    <div ref={row} data-flip-key={cv.id} class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
       {renaming ? (
         <ChatNameEditor c={c} cv={cv} />
       ) : (
@@ -499,7 +503,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
           <span class="t" title={cv.title}>{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={10} />{branchCount}</span>}
-          {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${cv.worktree.path} on ${cv.worktree.branch}`}><Icon name="folder" size={10} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
+          {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${tidyPath(cv.worktree.path)} on ${cv.worktree.branch}`}><Icon name="folder" size={10} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
           {(cls || live === "error") && <span class={`ag-status-dot ${live === "error" ? "failed" : cls === "needs" ? "waiting" : "running"}`} aria-hidden="true" />}
           {unread && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
           <span class={`status ${cls}`}>{cls ? label : ago(cv.updatedAt)}</span>
@@ -646,10 +650,13 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     clearTimeout(timer.current);
     void c.runSearch(query, eligible);
   };
+  // A chat pinned, archived or deleted: its row travels or goes, and the rest close up. Another filter is another list.
+  const listed = query || composing || listRead || missingProject ? [] : [...bots, ...pinned, ...groups.flatMap((g) => g.list), ...(s.showArchived ? archived : [])];
+  useListMotion(chatRows, listed.map((x) => x.id), { view: `${filter}|${project}|${query}` });
   const section = (title: string, list: ConversationSummary[]) =>
     list.length > 0 && (
       <>
-        <div class="list-head">{title}</div>
+        <div class="list-head" data-flip-key={`head:${title}`}>{title}</div>
         {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} />)}
       </>
     );
@@ -729,7 +736,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             {section("Bots", bots)}
             {groups.map((g) => section(g.list[0]?.project || g.list[0]?.projectId || "Chats", g.list))}
             {archived.length > 0 && (
-              <button type="button" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
+              <button type="button" data-flip-key="head:archived" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
                 <Icon name={s.showArchived ? "down" : "right"} size={10} />Archived ({archived.length})
               </button>
             )}
@@ -928,6 +935,7 @@ export function Chat({ c }: { c: Controller }) {
     if (delta > 0) el.scrollTop = a.top + delta;
   }, [start, scroll]);
   useScrollEdges(scroll, tick);
+  useThreadSettle(scroll, page === "chat" ? convId : page, () => !!items?.some((x) => x.kind === "user" && justSent(x.at)));
   // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
   const [paneRoom, setPaneRoom] = useState(true);
   useEffect(() => {
@@ -1037,6 +1045,9 @@ export function Chat({ c }: { c: Controller }) {
         {page === "chat" && art && <DitherBackdrop variant={hero ? "hero" : "thread"} />}
         {lookOpen && <LookPanel mini={c.mini} onClose={closeLook} />}
         {asideOpen && page === "chat" && conv && <SideChat key={conv.id} c={c} onClose={closeAside} />}
+        {/* The view's title is on screen in the shell's band only: here it is the heading a screen reader lands on. */}
+        <h1 class="visually-hidden">{title}</h1>
+        {page === "chat" && <RunAnnouncer s={s} conv={conv} run={carryingRun} name={actor?.name} />}
         <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}${compact ? " ag-topbar-compact" : ""}`} data-mini-region="header" data-mini-region-label="Header">
           <span class="ag-list-toggle">
             <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
@@ -1059,7 +1070,7 @@ export function Chat({ c }: { c: Controller }) {
               {activeBranch && <Pill kind="neutral" icon="branch">{activeBranch.label}</Pill>}
               {conv?.forkOf && <Pill kind="neutral" icon="split">Fork</Pill>}
               {conv?.worktree && (
-                <button type="button" class="ag-wt-pill" title={`Works in ${conv.worktree.path}. Show the changes`} onClick={() => c.toggleInspector(true, "files")}>
+                <button type="button" class="ag-wt-pill" title={`Works in ${tidyPath(conv.worktree.path)}. Show the changes`} onClick={() => c.toggleInspector(true, "files")}>
                   <Pill kind="neutral" icon="branch">{conv.worktree.branch}</Pill>
                 </button>
               )}
@@ -1108,7 +1119,7 @@ export function Chat({ c }: { c: Controller }) {
           ) : !conv ? null : (
             <AgentViewContext.Provider value={viewAgent}>
             <ZoomRegion level={zoom.level} onLevel={zoom.setLevel} condenser={zoom.condenser} label="Replies" target={scroller} class="ag-zoom">
-            <div class="ag-thread" aria-live="polite">
+            <div class="ag-thread">
               {zoom.condenser && conv.items.some((it) => it.kind === "run") && (
                 <div class="ag-zoom-bar"><ZoomControl level={zoom.level} onLevel={zoom.setLevel} label="Reply length" /></div>
               )}
@@ -1121,11 +1132,12 @@ export function Chat({ c }: { c: Controller }) {
               )}
               {conv.items.map((it, i) => i < start ? null :
                 it.kind === "user" ? (
-                  <div key={it.id} data-item={it.id} {...later(i)}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
+                  <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
                 ) : it.kind === "note" ? (
-                  <div class="note-line" key={it.id} data-item={it.id} role="status" {...(laterIdx >= 0 && i >= laterIdx ? { style: { opacity: 0.38 } } : {})}><span>{it.text}</span></div>
+                  <div class="note-line" key={it.id} data-item={it.id} {...(laterIdx >= 0 && i >= laterIdx ? { style: { opacity: 0.38 } } : {})}><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
                   <div key={it.id} data-item={it.id} {...later(i)}>
+                    <h2 class="visually-hidden">{actor?.name ?? "The agent"} answered</h2>
                     {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
                     <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {

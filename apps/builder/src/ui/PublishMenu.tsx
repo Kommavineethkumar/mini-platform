@@ -3,12 +3,14 @@ import { Button, Icon, Popover, ToastStack, type StackToast } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
 import { asksSentence } from "../core/capabilities";
-import { markOf } from "../core/pictures";
+import { faceOf, type FaceSource } from "../core/appIcon";
+import { lookOf, sentTurn } from "../core/naming";
 import { appCapabilities, draftToManifest } from "../core/generate";
 import type { Draft } from "../core/types";
 import { MAX_SENT } from "../core/edit";
 import { isReservedId, suggestId } from "../core/validate";
 import type { FixtureRun } from "../core/workshop";
+import { FaceTile } from "./AppFace";
 import type { OrgShare } from "../core/workshopStore";
 
 // Publish (build plan §2, phases U6 and U7): the header's Publish button and its panel, which says what the app will do in Mini
@@ -19,7 +21,7 @@ import type { OrgShare } from "../core/workshopStore";
 // sends it for review. Both freeze the draft as it is now with the smoke run that passed for it.
 
 /** An installed app as `GET /api/v1/apps` lists it. */
-export interface InstalledApp { id: string; version: string }
+export interface InstalledApp { id: string; version: string; name?: string }
 
 /** How often Mini's app list is looked at while the install review is open, and for how long. */
 export const POLL_MS = 2000;
@@ -56,7 +58,7 @@ export function forLocalInstall(d: Draft, hex: string): Draft {
   return { ...d, id: appIdFor(d, hex), version: bumpPatch(d.version) };
 }
 
-function randomHex(): string {
+export function randomHex(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(HEX / 2));
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -85,6 +87,8 @@ export interface PublishMenuProps {
   onFix: (ask: string) => void;
   /** Share with the organisation project. Absent outside one, and for viewers. */
   share?: OrgShare | null;
+  /** Opens Name and icon for the app. */
+  onName?: () => void;
   /** The 6 hex digits of a new app id. Tests pass a fixed one. */
   hex?: () => string;
 }
@@ -99,13 +103,16 @@ type Phase = { kind: "idle" } | { kind: "checking" } | { kind: "sending" } | { k
 
 /**
  * Which of the chat's versions this Mini has: its number, and whether it is the one on screen. Null when that is not known (it
- * was installed by an older Builder or some other way, or the change it came from is no longer kept).
+ * was installed by an older Builder or some other way, or the change it came from is no longer kept). `renamed`: its name or icon has
+ * changed since, so the one in Mini is not the same even when the version is.
  */
-export function installedTurn(d: Pick<Draft, "app" | "sent">, have: InstalledApp): { n: number; same: boolean } | null {
-  const from = d.sent?.find((x) => x.version === have.version);
-  if (!d.app || !from) return null;
-  const i = d.app.turns.findIndex((t) => t.id === from.turn);
-  return i < 0 ? null : { n: i + 1, same: i === d.app.head };
+export function installedTurn(d: Pick<Draft, "app" | "sent"> & FaceSource, have: InstalledApp): { n: number; same: boolean; renamed: boolean } | null {
+  const i = sentTurn(d, have.version);
+  if (!d.app || i < 0) return null;
+  // A package sent before its look was kept: the name Mini lists is all there is to go by.
+  const look = d.sent?.find((x) => x.version === have.version)?.look;
+  const renamed = look !== undefined ? look !== lookOf(d) : have.name !== undefined && have.name !== (d.name.trim() || d.app.header.name);
+  return { n: i + 1, same: i === d.app.head && !renamed, renamed };
 }
 
 /** The view "Open" opens: an app's first one. */
@@ -193,7 +200,7 @@ export function PublishMenu(p: PublishMenuProps) {
     }
     if (ctl.signal.aborted) return;
     const turn = d.app?.turns[d.app.head]?.id;
-    p.keep(turn ? { ...next, sent: [{ version: next.version, turn }, ...(d.sent ?? [])].slice(0, MAX_SENT) } : next);
+    p.keep(turn ? { ...next, sent: [{ version: next.version, turn, look: lookOf(next) }, ...(d.sent ?? [])].slice(0, MAX_SENT) } : next);
     p.install?.(next.name || "Your app", base64);
     close();
     say({ id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });
@@ -240,7 +247,7 @@ export function PublishMenu(p: PublishMenuProps) {
       if (signal.aborted) return;
       if (rows.some((r) => r.id === d.id && r.version === d.version)) {
         // Mini's own install window has said so and offers Open; the panel says it from now on.
-        setHave({ id: d.id, version: d.version });
+        setHave({ id: d.id, version: d.version, name: d.name });
         setToasts((all) => all.filter((t) => t.id !== "publish"));
         return;
       }
@@ -275,8 +282,6 @@ export function PublishMenu(p: PublishMenuProps) {
       : p.share?.role === "maintainer"
         ? "Everyone in the project can add it."
         : "Someone who approves apps looks at it first.";
-  // The same tile Start shows for the app: its icon in its own colour.
-  const mark = at ? markOf(app) : undefined;
   const mine = have ? installedTurn(p.draft, have) : null;
   const canOpen = Boolean(have && p.open && viewOf(p.draft));
   // The main button once the version on screen is the one installed; beside Update otherwise.
@@ -296,8 +301,8 @@ export function PublishMenu(p: PublishMenuProps) {
         <Popover x={at.x} y={at.y} width={PANEL_WIDTH} label="Publish" role="dialog" modal onClose={close}>
           <div class="bd-pub">
             <div class="bd-pub-head">
-              <span class={mark?.accent ? "bd-app-mark own" : "bd-app-mark"} aria-hidden="true" style={mark?.accent ? { "--app-accent": mark.accent } : undefined}><Icon name={mark?.icon ?? "grid"} size={18} /></span>
-              <div>
+              <FaceTile face={faceOf(p.draft)} size={36} />
+              <div class="grow">
                 <b class="ell">{p.draft.name || "Your app"}</b>
                 <span class="muted">{!have ? "Not in your Mini yet" : !mine ? "In your Mini" : mine.same ? "This version is in your Mini" : `Version ${mine.n} is in your Mini`}</span>
               </div>
@@ -321,7 +326,7 @@ export function PublishMenu(p: PublishMenuProps) {
               </div>
             ) : (
               <>
-                {have && !mine?.same && <p>{mine && app ? `Version ${app.head + 1} replaces version ${mine.n}.` : "This version replaces the one you have."}</p>}
+                {have && !mine?.same && <p>{mine && app ? (mine.n === app.head + 1 ? "Its name or icon has changed since you added it." : `Version ${app.head + 1} replaces version ${mine.n}.`) : "This version replaces the one you have."}</p>}
                 {facts.length > 0
                   ? <ul class="bd-about-rows">{shownFacts.map((f, i) => <li key={f}><Icon name={reach && i === 0 ? "shield" : "check"} size={14} /><span>{f}</span></li>)}
                       {facts.length > SHOWN_FACTS && (
@@ -345,6 +350,8 @@ export function PublishMenu(p: PublishMenuProps) {
                 )}
               </>
             )}
+            {/* Last, so the panel still opens on what Publish is for; drawn beside the name. */}
+            {p.onName && <Button kind="ghost" size="sm" class="bd-pub-name" label="Change the name and icon" disabled={p.busy || working} onClick={() => { close(); p.onName?.(); }}>Change</Button>}
           </div>
         </Popover>
       )}

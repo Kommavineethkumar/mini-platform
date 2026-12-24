@@ -452,7 +452,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
                 {r.notIt > 0 && <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); takeBack(e); }} aria-label={takeBackLabel(recallApps(e, recallAppName))}>{TAKE_BACK}</button>}
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(e); }} aria-label={`Not it: ${recallApps(e, recallAppName)}`}>Not it</button>
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); forget(e); }} aria-label={`Forget this layout: ${recallApps(e, recallAppName)}`}>Forget</button>
-                {selected && <Kbd>↵</Kbd>}
+                {selected && <Kbd silent>{formatShortcut("Enter")}</Kbd>}
               </span>
             </div>
           );

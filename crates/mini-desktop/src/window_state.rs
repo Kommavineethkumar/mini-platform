@@ -706,6 +706,15 @@ pub fn popover_rect(anchor: (f64, f64, f64, f64), work_area: MonitorRect, width:
     (x.round(), y.round(), w, h)
 }
 
+/// The point the menu bar window comes out of: how far along its edge, in points from its left, and whether that is its lower edge (an
+/// icon under the window, in a taskbar at the bottom of the screen). `anchor` as for [`popover_rect`], which gave `rect`.
+pub fn popover_origin(anchor: (f64, f64, f64, f64), rect: (f64, f64, f64, f64)) -> (f64, bool) {
+    let ((ax, ay, aw, ah), (x, y, w, h)) = (anchor, rect);
+    // Not in the round corner.
+    let along = (ax + aw / 2.0 - x).clamp(24.0_f64.min(w / 2.0), (w - 24.0).max(w / 2.0));
+    (along.round(), ay + ah / 2.0 > y + h / 2.0)
+}
+
 /// Where a menu bar popover hangs when there is no icon to hang from (opened by its key with the icon hidden or absent): the
 /// corner of `work_area` where `os` keeps its icons. A point, for [`popover_rect`] to clamp inside the screen.
 pub fn corner_anchor(work_area: MonitorRect, os: mini_host::os::Os) -> (f64, f64, f64, f64) {
@@ -725,6 +734,15 @@ pub fn kept_rect(at: (f64, f64), (w, h): (f64, f64), work_areas: &[MonitorRect])
 mod tests {
     use super::*;
 
+    /// Windows: the icon is in the taskbar at the bottom of a 1920 x 1080 screen, and what is left above it is 1032 high.
+    #[test]
+    fn the_popover_stays_above_a_taskbar_at_the_bottom() {
+        let icon = (1700.0, 1040.0, 24.0, 40.0);
+        let (x, y, w, h) = popover_rect(icon, (0.0, 0.0, 1920.0, 1032.0), 360.0, 480.0);
+        assert!(y + h <= 1032.0, "it would cover the icon that was pressed: {y} + {h}");
+        assert!(x + w <= 1920.0 && x > 1400.0, "near the icon: {x}");
+    }
+
     #[test]
     fn a_kept_window_comes_back_where_it_was_left_while_that_screen_is_there() {
         let screens: [MonitorRect; 2] = [(0.0, 25.0, 1440.0, 875.0), (1440.0, 0.0, 1920.0, 1080.0)];
@@ -733,6 +751,17 @@ mod tests {
         assert_eq!(kept_rect((2000.0, 700.0), (360.0, 380.0), &screens), Some((2000.0, 692.0, 360.0, 380.0)), "on the second screen");
         assert_eq!(kept_rect((2000.0, 700.0), (360.0, 380.0), &screens[..1]), None, "that screen was unplugged");
         assert_eq!(kept_rect((-300.0, 100.0), (360.0, 380.0), &screens), None);
+    }
+
+    #[test]
+    fn the_popover_comes_out_of_its_icon_whichever_edge_that_is_on() {
+        let mac: MonitorRect = (0.0, 25.0, 1440.0, 875.0);
+        let icon = (900.0, 0.0, 24.0, 24.0);
+        assert_eq!(popover_origin(icon, popover_rect(icon, mac, 360.0, 380.0)), (180.0, false), "in the middle of the upper edge");
+        let last = (1410.0, 0.0, 24.0, 24.0);
+        assert_eq!(popover_origin(last, popover_rect(last, mac, 360.0, 380.0)), (336.0, false), "at the edge of the screen, clear of the corner");
+        let taskbar = (1300.0, 1045.0, 24.0, 24.0);
+        assert_eq!(popover_origin(taskbar, popover_rect(taskbar, (0.0, 0.0, 1920.0, 1040.0), 360.0, 380.0)), (180.0, true), "out of the taskbar");
     }
 
     #[test]

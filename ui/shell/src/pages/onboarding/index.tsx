@@ -38,7 +38,7 @@ import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../lib
 import { ChoiceGroup } from "../settings/SettingsUi";
 import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
-import { keychainWord, needsRecovery } from "./recoveryModel";
+import { keyKeeper, needsRecovery } from "./recoveryModel";
 import { labBackdrop } from "../../state/labSignals";
 import { RequiredAppsReadiness } from "./RequiredAppsReadiness";
 import { LookPicker, OnboardingBackdrop } from "./Backdrop";
@@ -811,7 +811,7 @@ export function ModelStep(c: Ctx) {
       <span class="onb-tile" aria-hidden="true"><Icon name={icon} size={15} /></span>
       <span class="onb-detect-tx"><b>{title}</b><span class="muted onb-desc">{sub}</span></span>
       {done ? <span class="onb-ready"><SwapIcon k="ok" name="check" /><span>Connected</span></span>
-        : <button type="button" class="btn primary sm onb-act onb-press" onClick={() => void connect(a)} disabled={!!linking} aria-label={`Connect ${title}`}>{linking === k ? <><Spinner size={11} color="var(--on-accent)" />Connecting…</> : "Connect"}</button>}
+        : <button type="button" class="btn primary sm onb-act onb-press" onClick={() => void connect(a)} disabled={!!linking} aria-label={linking === k ? `Connecting ${title}…` : `Connect ${title}`}>{linking === k ? <><Spinner size={11} color="var(--on-accent)" />Connecting…</> : "Connect"}</button>}
     </div>
   );
   return (
@@ -838,7 +838,7 @@ export function ModelStep(c: Ctx) {
                   <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
                   {kinds.has(p.value) ? <Pill kind="ok" dot>Connected</Pill>
                     : open?.kind === p.value ? null
-                    : <Button size="sm" onClick={() => { setErrs({}); act.setError(undefined); setOpen({ kind: p.value, baseUrl: p.defaultUrl ?? "", apiKey: "", models: p.sample }); }}>{p.value === "ollama" ? "Add local" : "Add key"}</Button>}
+                    : <Button size="sm" label={`${p.value === "ollama" ? "Add local" : "Add key"} for ${p.label}`} onClick={() => { setErrs({}); act.setError(undefined); setOpen({ kind: p.value, baseUrl: p.defaultUrl ?? "", apiKey: "", models: p.sample }); }}>{p.value === "ollama" ? "Add local" : "Add key"}</Button>}
                 </div>
                 {open?.kind === p.value && (
                   <div class="onb-provform">
@@ -1302,7 +1302,7 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
         {!saved && <span class="muted">· recommended</span>}
       </button>
       {open && (
-        <Dialog title="Save your recovery key" sub={`Your chats, terminal text and browsing history are encrypted on this computer. This key opens them if the ${keychainWord()} ever fails.`} width={560} onClose={() => setOpen(false)}
+        <Dialog title="Save your recovery key" sub={`Your chats, terminal text and browsing history are encrypted on this computer. This key opens them if ${keyKeeper().the} ever fails.`} width={560} onClose={() => setOpen(false)}
           footer={<><Button onClick={() => setOpen(false)} disabled={act.busy}>Later</Button><Button kind="primary" onClick={() => void confirm()} disabled={!ready || act.busy}>{act.busy ? "Saving…" : "Done"}</Button></>}>
           <RecoveryBody toast={(m) => toast(m)} onReady={setReady} />
           <ErrorNote error={act.error} />

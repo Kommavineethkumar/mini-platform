@@ -114,10 +114,8 @@
 .bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
 .bd-app:hover { background-color: var(--hover); }
 .bd-app-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: pointer; }
-.bd-app-mark { width: var(--sp-8); height: var(--sp-8); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-in); background: var(--fill2); color: var(--ink); font-weight: var(--fw-semibold); }
-.bd-app-mark.own { background: color-mix(in srgb, var(--app-accent) 14%, transparent); color: color-mix(in srgb, var(--app-accent) 72%, var(--ink)); }
-/* On a dark card the app's own (light) colour needs more of itself in the tile and more ink in the mark to be seen. */
-.dark .bd-app-mark.own { background: color-mix(in srgb, var(--app-accent) 34%, transparent); color: color-mix(in srgb, var(--app-accent) 35%, var(--ink)); }
+/* The app's icon, as Mini shows it (core/appIcon.ts): a picture with its own ground, so it is the same in light and dark. */
+.bd-face { flex: none; display: block; -webkit-user-drag: none; }
 .bd-app-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 /* A long name wraps to a second line before it is cut: the name is how the person finds the app. */
 .bd-app-name { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
@@ -128,9 +126,7 @@
 .bd-app-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
 .bd-app-new, .bd-app-in { color: var(--ink); }
 .bd-app-now { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); }
-.bd-app-rename { flex: 1; min-width: 0; margin: var(--sp-1); }
 /* While its name is edited a card keeps its mark where it was, so it still looks like the same app. */
-.bd-app:has(> .bd-app-rename) > .bd-app-mark { margin-left: var(--sp-1); }
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
 .bd-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 /* The chat's side padding matches the stage beside it (.bd-work-stage), so the two columns line up. */
@@ -228,9 +224,9 @@
 .bd-work-name { min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 /* The app name reads as a title until pressed; then it is a field of the same size. */
 .bd-work-h { display: flex; min-width: 0; margin: 0; font: inherit; }
-button.bd-work-name { flex: 0 1 auto; padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: text; }
+button.bd-work-name { display: flex; align-items: center; gap: var(--sp-15); flex: 0 1 auto; padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: pointer; }
+button.bd-work-name > .ell { min-width: 0; }
 button.bd-work-name:hover { background: var(--hover); }
-.bd-work-name-in { flex: 0 1 320px; }
 /* "For developers" over the More menu's last rows (the menu is in a portal, so this is not under .bd). */
 .bd-menu-cap { padding: var(--sp-1) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
 .bd-last > summary { padding: var(--sp-15) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
@@ -395,9 +391,11 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); font-size: var(--fs-sm); line-height: 1.5; }
 .bd-pub p { margin: 0; }
 .bd-pub-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.bd-pub { position: relative; }
+.bd-pub-name { position: absolute; top: var(--sp-3); right: var(--sp-2); }
+.bd-pub:has(> .bd-pub-name) > .bd-pub-head { padding-right: 68px; }
 .bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
 /* The panel is outside .bd, where --r-in has no value. */
-.bd-pub .bd-app-mark { border-radius: var(--r-sm); }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
 .bd-pub-act .btn, .bd-pub-share .btn { justify-content: center; }
@@ -467,6 +465,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
   /* The tool row scrolls sideways here; an end that hides more tools fades, so the row reads as scrollable. */
   .bd nav.bd-side { scrollbar-width: none; }
   .bd-side::-webkit-scrollbar { display: none; }
+  :root[data-platform="windows"] .bd-side { scrollbar-width: none; } /* the kit's thin-bar rule for every element weighs more than one class */
   .bd-side[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); }
   .bd-side[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); }
   .bd-side[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); }
@@ -900,6 +899,17 @@ select.inp { padding-right: var(--sp-2); }
 .bd-look-any input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .bd-look-any:focus-within { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
 .bd-look-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+/* Name and icon (ui/NameIcon.tsx): the icon as it will be beside its name, then a colour and a symbol. */
+.bd-name { display: flex; flex-direction: column; gap: var(--sp-4); }
+.bd-name-top { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.bd-name-top > .bd-face { margin-top: var(--sp-1); }
+.bd-name .bd-look-swatches { justify-content: flex-start; gap: var(--sp-2); }
+.bd-name-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: var(--sp-05); max-height: 214px; overflow-y: auto; padding: var(--sp-05); }
+.bd-name-glyph { display: grid; place-items: center; aspect-ratio: 1; padding: 0; border: 1px solid transparent; border-radius: var(--r-in); background: none; color: var(--ink2, var(--ink)); cursor: pointer; font-size: var(--fs-sm); }
+.bd-name-glyph:hover { background: var(--hover); }
+.bd-name-glyph[aria-pressed="true"] { border-color: var(--accent); background: var(--fill2); color: var(--ink); }
+.bd-name-glyph:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: calc(-1 * var(--sp-05)); }
+.bd-about-id { display: flex; align-items: center; gap: var(--sp-3); }
 .bd-look-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
 /* Try another way (Labs): the question before a copy. */
 .bd-another-from { margin: 0 0 var(--sp-3); }

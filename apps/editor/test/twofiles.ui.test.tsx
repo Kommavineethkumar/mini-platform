@@ -40,7 +40,7 @@ const open = async (name: string) => {
   await vi.waitFor(() => expect(front()).toBe(name), slow);
   await blur();
 };
-const front = () => root.querySelector('.tabs [aria-selected="true"]')?.getAttribute("title");
+const front = () => root.querySelector('.tabs [data-on="true"]')?.getAttribute("title");
 const viewIn = (q: string) => { const el = root.querySelector<HTMLElement>(`${q} .cm-editor`); return el && EditorView.findFromDOM(el); };
 const editor = () => { const v = viewIn(".cm-host"); if (!v) throw new Error("no editor"); return v; };
 const side = () => root.querySelector<HTMLElement>(".two-page");

@@ -74,38 +74,6 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .omni-ind.sec-insecure { color: var(--warn-ink); background: var(--warn-wash); }
 .omni-warn { font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .omni-tag { flex: none; }
-/* Labs, Engine as a lens (browse.html#engine-lens): the ring's colour says which engine draws the tab. Peer hues, so each reads in
-   light, dark and high contrast: green Built-in, blue WebKit, orange Chromium. */
-.lens-builtin { --lens: var(--peer-2); }
-.lens-webkit { --lens: var(--peer-1); }
-.lens-chromium { --lens: var(--peer-0); }
-.omni-field.lens { box-shadow: 0 0 0 var(--bw-strong) var(--lens); }
-.omni-field.lens:hover { box-shadow: 0 0 0 var(--bw-strong) var(--lens); background: var(--fill2); }
-/* The private and agent outlines stay inside the ring, so the ring never hides who holds the tab. */
-.omni-field.lens.private { box-shadow: 0 0 0 var(--bw-strong) var(--lens), inset 0 0 0 1px var(--private); }
-.omni-field.lens.agent { box-shadow: 0 0 0 var(--bw-strong) var(--lens), inset 0 0 0 1px var(--agent-line); }
-.omni-field.lens.focused, .omni-field.lens:focus-within { box-shadow: 0 0 0 var(--bw-strong) var(--lens), 0 0 0 var(--sp-1) var(--hover); }
-.omni-field.lens-turn { animation: lens-turn var(--dur-slow) var(--ease); }
-@keyframes lens-turn { from { box-shadow: 0 0 0 var(--bw-strong) var(--lens), 0 0 0 var(--bw-strong) var(--lens); } to { box-shadow: 0 0 0 var(--bw-strong) var(--lens), 0 0 0 var(--sp-3) transparent; } }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .omni-field.lens-turn { animation: none; } }
-.omni-lens { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; background: color-mix(in srgb, var(--lens) 14%, transparent); color: var(--ink); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); padding: 0 var(--sp-15); height: 20px; border-radius: var(--c-chip-r, var(--r-pill)); cursor: pointer; }
-.omni-lens:hover { background: color-mix(in srgb, var(--lens) 24%, transparent); }
-.omni-lens:focus-visible { outline: var(--bw-strong) solid var(--lens); outline-offset: 1px; }
-.lens-dot { display: block; flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--lens); }
-.lens-rule { color: var(--muted); font-weight: var(--fw-regular); }
-.lens-panel { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-2); }
-.lens-panel p { margin: 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); line-height: var(--lh); }
-.lens-panel .lens-why b { color: var(--ink); font-weight: var(--fw-semibold); }
-.lens-opts { display: flex; gap: var(--sp-15); flex-wrap: wrap; padding: 0 var(--sp-2); }
-.lens-opt { flex: 1 1 0; min-width: 0; display: grid; justify-items: center; gap: var(--sp-05); padding: var(--sp-2) var(--sp-1); border: var(--bw) solid var(--hair2); border-radius: var(--c-tile-r, var(--r-md)); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.lens-opt .lens-dot { width: 22px; height: 22px; background: transparent; border: var(--bw-heavy) solid var(--lens); box-shadow: inset 0 0 0 var(--bw-heavy) var(--raised), inset 0 0 0 var(--sp-2) color-mix(in srgb, var(--lens) 35%, transparent); }
-.lens-opt small { font-size: var(--fs-micro); color: var(--muted); }
-.lens-opt:hover:not([aria-disabled="true"]) { border-color: var(--lens); }
-.lens-opt[aria-pressed="true"] { border-color: var(--lens); background: color-mix(in srgb, var(--lens) 12%, var(--raised)); cursor: default; }
-.lens-opt[aria-disabled="true"]:not([aria-pressed="true"]) { opacity: var(--op-disabled); cursor: default; }
-.lens-opt:focus-visible { outline: var(--bw-strong) solid var(--lens); outline-offset: 1px; }
-.lens-site { padding: 0 var(--sp-2); }
-.lens-foot { display: flex; justify-content: flex-end; padding: 0 var(--sp-15); }
 .sug { position: absolute; left: 0; right: 0; top: 32px; z-index: 36; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); border: 1px solid var(--hair2); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: 5px; min-width: min(320px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
 .sug.muted { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
 .sug-foot { display: flex; gap: var(--sp-35); padding: var(--sp-15) var(--sp-2) 3px; margin-top: var(--sp-1); border-top: 1px solid var(--hair); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); flex-wrap: wrap; }
@@ -342,6 +310,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .int-in { max-width: 820px; margin: 0 auto; padding: var(--sp-5) var(--sp-6) var(--sp-8); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-3); }
 .int-in > p, .int-in > div > p[role] { margin: 0; }
 .int-in > div:has(> p[role="alert"]) { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
+/* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
+.hist-rows { list-style-type: ""; margin: 0; padding: 0; }
 .hist-row { display: flex; align-items: center; gap: var(--sp-25); height: 34px; padding: 0 var(--sp-2); border-radius: var(--c-row-r, 7px); }
 .hist-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .hist-row .time { width: 58px; /* style-ok: "12:38 PM" */ flex: none; text-align: end; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
@@ -425,6 +395,10 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
    would be pale grey on white. The dark paper does the same the other way round through the kit's own .dark. */
 .dark .reader:not(.dark) { color-scheme: light; --ground: #fafafb; --side: #f2f2f3; --raised: #fff; --field: #fff; --pill: #fff; --ink: #111216; --ink2: #24262d; --muted: #545663; --faint: #636572; --ink-fill: #111216; --on-ink: #fff; --link: #1f5fd1; --hair: rgba(0,0,0,.10); --hair2: rgba(0,0,0,.16); --hair3: rgba(0,0,0,.24); --fill: rgba(0,0,0,.035); --fill2: rgba(0,0,0,.055); --press: rgba(0,0,0,.065); --hover: rgba(0,0,0,.035); --sel: rgba(0,0,0,.06); --highlight: transparent; --pill-shadow: 0 0 0 1px rgba(0,0,0,.14), 0 1px 1.5px rgba(0,0,0,.07); --card-shadow: 0 0 0 .5px rgba(0,0,0,.16), 0 1px 2px rgba(0,0,0,.06); --pop-shadow: 0 0 0 .5px rgba(0,0,0,.15), 0 2px 6px rgba(0,0,0,.05), 0 22px 56px -16px rgba(0,0,0,.26); } /* style-ok: the kit's light values, for paper that stays light in either theme */
 .dark .reader:not(.dark) .mini-seg .thumb { background: var(--raised); }
+/* A link in the article: the paper's own link ink, underlined, so it is not told by colour alone. */
+.reader-link { color: var(--reader-link); text-decoration: underline; text-decoration-thickness: from-font; text-underline-offset: .15em; cursor: pointer; border-radius: var(--r-2xs); } /* style-ok: grows with the article size */
+.reader-link:hover { text-decoration-thickness: 2px; }
+.reader-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .reader .cap { color: var(--reader-soft); }
 .reader .ib.mini-ib, .reader .ib.mini-ib:hover:not(:disabled) { color: inherit; }
 .reader .ib.mini-ib:hover:not(:disabled) { background-color: color-mix(in srgb, currentColor 10%, transparent); }
@@ -533,7 +507,6 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .eng-canvas { width: 100%; height: 100%; position: absolute; left: 0; top: 0; display: block; outline: none; cursor: default; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .eng-ime { position: absolute; left: 0; top: 0; width: 2px; height: 2px; padding: 0; margin: 0; border: 0; opacity: 0; font-size: var(--fs-lg); resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; pointer-events: none; }
 .eng-note { flex: none; display: flex; gap: var(--sp-2); align-items: center; padding: 5px var(--sp-3); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); background: var(--wash); border-top: 1px solid var(--hair); }
-.omni-eng { font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-medium); flex: none; padding: 1px var(--sp-15); border-radius: var(--c-badge-r, 5px); background: var(--c-badge-c, var(--fill2)); }
 
 .start.private .start-title { color: var(--private); }
 
@@ -657,8 +630,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .agent-bar .sub { white-space: normal; }
   .agent-bar .err { max-width: 100%; }
   .agent-bar .ab-actions { flex-basis: 100%; justify-content: flex-end; }
-  .omni-warn, .omni-eng { display: none; }
-  /* The question keeps the first line to itself; its answers sit under it at the end, not squeezed beside a thin column of words. */
+  .omni-warn,   /* The question keeps the first line to itself; its answers sit under it at the end, not squeezed beside a thin column of words. */
   .prompt-bar { flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15) var(--sp-2); padding-block: var(--sp-2); }
   .prompt-bar > .prompt-t { flex: 1 1 calc(100% - var(--sp-10)); }
   .prompt-bar > .prompt-rem { margin-right: auto; }
@@ -678,7 +650,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 }
 @media (forced-colors: active) {
   :is(.qtile, .start-search, .start-shield, .start-scopes, .omni-field, .site-badge, .br-chip[aria-selected="true"]) { border: 1px solid CanvasText; }
-  :is(.start-scope[aria-checked="true"], .dl-chip[aria-pressed="true"], .lens-opt[aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  :is(.start-scope[aria-checked="true"], .dl-chip[aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is(.tb-dot, .dl-bar span) { background: Highlight; }
   .dl-bar { background: GrayText; }
 }

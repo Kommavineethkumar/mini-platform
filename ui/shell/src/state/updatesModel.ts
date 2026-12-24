@@ -79,7 +79,8 @@ export function errorChip(o: Pick<UpdateOffer, "to">, failure?: string, fromHost
 export const UPDATED_FOR_MS = 10 * 60_000;
 
 /** A successful update this session, by app id: the versions it moved between and when. */
-export interface RecentUpdate { from?: string; to: string; at: number }
+export interface RecentUpdate { from?: string; to: string; at: number;
+  /** Where it was updated (account, organisation, workspace, project), until the app list there shows the new version. */ place?: string }
 
 /**
  * The line under an app's name on a Library card or Updates row (portal.html, flow LIB-08): a version-neutral running message, "Update failed · Retry" with "You are still on 0.9.2." after a failed try, and "Updated" for a

@@ -26,7 +26,7 @@ export function Page({ children, ownFocus }: { children?: ComponentChildren; /**
 /** Scrolling content column. */
 export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }: { children?: ComponentChildren; max?: number; pad?: string; gap?: number }) {
   return (
-    <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+    <div data-page-scroll="" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
       <div style={{ maxWidth: max, margin: "0 auto", padding: pad, display: "flex", flexDirection: "column", gap }}>{children}</div>
     </div>
   );
@@ -602,9 +602,9 @@ export function Chips({ items }: { items: string[] }) {
   return <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>{items.map((s) => <Chip>{s}</Chip>)}</div>;
 }
 
-/** Caption row used above grouped lists. */
+/** Caption row used above grouped lists: a heading, so a screen reader can jump between the parts of a long sheet. */
 export function Cap({ children }: { children?: ComponentChildren }) {
-  return <div class="cap" style={{ marginBottom: "var(--sp-05)" }}>{children}</div>;
+  return <h3 class="cap" style={{ margin: "0 0 var(--sp-05)" }}>{children}</h3>;
 }
 
 export function ConfirmDialog(props: {

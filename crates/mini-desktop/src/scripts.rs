@@ -463,6 +463,11 @@ pub fn window_key_script(on: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey({on})")
 }
 
+/// The window was maximized (`true`) or restored (`false`), on Windows: `window.__MINI_SHELL__.maximized(on)`.
+pub fn maximized_script(on: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.maximized && window.__MINI_SHELL__.maximized({on})")
+}
+
 /// The window entered (`true`) or left full screen: `window.__MINI_SHELL__.fullScreen(on)`.
 /// Linux: the desktop's accent colour (`#rrggbb`, or `null` when it has none), which the shell shows as its System accent.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -481,9 +486,13 @@ pub fn island_shape_script(notch: bool, safe_top: f64, expanded: bool) -> String
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.islandShape && window.__MINI_SHELL__.islandShape({})", js_json(&msg))
 }
 
-/// Tell the menu bar window whether it is on screen, whether it stays open by itself (`kept`), and the latest background snapshot.
-pub fn menubar_shown_script(shown: bool, kept: bool, snapshot: &Value) -> String {
-    let msg = json!({ "shown": shown, "kept": kept, "snapshot": snapshot });
+/// Tell the menu bar window whether it is on screen, whether it stays open by itself (`kept`), the latest background snapshot, and
+/// the point it unfolds from (`crate::window_state::popover_origin`), if it is to.
+pub fn menubar_shown_script(shown: bool, kept: bool, snapshot: &Value, unfold: Option<(f64, bool)>) -> String {
+    let mut msg = json!({ "shown": shown, "kept": kept, "snapshot": snapshot });
+    if let Some((x, below)) = unfold {
+        msg["unfold"] = json!({ "x": x, "below": below });
+    }
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarShown && window.__MINI_SHELL__.menubarShown({})", js_json(&msg))
 }
 
@@ -943,6 +952,8 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn full_screen_is_a_guarded_call_with_a_boolean() {
         assert_eq!(full_screen_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(true)");
+        assert_eq!(maximized_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.maximized && window.__MINI_SHELL__.maximized(true)");
+        assert_eq!(maximized_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.maximized && window.__MINI_SHELL__.maximized(false)");
         assert_eq!(window_key_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(true)");
         assert_eq!(window_key_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(false)");
         assert_eq!(full_screen_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(false)");
@@ -1211,7 +1222,9 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(cb.contains("clipboardHistory([") && !cb.contains('\u{2029}'));
         let apps = system_apps_script(&json!([{"name": "Safari", "path": "/Applications/Safari.app", "category": "Applications"}]));
         assert!(apps.contains("systemApps([") && apps.contains("\"Safari\""));
-        let mb = menubar_shown_script(true, true, &json!({"locked": false}));
+        let mb = menubar_shown_script(true, true, &json!({"locked": false}), None);
+        assert!(!mb.contains("unfold"));
+        assert!(menubar_shown_script(true, false, &json!({}), Some((180.0, true))).contains(r#""unfold":{"below":true,"x":180.0}"#));
         assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true") && mb.contains("\"kept\":true"));
         let cmd = app_menu_command_script("newTab");
         assert_eq!(cmd, "window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand(\"newTab\")");

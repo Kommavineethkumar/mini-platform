@@ -967,14 +967,14 @@ button.mb-stat:hover {
   animation: mb-rise var(--dur-slow) var(--ease) backwards;
 }
 
-.mb-pop.is-open .mb-flow > :nth-child(1) { animation-delay: calc(2 * var(--t-stagger)); }
-.mb-pop.is-open .mb-flow > :nth-child(2) { animation-delay: calc(4 * var(--t-stagger)); }
-.mb-pop.is-open .mb-flow > :nth-child(3) { animation-delay: calc(6 * var(--t-stagger)); }
-.mb-pop.is-open .mb-flow > :nth-child(4) { animation-delay: calc(8 * var(--t-stagger)); }
-.mb-pop.is-open .mb-flow > :nth-child(n + 5) { animation-delay: calc(10 * var(--t-stagger)); }
-.mb-pop.is-open .mb-locked-card { animation-delay: calc(2 * var(--t-stagger)); }
-.mb-pop.is-open .mb-sec > :nth-child(3) { animation-delay: calc(3 * var(--t-stagger)); }
-.mb-pop.is-open .mb-sec > :nth-child(n + 4) { animation-delay: calc(6 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(1) { animation-delay: calc(var(--mb-wait, 0ms) + 2 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(2) { animation-delay: calc(var(--mb-wait, 0ms) + 4 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(3) { animation-delay: calc(var(--mb-wait, 0ms) + 6 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(4) { animation-delay: calc(var(--mb-wait, 0ms) + 8 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(n + 5) { animation-delay: calc(var(--mb-wait, 0ms) + 10 * var(--t-stagger)); }
+.mb-pop.is-open .mb-locked-card { animation-delay: calc(var(--mb-wait, 0ms) + 2 * var(--t-stagger)); }
+.mb-pop.is-open .mb-sec > :nth-child(3) { animation-delay: calc(var(--mb-wait, 0ms) + 3 * var(--t-stagger)); }
+.mb-pop.is-open .mb-sec > :nth-child(n + 4) { animation-delay: calc(var(--mb-wait, 0ms) + 6 * var(--t-stagger)); }
 
 .mb-pop:not(.is-open) * { animation: none; }
 
