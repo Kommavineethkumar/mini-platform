@@ -72,9 +72,11 @@ describe("shell group and tile surfaces read the look", () => {
   it("an open Labs group's name is filled as its card, over solid ground, so the rows under it never show through", () => {
     const all = declarations(current(SETTINGS));
     const card = all.find((d) => d.ctx === "" && d.selector === ".set-group" && d.prop === "background");
-    const name = all.filter((d) => d.ctx === "" && d.selector === ".lab-group[open] > summary" && d.prop === "background").map((d) => squash(d.value));
+    const fill = (selector: string) => all.filter((d) => d.ctx === "" && d.selector === selector && d.prop === "background").map((d) => squash(d.value));
+    // Two layers, so a look's group fill is read whole: the solid ground, and the card's fill drawn over it and under the name.
+    expect(fill(".lab-group[open] > summary")).toEqual(["var(--ground-solid)"]);
     // Not `inherit`: a summary sits in a slot the browser makes, which has no background to pass on.
-    expect(name).toEqual([squash(`linear-gradient(${card?.value} 0 0) var(--ground-solid)`)]);
+    expect(fill(".lab-group[open] > summary::after")).toEqual([squash(card?.value ?? "")]);
   });
 
   it("the launcher tile that draws an app's own icon stays transparent and flat whatever the look says", () => {
