@@ -3,7 +3,8 @@
 .chg { display: flex; flex-direction: column; gap: var(--sp-2); }
 .chg-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); }
 .chg-said:empty { display: none; }
-.chg-list { margin: 0; padding: 0; list-style: none; }
+/* Positioned for the copy of a row that leaves: the line above comes a moment later and slides the list. */
+.chg-list { position: relative; margin: 0; padding: 0; list-style: none; }
 .chg-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair-0); }
 .chg-row:first-child { border-top: 0; }
 .chg-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); overflow-wrap: anywhere; }

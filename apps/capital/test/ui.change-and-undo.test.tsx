@@ -322,3 +322,58 @@ it("moves what a press changed: the hour that goes, the close-out that comes, an
     expect(moved).toContain("review");
   } finally { delete proto.animate; at.mockRestore(); }
 });
+
+const titled = (label: string) => [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith(label))?.querySelector("input") ?? host.querySelector<HTMLInputElement>('.plan-form input');
+const kept = () => [...store].filter(([k]) => k.startsWith("capital.backlog.")).map(([, v]) => v as { title: string; minutes: number });
+const typeIn = (el: HTMLInputElement | null | undefined, value: string) => act(async () => { if (!el) throw new Error("Missing field"); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+const minutes = () => host.querySelector<HTMLInputElement>('.plan-form input[type="number"]');
+
+it("lets the minutes be emptied and typed again, and asks for them when they are missing", async () => {
+  await open();
+  await press("Backlog");
+  await typeIn(titled("Title"), "Read the paper");
+  await typeIn(minutes(), "");
+  expect(minutes()?.value).toBe("");
+  await submit("Add to backlog");
+  expect(kept()).toEqual([]);
+  expect(host.textContent).toContain("Say how many minutes.");
+  expect(document.activeElement).toBe(minutes());
+  await typeIn(minutes(), "45");
+  expect(host.textContent).not.toContain("Say how many minutes.");
+  await submit("Add to backlog");
+  expect(kept()).toMatchObject([{ title: "Read the paper", minutes: 45 }]);
+  await press("More for Read the paper"); await press("Edit");
+  const edit = () => host.querySelector<HTMLInputElement>('article input[type="number"]');
+  await typeIn(edit(), "");
+  expect(edit()?.value).toBe("");
+  await submit("Save");
+  expect(host.querySelector("article")?.textContent).toContain("Say how many minutes.");
+  await typeIn(edit(), "30"); await submit("Save");
+  expect(kept()).toMatchObject([{ minutes: 30 }]);
+});
+
+it("says so when what was added is not in sight because of the search", async () => {
+  await open();
+  await press("Backlog");
+  await typeIn(titled("Title"), "Read the paper"); await submit("Add to backlog");
+  expect(document.body.textContent).not.toContain("hides it here");
+  await typeIn(host.querySelector<HTMLInputElement>('input[type="search"]'), "paper");
+  await typeIn(titled("Title"), "Call Priya"); await submit("Add to backlog");
+  expect(rows()).toEqual(["Read the paper"]);
+  expect(document.body.textContent).toContain("Added “Call Priya”. The search hides it here");
+  await typeIn(titled("Title"), "Paper clips"); await submit("Add to backlog");
+  expect(rows()).toHaveLength(2);
+});
+
+it("makes a change once when its button is pressed twice", async () => {
+  await open();
+  await press("Backlog");
+  await typeIn(titled("Title"), "Read the paper");
+  const form = named("Add to backlog")?.closest("form");
+  await act(async () => { for (let i = 0; i < 2; i++) form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await settle();
+  expect(kept()).toHaveLength(1);
+  // The same words later are another one.
+  await typeIn(titled("Title"), "Read the paper"); await submit("Add to backlog");
+  expect(kept()).toHaveLength(2);
+});

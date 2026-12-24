@@ -13,7 +13,7 @@ export const APP = {
   people: { id: MINI.keepintouch, name: "Keep in touch" },
   flashcards: { id: MINI.flashcards, name: "Flashcards" }, cookbook: { id: MINI.cookbook, name: "Cookbook" },
   belongings: { id: MINI.belongings, name: "Belongings" }, bills: { id: MINI.bills, name: "Bills" },
-  trips: { id: MINI.trips, name: "Trips" }, sharedcosts: { id: MINI.sharedcosts, name: "Shared costs" },
+  tables: { id: MINI.tables, name: "Tables" }, trips: { id: MINI.trips, name: "Trips" }, sharedcosts: { id: MINI.sharedcosts, name: "Shared costs" },
   habits: { id: MINI.habits, name: "Habits" }, chores: { id: MINI.chores, name: "Chores" },
 } as const;
 export type AppKey = keyof typeof APP;
@@ -66,7 +66,8 @@ export function wordsFor(f: Found & { count?: number; unreadable?: true }): File
     picture: () => ({ icon: "image", what: "Picture", places: [JUST_KEEP] }),
     code: () => ({ icon: "code", what: "Text file", places: [keep("editor"), JUST_KEEP] }),
     package: () => ({ icon: "box", what: "Mini app", places: [{ id: "package", will: "Mini shows what it asks for before it is added.", verb: "Continue" }] }),
-    sheet: () => ({ icon: "columns", what: "Spreadsheet. Mini can't open it yet; saved as CSV, it opens as a table", places: [JUST_KEEP] }),
+    sheet: () => (f.old ? { icon: "columns", what: "Spreadsheet of a kind Mini can't open; saved as .xlsx or CSV, it opens in Tables", places: [JUST_KEEP] }
+      : { icon: "columns", what: "Spreadsheet", places: [keep("tables"), JUST_KEEP] }),
     folder: () => ({ icon: "folder", what: "Folder", places: [{ id: "workspace", will: "A folder becomes a workspace: you type where it is, and Files, Editor and Terminal start there.", verb: "Make a workspace" }] }),
     other: () => ({ icon: "file", what: "Mini has no app for this kind of file", places: [JUST_KEEP] }),
     empty: () => ({ icon: "file", what: "This file is empty, so there is nothing to bring in.", places: [] }),

@@ -1,6 +1,6 @@
-// Look again (Labs, browse.html#look-again): the page-text snapshot store (first step) and the diff (second step).
+// Look again (browse.html#look-again): the page-text snapshot store (first step) and the diff (second step).
 //
-// With the Browser's Labs switch `labsLookAgain` on, the Browser keeps the Reader-extracted text of the pages you visit on this
+// With the Browser's setting `labsLookAgain` on, the Browser keeps the Reader-extracted text of the pages you visit on this
 // device for 30 days: per page (normalised address, per profile) the latest text and the one before it, so the next step can
 // show what changed. Private tabs, agent tabs, pages that are not http(s), pages that look like a sign-in and sites on the
 // never-store list (built in: mail, sign-in, banking and health hosts; plus the person's own "Never keep this site") are never

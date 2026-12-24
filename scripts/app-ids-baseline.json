@@ -98,7 +98,6 @@
   "ui/shell/src/state/engineActions.ts": 1,
   "ui/shell/src/state/fifteen.ts": 1,
   "ui/shell/src/state/focusDimModel.ts": 1,
-  "ui/shell/src/state/frames.ts": 2,
   "ui/shell/src/state/gravityFront.ts": 1,
   "ui/shell/src/state/gravityFrontMsg.ts": 2,
   "ui/shell/src/state/gravityPlacePaneMsg.ts": 3,

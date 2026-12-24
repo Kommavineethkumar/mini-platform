@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.94.0",
-    "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
-    "size": 3144686,
+    "version": "1.96.0",
+    "sha256": "25d1da7fb6c353e851dde8106eecae7be6357982ed72d16365f08b821d3405d8",
+    "size": 3051302,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.94.0",
+      "version": "1.96.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -6220,6 +6220,13 @@
           "default": false
         },
         {
+          "key": "afterRestart",
+          "type": "boolean",
+          "title": "Go on after Mini was closed",
+          "description": "A job that was cut off goes on by itself when the Agent opens again. A step that may already have happened is never repeated without asking you.",
+          "default": true
+        },
+        {
           "key": "maxConcurrentRuns",
           "type": "number",
           "title": "Runs at once",
@@ -9029,14 +9036,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.22.0",
-    "sha256": "e4001373b1881eaef69b20c9fd10db6ff297c4593deb2494cc14748219550831",
-    "size": 360324,
+    "version": "0.23.0",
+    "sha256": "45fd7876b7a9e124bd303712aaa7afe6289f11bc97713abea0b8faa8aea701b6",
+    "size": 364893,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.22.0",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12483,14 +12490,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.28.0",
-    "sha256": "3e4102d8606491f151e2fd6dc4772169f99866ea200b93f00f2b1da7c23baf55",
-    "size": 377902,
+    "version": "0.29.0",
+    "sha256": "cbdd8527943aa77f6fc4f357e4b7b1569d0b549a3ce33e375235bf729ec24e79",
+    "size": 384511,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.28.0",
+      "version": "0.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19729,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.88.0",
-    "sha256": "ef6272c8d286a9755d5b118350024ff5c3e6055a457cac6391e6288dac08ff35",
-    "size": 1727451,
+    "version": "1.92.1",
+    "sha256": "3ff26feb0aaeeb273528125a045ee16f0b8c8ffbcfd80eb90650b5358227213a",
+    "size": 1808346,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.88.0",
+      "version": "1.92.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24869,6 +24876,52 @@
           "handler": "ui"
         },
         {
+          "id": "browser.tabs.groupBack.v1",
+          "title": "Back to where this group came from",
+          "description": "Opens the note, event or other thing the tab group in front was opened from, in the app it is in (Labs, Open links together). It hands back nothing about it. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens what this tab group was opened from"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.page.use.v1",
+          "title": "Add from this page…",
+          "description": "Opens a list of what Mini recognises on the page in front: events, recipes, people, addresses and tables, each with a button that hands it to the app that keeps it (Labs, Add from a page). It hands back nothing about the page. Not in the assistant's tabs. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens the list of what is on the page"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
           "id": "browser.tabs.pageSet.v1",
           "title": "Open pages at a set time",
           "description": "Opens the dialog that asks when the pages of the tab group in front, or tabs of your choice, should open by themselves, such as every weekday at 9:00. It changes nothing before you press Set time, and hands back nothing about any page. Only a person can run this, from the command bar.",
@@ -25898,6 +25951,11 @@
             "http",
             "https"
           ]
+        },
+        {
+          "intent": "open.links",
+          "title": "Open links together",
+          "view": "main"
         }
       ],
       "capabilities": [
@@ -25911,7 +25969,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
+          "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, open Recipes with a page to run one on it or to save your open tabs in a note every week, and go back to the note or event a tab group was opened from (Labs)."
         },
         {
           "id": "condense",
@@ -26125,8 +26183,8 @@
         {
           "key": "labsLookAgain",
           "type": "boolean",
-          "title": "Labs: What changed on a page",
-          "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
+          "title": "Show what changed since your last visit",
+          "description": "Keeps the text of pages you visit, on this device, for 30 days, to mark what is new when you come back. Turning it off deletes that text. Also at the end of Watched pages.",
           "default": false
         },
         {
@@ -26331,6 +26389,13 @@
           "default": false
         },
         {
+          "key": "labsPageOffers",
+          "type": "boolean",
+          "title": "Labs: Add from a page: events, people, recipes",
+          "description": "Lists what a page has on it, like an event, a recipe, a person, an address or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTyped",
           "type": "boolean",
           "title": "Labs: Keep what you type",
@@ -26407,14 +26472,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.18.0",
-    "sha256": "4bb5988e7f3bcb5307a0a5e27c5e01a4a3f263c5dc9cc086a8c369ddaaedf603",
-    "size": 1376431,
+    "version": "1.19.0",
+    "sha256": "8295b5ae3089d32e00a9f5efd788a0870a66c18803781d60e930e847b1726fd8",
+    "size": 1310184,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32016,14 +32081,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.25.0",
-    "sha256": "5ef9728e3d80c639660b88a34ae4b8662c5e92893d0a7c12ee1e472a5619867c",
-    "size": 334993,
+    "version": "0.26.0",
+    "sha256": "d4e5ef7e01e8271ad865a5d82733e4e0b86faa49f8f3fe6010258f748253269d",
+    "size": 341770,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43356,14 +43421,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.28.0",
-    "sha256": "868a87569d5a1121dddaa56811db81219276ab433be869e92d49ba1963ff659f",
-    "size": 1555589,
+    "version": "1.29.0",
+    "sha256": "2b0d39453f086e532d13fdad2677f7de82ff056adaa4d0787d5adf9f236489fa",
+    "size": 1454401,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47447,14 +47512,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.22.1",
-    "sha256": "39acc6243319ac22de0c53d8cc32f3c882306303db9d920c18a20154dba2493d",
-    "size": 355894,
+    "version": "0.23.0",
+    "sha256": "0ad7adad3fcaea50e0922c6d6b7c078a4d45c895d816df39ea24c6a1bc21af8a",
+    "size": 360983,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.22.1",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51406,6 +51471,15 @@
                 2,
                 6
               ],
+              "values": [
+                "12 reviews",
+                "8 reviews",
+                "3 reviews",
+                "5 reviews",
+                "14 reviews",
+                "2 reviews",
+                "6 reviews"
+              ],
               "today": 0
             },
             "items": [
@@ -53349,14 +53423,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.17.0",
-    "sha256": "0005d4f04f9169b4c66cd1161cfb94f91eb4c5ae71b2015c33589d7f1d7f7671",
-    "size": 320413,
+    "version": "0.18.0",
+    "sha256": "f6d07be324be147cb7deba95079ef57eabd5b62fdadbaf49bc3ba5af5d4db355",
+    "size": 325872,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55460,6 +55534,10 @@
                 "description": "How many more were done; below 0 takes some away",
                 "minimum": -9999,
                 "maximum": 9999
+              },
+              "skip": {
+                "type": "boolean",
+                "description": "With add: skip the day again as well, unless it is done. For taking back a tick on a skipped day."
               }
             }
           },
@@ -61449,14 +61527,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.10.0",
-    "sha256": "191286db88e971c517d20d9c8a75ea5ec6e19b2b4bdb5e7638c209b4fc846b45",
-    "size": 309232,
+    "version": "0.11.0",
+    "sha256": "29b366be4d5980602deb743d8f175670810a9cbd360d4d8a067c98b067eae21e",
+    "size": 315009,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65772,14 +65850,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.71.1",
-    "sha256": "6d1039e3d2381801c0d9de1e11b2d75fd13c418cb5591b2337b2edbe6a2a8106",
-    "size": 1211693,
+    "version": "1.73.0",
+    "sha256": "a0731e1c227ad5fcbcda2b6a249ba9129f551616aa0b05ce83c731687e289378",
+    "size": 1095842,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.71.1",
+      "version": "1.73.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -83972,14 +84050,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.34.2",
-    "sha256": "3de00bec8c35e8ef208b5532b5c2986913e9da6ae20e099e295ce6723416dd30",
-    "size": 674259,
+    "version": "1.35.0",
+    "sha256": "d9666b2c4cc3a716ffa469deda73395afe041f99d2ba64eec003a728cb54013e",
+    "size": 662069,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.34.2",
+      "version": "1.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -84327,6 +84405,10 @@
               "inputs": {
                 "type": "object",
                 "description": "Input values by name"
+              },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
               },
               "alone": {
                 "type": "boolean",
@@ -86312,6 +86394,10 @@
               "id": {
                 "type": "string"
               },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
+              },
               "alone": {
                 "type": "boolean",
                 "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
@@ -87850,14 +87936,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.81.0",
-    "sha256": "9f9c0d3be876fdc781ddd813c8f6a8c0fc9f3d7fbc97b384771e5feeb057d1e8",
-    "size": 582976,
+    "version": "0.82.0",
+    "sha256": "59199201b1f034305b7982879267dcba0f553e46cd3b396beb217fc9a1507e71",
+    "size": 639783,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.81.0",
+      "version": "0.82.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -91461,14 +91547,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.21.0",
-    "sha256": "856334edf8ec395b84ebd52cf617f0152f4d0d1020c7ed6eb0a9337030010f0c",
-    "size": 395383,
+    "version": "0.22.0",
+    "sha256": "19abb160dafd14225cf999d1e0aadd9757031673484c431b4210d1c7ce6fd7a3",
+    "size": 401990,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -98747,14 +98833,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.7.0",
-    "sha256": "0f1796d85f181fce3d070a26eb88191e2949c7a7b87122e6f662a9a70330b8b9",
-    "size": 312078,
+    "version": "0.8.0",
+    "sha256": "251baf2767a4bf271d479439492bf7665d3b844093f409888426b738492e5a7b",
+    "size": 326557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -100526,15 +100612,15 @@
         },
         {
           "id": "spending.import.preview.v1",
-          "title": "Check a CSV file before importing",
-          "description": "Says what importing a CSV file would add, which rows are already here and which are left out and why. Changes nothing.",
+          "title": "Check a file before importing",
+          "description": "Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. Changes nothing.",
           "input": {
             "type": "object",
             "properties": {
               "text": {
                 "type": "string",
-                "maxLength": 1000000,
-                "description": "The content of the CSV file."
+                "maxLength": 3000000,
+                "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
               },
               "dayFirst": {
                 "type": "boolean",
@@ -100543,11 +100629,53 @@
               "spentHasMinus": {
                 "type": "boolean",
                 "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The file's name, to show the person."
+              },
+              "theirCategories": {
+                "type": "boolean",
+                "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+              },
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 24,
+                "description": "Several files at once, in place of text. Files whose days overlap are not added twice.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 3000000,
+                      "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
+                    },
+                    "dayFirst": {
+                      "type": "boolean",
+                      "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+                    },
+                    "spentHasMinus": {
+                      "type": "boolean",
+                      "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The file's name, to show the person."
+                    },
+                    "theirCategories": {
+                      "type": "boolean",
+                      "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                }
               }
-            },
-            "required": [
-              "text"
-            ]
+            }
           },
           "output": {
             "type": "object",
@@ -100582,6 +100710,9 @@
                       "type": "string"
                     },
                     "text": {
+                      "type": "string"
+                    },
+                    "file": {
                       "type": "string"
                     }
                   },
@@ -100668,6 +100799,64 @@
               },
               "signsMixed": {
                 "type": "boolean"
+              },
+              "noRoom": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "hasTheirCategories": {
+                "type": "boolean"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "The app it came from, like YNAB, when that is known."
+                    },
+                    "rows": {
+                      "type": "integer"
+                    },
+                    "dayFirst": {
+                      "type": "boolean"
+                    },
+                    "dayExample": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "date": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "spentHasMinus": {
+                      "type": "boolean"
+                    },
+                    "signsMixed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "rows",
+                    "dayFirst",
+                    "dayExample",
+                    "spentHasMinus",
+                    "signsMixed"
+                  ]
+                }
               }
             },
             "required": [
@@ -100682,7 +100871,10 @@
               "dayFirst",
               "dayExample",
               "spentHasMinus",
-              "signsMixed"
+              "signsMixed",
+              "noRoom",
+              "hasTheirCategories",
+              "files"
             ]
           },
           "sideEffect": "none",
@@ -100690,15 +100882,15 @@
         },
         {
           "id": "spending.import.v1",
-          "title": "Import a CSV file",
-          "description": "Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
+          "title": "Import a file",
+          "description": "Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
           "input": {
             "type": "object",
             "properties": {
               "text": {
                 "type": "string",
-                "maxLength": 1000000,
-                "description": "The content of the CSV file."
+                "maxLength": 3000000,
+                "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
               },
               "dayFirst": {
                 "type": "boolean",
@@ -100712,11 +100904,48 @@
                 "type": "string",
                 "maxLength": 200,
                 "description": "The file's name, to show the person."
+              },
+              "theirCategories": {
+                "type": "boolean",
+                "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+              },
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 24,
+                "description": "Several files at once, in place of text. Files whose days overlap are not added twice.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 3000000,
+                      "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
+                    },
+                    "dayFirst": {
+                      "type": "boolean",
+                      "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+                    },
+                    "spentHasMinus": {
+                      "type": "boolean",
+                      "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The file's name, to show the person."
+                    },
+                    "theirCategories": {
+                      "type": "boolean",
+                      "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                }
               }
-            },
-            "required": [
-              "text"
-            ]
+            }
           },
           "output": {
             "type": "object",
@@ -100999,6 +101228,39 @@
                 0,
                 0,
                 0
+              ],
+              "values": [
+                "$380",
+                "$12",
+                "$0",
+                "$64",
+                "$28",
+                "$0",
+                "$9",
+                "$41",
+                "$0",
+                "$72",
+                "$35",
+                "$18",
+                "$0",
+                "$22",
+                "$96",
+                "$0",
+                "$54",
+                "$31",
+                "$8",
+                "$0",
+                "$120",
+                "$45",
+                "$62",
+                "$143",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
               ],
               "today": 23
             },
@@ -101496,14 +101758,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.14.0",
-    "sha256": "ca29228bc0c456ab69baffd0e045670ede6662f825004e95c216b195022d1962",
-    "size": 596185,
+    "version": "0.15.0",
+    "sha256": "203d63e86a81ea0e4c92ff036d828213c728c5d26198434c149b6905c92fe295",
+    "size": 574464,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102092,6 +102354,10 @@
                 "type": "string",
                 "description": "Where the table is, or nothing when it could not be made"
               },
+              "why": {
+                "type": "string",
+                "description": "Why it could not be made, as one word. noFolder: the workspace has no folder yet"
+              },
               "words": {
                 "type": "string"
               }
@@ -102123,6 +102389,10 @@
                 "items": {
                   "type": "object"
                 }
+              },
+              "why": {
+                "type": "string",
+                "description": "noFolder: the workspace has no folder, so there are none"
               }
             },
             "required": [
@@ -102130,6 +102400,302 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.start.v1",
+          "title": "Make a table that follows a web page",
+          "description": "Makes a CSV table with a web page's table in it, in the workspace folder, that can be brought up to date from the page later, for a page the person set up. A name that is taken is never written over. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              },
+              "url": {
+                "type": "string",
+                "description": "The page's address"
+              },
+              "title": {
+                "type": "string",
+                "description": "What the page is called"
+              },
+              "name": {
+                "type": "string",
+                "description": "What the table is called on the page, and the file after it"
+              },
+              "when": {
+                "type": "string",
+                "description": "When the page was read, like 2026-12-24 16:58, on the person's clock"
+              },
+              "table": {
+                "type": "object",
+                "description": "The page's table: columns (names), rows (lists of cells, in the order of columns), header (false when the page gave the columns no names) and part (true when the page had more rows than are here)",
+                "properties": {
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 60
+                  },
+                  "header": {
+                    "type": "boolean"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "maxItems": 2000
+                  },
+                  "part": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "columns",
+                  "rows"
+                ]
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "url",
+              "title",
+              "name",
+              "when",
+              "table"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Where the table is, or nothing when it could not be made"
+              },
+              "key": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The columns that tell its rows apart"
+              },
+              "why": {
+                "type": "string"
+              },
+              "words": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Makes a table called {name} that follows {url}"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.update.v1",
+          "title": "Bring a page's table up to date",
+          "description": "Puts what changed in a web page's table into the CSV file that follows it, for a page the person set up. Cells the person changed, their own columns and their own rows stay. When the page is not laid out as before nothing is written and the answer says why. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              },
+              "when": {
+                "type": "string",
+                "description": "When the page was read, like 2026-12-24 16:58, on the person's clock"
+              },
+              "table": {
+                "type": "object",
+                "description": "The page's table: columns (names), rows (lists of cells, in the order of columns), header (false when the page gave the columns no names) and part (true when the page had more rows than are here)",
+                "properties": {
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 60
+                  },
+                  "header": {
+                    "type": "boolean"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "maxItems": 2000
+                  },
+                  "part": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "columns",
+                  "rows"
+                ]
+              },
+              "anyway": {
+                "type": "boolean",
+                "description": "The person saw why it was paused and wants the page as it is now"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "number",
+                "description": "Rows with cells the page changed"
+              },
+              "added": {
+                "type": "number"
+              },
+              "gone": {
+                "type": "number",
+                "description": "Rows no longer on the page. They stay in the file"
+              },
+              "back": {
+                "type": "number"
+              },
+              "kept": {
+                "type": "number",
+                "description": "Cells the page changed that stay as the person wrote them"
+              },
+              "why": {
+                "type": "string",
+                "description": "Why the file is not up to date, as one word"
+              },
+              "words": {
+                "type": "string",
+                "description": "The same in a sentence for the person"
+              },
+              "wait": {
+                "type": "boolean",
+                "description": "true when it goes on by itself"
+              },
+              "anyway": {
+                "type": "boolean",
+                "description": "true when the person can say that the page is right as it is now"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Puts what changed on the page into its table; what you wrote stays"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.state.v1",
+          "title": "How a page's table stands",
+          "description": "When a table that follows a web page was last brought up to date, and why it is paused if it is. Nothing that is in the file is answered. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "link": {
+                "description": "path, at, changedAt, said, key and held {why, words, wait, anyway}, or null"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.stop.v1",
+          "title": "Stop following a page",
+          "description": "A table that follows a web page stays as it is from now on. Its file is not changed. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "Follow the page again: undo of this action"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "done"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Stops bringing the table up to date; the file stays"
+          },
           "handler": "worker"
         },
         {
@@ -102396,14 +102962,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.48.0",
-    "sha256": "beeb71286a65c92e30f8201b8e64cd1ae80a201c25045fd95137fe38b9d16cdb",
-    "size": 890138,
+    "version": "1.50.0",
+    "sha256": "2512ee07dd8113fc44d3f2de7d3995a4af9916f0c9761d530530ce63dd68901a",
+    "size": 808985,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.48.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -104797,7 +105363,7 @@
           "key": "labsWhoHasRoom",
           "type": "boolean",
           "title": "Labs: Who has room",
-          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in the next 7 days, overdue and blocked, and a bar to compare. Press a number to see those tasks. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
+          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in 7 days, overdue and blocked. Beside each name stand the next two weeks: days away, hours busy and tasks due, as people share them in Schedule, and never what an event is about. Press a number or a day to see more. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -104861,6 +105427,13 @@
           "type": "boolean",
           "title": "Labs: Is it here already?",
           "description": "While you type the title of a new task, up to three tasks on this board whose titles mean nearly the same show under the box, with their column and who has them. Press one to open it, or keep typing and add yours: nothing is held back. It compares the words of the titles only, in any order and without accents or endings, on this device and with no AI model, so it can miss one or show one that is another thing. Numbers must be the same. Finished tasks show too when they last changed in the past 14 days, and say so. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTaskLine",
+          "type": "boolean",
+          "title": "Labs: One line as a task",
+          "description": "Type a new task the way you would say it, such as “Write the launch post, 2 hours tomorrow at 3, due Friday @Asha”. What the end of the line plainly says shows as chips under the box: who has it, when it is due, and a time for it. Take a chip off and its words stay in the title. Enter adds the task with the rest, and puts the time on your Schedule, where only you see it. A time that is taken is said before you press Enter, with the next open one, and one Undo takes both back. Dates that could be two days and names nobody here has stay in the title. English words are read, on this device and with no AI model. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -104975,7 +105548,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, say when a task you finish still has time there and free it when you press for it, list your next meetings and put a task on the list of the one you pick, in your notes or, when you choose it, the one everyone in the meeting sees, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy and the hours you work to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task, and ask Schedule when a meeting linked to a task is"
+          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, say when a task you finish still has time there and free it when you press for it, list your next meetings and put a task on the list of the one you pick, in your notes or, when you choose it, the one everyone in the meeting sees, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy and the hours you work to say what fits today or whether a time you type for a new task is taken, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task, and ask Schedule when a meeting linked to a task is"
         },
         {
           "id": "portal.api",

@@ -25,7 +25,9 @@ const OWNED_ELSEWHERE: Readonly<Record<string, ReadonlySet<string>>> = {
 const FOLDED: Readonly<Record<string, ReadonlySet<string>>> = {
   [MINI.browser]: new Set(["blockThirdPartyCookies", "linkSafety", "askBeforeEngineSwitch", "pdfLinks", "updatesSummary", "updatesSummaryAt", "updatesQuiet", "updatesQuietFrom", "updatesQuietTo",
     // On for everyone since they came out of Labs: here for whoever wants one off.
-    "labsMarkup", "labsCollect", "labsDownloads", "labsGathered"]),
+    "labsMarkup", "labsCollect", "labsDownloads", "labsGathered",
+    // Its switch is on the Browser's Watched pages.
+    "labsLookAgain"]),
   [MINI.agent]: new Set([
     "memoryNeverHosts", "memoryMaxSavesPerRun", "memoryEpisodeDays", "memoryKeptDays", "memoryFactDays",
     "memoryFading", "memoryDreamModel", "memoryOnePagerTokens", "memoryDigestWeeklyDays",

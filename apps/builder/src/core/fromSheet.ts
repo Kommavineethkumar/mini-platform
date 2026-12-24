@@ -20,6 +20,8 @@ export interface PlanColumn {
   found: SheetColumn;
   /** What it becomes; null: it is left out. */
   kind: ColumnKind | null;
+  /** The words the person set for this choice where the table came from, in their order. */
+  words?: readonly string[];
 }
 
 export interface SheetPlan {
@@ -34,6 +36,8 @@ export interface SheetPlan {
   /** The sheet had more rows, or more columns, than Mini reads. */
   more?: true;
   wide?: true;
+  /** How many rows there are where the table came from, when only the first ones came (core/seedSheet.ts). `true`: more, and nobody knows how many. */
+  of?: number | true;
 }
 
 const lang = () => (typeof navigator === "undefined" ? "en-GB" : navigator.language);
@@ -86,25 +90,30 @@ export function rowWords(name: string, title: string): { one: string; many?: str
 
 /** What a sheet could become. `named`: the person's answer to "The first row holds the names". */
 export function planSheet(sheet: Sheet, file: string, named?: boolean): SheetPlan {
-  const table = sheetTable(sheet, named === undefined ? undefined : named ? firstRow(sheet) : -1);
-  const found = inferColumns([table.headers, ...table.rows], lang());
-  const columns: PlanColumn[] = found.map((c, i) => ({ label: table.headers[i] ?? c.header, found: c, kind: c.filled === 0 || i >= RECORD_LIMITS.fields ? null : c.type === "choice" && namesPeople(table.headers[i] ?? "") ? "text" : c.type }));
-  const name = nameFrom(file, sheet.name);
-  const title = columns.find((c) => c.kind === "text")?.label ?? "";
-  const words = found.every((c) => c.type === "text" || c.type === "choice" || c.filled === 0);
+  const { words, ...plan } = planTable(sheetTable(sheet, named === undefined ? undefined : named ? firstRow(sheet) : -1), file, sheet.name);
   return {
-    name, ...rowWords(name, title), columns, table,
+    ...plan,
     // A row of words above rows of words: the first is taken for the names, as nearly every sheet has them, but it could be a row.
-    unsure: named !== undefined || table.named < 0 || words,
+    unsure: named !== undefined || plan.table.named < 0 || words,
     ...(sheet.more ? { more: true as const } : {}), ...(sheet.wide ? { wide: true as const } : {}),
   };
+}
+/** The same for a table whose names are known. `words`: it holds nothing but words. */
+export function planTable(table: SheetTable, file: string, sheet = ""): SheetPlan & { words: boolean } {
+  const found = inferColumns([table.headers, ...table.rows], lang());
+  const columns: PlanColumn[] = found.map((c, i) => ({ label: table.headers[i] ?? c.header, found: c, kind: c.filled === 0 || i >= RECORD_LIMITS.fields ? null : c.type === "choice" && namesPeople(table.headers[i] ?? "") ? "text" : c.type }));
+  const name = nameFrom(file, sheet);
+  const title = columns.find((c) => c.kind === "text")?.label ?? "";
+  const words = found.every((c) => c.type === "text" || c.type === "choice" || c.filled === 0);
+  return { name, ...rowWords(name, title), columns, table, unsure: false, words };
 }
 /** Where the names would be: the first row, or the one a table was found to start with. */
 const firstRow = (sheet: Sheet) => Math.max(0, sheetTable(sheet).named);
 
-/** The words of a column, the most used first. Null when there are too many for a choice. */
+/** The words of a column: the ones the person set, then the most used first. Null when there are too many for a choice. */
 export function wordsOf(plan: SheetPlan, column: number): string[] | null {
   const words = new Map<string, { word: string; times: number }>();
+  for (const w of plan.columns[column]?.words ?? []) { const word = ownOption(w); if (word) words.set(word.toLowerCase(), { word, times: Number.POSITIVE_INFINITY }); }
   for (const row of plan.table.rows) {
     const word = ownOption(row[column] ?? "");
     if (!word) continue;
@@ -114,7 +123,8 @@ export function wordsOf(plan: SheetPlan, column: number): string[] | null {
     // One place is kept for rows that say nothing.
     if (words.size >= RECORD_LIMITS.options) return null;
   }
-  return [...words.values()].sort((a, b) => b.times - a.times).map((w) => w.word);
+  if (words.size >= RECORD_LIMITS.options) return null;
+  return [...words.values()].sort((a, b) => (a.times === b.times ? 0 : b.times - a.times)).map((w) => w.word);
 }
 /** The kinds a column can be changed to: a choice needs two words or more, and not too many. */
 export function kindsFor(plan: SheetPlan, column: number): ColumnKind[] {
@@ -133,7 +143,7 @@ export function appOf(plan: SheetPlan): OwnApp {
     if (type !== "choice") return { label: c.label, type, ...(c.found.required ? {} : { required: false }) };
     const words = wordsOf(plan, at) ?? [];
     const status = isStatus(c.label, words);
-    return { label: c.label, type, options: [...(c.found.required ? [] : [NOT_SET]), ...(status ? inOrder(words) : [...words].sort((a, b) => a.localeCompare(b)))] };
+    return { label: c.label, type, options: [...(c.found.required ? [] : [NOT_SET]), ...(c.words ? words : status ? inOrder(words) : [...words].sort((a, b) => a.localeCompare(b)))] };
   });
   return { name: plan.name, one: plan.one, many: plan.many ?? (english() ? plural(plan.one) : plan.one), fields };
 }
