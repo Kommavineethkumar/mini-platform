@@ -138,9 +138,9 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           ) : (
             <label class="pfield"><span>Host</span>
               <input class="inp" spellcheck={false} value={edit.host} onInput={(e) => patch("host", e.currentTarget.value)}
-                onCompositionEnd={(e) => endComposition("host", e.currentTarget.value)} placeholder="deploy@build.example.com, or a name from your ssh config" />
+                onCompositionEnd={(e) => endComposition("host", e.currentTarget.value)} placeholder="deploy@build.example.com" />
               {edit.host.trim() !== "" && !isSshHost(edit.host.trim()) && <span class="muted" role="alert">Use a host name or user@host, with no spaces and not starting with a dash.</span>}
-              <span class="muted">Tabs to the same host share one connection, so only the first asks you to sign in.</span>
+              <span class="muted">A name from your SSH config works too. Tabs to the same host share one connection, so only the first asks you to sign in.</span>
             </label>
           )}
           <Disclosure title="More options" defaultOpen={!!(edit.args || edit.env || edit.scheme)}>
