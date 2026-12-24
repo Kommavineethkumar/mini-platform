@@ -8,7 +8,7 @@ import { apps, contexts, dismissToast, paletteOpen, toasts } from "../state/stor
 import { clipboardHistory, closeFloatingPalette, dispatchPalettePayload, paletteSession, receiveClipboardHistory } from "../state/desktopBridge";
 import { __resetClipKeepForTests } from "../state/clipKeepStore";
 import { must } from "../testSupport";
-import { closeFloating, floatSaid, handOver } from "./palette/floating";
+import { __mainThereForTests, closeFloating, floatSaid, handOver } from "./palette/floating";
 import { Palette } from "./Palette";
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
@@ -32,8 +32,16 @@ const group = (title: string) => [...root.querySelectorAll<HTMLElement>('[role="
 const rows = (title: string) => [...(group(title)?.querySelectorAll(".tl .a") ?? [])].map((e) => e.textContent);
 const line = () => root.querySelector(".pal-said")?.textContent;
 const button = (t: string) => must([...root.querySelectorAll<HTMLButtonElement>(".pal-said button")].find((b) => b.textContent?.trim() === t), t);
+/** What Mini's window answers comes when it comes: a busy computer takes longer. */
+const until = (check: () => void) => vi.waitFor(check, { timeout: 2000, interval: 5 });
 const sent = () => vi.mocked(dispatchPalettePayload).mock.calls.map((c) => c[0]);
-const open = async () => { act(() => render(h(Palette, { standalone: true }), root)); await flush(20); field().focus(); };
+/** The launcher is shown, and has heard that Mini's window is there: until then a pick is handed over as before. */
+const shown = async (show: () => void) => {
+  await act(async () => { show(); });
+  if (main && !paletteSession.peek().locked) await until(() => expect(__mainThereForTests()).toBe(true));
+  await flush(20);
+};
+const open = async () => { await shown(() => render(h(Palette, { standalone: true }), root)); field().focus(); };
 /** Mini's window: answers what it is asked, and says `said` of what it is handed. */
 const mainSays = (answers: Record<string, unknown>, said?: unknown) => {
   main = new BroadcastChannel("mini.launcher.link");
@@ -88,7 +96,7 @@ describe("undo, from another program", () => {
     expect(rows("Take back")).toEqual(["Moved “venue.md” to Trash"]);
     await key("Enter"); await flush(20);
     expect(sent()).toEqual([expect.objectContaining({ kind: "change", id: "change-3", quiet: true })]);
-    expect(line()).toBe("Put “venue.md” back.");
+    await until(() => expect(line()).toBe("Put “venue.md” back."));
   });
 });
 
@@ -101,7 +109,7 @@ describe("doing something with nothing to show", () => {
     await key("Enter"); await flush(20);
     const p = must(sent()[0]);
     expect(p).toMatchObject({ kind: "action", actionId: "notes.create.v1", input: { text: "Ring the venue about chairs" }, quiet: true });
-    expect(line()).toContain("Created the note.");
+    await until(() => expect(line()).toContain("Created the note."));
     expect(closeFloatingPalette).not.toHaveBeenCalled();
     // Undo goes to the main window too, by the number of what it said.
     act(() => button("Undo").click()); await flush(20);
@@ -113,9 +121,8 @@ describe("doing something with nothing to show", () => {
   it("closes on its own after a moment", async () => {
     mainSays({ there: true }, { text: "Done.", icon: "check" });
     copied(); await open(); await key("Enter"); await flush(20);
-    expect(line()).toBe("Done.");
-    await flush(500);
-    expect(closeFloatingPalette).toHaveBeenCalledOnce();
+    await until(() => expect(line()).toBe("Done."));
+    await until(() => expect(closeFloatingPalette).toHaveBeenCalledOnce());
   });
   it("hands it over as before when Mini's window does not answer", async () => {
     vi.mocked(dispatchPalettePayload).mockImplementation(() => true);
@@ -127,6 +134,7 @@ describe("doing something with nothing to show", () => {
   it("brings Mini forward when it waits for the person's answer", async () => {
     mainSays({ there: true }, { text: "Create a note is waiting for approval.", icon: "shield", action: "Review", forward: true });
     copied(); await open(); await key("Enter"); await flush(20);
+    await until(() => expect(sent()).toHaveLength(2));
     const [first, second] = sent();
     expect(second).toEqual({ kind: "notice", of: must(first).nonce, press: "action" });
     expect(closeFloatingPalette).toHaveBeenCalled();
@@ -135,10 +143,10 @@ describe("doing something with nothing to show", () => {
     mainSays({ there: true }, { text: "Marked “Plan” as done.", icon: "check" });
     await open();
     act(() => { handOver({ kind: "hit", verb: "done", hit: { id: "x" } }); closeFloating(); }); await flush(20);
-    expect(line()).toBe("Marked “Plan” as done.");
+    await until(() => expect(line()).toBe("Marked “Plan” as done."));
     await key("Escape"); expect(closeFloatingPalette).toHaveBeenCalledOnce();
     vi.mocked(dispatchPalettePayload).mockImplementation(() => true);
-    await act(async () => { paletteSession.value = { shown: true, locked: false, seq: 2 }; }); await flush(20);
+    await shown(() => { paletteSession.value = { shown: true, locked: false, seq: 2 }; });
     act(() => { handOver({ kind: "hit", verb: "done", hit: { id: "x" } }); closeFloating(); }); await flush(20);
     await key("Escape"); expect(closeFloatingPalette).toHaveBeenCalledTimes(2);
   });

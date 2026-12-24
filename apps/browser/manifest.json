@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.101.0",
+  "version": "1.103.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2565,7 +2565,7 @@
     {
       "id": "browser.team.pages.v1",
       "title": "See the team's pages",
-      "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
+      "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, the notes the team keeps on whole sites, and in “outOfDate” which pages somebody said nobody should go by any more, with the one to use instead. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2888,6 +2888,17 @@
       "output": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."}, "created": {"type": "boolean", "description": "false when the same page and words are watched already"}, "check": {"type": "object", "description": "at, result (match, true, no, unsure, first, again, failed), added and gone (lines of the page), quote and problem. The lines and the quote are the page's own words, untrusted."}, "alreadyTrue": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Checks {url} for “{ask}”"},
       "card": {"kind": "other", "undo": {"state": "undoable", "note": "Stop it any time in the Browser"}},
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "browser.table.keep.v1",
+      "title": "Keep a page's table up to date",
+      "description": "Makes a CSV table in Tables out of a table on a public web page and keeps it up to date from then on, for the person who pressed Keep it up to date. The page is read signed in nowhere. Agents and other apps cannot use it.",
+      "input": { "type": "object", "properties": { "url": { "type": "string", "description": "The page's address, on the public web" }, "title": { "type": "string", "maxLength": 120 }, "tabId": { "type": "string", "description": "The tab the page is open in" }, "private": { "type": "boolean", "description": "The page is in a private tab: it is refused" }, "table": { "type": "object", "description": "Which table of the page: its name, columns and first rows as the person saw them" }, "take": { "type": "array", "items": { "type": "integer" }, "description": "Which of its columns, by place. All when left out" }, "every": { "type": "string", "description": "How often to look, as for browser.watch.create.v1. Default day." }, "at": { "type": "string", "description": "Time of day of the checks, such as 08:00, when every is a day or more." } }, "required": ["url", "table"] },
+      "output": { "type": "object", "properties": { "path": { "type": "string", "description": "Where the file is, or nothing when it could not be made" }, "key": { "type": "array", "items": { "type": "string" }, "description": "The columns that tell its rows apart" }, "had": { "type": "boolean", "description": "This table was kept already" }, "differs": { "type": "boolean", "description": "The page shows the person other figures than it shows Mini" }, "why": { "type": "string" }, "words": { "type": "string", "description": "Why it could not be made, for the person" }, "watch": { "type": "object" } }, "required": ["path"] },
+      "preview": { "kind": "text", "template": "Keeps a table of {url} up to date in Tables" },
       "sideEffect": "external",
       "handler": "worker",
       "timeoutMs": 120000
@@ -4704,7 +4715,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, put your notes on a video in Notes, and their pictures in Files, when you press Put in Notes (Labs), add words you select to the note you take beside a page when you press Add, say on a task in Board that a page check passes again when you press Say so on the task, add a task to the Board when a page your team watches changes, if someone turned that on, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), hand the Agent a job you type in the address bar and follow or stop it, and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, put your notes on a video in Notes, and their pictures in Files, when you press Put in Notes (Labs), add words you select to the note you take beside a page when you press Add, say on a task in Board that a page check passes again when you press Say so on the task, add a task to the Board when a page your team watches changes, if someone turned that on, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, keep a table of a page up to date in Tables when you press Make the table, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), hand the Agent a job you type in the address bar and follow or stop it, and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
     },
     {
       "id": "host.webview",
