@@ -73,7 +73,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const { held, hold, say: tell, failed, attempt, stack } = useMessages();
-  const say = (text: string, sub?: string, undo?: Undo, holds?: string) => tell(text, sub, undo && (async () => {
+  const say = (text: string, sub?: string, undo?: Undo | null, holds?: string) => tell(text, sub, (undo ?? undefined) && (async () => {
     let said: string | undefined;
     // Taking an import back says what stayed, because the person had done or changed it.
     try { const r = await mini.call<{ message?: string } | undefined>(undo.action, undo.input); if (undo.action === "chores.import.undo.v1") said = r?.message; } finally { await reload(); }
