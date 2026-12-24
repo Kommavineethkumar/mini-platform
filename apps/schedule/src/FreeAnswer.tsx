@@ -31,7 +31,7 @@ export function FreeAnswer({ ask, answer, now, hour12, notes, onAdd, onShow }: {
   return (
     <section class="elsewhere free-answer" aria-label="When you are free">
       <p class="sr-only" role="status">{read}</p>
-      <p class="free-says"><strong>{when}</strong> <span>{says}</span></p>
+      <p class="free-says"><strong class="free-when">{when}</strong> <span>{says}</span></p>
       {times.map((s) => (onAdd ? <Chip key={s.start} icon="plus" title={`New event, ${rangeLabel(s.start, s.end, hour12)}`} onClick={() => onAdd(toAdd(s, ask))}>{openSaid(s, ask, hour12)}</Chip>
         : <span key={s.start}>{openSaid(s, ask, hour12)}</span>))}
       {answer.all && onAdd && first && <Chip icon="plus" onClick={() => onAdd(toAdd(first, ask))}>Add an event</Chip>}

@@ -4,6 +4,8 @@ Mini is a small desktop app with a browser, an AI agent, a terminal and notes, a
 
 Mini is in beta for macOS, Windows and Linux. [Install Mini](#install), then [try the demo](#try-the-demo).
 
+**New to Mini?** Read [a simple guide to Mini](docs/GETTING_STARTED.md). It takes a few minutes and needs no technical knowledge.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/shell-dark.png">
   <img src="docs/assets/readme/shell-home.png" alt="The Mini window: a sidebar of apps on the left and the Notes app open on the right">

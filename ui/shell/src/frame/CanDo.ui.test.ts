@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { closeTeam, teamSheet } from "../state/aboutStore";
+import { rankItems } from "../state/rank";
 import { canDoSheet, closeCanDo, openCanDo, teamJobs } from "../state/canDoStore";
 import { awaySheet, closeAway } from "../state/coverStore";
 import { closeGoals, goalsSheet } from "../state/goalsStore";
@@ -46,6 +47,10 @@ beforeEach(async () => {
 afterEach(() => { act(() => { closeCanDo(); closeTeam(); closeAway(); closeGoals(); closeDiscussions(); closeActivity(); closeShelf(); closeWhoSees(); closeAsk(); peopleOpen.value = false; paletteOpen.value = false; render(null, root); }); root.remove(); contexts.value = null; layout.value = { ...layout.value, items: [] }; });
 
 describe("What your team can do", () => {
+  it("is found by the question as people ask it", () => {
+    const rows = paletteCommands().map((c) => ({ id: c.name, kind: "view" as const, title: c.title, sub: c.sub, keywords: c.keywords }));
+    for (const q of ["what can my team do", "what can we do", "what can the team do", "team help", "collaborate"]) expect([q, rankItems(rows, q)[0]?.id]).toEqual([q, "canDo"]);
+  });
   it("lists nine everyday jobs in three groups, and the command bar opens it", () => {
     expect(offered()).toBe(true);
     paletteOpen.value = true;

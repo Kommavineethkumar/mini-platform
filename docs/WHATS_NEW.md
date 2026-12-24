@@ -175,6 +175,7 @@ In Labs, off until you turn it on:
 - **Chat, Work and Vibe:** Pick how each chat works: Chat only answers, Work asks before it changes things, and Vibe gets on with it but still asks before anything leaves Mini or is deleted.
 - **A plan before a big job:** For a big job the Agent shows a short plan you can change, waits for you to press Start, and says at the end what came of each step.
 - **Share a chat with your team:** Pick which messages teammates can read, add a note, and choose if it stays for a day, a week, a month or until you stop it.
+- **See what it did, step by step:** Press See steps under a reply to read what the Agent did in plain words, with the time and cost of each step. Under Technical details you can save the run for a developer or delete its details.
 - **Changes in several apps at once:** When a job changes things in several apps, you see one list and say yes once, and Undo all takes the whole list back.
 - **One question over all your apps:** Ask where something is or what is coming up, and the Agent looks through your apps in one go and says which app each result is from.
 - **Go back to before a message:** Pick any message of yours and go back to before it, after you see what will change and what can't be undone.

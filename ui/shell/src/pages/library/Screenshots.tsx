@@ -1,7 +1,7 @@
 // Screenshots of an app (AK5): a strip of thumbnails and a lightbox. The images come from the package (served by the host), so
 // an installed app shows them offline; the catalogue lists them from the local catalogue file.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, useFocusScope } from "@mini/kit";
+import { Icon, useFocusScope, useExit } from "@mini/kit";
 import { hostUrl } from "../../api/client";
 import type { Screenshot } from "./logic";
 
@@ -45,6 +45,7 @@ function LightboxImage({ url, alt, more }: { url: string; alt: string; more: boo
 
 function Lightbox({ shots, index, onIndex, onClose }: { shots: Screenshot[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useFocusScope(root, { onEscape: onClose, trap: true, autofocus: true, restore: true });
   const s = shots[index], url = src(s);
   const go = (d: number) => onIndex((index + d + shots.length) % shots.length);

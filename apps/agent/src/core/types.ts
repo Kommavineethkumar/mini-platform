@@ -191,6 +191,10 @@ export interface Step {
   virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface" | "together";
   /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`, `"upkeep"` for the run keeping its own checklist, plan or goal: `UPKEEP_TOOLS`). */
   virtualKind?: "fanout" | "escalate" | "report" | "upkeep";
+  /** The step of the script (`run_script`) this call was made for: it is shown under it, and the script as a whole took the one step. */
+  batch?: string;
+  /** For a script's own step: every change on its list, a line each, before any of them was made. */
+  listed?: string[];
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
   subRunId?: string;
   /** Child sub-agent runs of a parallel `fanout` step (`delegate_parallel`). */
@@ -214,6 +218,8 @@ export interface Step {
   unsettled?: boolean;
   /** What speaks against a change its app answered with "ok" (core/change-held.ts). Taken off once it was put right. */
   check?: import("./change-held").ChangeCheck;
+  /** The call was refused for its input (a wrong date, a missing field), so it never ran. */
+  malformed?: true;
   /** The app's answer, or the file read back, shows what this change saved. */
   shown?: true;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
@@ -2015,6 +2021,8 @@ export interface AgentPlatform {
   asyncChildren?: boolean;
   /** Host invocation deadline. Leave time for cancellation and durable saves before it. */
   deadlineAt?: number;
+  /** Runs a script in a thread that can be ended (core/script-thread.ts). Absent: the loop runs it itself. */
+  runScript?: import("./script-engine").ScriptEngine;
   createWorktree?(input: { branch: string; base?: string }): Promise<{ path: string; branch: string; head?: string; repo: string; workspaceFolder?: string }>;
   finishChildWorktree?(worktree: { path: string; branch: string; head?: string; repo: string }): Promise<boolean>;
 }
@@ -2406,3 +2414,6 @@ export interface Run {
 
 /** What was said in a chat the person brought in from another assistant (core/brought.ts). It is never part of `items`. */
 export interface Conversation { brought?: import("./brought").BroughtChat }
+
+/** When the person deleted what this run's steps read, wrote and sent (`AgentStore.clearRunRecord`). Its answer, time and cost stay. */
+export interface Run { cleared?: number }

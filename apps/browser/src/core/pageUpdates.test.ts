@@ -63,6 +63,7 @@ describe("updateOfNews", () => {
     expect(updateOfNews({ ...news, quote: "…“On sale” now", added: ["x"] })).toEqual({ ...news, what: "“…\"On sale\" now”", quote: "“On sale” now" });
     expect(updateOfNews({ ...news, added: ["Doors at nine"], gone: ["Doors at eight"] })).toMatchObject({ what: "“Doors at nine”", quote: "Doors at nine" });
     expect(updateOfNews({ ...news, gone: ["Sold out"] })).toEqual({ ...news, what: "No longer says “Sold out”" });
+    expect(updateOfNews({ ...news, quote: "₹1,599 ₹1,049", now: "It costs ₹1,049 now" })).toEqual({ ...news, what: "It costs ₹1,049 now", quote: "₹1,599 ₹1,049" });
     expect(updateOfNews(news)).toEqual(news);
   });
 });

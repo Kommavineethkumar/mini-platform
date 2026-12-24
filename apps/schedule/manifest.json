@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.77.0",
+  "version": "0.79.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -885,7 +885,7 @@
     {
       "id": "schedule.event.undo.v1",
       "title": "Take back an event that was just added",
-      "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. Also puts back an event that schedule.event.change.v1 or schedule.event.remove.v1 just changed or took off, with the id and version from their undo. An event that was moved or edited since is left alone. No other event can be named.",
+      "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. For an assistant: only an event it just added, changed or took off, with the id and version from that answer's undo. An event that was moved or edited since is left alone. No other event can be named.",
       "input": {
         "type": "object",
         "properties": {
@@ -2834,7 +2834,7 @@
       "key": "labsAway",
       "type": "boolean",
       "title": "Labs: Days away",
-      "description": "Mark whole days of yours, like a holiday, with “I’m away then”, and Schedule lists what falls inside them: meetings, Board tasks due, and time you planned. Say you can’t come, give a task another date, or free or move your own time, each with one press and an Undo. An answer shows on its meeting to everyone on the schedule, and a new date to everyone on the Board. The tick itself stays on this device, and nothing changes without a press. Off by default; also in Settings › Labs.",
+      "description": "Mark whole days of yours, like a holiday, with “I’m away then”, and Schedule lists what falls inside them: meetings, Board tasks due, and time you planned. Say you can’t come, give a task another date, or free or move your own time, each with one press and an Undo. “Say you are away…” there tells your team the days, with them filled in. An answer shows on its meeting to everyone on the schedule, and a new date to everyone on the Board. The tick itself stays on this device, and nothing changes without a press. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
