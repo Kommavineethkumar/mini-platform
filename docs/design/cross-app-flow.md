@@ -1097,6 +1097,14 @@ link that was sent (`thingIn`), so one that could not open is not offered. Nothi
 Not asked: Reader (its list answers Reader and the person alone) and Creative (it has no action that lists sessions). A session still
 goes on a task from Creative.
 
+**What the Agent is told of it.** "Run with Agent" (`apps/teamboard/src/handoff.ts` `agentHandoff`) opens a new chat with a prompt that
+waits for the person to read and send it. When something is linked to the task, the prompt has a short "Linked to this task" list
+(`apps/teamboard/src/linkedPrompt.ts`), at most 12 with the rest counted.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/teamboard/src/linkedPrompt.ts` `linkedLines` | "Run with Agent" on a card and on the task | each link's title, its app's name, and its address in the form that app's own read action takes (`notes.get.v1 { id }`, `files.read.v1 { path }`, a page's URL). Canvas, Creative and apps Board does not know have none, so only where it opens | the message box of the person's own new chat, unsent (`send: false`) | what is in the thing, and words picked on a page. The Agent gets no new action or permission: it reads with what it has. A link "Only you" see is there because the person hands it over, and marked as not for the team; `buildTaskPrompt` leaves it out unless `ownChat` says so. A bot's task (`agent.bot.work.v1`) and "Plan with Agent" for an assigned task carry no links. Titles are quoted as data, and an address over 600 characters is not given | `apps/teamboard/test/linked-prompt.test.ts`, `link-find.ui.test.tsx` |
+
 ## Closing the day
 
 The Dashboard's "Wrap up the day" card (Labs, `labsWrapup`) can deal with what it lists, from its hour until midnight. It asks the host
