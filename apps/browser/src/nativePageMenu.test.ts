@@ -46,7 +46,7 @@ it("does not open for another tab's page, or once the page has changed", async (
 it("finds the place of the focused control in the page", () => {
   const b = document.body.appendChild(document.createElement("button"));
   b.getBoundingClientRect = () => ({ left: 30, right: 90, top: 10, bottom: 34, width: 60, height: 24 }) as DOMRect;
-  const run = () => (0, eval)(KEY_POINT_SCRIPT) as unknown;
+  const run = () => new Function(`return ${KEY_POINT_SCRIPT}`)() as unknown;
   expect(run()).toBeNull();
   b.focus();
   expect(run()).toEqual({ x: 32, y: 32 });

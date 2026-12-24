@@ -110,9 +110,10 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
   // "Send to…" for a picture. With words selected too, it waits under "More…" with the link rows.
   const sendImageRow = imageSrc && canAddImageToChat(tab) ? <MenuItem icon="send" onClick={() => run(() => sendPageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Send image to…</MenuItem> : null;
   // A text field of an engine Mini draws the menu for: what the system's own menu has there, in place of Back and Reload.
-  const field = !!hit.isEditable && !!info?.wvId;
+  const field = hit.isEditable ? info?.wvId : undefined;
   const cutOrCopy = (action: "cut" | "copy") => run(async () => {
-    const { text } = await wv.edit(info!.wvId!, action);
+    if (!field) return;
+    const { text } = await wv.edit(field, action);
     if (!text || !await copyText(text)) quietToast("Browser could not copy to the clipboard.");
   });
   const pasteHere = () => {
@@ -120,9 +121,9 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
     const read = Promise.resolve(navigator.clipboard?.readText()).catch(() => undefined);
     run(async () => {
       const text = await read;
-      if (!current()) return;
+      if (!current() || !field) return;
       if (typeof text !== "string") { quietToast(`Mini could not read the clipboard. Press ${formatShortcut("Mod+V")} to paste.`); return; }
-      if (text) await wv.edit(info!.wvId!, "paste", text);
+      if (text) await wv.edit(field, "paste", text);
     });
   };
   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
@@ -130,7 +131,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       <MenuItem disabled={!hit.selectionText} onClick={() => cutOrCopy("cut")}>Cut</MenuItem>
       <MenuItem icon="copy" disabled={!hit.selectionText} onClick={() => cutOrCopy("copy")}>Copy</MenuItem>
       <MenuItem icon="text" onClick={pasteHere}>Paste</MenuItem>
-      <MenuItem onClick={() => run(() => wv.edit(info!.wvId!, "selectAll"))}>Select all</MenuItem>
+      <MenuItem onClick={() => run(() => wv.edit(field, "selectAll"))}>Select all</MenuItem>
     </> : <>
     <MenuItem icon="left" disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
     <MenuItem icon="right" disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>

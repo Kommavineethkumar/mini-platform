@@ -79,26 +79,26 @@ it("leaves a right-click the page took to the page, and opens the menu for a key
   await new Promise((r) => setTimeout(r, 0));
   expect(menu).not.toHaveBeenCalled();
   hitTest.mockResolvedValue({ linkUrl: "https://link.example/" });
-  root.querySelector("textarea")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  root.querySelector("textarea")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(menu).toHaveBeenCalledWith(expect.objectContaining({ pageX: 24, pageY: 24, hit: { linkUrl: "https://link.example/" } })));
 });
 it("has the editing rows in a text field, and no Back or Reload", async () => {
-  const at = { tabId: "a", source: undefined as never, x: 0, y: 0, pageX: 1, pageY: 1 };
+  const at = { tabId: "a", x: 0, y: 0, pageX: 1, pageY: 1 };
   const { capturePageActionSource } = await import("../integrations");
-  const open = (hit: object) => act(async () => { render(null, root); render(h(PageContextMenu, { menu: { ...at, source: capturePageActionSource("a")!, hit }, onClose: vi.fn() }), root); });
+  const open = (hit: object) => act(async () => { const source = capturePageActionSource("a"); render(null, root); if (source) render(h(PageContextMenu, { menu: { ...at, source, hit }, onClose: vi.fn() }), root); });
   const row = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith(name));
   await open({ isEditable: true });
   expect(["Back", "Reload"].map(row)).toEqual([undefined, undefined]);
-  expect(row("Cut")!.matches(":disabled, [aria-disabled=true]")).toBe(true);
+  expect(row("Cut")?.matches(":disabled, [aria-disabled=true]")).toBe(true);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => "from elsewhere" } });
-  await act(async () => { row("Paste")!.click(); });
+  await act(async () => { row("Paste")?.click(); });
   await vi.waitFor(() => expect(edit).toHaveBeenCalledWith("wv1", "paste", "from elsewhere"));
   await open({ isEditable: true, selectionText: "some words" });
-  await act(async () => { row("Cut")!.click(); });
+  await act(async () => { row("Cut")?.click(); });
   await vi.waitFor(() => expect(copyText).toHaveBeenCalledWith("some words"));
   expect(edit).toHaveBeenCalledWith("wv1", "cut");
   await open({ isEditable: true });
-  await act(async () => { row("Select all")!.click(); });
+  await act(async () => { row("Select all")?.click(); });
   await vi.waitFor(() => expect(edit).toHaveBeenCalledWith("wv1", "selectAll"));
 });
 

@@ -30,8 +30,8 @@ export async function keyPoint(tabId: string): Promise<{ x: number; y: number }>
 export async function nativePageMenu(tabId: string, e: WebviewEvent, rect: Pick<DOMRect, "left" | "top" | "width" | "height"> | null): Promise<PageMenu | null> {
   const source = capturePageActionSource(tabId);
   if (!rect || !source || source.wvId !== e.id || tabs.peek().activeId !== tabId) return null;
-  const pointed = typeof e.x === "number" && typeof e.y === "number";
-  const [words, at] = await Promise.all([e.selected ? soon(readPageSelection(tabId), "") : "", pointed ? { x: e.x!, y: e.y! } : keyPoint(tabId)]);
+  const pointed = typeof e.x === "number" && typeof e.y === "number" ? { x: e.x, y: e.y } : null;
+  const [words, at] = await Promise.all([e.selected ? soon(readPageSelection(tabId), "") : "", pointed ?? keyPoint(tabId)]);
   if (tabs.peek().activeId !== tabId || !isCurrentPageActionSource(source)) return null;
   return {
     tabId, source, pageX: at.x, pageY: at.y,
