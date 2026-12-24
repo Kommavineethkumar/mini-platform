@@ -40,7 +40,7 @@ interface Told { id: number; text: string; sub?: string; bad?: boolean; undo?: U
 type Open = { kind: "new"; name?: string; trip?: ForTrip } | { kind: "add"; start?: CostStart } | { kind: "payment" | "people" | "edit" | "summary" | "spending" | "share" | "stop" } | { kind: "entry"; entry: EntryOut; read?: Made["read"] } | { kind: "question"; entry: EntryOut } | { kind: "explain"; person: string };
 
 export function App() {
-  const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null), [made, setMade] = useState("");
   const messages = useRef(0), root = useRef<HTMLElement>(null), focus = useRef<string[]>([]), busy = useRef(false);
   const tell: Desk["tell"] = (text, undo, sub) => setTold({ id: ++messages.current, text, undo, sub });
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
@@ -173,7 +173,7 @@ export function App() {
   const dialogs = dialog && (dialog.kind === "new" ? (
     <NewGroupDialog key={dialog.trip?.id} name={dialog.name} currency={lists?.groups.length ? lists.currency : firstCurrency()} onClose={() => { setAsked(null); close(); }}
       trip={dialog.trip && { people: dialog.trip.people, groups: used.filter((g) => !g.trip && (!g.shared || (sharing?.canWrite && !g.shared.notRead))), onUse: async (id) => { const r = await costs.call("sharedcosts.group.update.v1", { group: id, trip: dialog.trip?.id }); forTrip(dialog.trip as ForTrip, id); tell(`${r.group.name} keeps this trip’s costs now.`, r.undo); } }}
-      onSave={async (v) => { const { trip } = dialog, r = await costs.call("sharedcosts.group.add.v1", { ...v, ...(trip ? { trip: trip.id } : {}) }); if (trip) { forTrip(trip, r.group.id); return; } close(); show(r.group.id, ".mini-empty-panel .btn.primary"); }} />
+      onSave={async (v) => { const { trip } = dialog, r = await costs.call("sharedcosts.group.add.v1", { ...v, ...(trip ? { trip: trip.id } : {}) }); if (trip) { forTrip(trip, r.group.id); return; } close(); setMade(`Made the group ${r.group.name}.`); show(r.group.id, ".mini-empty-panel .btn.primary"); }} />
   ) : group && (
     dialog.kind === "entry" ? (group.shared && !sharing?.canWrite ? <EntryDialog desk={desk} group={group} entry={dialog.entry} onClose={close} /> : dialog.entry.kind === "payment"
       ? <PaymentForm desk={desk} group={group} entry={dialog.entry} onClose={close} onDelete={() => void remove(group, dialog.entry)} onSave={(f) => kept(group, "Saved:", costs.call("sharedcosts.payment.update.v1", { id: dialog.entry.id, ...f }, { read: dialog.read }))} />
@@ -207,6 +207,7 @@ export function App() {
           </>
         )}
       </div>
+      <p class="sr-only" role="status">{made}</p>
       {dialogs}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{
         id: told.id, text: told.text, ...(told.sub ? { sub: told.sub } : {}), duration: UNDO_WINDOW_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : { icon: "check" }),

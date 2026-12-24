@@ -93,6 +93,15 @@ The card never waits for this: a portal that is slow (5 seconds), refuses or is 
 
 A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigger's dry run only simulate what Mini's own tools would do. An outside agent (Claude Code, Codex) works with its own tools, which Mini cannot hold back, so no test starts one, neither as the bot's model nor as its fallback or the model its check-in hands over to. The Test Bench says so before you press anything; give the bot another model to test it. If Mini cannot read the list of models, the test does not start. Real runs are unchanged. The code is `apps/agent/src/core/rehearsal.ts`; the tests are `apps/agent/test/rehearsal.test.ts`.
 
+## Memory
+
+The Memory sheet (⌘⇧M, or Memory in the chat's menu) shows what the agent remembers. Its tabs are **Notes**, **To check** (only when something needs the person), **Past tasks** and **Not in use** (replaced, turned off, or not used for a long time); Files and History are under More memory views.
+
+- **Where a note came from** is one line under it: You added this, You said this in a chat, The agent saved this after reading a site or looking at your files, with the date. The chat's name opens the chat. The rest (what kind of note it is, where it applies, how often it was used) is under More › Show details.
+- **Changing a note:** Edit and Forget on the row; Pin, Stop using and where it applies under More. Each has Undo until the sheet closes.
+- **Forgetting** takes the words out of the notes, their change log, their history, the written summary and any suggestion that quoted them. A one-way mark stays so the agent does not save the same thing again on its own for a year. The chat it came from keeps its words; deleting the chat is separate.
+- **To check** gathers suggestions, notes that disagree, notes that are not the person's words (from a page, a file or an app) and notes that may be out of date. The rules are in D162 and `core/memory/upkeep.ts`.
+
 ## What the Agent lists in Notes
 
 The Agent provides `kept.items` 1.1.0 (`list`, `about`, `item`) so Notes can show what it keeps, through three read-only worker actions, `agent.kept.list.v1`, `agent.kept.about.v1` and `agent.kept.item.v1`. Notes only shows the rows; each opens in the Agent. In Notes' main view, Agent › Memory in the sources rail is the memory as a view: grouped by where each note applies, with a filter by kind and a read-only detail. Everything that changes memory (edit, pin, move, forget, suggestions, tidy-ups) stays in the Memory sheet, which the detail's "Edit in Agent" opens at that note; the sheet's "Open in Notes" (and "Show memory in Notes" in the palette) goes the other way, to Notes' main view with `{ source: "dev.mini.agent/memory" }`.
