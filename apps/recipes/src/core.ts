@@ -7,6 +7,7 @@ import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
+import { AHEAD } from "./ready/ahead";
 import { TIDY } from "./ready/tidy";
 import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
@@ -425,6 +426,7 @@ export const BUILTIN: Recipe[] = [
   },
   ...TIDY,
   ...WORK,
+  ...AHEAD,
 ];
 
 // ---------------------------------------------------------------- validation
@@ -618,7 +620,7 @@ export function dateVars(now: number, tz: number): Record<string, string> {
   const [dayStart, dayEnd] = dayRange("today", now, tz);
   return {
     today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, time: `${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd]!, nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
-    tomorrow: ymd(localParts(now + DAY_MS, tz)), weekAgo: ymd(localParts(now - 7 * DAY_MS, tz)), monthAgoMs: String(now - 30 * DAY_MS),
+    tomorrow: ymd(localParts(now + DAY_MS, tz)), weekAgo: ymd(localParts(now - 7 * DAY_MS, tz)), weekAhead: ymd(localParts(now + 6 * DAY_MS, tz)), monthAgoMs: String(now - 30 * DAY_MS),
     // The day and the week (Monday to Sunday) as they are where the person is; each ends where the next one starts.
     dayStartMs: String(dayStart), dayEndMs: String(dayEnd), weekEndMs: String(dayEnd + ((7 - p.wd) % 7) * DAY_MS),
   };

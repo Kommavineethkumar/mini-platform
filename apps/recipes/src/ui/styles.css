@@ -605,3 +605,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rf-note.ok { color: var(--ok-ink); }
 .rt-goes { padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair); }
 .rt-goes-t { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+
+/* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
+.rc-before .grow > .rc-sub { display: block; }
+.rc-leaves { margin-top: var(--sp-25); font-size: var(--fs-sm); color: var(--ink2); }

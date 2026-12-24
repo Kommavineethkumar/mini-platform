@@ -21,7 +21,7 @@ const CHORE_OF: ReadonlyMap<string, Chore> = new Map<string, Chore>([
   ["tidy-folder", "tidy"], ["big-old-files", "tidy"], ["backup-notes", "tidy"], ["old-notes", "tidy"],
   ["copy-folder-today", "tidy"], ["copy-file-today", "tidy"], ["folder-list", "tidy"], ["save-note-as-file", "tidy"],
   ["daily-standup", "back"], ["daily-log", "back"], ["weekly-wrap-up", "back"],
-  ["day-sheet", "plan"], ["open-todos", "plan"], ["forgotten-todos", "plan"], ["checklist-again", "plan"], ["carry-open-todos", "plan"], ["focus-and-log", "plan"], ["board-update", "plan"], ["team-board-standup", "plan"],
+  ["day-sheet", "plan"], ["plan-tomorrow", "plan"], ["week-ahead", "plan"], ["open-todos", "plan"], ["forgotten-todos", "plan"], ["checklist-again", "plan"], ["carry-open-todos", "plan"], ["focus-and-log", "plan"], ["board-update", "plan"], ["team-board-standup", "plan"],
   ["watch-page", "web"], ["summarise-page", "web"], ["read-later-digest", "web"], ["weekly-reading-digest", "web"],
   ["tabs-to-note", "web"], ["week-of-bookmarks", "web"], ["pages-i-read", "web"], ["open-my-pages", "web"],
   ["explain-terminal-error", "code"], ["review-file", "code"], ["what-i-committed", "code"],
