@@ -230,7 +230,7 @@ export function App() {
     say(`Removed the page: ${b.name}`, { undo: r.undo, of: b.id });
   });
   const openPage = (url: string) => attempt(async () => {
-    const r = await mini.intents.send({ intent: "open.url", data: { url } });
+    const r = await mini.intents.send({ intent: "open.url", data: { url, again: true } });
     if (!r.ok && r.error) throw new Error(r.error.message);
   });
   const payItMyself = (b: BillOut) => attempt(async () => {
