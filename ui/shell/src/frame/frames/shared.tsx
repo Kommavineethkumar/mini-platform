@@ -1,4 +1,5 @@
 // Shared hooks, selectors, dismiss logic, and small chrome controls used across the 9 theme frames.
+import * as MINI from "@mini/types/appIds";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect } from "preact/hooks";
 import { Icon, formatShortcut } from "@mini/kit";
@@ -16,8 +17,8 @@ import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, ro
 import type { PaneHeadProps } from "./registry";
 import { useOptimisticCurrent } from "./useCurrent";
 
-export const AGENT_APP = "dev.mini.agent";
-export const BROWSER_APP = "dev.mini.browser";
+export const AGENT_APP = MINI.agent;
+export const BROWSER_APP = MINI.browser;
 /** The lists shown from every app (Tabs, Chats); they come before the focused app's own lists. */
 export const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
 /** The current row keeps this much room above and below it when the lists scroll to show it. */

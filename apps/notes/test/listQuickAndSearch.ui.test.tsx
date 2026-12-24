@@ -59,7 +59,7 @@ describe("quick filters", () => {
     const group = host.querySelector('[aria-label="Quick filters"]')!;
     const chips = [...group.querySelectorAll("button")];
     expect(chips.map((c) => c.textContent)).toEqual(["With to-dos1"]);
-    await act(async () => { chips[0]!.click(); }); await tick();
+    await act(async () => { chips[0].click(); }); await tick();
     expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Shop"]);
   });
 

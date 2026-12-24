@@ -11,7 +11,7 @@ import { More, Top } from "./parts";
 import { clock, counted } from "./sets";
 import { doneItems, type Last, titleOf, type UnderWay } from "./workout";
 
-export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGone }: { desk: Desk; given: CurrentOut & { current: UnderWay }; onBack: () => void; onFinish: () => Promise<void>; onDiscard: () => Promise<void>; onSettings: () => void; onGone: () => void }) {
+export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGone }: { desk: Desk; given: CurrentOut & { current: UnderWay }; /** `empty`: nothing was added to it, so it is not kept as a workout under way. */ onBack: (empty: boolean) => void; onFinish: () => Promise<void>; onDiscard: () => Promise<void>; onSettings: () => void; onGone: () => void }) {
   const [work, setWork] = useState(given.current), [begun, setBegun] = useState(0), [busy, setBusy] = useState(false);
   const [exercises, setExercises] = useState<ReadonlyMap<string, Exercise>>(new Map()), [last, setLast] = useState<ReadonlyMap<string, Last>>(new Map());
   /** The newest state, what of it is saved, and the save that is running. */
@@ -59,11 +59,12 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
     if (await keep()) await onFinish();
     setBusy(false);
   };
+  const leave = (): void => { if (isEmpty(now.current)) void keep().then((ok) => onBack(ok && isEmpty(now.current))); else onBack(false); };
   const rest = desk.setup.restSeconds, title = titleOf(work.name, work.items.map((i) => exercises.get(i.ex)?.name ?? "").filter(Boolean)), any = doneItems(work.items, (ex) => exercises.get(ex)?.kind).items.length > 0;
 
   return (
     <>
-      <Top title={title} sub={work.date === desk.today ? undefined : `Written down for ${dayInWords(work.date, desk.today)}`} back={{ label: "Back to all workouts", go: onBack }}>
+      <Top title={title} sub={work.date === desk.today ? undefined : `Written down for ${dayInWords(work.date, desk.today)}`} back={{ label: "Back to all workouts", go: leave }}>
         <Button kind="primary" disabled={!any || busy} onClick={() => void finish()}>Finish</Button>
         <More label="More for this workout" items={[
           { label: "Units and rest timer", icon: "sliders", onSelect: onSettings },
@@ -81,6 +82,9 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
     </>
   );
 }
+
+/** Started and left again: no exercise, name or note is in it. */
+const isEmpty = (w: UnderWay): boolean => !w.items.length && !w.name.trim() && !w.note.trim();
 
 /** The rest between two sets. It counts from the clock, so it is right again after the pane was hidden or the computer slept. */
 function Rest({ rest, onMore, onStop }: { rest: NonNullable<UnderWay["rest"]>; onMore: () => void; onStop: () => void }) {

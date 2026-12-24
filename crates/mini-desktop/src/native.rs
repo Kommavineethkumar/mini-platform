@@ -304,6 +304,11 @@ impl Child {
         if self.last_native_visible.get() == Some(visible) {
             return Ok(());
         }
+        #[cfg(target_os = "linux")]
+        if !visible {
+            use gtk::prelude::Cast;
+            crate::lift_gtk::leave_keyboard(self.view.webview().upcast_ref());
+        }
         self.view.set_visible(visible).map_err(to_mini)?;
         #[cfg(target_os = "macos")]
         {

@@ -17,6 +17,9 @@ export function PathHead({ path, tip = path }: { path: string; tip?: string }) {
 /** When a panel here went last: one that comes in the same frame took its place (a runbook and the list it is in). */
 let wentAt = Number.NEGATIVE_INFINITY;
 
+/** An arrow key moved the focus, so its ring is drawn, also when the last press before it was a click in the search. */
+export const BY_KEY = { focusVisible: true } as FocusOptions;
+
 export function SidePanel(props: {
   title: string;
   /** Beside the title: a count, a place in the list. */
@@ -62,7 +65,7 @@ export function SidePanel(props: {
     const next = row ? listStep(e.key, rows.indexOf(row), rows.length) : null;
     if (next === null) return;
     e.preventDefault();
-    rows[next]?.focus();
+    rows[next]?.focus(BY_KEY);
   };
 
   return (

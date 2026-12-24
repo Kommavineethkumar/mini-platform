@@ -180,7 +180,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const setColumn = (id: string, name: string) => setColumns((cs) => cs.map((c) => (c.id === id ? { ...c, name } : c)));
   const addColumn = () => setColumns((cs) => [...cs, { id: slugId("New column", cs.map((c) => c.id), "column"), name: "" }]);
   const removeField = (i: number) => {
-    const gone = fields[i]!;
+    const gone = fields[i];
     setFields((fs) => fs.filter((_, k) => k !== i));
     setCardFields((c) => c.filter((id) => id !== gone.id));
   };
@@ -216,7 +216,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                 ? <Select<SettingsLevel | ""> ariaLabel="Save changes for" value={levelAllowed ? level : ""}
                     onChange={value => { if (value) setLevel(value); }} disabled={!choices.length}
                     options={levelAllowed ? choices : [{ value: "", label: "Choose where to save" }, ...choices]} width={250} />
-                : <span class="muted">Saves for {choices[0]?.label}</span>}
+                : null}
             </div>
             {hiddenReviewDraft && <p class="hint" role="status">{choices.some(choice => choice.value === "project")
               ? "Return to the project to review its unsaved workflow changes before saving here."
@@ -348,7 +348,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
               <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, -1)); }}>Move up</MenuItem>
               <MenuItem icon="down" disabled={saving || i === columns.length - 1} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, 1)); }}>Move down</MenuItem>
               <MenuSep />
-              <MenuItem icon="trash" danger disabled={saving || columns.length <= 1 || n > 0} sub={n > 0 ? `Move the ${n} tasks out first` : undefined}
+              <MenuItem icon="trash" danger disabled={saving || columns.length <= 1 || n > 0} sub={n > 0 ? n === 1 ? "Move its task out first" : `Move its ${n} tasks out first` : undefined}
                 onClick={() => { closeRowMenu(); setColumns((cs) => cs.filter((_, k) => k !== i)); focusRow("column", i); }}>Remove column</MenuItem>
             </Popover>
           );
@@ -413,7 +413,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
   const optionList = useRef<HTMLUListElement>(null);
   useListMotion(optionList, hasOptions ? options.map((o) => o.id) : []);
   const setOption = (i: number, p: Partial<FieldOption>) => set({ options: options.map((o, k) => (k === i ? { ...o, ...p } : o)) });
-  const addOption = () => set({ options: [...options, { id: `${NEW_ID}${options.length}_${Date.now() % 100000}`, label: "", color: OPTION_COLORS[(options.length % (OPTION_COLORS.length - 1)) + 1]!.id }] });
+  const addOption = () => set({ options: [...options, { id: `${NEW_ID}${options.length}_${Date.now() % 100000}`, label: "", color: OPTION_COLORS[(options.length % (OPTION_COLORS.length - 1)) + 1].id }] });
   const validate = (field: FieldDef) => {
     const name = field.name.trim();
     const folded = name.toLowerCase();

@@ -230,14 +230,14 @@ export class PrivateFacts {
     const contact = (needle: string) => this.keep({ ...base, kind: "contact", text: brief(item && item !== t ? `${item}: ${t}` : t), needle });
     if (/^(?:phone|mobile|tel)/i.test(key) || (key === "value" && /^\+?[\d\s().-]{7,}$/.test(t))) { const d = digitsOf(t); if (d.length >= 7) contact(d.slice(-9)); return; }
     if (/^e-?mail/i.test(key) || /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(t)) { if (r.own) contact(t.toLowerCase()); return; }
-    if (/^address/i.test(key) || (key === "value" && /\d/.test(t) && telling(asWords(t)).length >= 2)) { contact(asWords(t.split(/[\n,]/)[0]!).trim()); return; }
+    if (/^address/i.test(key) || (key === "value" && /\d/.test(t) && telling(asWords(t)).length >= 2)) { contact(asWords(t.split(/[\n,]/)[0]).trim()); return; }
     if (/^birthday/i.test(key)) { for (const n of dayNeedles(t)) contact(n); return; }
     if (/^(?:code|serial)$/i.test(key) && /\d/.test(t) && t.length >= 5) { this.keep({ ...base, kind: "code", text: brief(`${item ? `${item}: ` : ""}${t}`), needle: asWords(t).trim() }); return; }
 
     for (const [topic, re] of Object.entries(MATTERS) as [keyof typeof MATTERS, RegExp][]) {
       for (const m of [...t.matchAll(new RegExp(re.source, "gi"))].slice(0, 20)) {
         if (!r.own && LOOSE_NOT.test(m[0])) continue;
-        const line = t.slice(t.lastIndexOf("\n", m.index) + 1).split("\n", 1)[0]!.replace(/^[\s#>*\-[\]x]+/, "");
+        const line = t.slice(t.lastIndexOf("\n", m.index) + 1).split("\n", 1)[0].replace(/^[\s#>*\-[\]x]+/, "");
         this.keep({ ...base, kind: "matter", topic, text: brief(line.length > MAX_TEXT ? t.slice(Math.max(0, m.index - 15)) : line), needle: asWords(m[0]).trim() });
       }
     }
@@ -250,7 +250,7 @@ export class PrivateFacts {
     }
     for (const x of secretsIn(lower)) this.keep({ ...base, kind: "code", text: `a password or code in ${r.from}`, needle: asWords(x).trim() });
     for (const m of t.matchAll(/\b[A-Z]{2}\d\d(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b|\b(?:\d[ -]?){12,18}\d\b/g)) if (/^[A-Z]/.test(m[0]) || luhn(digitsOf(m[0]))) this.keep({ ...base, kind: "code", text: `an account or card number ending ${m[0].replace(/\W/g, "").slice(-4)}`, needle: asWords(m[0].replace(/[ -]/g, "")).trim() });
-    for (const m of t.matchAll(/\b(?:password|passcode|pin(?: code)?|door code|alarm code)\s*(?:is|[:=])\s*(\S{4,40})/gi)) this.keep({ ...base, kind: "code", text: `a password or code in ${r.from}`, needle: asWords(m[1]!).trim() });
+    for (const m of t.matchAll(/\b(?:password|passcode|pin(?: code)?|door code|alarm code)\s*(?:is|[:=])\s*(\S{4,40})/gi)) this.keep({ ...base, kind: "code", text: `a password or code in ${r.from}`, needle: asWords(m[1]).trim() });
     if (!r.own) return;
 
     if (/^(?:people|keepintouch)\./.test(`${origin}.`) && key === "name") return; // a person's name is on every board
@@ -284,7 +284,7 @@ export class PrivateFacts {
       // "Car loan" and "Car loan: 412.50" are one thing: the fuller one is shown.
       const same = found.findIndex((x) => x.from === f.from && (x.text.includes(f.text) || f.text.includes(x.text)));
       if (same < 0) found.push(f);
-      else if (f.text.length > found[same]!.text.length) found[same] = f;
+      else if (f.text.length > found[same].text.length) found[same] = f;
     }
     const open = found.filter((f) => this.said.get(key(f, to.seenBy)) !== "yes");
     if (!open.length) return undefined;
@@ -313,7 +313,7 @@ export class PrivateFacts {
       PASS_ON.lastIndex = 0;
       const verb = PASS_ON.exec(clause);
       if (!verb || REFUSED.test(clause)) continue;
-      const what = clause.slice(verb.index + verb[0].length).split(LOOKED_UP, 1)[0]!.split(",", 1)[0]!;
+      const what = clause.slice(verb.index + verb[0].length).split(LOOKED_UP, 1)[0].split(",", 1)[0];
       // "Post an update on the board": the place itself is no word for the fact.
       if (FACT_WORDS[f.kind]?.test(what)) return true;
       if ((f.kind !== "matter" || of?.own) && /\b(?:my|the|our|all|these|those|this)\b/.test(what) && of?.words.test(what)) return true;
@@ -376,7 +376,7 @@ function fromPreview(preview: string): unknown {
   let row: Record<string, unknown> = {};
   for (const m of preview.matchAll(/"(\w{1,40})":("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|true|false)|\}/g)) {
     if (m[0] === "}") { if (Object.keys(row).length) rows.push(row); row = {}; continue; }
-    try { row[m[1]!] = JSON.parse(m[2]!); } catch { /* cut short */ }
+    try { row[m[1]] = JSON.parse(m[2]); } catch { /* cut short */ }
   }
   if (Object.keys(row).length) rows.push(row);
   return rows;

@@ -326,11 +326,11 @@ describe("Compose layout (screens/38-builder.html)", () => {
     const cols = [...root.querySelectorAll('section[aria-label="Set up your app"] > .bd-col')];
     expect(cols).toHaveLength(3);
     const caps = (c: Element) => [...c.querySelectorAll(":scope > .panel > h2.cap-t, :scope > .panel > .ph > h2.cap-t")].map((x) => x.textContent);
-    expect(caps(cols[0]!)).toEqual(["Template", "App", "Where it shows up"]);
-    expect(caps(cols[1]!)).toEqual(["Preview"]);
-    expect(caps(cols[2]!)).toEqual(["What it can access"]);
-    await vi.waitFor(() => expect(cols[1]!.querySelector("iframe, .pv, [role=tablist]")).toBeTruthy());
-    expect(cols[1]!.querySelector(".bd-ver")!.textContent).toBe(`${draftOf("focus").version} · draft`);
+    expect(caps(cols[0])).toEqual(["Template", "App", "Where it shows up"]);
+    expect(caps(cols[1])).toEqual(["Preview"]);
+    expect(caps(cols[2])).toEqual(["What it can access"]);
+    await vi.waitFor(() => expect(cols[1].querySelector("iframe, .pv, [role=tablist]")).toBeTruthy());
+    expect(cols[1].querySelector(".bd-ver")!.textContent).toBe(`${draftOf("focus").version} · draft`);
   });
   it("Export a copy… leads to its page", async () => {
     await open();

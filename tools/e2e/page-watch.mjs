@@ -2,12 +2,16 @@
 //
 //   MINI_WATCH_SITE=93.184.216.34:80 node tools/e2e/page-watch.mjs --binary target/debug/mini [--window] [--wait-schedule]
 //
+// With a line `127.0.0.1 inside.mini-watch.example` in /etc/hosts it also checks a public name that leads to this computer. Where the
+// environment names a proxy, a page keeps the engine's own way out, so that check is left out; `--no-proxy` starts Mini without it.
+//
 // Not in the gate: Mini watches only public pages and this never loosens that, so the site has to answer at a public address that
 // belongs to this machine alone (a second address on `lo`, Linux, as root). `--window` starts the desktop app (under Xvfb), where
 // pages can also be opened out of sight; without it Mini runs without a window. `--wait-schedule` also waits for the host's own
 // schedule to come round, about 15 minutes.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { lookup } from "node:dns/promises";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -19,6 +23,8 @@ const BIN = resolve(arg("--binary") ?? "target/debug/mini"), WINDOW = process.ar
 const [ip, port = "80"] = (process.env.MINI_WATCH_SITE ?? "93.184.216.34:80").split(":");
 const SITE = `http://${ip}${port === "80" ? "" : `:${port}`}`, APP = "dev.mini.browser";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** A public name that leads to this computer, where /etc/hosts says so. */
+const INSIDE = "inside.mini-watch.example";
 let failures = 0;
 const check = async (name, fn) => { const at = Date.now(); try { await fn(); console.log(`ok    ${name} (${Date.now() - at} ms)`); } catch (e) { failures++; console.log(`FAIL  ${name}\n      ${String(e.message ?? e).slice(0, 900)}`); } };
 
@@ -47,6 +53,9 @@ const site = http.createServer((q, r) => {
   // One whose script leaves for a server on the person's own network, by itself or in a frame.
   if (path === "/leaves") return html(200, `<!doctype html><title>Leaving</title><div id="root"></div><script>location.href="http://127.0.0.1:${router.address().port}/admin"</script>`);
   if (path === "/frames") return html(200, `<!doctype html><title>Tickets</title><div id="root"></div><script>setTimeout(()=>{document.getElementById("root").innerHTML=${JSON.stringify(`<h1>Tickets</h1>${long}<p>Not on sale</p>`)}+'<iframe src="http://127.0.0.1:${router.address().port}/frame"></iframe>'},300)</script>`);
+  // The same by a public name that leads there, and one that loads things from there into itself.
+  if (path === "/leaves-by-name") return html(200, `<!doctype html><title>Leaving</title><div id="root"></div><script>location.href="http://${INSIDE}:${router.address().port}/by-name"</script>`);
+  if (path === "/parts") return html(200, `<!doctype html><title>Tickets</title><div id="root"></div><script>const at=["127.0.0.1","${INSIDE}"].map((h)=>"http://"+h+":${router.address().port}/part-");for(const a of at){new Image().src=a+"image";fetch(a+"fetch",{mode:"no-cors"}).catch(()=>{});const s=document.createElement("script");s.src=a+"script";document.head.append(s)}setTimeout(()=>{document.getElementById("root").innerHTML=${JSON.stringify(`<h1>Tickets</h1>${long}<p>Not on sale</p>`)}},600)</script>`);
   if (path === "/human") return html(403, "<!doctype html><title>One moment</title><script>window._cf_chl_opt = {}</script><p>Please wait</p>");
   if (path === "/hang") return q.socket.destroy();
   if (path === "/old" && state.sent) return html(302, "", { location: state.sent });
@@ -77,6 +86,10 @@ const model = http.createServer((q, r) => {
 // ------------------------------------------------------------------ Mini
 const dir = mkdtempSync(join(tmpdir(), "mini-watch-")), profile = join(dir, "profile");
 const env = { ...process.env, MINI_HOME: profile, MINI_KEYSTORE: "keyfile", WEBKIT_DISABLE_COMPOSITING_MODE: "1", NO_PROXY: `${process.env.NO_PROXY ?? ""},${ip},127.0.0.1`, no_proxy: `${process.env.no_proxy ?? ""},${ip},127.0.0.1` };
+const PROXY = /^(all|https?)_proxy$/i;
+if (process.argv.includes("--no-proxy")) for (const k of Object.keys(env)) if (PROXY.test(k)) delete env[k];
+const proxied = Object.keys(env).some((k) => PROXY.test(k) && env[k]);
+const inside = (await lookup(INSIDE).catch(() => null))?.address === "127.0.0.1";
 let proc, url, token, out = "", socket;
 const shell = [];
 async function start() {
@@ -204,6 +217,17 @@ try {
     assert.deepEqual(knocks, []);
     for (const w of [r, f]) await call("remove", { id: w.watch.id });
   });
+  if (WINDOW && (!inside || proxied)) console.log(`left out  connections of a page opened out of sight (${proxied ? "a proxy is set" : `${INSIDE} does not lead here`})`);
+  if (WINDOW && inside && !proxied) await check("a public name that leads to the person's network reaches nothing there, and neither does what a page loads", async () => {
+    const r = await call("create", { url: `${SITE}/leaves-by-name`, ask: 'when it says "Admin"' });
+    assert.deepEqual(knocks, []);
+    assert.equal(r.check.problem, "not_public", JSON.stringify(r));
+    const p = await call("create", { url: `${SITE}/parts`, ask: 'when it says "On sale now"' });
+    assert.equal(p.check.result === "failed", false, JSON.stringify(p)); assert.equal(p.watch.via, "page", JSON.stringify(p.watch));
+    await sleep(500);
+    assert.deepEqual(knocks, []);
+    for (const w of [r, p]) await call("remove", { id: w.watch.id });
+  });
   await check("one part of a page is followed through a redesign, and a missing one is a problem, not a change", async () => {
     const news = (n) => `<section><h2>News</h2>${long}<p>Story number ${n} is wholly new today.</p></section>`;
     state["/rates"] = page("Rates", `${news(1)}<h2>Exchange rate</h2><div class="rate"><span>One dollar:</span> <b class="v">84.91</b></div>`);
@@ -244,6 +268,19 @@ try {
     assert.deepEqual(after.watches.map((w) => w.id).sort(), before.watches.map((w) => w.id).sort());
     assert.deepEqual((await call("events")).events, seen.events);
     assert.deepEqual((await call("events", { after: seen.next })).events, []);
+  });
+  await check("how a page changed is kept in Mini's own storage, through a restart, and goes with the watch", async () => {
+    const kept = async (id) => { const { token: own } = (await api("POST", `/apps/${APP}/token`, {})).body, r = await fetch(`${url}/api/v1/cap/storage.kv/get`, { method: "POST", headers: { Authorization: `Bearer ${own}`, "content-type": "application/json" }, body: JSON.stringify({ key: `browser.watch.history.${id}` }) }); return (await r.json()).value; };
+    const rows = (h) => h.versions.map((v) => v.runs.flatMap((n, i) => (i % 2 ? [] : h.lines.slice(n, n + v.runs[i + 1]))).filter((l) => /doors/.test(l)));
+    state["/hall"] = page("Hall", `${long}<p>The doors open at noon on Friday.</p>`);
+    const { id } = (await call("create", { url: `${SITE}/hall`, tell: "quiet" })).watch;
+    await call("check", { id }); assert.equal(await kept(id), null, "nothing changed, so nothing is kept");
+    for (const day of ["Saturday, in the west wing", "Sunday, in the garden behind it"]) { state["/hall"] = page("Hall", `${long}<p>The doors open at noon on ${day}.</p>`); assert.equal((await call("check", { id })).check.result, "match"); }
+    const said = ["Friday", "Saturday, in the west wing", "Sunday, in the garden behind it"].map((d) => [`The doors open at noon on ${d}.`]);
+    assert.deepEqual(rows(await kept(id)), said);
+    await stop(); await start();
+    assert.deepEqual(rows(await kept(id)), said);
+    await call("remove", { id }); assert.equal(await kept(id), null);
   });
   if (WAIT) await check("the host's own schedule finds a change with nobody asking", async () => {
     const w = (await call("create", { url: `${SITE}/shop`, ask: 'when it says "Half price"', every: "15m" })).watch, from = Date.now();

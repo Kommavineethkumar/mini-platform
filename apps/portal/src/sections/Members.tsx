@@ -825,9 +825,9 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
         </section>}
         {sendError && <div role="status" class="hint">{sendError}</div>}
         {(hasLink || hasCodeOnly) && <Note>
-          {hasLink && <>The link opens a page where they choose a password and join. In Mini, they can paste it too. </>}
-          {hasCodeOnly && <>Send the code together with the portal address{s.portalOrigin ? <>, <span class="mono">{s.portalOrigin}</span></> : null}. They enter both in Mini. </>}
-          That is under <b>Join your organisation</b> during setup, or <b>Settings › Accounts › Add account</b> later.
+          {hasLink && <>The link opens a page where they choose a password and join. They see who invited them and where to first, and once they are in, their Home shows who is here and what to start with. </>}
+          {hasCodeOnly && <>Send the code together with the portal address{s.portalOrigin ? <>, <span class="mono">{s.portalOrigin}</span></> : null}. They enter both there. </>}
+          In Mini it goes under <b>I have an invite</b> during setup, or <b>Settings › Accounts › Join an organisation</b> later.
           {" "}Anyone who has it can use it, so send it only to them.
         </Note>}
       </Dialog>

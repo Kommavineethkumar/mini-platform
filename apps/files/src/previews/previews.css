@@ -1,4 +1,4 @@
-/* See files, not just names (Labs, labsPreviews): the picture view, the page view and the Pictures grid. */
+/* How a file looks in the preview: the picture view and the page view. The Pictures grid is in Labs (labsPreviews). */
 .pv { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .pv > .preview-meta { justify-content: space-between; height: 34px; }
 .pv-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -90,4 +90,7 @@
 
 .narrow .pv-page { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
 .narrow .pv-outline { display: none; }
+/* A slim pane is for the page itself: the list of headings gives way. */
+.pv { container-type: inline-size; }
+@container (max-width: 460px) { .pv .pv-outline { display: none; } .text-preview > .pv-outline + * { border-left: 0; } }
 @media (forced-colors: active) { .pv-tile[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; } }

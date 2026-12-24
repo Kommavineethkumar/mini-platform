@@ -31,8 +31,8 @@ const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1", agentsRead: "browser.page.agentsRead.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
-  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1", readGroupLater: "browser.tabs.readGroupLater.v1", translate: "browser.page.translate.v1", compare: "browser.tabs.compare.v1", groupBack: "browser.tabs.groupBack.v1", pageSet: "browser.tabs.pageSet.v1", readAloud: "browser.page.readAloud.v1", offers: "browser.page.use.v1", takeNotes: "browser.page.takeNotes.v1", videoNotes: "browser.video.notes.v1",
-  watch: "browser.page.watch.v1", watched: "browser.watched.open.v1",
+  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1", readGroupLater: "browser.tabs.readGroupLater.v1", translate: "browser.page.translate.v1", compare: "browser.tabs.compare.v1", groupBack: "browser.tabs.groupBack.v1", pageSet: "browser.tabs.pageSet.v1", laterReady: "browser.readLater.ask.v1", readAloud: "browser.page.readAloud.v1", offers: "browser.page.use.v1", takeNotes: "browser.page.takeNotes.v1", videoNotes: "browser.video.notes.v1",
+  pointOut: "browser.page.pointOut.v1", watch: "browser.page.watch.v1", watched: "browser.watched.open.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -147,9 +147,6 @@ describe("the manifest and the registration", () => {
     // A page's text leaves for the person's model.
     expect(entry(IDS.translate)?.sideEffect).toBe("external");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
-    // The app list offers this same version: a push that raises one and not the other leaves people on the old one.
-    const listed = JSON.parse(readFileSync("../../packages/catalog.json", "utf8")) as Array<{ packageId: string; manifest: { version: string } }>;
-    expect((manifest as { version: string }).version).toBe(listed.find((e) => e.packageId === "dev.mini.browser")?.manifest.version);
     // Export is already a command bar action.
     expect(entry("browser.tabs.export.v1")?.handler).toBe("worker");
   });

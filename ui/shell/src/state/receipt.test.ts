@@ -34,7 +34,7 @@ describe("registry", () => {
     const off = reg.add(first);
     reg.add({ id: "x", order: 1, read: () => line({ id: "x", count: 5 }) });
     off(); // the first was already replaced: nothing goes
-    expect((await reg.read(ctx)).lines[0]!.count).toBe(5);
+    expect((await reg.read(ctx)).lines[0].count).toBe(5);
     expect(reg.sources()).toHaveLength(1);
   });
 });
@@ -63,9 +63,9 @@ describe("totals", () => {
     const f = async () => ({ forgot: true });
     const lines = [line({ id: "a", count: 3, forget: f }), line({ id: "b", count: 0, forget: f }), line({ id: "c", count: 9 }), line({ id: "d", keptBy: { appId: "x", name: "X" } })];
     expect(totals(lines)).toEqual({ lines: 4, forgettable: 1, keptByApps: 1, empty: 1 });
-    expect(canForget(lines[0]!)).toBe(true);
-    expect(canForget(lines[1]!)).toBe(false); // nothing in it
-    expect(canForget(lines[2]!)).toBe(false); // no forget here
+    expect(canForget(lines[0])).toBe(true);
+    expect(canForget(lines[1])).toBe(false); // nothing in it
+    expect(canForget(lines[2])).toBe(false); // no forget here
   });
 });
 

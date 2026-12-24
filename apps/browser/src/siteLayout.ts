@@ -43,7 +43,7 @@ export function siteOverrides(o: unknown): Overrides {
   const clean = sanitizeOverrides(o);
   for (const id of Object.keys(clean)) {
     if (!isAutoRegion(id)) delete clean[id];
-    else if (clean[id]!.hidden && isPageRoot(id)) { const { hidden: _h, ...rest } = clean[id]!; if (Object.keys(rest).length) clean[id] = rest; else delete clean[id]; }
+    else if (clean[id].hidden && isPageRoot(id)) { const { hidden: _h, ...rest } = clean[id]; if (Object.keys(rest).length) clean[id] = rest; else delete clean[id]; }
   }
   return clean;
 }

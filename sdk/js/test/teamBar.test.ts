@@ -176,6 +176,36 @@ describe("what teammates changed", () => {
     expect(more({ stage: "Won" }, { added: true })).toBeUndefined();
     expect(newsRow(change({ added: false }), w, 0).more).toBeUndefined();
   });
+  it("says what a new record belongs to, by its name, where that is there", async () => {
+    const w = { notes: { one: "note", title: "text", fields: [{ name: "text", type: "long" }, { name: "dealId", type: "link", table: "deals" }] }, deals: { one: "deal", title: "name" } };
+    const note = change({ table: "notes", id: "n1", value: { text: "Called them", dealId: "d1" } });
+    const { team } = fakeTeam({ ...on, news: 1, talk: true });
+    let there = [{ table: "deals", id: "d1", value: { name: "Acme" }, at: 1 }];
+    Object.assign(team, { news: () => [note], records: () => there, comments: () => [] });
+    off = mountTeamBar(team, document, undefined, { words: w }); await tick();
+    await press("1 new change");
+    expect(bar()?.querySelector("li")?.textContent).toContain("Asha added Called them");
+    expect(bar()?.querySelector("li")?.textContent).toMatch(/Deal( id)?: Acme/);
+    // Choosing what to comment on, a note is told by what it belongs to as well.
+    await press("Close"); there = [...there, { table: "notes", id: "n1", value: note.value, at: 2 }] as typeof there;
+    await press("Comment");
+    expect([...(bar()?.querySelectorAll("li") ?? [])].map((x) => x.textContent)).toEqual([expect.stringMatching(/^Called them.*Deal( id)?: Acme/), expect.stringMatching(/^Acme$/)]);
+    // Gone since: nothing is said rather than its id.
+    await press("Close"); there = [];
+    await press("1 new change");
+    expect(bar()?.querySelector("li")?.textContent).not.toMatch(/Deal|d1/);
+  });
+  it("the buttons keep their place when a teammate comes or goes, and it says when the person opened something in it", async () => {
+    const { team, to } = fakeTeam({ ...on, canStop: true });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    const more = () => bar()?.querySelector(".mt-more");
+    expect(more()?.textContent).toBe("");
+    to({ here: ["Lee"] }); await tick();
+    expect(more()?.textContent).toContain("Lee");
+    expect(bar()?.hasAttribute("data-open")).toBe(false);
+    await press("Manage");
+    expect(bar()?.getAttribute("data-open")).toBeTruthy();
+  });
   it("puts first what someone gave this person, by name, and says so before the list is opened", async () => {
     const w = { tasks: { one: "task", title: "name", fields: [{ name: "name", type: "text" }, { name: "owner", type: "text" }, { name: "stage", type: "choice" }, { name: "helpers", type: "list" }] } };
     const c = (id: string, value: object, was?: object): TeamChange => change({ table: "tasks", id, added: !was, value: { name: id, ...value }, ...(was ? { was: { name: id, ...was } } : {}) });
