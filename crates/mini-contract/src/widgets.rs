@@ -163,6 +163,9 @@ pub struct WidgetExt {
     /// The capabilities this widget's runs may use: fewer than the app has, never more. Absent: the app's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs: Option<Vec<String>>,
+    /// What a person may choose about it where they put it (`widget_options.rs`): the answers are the `input` of its runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Value>,
 }
 
 impl WidgetDef {
@@ -304,6 +307,9 @@ pub fn validate_widget(m: &Manifest, w: &WidgetDef) -> MiniResult<()> {
                 return Err(bad(w, format!("needs {n}, which the app does not declare: a widget can have less than its app, never more")));
             }
         }
+    }
+    if let Some(options) = &e.options {
+        crate::widget_options::check_options(options, &|a| m.action(a).map(|d| d.side_effect == SideEffect::None)).map_err(|x| bad(w, x))?;
     }
     Ok(())
 }
@@ -564,6 +570,11 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
         }
         check_open(f.get("open"), "footer")?;
     }
+    if let Some(c) = o.get("chosen").filter(|c| !c.is_null()) {
+        if !c.as_object().is_some_and(|c| text_or_none(c, "text") && text_or_none(c, "gone")) {
+            return Err(inv("chosen needs text or gone"));
+        }
+    }
     Ok(())
 }
 
@@ -641,6 +652,26 @@ mod tests {
         both["detail"] = json!({"view": "detail"});
         both["detailAction"] = json!("thing.detail.v1");
         assert!(check(both).unwrap_err().contains("not both"));
+    }
+
+    #[test]
+    fn options_are_checked_and_handed_on_as_written() {
+        let options = json!([{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}], "from": "thing.detail.v1"}, {"id": "days", "label": "Days ahead", "kind": "number", "default": 7, "min": 1, "max": 60}]);
+        let with = |o: Value| json!({"id": "a", "title": "A", "action": "thing.widget.v1", "options": o});
+        assert!(check(with(options.clone())).is_ok());
+        let w: WidgetDef = serde_json::from_value(with(options.clone())).unwrap();
+        assert_eq!(serde_json::to_value(&w).unwrap()["options"], options);
+        let mut write = options;
+        write[0]["from"] = json!("thing.write.v1");
+        assert!(check(with(write)).unwrap_err().contains("widget a: option note: from thing.write.v1 must have side effect none"));
+        assert!(check(with(json!([1, 2, 3, 4, 5]))).unwrap_err().contains("at most 4"));
+    }
+
+    #[test]
+    fn what_was_chosen_is_checked() {
+        let with = |c: Value| validate_data(&json!({"kind": "metric", "value": 1, "chosen": c}));
+        assert!(with(json!({"text": "Website"})).is_ok() && with(json!({"gone": "note"})).is_ok() && with(Value::Null).is_ok());
+        assert!(with(json!({"text": 3})).is_err() && with(json!("Website")).is_err());
     }
 
     #[test]

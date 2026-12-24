@@ -10,6 +10,7 @@ import { api, explain } from "../../api/client";
 import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromSidebar, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
+import { canChoose, choiceAsk } from "../../state/widgetOptions";
 import { hasMenubarWidget, menubarChoices, menubarWidgetsFull } from "../../state/menubarPrefs";
 import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
 import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target, type TargetChoice } from "../../state/widgetsModel";
@@ -137,6 +138,8 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
             <Button key={t.target} size="sm" kind={t.target === "dashboard" && t.enabled && !quiet ? "primary" : ""} disabled={!t.enabled || busy} describedBy={whyId(t)}
               onClick={() => onAdd(w, t.target, size)}>{t.label}</Button>
           ))}
+          {inSidebar && !sidebarFull.value && canChoose({ app: w.appId, widget: w.widget }) && (
+            <Button size="sm" kind="ghost" onClick={() => { choiceAsk.value = { kind: "another", app: w.appId, widget: w.widget, size: size === "s" ? "s" : "m" }; }}>Add another…</Button>)}
           {inSidebar && <Button size="sm" kind="ghost" onClick={() => removeFromSidebar(inSidebar.id)}>Remove from sidebar</Button>}
           {inTopbar && <Button size="sm" kind="ghost" onClick={() => removeFromTopbar(inTopbar.id)}>Remove from top bar</Button>}
         </div>

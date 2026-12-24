@@ -96,6 +96,26 @@ return { kind: "progress", subtitle: "12 min left", progress: { value: 13, max: 
 
 Write the words as they are now; Mini changes only the time in them. It knows "12 min left", "8 min to go" and "Next in 8 min" in `subtitle`, `caption`, `progress.label` and `glance.text`, a number in `value` with a `unit` or `subtitle` that starts with "min", and a ring whose label says the time left (`max` in minutes). A row's own words are not changed: say "until 16:00" there. Leave `endsAt` out while the thing is paused. An older Mini shows your words as you wrote them.
 
+## Let people choose what it shows
+
+"To-dos in notes" may mean one note, "Days until" one trip. Say what there is to choose and Mini puts "Choose what it shows…" in the widget's menu, draws the sheet and keeps the answer; a widget without `options` has none of it.
+
+```json
+"options": [
+  { "id": "note", "label": "Note", "kind": "choice", "choices": [{ "value": "", "label": "Every note" }], "from": "notes.widget.todoNotes.v1" },
+  { "id": "days", "label": "Days ahead", "kind": "number", "default": 7, "min": 1, "max": 60 }
+]
+```
+
+- At most four options, and most widgets need one. `kind` is `choice`, `number` or `switch`. The first of `choices` is what your widget shows by itself.
+- **`from`** names one of your own `none` actions that lists the rest when the sheet opens: `{ choices: [{ value: "n_12", label: "Launch plan", hint: "3 open" }] }`, at most 100. It gets the widget's settings as they are, so labels can depend on the board that was chosen. An option that turns out to have only one choice is not shown.
+- The answers are your action's input, under each option's `id`: `{ note: "n_12" }`. What was left alone is not sent. Do not list the keys in the action's own `input` schema: the command bar draws a box for each, and nobody can type a note's id. Do not name an option `url`, `href`, `path`, `cwd`, `domain` or `host`: Mini refuses undeclared keys with those names.
+- **Say what was chosen** with `chosen: { text: "Launch plan" }` in your data, and Mini puts it after the title: "To-dos in notes · Launch plan". It is only shown where your widget is shown in full, so a private title may stand there; keep it out of `glance` and `done`.
+- **When the chosen thing is gone** (deleted, over, in another workspace) answer what you show by default, with `chosen: { gone: "note" }`. Mini says so on the card and offers to choose again. A list that could not be read is an error, not something gone.
+- Let `add` and the buttons follow the choice: what is typed into the to-dos of one note belongs in that note.
+
+The same widget can be in the sidebar twice with different choices.
+
 ## Say it the way the other widgets do
 
 A person sees your widget beside others, so the same thing has the same name everywhere. Mini's own apps use these words:
@@ -174,4 +194,4 @@ A widget is always in one of these states: loading, ok, **stale** (older than tw
 
 ## Check it
 
-`mini app check` validates `placements`, `preview`, `detail`, `source` and `needs`, with the path of the problem, and notes a widget that ships no preview. Test your widget action as a pure function from your data to `WidgetData`, and check the result with `checkWidgetData` from `@mini/sdk`; test `preview` the same way, so the gallery never shows a card Mini cannot draw.
+`mini app check` validates `placements`, `preview`, `detail`, `source`, `needs` and `options`, with the path of the problem, and notes a widget that ships no preview. Test your widget action as a pure function from your data to `WidgetData`, and check the result with `checkWidgetData` from `@mini/sdk`; test `preview` the same way, so the gallery never shows a card Mini cannot draw.

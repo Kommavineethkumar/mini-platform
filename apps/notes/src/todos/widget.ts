@@ -31,7 +31,9 @@ export interface TodosWidget {
     more?: { id: string; label: string; hint: string; icon: string; input: TodoWords; done: string }[];
   }[];
   empty?: { text: string };
-  add: { id: string; label: string; field: string; placeholder: string; done: string };
+  add: { id: string; label: string; field: string; placeholder: string; done: string; input?: { id: string } };
+  /** The one note it was chosen to show, by its title, or that this note is gone. Mini shows it only where the widget shows in full. */
+  chosen?: { text?: string; gone?: string };
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -73,13 +75,29 @@ function moves(t: Todo, today: string): NonNullable<TodosWidget["items"]>[number
   return out.length ? out : undefined;
 }
 
-/** `todos` come from the notes read, newest note first. `more`: there are notes or text the widget did not get to. */
-export function todosWidget(todos: readonly Todo[], today: string, { limit = 8, more = false, now = Date.now() } = {}): TodosWidget {
+/** What "Choose what it shows…" offers: the notes that have open to-dos, in the order they were read, and how many each has. */
+export function noteChoices(todos: readonly Todo[]): { value: string; label: string; hint: string }[] {
+  const found = new Map<string, { label: string; n: number }>();
+  for (const t of todos) { const at = found.get(t.noteId); if (at) at.n++; else found.set(t.noteId, { label: t.note, n: 1 }); }
+  return [...found].slice(0, 100).map(([value, { label, n }]) => ({ value, label, hint: `${n} open` }));
+}
+
+/**
+ * `todos` come from the notes read, newest note first. `more`: there are notes or text the widget did not get to. `note`: the one note
+ * that was chosen, whose to-dos these are; what is added goes there. `gone`: it was chosen and is not there, so these are every note's.
+ */
+export function todosWidget(todos: readonly Todo[], today: string, { limit = 8, more = false, now = Date.now(), note, gone = false }: { limit?: number; more?: boolean; now?: number; note?: { id: string; title: string }; gone?: boolean } = {}): TodosWidget {
+  const w = drawTodos(todos, today, { limit, more, now, note });
+  const chosen = note ? { text: note.title } : gone ? { gone: "note" } : undefined;
+  return chosen ? { ...w, chosen } : w;
+}
+
+function drawTodos(todos: readonly Todo[], today: string, { limit, more, now, note }: { limit: number; more: boolean; now: number; note?: { id: string; title: string } }): TodosWidget {
   const title = "To-dos in notes";
-  const add = { id: "notes.todo.add.v1", label: "Add a to-do", field: "text", placeholder: "Add a to-do", done: "Added to your To-dos note" };
+  const add = note ? { id: "notes.todo.add.v1", label: "Add a to-do", field: "text", placeholder: "Add a to-do", input: { id: note.id }, done: "Added to the note" } : { id: "notes.todo.add.v1", label: "Add a to-do", field: "text", placeholder: "Add a to-do", done: "Added to your To-dos note" };
   if (!todos.length) {
     return { kind: "empty", title, updatedAt: now, glance: { text: "No open to-dos", icon: "check" }, add,
-      empty: { text: more ? "No open to-dos in the notes you edited last." : "No open to-dos in your notes. Add one, or start a line in a note with “- [ ]”." } };
+      empty: { text: note ? "No open to-dos in this note." : more ? "No open to-dos in the notes you edited last." : "No open to-dos in your notes. Add one, or start a line in a note with “- [ ]”." } };
   }
   const due = todos.filter((t) => t.due !== null && t.due <= today).length;
   const count = `${todos.length}${more ? "+" : ""}`;
@@ -90,7 +108,7 @@ export function todosWidget(todos: readonly Todo[], today: string, { limit = 8, 
     const when = t.due === null ? "" : late ? overdue(Math.round((Date.parse(today) - Date.parse(t.due)) / 86_400_000)) : t.due === today ? "Due today" : `Due ${dayLabel(t.due, today)}`;
     const input = { id: t.noteId, line: t.line, text: t.text };
     const short = t.text.length <= TICK_MOST, more = moves(t, today);
-    const from = [when, t.note === t.shown ? "" : t.note.slice(0, 80)].filter(Boolean).join(" · ");
+    const from = [when, note || t.note === t.shown ? "" : t.note.slice(0, 80)].filter(Boolean).join(" · ");
     return {
       id: `${t.noteId}:${t.line}`, title: words.slice(0, 160), ...(from ? { subtitle: from } : {}), icon: "note", private: true as const,
       ...(late ? { tint: "danger" as const } : t.due === today ? { tint: "warn" as const } : {}),

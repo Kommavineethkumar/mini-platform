@@ -257,6 +257,18 @@ export function setSidebarWidgetStyle(list: SidebarWidget[], id: string, patch: 
   return list.map((x) => { if (x.id !== id) return x; const { style: _old, ...rest } = x; return next ? { ...rest, style: next } : rest; });
 }
 export const removeSidebarWidget = (list: SidebarWidget[], id: string) => list.filter((x) => x.id !== id);
+/**
+ * Set what one of the widgets shows (its `input`; nothing: as it comes). Null when another in the list shows exactly that already, or
+ * when the widget is not there; the same list when nothing changes. Its place, size and look stay.
+ */
+export function setWidgetInput(list: SidebarWidget[], id: string, input: Record<string, unknown> | undefined): SidebarWidget[] | null {
+  const cur = list.find((x) => x.id === id);
+  if (!cur) return null;
+  const key = instanceKey(cur.app, cur.widget, input);
+  if (key === instanceKey(cur.app, cur.widget, cur.input)) return list;
+  if (list.some((x) => instanceKey(x.app, x.widget, x.input) === key)) return null;
+  return list.map((x) => { if (x.id !== id) return x; const { input: _was, ...rest } = x; return input ? { ...rest, input } : rest; });
+}
 /** Move by `delta` places (-1 up, +1 down), staying inside the list. */
 export function moveSidebarWidget(list: SidebarWidget[], id: string, delta: number): SidebarWidget[] {
   const i = list.findIndex((x) => x.id === id);
@@ -308,7 +320,7 @@ export interface StatusLine {
   tone: "info" | "warn" | "danger";
   text: string;
   /** The button beside it, if any. */
-  action?: "resume" | "retry" | "install" | "enable" | "allow";
+  action?: "resume" | "retry" | "install" | "enable" | "allow" | "choose";
   actionLabel?: string;
 }
 

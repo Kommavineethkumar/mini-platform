@@ -12,6 +12,7 @@ import { lockedNow } from "../state/audience";
 import { audienceFilter } from "../state/widgetAudience";
 import { appById, openWidgetTarget, removeFromTopbar, topbarWidgets, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, topbarChip, type SidebarWidget } from "../state/widgetsModel";
+import { canChoose, openChoices } from "../state/widgetOptions";
 import { takenChipNote, widgetTakenBy } from "../state/widgetsTaken";
 import "./intents.css";
 import "./topbarActions.css";
@@ -95,6 +96,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`${menu.title} options`} onClose={() => setMenu(null)}>
           <MenuItem icon="link" onClick={() => { const m = menu; setMenu(null); openWidgetTarget({ app: m.w.app }); }}>Open {appById.value.get(menu.w.app)?.manifest.name ?? "app"}</MenuItem>
+          {canChoose(menu.w) && <MenuItem icon="sliders" onClick={() => { const m = menu; setMenu(null); openChoices("topbar", m.w.id); }}>Choose what it shows…</MenuItem>}
           <MenuItem icon="layers" onClick={() => { setMenu(null); openCore("widgets"); }}>Widget gallery</MenuItem>
           <MenuItem icon="trash" onClick={() => { const m = menu; setMenu(null); removeFromTopbar(m.w.id); }}>Remove from top bar</MenuItem>
         </Popover>
