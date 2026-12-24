@@ -47,7 +47,7 @@ const clipTo = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.max(
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 /** `lines`, cut so a long text never fills the chooser. */
-function fit(lines: PreviewLine[]): PreviewLine[] {
+function shorten(lines: PreviewLine[]): PreviewLine[] {
   const out: PreviewLine[] = [];
   let left = MAX_SHOWN_CHARS;
   for (const l of lines.slice(0, MAX_SHOWN_LINES)) {
@@ -88,7 +88,7 @@ export function readText(text: string, head = ""): TextPreview {
   const raw = text.slice(0, MAX_READ).replace(/\r\n?/g, "\n").replace(/^---\n(?:[\w-]+:.*\n|[ \t].*\n)*---\n/, "").split("\n");
   const lines = CODE_NAME.test(head) && !raw.some((l) => FENCE.test(l)) ? codeLines(raw) : readLines(raw);
   if (head && lines.length > 1 && !lines[0]?.mark && lines[0]?.text === plainInline(head)) lines.shift();
-  const shown = fit(lines), whole = text.length <= MAX_READ;
+  const shown = shorten(lines), whole = text.length <= MAX_READ;
   if (whole && lines.length === shown.length && shown.every((l, i) => l.text === lines[i]?.text)) return { lines: shown };
   if (lines.every((l) => l.mark === "code")) return { lines: shown, size: `${count(whole ? lines.length : text.split("\n").filter((l) => l.trim()).length, "line")} of code` };
   if (whole && lines.every((l) => l.mark && l.mark !== "code")) return { lines: shown, size: count(lines.length, "item") };

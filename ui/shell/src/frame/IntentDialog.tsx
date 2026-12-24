@@ -1,5 +1,6 @@
 // The "Send to…" chooser itself: what goes, and the apps that take it, by name with what each does. One field holds the keyboard
 // (a combobox); the row Return would pick is told by `aria-activedescendant`, so the list is no Tab stop of its own.
+import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Dialog, Icon, Kbd, Toggle, useScrollEdges } from "@mini/kit";
 import type { IntentHandler } from "@mini/types";
@@ -101,7 +102,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
       () => toast(`Mini could not copy the ${copy.what}.`, { icon: "warn" }),
     );
   };
-  const onKey = (e: KeyboardEvent) => {
+  const onKey = (e: JSX.TargetedKeyboardEvent<HTMLDivElement>) => {
     // An input method is choosing text with this press.
     if (e.isComposing || e.keyCode === 229) return;
     const k = pickIndex(e);
@@ -127,7 +128,8 @@ export function IntentDialog({ ask }: { ask: Ask }) {
   return (
     <Dialog title={title} sub={<><span class="ic-from">From {ask.from}</span>{site && <> · <span class="ic-what">{site}</span></>}</>} width={440}
       onClose={() => finish(null)} canEscape={() => !find.current?.value || document.activeElement !== find.current} label={`${title}: choose an app`}>
-      <div class="ic" onKeyDown={onKey as any}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys of the one field and of its buttons, together */}
+      <div class="ic" onKeyDown={onKey}>
         {(sent.title || sent.address || sent.lines || copy) && <Sent sent={sent} whole={linkAddress(ask.intent, ask.data)} onCopy={copy ? copyInstead : undefined} />}
         <div class={`ic-find${quiet ? " quiet" : ""}`}>
           <Icon name="search" size={13} color="var(--muted)" />
@@ -152,6 +154,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
         <div class="ic-none" role="status">{shown.length ? "" : `No app here matches “${q.trim()}”.`}</div>
         <div class="ic-foot">
           {/* "Send to…" asks every time, whatever was remembered, so there is nothing to offer there. */}
+          {/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is a button, which a press on the words turns too */}
           {!(ask.choose && sends) && <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${ask.doing}`} />{`Always use this for ${ask.doing}`}</label>}
           {canPick && <Button size="sm" kind="ghost" pressed={!!picked} title={`Send it to up to ${MOST_PLACES} apps at once`} onClick={() => { setPicked(picked ? null : []); find.current?.focus(); }}>Pick several</Button>}
           <span class="ic-count" role="status">{picked && full ? `${MOST_PLACES} is the most` : ""}</span>
