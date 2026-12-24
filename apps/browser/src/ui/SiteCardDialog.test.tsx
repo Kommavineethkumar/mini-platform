@@ -82,7 +82,7 @@ it("hands the person's words to the agent as a draft there, and closes", async (
 });
 it("says when the agent suggested the card, and waits while another tab is in front", async () => {
   await press("Pick a part of the page");
-  await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: true }; });
+  await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: "agent" }; });
   expect(text()).toContain("The agent suggested this card. Check it, then save it or close it.");
   await act(async () => { render(h(SiteCardDialog, { front: "other" }), root); });
   expect(text()).not.toContain("Live card for");
@@ -111,4 +111,11 @@ describe("refreshing a card while its tab is asleep", () => {
     await act(async () => { document.querySelector<HTMLElement>('button[aria-label="Stop opening mail.example in the background"]')?.click(); });
     expect(setAwakeSite).toHaveBeenCalledWith("mail.example", false);
   });
+});
+it("has a switch for the cards Mini suggests, and says when a card is one", async () => {
+  const toggle = document.querySelector<HTMLElement>('[aria-label="Let Mini suggest cards"]');
+  expect(toggle).not.toBeNull();
+  await press("Pick a part of the page");
+  await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: "mini" }; });
+  expect(text()).toContain("Mini suggested this card. Check it, then save it or close it.");
 });

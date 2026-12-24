@@ -42,6 +42,8 @@ import { ThreadHeader, ThreadList } from "./sidebar/Thread";
 import { RoomsList } from "./sidebar/Rooms";
 import { JournalList } from "./sidebar/Journal";
 import { BROWSER_APP, labJournal, labTape } from "../state/labs";
+import { labSiteCards } from "../state/labSignals";
+import { CardOffer } from "./sidebar/CardOffer";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
@@ -567,6 +569,9 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           </>}
         </RovingStrip>
       )}
+
+      {/* A live card Mini suggests (Labs, Live cards for websites): in the list's own room, so it covers nothing. */}
+      {!rail && !locked && !detached && labSiteCards.value && <CardOffer />}
 
       {/* What is live sits in one stack above the footer (SidebarStatus folds its lines); a detached window's scope is a row of
           the sidebar menu. Status chips and the time ribbon share one row, so they read as one line of status rather than a stack. */}

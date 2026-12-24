@@ -29,6 +29,7 @@ import { activeTab, dispatch, mutateBookmarks, noteSnoozed, refreshTabs, setting
 import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
+import { isOfferAction, type OfferAnswer } from "./core/cardOffer";
 import { EDIT_CARD_ACTION, SITE_CARD_ACTION, type CardAnswer } from "./core/siteCards";
 import { noteCardInSight } from "./cardInSight";
 import { cardEditAsked, mayHaveCard, siteCardAnswer, siteCardsOn } from "./siteCards";
@@ -532,7 +533,7 @@ export function handleSidebarCommand(name: string, args: unknown) {
   return name === "sidebar.close" ? trackSidebarClose(command) : command;
 }
 
-async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[]; card?: CardAnswer | null }> {
+async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[]; card?: CardAnswer | null; offer?: OfferAnswer | null; done?: boolean }> {
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
   // Live cards (Labs): the sidebar asks what the card of the tab under the pointer says. Reads only, and first, so that resting
   // on a row costs no read of the stored tabs.
@@ -541,6 +542,12 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     // A card in a window of its own: its page stays awake for as long as the shell asks.
     if (card && a.inSight === true) noteCardInSight(a.id as string);
     return { ok: true, card };
+  }
+  // Mini suggests a card by itself (Labs): the sidebar says when the person left a tab, and what they answered.
+  if (name === "sidebar.action" && isOfferAction(a.action)) {
+    if (typeof a.id !== "string" || !siteCardsOn.value) return { ok: true, offer: null };
+    const flow = await import("./cardOffer");
+    return { ok: true, ...(await flow.offerWord(a.action, a.id, typeof a.ms === "number" ? a.ms : 0, a.may === true)) };
   }
   // Dispatch activates optimistically. Even a locally known tab may have closed in another view.
   if (name === "sidebar.activate" && !isClosedId(a.id)) await refreshTabs();
