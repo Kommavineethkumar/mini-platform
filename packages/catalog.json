@@ -18958,14 +18958,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.69.0",
-    "sha256": "2296022e084d6f11b2e6a8c396cb403bcaab3461008a334e3b1375a7717d3236",
-    "size": 1457952,
+    "version": "1.70.0",
+    "sha256": "7fc173c9437132919bbba80eb4a8d759e303910fb9d4c0e5d4ad5cde5d184f1f",
+    "size": 1673399,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.69.0",
+      "version": "1.70.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22101,6 +22101,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "part": {
+                "type": "object",
+                "description": "Give it when only one part of the page is watched"
+              },
               "ask": {
                 "type": "string",
                 "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
@@ -22138,6 +22142,10 @@
           "input": {
             "type": "object",
             "properties": {
+              "part": {
+                "type": "object",
+                "description": "Only this part of the page counts: a description from Mini's own picker (Watch a part of this page). Leave it out for the whole page."
+              },
               "url": {
                 "type": "string",
                 "description": "The page's address, on the public web"
@@ -22247,6 +22255,13 @@
           "input": {
             "type": "object",
             "properties": {
+              "part": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Another part of the page, as in browser.watch.create.v1; null for the whole page. Then it starts from a first look again."
+              },
               "id": {
                 "type": "string",
                 "description": "The watch's id, from the list of watched pages"
@@ -54880,14 +54895,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
     "size": 370755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

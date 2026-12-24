@@ -1,0 +1,261 @@
+// Ask teammates to look at a change (Labs, `labsComments`): the part that holds it together while the switch is on. The shared changes
+// of the workspace or project the person is in, the one that is open, and everything that is sent. model.ts has the rules.
+import { type CollabRoom, type CollabScope, type MiniCollab, mini } from "@mini/sdk";
+import { drawn, newId } from "../comments/model";
+import type { Named } from "../comments/mentions";
+import { mayHaveComments, pathKey } from "../comments/policy";
+import { didShared, nameShared } from "../sharedItem";
+import * as m from "./model";
+
+export interface Snap {
+  /** The team workspace or project the person is in: without one, nothing of this shows. */
+  team: string | null;
+  /** `live`: what is here is what the team has. `away`: it is what was seen last, or nothing yet. */
+  state: "loading" | "live" | "away" | "shut" | "failed";
+  /** This person may answer and share, and can now. */
+  canWrite: boolean;
+  /** This person may only look, whatever the connection. */
+  onlyLooks: boolean;
+  me: string;
+  list: m.Change[];
+  /** Those that name this person and wait for them. */
+  forMe: number;
+  /** The one that is open over the text. */
+  open: m.Change | null;
+  busy: boolean;
+  /** Things that could not be sent, kept on this device. */
+  unsent: number;
+  said: string;
+}
+export interface Ask { path: string; parts: m.Part[]; left: number; words: string; to: Named[]; from: m.Base }
+/** Null: it is shared. Otherwise what went wrong, in words. */
+export type Failed = string | null;
+
+type Room = CollabRoom<m.Value, unknown>;
+const api = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
+const AWAY = "You are offline. Try again when you are back online.", FULL = "There is no room for more changes here. Close the ones that are done, then try again.";
+export const NOT_HERE = "That change is not here any more";
+
+function explain(e: unknown): string {
+  const code = (e as { collabCode?: string } | null)?.collabCode;
+  if (code === "collab_too_large") return FULL;
+  if (code === "collab_forbidden") return "You can look at this, but not change it.";
+  if (code === "collab_conflict") return "This was changed somewhere else just now. Look at it again, then try again.";
+  if (code === "collab_closed") return "You left the workspace this was meant for, so it was not sent.";
+  if (code === "collab_offline") return AWAY;
+  return "That did not go through. Try again.";
+}
+
+export class Looks {
+  private subs = new Set<() => void>();
+  private offs: (() => void)[] = [];
+  private gen = 0;
+  private room: Room | null = null;
+  private scope: CollabScope | null = null;
+  private list: m.Change[] = [];
+  private heard = false;
+  private failed = false;
+  private openId: string | null = null;
+  private linked: string | null = null;
+  private busy = false;
+  private said = "";
+  private stopped = false;
+  private readonly stopScope: () => void = () => {};
+  /** What was typed and not sent, for this session: by change, then by what it is. */
+  private readonly drafts = new Map<string, string>();
+  snap: Snap;
+
+  constructor(private readonly host: { workspace(): string }) {
+    this.snap = this.make();
+    const c = api();
+    if (c) this.stopScope = c.onScope((s) => { if (s.key !== this.scope?.key || this.room?.status === "closed") void this.enter(); else { this.scope = s; this.changed(); } });
+    void this.enter();
+  }
+
+  subscribe = (fn: () => void): (() => void) => { this.subs.add(fn); return () => { this.subs.delete(fn); }; };
+  stop(): void { this.stopped = true; this.gen++; this.stopScope(); this.leave(); }
+
+  private leave(): void {
+    for (const off of this.offs.splice(0)) off();
+    if (this.room && this.room.status !== "closed") this.room.close();
+    this.room = null; this.list = []; this.heard = false; this.failed = false; this.openId = null; this.busy = false; this.said = "";
+    nameShared("looks", null);
+  }
+
+  /** Open the changes of where the person is now. Those of the place they left are closed first: they never come along. */
+  async enter(): Promise<void> {
+    const gen = ++this.gen, c = api();
+    this.leave();
+    this.scope = null;
+    try { this.scope = c?.scope() ?? null; } catch { /* not ready: onScope says when */ }
+    const scope = this.scope;
+    this.changed();
+    if (scope?.kind === "personal" && this.linked) { this.linked = null; mini.ui.toast("That change is in a team workspace. Go there, then open the link again."); }
+    if (!c || !scope || scope.kind === "personal") return;
+    try {
+      const room = await c.room<m.Value, unknown>(m.ROOM, { validate: m.problemWith, notifySetConfirmation: true, maxEntryBytes: m.LIMITS.maxEntry });
+      if (gen !== this.gen || room.scope.key !== scope.key) { room.close(); return; }
+      this.room = room;
+      const again = () => { if (this.room === room) this.arrived(); };
+      this.offs = [room.subscribe("change", again), room.subscribe("access", again), room.subscribe("status", again), room.subscribe("unsent", again)];
+      this.arrived();
+    } catch {
+      if (gen !== this.gen) return;
+      this.failed = true;
+      if (this.linked) { this.linked = null; mini.ui.toast("Changes to look at could not be opened. Check your connection, then try the link again."); }
+      this.changed();
+    }
+  }
+
+  private readable(): boolean { return !!this.room && this.room.status !== "closed" && this.room.status !== "access-removed"; }
+  private get me(): string { return this.room?.scope.self?.id ?? this.scope?.self?.id ?? ""; }
+
+  private arrived(): void {
+    const room = this.room;
+    if (!room) return;
+    const list = this.readable() ? m.changesOf(room.entries(), this.me) : [], settled = room.status !== "loading";
+    // What was there when they first came in is not news; the counts say it.
+    if (this.heard) this.said = m.newsOf(this.list, list, this.me) || this.said;
+    this.list = list;
+    if (settled) this.heard = true;
+    if (this.openId && !list.some((c) => c.id === this.openId)) { this.openId = null; if (this.readable()) this.said = NOT_HERE; }
+    if (this.linked && settled) { const id = this.linked; this.linked = null; if (list.some((c) => c.id === id)) this.openId = id; else mini.ui.toast(NOT_HERE); }
+    this.changed();
+  }
+
+  private make(): Snap {
+    const s = this.scope, room = this.room, team = s && s.kind !== "personal" ? drawn(s.label.project || s.label.workspace || "this workspace") : null;
+    const state = this.failed ? "failed" : room?.status === "access-removed" ? "shut" : !room || room.status === "loading" ? "loading" : room.status === "live" ? "live" : "away";
+    const onlyLooks = !!room && room.readOnly, me = this.me;
+    return {
+      team, state, onlyLooks, canWrite: state === "live" && !onlyLooks, me, list: this.list, forMe: onlyLooks ? 0 : this.list.filter((c) => m.waits(c, me) && m.names(c, me)).length,
+      open: this.list.find((c) => c.id === this.openId) ?? null, busy: this.busy, unsent: room && this.readable() ? room.unsent().length : 0, said: this.said,
+    };
+  }
+  private changed(): void {
+    if (this.stopped) return;
+    this.snap = this.make();
+    const c = this.snap.open;
+    // Its name is known to the team already: it came with the change.
+    nameShared("looks", c ? { key: m.linkKey(c.id), title: c.name || "A change" } : null);
+    for (const fn of [...this.subs]) fn();
+  }
+
+  // ---------------------------------------------------------------- one change over the text
+
+  open(id: string): void { this.openId = id; this.said = ""; this.changed(); }
+  close(): void { if (this.openId) { this.openId = null; this.changed(); } }
+  /** A teammate's link to a change, through Mini. It waits until the changes are here. */
+  openShared(id: string): void {
+    this.linked = id;
+    if (this.failed || (this.scope?.kind === "personal")) void this.enter();
+    else if (this.room && this.room.status !== "loading") this.arrived();
+  }
+
+  /** Whether a change to the file in front may be shared from here: not one that holds keys, nor one outside the workspace. */
+  mayAsk(path: string | null): boolean { return !!path && !!this.room && this.readable() && !this.snap.onlyLooks && this.host.workspace() === this.scope?.workspaceId && mayHaveComments(path); }
+  /** This person's open change of a file: asking about it again is its next version. */
+  mineOf(path: string): m.Change | null { return this.list.find((c) => c.mine && !c.closed && pathKey(c.path) === pathKey(path)) ?? null; }
+
+  draft(key: string): string { return this.drafts.get(`${this.scope?.key ?? ""}\n${key}`) ?? ""; }
+  keepDraft(key: string, text: string): void { const k = `${this.scope?.key ?? ""}\n${key}`; if (text) this.drafts.set(k, text); else this.drafts.delete(k); }
+
+  // ---------------------------------------------------------------- what is sent
+
+  /** Everything that is sent goes through here: one at a time, only where the person still is. `did` is for "What changed", once it is saved. */
+  private async send(what: (room: Room, by: { id: string; name: string }) => Promise<{ pending?: boolean } | undefined>, did?: string): Promise<Failed> {
+    const room = this.room, self = room?.scope.self, gen = this.gen;
+    if (!room || !self || !this.readable()) return AWAY;
+    if (room.readOnly) return "You can look at this, but not change it.";
+    if (room.status !== "live") return AWAY;
+    if (this.busy) return "The last one is still being sent. Try again in a moment.";
+    this.busy = true; this.changed();
+    let failed: Failed = null, pending = false;
+    try { pending = !!(await what(room, { id: self.id, name: self.name.slice(0, 200) }))?.pending; }
+    catch (e) { failed = explain(e); }
+    if (gen !== this.gen) return failed ?? null;
+    this.busy = false;
+    this.arrived();
+    if (!failed && !pending && did) didShared("looks", did);
+    return failed;
+  }
+
+  /** What would be sent, so the dialog can measure it as it is chosen. */
+  valueOf(ask: Ask, was: m.Change | null, by: { id: string; name: string } = this.scope?.self ?? { id: "", name: "" }): m.ChangeValue {
+    const now = Date.now();
+    return { t: "change", v: 1, path: ask.path, n: (was?.n ?? 0) + 1, words: ask.words.trim().slice(0, m.LIMITS.words), to: ask.to.slice(0, m.LIMITS.people).map((p) => ({ id: p.id, name: p.name })), parts: ask.parts, ...(ask.left ? { left: ask.left } : {}), from: ask.from, by: { id: by.id, name: by.name }, at: was?.shared ?? now, shared: now };
+  }
+  /** Share a change, or the next version of `was`. */
+  async share(ask: Ask, was: m.Change | null): Promise<Failed> {
+    if (!ask.parts.length || !mayHaveComments(ask.path)) return "There is nothing to share here.";
+    const too = m.tooMuch(this.valueOf(ask, was), true);
+    if (too) return too;
+    const id = was?.id ?? newId();
+    let old: string[] = [];
+    const failed = await this.send(async (room, by) => {
+      const entries = room.entries(), value = this.valueOf(ask, was, by);
+      old = m.outdated(entries, Date.now());
+      const left = old.length ? entries.filter((e) => !old.includes(e.id)) : entries;
+      if (!m.roomFor(left, m.bytesOf(value))) throw Object.assign(new Error("full"), { collabCode: "collab_too_large" });
+      if (old.length) await room.batch(old.slice(0, 100).map((x) => ({ op: "del" as const, id: x })));
+      const sent = await room.update(m.changeKey(id), value, { ifSeq: was?.seq ?? 0 });
+      this.openId = id;
+      return sent;
+    }, was ? "shared a new version" : "asked teammates to look");
+    if (!failed) { this.said = was ? `Version ${was.n + 1} is shared` : "Shared"; this.changed(); }
+    return failed;
+  }
+
+  /** Say how the lines on show look; null takes the answer back. */
+  async answer(c: m.Change, says: m.Says | null, line = ""): Promise<Failed> {
+    const key = m.answerKey(c.id, this.me);
+    if (c.mine || c.closed) return null;
+    const failed = await this.send(async (room, by) => {
+      if (!says) { if (room.get(key)) await room.remove(key); return undefined; }
+      return room.update(key, { t: "answer", v: 1, n: c.n, of: c.of, says, line: says === "changes" ? m.oneLine(line).slice(0, m.LIMITS.line) : "", by, at: Date.now() });
+    }, says === "good" ? "said it looks good" : says ? "said it needs changes" : "took back an answer");
+    if (!failed) { this.said = says === "good" ? "You said it looks good" : says ? "You said it needs changes" : "Your answer is taken back"; this.changed(); }
+    return failed;
+  }
+
+  async comment(c: m.Change, side: m.Side, line: number, quote: string, words: string): Promise<Failed> {
+    const text = words.trim();
+    if (!text || text.length > m.LIMITS.comment || c.closed) return null;
+    const failed = await this.send((room, by) => room.update(m.noteKey(c.id, newId()), { t: "note", v: 1, n: c.n, of: c.of, side, line, quote: quote.slice(0, m.LIMITS.quote).replace(/[\uD800-\uDBFF]$/, ""), text, by, at: Date.now() }), "commented on it");
+    if (!failed) { this.said = "Comment posted"; this.changed(); }
+    return failed;
+  }
+  async removeComment(note: m.LineNote): Promise<Failed> {
+    if (!note.mine) return null;
+    const failed = await this.send(async (room) => { if (room.get(note.key)) await room.remove(note.key); return undefined; });
+    if (!failed) { this.said = "Deleted"; this.changed(); }
+    return failed;
+  }
+
+  /** Close it: its lines go for everyone, the answers stay a while. */
+  async finish(c: m.Change): Promise<Failed> {
+    if (!c.mine || c.closed) return null;
+    return this.send(async (room, by) => {
+      const e = room.get(m.changeKey(c.id));
+      if (e?.value.t !== "change") return undefined;
+      return room.update(e.id, { ...e.value, parts: [], by, closed: Date.now() }, { ifSeq: e.seq });
+    }, "closed it");
+  }
+  /** Take all of it out, for everyone. */
+  async remove(c: m.Change): Promise<Failed> {
+    if (!c.mine) return null;
+    return this.send(async (room) => { await room.batch(room.entries().filter((e) => e.id.split(".")[1] === c.id).map((e) => ({ op: "del" as const, id: e.id }))); return undefined; });
+  }
+
+  async sendAgain(): Promise<void> {
+    const failed = await this.send(async (room) => {
+      for (const w of room.unsent()) {
+        if (w.op === "del") { if (room.get(w.id)) await room.remove(w.id); } else if (w.op === "set") await room.update(w.id, w.value as m.Value);
+        await room.discardUnsent([w]);
+      }
+      return undefined;
+    });
+    if (failed) mini.ui.toastError(failed);
+  }
+  async letGo(): Promise<void> { const room = this.room; if (room) { await room.discardUnsent(room.unsent()).catch(() => {}); this.arrived(); } }
+}
