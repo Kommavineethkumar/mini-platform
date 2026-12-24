@@ -44,8 +44,8 @@ export const failureLine = (f: { email: string; reason: string }): string => f.r
 
 export function Members() {
   const s = useSession();
-  // Under 600 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
-  const [boxRef, narrow, width] = useNarrow();
+  // Under 720 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
+  const [boxRef, narrow, width] = useNarrow(720);
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
   const [tab, setTab] = useState<Tab>(asTab(s.nav.params.tab));
@@ -254,7 +254,7 @@ export function Members() {
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
         <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
-            <TableRows key="active" keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" onRowClick={openRow} columns={narrow ? [
+            <TableRows key="active" lead={!narrow} keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" onRowClick={openRow} columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} />
@@ -276,7 +276,7 @@ export function Members() {
         <Async res={list} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="users" title="Nobody removed" sub={`People you remove stay here for 30 days. ${RESTORE_SCOPE}`} />}>
           {({ rows: rowsR }) => (<>
             <Note icon="info">{RESTORE_SCOPE}</Note>
-            <TableRows key="removed" keys={rowsR.map((m) => m.userId)}><Table rows={rowsR} label="Removed people" columns={narrow ? [
+            <TableRows key="removed" lead={!narrow} keys={rowsR.map((m) => m.userId)}><Table rows={rowsR} label="Removed people" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} />
@@ -297,7 +297,7 @@ export function Members() {
       ) : (
         <Async res={inv.data?.rows.length === 0 && (inv.loading || inv.error) ? { ...inv, data: undefined, loadedAt: undefined } : inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
           {({ rows: rowsI }) => (
-            <TableRows key="invited" keys={rowsI.map((i) => i.id)}><Table rows={rowsI} label="Invitations" columns={narrow ? [
+            <TableRows key="invited" lead={!narrow} keys={rowsI.map((i) => i.id)}><Table rows={rowsI} label="Invitations" columns={narrow ? [
               { key: "email", title: "Email", render: (i: Invite) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <b style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{i.email}</b>

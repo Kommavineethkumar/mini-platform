@@ -151,7 +151,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
         {!(visible.data && decided.length === 0 && waiting.length > 0 && !words) && <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={waitingMatches > 0 ? `${plural(waitingMatches, "device")} waiting above ${waitingMatches === 1 ? "matches" : "match"}.` : words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."}
           action={words || f !== "all" ? <Button onClick={() => { setQ(""); setF("all"); }}>Show all devices</Button> : undefined} />}>
           {() => (
-            <TableRows keys={rows.map((d) => d.id)} view={f}><Table label="Devices" rows={rows} columns={narrow ? [
+            <TableRows lead={!narrow} keys={rows.map((d) => d.id)} view={f}><Table label="Devices" rows={rows} columns={narrow ? [
               { key: "n", title: "Device", render: (d: Device) => <div class="portal-cell"><b>{d.name}</b><span class="muted">{owner(d)} · {osName(d.os)}{d.lastSeenAt ? ` · seen ${ago(d.lastSeenAt)}` : ""}{d.miniVersion ? ` · Mini ${d.miniVersion}` : ""}</span>
                 {manage && d.status === "revoked" && <span class="muted">Ask them to sign in again in Mini.</span>}</div> },
               { key: "s", title: "Status", width: 100, render: (d: Device) => <StatusPill status={d.status} /> },
@@ -160,8 +160,8 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
                 {seesAudit && <MoreMenu label={`More for ${d.name}`} items={[{ label: "See audit", icon: "history", onClick: () => openAudit(d) }]} />}
               </span> }] : []),
             ] : [
-              { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{d.name}</b></span> },
-              { key: "o", title: "Owner", render: owner },
+              { key: "n", title: "Device", render: (d) => <span class="pt-who"><Icon name="laptop" size={14} /><b class="pt-who-words pt-who-name" title={d.name}>{d.name}</b></span> },
+              { key: "o", title: "Owner", render: (d) => <span class="pt-cell-cap" title={owner(d)}>{owner(d)}</span> },
               { key: "os", title: "OS", render: (d) => osName(d.os) },
               { key: "v", title: "Mini", width: 110, render: (d) => <span class="num">{d.miniVersion}</span> },
               { key: "s", title: "Status", width: 110, render: (d) => <StatusPill status={d.status} /> },
