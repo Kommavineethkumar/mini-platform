@@ -69,7 +69,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /listings/pending`, `GET /orgs/{o}/listings` | `{listings}` |
 | `GET/POST /orgs/{o}/templates` · `PUT /templates/{id}` | `{templates}` · `{template}` |
 | `GET /orgs/{o}/templates/effective` | `{orgId, workspaceId, items}` |
-| `GET /orgs/{o}/policies` · `PUT …/{area}` · `POST …/{area}/publish` | `{policies:[{area, published, draft}]}` · `{policy}` |
+| `GET /orgs/{o}/policies` · `PUT …/{area}` · `PATCH …/{area}` · `POST …/{area}/publish` | `{policies:[{area, published, draft}]}` · `{policy}` |
 | `GET /orgs/{o}/policy` | `{orgId, policies}` (published, any member; § Effective policy for members) |
 | `GET /orgs/{o}/skills` · `GET …/skills/{name}` · `GET …/skills/{name}/versions` · `POST …/skills` · `DELETE …/skills/{name}` | `{skills}` · `{skill}` · `{versions}` · `{skill}` · `{ok}` (§ Team skills) |
 | `GET/POST /workspaces/{ws}/skills` · `GET …/{name}?version=` · `GET …/{name}/versions` · `DELETE …/{name}` (same routes under `/projects/{p}`) | `{skills}` · `{skill}` · `{versions}` · `{ok}` |
@@ -217,6 +217,7 @@ Packages and catalog
 Templates, policies, audit, devices, agent requests
 * `GET/POST /orgs/{org}/templates`, `PUT/DELETE /templates/{id}`; `GET /orgs/{org}/templates/effective?workspace=` → apps to install for a member on join/switch
 * `GET /orgs/{org}/policies`, `PUT /orgs/{org}/policies/{area}` (draft), `POST /orgs/{org}/policies/{area}/publish`
+* `PATCH /orgs/{org}/policies/{area}` `{<key>: value, …}` → `{policy}`: changes only these keys of the policy in force and publishes at once, for a single switch such as **Members share their own apps** in Settings (`publishing.memberShare`). Same right as publishing (org owner or admin). A draft is not published: it keeps its other edits and takes the same keys. Nothing new is published when the keys already have these values. Offered where `GET /health` lists the feature `policy.keys`.
 * Agent policy impact preview (Prompt 57; admins with `EditPolicies`, `agent` area only; simulation: nothing is dispatched and no policy changes):
   * `POST /orgs/{org}/policies/agent/previews` body `{ teams?, workOrders? }` (both optional; sample fixtures when omitted: `teams: [{id, label, role?, rules:[{action, appliesTo?, decision, routeTo?, slaMinutes?}]}]`, `workOrders: [{id, teamId, state: "queued"|"running", action, input?}]`) → `{ preview: {id, orgId, area, draftHash, draftVersion, baseVersion, createdBy, createdAt, freshness: "fresh"|"draft_changed"|"draft_gone"|"baseline_moved", stale}, report: {teams:[{teamId, label, role, current:[RuleView], proposed:[RuleView]}], queued:[Case], running:[Case], unevaluated:[orderId], counts:{unchanged, becomesBlocked, newlyAllowed, approverChanged}, warnings:[{code, message}]} }`. `Case` = `{orderId, teamId, state, action, change: "unchanged"|"becomes_blocked"|"newly_allowed"|"approver_changed", current, proposed, guidance, freshAuthorizationRequired}`; `current`/`proposed` = `{decision: {kind: "allowed"|"member"|"blocked"|"admin", route_to?, sla_minutes?}, deciding: {source: "org"|"team"|"none", rule}, conflict?}`. 404 when there is no draft; 400 for malformed fixtures.
   * `GET /orgs/{org}/policies/agent/previews/{id}?team=` → the same shape, with `freshness` recomputed now; `team` narrows the report to one team's own rules and orders.

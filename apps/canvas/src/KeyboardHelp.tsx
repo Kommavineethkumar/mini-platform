@@ -31,9 +31,12 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     groups.push({ title: "Edit", rows: [
       { label: "Undo", keys: ["Mod+Z"] },
       { label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
+      { label: "Copy", keys: ["Mod+C"] },
+      { label: "Cut", keys: ["Mod+X"] },
+      { label: "Paste", keys: ["Mod+V"] },
       { label: "Duplicate", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
-      { label: "Type in a sticky note or text", keys: ["Enter"] },
+      { label: "Type in a sticky note or text, or name a frame", keys: ["Enter"] },
       { label: "Place the picked tool's shape in the middle of the view", keys: ["Enter"] },
       { label: "Join two selected shapes, with the Connector tool", keys: ["Enter"] },
     ] });
@@ -42,12 +45,14 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     { label: "Select all", keys: ["Mod+A"] },
     { label: "Clear the selection", keys: ["Escape"] },
   ];
-  if (!readOnly) {
+  if (readOnly) selection.push({ label: "Copy", keys: ["Mod+C"] });
+  else {
     selection.push(
       { label: "Move a little", keys: [ARROWS] },
       { label: "Move further", keys: [`Shift+${ARROWS}`] },
       { label: "Make wider, narrower, taller or shorter", keys: [`Mod+Shift+${ARROWS}`] },
       { label: "Add a connected shape", keys: [`Alt+${ARROWS}`] },
+      { label: "Put in a new frame", keys: ["Mod+G"] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
@@ -58,6 +63,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
   const view: KeyRow[] = [
     { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },
     { label: "Keyboard shortcuts", keys: [HELP_KEY] },
+    { label: "Menu for the selection or the board", keys: ["Shift+F10"] },
     { label: "Move around the board, with nothing selected", keys: [ARROWS] },
     { label: "Drag to move around the board", keys: ["Space"], hold: true },
     { label: "Zoom in", keys: ["Mod+="] },

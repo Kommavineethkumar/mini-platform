@@ -10,7 +10,7 @@ import { hostUrl, shellToken } from "../../api/client";
 import { tildePath } from "./pathWords";
 import "./settingsPages.css";
 import { useAction } from "../common/hooks";
-import { copiedMessage, copyText, parseLogs } from "./logActionsModel";
+import { copiedMessage, copyText, NOT_COPIED, parseLogs } from "./logActionsModel";
 
 async function call(method: "GET" | "POST", path: string): Promise<unknown> {
   const r = await fetch(`${hostUrl()}${path}`, { method, headers: { Authorization: `Bearer ${shellToken()}` } });
@@ -41,8 +41,10 @@ export function LogActions() {
           const r = await act.run(async () => parseLogs(await call("GET", "/api/v1/diagnostics/logs?tail=200")));
           if (!r) return;
           setDir(r.dir);
-          if (r.lines.length > 0) await navigator.clipboard.writeText(copyText(r));
-          setNote(copiedMessage(r));
+          try {
+            if (r.lines.length > 0) await navigator.clipboard.writeText(copyText(r));
+            setNote(copiedMessage(r));
+          } catch { setNote(NOT_COPIED); }
         }}>Copy last 200 lines</Button>
         </div>
       </div>

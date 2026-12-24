@@ -51,6 +51,7 @@ describe("default tab", () => {
   it("is the first view a person wrote, else Raw", () => {
     const session = new Session();
     expect(defaultView(session.views.viewsFor([1]), undefined)!.id).toBe(RAW_ID);
+    expect(defaultView(session.views.viewsFor([{ a: 1 }, { a: 2 }]), undefined)!.title).toBe("Table");
     session.views.add({ id: "tool:mine", title: "Mine", priority: 1, origin: "tool", when: () => true, build: () => ({ kind: "text", text: "mine" }) });
     expect(defaultView(session.views.viewsFor([1]), undefined)!.title).toBe("Mine");
   });

@@ -322,11 +322,11 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
           const pinned = ctl.isPinned(app.id, a.id);
           return (
             <li key={a.id} class="act-row">
+              <span class="act-text"><strong>{a.title}</strong>{a.description && <span class="muted">{a.description}</span>}</span>
+              {a.sideEffect === "destructive" && <Badge kind="danger">Can't be undone</Badge>}
               <button type="button" class={`star${pinned ? " on" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${a.title}`} title={pinned ? "Unpin from the bar" : "Pin to the bar"} onClick={() => { ctl.haptic(); ctl.togglePin(app.id, a.id); }}>
                 <Icon name="star" size={13} />
               </button>
-              <span class="act-text"><strong>{a.title}</strong>{a.description && <span class="muted">{a.description}</span>}</span>
-              {a.sideEffect === "destructive" && <Badge kind="danger">Can't be undone</Badge>}
               <button type="button" class="tb-btn sm" aria-label={`Run ${a.title}`} title={a.sideEffect === "external" ? "Reaches outside Mini" : undefined} onClick={() => launch(ctl, app, a.id, { action: a })}>
                 <FeedbackIcon state={ctl.feedback[`act:${a.id}`]} icon={isZeroInput(a) ? "play" : "edit"} size={12} />{isZeroInput(a) ? "Run" : "Run…"}
               </button>

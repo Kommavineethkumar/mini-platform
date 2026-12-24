@@ -10,6 +10,7 @@ import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { stepRows } from "../common/rowKeys";
 import "./settingsPages.css";
 import { useSlashFind } from "./slashFind";
+import { copyFromVault } from "./vaultCopy";
 import { KINDS, emptyItem, filterItems, matchesElsewhere, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
 
 export function Vault(props: PageProps) {
@@ -104,7 +105,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
           ))}</div>}
       </div>
       <div ref={detail} style={{ flex: "3 1 320px", minWidth: 0 }}>
-        {current ? <Detail key={current.id} item={current} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
+        {current ? <Detail key={current.id} item={current} toast={props.toast} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
           : <div style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
       </div>
       {form && <ItemDialog id={form.id} init={form.init} onClose={() => setForm(undefined)} onSaved={(m) => { setForm(undefined); setSel(m?.id); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
@@ -119,7 +120,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
   );
 }
 
-function Detail({ item, onEdit, onDelete }: { item: VaultItemMeta; onEdit: () => void; onDelete: () => void }) {
+function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit: () => void; onDelete: () => void; toast: PageProps["toast"] }) {
   const [secrets, setSecrets] = useState<[string, string][] | undefined>();
   const act = useAction();
   const hideTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -131,8 +132,9 @@ function Detail({ item, onEdit, onDelete }: { item: VaultItemMeta; onEdit: () =>
     clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => setSecrets(undefined), 30_000); // hide again after 30 s
   };
-  const copy = async (v: string) => {
-    try { await navigator.clipboard.writeText(v); setTimeout(() => navigator.clipboard.writeText("").catch(() => {}), 60_000); } catch { /* blocked */ }
+  const copy = async (what: string, v: string) => {
+    if (await copyFromVault(v)) toast(`${what} copied. The clipboard is cleared after 60 seconds.`);
+    else toast("Mini could not copy it. Your system did not allow it.", undefined, "error");
   };
   // One button in one of two places: beside the dots it uncovers, then under the values once they are shown.
   const showHide = secrets ? <Button icon="eyeoff" size="sm" onClick={() => setSecrets(undefined)}>Hide</Button> : <Button icon="eye" size="sm" onClick={reveal} disabled={act.busy}>{act.busy ? "Checking…" : "Show"}</Button>;
@@ -150,12 +152,12 @@ function Detail({ item, onEdit, onDelete }: { item: VaultItemMeta; onEdit: () =>
       <div class="vault-kv" style={{ padding: "var(--sp-1) 0", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <KV keyWidth={96} rows={[
           ...(item.site ? [["Site", item.site] as [string, string]] : []),
-          ...(item.username ? [["Username", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center" }}>{item.username}<IconButton icon="copy" label="Copy username" size={14} onClick={() => void copy(item.username!)} /></span>] as [string, any]] : []),
+          ...(item.username ? [["Username", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center" }}>{item.username}<IconButton icon="copy" label="Copy username" size={14} onClick={() => void copy("Username", item.username!)} /></span>] as [string, any]] : []),
           ...(item.provider ? [["Provider", item.provider] as [string, string]] : []),
           ["Secret", secrets ? (
             <span style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
               {secrets.length === 0 && <span class="muted">Nothing stored.</span>}
-              {secrets.map(([k, v]) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center" }}><span class="muted" style={{ minWidth: 60 }}>{k}</span><span class="mono" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{v}</span><IconButton icon="copy" label={`Copy ${k}`} size={14} onClick={() => void copy(v)} /></span>)}
+              {secrets.map(([k, v]) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center" }}><span class="muted" style={{ minWidth: 60 }}>{k}</span><span class="mono" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{v}</span><IconButton icon="copy" label={`Copy ${k}`} size={14} onClick={() => void copy(k, v)} /></span>)}
             </span>
           ) : <span class="vault-secret"><span class="mono" aria-label="Hidden">{mask()}</span>{showHide}</span>],
         ]} />

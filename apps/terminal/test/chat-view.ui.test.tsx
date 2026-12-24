@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { ChatView } from "../src/ChatView";
+import { ChatView, claudeMissing } from "../src/ChatView";
 import { parseAgent } from "../src/agents";
 
 afterEach(() => { render(null, document.body); vi.useRealTimers(); });
@@ -82,3 +82,32 @@ it("copies a reply, and Up in an empty box brings back the last message", async 
   await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
   expect(box.value).toBe("fix the tests");
 });
+
+const startButton = () => [...document.querySelectorAll<HTMLButtonElement>(".chat-start button")].map((b) => b.textContent);
+it("starts Claude Code from an empty chat, and says when it is not installed", async () => {
+  vi.useFakeTimers();
+  const type = vi.fn();
+  let screen = "me@home:~$ ";
+  const source = { read: () => screen, type };
+  await act(async () => { render(<ChatView agent={null} ended={false} style={{}} onTerminal={() => {}} source={source} />, document.body); });
+  expect(startButton()).toEqual(["Start Claude Code"]);
+  await act(async () => { document.querySelector<HTMLButtonElement>(".chat-start button")?.click(); });
+  expect(type).toHaveBeenCalledWith("claude\r");
+  expect(startButton()).toEqual(["Starting Claude Code…"]);
+  screen = "me@home:~$ claude\nbash: claude: command not found\nme@home:~$ ";
+  await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+  expect(document.querySelector(".chat-empty p")?.textContent).toContain("not installed");
+  expect(startButton()).toEqual(["Try again", "See it in the terminal"]);
+});
+
+it("does not type into a command that is still running", async () => {
+  await act(async () => { render(<ChatView agent={null} ended={false} busy style={{}} onTerminal={() => {}} source={{ read: () => "", type: () => {} }} />, document.body); });
+  expect(startButton()).toEqual([]);
+  expect(document.querySelector(".chat-empty p")?.textContent).toContain("A command is running");
+});
+
+it.each([
+  ["bash: claude: command not found", true], ["zsh: command not found: claude", true], ["fish: Unknown command: claude", true],
+  ["'claude' is not recognized as an internal or external command,", true], ["claude : The term 'claude' is not recognized as the name of a cmdlet", true],
+  ["npm: command not found", false], ["Welcome to Claude Code", false],
+])("reads %j as missing: %s", (line, missing) => { expect(claudeMissing(`$ claude\n${line}\n$ `)).toBe(missing); });

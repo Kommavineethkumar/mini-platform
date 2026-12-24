@@ -1,7 +1,7 @@
 // One object in the inspector: a tab per view that applies to it, and the selected view's content.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, ErrorNote, Icon, IconButton, MenuItem, SETTLE_SM, Skeleton, useSettle } from "@mini/kit";
-import { RAW_ID, typeName, type ViewDef, type ViewSpec } from "../core/views";
+import { RAW_ID, TABLE_ID, typeName, type ViewDef, type ViewSpec } from "../core/views";
 import type { Services } from "../services";
 import type { Inspect } from "./BasicViews";
 import { MenuButton } from "./MenuButton";
@@ -13,9 +13,9 @@ type Built = { spec: ViewSpec } | { error: string };
 /** Most view tabs a pane shows; the rest wait under "More views". */
 const MAX_TABS = 5;
 
-/** The remembered tab for this type of object, else the first view a person wrote, else Raw. */
+/** The remembered tab for this type of object, else the first view a person wrote, else Table for a list of records, else Raw. */
 export function defaultView(views: ViewDef[], remembered: string | undefined): ViewDef | undefined {
-  return views.find((v) => v.title === remembered) ?? views.find((v) => v.origin === "tool") ?? views.find((v) => v.id === RAW_ID) ?? views[0];
+  return views.find((v) => v.title === remembered) ?? views.find((v) => v.origin === "tool") ?? views.find((v) => v.id === TABLE_ID) ?? views.find((v) => v.id === RAW_ID) ?? views[0];
 }
 
 interface Props {

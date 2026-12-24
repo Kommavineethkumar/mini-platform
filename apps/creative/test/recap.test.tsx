@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { boardOf, recapDay, recapOf, recapText, voteId, type Card, type Entry, type Item } from "../src/model";
+import { boardOf, laneText, recapDay, recapOf, recapText, RULES_ID, voteId, type Card, type Entry, type Item } from "../src/model";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 vi.mock("@mini/sdk", async (original) => {
@@ -75,6 +75,15 @@ describe("recapText", () => {
     ].join("\n"));
     expect(text).not.toContain("!");
     expect(text).not.toContain("Rico");
+  });
+
+  it("writes one lane as it reads in the outline, and nothing for an empty or unknown lane", () => {
+    const board = boardOf(sample(), "brainstorm", "u1");
+    const lane = laneText(board, "shortlist");
+    expect(lane).toBe("## Shortlist\n\n- Customer day (2 votes)\n");
+    expect(recapText("Offsite ideas", "brainstorm", board, "16 December 2026")).toContain(lane);
+    expect(laneText(board, "decided")).toBeNull();
+    expect(laneText(board, "elsewhere")).toBeNull();
   });
 
   it("still reads well for an empty board", () => {
@@ -163,6 +172,55 @@ describe("the recap under the board", () => {
 
     await click(toggle());
     expect(recap()?.querySelector(".recap-body")).toBeNull();
+  });
+
+  it("opens the rest of a long lane in place, and folds it again", async () => {
+    // Eight cards in Ideas, one in Shortlist: the last ones written, without votes, are past the first five.
+    await open([...Array.from({ length: 8 }, (_, i) => card(`i${i}`, { text: `Idea ${i}`, at: T0 + i })), card("s", { lane: "shortlist" }), vote("i7")]);
+    await click(toggle());
+    const ideas = () => [...root.querySelectorAll('.recap-group[aria-label="Ideas"] .recap-item .recap-text')].map((t) => t.textContent);
+    const more = () => root.querySelector<HTMLButtonElement>('.recap-group[aria-label="Ideas"] .recap-more');
+    expect(ideas()).toEqual(["Idea 7", "Idea 0", "Idea 1", "Idea 2", "Idea 3"]);
+    expect(more()?.textContent).toBe("Show 3 more");
+    expect(more()?.getAttribute("aria-label")).toBe("Show 3 more in Ideas");
+    // A lane that fits has nothing to open.
+    expect(root.querySelector('.recap-group[aria-label="Shortlist"] .recap-more')).toBeNull();
+    const pressed = more();
+    pressed?.focus();
+    await click(pressed);
+    expect(ideas()).toHaveLength(8);
+    expect(ideas().at(-1)).toBe("Idea 6");
+    expect(more()?.textContent).toBe("Show fewer");
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(pressed);
+    await click(more());
+    expect(ideas()).toHaveLength(5);
+  });
+
+  it("copies one lane alone, and says which; a lane with no cards has nothing to copy", async () => {
+    const writeText = vi.fn(async (_t: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    await open(sample(), true);
+    await click(toggle());
+    const copyOf = (lane: string) => root.querySelector<HTMLButtonElement>(`.recap-group button[aria-label="Copy ${lane}"]`);
+    expect(copyOf("Decided")).toBeNull();
+    await act(async () => { copyOf("Ideas")?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("## Ideas\n\n- Hack week (3 votes)\n- Team offsite in Lisbon (1 vote)\n- Quiet Fridays\n");
+    const said = recap()?.querySelector('[role="status"]');
+    expect(said?.textContent).toBe("Copied Ideas");
+    expect(said?.classList.contains("sr-only")).toBe(false);
+    // The whole summary has its own button, which did not say anything.
+    expect(button("Copy summary")).toBeTruthy();
+  });
+
+  it("leaves the counts out of a copied lane while the votes are hidden", async () => {
+    const writeText = vi.fn(async (_t: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    await open([...sample(), { id: RULES_ID, value: { t: "rules", votes: 0, hidden: true, by: rico, at: T0 } }]);
+    await click(toggle());
+    await act(async () => { root.querySelector<HTMLButtonElement>('.recap-group button[aria-label="Copy Ideas"]')?.click(); await Promise.resolve(); await Promise.resolve(); });
+    // In the order they were written, since an order by votes would give the counts away.
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("## Ideas\n\n- Team offsite in Lisbon\n- Hack week\n- Quiet Fridays\n");
   });
 
   it("is not there on an empty board", async () => {

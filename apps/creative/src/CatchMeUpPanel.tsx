@@ -90,6 +90,8 @@ export interface CatchMeUpProps {
   lanesRef: RefObject<HTMLElement>;
   narrow: boolean;
   showLane: (i: number) => void;
+  /** Called before it goes to cards on the board, so a search that hides some of them lets go. */
+  onJump?: () => void;
 }
 
 interface Open { mode: Mode; since: number; at: number }
@@ -114,7 +116,7 @@ function lift(el: HTMLElement, delay: number, strong: boolean): Animation | null
 }
 
 export function CatchMeUp(props: CatchMeUpProps) {
-  const { live, scope, session, ready, entries, board, me, veiled, round, peers, hues, lanesRef, narrow, showLane } = props;
+  const { live, scope, session, ready, entries, board, me, veiled, round, peers, hues, lanesRef, narrow, showLane, onJump } = props;
   const on = useCatchMeUpLab();
   const facts = useLiveFacts(live, on);
   const comings = useComings(peers, me, on);
@@ -196,6 +198,7 @@ export function CatchMeUp(props: CatchMeUpProps) {
 
   const replay = () => {
     if (!story) return;
+    onJump?.();
     stopReplay();
     setCaughtUp(false);
     const withCards = story.moments.filter((m) => m.card !== null && board.lanes.some((l) => l.cards.some((c) => c.id === m.card)));
@@ -218,6 +221,7 @@ export function CatchMeUp(props: CatchMeUpProps) {
 
   const takeMeThere = () => {
     if (!story) return;
+    onJump?.();
     const target = story.nowCard;
     const laneIndex = target ? laneOf(target) : story.nowLane ? board.lanes.findIndex((l) => l.lane.id === story.nowLane) : -1;
     if (narrow && laneIndex >= 0) showLane(laneIndex);

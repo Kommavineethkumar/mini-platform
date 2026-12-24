@@ -32,6 +32,8 @@ describe("touch targets", () => {
   it("gives every button and icon button of Creative's own, and the card and session menu rows, 44 px", () => {
     expect(coarse).toContain('.creative-app :is(.btn, .ib), .mini-menu:is([aria-label="Card options"], [aria-label="Session options"]) .mi { min-height: 44px; }');
     expect(coarse).toContain(".creative-app .ib, .creative-app .live-bar .btn { min-width: 44px; }");
+    // The chips beside both searches (Home's kinds, a session's labels) are pressed with a finger too.
+    expect(coarse).toContain(".creative-app .filter-chip { min-height: 44px; }");
     expect(coarse).toContain(".creative-app .kind-seg > button { min-height: max(44px, var(--seg-h)); }");
   });
 

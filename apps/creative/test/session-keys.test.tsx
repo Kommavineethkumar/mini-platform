@@ -73,7 +73,7 @@ function fakeRoom(entries: Row[]) {
     },
     change: () => { for (const cb of watch) cb({ status }); },
     get: (id: string) => entries.find(e => e.id === id), close: vi.fn(),
-    patch: vi.fn(async () => {}), batch: vi.fn(async (_ops: { op: string; id: string }[]) => {}), update: vi.fn(async (_id: string, _value: unknown) => {}),
+    patch: vi.fn(async (_id: string, _change: object, _base?: unknown) => {}), batch: vi.fn(async (_ops: { op: string; id: string }[]) => {}), update: vi.fn(async (_id: string, _value: unknown) => {}),
   };
 }
 
@@ -141,7 +141,7 @@ describe("keyboard on cards", () => {
     const stops = [...root.querySelectorAll<HTMLElement>(".card")].filter(c => c.tabIndex === 0).map(c => must(c.querySelector(".card-text"), "card text").textContent);
     expect(stops).toEqual(["First idea", "Short one"]);
     expect(card("Second idea").tabIndex).toBe(-1);
-    expect(card("First idea").title).toBe("Arrow keys move between cards. V votes, E edits, L labels");
+    expect(card("First idea").title).toBe("Arrow keys move between cards. V votes, E edits, L labels, 1 to 3 pick the lane");
   });
 
   it("moves down and up within a lane, and the Tab stop follows", async () => {
@@ -225,6 +225,43 @@ describe("keyboard on cards", () => {
     expect(document.activeElement).toBe(card("Second idea"));
   });
 
+  it("moves the card to a lane with 1, 2 or 3, and the keyboard goes with it", async () => {
+    const entries = board();
+    const room = await open(entries);
+    room.patch.mockImplementation(async (id: string, change: object) => {
+      const i = entries.findIndex(e => e.id === id);
+      const was = must(entries[i], "patched card");
+      entries[i] = { ...was, value: { ...(was.value as object), ...change } };
+      room.change();
+    });
+    await focus(card("Second idea"));
+    // The lane it is in already: nothing to do. No fourth lane either.
+    await key(card("Second idea"), "1");
+    await key(card("Second idea"), "4");
+    await key(card("Second idea"), "2", { ctrlKey: true });
+    expect(room.patch).not.toHaveBeenCalled();
+    await key(card("Second idea"), "3");
+    await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+    expect(room.patch).toHaveBeenCalledExactlyOnceWith("a2", { lane: "decided" }, expect.objectContaining({ lane: "ideas" }));
+    expect(lane("Decided").contains(card("Second idea"))).toBe(true);
+    expect(document.activeElement).toBe(card("Second idea"));
+    expect(root.querySelector('main > [role="status"].sr-only')?.textContent).toBe("Moved to Decided.");
+  });
+
+  it.each(["Delete", "Backspace"])("deletes the card with %s and offers Undo", async (k: string) => {
+    const room = await openLive(board());
+    await focus(card("First idea"));
+    await key(card("First idea"), k, { repeat: true });
+    // In the add field the key is for typing.
+    await key(must(lane("Ideas").querySelector(".lane-add textarea"), "add field"), k);
+    expect(room.batch).not.toHaveBeenCalled();
+    await key(card("First idea"), k);
+    await act(async () => { await Promise.resolve(); });
+    expect(room.batch).toHaveBeenCalledExactlyOnceWith([{ op: "del", id: "a1" }]);
+    expect(root.querySelector(".creative-undo")?.textContent).toContain("Card deleted");
+    expect(document.activeElement).toBe(card("Second idea"));
+  });
+
   it("shows the keys line after a card is reached from the keyboard, and hides it on pointer use", async () => {
     await open(board());
     const line = () => root.querySelector(".keys-line");
@@ -235,7 +272,7 @@ describe("keyboard on cards", () => {
     await act(() => { card("First idea").blur(); });
     await focus(card("First idea"));
     expect(line()?.textContent).toBe(CARD_KEYS);
-    expect(CARD_KEYS).toBe("Arrow keys move between cards. V votes, E edits, L labels");
+    expect(CARD_KEYS).toBe("Arrow keys move between cards. V votes, E edits, L labels, 1 to 3 pick the lane");
     await act(() => { document.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(line()).toBeNull();
   });

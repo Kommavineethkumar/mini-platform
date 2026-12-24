@@ -145,6 +145,8 @@ const node = (key: string, v: unknown): TreeNode => {
 };
 
 export const RAW_ID = "builtin:raw";
+/** Offered only for a list of plain records, where it says the most at a glance. */
+export const TABLE_ID = "builtin:table";
 
 function builtinViews(viewsFor: (v: unknown) => ViewDef[]): ViewDef[] {
   const arrayOfObjects = (v: unknown) => Array.isArray(v) && v.length > 0 && v.slice(0, 50).every(isPlain);

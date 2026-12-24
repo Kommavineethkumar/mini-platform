@@ -272,36 +272,57 @@ export function boardContext(account: string, orgId: string, workspaceId: string
   return { account, org: bare(orgId), workspace: account ? `${account}/${ws}` : ws, ...(projectId ? { project: bare(projectId) } : {}) };
 }
 
+/** A project someone marked completed or archived. Its old dates are history, not something to act on. */
+export const isClosed = (r: Pick<ProjectRow, "status">) => r.status === "completed" || r.status === "archived";
+/** At risk or off track, and still being worked on. */
+export const needsAttention = (r: Pick<ProjectRow, "status" | "health">) => r.health !== "on_track" && !isClosed(r);
+
 const HEALTH_ORDER: Record<ProjectHealth, number> = { off_track: 0, at_risk: 1, on_track: 2 };
-export type RowSort = "attention" | "name" | "progress";
+/** The next day something is due here: the target date, a milestone or a task, whichever comes first. Null when nothing has a date or the project is closed. */
+export const nextDate = (r: Pick<ProjectRow, "status" | "targetDate" | "nextMilestone" | "nextDue">): string | null =>
+  isClosed(r) ? null : [r.targetDate, r.nextMilestone, r.nextDue].filter((d): d is string => !!d).sort()[0] ?? null;
+
+export type RowSort = "attention" | "date" | "name" | "progress";
 export function sortRows(rows: ProjectRow[], by: RowSort = "attention"): ProjectRow[] {
   const byName = (a: ProjectRow, b: ProjectRow) => a.workspaceName.localeCompare(b.workspaceName) || Number(a.kind === "workspace") - Number(b.kind === "workspace") || a.name.localeCompare(b.name);
+  const attention = (r: ProjectRow) => HEALTH_ORDER[needsAttention(r) ? r.health : "on_track"];
   return [...rows].sort((a, b) => {
     if (by === "name") return byName(a, b);
+    if (by === "date") return (nextDate(a) ?? "9999-12-31").localeCompare(nextDate(b) ?? "9999-12-31") || byName(a, b);
     if (by === "progress") return a.pct - b.pct || byName(a, b);
-    return HEALTH_ORDER[a.health] - HEALTH_ORDER[b.health] || b.overdue - a.overdue || b.mineOpen - a.mineOpen || byName(a, b);
+    return attention(a) - attention(b) || b.overdue - a.overdue || b.mineOpen - a.mineOpen || byName(a, b);
   });
 }
 
-export type RowScope = "all" | "mine" | "attention";
+export type RowScope = "all" | "mine" | "attention" | "overdue";
 export function filterRows(rows: ProjectRow[], f: { q?: string; workspace?: string; scope?: RowScope }): ProjectRow[] {
   const q = (f.q ?? "").trim().toLowerCase();
   return rows.filter((r) => {
     if (f.workspace && r.workspaceId !== bare(f.workspace)) return false;
     if (f.scope === "mine" && !r.member && r.mine === 0) return false;
-    if (f.scope === "attention" && r.health === "on_track") return false;
-    if (q && !`${r.name} ${r.workspaceName} ${r.description ?? ""}`.toLowerCase().includes(q)) return false;
+    if (f.scope === "attention" && !needsAttention(r)) return false;
+    if (f.scope === "overdue" && (r.overdue === 0 || r.status === "archived")) return false;
+    if (q && !`${r.name} ${r.workspaceName} ${r.leadName ?? ""} ${r.description ?? ""}`.toLowerCase().includes(q)) return false;
     return true;
   });
 }
 
+/** How many rows each scope would show with the same search and workspace: the counts on the chips. */
+export function scopeCounts(rows: ProjectRow[], f: { q?: string; workspace?: string }): Record<RowScope, number> {
+  const found = filterRows(rows, f);
+  const count = (scope: RowScope) => filterRows(found, { scope }).length;
+  return { all: found.length, mine: count("mine"), attention: count("attention"), overdue: count("overdue") };
+}
+
 export interface PortfolioTotals { projects: number; open: number; done: number; overdue: number; mineOpen: number; attention: number }
+/** The figures over the list. Work left open in an archived project is counted nowhere: nobody is going to do it. */
 export function totals(rows: ProjectRow[]): PortfolioTotals {
   const t: PortfolioTotals = { projects: 0, open: 0, done: 0, overdue: 0, mineOpen: 0, attention: 0 };
   for (const r of rows) {
     if (r.kind === "project") t.projects++;
+    if (r.status === "archived") continue;
     t.open += r.open; t.done += r.done; t.overdue += r.overdue; t.mineOpen += r.mineOpen;
-    if (r.health !== "on_track") t.attention++;
+    if (needsAttention(r)) t.attention++;
   }
   return t;
 }

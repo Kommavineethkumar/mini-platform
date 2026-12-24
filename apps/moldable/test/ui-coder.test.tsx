@@ -35,7 +35,7 @@ describe("Coder", () => {
   it("says so when there is no workspace folder", async () => {
     current = mount(<Coder {...makeProps().props} />);
     await settle();
-    expect(current.host.textContent).toContain("No workspace folder available.");
+    expect(current.host.textContent).toContain("No workspace folder yet");
   });
 
   it("shows a lazy tree that skips build folders, with tree roles and levels", async () => {

@@ -207,10 +207,12 @@ describe("field table", () => {
 
 describe("publishing area", () => {
   it("uses the keys the portal server reads", () => {
-    expect(Object.keys(formToJson("publishing", defaultValues("publishing"))).sort()).toEqual(["approverCanApproveOrg", "publishRequires"]);
-    const f = jsonToForm("publishing", { publishRequires: "developer", approverCanApproveOrg: true });
+    expect(Object.keys(formToJson("publishing", defaultValues("publishing"))).sort()).toEqual(["approverCanApproveOrg", "memberShare", "publishRequires"]);
+    const f = jsonToForm("publishing", { publishRequires: "developer", approverCanApproveOrg: true, memberShare: false });
     expect(f.warnings).toEqual([]);
-    expect(f.values).toEqual({ publishRequires: "developer", approverCanApproveOrg: true });
+    expect(f.values).toEqual({ publishRequires: "developer", approverCanApproveOrg: true, memberShare: false });
+    // A policy published before the switch existed lets members share, as the portal server reads it.
+    expect(jsonToForm("publishing", { publishRequires: "member" }).values.memberShare).toBe(true);
     expect(validate("publishing", f.values)).toEqual({});
   });
 });

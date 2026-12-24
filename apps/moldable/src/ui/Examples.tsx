@@ -3,6 +3,7 @@ import { Button, Empty, Icon, IconButton, Toggle, useListMotion } from "@mini/ki
 import type { ExampleRow, ExampleStatus } from "../core/examples";
 import { listPages } from "../pages";
 import type { SurfaceProps } from "../services";
+import type { SurfaceId } from "./surfaces";
 import { useNav } from "./nav";
 import { StatusPill } from "./StatusPill";
 import { useExamples } from "./useExamples";
@@ -12,7 +13,7 @@ type Key = "status" | "name" | "ms" | "after" | "page";
 const COLUMNS: [Key, string][] = [["status", "Status"], ["name", "Name"], ["ms", "Time"], ["after", "Runs after"], ["page", "Page"]];
 const ORDER: Record<ExampleStatus, number> = { fail: 0, running: 1, idle: 2, pass: 3 };
 
-export function Examples(p: SurfaceProps) {
+export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void }) {
   const { session, store } = p.services;
   const rows = useExamples(session);
   const [failedOnly, setFailedOnly] = useState(false);
@@ -50,7 +51,8 @@ export function Examples(p: SurfaceProps) {
   // Sorted or filtered another way, the rows settle as a whole.
   useListMotion(body, shown.map((r) => r.name), { view: `${failedOnly}/${sort?.key ?? ""}/${sort?.dir ?? ""}` });
 
-  if (!rows.length) return <div class="sf sf-center"><Empty icon="check" title="No examples yet. Add one from a notebook page." /></div>;
+  if (!rows.length) return <div class="sf sf-center"><Empty icon="check" title="No examples yet" sub="An example is a small check on a notebook page. Add one there and it shows up here."
+    action={p.onOpenSurface && <Button kind="primary" onClick={() => p.onOpenSurface?.("notebook")}>Open Notebook</Button>} /></div>;
 
   const summary = failed.length ? `${failed.length} failed. First: ${failed[0].name} — ${failed[0].error}.`
     : rows.every((r) => r.status === "pass") ? `All ${rows.length} passed.` : `${rows.filter((r) => r.status === "pass").length} of ${rows.length} passed. The rest have not run.`;
