@@ -162,6 +162,8 @@ export interface ToolbarInput {
   addCard?: boolean;
   /** Its files can be listed and saved together (pageFiles.ts `canTakeFiles`). */
   files?: boolean;
+  /** One part of the tab's page can be watched (watchPart.ts): the menu offers it. */
+  watchPart?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
   siteSearch?: string;
   /** This site's layout can be changed, or already was (ui/PageActions.tsx `layoutLabel`): the words of the menu row. */
@@ -226,6 +228,7 @@ const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
 const MENU_USE_PART: ToolbarMenuEntry = { ...MENU_POP_ELEMENT, label: "Use part of this page…" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
+const MENU_WATCH_PART: ToolbarMenuEntry = { id: "menu:watchPart", label: "Watch a part of this page…", icon: "eye" };
 const MENU_CARD_PARTS: ToolbarMenuEntry = { id: "menu:cardParts", label: "Make a live card from parts of this page…", icon: "plus" };
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "copy" };
@@ -384,7 +387,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(!i.standalone, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON, MENU_PACK, MENU_PACK_CHECKS),
     ],
     page: [
-      ...when(i.web, MENU_OPEN_SYSTEM), ...when(own, i.pieces ? MENU_USE_PART : MENU_POP_ELEMENT),
+      ...when(i.web, MENU_OPEN_SYSTEM), ...when(own, i.pieces ? MENU_USE_PART : MENU_POP_ELEMENT), ...when(own && i.watchPart, MENU_WATCH_PART),
       ...when(i.detailsRow, { id: DETAILS_ROW, label: i.detailsRow, icon: "user" }),
       ...when(i.web && i.siteSearch, { id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" }),
       ...when(i.web && i.followSite, MENU_FOLLOW_SITE), ...when(own && i.liveCard, MENU_CARD_PARTS, MENU_LIVE_CARD),

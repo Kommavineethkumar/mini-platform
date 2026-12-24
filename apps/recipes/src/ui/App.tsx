@@ -35,6 +35,7 @@ import { StatusPill, useData } from "./parts";
 import { useRecipeFiles } from "./RecipeFile";
 import { RoutineSheet } from "./RoutineSheet";
 import { type Start, startsFor } from "../ready/starts";
+import { deviceDays } from "../readInside";
 import { happenedFor } from "../ready/happened";
 import { useSidebarRows } from "./sidebarRows";
 import { hasDetail } from "../runDiff";
@@ -184,6 +185,7 @@ export function App() {
   const week = useRoutineWeek(open, setOpen, tabPanel);
   const runDetail = useLab("labsRunDetail");
   const canWait = useLab("labsWhen");
+  const readsInside = useLab("labsReadInside");
   const away = useAway(d.routines, tab === "routines");
   // Labs, "Share a recipe as a file": opening one, from More or by a drop on the gallery.
   const files = useRecipeFiles({
@@ -191,7 +193,7 @@ export function App() {
     onAdded: (r) => { void d.refresh(); setPanel((current) => (current.kind === "none" ? { kind: "detail", id: r.id } : current)); },
   });
   // Ready-made automations, only once it is known which apps are here.
-  const starts = useMemo(() => (canWait && d.actions.length ? startsFor(d.installed, d.actions, d.routines ?? []) : []), [canWait, d.installed, d.actions, d.routines]);
+  const starts = useMemo(() => (canWait && d.actions.length ? startsFor(d.installed, d.actions, d.routines ?? [], readsInside) : []), [canWait, readsInside, d.installed, d.actions, d.routines]);
   const happened = useMemo(() => (d.actions.length && d.routines ? happenedFor(d.installed, d.actions, d.routines) : []), [d.installed, d.actions, d.routines]);
   const ideas = useLab("labsRecipeIdeas");
   const [compact, setCompact] = useState(false);
@@ -320,14 +322,15 @@ export function App() {
   useEffect(() => {
     const tzOffsetMinutes = deviceTzOffset();
     const timeZone = deviceZone();
-    void mini.kv.get<{ tzOffsetMinutes?: number; timeZone?: string }>(KEY.device)
+    const days = readsInside ? deviceDays() : {}; // which way 03/04/2026 is read (readInside.ts)
+    void mini.kv.get<{ tzOffsetMinutes?: number; timeZone?: string; dayOrder?: string }>(KEY.device)
       .catch(() => null)
       .then((cur) => {
-        if (cur && cur.tzOffsetMinutes === tzOffsetMinutes && (cur.timeZone ?? undefined) === timeZone) return;
-        return mini.kv.set(KEY.device, { tzOffsetMinutes, ...(timeZone ? { timeZone } : {}), at: Date.now() });
+        if (cur && cur.tzOffsetMinutes === tzOffsetMinutes && (cur.timeZone ?? undefined) === timeZone && (days.dayOrder ?? cur.dayOrder) === cur.dayOrder) return;
+        return mini.kv.set(KEY.device, { tzOffsetMinutes, ...(timeZone ? { timeZone } : {}), ...(cur?.dayOrder ? { dayOrder: cur.dayOrder } : {}), ...days, at: Date.now() });
       })
       .catch(() => {});
-  }, []);
+  }, [readsInside]);
 
   const routinesByRecipe = useMemo(() => {
     const m = new Map<string, RoutineRow[]>();

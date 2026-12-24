@@ -257,6 +257,34 @@ describe("the recap under the board", () => {
     expect(writeText).toHaveBeenCalledExactlyOnceWith("## Ideas\n\n- Team offsite in Lisbon\n- Hack week\n- Quiet Fridays\n");
   });
 
+  it("goes from a row to its card on the board, lit for a moment, by a press or from the keyboard", async () => {
+    await open(sample());
+    await click(toggle());
+    const onBoard = (id: string) => root.querySelector<HTMLElement>(`.lanes [data-card="${id}"]`);
+    const rowOf = (words: string) => [...(recap()?.querySelectorAll<HTMLElement>(".recap-item") ?? [])].find((r) => r.textContent?.includes(words));
+    await click(rowOf("Customer day"));
+    await vi.waitFor(() => expect(document.activeElement).toBe(onBoard("c")));
+    expect(onBoard("c")?.querySelector(".catch-pulse")).toBeTruthy();
+    // Every row has a named button for the keyboard and for a screen reader.
+    const go = rowOf("Quiet Fridays")?.querySelector<HTMLButtonElement>("button");
+    expect(go?.getAttribute("aria-label")).toBe("Show on the board: Quiet Fridays");
+    await click(go);
+    await vi.waitFor(() => expect(document.activeElement).toBe(onBoard("d")));
+    expect(onBoard("d")?.querySelector(".catch-pulse")).toBeTruthy();
+    expect(onBoard("c")?.querySelector(".catch-pulse")).toBeNull();
+  });
+
+  it("stays put when the press only ended a selection of the words", async () => {
+    await open(sample());
+    await click(toggle());
+    const row = recap()?.querySelector<HTMLElement>(".recap-item"), words = row?.querySelector(".recap-text");
+    if (!row || !words) throw new Error("Missing a row");
+    window.getSelection()?.selectAllChildren(words);
+    await click(row);
+    expect(root.querySelector(".catch-pulse")).toBeNull();
+    window.getSelection()?.removeAllRanges();
+  });
+
   it("is not there on an empty board", async () => {
     await open([]);
     expect(recap()).toBeNull();

@@ -91,6 +91,9 @@
 .voice .ho-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 .voice .ho-form { display: flex; flex-direction: column; gap: var(--sp-2); }
 .voice .ho-note { color: var(--ink); }
+/* Which tasks go to the Board (ToBoard.tsx). */
+.voice .ho-board { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.voice .ho-board ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-25); }
 .voice .ho-words { padding: var(--sp-1) var(--sp-2); line-height: var(--lh-loose); }
 .voice .ho-foot { margin-inline-start: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .voice .ho-new::before { forced-color-adjust: none; background: Highlight; } }

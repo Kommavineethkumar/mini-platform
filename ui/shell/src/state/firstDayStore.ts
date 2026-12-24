@@ -7,7 +7,7 @@
 import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { HostError, api, explain, req } from "../api/client";
-import { readCoreRoom, readTeamRoom, teamRoomPath, writeCoreRoom, type CoreEntry } from "./coreRooms";
+import { readCoreRoom, readTeamRoom, startersIn, teamRoomPath, writeCoreRoom, type CoreEntry } from "./coreRooms";
 import { asHello, keptFor, mailKey, parseComing, waiting } from "./coming";
 import { HELLO_KEPT_MS, CREW_MAX, cleanWords, freeTasks, helloId, helloValue, isTold, lookAt, newcomers, noNews, parseCrews, parseHello, putCrew, type Crew, type CrewBook, type Hello } from "./firstDay";
 import { bare } from "./inboxLogic";
@@ -15,6 +15,7 @@ import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
 import { parseBoard, type BoardTask, type Member, type OnBoard } from "./newHere";
 import { STARTER_APPS } from "./starterApps";
+import { sameRead } from "./sameRead";
 import { placePath, starterAppHere } from "./starters";
 import { connection, toast } from "./store";
 import { randomWord } from "./starterValues";
@@ -24,15 +25,17 @@ const list = (v: unknown, key: string): Record<string, unknown>[] => { const l =
 const get = (scope: CollabScope, path: string) => api.portal<unknown>(scope.account ?? "", "GET", path);
 
 export const membersOf = (raw: unknown): Member[] => list(raw, "members").flatMap((m) => (typeof m.userId === "string" && typeof m.name === "string" ? [{ userId: m.userId, name: m.name, role: typeof m.role === "string" ? m.role : "", ...(typeof m.email === "string" && m.email ? { mail: m.email.toLowerCase() } : {}) }] : []));
+/** Who is listed at `path`, a project or a workspace. Several parts of Home ask for it at once (sameRead.ts). */
+export const membersIn = async (scope: CollabScope, path: string): Promise<Member[]> => membersOf(await sameRead(`members ${scope.account} ${path}`, () => get(scope, `${path}/members`)));
 /** Who is in a place. A project may be open to its whole workspace without naming anybody but the person: then it is the workspace's. */
 export async function peopleOf(scope: CollabScope, me: string): Promise<Member[]> {
-  const own = membersOf(await get(scope, `${placePath(scope)}/members`));
-  return scope.kind === "project" && !own.some((m) => m.userId !== me) ? membersOf(await get(scope, `workspaces/${encodeURIComponent(bare(scope.workspaceId))}/members`)) : own;
+  const own = await membersIn(scope, placePath(scope));
+  return scope.kind === "project" && !own.some((m) => m.userId !== me) ? membersIn(scope, `workspaces/${encodeURIComponent(bare(scope.workspaceId))}`) : own;
 }
 /** Every hello left in a place, and what was kept for `people` before they were here (coming.ts). */
 export const readHellos = async (scope: CollabScope, people: readonly Pick<Member, "userId" | "mail">[] = []): Promise<Hello[]> => (await readLeft(scope, people)).hellos;
 async function readLeft(scope: CollabScope, people: readonly Pick<Member, "userId" | "mail">[]): Promise<{ hellos: Hello[]; /** The tasks that wait for somebody who is not here yet. */ kept: Map<string, string> }> {
-  const all = (await readCoreRoom(scope, "starters"))?.entries ?? [], ahead = all.flatMap((e) => parseComing(e) ?? []), who = new Map<string, string>();
+  const all = await startersIn(scope), ahead = all.flatMap((e) => parseComing(e) ?? []), who = new Map<string, string>();
   if (ahead.length) for (const m of people) if (m.mail) who.set(await mailKey(bare(scope.orgId ?? ""), m.mail), m.userId);
   return { hellos: [...all.flatMap((e) => parseHello(e) ?? []), ...ahead.flatMap((c) => { const to = who.get(c.key); return to && to !== c.by.id ? [asHello(c, to)] : []; })], kept: keptFor(waiting(ahead, new Set(who.keys()), Date.now())) };
 }
@@ -59,7 +62,7 @@ export async function lookWhoJoined(): Promise<void> {
   if (!scope || !place || !me || !scope.capabilities.canWrite || connection.peek() !== "online" || Date.now() - (asked.get(place) ?? 0) < AGAIN_MS) return;
   asked.set(place, Date.now());
   try {
-    const members = membersOf(await get(scope, `${placePath(scope)}/members`));
+    const members = await membersIn(scope, placePath(scope));
     if (members.length > CREW_MAX) return;
     const was = book()[place], crew = lookAt(was, members.map((m) => m.userId), Date.now());
     if (!was || JSON.stringify(was) !== JSON.stringify(crew)) save(place, crew);

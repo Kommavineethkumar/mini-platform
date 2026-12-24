@@ -5,8 +5,8 @@
 // stage change anyone else writes, so hiding the controls here is a courtesy, not the guard). View-only members follow
 // along and are told why they cannot add or vote.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { isCollabPermissionError, type Kv } from "@mini/sdk";
-import { Button, Dialog, ErrorNote, frameHidden, IconButton, Pill, Radio, Spinner, useListMotion, type CollabRoomState } from "@mini/kit";
+import { isCollabPermissionError, mini, type Kv } from "@mini/sdk";
+import { Button, Dialog, ErrorNote, frameHidden, IconButton, Pill, Radio, Spinner, useListMotion, LinkButton, type CollabRoomState } from "@mini/kit";
 import {
   LIMITS, STAGES, STAGE_NAME, advance, ballotId, ballots, decisionProblem, hasPendingVoteEntries, ideaId, ideaProblem, newId, newSession, nextStage, ownSession,
   published, publishing, readSession, sessionId, toggleVote, validEntry, visibleIdeas,
@@ -292,7 +292,7 @@ function WorkshopPane(p: WorkshopProps) {
               <p class="chat-note wk-by">Facilitated by {session.facilitator.id === me.id ? "you" : session.facilitator.name}</p>
               <Steps stage={waitingForPublication ? "decide" : session.stage} />
               {readOnly && session.stage !== "published" && (
-                <p class="chat-note" role="note">You can follow this workshop but your role here is view-only, so you cannot add ideas or vote.</p>
+                <p class="chat-note" role="note">You can follow this workshop but your role here is view-only, so you cannot add ideas or vote. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
               )}
               {localDraftKey && p.storageWorkspace &&
                 <Drafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} storageKey={localDraftKey} workspace={p.storageWorkspace}

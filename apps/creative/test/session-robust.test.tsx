@@ -130,7 +130,7 @@ it("says a change that could not reach the room can be tried again, and deleting
   expect(undoNotice()?.textContent).toContain("Card deleted");
 });
 
-it("keeps Undo while an earlier card draft waits to be reviewed, and the draft is back after it", async () => {
+it("offers Undo beside an earlier card draft that waits to be reviewed, and neither takes the other away", async () => {
   const room = await open([card("c1", "Hack week")]);
   room.update.mockImplementationOnce(async () => { throw offline(); });
   const field = root.querySelector<HTMLTextAreaElement>(".lane-add textarea")!;
@@ -140,7 +140,7 @@ it("keeps Undo while an earlier card draft waits to be reviewed, and the draft i
   expect(root.querySelector<HTMLInputElement>('input[aria-label="Card draft"]')?.value).toBe("Team picnic");
   await deleteCard("Hack week");
   expect(undoNotice()?.textContent).toContain("Card deleted");
-  expect(root.querySelector('input[aria-label="Card draft"]')).toBeNull();
+  expect(root.querySelector('input[aria-label="Card draft"]')).not.toBeNull();
   await act(async () => { undoNotice()?.querySelector<HTMLButtonElement>(".mini-banner-dismiss button")?.click(); });
   expect(root.querySelector<HTMLInputElement>('input[aria-label="Card draft"]')?.value).toBe("Team picnic");
 });

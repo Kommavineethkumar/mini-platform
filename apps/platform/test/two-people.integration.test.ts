@@ -463,6 +463,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent finds a time with a teammate a
     const MEET = "platform.team.meetings.v1", ANSWER = "platform.team.meeting.answer.v1", asked = async (p: Person, input = {}) => (await p.asAgent("Claude", MEET, input)).output;
     const [one, ...rest] = (await asked(ben, { show: "asks" })).meetings;
     expect([one, rest]).toMatchObject([{ event: done.output.event, title: "Launch check", start: first.start, host: "Asha", asks: true }, []]);
+    // It is among what waits, on both sides.
+    const waits = async (p: Person) => (await p.asAgent("Claude", "platform.team.waiting.v1")).output;
+    expect([(await waits(ben)).onYou.meetings, (await waits(asha)).onOthers.meetings]).toMatchObject([[{ event: one.event, host: "Asha" }], [{ event: one.event, notYet: ["Ben"] }]]);
     const maybe = { event: one.event, title: one.title, start: one.start, answer: "Maybe", note: "10 minutes late" }, his = await allowed(ben, ANSWER, maybe);
     expect(his.card).toMatchObject({ what: { text: "Answer an invitation: 'Launch check'" }, preview: { text: expect.stringMatching(/ at \d\d:\d\d\nYour answer: Maybe\n10 minutes late$/) } });
     expect(his.done).toMatchObject({ status: "ok", output: { answered: true, answer: "Maybe", host: "Asha" } });
@@ -560,6 +563,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what a teammate wrote to
     const gone = await allowed(asha, "platform.team.message.takeback.v1", { ...sent, was: "Thursday works for me." });
     expect(gone).toMatchObject({ card: { preview: { text: "Thursday works for me." } }, done: { status: "ok", output: { changed: true } } });
     expect((await read(ben, "Asha")).messages[1]).toMatchObject({ takenBack: true });
+
+    // One message is answered, not the talk: Ben sees what the yes is to, and his 👍 is read as his.
+    const first = (await his.portal("GET", `conversations/${c.id}/messages?since=0&limit=1`)).messages[0], yes = { to: "Ben", conversation: c.id, text: "Yes, Friday.", replyTo: 1, answering: "Can we move the launch to **Friday**?" };
+    const answered = await allowed(asha, "platform.team.message.send.v1", yes);
+    expect(answered).toMatchObject({ card: { preview: { text: "Answers “Can we move the launch to **Friday**?”:\nYes, Friday." } }, done: { status: "ok" } });
+    const last = (await his.portal("GET", `conversations/${c.id}/messages?since=${answered.done.output.seq - 1}&limit=1`)).messages[0];
+    expect(last).toMatchObject({ body: "Yes, Friday.", replyTo: first.id, via: "Claude" });
+    await his.portal("POST", `conversations/${c.id}/messages/${last.id}/reactions`, { emoji: "👍", on: true });
+    expect((await read(asha, "Ben")).messages.at(-1)).toMatchObject({ mine: true, answers: { seq: 1, from: "Ben", text: expect.stringMatching(/^Can we move the launch/) }, marks: [{ mark: "👍", by: ["Ben"] }] });
 
     // The other way round starts from nothing: no conversation yet, and none with someone who is not here.
     expect(await allowed(asha, "platform.team.message.send.v1", { to: "Zoe", text: "Hello" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/Nobody here is called Zoe/) } });

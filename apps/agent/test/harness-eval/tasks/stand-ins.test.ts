@@ -13,6 +13,10 @@ const FILES = { "Downloads/invoice.txt": "Invoice\nTotal 1200", "Downloads/b.txt
 const hand = () => new World({
   notes: [{ id: "n_1", text: "Passport\nExpires 2029" }], files: { ...FILES }, spending: [{ id: "s_1", date: "2026-03-05", amount: 90, what: "Vegetables", category: "Food" }],
   bills: [{ id: "b_1", name: "Electricity", amount: 1850, date: "2026-03-14", paid: false }],
+  people: [
+    { id: "k_ravi", name: "Ravi Menon", date: "2026-03-20", gifts: ["A kite"], promises: [{ id: "p_photos", text: "Send the photos", by: "2026-03-15" }] },
+    { id: "k_asha1", name: "Asha Rao" }, { id: "k_asha2", name: "Asha Bose" },
+  ],
 } as ConstructorParameters<typeof World>[0]);
 const real = () => new WholeMini({
   home: { files: { ...FILES } },
@@ -21,6 +25,9 @@ const real = () => new WholeMini({
   did: [
     ["notes.create.v1", { text: "Passport\nExpires 2029" }], ["spending.currency.set.v1", { currency: "INR" }], ["bills.currency.set.v1", { currency: "INR" }],
     ["spending.limit.set.v1", { limit: 60000 }], ["spending.add.v1", { amount: 90, what: "Vegetables", category: "Food", date: "2026-03-05" }], ["bills.add.v1", { name: "Electricity", amount: 1850, howOften: "1 month", next: "2026-03-14", payMyself: true }],
+    ["keepintouch.person.add.v1", { name: "Ravi Menon", birthday: "03-20" }], ["keepintouch.gift.add.v1", { name: "Ravi", idea: "A kite" }], ["keepintouch.promise.add.v1", { name: "Ravi", text: "Send the photos", by: "2026-03-15" }],
+    ["keepintouch.person.add.v1", { name: "Asha Rao" }], ["keepintouch.person.add.v1", { name: "Asha Bose" }],
+    ...["Ravi Menon", "Asha Rao", "Asha Bose"].map((name): [string, Obj] => ["people.add.v1", { name }]),
   ],
 });
 
@@ -34,8 +41,10 @@ const CALLS: [action: string, input: Obj][] = [
   ["editor.read.v1", { path: "Downloads/b.txt" }], ["editor.read.v1", { path: "none.txt" }], ["editor.write.v1", { path: "c.txt", content: "x" }],
   ["schedule.event.create.v1", { title: "Dentist", date: "2026-03-13", time: "15:00", minutes: 60 }], ["schedule.events.list.v1", { from: "2026-03-12", to: "2026-03-14" }],
   ["schedule.event.create.v1", { title: "Dentist", date: "tomorrow", time: "3 PM" }], ["schedule.event.create.v1", { title: "Call", date: "2026-03-12", time: "08:00" }],
-  ["spending.add.v1", { amount: 450, what: "Lunch", category: "Food" }], ["spending.add.v1", { text: "120 tea", category: "Food" }], ["spending.add.v1", { what: "Lunch" }], ["spending.search.v1", { query: "lunch" }], ["spending.month.v1", {}], ["spending.overview.v1", {}], ["spending.update.v1", { id: "e_none", amount: 5 }],
+  ["spending.add.v1", { amount: 450, what: "Lunch", category: "Food" }], ["spending.add.v1", { text: "120 tea", category: "Food", date: "2026-03-11" }], ["spending.add.v1", { what: "Lunch" }], ["spending.search.v1", { query: "lunch" }], ["spending.month.v1", {}], ["spending.overview.v1", {}], ["spending.update.v1", { id: "e_none", amount: 5 }],
   ["bills.list.v1", {}], ["bills.upcoming.v1", { days: 7 }], ["bills.paid.v1", { name: "Electricity" }], ["bills.paid.v1", { name: "Nothing" }], ["bills.upcoming.v1", { days: 7 }],
+  ["spending.setup.v1", {}], ["belongings.search.v1", {}], ["keepintouch.coming.v1", { days: 30 }], ["keepintouch.promise.add.v1", { name: "Ravi", text: "Bring the tent", by: "2026-03-20" }], ["keepintouch.promise.add.v1", { name: "Asha", text: "x" }], ["keepintouch.promise.add.v1", { name: "Nobody", text: "x" }],
+  ["people.lookup.v1", { name: "Ravi", fields: ["keepintouch"], unattended: false }], ["people.lookup.v1", { name: "Asha", fields: [], unattended: false }], ["people.lookup.v1", { name: "Nobody", unattended: false }], ["people.lookup.v1", { name: "Ravi" }],
   ["platform.reminder.set.v1", { text: "Pay", at: "2026-03-13T09:00Z", tzOffsetMinutes: 0 }], ["platform.reminder.set.v1", { text: "Pay" }],
   ...["platform.reminder.list.v1", "sharedcosts.groups.list.v1", "trips.list.v1", "chores.list.v1", "habits.list.v1"].map((a): [string, Obj] => [a, {}]),
 ];
