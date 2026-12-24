@@ -3465,6 +3465,9 @@ export class Controller {
     return [...new Set(this.state.convs.map((c) => c.project).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b));
   }
 
+  /** Set by the full view while it shows a page other than the chat (Tasks, Bots…): brings the chat back. */
+  leavePage: (() => void) | undefined;
+
   startRename(id: string | undefined) {
     this.set({ renaming: id });
   }
@@ -9205,13 +9208,17 @@ export class Controller {
   }
 
   toggleInspector(open?: boolean, tab?: InspectorTab) {
+    // The details stand beside a chat: asked for on Tasks, Bots or another page, they bring the chat back with them.
+    const back = this.leavePage;
     // Asking for another tab of an open inspector shows that tab instead of closing it.
-    const next = open ?? (tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    const next = open ?? (back || tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    if (next) back?.();
     this.set({ inspectorOpen: next, ...(tab ? { inspectorTab: tab } : {}) });
   }
 
   /** Open the inspector on the Agents tab: the open run's sub-agents, or (with a focus) one of a run's opened in place. */
   openAgents(focus?: AgentFocus) {
+    this.leavePage?.();
     this.set({ inspectorOpen: true, inspectorTab: "agents", agentFocus: focus });
   }
 

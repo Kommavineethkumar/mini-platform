@@ -1018,6 +1018,12 @@ export function Chat({ c }: { c: Controller }) {
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
   const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots">("chat");
+  // Details asked for by a shortcut or the command bar on another page come back with the chat they belong to.
+  useEffect(() => {
+    if (page === "chat") return;
+    c.leavePage = () => setPage("chat");
+    return () => { c.leavePage = undefined; };
+  }, [c, page]);
   // The one bot sheet the chat owns: making a bot (blank, or from a template), or the settings of one bot, shown while
   // that bot's chat is open.
   const [studio, setStudio] = useState<{ make: string | undefined } | { settings: string } | null>(null);
