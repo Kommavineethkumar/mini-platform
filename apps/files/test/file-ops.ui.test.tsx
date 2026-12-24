@@ -573,3 +573,24 @@ it("offers no find while a file is edited, and none for a file without text", as
   await key(document.body, { key: "f", ctrlKey: true });
   expect(findField()).toBeNull();
 });
+
+it("says where a file is only when it is not in the folder on screen, and lists headings only when there are several", async () => {
+  await mount({ "Trip/plan.md": "# Plan\n\nPack light", "Trip/days.md": "# One\n\n## Two", "a.md": "a" });
+  await enter("Trip");
+  await enter("plan.md");
+  const where = () => root.querySelector(".preview-path");
+  expect(where()?.textContent).toBe("Trip/plan.md");
+  expect(where()?.hasAttribute("hidden")).toBe(true);
+  expect(root.querySelector(".outline")).toBeNull();
+  await enter("days.md");
+  expect(root.querySelectorAll(".outline span")).toHaveLength(2);
+  await press(buttonIn(root.querySelector("nav"), "Workspace"));
+  await settle();
+  const field = root.querySelector<HTMLInputElement>('[role="combobox"]');
+  if (!field) throw new Error("no search field");
+  await act(() => { field.value = "pack"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(root.querySelector(".file-sub mark")?.textContent).toBe("Pack"));
+  await enter("plan.md");
+  expect(where()?.hasAttribute("hidden")).toBe(false);
+  expect(where()?.firstChild?.textContent).toBe("Trip");
+});
