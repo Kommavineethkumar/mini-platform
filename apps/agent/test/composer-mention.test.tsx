@@ -632,11 +632,11 @@ describe("PDF chip: Controller.attach with a path", () => {
     expect(c.state.error).toBe("Install the Reader app to read PDFs.");
   });
 
-  it("still reads a .md path with the Files action and builds the chip as before", async () => {
+  it("still reads a .md path with the Files action and keeps the way back to the file", async () => {
     const { c, inv } = start(async () => ok({ text: "# Notes" }), pdfActions);
     await c.attach(fileSrc, "notes/plan.md");
     expect(inv.mock.calls).toEqual([["files.read.v1", { path: "notes/plan.md" }]]);
-    expect(chips(c)).toEqual([{ kind: "file", label: "plan.md", text: "# Notes" }]);
+    expect(chips(c)).toEqual([{ kind: "file", label: "plan.md", text: "# Notes", from: { kind: "file", path: "notes/plan.md" } }]);
   });
 
   it("adds no chip for a PDF whose pages hold no text", async () => {

@@ -141,7 +141,7 @@ export function pdfFrom(output: unknown, path?: string): SourceRef | undefined {
 export function placeLine(a: Pick<ContextAttachment, "from" | "url" | "text">): string {
   const line = a.from?.kind === "page" ? `URL: ${a.from.url}` : a.from?.kind === "document" ? `PDF: ${a.from.path}${a.from.page ? `, page ${a.from.page}` : ""}`
     : a.from?.kind === "file" ? `File: ${a.from.path}${a.from.line ? `, line ${a.from.line}` : ""}` : "";
-  if (!line || a.text.includes(line) || (a.url && a.text.includes(`URL: ${a.url}`))) return "";
+  if (!line || a.text.includes(line) || (a.from?.kind === "file" && a.text.startsWith(`File: ${a.from.path}\n`)) || (a.url && a.text.includes(`URL: ${a.url}`))) return "";
   return `${line}\n\n`;
 }
 
