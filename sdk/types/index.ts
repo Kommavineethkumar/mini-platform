@@ -25,6 +25,7 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
+import type { PlacesAnswer } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
 import type { LauncherBlock } from "./launcher";
@@ -62,10 +63,11 @@ import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
 import type { ProjectEnv } from "./projectEnv";
+import type { PickItem } from "./projectPick";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
-import type { SharedAsk, SharedInfo, SharedItem } from "./sharedItem";
+import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
 import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
@@ -272,6 +274,12 @@ export interface WidgetAdd { id: string; label: string; field: string; placehold
 export interface WidgetAvatar { seed: string; hue?: number; glyph?: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
+  /**
+   * An IANA time zone ("Asia/Tokyo"): this row is a clock. Mini then keeps the time there in `badge`, how far it is from the reader's own
+   * in `subtitle` ("9 h ahead, tomorrow") and a sun or a moon where the row has no `icon`, without running your action again. When the
+   * first row is a clock its time is also the `value` (where you gave a text) and the glance. Still write them as of now for an older Mini.
+   */
+  clock?: string;
   /**
    * Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked
    * `private` loses it when the widget is redacted.
@@ -947,6 +955,12 @@ export type BridgeMessage =
   | { mini: 1; type: "beside.list"; id: string }
   | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string })[] }
   | { mini: 1; type: "beside.note"; note: { id: string; title: string } | null }
+  // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks
+  // how many there are, `places.read` reads `room` in them, on the person's press; shell → app the answers. Only for the apps the shell lists.
+  | { mini: 1; type: "places.count"; id: string }
+  | { mini: 1; type: "places.count.result"; re: string; count: number }
+  | { mini: 1; type: "places.read"; id: string; room: string }
+  | { mini: 1; type: "places.read.result"; re: string; answer: PlacesAnswer }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
@@ -1062,11 +1076,11 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, with a few words or none. An older shell ignores what an app sends.
-  | { mini: 1; type: "shared.show"; item: SharedItem | null }
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none. An older shell ignores what an app sends.
+  | { mini: 1; type: "shared.show"; item: ShownItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
-  | { mini: 1; type: "shared.did"; words?: string }
+  | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
   // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
@@ -1116,6 +1130,18 @@ export type BridgeMessage =
   // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
   // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
   | { mini: 1; type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
+  // Projects (labs, core setting `labs.projects`): the person pressed "Add to project…" in an app. The app names its own things by their
+  // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
+  // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).
+  | { mini: 1; type: "project.pick"; items: PickItem[]; at?: { x: number; y: number } }
+  // Projects (labs): what a drag from such an app's list stands for, so a project in the sidebar can take it. The drag itself carries a mark
+  // only. No items: the drag is over.
+  | { mini: 1; type: "project.carry"; items: PickItem[] }
+  // Your events from other workspaces (labs, core setting `labs.otherSchedules`): Schedule names the days it shows (at most 42), and the shell
+  // answers that view alone with `command labs.otherSchedules.places {places}`, titles and times of the person's own events elsewhere, or `{}`
+  // while someone else may be looking. `open` opens one where it lives, only in a place that view was told about. Heard only from Schedule.
+  | { mini: 1; type: "schedule.others"; from: string; to: string }
+  | { mini: 1; type: "schedule.others.open"; place: string; id: string; day: string }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.

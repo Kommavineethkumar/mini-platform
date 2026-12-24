@@ -23,6 +23,7 @@ import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { makePages } from "./pages";
 import { makePhone } from "./phone";
+import { makePlaces } from "./places";
 import { makeShared } from "./shared";
 import { sharedKeyOf } from "@mini/types/sharedItem";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
@@ -1173,6 +1174,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
   const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
+  const places = makePlaces(requestShell);
 
   const collab = makeCollabLazy(callerBase, {
     init: need,
@@ -1375,12 +1377,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     bar: { onPreview: (h) => barRt.onPreview(h), onFill: (h) => barRt.onFill(h) } satisfies MiniBar,
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
-    /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`. CONTRACT § 5, "Shared items". */
+    /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". */
     shared: shared.api,
     /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". */
     pages: pages.api,
     /** A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". */
     phone: phone.api,
+    /** This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". */
+    places,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
     surface,
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */

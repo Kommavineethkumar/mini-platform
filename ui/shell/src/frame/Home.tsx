@@ -35,8 +35,10 @@ import { HomeSection } from "./HomeSection";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
+import { ComingCard } from "./ComingCard";
 import { FirstDayCard } from "./FirstDayCard";
 import { FirstStepsCard } from "./FirstStepsCard";
+import { FinishedCard, ReadyCard } from "./FinishedCard";
 import { HandedWorkCard } from "./HandedWorkCard";
 import { WorkLeftCard } from "./WorkLeftCard";
 import { NewHereCard } from "./NewHereCard";
@@ -134,6 +136,15 @@ function menuProps(e: SbEntry, onMenu: OnMenu) {
 
 const STATE_WORDS: Record<EntryRowKind, string> = { needs: "Waiting on you", stopped: "Stopped early", done: "Finished", working: "Working" };
 
+/** The second line after the app's name: the step, the kind of session and the time left, or how long ago it finished. */
+function nowLine(row: Exclude<NowRow, { kind: "request" }>): string {
+  const says = row.kind === "done" ? row.at && ago(row.at, now.value)
+    : row.kind === "live" ? [row.entry.subtitle, row.words].filter(Boolean).join(" · ") : row.kind === "soon" ? row.entry.subtitle : entryDoing(row.entry, now);
+  return [appName(row.entry.appId), says].filter(Boolean).join(" · ");
+}
+/** The words at the end of a row. What is about to start says when there, so the line above does not say it as well. */
+const nowState = (row: Exclude<NowRow, { kind: "request" }>): string => (row.kind === "live" ? "Join" : row.kind === "soon" ? row.words : STATE_WORDS[row.kind]);
+
 function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
   if (row.kind === "request") {
     const r = row.request;
@@ -160,9 +171,9 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
         <span class="home-row-icon"><EntryIcon e={e} size={18} agentMark={false} /></span>
         <span class="home-row-text">
           <span class="home-row-title">{entryTitle(e)}</span>
-          <span class="home-row-sub">{[appName(e.appId), row.kind === "done" ? row.at && ago(row.at, now.value) : entryDoing(e, now)].filter(Boolean).join(" · ")}</span>
+          <span class="home-row-sub">{nowLine(row)}</span>
         </span>
-        <span class="home-state">{STATE_WORDS[row.kind]}</span>
+        <span class="home-state">{nowState(row)}</span>
       </button>
     </li>
   );
@@ -287,7 +298,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
   const t = now.value;
   // Titles stay off the page while Mini is locked or the person is presenting; the page itself stays.
   const quiet = lockedNow.value || audienceContext.value.presenting;
-  const live = quiet ? null : nowRows(entries.value, pendingRequests.value, t);
+  const live = quiet ? null : nowRows(entries.value, pendingRequests.value, t, new Set(layout.value.items.map((i) => i.appId)));
   const atWork = live ? entries.value.filter((e) => live.covers.has(keyOf(e))) : [];
   const working = (thing: Thing) => atWork.some((e) => sameThing(thing, { ...e, title: entryTitle(e) }));
   const news = useTeamNews(!quiet, working, t, page);
@@ -318,9 +329,12 @@ export function Home({ column, note }: { column: number; /** A line about this p
         <AskLine column={column} />
         <NewHereCard quiet={quiet === true} />
         <HandedWorkCard quiet={quiet === true} />
+        <FinishedCard quiet={quiet === true} />
         <FirstStepsCard quiet={quiet === true} />
         <FirstDayCard quiet={quiet === true} />
         <WorkLeftCard quiet={quiet === true} />
+        <ReadyCard quiet={quiet === true} />
+        <ComingCard quiet={quiet === true} />
         <SeasonCard />
         <MiseCard />
         <NextThingCard />

@@ -52,6 +52,9 @@
 .lab-group[open] > summary::after { content: ""; position: absolute; inset: 0; z-index: -1; /* style-ok: under the name, inside the summary only */ background: var(--c-group-c, var(--raised)); }
 :root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
 :root[data-material="liquid"] .lab-group[open] > summary::after { content: none; }
+.lab-set-t { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.lab-set-t > svg { flex: none; color: var(--muted); }
+.lab-set-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); }
 .lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
