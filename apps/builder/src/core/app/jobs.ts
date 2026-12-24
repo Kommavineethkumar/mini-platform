@@ -473,9 +473,11 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
       },
     };
   };
+  /** Mini does not run the job by itself: it never has, or the open app had to do the last one (turned off or paused since). */
+  const asleep = (state: JobState): boolean => state.woken === undefined || (state.runs.find((r) => !r.asked)?.at ?? 0) > state.woken;
   const errorText = (err: unknown): string => clean(err instanceof Error ? err.message : String(err)) || "It did not work.";
   const sharedText = (app: string): string => clean(`Its records are shared with the workspace, so nothing was changed. Open ${app || "the app"} and press Run now.`);
-  return { clean, readState, timed, lastDue, dueSince, storageOver, addRun, noteBox, errorText, sharedText };
+  return { clean, readState, timed, lastDue, dueSince, storageOver, addRun, noteBox, asleep, errorText, sharedText };
 }
 
 /**
@@ -957,7 +959,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       const open = panel.querySelector("details")?.open ?? false;
       const all = cfg.jobs.map((job) => ({ job, now: status(job) }));
       const bad = all.find((x) => x.now.bad);
-      const waiting = !preview && cfg.jobs.some((j) => j.closed && !states.get(j.id)?.woken);
+      const waiting = !preview && cfg.jobs.some((j) => j.closed && !off.has(j.id) && kit.asleep(states.get(j.id) ?? { runs: [] }));
       // Drawn again only when something it says changed, so a look every few seconds never takes the focus off a button.
       const sign = JSON.stringify([all.map((x) => [x.now, off.has(x.job.id), busy.has(x.job.id), whenOf(x.job).daily, refused.get(x.job.id)]), waiting]);
       if (sign === drawn) return;
@@ -1044,7 +1046,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       }
       box.append(list);
       if (preview || waiting) {
-        box.append(make("p", "sub", preview ? "It runs at its times once the app is added to Mini." : "To have it run while this app is closed too, turn on background work for this app in Mini's Settings, under Background tasks."));
+        box.append(make("p", "sub", preview ? "It runs at its times once the app is added to Mini." : "Mini is not running this while the app is closed. Turn on this app's background work, or resume it, in Mini's Settings, under Background tasks."));
       }
       panel.replaceChildren(box);
     }

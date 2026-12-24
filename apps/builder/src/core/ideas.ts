@@ -208,7 +208,7 @@ const RULES: readonly Rule[] = [
   },
   {
     id: "focus",
-    ask: "Show a clear outline on the focused control",
+    ask: "Make it easy to use with the keyboard",
     find: (r) => (r.style && !r.dressed && !focusRing(r) ? "Someone using the keyboard cannot see where they are." : null),
   },
 ];

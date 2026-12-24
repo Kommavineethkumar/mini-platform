@@ -149,6 +149,15 @@ describe("once no block runs", () => {
     expect(button("Clear").getAttribute("aria-describedby")).toBe(root.querySelector(".parked-t")?.id);
   });
 
+  it("lists three at first and the rest on a press", async () => {
+    seed("One", "Two", "Three", "Four", "Five");
+    await mount();
+    expect(rows()).toEqual(["One", "Two", "Three"]);
+    await press("Show more");
+    expect(rows()).toHaveLength(5);
+    expect(root.querySelectorAll(".parked li")[3]?.contains(document.activeElement)).toBe(true);
+  });
+
   it("makes exactly one task however often it is pressed, then takes the line off", async () => {
     seed("Call the bank", "Buy milk");
     host.state.actions.set(TASK, () => ({}));
@@ -182,6 +191,24 @@ describe("once no block runs", () => {
     expect(new Set(invokes().map((i) => i.idempotencyKey)).size).toBe(1);
   });
 
+  it("lets the person make it again once an attempt has ended with no word, and only then", async () => {
+    seed("Call the bank");
+    host.state.actions.set(TASK, () => ({}));
+    host.onInvoke(() => { throw Object.assign(new Error("Could not reach the portal"), { code: "upstream_error" }); });
+    await mount();
+    await press("Make it a task");
+    expect(root.textContent).not.toContain("Make the task again");
+    const ended = { status: "denied", error: { code: "conflict", message: "x", detail: { reason: "already_ran", outcome: "error", errorCode: "upstream_error" } } };
+    host.onInvoke(() => ended);
+    await press("Make it a task");
+    expect(new Set(invokes().map((i) => i.idempotencyKey)).size).toBe(1);
+    host.onInvoke(() => ({ status: "ok", output: {} }));
+    await press("Make the task again");
+    expect(invokes().map((i) => i.idempotencyKey)).toEqual(["focus.parked:t0:task:0", "focus.parked:t0:task:0", "focus.parked:t0:task:1"]);
+    expect(rows()).toEqual([]);
+    expect(root.textContent).not.toContain("Make the task again");
+  });
+
   it("tries again under a new key only after an attempt known to have failed", async () => {
     seed("Call the bank");
     host.state.actions.set(TASK, () => ({}));
@@ -191,8 +218,32 @@ describe("once no block runs", () => {
     expect(root.querySelector(".parked .error")?.textContent).toBe("The task was not made: Priority is required.");
     expect(rows()).toEqual(["Call the bank"]);
     host.onInvoke((a) => (String(a.idempotencyKey).endsWith(":0") ? { status: "denied", error: { code: "conflict", detail: { reason: "already_ran", outcome: "error", errorCode: "worker_error" } } } : { status: "ok" }));
+    // Focus was opened again, so it no longer knows of the first try and Mini's receipt tells it.
+    act(() => render(null, root));
+    await mount();
     await press("Make it a task");
     expect(invokes().map((i) => i.idempotencyKey)).toEqual(["focus.parked:t0:task:0", "focus.parked:t0:task:0", "focus.parked:t0:task:1"]);
+    expect(rows()).toEqual([]);
+  });
+
+  it("makes the task on another project's board after this one's refused it", async () => {
+    host.state.context = { workspace: "acct/one", account: "acct", org: "o", project: "p1" };
+    host.store().set(KEY, [{ id: "t0", text: "Call the bank", at: 0 }]);
+    host.state.actions.set(TASK, () => ({}));
+    // As Mini does: a key belongs to the project it was first used in.
+    const receipts = new Map<unknown, string | undefined>();
+    host.onInvoke((a) => {
+      const project = host.state.context.project;
+      if (receipts.has(a.idempotencyKey)) return { status: "denied", error: { code: "conflict", detail: receipts.get(a.idempotencyKey) === project ? { reason: "already_ran", outcome: "error", errorCode: "worker_error" } : { reason: "idempotency_key_reused" } } };
+      receipts.set(a.idempotencyKey, project);
+      return project === "p1" ? { status: "denied", error: { code: "worker_error", message: "Priority is required." } } : { status: "ok" };
+    });
+    await mount();
+    await press("Make it a task");
+    expect(root.querySelector(".parked .error")?.textContent).toBe("The task was not made: Priority is required.");
+    await act(async () => host.setContext({ ...host.state.context, project: "p2" })); await flush();
+    await press("Make it a task");
+    expect(line()).toBe("“Call the bank” is on the Team board.");
     expect(rows()).toEqual([]);
   });
 

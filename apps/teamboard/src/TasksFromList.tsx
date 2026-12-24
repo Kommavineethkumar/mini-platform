@@ -73,7 +73,9 @@ export function TasksFromList(p: TasksFromListProps) {
     const list = parseList(text, p);
     if (!list.rows.length) { setNote("There is no line with words in it yet."); box.current?.focus(); return; }
     parsed.current = new Map(list.rows.map((r) => [r.key, r]));
-    unsure.current = null;
+    // A task that may be there already is still looked for when its line comes back.
+    const u = unsure.current, again = u && list.rows.find((r) => r.title === u.item.title);
+    unsure.current = u && again ? { ...u, key: again.key } : null;
     setNote(""); setError(null); setAdded(new Set()); setRest({ text: list.rest, count: list.restCount }); setRows(list.rows);
   };
   /** What is not on the board yet, as text. */
@@ -99,28 +101,28 @@ export function TasksFromList(p: TasksFromListProps) {
     setError(null); setNote("");
     const done = new Set(added);
     const known = new Set(p.tasks.map((t) => t.id));
-    const mark = (r: ListRow, title: string) => { done.add(r.key); setAdded(new Set(done)); setRows((list) => list?.map((x) => (x.key === r.key ? { ...x, title } : x)) ?? null); };
+    // The box is kept in step, so a list that is cut off half-way does not come back with what was added.
+    const mark = (r: ListRow, title: string) => { done.add(r.key); p.draft.current = left(done); setAdded(new Set(done)); setRows((list) => list?.map((x) => (x.key === r.key ? { ...x, title } : x)) ?? null); };
     const start = done.size;
     let failed: string | null = null;
     for (const r of waiting) {
       if (stop.current || !live.current) break;
       setCurrent(r.key);
       let u = unsure.current?.key === r.key ? unsure.current : null;
-      const item: ListItem = { title: r.title.trim(), column, person: r.who?.id ?? null, due: r.due?.day ?? null, notes: r.notes, fields: values };
       let why = "";
+      // It failed the last time: look before it is sent again.
+      let there = u ? await arrived(u) : undefined;
+      if (there === undefined) u = null;
       if (!u) {
-        u = { key: r.key, item, before: new Set(known) };
-        try { known.add((await p.onAdd(item)).id); mark(r, item.title); continue; }
+        u = { key: r.key, item: { title: r.title.trim(), column, person: r.who?.id ?? null, due: r.due?.day ?? null, notes: r.notes, fields: values }, before: new Set(known) };
+        try { known.add((await p.onAdd(u.item)).id); unsure.current = null; mark(r, u.item.title); continue; }
         catch (e) { why = explain(e); }
+        there = await arrived(u);
       }
-      // It failed now or the last time: look before it is sent again.
-      const there = await arrived(u);
-      if (there) { unsure.current = null; known.add(there.id); if (live.current) { p.onFound(there); mark(r, u.item.title); } continue; }
-      if (there === null) { unsure.current = u; failed = `${why ? `${why} ` : ""}The board could not be read to see whether “${u.item.title}” was added, so it was not sent again.`; break; }
-      if (why) { unsure.current = u; failed = `“${item.title}” was not added. ${why}`; break; }
-      unsure.current = null;
-      try { known.add((await p.onAdd(item)).id); mark(r, item.title); }
-      catch (e) { unsure.current = { key: r.key, item, before: new Set([...known]) }; failed = `“${item.title}” was not added. ${explain(e)}`; break; }
+      if (there) { unsure.current = null; known.add(there.id); if (live.current) p.onFound(there); mark(r, u.item.title); continue; }
+      unsure.current = u;
+      failed = there === null ? `${why ? `${why} ` : ""}The board could not be read to see whether “${u.item.title}” was added, so it was not sent again.` : `“${u.item.title}” was not added. ${why}`;
+      break;
     }
     running.current = false;
     if (done.size > start) p.onAdded(done.size - start, column);

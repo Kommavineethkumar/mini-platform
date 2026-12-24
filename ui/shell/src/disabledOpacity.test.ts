@@ -107,9 +107,9 @@ function inlineOffenders(records: { f: string; text: string }[]): string[] {
 }
 
 describe("one disabled opacity", () => {
-  it("--op-disabled is .65 on :root: the least that keeps a disabled control's text readable (kit disabledRead.test.ts)", () => {
+  it("--op-disabled is .66 on :root: the least that keeps a disabled control's text readable (kit disabledRead.test.ts)", () => {
     const tokens = readFileSync(join(kit, "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(tokens).toMatch(/:root\s*\{[^}]*--op-disabled:\s*0?\.65\s*;/);
+    expect(tokens).toMatch(/:root\s*\{[^}]*--op-disabled:\s*0?\.66\s*;/);
   });
 
   it("every CSS rule that dims a disabled control declares opacity: var(--op-disabled)", () => {

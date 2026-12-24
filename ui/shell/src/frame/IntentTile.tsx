@@ -37,6 +37,10 @@ export function IntentTileField({ glyph: G, onDone }: { glyph: Glyph; onDone: ()
   const plan: TilePlan | null = ok ? (alt !== null && alts[alt] ? alts[alt]!.plan : ok.plan) : null;
   const same = !!preview?.same && alt === null;
   const why = !text.trim() ? tileWhy.value : null;
+  // Only examples that would do something with what is open now: none that ends in "nothing open" or changes nothing.
+  const examples = text.trim() || why ? [] : TILE_EXAMPLES.filter((x) => { const p = previewIntent(x); return !!p?.result.ok && !p.same; });
+  // The one line a screen reader hears as you type: the reason, or why the words could not be read.
+  const said = plan ? (same ? `The panes already look like this. ${plan.because}` : plan.because) : preview && !preview.result.ok ? preview.result.reason : "";
   const arrange = () => { if (plan && !same && arrangeIntent(plan)) { setText(""); setAlt(null); onDone(); } };
 
   return (
@@ -50,23 +54,25 @@ export function IntentTileField({ glyph: G, onDone }: { glyph: Glyph; onDone: ()
         <button type="submit" class="lp-savebtn" disabled={!plan || same}>Arrange</button>
       </form>
 
-      {!text.trim() && !why && (
+      {examples.length > 0 && (
         <div class="lp-quick it-ex" role="group" aria-label="Examples">
-          {TILE_EXAMPLES.map((x) => <button key={x} type="button" class="lp-chip" onClick={() => { setText(x); setAlt(null); setTimeout(() => document.getElementById(TILE_FIELD_ID)?.focus(), 0); }}>{x}</button>)}
+          {examples.map((x) => <button key={x} type="button" class="lp-chip" onClick={() => { setText(x); setAlt(null); setTimeout(() => document.getElementById(TILE_FIELD_ID)?.focus(), 0); }}>{x}</button>)}
         </div>
       )}
 
-      {preview && !ok && <p class="it-miss" id="it-because" role="status">{!preview.result.ok ? preview.result.reason : ""}</p>}
+      {/* Always here, so a change of its words is spoken; the preview below is for the eye and is not read out on every key. */}
+      <p class="sr-only" role="status">{said}</p>
+      {preview && !ok && <p class="it-miss" id="it-because">{said}</p>}
 
       {plan && (
-        <div class="it-plan" role="status" aria-live="polite">
+        <div class="it-plan">
           <div class="it-row">
             {plan.kind === "panes" ? <span class="it-glyph"><G {...shape(plan)} w={34} h={24} /></span> : <span class="it-glyph it-room" aria-hidden="true">{plan.name.slice(0, 1).toUpperCase()}</span>}
-            <p class="it-because" id="it-because">{same ? `The panes already look like this. ${plan.because}` : plan.because}</p>
+            <p class="it-because" id="it-because">{said}</p>
           </div>
           {alts.length > 0 && (
             <div class="lp-quick" role="group" aria-label="Other arrangements">
-              {alt !== null && <button type="button" class="lp-chip" onClick={() => setAlt(null)}>As I said it</button>}
+              {alt !== null && <button type="button" class="lp-chip" onClick={() => setAlt(null)}>As described</button>}
               {alts.map((a, k) => (
                 <button key={a.label} type="button" class={`lp-chip${alt === k ? " on" : ""}`} aria-pressed={alt === k} onClick={() => setAlt(alt === k ? null : k)}>
                   <G {...shape(a.plan)} w={18} h={12} />{a.label}
@@ -86,7 +92,7 @@ export function IntentTileField({ glyph: G, onDone }: { glyph: Glyph; onDone: ()
           {undoOffered() && <div class="lp-quick"><button type="button" class="lp-chip" onClick={() => { if (undoIntent()) onDone(); }}>Undo arrangement</button></div>}
         </div>
       )}
-      <p class="it-note">Read on this device by a few word rules: no model, nothing sent, nothing closed or run.</p>
+      <p class="it-note">Mini reads this on this device. Nothing is sent, closed or run.</p>
     </section>
   );
 }
