@@ -71,6 +71,8 @@ export interface ToolbarInput {
   canShare: boolean;
   /** Mini is in a team's workspace or project, and this page can go on its reading list. */
   teamPage?: boolean;
+  /** The page belongs to a group the team shares: what picking it is called now. */
+  pick?: string;
   /** A live walkthrough is already running here, so starting or joining another is not offered. */
   walkthroughOn: boolean;
   /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
@@ -98,6 +100,8 @@ export interface ToolbarInput {
   markPage?: boolean;
   /** Labs, Make a how-to guide (guide/): what is done on this tab's page may be turned into steps with pictures. */
   makeGuide?: boolean;
+  /** Labs, Save what's on this page (collect/): the files and pictures this page holds can be kept in one folder. */
+  collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
@@ -164,6 +168,7 @@ const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Se
 const MENU_TRANSLATE: ToolbarMenuEntry = { id: "menu:translate", label: "Translate page", icon: "globe" };
 const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a picture of this page…", icon: "image" };
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
+const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
@@ -281,6 +286,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
     if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE);
+    if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
   if (i.web) m.push(MENU_OPEN_SYSTEM);
@@ -296,6 +302,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   if (i.web && !i.standalone && i.markPage) m.push(MENU_MARK_PAGE);
   if (i.web && !i.standalone && i.makeGuide) m.push(MENU_MAKE_GUIDE);
+  if (i.web && !i.standalone && i.collect) m.push(MENU_COLLECT);
   if (i.web && i.tables) m.push(MENU_TABLES);
   if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
   if (i.web) {

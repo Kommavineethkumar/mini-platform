@@ -61,9 +61,10 @@ import { LOST, useTurns } from "./useTurns";
 import { cut, type Meeting } from "./talk";
 import { takesTimeOf } from "./freeTime";
 import { addThing, bringTo, broughtTo, sameKey } from "./bring";
-import { gather, hasReady, leftLastTime, readyFor, whoSaid } from "./getReady";
+import { gather, hasReady, readyFor, whoSaid } from "./getReady";
+import { EarlierTimes } from "./EarlierTimes";
 import { GetReady } from "./GetReadyCard";
-import { BringList } from "./BringList";
+import { BringList, bringHost } from "./BringList";
 import { useBring } from "./useBring";
 import { ReadyForDialog } from "./ReadyForDialog";
 import { thingSent, type ReadyThing } from "./readyFor";
@@ -104,6 +105,8 @@ import { StripNotes, TakeNotes } from "./TakeNotes";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
 import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
 import { bindNoter, type Noter } from "./aroundPress";
+import { bindOpener, type Opener } from "./readyPress";
+import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
@@ -857,6 +860,13 @@ export function App() {
     bindNoter((press) => (noter.current ? noter.current(press) : Promise.resolve(null)));
     return () => bindNoter(null);
   }, []);
+  // The button for what was wanted ready, on the same card (readyPress.ts, Labs).
+  const opener = useRef<Opener | null>(null);
+  opener.current = null;
+  useEffect(() => {
+    bindOpener((press) => (opener.current ? opener.current(press) : Promise.resolve(null)));
+    return () => bindOpener(null);
+  }, []);
   // Header shortcuts (keys.ts): read through a ref so the listener stays put while the handler sees this render's state.
   const onShortcut = useRef<((s: Shortcut) => void) | null>(null);
   useEffect(() => {
@@ -1565,6 +1575,18 @@ export function App() {
     const answer = await notesOf(notesClient, meeting, facts, mini.context?.workspace);
     return scheduleContext() === place ? answer : { message: "Schedule changed while the notes were opening. Try again." };
   };
+  opener.current = async ({ id, onlyMe, day }) => {
+    const source = roomFor(onlyMe);
+    if (!source || (onlyMe ? ps : rs).status === "loading") return null;
+    if (!labs.bring) return { said: "“Have things ready for a meeting” is off in Labs.", wrong: true };
+    const s = stored.find((e) => e.private === onlyMe && e.id === id);
+    if (!s) return { said: "This event is not on your schedule any more.", wrong: true };
+    const to = bringTo(id, onlyMe, !oneOff(s.value), day), items = broughtTo(await bring.read(to.event), to);
+    if (roomFor(onlyMe) !== source) return { said: "Schedule changed while they were opening. Try again.", wrong: true };
+    if (items.length === 0) return { said: "Nothing is on that list any more." };
+    const done = await openAll(items, s.value.title, bringHost, () => true);
+    return done.problem ? { said: done.problem, wrong: true } : { said: done.said };
+  };
 
   const openItem = (it: OverlayItem) => {
     if (!ownsOverlayRoom()) return;
@@ -1892,6 +1914,15 @@ export function App() {
   // Who leads it, between the two.
   const whoLeads = whoIsComing && meeting && theirs && editing && talk.state === "ready" ? <TurnsAbout key={`${meeting.event}@${meeting.day}`} turns={turns} id={meeting.event} event={theirs} day={meeting.day} over={meeting.end <= now} /> : undefined;
 
+  // "Earlier times of a meeting" (Labs, earlier.ts): the thread of a repeating event, under what to talk about now.
+  const earlier = labs.earlier && meeting && toTalkAbout && talk.me ? talk.earlier(meeting) : [];
+  const threadOf = earlier.length > 0 && meeting && talk.me ? <EarlierTimes key={`${meeting.event}@${meeting.day}`} times={earlier} me={talk.me} points={talk.points(meeting)}
+    onAgain={talk.readOnly || meeting.end <= now ? undefined : async (what) => {
+      const done = "text" in what ? await talk.add(meeting, [what.text]) : (await talk.bring(meeting, { start: what.start, points: [what.point] })).count;
+      if (done === 0) throw new Error("This is as many points as one meeting holds, or somebody was first.");
+    }}
+    openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }} /> : null;
+
   // Ask which time suits (WhichTimeView.tsx).
   const openQuestion = (id: string) => { setNotice(null); offerOnly(null); setOpen({ mode: "which", id }); };
   const busyThen = (people: Person[], span: Span) => inTheWay({ stored, people, me, span, shared: busy.shared });
@@ -1909,16 +1940,15 @@ export function App() {
   const readyNow = labs.getReady ? readyFor(next, now, isMine) : null;
   const readyOf = (o: Occurrence) => {
     if (o.id !== readyNow?.id || hiddenReady.has(`${o.private} ${o.id}`)) return null;
-    const event = stored.find((s) => s.private === o.private && s.id === o.eventId), kept = labs.bring ? bring.of(bringTo(o.eventId, o.private, o.repeating, o.day).event) : undefined;
-    if (!event) return null;
+    const kept = labs.bring ? bring.of(bringTo(o.eventId, o.private, o.repeating, o.day).event) : undefined;
     const on: Meeting = { event: o.eventId, day: o.day, start: o.value.start, end: o.value.end };
     const brought = kept ? broughtTo(kept, bringTo(o.eventId, o.private, o.repeating, o.day)) : [];
     // An event made from a note or a page has that ready from the start.
-    const made = labs.bring ? thingSent(withFrom(event).from) : null;
+    const event = stored.find((s) => s.private === o.private && s.id === o.eventId), made = labs.bring && event ? thingSent(withFrom(event).from) : null;
     const all = made && !brought.some((b) => sameKey(b.what) === sameKey(made.what)) ? [{ ...made, id: "from", at: 0 }, ...brought] : brought;
     const ready = gather({
       who: whoSaid(whoOf(o), o, me), things: all, me, points: o.private ? [] : talk.points(on), open: o.private ? null : talk.last(on),
-      left: o.private ? null : leftLastTime(event, o.value.start, (day) => talk.left({ event: o.eventId, day })),
+      left: o.private || !o.repeating ? null : talk.earlier(on).find((e) => e.steps.length > 0) ?? null,
     });
     return { ready, all };
   };
@@ -2287,7 +2317,7 @@ export function App() {
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
           replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
-          talk={whoLeads || toTalkAbout ? <>{whoLeads}{toTalkAbout}</> : undefined}
+          talk={whoLeads || toTalkAbout ? <>{whoLeads}{toTalkAbout}{threadOf}</> : undefined}
           bring={bringFor(editing, open.day)}
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id)}

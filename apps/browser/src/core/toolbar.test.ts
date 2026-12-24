@@ -109,6 +109,8 @@ describe("toolbarMenu, Lasso a region (BRW-22)", () => {
     expect(toolbarMenu(base).some((m) => m.id === "menu:markPage")).toBe(false);
     expect(toolbarMenu({ ...base, makeGuide: true }).find((m) => m.id === "menu:makeGuide")).toMatchObject({ label: "Make a how-to guide…" });
     expect(toolbarMenu(base).some((m) => m.id === "menu:makeGuide")).toBe(false);
+    expect(toolbarMenu({ ...base, collect: true }).find((m) => m.id === "menu:collect")).toMatchObject({ label: "Save what’s on this page…" });
+    expect(toolbarMenu(base).some((m) => m.id === "menu:collect")).toBe(false);
     expect(toolbarMenu({ ...base, lassoRegion: true, web: false }).some((m) => m.id === "menu:lassoRegion")).toBe(false);
   });
 });
@@ -275,7 +277,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", lassoRegion: true, markPage: true, makeGuide: true, liveCard: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
   });

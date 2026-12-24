@@ -1,0 +1,413 @@
+// ---- Small parts --------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+
+/** An element with a class and what is in it: make("p", "sub", "Nothing yet"). */
+function make(tag, name, ...inside) {
+  const el = document.createElement(tag);
+  if (name) el.className = name;
+  el.append(...inside.filter((x) => x !== null && x !== undefined && x !== ""));
+  return el;
+}
+function button(words, name, press) {
+  const el = make("button", `button ${name}`, words);
+  el.type = "button";
+  el.addEventListener("click", press);
+  return el;
+}
+const capital = (words) => words.charAt(0).toUpperCase() + words.slice(1);
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const short = (words) => (words.length > 48 ? `${words.slice(0, 47).trimEnd()}…` : words);
+/** The parts that say something, on one line. */
+const line = (...parts) => parts.filter(Boolean).join(" · ");
+
+// Dates are kept as "2026-03-31", so they sort and compare as text.
+const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
+const today = () => inDays(0);
+const asDate = (date) => new Date(`${date}T12:00`);
+const daysTo = (date) => Math.round((asDate(date) - asDate(today())) / 86400000);
+function dateWords(date) {
+  if (!date) return "";
+  const year = Math.abs(daysTo(date)) < 180 ? undefined : "numeric";
+  return asDate(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year });
+}
+/** "Today", "Tomorrow", "Friday", or the date when it is further away. */
+function nearWords(date) {
+  if (!date) return "";
+  const n = daysTo(date);
+  if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
+  return n > 1 && n < 7 ? asDate(date).toLocaleDateString(undefined, { weekday: "long" }) : dateWords(date);
+}
+/** The heading a date goes under. Lists that use it are in date order, so the headings are too. */
+function dueGroup(date) {
+  if (!date) return "No date";
+  const n = daysTo(date);
+  return n < 0 ? "Late" : n === 0 ? "Today" : n <= 7 ? "Next 7 days" : "Later";
+}
+/** One line of the widget, which opens its record. The date is written out, so it stays right while the app is closed. */
+const glance = (title, subtitle, date, table, record) => ({ title, table, record, ...(subtitle ? { subtitle } : {}), ...(date ? { badge: dateWords(date), ...(daysTo(date) < 0 ? { tint: "warn" } : {}) } : {}) });
+const byDate = (field) => (a, b) => (a[field] || "9999").localeCompare(b[field] || "9999");
+const newestFirst = (field) => (a, b) => (b[field] || "").localeCompare(a[field] || "") || b.createdAt - a.createdAt;
+const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
+
+// ---- Records ------------------------------------------------------------------------
+const rows = (table) => TABLES[table].all();
+/** The records of a table that belong to one record: linked("tasks", "project", id). */
+const linked = (table, field, id) => rows(table).filter((r) => r[field] === id);
+function nameOf(table, id) {
+  const r = id && TABLES[table].get(id);
+  return r ? r[WORDS[table].title] : "";
+}
+function titleOf(table, r, from) {
+  const show = SHOW[table];
+  return (show.title ? show.title(r, from) : r[WORDS[table].title]) || `Untitled ${WORDS[table].one}`;
+}
+/** Every different value of a field, for a filter: people, topics, places. */
+const valuesOf = (records, of) => [...new Set(records.map(of).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+/** Saves a change, and what goes with it (AFTER). */
+function change(table, id, values, opened) {
+  const extra = AFTER[table] ? AFTER[table](values, TABLES[table].get(id) || {}) : {};
+  return TABLES[table].update(id, { ...values, ...extra }, opened);
+}
+/** Removes a record and what belongs to it. Undo puts all of it back. */
+function remove(table, id) {
+  const name = short(titleOf(table, TABLES[table].get(id)));
+  const gone = [];
+  for (const list of PAGES[table]?.lists || []) for (const r of linked(list.table, list.by, id)) gone.push([list.table, TABLES[list.table].remove(r.id)]);
+  gone.push([table, TABLES[table].remove(id)]);
+  if (page && page.id === id) page = null;
+  undoToast(`Removed ${name}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
+}
+function tick(table, r) {
+  const was = SHOW[table].done(r);
+  const before = { ...r };
+  change(table, r.id, SHOW[table].tick(r));
+  if (!was) undoToast(`${SHOW[table].tickWord}: ${short(titleOf(table, r))}`, () => TABLES[table].update(r.id, before));
+}
+
+// ---- One record in a list -------------------------------------------------------------
+const tag = (words) => (words ? make("span", `tag ${TONES[words] || ""}`, words) : null);
+function dueTag(date, done) {
+  if (!date) return null;
+  const late = !done && daysTo(date) < 0;
+  const el = make("span", late ? "due hot" : "due", late ? `${count(-daysTo(date), "day", "days")} late` : nearWords(date));
+  el.title = dateWords(date);
+  return el;
+}
+/** A record as a row. `from` is the table whose page it stands on, so the row need not name that again. */
+function row(table, r, from) {
+  const show = SHOW[table];
+  const done = show.done ? show.done(r) : false;
+  const li = make("li", `item row${done ? " done" : ""}${show.words ? " words" : ""}`);
+  if (show.tick) {
+    const box = make("input", "tick");
+    box.type = "checkbox";
+    box.checked = done;
+    box.dataset.key = `tick ${r.id}`;
+    box.setAttribute("aria-label", `${show.tickWord}: ${titleOf(table, r, from)}`);
+    box.addEventListener("change", () => tick(table, r));
+    li.append(make("label", "tick-box", box));
+  }
+  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", show.sub ? show.sub(r, from) : ""));
+  open.type = "button";
+  open.dataset.key = `open ${r.id}`;
+  open.addEventListener("click", () => openRecord(table, r.id));
+  li.append(open);
+  const side = [show.due && dueTag(show.due(r), done), show.side?.(r) && make("span", "due", show.side(r)), show.tag && tag(show.tag(r))].filter(Boolean);
+  if (side.length) li.append(make("span", "ends", ...side));
+  return li;
+}
+/** Rows under headings, or plain rows when `group` is not given. `all`: what the headings count, when only a part is drawn. */
+function list(table, records, { group, from, all = records } = {}) {
+  const parts = new Map();
+  for (const r of records) {
+    const name = group ? group(r) : "";
+    parts.set(name, [...(parts.get(name) || []), r]);
+  }
+  return [...parts].map(([name, some]) => make("section", "part",
+    name ? make("h2", name === "Late" ? "part-name hot" : "part-name", name, make("span", "sub", String(all.filter((r) => group(r) === name).length))) : null,
+    make("ul", "list", ...some.map((r) => row(table, r, from)))));
+}
+
+// ---- Views ----------------------------------------------------------------------------
+let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
+/** The record whose own page is open: { table, id }. */
+let page = null;
+const DRAW = { list: drawList/*#board*/, board: drawBoard/*#end*//*#month*/, month: drawMonth/*#end*//*#summary*/, summary: drawSummary/*#end*/ };
+
+/** What is typed and picked above a list, by view, and how many rows it shows. */
+const asked = {};
+const PART = 100;
+function drawList(name, v) {
+  const now = (asked[name] ||= { text: "", picks: {} });
+  let all = rows(v.table).filter((r) => !v.keep || v.keep(r));
+//#whose
+  if (v.whose) {
+    // One person's own. Who that is, is kept; in a shared app Mini knows the name already.
+    const team = mini.people ? mini.people() : [];
+    const names = valuesOf([...rows(v.table).map((r) => ({ name: v.whose(r) })), ...team], (x) => x.name);
+    const kept = load("me", "");
+    const me = names.includes(kept) ? kept : team.find((p) => p.me)?.name || (rows(v.table).some((r) => r.demo) ? names[0] : "");
+    const select = $(`${name}-whose`);
+    select.replaceChildren(new Option("Choose a name", ""), ...names.map((x) => new Option(x, x)));
+    select.value = me;
+    all = all.filter((r) => v.whose(r) === me && me);
+  }
+//#end
+  const bar = $(`${name}-bar`);
+  bar.hidden = all.length < (v.quick ? 15 : 4); // a short list needs no search
+  // A filter is worth showing only when there is something to choose between.
+  for (const [words, of] of Object.entries(v.filters || {})) {
+    const select = bar.querySelector(`[aria-label="${words}"]`);
+    const values = v.order?.[words]?.filter((x) => all.some((r) => of(r) === x)) || valuesOf(all, of);
+    if (!values.includes(now.picks[words])) now.picks[words] = "";
+    select.replaceChildren(new Option(`Any ${words.toLowerCase()}`, ""), ...values.map((x) => new Option(x, x)));
+    select.value = now.picks[words];
+    select.hidden = values.length < 2;
+  }
+  const typed = now.text.toLowerCase().split(/\s+/).filter(Boolean);
+  const holds = (r) => { const text = v.search(r).join(" ").toLowerCase(); return typed.every((w) => text.includes(w)); };
+  const found = all
+    .filter((r) => holds(r) && Object.entries(now.picks).every(([words, x]) => !x || v.filters[words](r) === x))
+    .sort(v.sort);
+  const box = $(`${name}-list`);
+  box.hidden = found.length === 0;
+  // A long list is drawn a part at a time: it is drawn again at every change.
+  const left = found.length - (now.most ||= PART);
+  box.replaceChildren(...list(v.table, found.slice(0, now.most), { group: v.group, all: found }), ...(left > 0 ? [button(`Show ${Math.min(left, PART)} more of ${left}`, "", () => { now.most += PART; draw(); })] : []));
+  $(`${name}-empty`).hidden = all.length > 0;
+  $(`${name}-none`).hidden = all.length === 0 || found.length > 0;
+//#sweep
+  if (v.sweep) $(`${name}-sweep`).hidden = !all.some(SHOW[v.table].done);
+//#end
+}
+function startList(name, v) {
+  const now = (asked[name] ||= { text: "", picks: {} });
+  const bar = $(`${name}-bar`);
+  const search = bar.querySelector("input");
+  search.addEventListener("input", () => { now.text = search.value; draw(); });
+  for (const select of bar.querySelectorAll("select")) select.addEventListener("change", () => { now.picks[select.getAttribute("aria-label")] = select.value; draw(); });
+  $(`${name}-clear`).addEventListener("click", () => { now.text = search.value = ""; now.picks = {}; draw(); search.focus(); });
+//#whose
+  if (v.whose) $(`${name}-whose`).addEventListener("change", (e) => { save("me", e.target.value); draw(); });
+//#end
+//#sweep
+  if (v.sweep) $(`${name}-sweep`).addEventListener("click", () => {
+    const gone = rows(v.table).filter(SHOW[v.table].done).map((r) => TABLES[v.table].remove(r.id));
+    undoToast(`Removed ${count(gone.length, WORDS[v.table].one, WORDS[v.table].many)}`, () => { for (const r of gone) TABLES[v.table].restore(r); });
+  });
+//#end
+}
+//#board
+function drawBoard(name, v) {
+  const all = rows(v.table).filter((r) => !v.keep || v.keep(r)).sort(v.sort);
+  $(`${name}-empty`).hidden = all.length > 0;
+  $(`${name}-board`).hidden = all.length === 0;
+  board($(`${name}-board`), {
+    columns: v.columns, records: all, by: v.by,
+    title: (r) => titleOf(v.table, r), sub: (r) => v.sub(r),
+    onMove: (id, column) => change(v.table, id, { [v.by]: column }),
+    onOpen: (id) => openRecord(v.table, id),
+    empty: "Nothing here",
+  });
+}
+//#end
+//#month
+let monthShown = today().slice(0, 7);
+function drawMonth(name, v) {
+  month($(`${name}-month`), {
+    records: rows(v.table).filter((r) => !v.keep || v.keep(r)), date: v.date, end: v.end, title: (r) => titleOf(v.table, r), at: monthShown,
+    onOpen: (id) => openRecord(v.table, id),
+    onDay: (date) => edit(v.table, null, v.day(date)),
+    onMonth: (m) => { monthShown = m; draw(); },
+  });
+}
+//#end
+//#summary
+function drawSummary(name, v) {
+  const { figures, charts, lists } = v.of();
+  $(name).replaceChildren(
+    ...(v.top ? [v.top()] : []),
+    make("div", "figures", ...figures.map(figure)),
+    ...charts.map((c) => {
+      const box = make("div", "chart");
+      const has = c.rows.some((x) => x.value > 0);
+      if (has) chart(box, c);
+      return make("section", "panel", make("h2", "", c.label), has ? box : make("p", "sub", c.empty));
+    }),
+    ...(lists || []).map((l) => make("section", "panel", make("h2", "", l.label), ...(l.records.length ? list(l.table, l.records) : [make("p", "sub", l.empty)]))),
+  );
+}
+//#end
+const figure = ([words, value, note]) => make("p", "panel result", make("span", "sub", words), make("strong", "digits", String(value)), note ? make("span", "sub", note) : null);
+
+// ---- A record's own page ----------------------------------------------------------------
+function openRecord(table, id) {
+  if (!PAGES[table]) return edit(table, id);
+  page = { table, id };
+  draw();
+  scrollTo(0, 0);
+  $("back").focus({ preventScroll: true });
+}
+/** Pressed in Mini's search. While a form is open here, Mini shows the record itself. */
+mini.onOpen((r, table) => ($("editor").open ? false : openRecord(table, r.id)));
+function drawRecord() {
+  const { table, id } = page;
+  const r = TABLES[table].get(id);
+  const about = PAGES[table];
+  $("back-to").textContent = document.querySelector(`[data-view="${view}"]`)?.textContent || "Back";
+  $("record-name").textContent = titleOf(table, r);
+  $("record-sub").textContent = about.sub ? about.sub(r) : "";
+  // The choices people change most are changed right here; the rest is under Edit.
+  $("record-quick").replaceChildren(...Object.entries(about.quick || {}).map(([field, options]) => {
+    const select = make("select", "field", ...options.map((x) => new Option(x, x)));
+    select.value = r[field];
+    select.title = capital(field);
+    select.setAttribute("aria-label", capital(field));
+    select.dataset.key = `quick ${field}`;
+    select.addEventListener("change", () => change(table, id, { [field]: select.value }));
+    return select;
+  }));
+  $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
+  const facts = about.facts(r).filter(([, value]) => value);
+  const texts = about.texts(r).filter(([, words]) => words);
+  $("record-facts").replaceChildren(
+    ...(facts.length ? [make("dl", "facts", ...facts.flatMap(([words, value]) => [make("dt", "", words), make("dd", "", value)]))] : []),
+    ...texts.map(([words, text]) => make("div", "", make("h2", "small", words), make("p", "long", text))),
+  );
+  if (!facts.length && !texts.length) $("record-facts").append(make("p", "sub", "Nothing more is written down yet. Press Edit to add it."));
+  $("record-facts").hidden = !facts.length && !texts.length && !!about.lists;
+  $("record-lists").replaceChildren(...(about.lists || []).filter((l) => !l.notes).map((l, i) => {
+    const all = linked(l.table, l.by, id).sort(l.sort);
+    const words = WORDS[l.table];
+    const add = button(`Add ${words.one}`, i ? "" : "primary", () => edit(l.table, null, { [l.by]: id }));
+    add.dataset.key = `add ${l.table}`;
+    return make("section", "panel", make("div", "toolbar", make("h2", "grow", capital(words.many)), add), ...(all.length ? list(l.table, all, { from: table }) : [make("p", "sub", l.empty)]));
+  }));
+//#notes
+  const notes = about.lists?.find((l) => l.notes);
+  $("notes").hidden = !notes;
+  if (notes) {
+    const all = linked(notes.table, notes.by, id).sort(notes.sort);
+    $("notes-list").replaceChildren(...list(notes.table, all, { from: table }));
+    $("notes-none").hidden = all.length > 0;
+  }
+//#end
+}
+//#notes
+/** A dated note is written on the page itself; pressing one opens it to change it. */
+$("note-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("note-text").value.trim();
+  const notes = PAGES[page.table].lists.find((l) => l.notes);
+  if (!text) return $("note-text").focus();
+  TABLES[notes.table].add({ [notes.by]: page.id, date: today(), text });
+  $("note-text").value = "";
+});
+//#end
+
+// ---- Adding and editing -------------------------------------------------------------------
+/** What the form is open on: { table, id, opened }, and what to add after it: { table, by }. */
+let editing = null;
+let form = null;
+function edit(table, id, given = {}, then = null) {
+//#first
+  // A task needs a project. With none of the person's own yet, that one is asked for first.
+  const first = !id && FIRST[table];
+  if (first && !given[first.by] && !rows(first.table).some((r) => !r.demo)) return edit(first.table, null, {}, { table, by: first.by, given });
+//#end
+  const opened = id ? TABLES[table].get(id) : null;
+  editing = { table, id, opened, then };
+  $("editor-name").textContent = `${opened ? "Edit" : "New"} ${WORDS[table].one}`;
+  $("editor-why").textContent = then ? `First ${WORDS[table].a}, then the ${WORDS[then.table].one}.` : "";
+  $("editor-remove").hidden = !opened;
+  form = fields($("editor-fields"), table, opened || { ...(FRESH[table] ? FRESH[table]() : {}), ...given });
+  $("editor").showModal();
+  form.focus();
+}
+$("editor-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const { table, id, opened, then } = editing;
+  try {
+    const values = form.read();
+    const wrong = CHECK[table]?.(values, id);
+    if (wrong) throw new Error(wrong);
+    if (id) change(table, id, values, opened);
+    const added = id ? null : TABLES[table].add({ ...values, ...(AFTER[table] ? AFTER[table](values, {}) : {}) });
+    $("editor").close();
+    if (then) edit(then.table, null, { ...then.given, [then.by]: added.id });
+  } catch (err) {
+    form.error(err.message);
+  }
+});
+$("editor-cancel").addEventListener("click", () => $("editor").close());
+$("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
+// Escape does not throw away what was typed.
+$("editor").addEventListener("cancel", (e) => {
+  if (!form.dirty()) return;
+  e.preventDefault();
+  form.error("This is not saved yet. Press Save to keep it, or Cancel to leave it.");
+});
+
+//#quick
+// ---- Adding by typing ---------------------------------------------------------------------
+$("quick-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("quick-text").value.trim();
+  if (!text) return $("quick-text").focus();
+  TABLES[MAIN].add(QUICK(text));
+  $("quick-text").value = "";
+  $("quick-text").focus();
+});
+//#end
+
+// ---- Mini: the widget and the reminders -----------------------------------------------------
+/** Both are worked out from the person's own records, never from the examples. */
+function tellMini() {
+  const own = (table) => rows(table).filter((r) => !r.demo);
+  if (Object.keys(TABLES).every((t) => own(t).length === 0) && !load("widget", null)) return;
+  save("widget", widget(own));
+//#remind
+  // One reminder at nine on the day. A date set later than that on the day itself needs none.
+  const at = (date) => new Date(`${date}T09:00`).getTime();
+  save("reminders", reminders(own)
+    .filter((x) => x.date >= today() && at(x.date) > x.set)
+    .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 100)
+    .map((x) => ({ at: at(x.date), text: x.text })));
+//#end
+}
+
+// ---- Drawing ----------------------------------------------------------------------------------
+/** Everything on screen, from the records. Called after every change, by the person here, a teammate or Mini's Agent. */
+function draw() {
+  const held = document.activeElement?.dataset?.key;
+  if (page && !TABLES[page.table].get(page.id)) page = null;
+  const v = VIEWS[view];
+  $("headline").textContent = headline();
+  $("add").hidden = !!page || !!v.quick;
+  $("add").textContent = `New ${WORDS[v.table].one}`;
+  $("examples").hidden = !!page || !rows(MAIN).some((r) => r.demo);
+  for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
+  for (const section of document.querySelectorAll("[data-tab]")) section.hidden = !!page || section.dataset.tab !== view;
+  $("record").hidden = !page;
+  if (page) drawRecord();
+  else DRAW[v.kind](view, v);
+  tellMini();
+  // The control that was in use keeps the keyboard, though it was drawn again.
+  if (held && document.activeElement?.dataset?.key !== held) document.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
+}
+function show(name) {
+  view = name;
+  page = null;
+  save("view", name);
+  draw();
+}
+
+for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener("click", () => show(tab.dataset.view));
+for (const [name, v] of Object.entries(VIEWS)) if (v.kind === "list") startList(name, v);
+$("add").addEventListener("click", () => edit(VIEWS[view].table));
+$("back").addEventListener("click", () => { const { id } = page; page = null; draw(); document.querySelector(`[data-key="open ${id}"]`)?.focus(); });
+$("record-edit").addEventListener("click", () => edit(page.table, page.id));
+for (const table of Object.values(TABLES)) table.onChange(draw);
+draw();

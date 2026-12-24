@@ -8,7 +8,7 @@ import { type CollabScope, personalCollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, params: {} as Record<string, unknown>,
-  shown: [] as unknown[], open: undefined as ((key: string) => unknown) | undefined,
+  shown: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => unknown) | undefined,
 }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -17,13 +17,13 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1" }; }, settings: {}, get view() { return { params: mocks.params }; },
-      shared: { show: (item: unknown) => { mocks.shown.push(item); }, onOpen: (cb: (key: string) => unknown) => { mocks.open = cb; return () => { mocks.open = undefined; }; } },
+      shared: { show: (item: unknown) => { mocks.shown.push(item); }, did: (words: string) => { mocks.did.push(words); }, onOpen: (cb: (key: string) => unknown) => { mocks.open = cb; return () => { mocks.open = undefined; }; } },
       on: () => () => {}, handle, duplicate: real.makeDuplicate(handle), ui: { setTitle: () => {}, toast: vi.fn(), openView: vi.fn() }, activeInterval: () => () => {},
     },
   };
 });
 import { App } from "../src/App";
-import { SHARED_BOARD_ELSEWHERE, SHARED_BOARD_GONE, sharedBoardOf } from "../src/sharedBoard";
+import { SHARED_BOARD_ELSEWHERE, SHARED_BOARD_GONE, editWords, sharedBoardOf } from "../src/sharedBoard";
 import { type BoxShape, validShape } from "../src/model";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -39,7 +39,7 @@ const box = (x: number): BoxShape => ({ kind: "rect", parent: { id: "root", pos:
 const host = document.createElement("div");
 document.body.append(host);
 let net: ReturnType<typeof relay>;
-beforeEach(() => { net = relay(); mocks.shown.length = 0; mocks.params = {}; });
+beforeEach(() => { net = relay(); mocks.shown.length = 0; mocks.did.length = 0; mocks.params = {}; });
 afterEach(() => { render(null, host); });
 
 const tick = async (ms = 40) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -119,4 +119,21 @@ it("follows the name of the project or workspace", () => {
   expect(sharedBoardOf(room({ workspace: "Studio" }), null)?.title).toBe("Studio board");
   expect(sharedBoardOf(room({ workspace: "Studio two" }), null)?.title).toBe("Studio two board");
   expect(sharedBoardOf(room({ workspace: "Studio" }), undefined)).toBeNull();
+});
+
+it("tells the team what this person did to the board once it is saved, and not what a teammate did", async () => {
+  await asha();
+  await mount(teamScope("member"));
+  expect(mocks.did).toEqual([]);
+  const canvas = host.querySelector("canvas");
+  if (!canvas) throw new Error("no board");
+  const key = async (k: string, more: KeyboardEventInit = {}) => { await act(async () => { canvas.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); }); await tick(); };
+  canvas.focus();
+  await key("a", { ctrlKey: true });
+  await key("ArrowRight");
+  expect(mocks.did).toEqual(["changed the board"]);
+  await key("Delete");
+  expect(label()).toContain("0 shapes");
+  expect(mocks.did).toEqual(["changed the board", "removed things from the board"]);
+  expect(editWords([{ op: "create", id: "abc:3", shape: box(0) }, { op: "delete", id: "abc:1" }])).toBe("added to the board");
 });

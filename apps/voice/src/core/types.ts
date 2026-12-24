@@ -58,6 +58,8 @@ export interface VoiceSettings {
   noiseGate: boolean;
   /** Keep the last 5 final transcripts in `voice.recent` for the widget (core/recent.ts). Off deletes them. */
   keepRecent: boolean;
+  /** How many of them. */
+  keepCount: 5 | 20 | 50;
 }
 
 /** `unknown`: sent, but the Agent's runs cannot be listed so nothing can be confirmed. `unconfirmed`: runs can be listed and none started. */
