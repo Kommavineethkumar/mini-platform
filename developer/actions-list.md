@@ -58,8 +58,8 @@ try {
 | [Articles](app-actions/articles.md) | One calm place to read: new posts from the sites you follow, and pages you save to read later, with their pictures, also without a connection. | 2 |
 | [Belongings](app-actions/belongings.md) | Remembers what you own: where it is, its serial number and warranty, and who borrowed it. | 25 |
 | [Bills](app-actions/bills.md) | See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. | 28 |
-| [Board](app-actions/teamboard.md) | Your organisation's shared task board. | 17 |
-| [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 47 |
+| [Board](app-actions/teamboard.md) | Your organisation's shared task board. | 18 |
+| [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 49 |
 | [Canvas](app-actions/canvas.md) | A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. | 9 |
 | [Capital](app-actions/capital.md) | Plan and review your hours privately. | 23 |
 | [Car and bike](app-actions/vehicles.md) | For the car, scooter or bike at home: fill-ups and how far a litre goes, work done and what it cost, and which papers run out next. | 8 |

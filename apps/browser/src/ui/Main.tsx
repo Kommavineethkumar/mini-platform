@@ -954,6 +954,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     void zoomTab(current.id, factor).catch(toastErr);
   }
   function runCommand(name: string) {
+    // The tabs in order, 1 to 8; 9 is the last one, as in other browsers.
+    const nth = /^browser\.tab([1-9])$/.exec(name)?.[1];
+    if (nth) {
+      const t = nth === "9" ? switchableTabs().at(-1) : switchableTabs()[Number(nth) - 1];
+      if (t) void activate(t.id);
+      return;
+    }
     switch (name) {
       case "browser.newTab": {
         const current = activeTab.peek();
@@ -1117,9 +1124,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (e.shiftKey && !e.altKey && (e.key.toLowerCase() === "l" || e.code === "KeyL")) return;
     if (!e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
       e.preventDefault();
-      const openTabs = switchableTabs();
-      const t = openTabs[e.key === "9" ? openTabs.length - 1 : Number(e.key) - 1];
-      if (t) void activate(t.id);
+      runCommand(`browser.tab${e.key}`);
       return;
     }
     if (e.metaKey && !e.altKey && e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code)) {
