@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Icon, IconButton, PageHead, Select } from "@mini/kit";
 import { formatRemaining } from "@mini/sdk/activities";
-import { daysSaid, readDays } from "@mini/types/reminderDays";
+import { dayKept, readDays, repeatSaid, wallAt } from "@mini/types/reminderDays";
 import { api, explain } from "../../api/client";
 import { daySaid, timeSaid } from "../../frame/palette/quickAdd";
+import { openAbout } from "../../state/reminderOpen";
 import { eventTaps, toast } from "../../state/store";
 import { dateOrder } from "../../state/quickAdd";
 import { dateValue, parsePick, timeValue } from "../../state/snoozePick";
@@ -140,12 +141,14 @@ const nextSaid = (at: number, now: number): string => {
 function Row({ r, now, onEdit, onTake }: { r: Reminder; now: number; onEdit: () => void; onTake: () => void }) {
   const live = counting(r, now), name = timerName(r.text);
   // Daily in the host's words or the reminder's own; one on chosen days also says which comes next.
-  const when = r.repeat && r.at && (r.daily || /^Daily at \d/.test(r.repeat)) ? `Every ${daysSaid(r.days)} at ${timeSaid(r.at)}${r.days ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
+  const said = r.repeat && r.at ? repeatSaid({ ...r, daily: r.daily ?? /^Daily at (\d\S*)/.exec(r.repeat)?.[1] }, r.at, timeSaid) : null;
+  const when = said && r.at ? `${said}${r.days ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
     : r.at === null || r.at <= now ? "Any moment now" : groupOf(r, now) === "Later" ? `${daySaid(r.at, now)}, ${timeSaid(r.at)}` : timeSaid(r.at);
   return <>
     <span class="rem-icon" data-live={live ? "" : undefined}><Icon name={r.repeat ? "refresh" : live ? "clock" : "bell"} size={15} /></span>
     <span class="rem-text"><span class="rem-name">{name}</span><span class="muted rem-when">{when}</span></span>
     <span class="rem-acts">
+      {r.about && <IconButton icon="right" label={`Open what ${name} is about`} title="Open it" onClick={() => openAbout(r.about!)} />}
       {setInput(r) && <IconButton icon="edit" label={`Change ${name}`} title="Change" onClick={onEdit} />}
       <IconButton icon="trash" label={`Take off ${name}`} title="Take off" onClick={onTake} />
     </span>
@@ -158,6 +161,10 @@ const DAY_ORDER: readonly number[] = [1, 2, 3, 4, 5, 6, 0];
 /** 2023-01-01 was a Sunday. */
 const dayName = (d: number, style: "long" | "narrow"): string => new Date(2023, 0, 1 + d).toLocaleDateString(undefined, { weekday: style });
 
+/** How often one for a moment comes. The first two are kept as the reminders on days of the week are. */
+type Again = "once" | "day" | "week" | "month" | "year";
+const AGAIN: { value: Again; label: string }[] = [{ value: "once", label: "Once" }, { value: "day", label: "Every day" }, { value: "week", label: "Every week" }, { value: "month", label: "Every month" }, { value: "year", label: "Every year" }];
+
 function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => void }) {
   const [text, setText] = useState(r.text);
   const [day, setDay] = useState(dateValue(r.at ?? Date.now()));
@@ -167,6 +174,7 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
   const [of, setOf] = useState(unit);
   const [daily, setDaily] = useState(r.daily ?? "");
   const [days, setDays] = useState<readonly number[]>(r.days ?? DAY_ORDER);
+  const [again, setAgain] = useState<Again>(r.repeats ?? "once");
   const [wrong, setWrong] = useState("");
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => { first.current?.select(); first.current?.focus(); first.current?.form?.scrollIntoView?.({ block: "nearest" }); }, []);
@@ -174,7 +182,7 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
     try { await call(REMINDER_SET, setInput(next)!); onDone(true); } catch (e) { setWrong(explain(e)); }
   };
   const save = async () => {
-    if (r.repeat) {
+    if (r.every || r.daily) {
       if (!text.trim()) { setWrong("Say what it is."); return; }
       if (r.every && !EVERY.test(`${many}${of}`)) { setWrong("Say how often as a whole number."); return; }
       if (r.daily && !daily) { setWrong("Choose a time."); return; }
@@ -186,9 +194,14 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
     const same = r.at !== null && day === dateValue(r.at) && time === timeValue(r.at);
     const at = same ? r.at : parsePick(day, time);
     if (!text.trim()) { setWrong("Say what it is."); return; }
-    if (at === null) { setWrong("Choose a day and a time."); return; }
+    if (at === null) { setWrong(again === "day" ? "Choose a time." : "Choose a day and a time."); return; }
+    if (again === "day" || again === "week") {
+      await put({ id: r.id, text: text.trim(), about: r.about, repeat: "Daily", at: null, daily: time, ...(again === "week" ? { days: [new Date(at).getDay()] } : {}) });
+      return;
+    }
     if (at <= Date.now()) { setWrong("That time has already passed. Pick a later one."); return; }
-    await put({ ...r, text: text.trim(), at });
+    const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    await put({ id: r.id, text: text.trim(), about: r.about, at, repeat: again === "once" ? null : again, ...(again === "once" ? {} : { repeats: again, day: dayKept(wallAt(at, zone), r.day) }) });
   };
   return (
     <form class="rem-edit" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onDone(false); } }}>
@@ -205,8 +218,9 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
           <span class="muted">at</span>
           <input class="inp" type="time" aria-label="Time" value={daily} onInput={(e) => setDaily(e.currentTarget.value)} />
         </> : <>
-          <input class="inp" type="date" aria-label="Day" value={day} onInput={(e) => setDay(e.currentTarget.value)} />
+          {again !== "day" && <input class="inp" type="date" aria-label="Day" value={day} onInput={(e) => setDay(e.currentTarget.value)} />}
           <input class="inp" type="time" aria-label="Time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
+          <Select width={136} ariaLabel="Repeats" value={again} onChange={setAgain} options={AGAIN} />
         </>}
         <span class="rem-edit-acts"><Button size="sm" onClick={() => onDone(false)}>Cancel</Button><Button size="sm" kind="primary" type="submit">Save</Button></span>
       </div>

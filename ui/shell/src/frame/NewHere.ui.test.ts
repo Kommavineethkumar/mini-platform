@@ -94,7 +94,7 @@ describe("who sees it", () => {
     // Nobody is named in the project itself: it is open to the workspace, whose people are named.
     expect(texts(".new-here-who").length).toBe(2);
     // It has been going for a while, so there is a past to read, for them alone.
-    expect(texts(".new-here-acts button")).toEqual(["Read the story so far", "Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["Read the story so far", "Introduce yourself", "Got it"]);
     await act(async () => { must(card()).querySelector<HTMLElement>(".new-here-acts button")?.click(); });
     expect(storySheet.value?.label.project).toBe("Atlas");
     expect(portal.calls.filter((c) => c.startsWith("GET orgs/")).length).toBe(1);
@@ -135,7 +135,7 @@ describe("how it goes", () => {
     await show();
     await press("Open the first task");
     expect(layout.value.items.map((p) => p.appId)).toContain(BOARD);
-    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["Read what the team keeps", "Introduce yourself", "Got it"]);
     await press("Atlas brief");
     expect(card()).toBeNull();
     await again();
@@ -163,6 +163,6 @@ describe("how it goes", () => {
     portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", assignee: "user:u_me" }]);
     apps.value = [];
     await show();
-    expect(texts(".new-here-acts button")).toEqual(["Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["Introduce yourself", "Got it"]);
   });
 });

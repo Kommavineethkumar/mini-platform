@@ -4,6 +4,10 @@
 // A set is what the sidebar showed when it was kept: which widgets, in what order, at what size and look, and whether one at a time.
 // Switching replaces the sidebar's list, so what was there is never lost: when it is in no set it is kept as "Before Work", at most
 // one of those beside the person's eight. A set that comes by itself, like that copy, keeps the changes made while it shows.
+//
+// A set comes by itself at set times (`when`), while the person is in a project (`project`), or both. The project wins: coming into it
+// shows its set whatever the time, and until the person leaves the set times wait. Leaving brings back what was there, and only then is
+// the clock asked, as if the project had not been. A choice made by hand meanwhile holds until the next change of either.
 import { slotSpan, cleanSlot, daysText, DAY_MIN, type SeasonSlot } from "./weekTimes";
 import { parseSidebarWidgets, type SidebarWidget } from "./widgetsModel";
 
@@ -18,20 +22,25 @@ export const MY_SET_MIN_WIDGETS = 2;
 export type SetWhen = SeasonSlot;
 /** What the sidebar shows: its widgets in order, and whether one at a time. */
 export interface Shown { items: SidebarWidget[]; one: boolean }
-export interface MySet extends Shown { id: string; name: string; /** Kept by Mini ("Before Work"), not by the person. */ auto?: true; when?: SetWhen }
+export interface MySet extends Shown { id: string; name: string; /** Kept by Mini ("Before Work"), not by the person. */ auto?: true; when?: SetWhen; /** Shown while the person is in this project (state/projects.ts `placeKey`: an id, never a name). One set to a project. */ project?: string }
 export interface MySets {
   sets: MySet[];
   /** The set last switched to or kept: with the list changed since, it is still the one that shows. */
   on?: string;
   /** What comes back when a set that came by itself ends: a set, or "-" for an empty sidebar. */
   back?: string;
-  /** The last change of time that was dealt with. */
+  /** The last change of time that was dealt with. It rests while a project's set is there. */
   turn?: string;
+  /** The project the person came into, with the set it has: `<set>@<project>`. */
+  place?: string;
+  /** What comes back when they leave it, as in `back`. */
+  placeBack?: string;
 }
 export const NO_SETS: MySets = { sets: [] };
 
 const EMPTY = "-";
 const ID = /^[\w-]{1,40}$/;
+const PROJECT = /^(?:pj_[a-z0-9]{8}|team:\S{1,200})$/;
 export const newSetId = (rand: () => number = Math.random): string => `ws_${Array.from({ length: 10 }, () => Math.floor(rand() * 36).toString(36)).join("")}`;
 export const cleanSetName = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, MY_SET_NAME_MAX).trim() : "");
 
@@ -40,6 +49,7 @@ export function parseMySets(raw: unknown): MySets {
   const o = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
   const seen = new Set<string>();
   const sets: MySet[] = [];
+  const projects = new Set<string>();
   let mine = 0, autos = 0;
   for (const r of Array.isArray(o.sets) ? o.sets as (Record<string, unknown> | null)[] : []) {
     if (!r || typeof r !== "object" || typeof r.id !== "string" || !ID.test(r.id) || seen.has(r.id)) continue;
@@ -48,12 +58,16 @@ export function parseMySets(raw: unknown): MySets {
     if (auto) autos++; else mine++;
     seen.add(r.id);
     const when = auto ? null : cleanSlot(r.when);
-    sets.push({ id: r.id, name, items, one: r.one === true, ...(auto ? { auto } : {}), ...(when ? { when } : {}) });
+    const project = !auto && typeof r.project === "string" && PROJECT.test(r.project) && !projects.has(r.project) ? r.project : undefined;
+    if (project) projects.add(project);
+    sets.push({ id: r.id, name, items, one: r.one === true, ...(auto ? { auto } : {}), ...(when ? { when } : {}), ...(project ? { project } : {}) });
   }
   const known = (v: unknown): v is string => typeof v === "string" && seen.has(v);
+  const place = typeof o.place === "string" && known(bringer(o.place)) && PROJECT.test(placeProject(o.place) ?? "") ? o.place : undefined;
   return {
     sets, ...(known(o.on) ? { on: o.on } : {}), ...(known(o.back) || o.back === EMPTY ? { back: o.back as string } : {}),
     ...(typeof o.turn === "string" && o.turn && o.turn.length <= 80 ? { turn: o.turn } : {}),
+    ...(place ? { place, ...(known(o.placeBack) || o.placeBack === EMPTY ? { placeBack: o.placeBack as string } : {}) } : {}),
   };
 }
 
@@ -62,10 +76,13 @@ export function sameShown(a: Shown, b: Shown): boolean {
   const sig = (s: Shown) => JSON.stringify([s.items.map((w) => [w.app, w.widget, w.input ?? null, w.size ?? "s", w.style ?? null]), s.items.length > 1 && s.one]);
   return sig(a) === sig(b);
 }
+/** The set that a change of time or of project brought (`turn`, `place`), and the project of `place`. */
+const bringer = (change: string | undefined): string | undefined => change?.split("@")[0] || undefined;
+export const placeProject = (place: string | undefined): string | undefined => (place?.includes("@") ? place.slice(place.indexOf("@") + 1) : undefined);
 const byId = (s: MySets, id: string | undefined): MySet | undefined => s.sets.find((x) => x.id === id);
 const mineOf = (s: MySets): MySet[] => s.sets.filter((x) => !x.auto);
 /** It takes the changes made while it shows, without being asked. */
-export const follows = (s: MySet): boolean => !!s.when || !!s.auto;
+export const follows = (s: MySet): boolean => !!s.when || !!s.project || !!s.auto;
 
 /** The set that holds what is shown, exactly: the one switched to first, as two sets can hold the same. */
 export const keptAs = (s: MySets, shown: Shown): MySet | undefined => [byId(s, s.on), ...s.sets].find((x) => !!x && sameShown(x, shown));
@@ -120,8 +137,12 @@ export function updateSet(s: MySets, id: string, shown: Shown): MySets {
   return byId(s, id) && shown.items.length ? { ...s, on: id, sets: s.sets.map((x) => (x.id === id ? { ...x, items: shown.items, one: shown.one } : x)) } : s;
 }
 export function removeSet(s: MySets, id: string): MySets {
-  const { on, back, ...rest } = s;
-  return { ...rest, sets: s.sets.filter((x) => x.id !== id), ...(on && on !== id ? { on } : {}), ...(back && back !== id ? { back } : {}) };
+  const { on, back, place, placeBack, ...rest } = s;
+  const stays = !!place && bringer(place) !== id;
+  return {
+    ...rest, sets: s.sets.filter((x) => x.id !== id), ...(on && on !== id ? { on } : {}), ...(back && back !== id ? { back } : {}),
+    ...(stays ? { place, ...(placeBack && placeBack !== id ? { placeBack } : {}) } : {}),
+  };
 }
 /** The Undo of a removal: the set, where it was. */
 export function putBackSet(s: MySets, set: MySet, index: number, was: Pick<MySets, "on" | "back">): MySets {
@@ -149,6 +170,7 @@ function leave(s: MySets, shown: Shown, to: MySet | null): Left {
 }
 const withOn = (s: MySets, id: string | undefined): MySets => { const { on: _on, ...rest } = s; return byId(s, id) ? { ...rest, on: id } : rest; };
 const without = (s: MySets, key: "back"): MySets => { const { [key]: _gone, ...rest } = s; return rest; };
+const noPlace = ({ place: _p, placeBack: _b, ...rest }: MySets): MySets => rest;
 
 export interface Switched { state: MySets; show: Shown; set: MySet; kept?: MySet; lost?: string }
 /** Show a set in place of what is there. Null for a set that is not there. */
@@ -160,8 +182,12 @@ export function switchSet(s: MySets, shown: Shown, id: string): Switched | null 
 }
 /** The sets as they were before a switch, less what the person did to them since. */
 export function undoSwitch(before: MySets, after: MySets, now: MySets): MySets {
-  const turn = now.turn ? { turn: now.turn } : {};
-  if (JSON.stringify(after.sets) === JSON.stringify(now.sets)) { const { turn: _t, ...rest } = before; return { ...rest, ...turn }; }
+  // The time and the project are where they are now: the person said no to what they brought, so nothing is waiting to come back.
+  const turn = {
+    ...(now.turn ? { turn: now.turn } : {}), ...(now.place ? { place: now.place } : {}),
+    ...(now.place && now.placeBack && before.place === now.place ? { placeBack: now.placeBack } : {}),
+  };
+  if (JSON.stringify(after.sets) === JSON.stringify(now.sets)) { const { turn: _t, ...rest } = noPlace(before); return { ...rest, ...turn }; }
   const auto = before.sets.find((x) => x.auto);
   return parseMySets({ sets: [...mineOf(now), ...(auto ? [auto] : [])], on: before.on, back: before.back, ...turn });
 }
@@ -185,7 +211,6 @@ export function turnAt(sets: readonly MySet[], now: number): string {
   const d = new Date(due.from);
   return `${due.set.id}@${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
-const cameBy = (turn: string | undefined): string | undefined => turn?.split("@")[0] || undefined;
 const withTurn = (s: MySets, turn: string): MySets => { const { turn: _t, ...rest } = s; return turn ? { ...rest, turn } : rest; };
 
 /** Set or take away a set's time. What shows now stays until the next change of time. */
@@ -194,7 +219,21 @@ export function setWhen(s: MySets, id: string, when: SetWhen | null, now: number
   return withTurn({ ...s, sets }, turnAt(sets, now));
 }
 
-export interface Turned { state: MySets; /** Null: the choice of the moment stays, and only the time is noted. */ show: Shown | null; /** The set that came, or came back. */ set?: MySet; ended?: boolean }
+/** Show a set while the person is in a project, or not any more. One set to a project: another that had it gives it up. What shows now stays. */
+export function setProject(s: MySets, id: string, project: string | null): MySets {
+  const cur = byId(s, id);
+  if (!cur || cur.auto || (project !== null && !PROJECT.test(project)) || (cur.project ?? null) === project) return s;
+  const sets = s.sets.map((x) => { if (x.id !== id && (!project || x.project !== project)) return x; const { project: _p, ...rest } = x; return x.id === id && project ? { ...rest, project } : rest; });
+  return bringer(s.place) === id ? { ...noPlace(s), sets } : { ...s, sets };
+}
+/** The set a project has. */
+export const projectSet = (s: MySets, project: string | null): MySet | undefined => (project ? s.sets.find((x) => x.project === project) : undefined);
+
+export interface Turned {
+  state: MySets; /** Null: the choice of the moment stays, and only the time or the project is noted. */ show: Shown | null; /** The set that came, or came back. */ set?: MySet; ended?: boolean;
+  /** `set` came because of the project the person is in. */ place?: true;
+  /** The project's set did not come: what is there is kept nowhere, and there is no room to keep it. */ waits?: MySet;
+}
 /**
  * What the clock asks for. Null while nothing changed since the last time it was asked. A change of time brings the set whose time it
  * is, or takes the one that came back to what was there before it; it leaves alone a set the person chose meanwhile, and never
@@ -203,7 +242,7 @@ export interface Turned { state: MySets; /** Null: the choice of the moment stay
 export function turnSets(s: MySets, shown: Shown, now: number): Turned | null {
   const turn = turnAt(s.sets, now);
   if (turn === (s.turn ?? "")) return null;
-  const came = cameBy(s.turn) === s.on && !!s.on;
+  const came = bringer(s.turn) === s.on && !!s.on;
   const stay = (state: MySets): Turned => ({ state: withTurn(without(state, "back"), turn), show: null });
   const due = dueSet(s.sets, now)?.set;
   if (due) {
@@ -218,6 +257,34 @@ export function turnSets(s: MySets, shown: Shown, now: number): Turned | null {
   const l = leave(s, shown, to ?? null);
   if (l.lost) return stay(s);
   return { state: withTurn(without(withOn(l.state, to?.id), "back"), turn), show: to ? { items: to.items, one: to.one } : { items: [], one: shown.one }, ...(to ? { set: to } : {}), ended: true };
+}
+
+/** The person came into the project of `P`, or it was given that set while they were in it. */
+function comeIn(s: MySets, shown: Shown, P: MySet, place: string): Turned {
+  // From one project to another, what comes back is from before both, unless the person chose something in between.
+  const back = bringer(s.place) === s.on ? s.placeBack : undefined;
+  const noted = (x: MySets, b: string | undefined): MySets => ({ ...noPlace(x), place, ...(b ? { placeBack: b } : {}) });
+  if (sameShown(P, shown) || (s.on === P.id && shown.items.length)) return { state: noted(withOn(s, P.id), back), show: null };
+  const l = leave(s, shown, P);
+  if (l.lost) return { state: noted(s, undefined), show: null, waits: P };
+  return { state: noted(withOn(l.state, P.id), back ?? l.id ?? EMPTY), show: { items: P.items, one: P.one }, set: P, place: true };
+}
+/** The person left the project whose set was there: what was there before it comes back, and then the clock is asked. */
+function goOut(s: MySets, shown: Shown, now: number): Turned {
+  const rest = noPlace(s), to = byId(s, s.placeBack);
+  const l = bringer(s.place) === s.on && (to || s.placeBack === EMPTY) ? leave(rest, shown, to ?? null) : null;
+  if (!l || l.lost) return turnSets(rest, shown, now) ?? { state: rest, show: null };
+  const state = withOn(l.state, to?.id), show: Shown = to ? { items: to.items, one: to.one } : { items: [], one: shown.one };
+  const t = turnSets(state, show, now);
+  // Its own time began meanwhile: what is there is what the clock asks for, so there is nothing to say.
+  if (t?.show) return sameShown(t.show, shown) ? { state: t.state, show: null } : t;
+  return { state: t?.state ?? state, show, ...(to ? { set: to } : {}), ended: true };
+}
+/** What the project the person is in (null: none) and the clock ask for, the project first. Null while neither changed. */
+export function turnWidgets(s: MySets, shown: Shown, now: number, project: string | null): Turned | null {
+  const P = projectSet(s, project), place = P ? `${P.id}@${project}` : undefined;
+  if (place === s.place) return place ? null : turnSets(s, shown, now);
+  return P && place ? comeIn(s, shown, P, place) : goOut(s, shown, now);
 }
 
 // ---------------------------------------------------------------- words

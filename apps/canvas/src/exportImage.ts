@@ -171,7 +171,7 @@ export function plainPalette(pal: Palette): Palette {
   };
   const fills = {} as Palette["fills"];
   for (const k of Object.keys(pal.fills) as (keyof Palette["fills"])[]) fills[k] = { fill: plain(pal.fills[k].fill), stroke: plain(pal.fills[k].stroke) };
-  return { ...pal, ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain), ...(pal.danger ? { danger: plain(pal.danger) } : {}) };
+  return { ...pal, ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain), ...(pal.danger ? { danger: plain(pal.danger) } : {}), ...(pal.hair ? { hair: plain(pal.hair) } : {}) };
 }
 
 /** Downloads the shapes in scope as an SVG file. */

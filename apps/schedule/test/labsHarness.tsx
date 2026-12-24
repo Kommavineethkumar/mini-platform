@@ -288,3 +288,7 @@ export const setLabs = async (settings: Record<string, unknown>) => {
   lab.settings = settings;
   await act(async () => { need(lab.onSettings, "settings listener")(settings); });
 };
+/** Opens every folded line under the fields of the event dialog, as a person would before using what is in it. */
+export const openFolds = async () => {
+  for (const b of [...document.querySelectorAll<HTMLElement>('.known-fold > .mini-disc-head[aria-expanded="false"]')]) await click(b, "a folded line");
+};

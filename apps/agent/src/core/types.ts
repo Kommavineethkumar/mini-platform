@@ -63,6 +63,8 @@ export interface CompleteRequest {
   thinking?: Thinking;
   /** Groups requests of one conversation for OpenAI prompt caching (host ignores it elsewhere). */
   promptCacheKey?: string;
+  /** The project folder a coding agent (Claude Code, Codex) works in for this chat, and whether it may change files there without asking. */
+  project?: { folder: string; edit?: boolean };
   stream: true;
 }
 
@@ -226,6 +228,8 @@ export interface FanoutChild {
   id: string;
   subRunId: string;
   task: string;
+  /** What it does, in a few words the agent gave it for the person. */
+  title?: string;
   role?: string;
   model?: string;
   mode?: Mode;
@@ -615,6 +619,8 @@ export interface Conversation {
   forkOf?: { conversationId: string; title: string; itemId?: string; at: number };
   /** A worktree thread: the chat's runs work in this git worktree. */
   worktree?: WorktreeInfo;
+  /** The project folder the person gave this chat, by name: a coding agent works there (core/project-folder.ts). Never on a bot's chat. */
+  projectFolder?: string;
   /** Branches of this chat. The active one's state is the chat's own `items` and `history`; the others are kept here. */
   branches?: BranchInfo[];
   activeBranchId?: string;
@@ -1483,6 +1489,8 @@ export interface RunOptions {
   interactionMode?: InteractionMode;
   /** The setup a new chat starts with (core/setups.ts). A chat that exists has its own (`Conversation.setup`). */
   setup?: import("./setups").Setup;
+  /** The project folder a new chat starts with. A chat that exists has its own (`Conversation.projectFolder`). */
+  projectFolder?: string;
   /** `mode` is what the person picked for this chat, so it stands as it is; absent, the chat's setup can make it stricter. */
   modePicked?: true;
   /** What the person set this chat's `permission` to, kept on the chat; null: their default again. Absent: left as it is. */
@@ -2246,9 +2254,13 @@ export interface InvokeExtra {
   idempotencyKey?: string;
   /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
   mustAsk?: true;
+  /** Mini's own read of what this call is about to replace, not one the model asked for (core/shared-work.ts). Never sent to the host. */
+  beforeWrite?: true;
 }
 
 export interface RunOptions {
+  /** What keeps helpers that work at once out of each other's way; made for the run a person started, handed down to its helpers. */
+  sharedWork?: import("./shared-work").SharedWork;
   /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
   labsStain?: boolean;
   /**
@@ -2338,3 +2350,6 @@ export interface Run {
   /** The finished table, every quote already looked for in its source on this device. */
   comparison?: import("./compare").Comparison;
 }
+
+/** What was said in a chat the person brought in from another assistant (core/brought.ts). It is never part of `items`. */
+export interface Conversation { brought?: import("./brought").BroughtChat }

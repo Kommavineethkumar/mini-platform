@@ -50,7 +50,7 @@ export function createRoutedTts({ browser, fetchClip, play, spareProvider, onFai
     const get = (part: string) => clipFor(part, provider, o.rate);
     // The rest of the reply in the browser's voice; the caller's `done` moves over with it.
     const fail = (i: number, e: unknown) => {
-      const why = e instanceof Error && e.message ? e.message : "The voice provider could not speak.";
+      const why = e instanceof Error && e.message ? e.message : "The voice service could not speak.";
       if (o.onError) { o.onError(why); return end("error"); }
       onFail?.(why);
       if (!browser) return end("error");
