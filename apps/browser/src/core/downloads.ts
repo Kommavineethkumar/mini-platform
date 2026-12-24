@@ -152,7 +152,7 @@ export function statusLine(d: Download, now: number, step: number = sizeStep()):
   }
   if (d.state === "cancelled") return "Cancelled";
   if (d.state === "failed") return "Failed. Try the link again";
-  return `Done${took}`;
+  return "Done"; // how long it took is news to nobody once the file is there
 }
 
 const DOCUMENT_EXT = "pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|txt|csv|jpe?g|png|gif|webp|heic|svg|mp3|mp4|mov|zip";
