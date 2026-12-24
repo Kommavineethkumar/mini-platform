@@ -94,7 +94,7 @@ function LayoutList({ store, onPlace, onRename, onRemove }: { store: LayoutsStor
               {naming === l.id ? <RenameField was={l.title} onDone={(t, keys) => { setNaming(null); if (keys) back(l.id); if (t !== null) onRename(l.id, t); }} /> : (
                 <button type="button" class="layout-pick" data-layout={l.id} onClick={() => onPlace(l)}>
                   <LayoutSketch drawing={l.drawing} />
-                  <span class="layout-words"><span class="layout-name">{l.title}</span><span class="layout-by">{by(l)}</span></span>
+                  <span class="layout-words"><span class="layout-name" title={l.title}>{l.title}</span><span class="layout-by">{by(l)}</span></span>
                 </button>
               )}
               {store.mayWrite && naming !== l.id && <IconButton icon="more" label={`More for ${l.title}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 200, y: r.bottom + 4, of: l }); }} />}
