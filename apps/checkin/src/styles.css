@@ -118,9 +118,12 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .standing-row:hover { background: var(--hover); }
 .standing-row:active { background: var(--press); }
 .entry-marked, .entry-marked:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* What is holding the release: a sign-off has nothing to open, so its row is plain text in line with the buttons. */
+.holding-sign { padding: var(--sp-2) 0; overflow-wrap: anywhere; }
 /* How it is going, week by week: the mark sits high for on track, in the middle for at risk and low for off track, with its shape and its word. */
 .weeks-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
-.weeks { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--sp-05); }
+/* Eight in a row at 320 px; with larger text they go on to a second row rather than run into each other. */
+.weeks { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(28px * var(--text-scale)), 1fr)); gap: var(--sp-05); }
 .week { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--sp-05); min-width: 0; padding: var(--sp-1) 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-micro); line-height: var(--lh-tight); text-align: center; overflow-wrap: normal; transition: background-color var(--dur-fast) var(--ease); }
 .week:not([aria-disabled]):hover { background: var(--hover); }
 .week:not([aria-disabled]):active { background: var(--press); }

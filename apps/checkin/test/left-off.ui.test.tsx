@@ -106,8 +106,8 @@ it("turned off mid-use it leaves at once and the draft stays; the keyboard reach
 it("folds a long list", async () => {
   saveLocal([post("last", MONDAY, body("", Array.from({ length: 7 }, (_, i) => `- Item ${i + 1}`).join("\n"), ""))]);
   await mount(App, ON);
-  expect(button("Done: Item 6")).toBeUndefined();
-  await click("Show 2 more");
+  expect(button("Done: Item 4")).toBeUndefined();
+  await click("Show 4 more");
   expect(button("Done: Item 7")).toBeDefined();
   expect(button("Show fewer")?.getAttribute("aria-expanded")).toBe("true");
 });
