@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { beforeAll, describe, expect, expectTypeOf, it } from "vitest";
 import type { BridgeMessage } from "@mini/types";
 import type { lookMessages } from "../state/appLooks";
 
@@ -99,10 +99,16 @@ describe("the public `pack` member matches the message the shell sends", () => {
     expectTypeOf<NonNullable<Sent["look"]>>().toEqualTypeOf<NonNullable<PackMsg["look"]>>();
   });
 
-  it("source: every key of a real message with a look is named by the member", async () => {
-    const { lookMessages: build } = await import("../state/appLooks");
-    const { BUILTIN_PACKS } = await import("../state/themePack");
-    const base = BUILTIN_PACKS[0];
+  // The builder brings in a good part of the shell, which takes seconds on a busy computer: loaded before, not inside the test's time
+  let build: typeof lookMessages;
+  let packs: typeof import("../state/themePack").BUILTIN_PACKS;
+  beforeAll(async () => {
+    build = (await import("../state/appLooks")).lookMessages;
+    packs = (await import("../state/themePack")).BUILTIN_PACKS;
+  }, 60_000);
+
+  it("source: every key of a real message with a look is named by the member", () => {
+    const base = packs[0];
     if (!base) throw new Error("no built-in theme to build a message from");
     const pack = { ...base, format: 2 as const, look: { scales: { radii: { btn: 12 } }, components: { button: { rest: { radius: "$btn" } } } } };
     const sent = build("dev.x.app", "light", {}, "system", "system", pack, false).pack;
