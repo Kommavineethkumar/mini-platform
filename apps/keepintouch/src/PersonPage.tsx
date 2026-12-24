@@ -10,7 +10,7 @@ import { capital } from "./glances";
 import { useOpensRest, useReadIn } from "./motion";
 import { Dots, Facts, moveRows } from "./PeopleList";
 import { menuAt, type MenuAt } from "./PersonMenu";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { explain, keep } from "./usePeople";
 import type { Changed, PersonOut } from "./worker";
 

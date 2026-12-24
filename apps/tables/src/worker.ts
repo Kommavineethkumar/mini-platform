@@ -6,6 +6,7 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type AnswerInput, type Answered, answerFor, type Looked, type LookInput, look, type Unclear } from "./agentAnswers";
 import { type Added, appendRows, appendWords, createTable, type Known, namesOf, readRows } from "./append";
+import { isNoFolder } from "./disk";
 import { diskOver, plainBase64 } from "./diskOver";
 import { Keep, pathKey, type Recent, readRecent, type Store } from "./keep";
 import { tablesScreen } from "./launcherScreen";
@@ -22,9 +23,9 @@ export type TablesActions = {
   /** Rows at the end of a CSV file, for a log the person set up. Answers how many were added, or why none could be, in words. */
   "tables.append.v1": { input: { path: string; columns: string[]; rows: string[][]; once?: boolean; expectedWorkspace?: string }; output: Added };
   /** The empty table such a log begins with. */
-  "tables.create.v1": { input: { name: string; columns: string[]; expectedWorkspace?: string }; output: { path: string; words?: string } };
+  "tables.create.v1": { input: { name: string; columns: string[]; expectedWorkspace?: string }; output: { path: string; /** "noFolder": the workspace has no folder yet. */ why?: string; words?: string } };
   /** The tables a log can go into, by name, for that same app's own list. */
-  "tables.files.v1": { input: Record<string, never> | undefined; output: { files: { path: string; name: string; folder: string }[] } };
+  "tables.files.v1": { input: Record<string, never> | undefined; output: { files: { path: string; name: string; folder: string }[]; why?: "noFolder" } };
   "tables.widget.recent.v1": { input: Record<string, never> | undefined; output: WidgetData };
   "tables.look.v1": { input: LookInput; output: Looked };
   "tables.answer.v1": { input: AnswerInput; output: Answered | Unclear };
@@ -108,14 +109,14 @@ export default defineWorker<TablesActions>({
   async "tables.create.v1"(input, ctx) {
     forLog(ctx, input?.expectedWorkspace);
     const r = await createTable(diskOf(ctx), String(input?.name ?? ""), namesOf(input?.columns));
-    return r.path ? { path: r.path } : { path: "", words: "words" in r ? r.words : appendWords("other", "The table") };
+    return r.path ? { path: r.path } : { path: "", ...("words" in r ? { why: r.why, words: r.words } : { words: appendWords("other", "The table") }) };
   },
 
   async "tables.files.v1"(_input, ctx) {
     forLog(ctx);
     const list = async (folder: string) => (await ctx.cap<{ entries?: Listed[] }>("host.fs", "list", { path: hostPath(folder) }))?.entries ?? [];
-    const { files } = await findTables(list, { limits: LAUNCHER_LIMITS });
-    return { files: files.filter((f) => !/\.xlsx$/i.test(f.path)).slice(0, 100).map((f) => ({ path: f.path, name: basename(f.path), folder: folderOf(f.path) })) };
+    const found = await findTables(list, { limits: LAUNCHER_LIMITS }).catch((e) => { if (isNoFolder(e)) return null; throw e; });
+    return !found ? { files: [], why: "noFolder" } : { files: found.files.filter((f) => !/\.xlsx$/i.test(f.path)).slice(0, 100).map((f) => ({ path: f.path, name: basename(f.path), folder: folderOf(f.path) })) };
   },
 
   async "tables.widget.recent.v1"(_input, ctx) {
