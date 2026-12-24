@@ -1,7 +1,7 @@
 // The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft, which goes to any app with "Send to…"
 // or, for a person with a team, there: exact preview → share. The draft lives in a DebriefSession, which holds it in memory only.
 // In a team workspace the draft can go to the workspace itself, and what the team shared there is listed under the card (Handoffs.tsx).
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Checkbox, Disclosure, Field, Pill, SettingRow, Spinner, TextArea, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { AccessChange } from "@mini/types/accessChange";
@@ -12,7 +12,7 @@ import { DebriefSession, teamProject, type DebriefPlatform, type DebriefState } 
 import { Group, GrowField } from "./DebriefParts";
 import { HandoffList, HandoffPage } from "./Handoffs";
 import { sendTo } from "./sendTo";
-import { useLook, type HandoffsView } from "./useHandoffs";
+import { useLook, useNamed, type HandoffsView } from "./useHandoffs";
 import "./debrief.css";
 
 function useSession(platform: DebriefPlatform): [DebriefSession, DebriefState] {
@@ -58,10 +58,10 @@ function phaseSaid(st: Pick<DebriefState, "phase" | "draft" | "published">, wait
   }
 }
 
-/** `handoffs`: what the team shared in this workspace; left out, or its phase "none", in a person's own. `shown`: whether this page is the one in sight.
- *  `onHold`: whether there is work here that leaving this page would lose, so the page is kept while the person looks elsewhere in Voice.
- *  `sentDraft`: opened to see the draft with this id again, from the app it was sent to. */
-export function Debrief({ platform, handoffs: v, shown = true, onHold, sentDraft }: { platform: DebriefPlatform; handoffs?: HandoffsView; shown?: boolean; onHold?: (hold: boolean) => void; sentDraft?: string }) {
+/** `handoffs`: what the team shared in this workspace; left out, or its phase "none", in a person's own. `asked`: the handoff Mini wants shown.
+ *  `shown`: whether this page is the one in sight. `onHold`: whether there is work here that leaving this page would lose, so the page is
+ *  kept while the person looks elsewhere in Voice. `sentDraft`: opened to see the draft with this id again, from the app it was sent to. */
+export function Debrief({ platform, handoffs: v, asked, onAsked, shown = true, onHold, sentDraft }: { platform: DebriefPlatform; handoffs?: HandoffsView; asked?: string | null; onAsked?: () => void; shown?: boolean; onHold?: (hold: boolean) => void; sentDraft?: string }) {
   const [s, st] = useSession(platform);
   const [pasted, setPasted] = useState("");
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -116,6 +116,16 @@ export function Debrief({ platform, handoffs: v, shown = true, onHold, sentDraft
   useEffect(() => { setOpen(null); setLeft(null); }, [v?.team]);
   const [read, setRead] = useState<readonly string[]>([]);
   useLook(v, listed && shown && !open && since !== null);
+  // A handoff Mini asked for waits for the room, and for a recording to end. It opens over a draft, which stays as it is under it.
+  const drafting = ["draft", "previewing", "publish_failed"].includes(st.phase), free = resting || drafting;
+  const ready = !!v?.team && v.status !== "loading" && v.status !== "closed";
+  useEffect(() => { if (asked && shown && ready && free) { setLeft(null); setRead((was) => [...was, asked]); setOpen(asked); onAsked?.(); } }, [asked, shown, ready, free]);
+  const page = v?.team && open && free ? { key: open, handoff: v.status === "access-removed" ? undefined : v.list.find((h) => h.key === open) } : null;
+  useNamed(shown ? page?.handoff : undefined);
+  // The page went and left the draft it was opened over: the keyboard goes back into it.
+  const draftEl = useRef<HTMLElement>(null);
+  useEffect(() => { if (left && drafting) draftEl.current?.focus(); }, [left]);
+  useEffect(() => setLeft(null), [d?.id]);
   const own = st.preview?.handoff ? v?.list.filter((h) => h.mine) ?? [] : [], oldest = own.length >= KEEP_MOST ? own[own.length - 1] : undefined;
   const taken = micTakenBanner(st.taken, d ? "draft" : pasted.trim() ? "typed" : null);
   const openLibrary = () => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } };
@@ -129,10 +139,10 @@ export function Debrief({ platform, handoffs: v, shown = true, onHold, sentDraft
       onInclude={(v) => { if (v && d && leftOut(d, l) && l.from) s.setExcerptRemoved(l.from, false); s.editLine(group, l.id, { included: v }); }} />
   );
 
-  if (listed && v?.team && open) {
+  if (v && page) {
     return (
       <div class="vbody debrief">
-        <HandoffPage key={open} v={v} handoff={v.list.find((h) => h.key === open)} onBack={(said = "") => { setLeft({ key: open, said }); setOpen(null); }} />
+        <HandoffPage key={page.key} v={v} handoff={page.handoff} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, said }); setOpen(null); }} />
       </div>
     );
   }
@@ -151,6 +161,10 @@ export function Debrief({ platform, handoffs: v, shown = true, onHold, sentDraft
           {taken.held ? <>{taken.held} {taken.body}</> : taken.body}
         </Banner>
       )}
+
+      {asked && v?.phase === "none" && <Banner role="status" onDismiss={onAsked}>That handoff belongs to a team. Open the team's workspace to read it.</Banner>}
+      {asked && ready && !free && <Banner role="status">The handoff you asked for opens when your own is ready.</Banner>}
+      {drafting && left?.said && <p class="deb-said muted" role="status">{left.said}</p>}
 
       {st.phase === "capturing" && (
         <section class="vcard live">
@@ -192,7 +206,7 @@ export function Debrief({ platform, handoffs: v, shown = true, onHold, sentDraft
       {!listFirst && list}
 
       {d && st.phase === "draft" && (
-        <section class="vcard deb-draft" aria-label="Draft debrief">
+        <section ref={draftEl} tabIndex={-1} class="vcard deb-draft" aria-label="Draft debrief">
           <h2 class="sr-only">Draft debrief</h2>
           <Field label="Title" value={d.title} onInput={(v) => s.setTitle(v)} />
 
@@ -265,7 +279,7 @@ export function Debrief({ platform, handoffs: v, shown = true, onHold, sentDraft
       )}
 
       {st.preview && ["previewing", "publishing", "publish_failed"].includes(st.phase) && (
-        <section class="vcard" aria-label="Preview">
+        <section ref={draftEl} tabIndex={-1} class="vcard" aria-label="Preview">
           <div>
             <h2 class="title">{st.preview.handoff ? `Exactly what everyone in ${st.preview.project.name} will see` : `Exactly what ${st.preview.project.name} will receive`}</h2>
             <p class="sub">{st.preview.transcriptIncluded ? "The transcript text is included." : "The transcript is not included."} The recording is never shared.{st.preview.handoff && " Your name goes with it."}</p>

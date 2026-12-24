@@ -69,6 +69,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await asha.says("1 does not need it");
     await asha.press("Plan to cancel Hosting");
     for (const p of [ben, vic]) await p.says("To be cancelled by");
+    // Two more changes in a row from her, each as soon as the page offers it.
+    const planned = (await until("the plan", () => room.entries().find((e) => e.id.startsWith("s:")))).seq;
+    await asha.press("Cancel Hosting by");
+    await asha.press("Keep it after all");
+    await until("planned to be cancelled again", () => { const b = asha.find("Plan to cancel") ?? asha.find("Hosting is cancelled"); if (b && words(b) === "Plan to cancel") b.click(); return room.entries().find((e) => e.id.startsWith("s:") && e.seq > planned && (e.value as { plan?: { say: string } }).plan?.say === "cancel"); });
 
     // Both change it over the same version: the second is told, and nothing is overwritten.
     const other = await asha.mini.collab.room("subscriptions", { presenceMs: 0 }), key = (await until("the subscription", () => room.entries().find((e) => e.id.startsWith("s:")))).id;

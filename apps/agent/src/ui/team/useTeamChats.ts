@@ -7,7 +7,7 @@ import { readChatWithRuns } from "../../core/recall";
 import { fetchCopy, OFFLINE, ShareProblem } from "../../core/team/copy";
 import { type Device, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
 import { type Desk, type ListRoom, type Parcel, shareChat, stopSharing, sweep, updateChat } from "../../core/team/jobs";
-import { chatRows, checkChat, CHATS_ROOM, type Choices, choicesOf, copyRoom, mayStop, parseCopy, type Person, type SharedChat, type SharedTurn } from "../../core/team/shared";
+import { chatRows, checkChat, CHATS_ROOM, type Choices, choicesOf, copyRoom, mayStop, parseCopy, type Person, type SharedChat, type SharedCopy } from "../../core/team/shared";
 import type { Controller } from "../controller";
 import { opener, teamName, useRoom } from "./rooms";
 
@@ -24,7 +24,7 @@ export interface TeamHost {
   readOnly: boolean;
   mark: (chat: SharedChat) => "New" | "Updated" | undefined;
   mayStop: (chat: SharedChat) => boolean;
-  read: (chat: SharedChat, signal: AbortSignal) => Promise<SharedTurn[]>;
+  read: (chat: SharedChat, signal: AbortSignal) => Promise<SharedCopy>;
   /** Undefined for a chat someone else shares, or one this device knows nothing about. */
   own: (chat: SharedChat) => Promise<OwnState | undefined>;
   stop: (chat: SharedChat) => Promise<void>;
@@ -72,7 +72,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     void device.change("seen", (seen) => { for (const id of Object.keys(seen)) delete seen[id]; for (const r of rows) seen[r.id] = r.version; }).catch(() => {});
   }, [showing, settled, device, ids, marks?.of]);
 
-  const copies = useRef(new Map<string, SharedTurn[]>());
+  const copies = useRef(new Map<string, SharedCopy>());
   useEffect(() => { copies.current.clear(); }, [scopeKey, showing]);
   const read = useCallback(async (chat: SharedChat, signal: AbortSignal) => {
     const seen = () => setMarks((now) => now?.of === scopeKey && now?.seen[chat.id] !== chat.version ? { of: scopeKey, seen: { ...now?.seen, [chat.id]: chat.version } } : now);
@@ -80,10 +80,10 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     if (held) { seen(); return held; }
     if (scopeKey === undefined || !device) throw new ShareProblem(OFFLINE);
     try {
-      const turns = parseCopy(await fetchCopy(open, copyRoom(chat.copy), scopeKey, chat, signal));
-      if (!turns) throw new ShareProblem(BROKEN);
-      if (!signal.aborted) { copies.current.set(chat.copy, turns); seen(); }
-      return turns;
+      const copy = parseCopy(await fetchCopy(open, copyRoom(chat.copy), scopeKey, chat, signal));
+      if (!copy) throw new ShareProblem(BROKEN);
+      if (!signal.aborted) { copies.current.set(chat.copy, copy); seen(); }
+      return copy;
     } finally { void device.forget(copyRoom(chat.copy)).catch(() => {}); } // Reading a chat leaves no copy of it here.
   }, [open, scopeKey, device]);
 

@@ -37,6 +37,7 @@
     {"name": "apps/flashcards", "file": "apps/flashcards/manifest.json", "kind": "app"},
     {"name": "apps/habits", "file": "apps/habits/manifest.json", "kind": "app"},
     {"name": "apps/keepintouch", "file": "apps/keepintouch/manifest.json", "kind": "app"},
+    {"name": "apps/people", "file": "apps/people/manifest.json", "kind": "app"},
     {"name": "apps/sharedcosts", "file": "apps/sharedcosts/manifest.json", "kind": "app"},
     {"name": "apps/spending", "file": "apps/spending/manifest.json", "kind": "app"},
     {"name": "apps/trips", "file": "apps/trips/manifest.json", "kind": "app"},
