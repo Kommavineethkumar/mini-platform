@@ -14,6 +14,7 @@ import { PREVIEW } from "./packPreview";
 import { placePath } from "./starters";
 import { randomWord } from "./starterValues";
 import { appById, connection, eventTaps, openView, paletteOpen, toast } from "./store";
+import { mayRun } from "./teamWrites";
 import { ASK_ID, askValue, cleanTopics, inOrder, parseAsk, type AskList, type Topic } from "./whoToAsk";
 
 const session = `ask-${randomWord(12)}`;
@@ -68,8 +69,8 @@ export async function askable(scope: CollabScope): Promise<{ people: Member[]; w
 
 // ------------------------------------------------------------------ asking
 
-/** Can a message be written from here? Portal has the messages. */
-export const canWriteTo = computed(() => connection.value === "online" && appById.value.get(PORTAL_APP)?.enabled === true);
+/** Can a message be written from here? Portal has the messages, and takes none from a guest. */
+export const canWriteTo = computed(() => connection.value === "online" && appById.value.get(PORTAL_APP)?.enabled === true && mayRun({ id: "platform.team.message.send.v1" }));
 /** Bring up a new message to somebody in Portal. The person writes it and sends it. False when Portal did not open. */
 export function writeTo(who: Topic["who"]): boolean {
   if (!canWriteTo.peek()) return false;

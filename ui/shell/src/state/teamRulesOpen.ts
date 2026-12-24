@@ -1,0 +1,48 @@
+// The part of a team's rules every window has: the way in, and the ear for what this person does. What a rule says, reads and does
+// is loaded when there is something to look at (teamRulesRun.ts, frame/RulesDialog.tsx).
+import { signal } from "@preact/signals";
+import type { CollabScope, MiniEvent } from "@mini/types";
+import { RULES_LEAVE, RULE_VIA, type Moment } from "@mini/types/teamRules";
+import { activeTeamScope } from "./itemDiscussions";
+import { PREVIEW } from "./packPreview";
+import { momentTaps, type DoneItem } from "./sharedItems";
+import { eventTaps, isRuntimeWindow } from "./store";
+
+/** Whose rules the dialog shows, and whether it opens at what they did; null when it is closed. */
+export const rulesSheet = signal<{ scope: CollabScope; did?: boolean } | null>(null);
+export function openRules(scope = activeTeamScope.peek(), did = false): void { if (scope?.self) rulesSheet.value = { scope, ...(did ? { did } : {}) }; }
+export const closeRules = (): void => { rulesSheet.value = null; };
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const TASK = /^task\.(created|moved|updated|assigned)$/;
+/** This person did something to a task that a rule may start with. What a rule did never starts one. */
+export const ruleMayStart = (ev: MiniEvent): boolean => {
+  const e = ev as unknown as Record<string, unknown>;
+  return ev.type === "portal.event" && e.mine === true && typeof e.action === "string" && TASK.test(e.action) && typeof e.targetId === "string" && !(isObj(e.detail) && e.detail.via === RULE_VIA);
+};
+/** The rules of a place were changed, or may have been while nobody listened. */
+const rulesMayDiffer = (ev: MiniEvent): boolean => ev.type === "portal.resync" || ev.type === "events.lagged" || (ev.type === "portal.collab.ops" && isObj(ev.target) && /^core\/(rules|ruleruns)$/.test(String(ev.target.id)));
+
+/** Goes up when the rules, or what they did, may be others than a list on show has. */
+export const rulesHeard = signal(0);
+
+const engine = () => import("./teamRulesRun"), store = () => import("./teamRulesStore");
+let loaded: Awaited<ReturnType<typeof store>> | null = null;
+function onEvent(ev: MiniEvent): void {
+  if (rulesMayDiffer(ev)) { loaded?.rulesChanged(ev); rulesHeard.value++; }
+  // A second window hears the same events: the main one sees to them.
+  else if (!isRuntimeWindow && ruleMayStart(ev)) void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.heard(ev); }, () => undefined);
+}
+/** What this person did about an item in this window: it is told nowhere else, so this window sees to it. */
+function onMoment(item: DoneItem, moment: Moment | null): void {
+  if (item.scope.kind === "personal" || RULES_LEAVE.has(item.appId)) return;
+  void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.happened(item, moment); }, () => undefined);
+}
+let wired = false;
+/** Once in every window. */
+export function wireRules(): void {
+  if (wired || PREVIEW) return;
+  wired = true;
+  eventTaps.add(onEvent);
+  momentTaps.add(onMoment);
+}

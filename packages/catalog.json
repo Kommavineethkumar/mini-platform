@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.95.0",
-    "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
-    "size": 3144686,
+    "version": "1.97.0",
+    "sha256": "a23973b9d8a4417f7b6a76e13647fac5f1c99d1bb12060b81c5343a438871976",
+    "size": 3064348,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.95.0",
+      "version": "1.97.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -6353,6 +6353,13 @@
           "type": "boolean",
           "title": "Suggest skills for repeated tasks",
           "description": "When you ask for the same kind of task several times, offer to save it as a skill. Nothing is sent to a model until you say yes.",
+          "default": true
+        },
+        {
+          "key": "suggestIdeas",
+          "type": "boolean",
+          "title": "Suggest what to ask",
+          "description": "A new chat offers a few things to ask, such as getting ready for a trip that is near. Worked out on this device; no model is asked.",
           "default": true
         },
         {
@@ -19736,14 +19743,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.89.3",
-    "sha256": "4c72f9eb4f8621e40b2e5758375c69444f7c557972b46325558af6212aa22533",
-    "size": 1952452,
+    "version": "1.98.0",
+    "sha256": "d5c74b3eefb190e59d26f3b261abb9cad0477e758f65aa3172d69412f1d60269",
+    "size": 1894939,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.89.3",
+      "version": "1.98.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22932,6 +22939,9 @@
             "properties": {
               "woken": {
                 "type": "number"
+              },
+              "nothingToDo": {
+                "type": "boolean"
               }
             }
           },
@@ -23945,6 +23955,9 @@
               },
               "waiting": {
                 "type": "number"
+              },
+              "nothingToDo": {
+                "type": "boolean"
               }
             }
           },
@@ -24600,6 +24613,29 @@
           "handler": "ui"
         },
         {
+          "id": "browser.page.pointOut.v1",
+          "title": "Point out selected words to the team",
+          "description": "Shows the words selected on the page in the front tab, to point them out to the team in front with a word of your own. Nothing is shared until you press Point out. Private tabs are refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Shows the selected words, for you to point out to the team"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
           "id": "browser.page.readAloud.v1",
           "title": "Read this page aloud",
           "description": "Has Voice read the article on the page in the front tab aloud, beside the page and without its menus. It gives nothing back. Private tabs and pages with no article are refused. Only a person can run this, from the command bar.",
@@ -24871,6 +24907,52 @@
           "preview": {
             "kind": "text",
             "template": "Opens Compare pages"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.tabs.groupBack.v1",
+          "title": "Back to where this group came from",
+          "description": "Opens the note, event or other thing the tab group in front was opened from, in the app it is in (Labs, Open links together). It hands back nothing about it. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens what this tab group was opened from"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.page.use.v1",
+          "title": "Add from this page…",
+          "description": "Opens a list of what Mini recognises on the page in front: events, recipes, people, addresses and tables, each with a button that hands it to the app that keeps it (Labs, Add from a page). It hands back nothing about the page. Not in the assistant's tabs. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens the list of what is on the page"
           },
           "sideEffect": "local",
           "handler": "ui"
@@ -25905,6 +25987,11 @@
             "http",
             "https"
           ]
+        },
+        {
+          "intent": "open.links",
+          "title": "Open links together",
+          "view": "main"
         }
       ],
       "capabilities": [
@@ -25918,7 +26005,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
+          "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, open Recipes with a page to run one on it or to save your open tabs in a note every week, and go back to the note or event a tab group was opened from (Labs)."
         },
         {
           "id": "condense",
@@ -26132,8 +26219,8 @@
         {
           "key": "labsLookAgain",
           "type": "boolean",
-          "title": "Labs: What changed on a page",
-          "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
+          "title": "Show what changed since your last visit",
+          "description": "Keeps the text of pages you visit, on this device, for 30 days, to mark what is new when you come back. Turning it off deletes that text. Also at the end of Watched pages.",
           "default": false
         },
         {
@@ -26338,6 +26425,13 @@
           "default": false
         },
         {
+          "key": "labsPageOffers",
+          "type": "boolean",
+          "title": "Labs: Add from a page: events, people, recipes",
+          "description": "Lists what a page has on it, like an event, a recipe, a person, an address or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTyped",
           "type": "boolean",
           "title": "Labs: Keep what you type",
@@ -26414,14 +26508,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.18.0",
-    "sha256": "4bb5988e7f3bcb5307a0a5e27c5e01a4a3f263c5dc9cc086a8c369ddaaedf603",
-    "size": 1376431,
+    "version": "1.19.0",
+    "sha256": "8295b5ae3089d32e00a9f5efd788a0870a66c18803781d60e930e847b1726fd8",
+    "size": 1310184,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27756,14 +27850,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.34.0",
-    "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
-    "size": 828022,
+    "version": "0.34.1",
+    "sha256": "65085650e6a4006eace8b2fd3c6c5bcdbe90a803a029dd1632fbcedd499a69d5",
+    "size": 1022300,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.34.0",
+      "version": "0.34.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32023,14 +32117,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.26.0",
-    "sha256": "d4e5ef7e01e8271ad865a5d82733e4e0b86faa49f8f3fe6010258f748253269d",
-    "size": 341770,
+    "version": "0.26.1",
+    "sha256": "dfd7ab1bb024a3cad54d6f31a24d237401f75f6e15bc148be90fac862f375e67",
+    "size": 309491,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.26.0",
+      "version": "0.26.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -35004,14 +35098,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.30.1",
-    "sha256": "2f3cdb568fa934d48acf4384a944fd0c5a9a08e340cf2d324cb0cd0247345123",
-    "size": 401957,
+    "version": "0.31.0",
+    "sha256": "e4ba13180c13fcfa8c1074a7dd5cdc3fafac4a97523770cd761ba431c17c0ac0",
+    "size": 374773,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.30.1",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39877,14 +39971,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.40.0",
-    "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
-    "size": 840752,
+    "version": "0.40.1",
+    "sha256": "0f760330360f0bdef9c5157c851c5170eb12844b7cadddf1cfb9de5a9c39e107",
+    "size": 931175,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.40.0",
+      "version": "0.40.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -40749,14 +40843,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.36.0",
-    "sha256": "a06364bab3f4595be6d6a2c3debbe6082002e67360ca3c52d2ba9a59e5e3ac95",
-    "size": 665890,
+    "version": "1.37.0",
+    "sha256": "c7b13b5eda6a984bad26e2a4ebc5fd4da2697dc99aef9d5e3000172498402f1e",
+    "size": 588218,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.36.0",
+      "version": "1.37.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41631,7 +41725,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done or moving it to another day"
+          "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done, moving it to another day or making a note of your week"
         },
         {
           "id": "activity.read",
@@ -41639,7 +41733,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead"
+          "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead, and Notes from Your week in review"
         }
       ],
       "widgets": [
@@ -41701,6 +41795,13 @@
           "type": "boolean",
           "title": "Labs: The week ahead",
           "description": "A card at the top of the Dashboard shows your week in one look: the rest of this week until Thursday noon, then the coming one. One sentence says what matters most, and each working day says how full it is with your meetings and planned time, and which of your Board tasks are due. It says when due work does not fit, by the task lengths you gave. Press a day to open it in Schedule, or a task to open it on Board. With Fit my tasks on in Schedule, one button finds time for what has none. Hide it until the next week with one press. It only reads. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsWeekreview",
+          "type": "boolean",
+          "title": "Labs: Your week in review",
+          "description": "From noon of your last working day until Monday noon, a card at the top of the Dashboard shows the week that ends: the Board tasks and to-dos you finished, what your meetings decided, the time you focused or logged in Capital, and what is still open. Untick a line to leave it out. Write it up in Notes makes one note of the lines you see, for you to edit and send; pressing again opens that note and never changes it. Copy puts the same on the clipboard. Only your own work, and nothing is sent to anyone. Hide it until the next week with one press. While it is open, The week ahead and Wrap up the day wait behind one button each. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -43363,14 +43464,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.28.0",
-    "sha256": "868a87569d5a1121dddaa56811db81219276ab433be869e92d49ba1963ff659f",
-    "size": 1555589,
+    "version": "1.29.0",
+    "sha256": "2b0d39453f086e532d13fdad2677f7de82ff056adaa4d0787d5adf9f236489fa",
+    "size": 1454401,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65156,14 +65257,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.28.0",
-    "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
-    "size": 370755,
+    "version": "0.28.2",
+    "sha256": "4f5745f6be740342701c1955676b87aa1690fdc8f25db552efe40f20ffaffdd4",
+    "size": 431396,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.28.0",
+      "version": "0.28.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65792,14 +65893,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.71.1",
-    "sha256": "6d1039e3d2381801c0d9de1e11b2d75fd13c418cb5591b2337b2edbe6a2a8106",
-    "size": 1211693,
+    "version": "1.73.0",
+    "sha256": "a0731e1c227ad5fcbcda2b6a249ba9129f551616aa0b05ce83c731687e289378",
+    "size": 1095842,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.71.1",
+      "version": "1.73.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -83992,14 +84093,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.34.2",
-    "sha256": "3de00bec8c35e8ef208b5532b5c2986913e9da6ae20e099e295ce6723416dd30",
-    "size": 674259,
+    "version": "1.35.0",
+    "sha256": "d9666b2c4cc3a716ffa469deda73395afe041f99d2ba64eec003a728cb54013e",
+    "size": 662069,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.34.2",
+      "version": "1.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -84347,6 +84448,10 @@
               "inputs": {
                 "type": "object",
                 "description": "Input values by name"
+              },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
               },
               "alone": {
                 "type": "boolean",
@@ -86332,6 +86437,10 @@
               "id": {
                 "type": "string"
               },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
+              },
               "alone": {
                 "type": "boolean",
                 "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
@@ -87870,14 +87979,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.81.0",
-    "sha256": "9f9c0d3be876fdc781ddd813c8f6a8c0fc9f3d7fbc97b384771e5feeb057d1e8",
-    "size": 582976,
+    "version": "0.83.0",
+    "sha256": "63d1562144e0e503550a0b6e82f59d8882ce1fd1810820bb9d5b1f2b35da8536",
+    "size": 645781,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.81.0",
+      "version": "0.83.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -89096,6 +89205,34 @@
                 "type": "string",
                 "title": "Notes",
                 "description": "New notes in place of the old ones. Empty takes them away"
+              },
+              "from": {
+                "type": "object",
+                "description": "Another thing in an app that the event is for now, as in schedule.event.create.v1, such as the trip that stays with the person once a shared one ends. An app can name only its own things",
+                "properties": {
+                  "app": {
+                    "type": "string",
+                    "description": "The app's id, like dev.mini.trips"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "What the thing is called there"
+                  },
+                  "view": {
+                    "type": "string",
+                    "description": "The app's view that opens it"
+                  },
+                  "params": {
+                    "type": "object",
+                    "description": "The ids that open it there, such as a trip's id"
+                  }
+                },
+                "required": [
+                  "app",
+                  "title",
+                  "view",
+                  "params"
+                ]
               }
             },
             "required": [
@@ -98767,14 +98904,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.8.0",
-    "sha256": "251baf2767a4bf271d479439492bf7665d3b844093f409888426b738492e5a7b",
-    "size": 326557,
+    "version": "0.9.0",
+    "sha256": "b7f1cb52f1347e94aca0b44cfac598f3fb42cecea58313f5aebf1a42d4902ff4",
+    "size": 290708,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -101692,14 +101829,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.14.0",
-    "sha256": "ca29228bc0c456ab69baffd0e045670ede6662f825004e95c216b195022d1962",
-    "size": 596185,
+    "version": "0.15.0",
+    "sha256": "203d63e86a81ea0e4c92ff036d828213c728c5d26198434c149b6905c92fe295",
+    "size": 574464,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102288,6 +102425,10 @@
                 "type": "string",
                 "description": "Where the table is, or nothing when it could not be made"
               },
+              "why": {
+                "type": "string",
+                "description": "Why it could not be made, as one word. noFolder: the workspace has no folder yet"
+              },
               "words": {
                 "type": "string"
               }
@@ -102319,6 +102460,10 @@
                 "items": {
                   "type": "object"
                 }
+              },
+              "why": {
+                "type": "string",
+                "description": "noFolder: the workspace has no folder, so there are none"
               }
             },
             "required": [
@@ -102326,6 +102471,302 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.start.v1",
+          "title": "Make a table that follows a web page",
+          "description": "Makes a CSV table with a web page's table in it, in the workspace folder, that can be brought up to date from the page later, for a page the person set up. A name that is taken is never written over. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              },
+              "url": {
+                "type": "string",
+                "description": "The page's address"
+              },
+              "title": {
+                "type": "string",
+                "description": "What the page is called"
+              },
+              "name": {
+                "type": "string",
+                "description": "What the table is called on the page, and the file after it"
+              },
+              "when": {
+                "type": "string",
+                "description": "When the page was read, like 2026-12-24 16:58, on the person's clock"
+              },
+              "table": {
+                "type": "object",
+                "description": "The page's table: columns (names), rows (lists of cells, in the order of columns), header (false when the page gave the columns no names) and part (true when the page had more rows than are here)",
+                "properties": {
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 60
+                  },
+                  "header": {
+                    "type": "boolean"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "maxItems": 2000
+                  },
+                  "part": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "columns",
+                  "rows"
+                ]
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "url",
+              "title",
+              "name",
+              "when",
+              "table"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Where the table is, or nothing when it could not be made"
+              },
+              "key": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The columns that tell its rows apart"
+              },
+              "why": {
+                "type": "string"
+              },
+              "words": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Makes a table called {name} that follows {url}"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.update.v1",
+          "title": "Bring a page's table up to date",
+          "description": "Puts what changed in a web page's table into the CSV file that follows it, for a page the person set up. Cells the person changed, their own columns and their own rows stay. When the page is not laid out as before nothing is written and the answer says why. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              },
+              "when": {
+                "type": "string",
+                "description": "When the page was read, like 2026-12-24 16:58, on the person's clock"
+              },
+              "table": {
+                "type": "object",
+                "description": "The page's table: columns (names), rows (lists of cells, in the order of columns), header (false when the page gave the columns no names) and part (true when the page had more rows than are here)",
+                "properties": {
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 60
+                  },
+                  "header": {
+                    "type": "boolean"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "maxItems": 2000
+                  },
+                  "part": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "columns",
+                  "rows"
+                ]
+              },
+              "anyway": {
+                "type": "boolean",
+                "description": "The person saw why it was paused and wants the page as it is now"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "number",
+                "description": "Rows with cells the page changed"
+              },
+              "added": {
+                "type": "number"
+              },
+              "gone": {
+                "type": "number",
+                "description": "Rows no longer on the page. They stay in the file"
+              },
+              "back": {
+                "type": "number"
+              },
+              "kept": {
+                "type": "number",
+                "description": "Cells the page changed that stay as the person wrote them"
+              },
+              "why": {
+                "type": "string",
+                "description": "Why the file is not up to date, as one word"
+              },
+              "words": {
+                "type": "string",
+                "description": "The same in a sentence for the person"
+              },
+              "wait": {
+                "type": "boolean",
+                "description": "true when it goes on by itself"
+              },
+              "anyway": {
+                "type": "boolean",
+                "description": "true when the person can say that the page is right as it is now"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Puts what changed on the page into its table; what you wrote stays"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.state.v1",
+          "title": "How a page's table stands",
+          "description": "When a table that follows a web page was last brought up to date, and why it is paused if it is. Nothing that is in the file is answered. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "link": {
+                "description": "path, at, changedAt, said, key and held {why, words, wait, anyway}, or null"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.stop.v1",
+          "title": "Stop following a page",
+          "description": "A table that follows a web page stays as it is from now on. Its file is not changed. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "Follow the page again: undo of this action"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "done"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Stops bringing the table up to date; the file stays"
+          },
           "handler": "worker"
         },
         {
@@ -102592,14 +103033,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.49.0",
-    "sha256": "25824d210342736a1f6fcb71b1856cac84e42880b6c7780d832d52f9ea143a89",
-    "size": 928498,
+    "version": "1.50.0",
+    "sha256": "2512ee07dd8113fc44d3f2de7d3995a4af9916f0c9761d530530ce63dd68901a",
+    "size": 808985,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -104993,7 +105434,7 @@
           "key": "labsWhoHasRoom",
           "type": "boolean",
           "title": "Labs: Who has room",
-          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in the next 7 days, overdue and blocked, and a bar to compare. Press a number to see those tasks. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
+          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in 7 days, overdue and blocked. Beside each name stand the next two weeks: days away, hours busy and tasks due, as people share them in Schedule, and never what an event is about. Press a number or a day to see more. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -108052,14 +108493,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.27.3",
-    "sha256": "2e320f3abe4c24f0815134467c4473e522821788538344df5e7de60501c0a76d",
-    "size": 430249,
+    "version": "0.28.0",
+    "sha256": "315b1d0e22b23d7d6a22516b043ed097c078475565ee0ba70e0bae383a8441c3",
+    "size": 399685,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.27.3",
+      "version": "0.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

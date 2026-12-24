@@ -11,7 +11,7 @@
 import { MiniApiError } from "@mini/sdk";
 import { clipText, centerOf, describeNode, indexSnapshot, outlineOf, refByLabel, remapRef, reportsUnsupported, scrollDelta, sensitiveField, textOfNodes, waitSeconds, type Automation, type RefIndex, type SnapNode, type Snapshot } from "./core/automation";
 import { fillFormPlan, FILL_FORM_MAX } from "./core/fillForm";
-import { scanAll, untrustedEnvelope, wrapUntrusted, type InjectionResult } from "./core/injection";
+import { scanAll, untrustedEnvelope, wrapUntrusted } from "./core/injection";
 import { hasTextScript, viewportScript } from "./core/scripts";
 import type { Tab } from "./core/types";
 import { hostOf } from "./core/url";

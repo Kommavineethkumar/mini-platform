@@ -55,7 +55,7 @@ export function WeekTab({ week, onPick, shared, side, onSide, dishes, rows, away
     if (!shared) return;
     const back = await shared.take(movable), undos: NonNullable<Awaited<ReturnType<WeekPlan["remove"]>>["undo"]>[] = [];
     const undo = async (): Promise<void> => { for (const u of undos.reverse()) if (typeof u !== "function") await mini.call(u.action, u.input); await back(); };
-    try { for (const m of movable) { const r = await call("cookbook.week.remove.v1", { meal: m.id, date: m.date }); if (r.undo) undos.push(r.undo); } } catch (e) { await undo(); throw e; }
+    try { for (const m of movable) { const r = await call("cookbook.week.remove.v1", { meal: m.id, date: m.date }); if (r.undo) undos.push(r.undo); } } catch (e) { await undo().catch(() => { /* what a teammate changed since stays there */ }); throw e; }
     setMoving(false);
     onSide("shared");
     await desk.refresh();

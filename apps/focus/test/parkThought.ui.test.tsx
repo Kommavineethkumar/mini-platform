@@ -158,6 +158,17 @@ describe("once no block runs", () => {
     expect(root.querySelectorAll(".parked li")[3]?.contains(document.activeElement)).toBe(true);
   });
 
+  it("offers a note and no task to somebody who may only look at the team's Board", async () => {
+    seed("Call the bank");
+    host.state.actions.set(TASK, () => ({})).set(NOTE, () => ({}));
+    Object.assign(host.mini, { collab: { scope: () => undefined, onScope: () => () => {}, teamScope: () => ({ capabilities: { canWrite: false } }) } });
+    try {
+      await mount();
+      expect(buttons().map((b) => b.textContent?.trim())).not.toContain("Make it a task");
+      expect(button("Keep as a note")).toBeTruthy();
+    } finally { delete (host.mini as { collab?: object }).collab; }
+  });
+
   it("makes exactly one task however often it is pressed, then takes the line off", async () => {
     seed("Call the bank", "Buy milk");
     host.state.actions.set(TASK, () => ({}));

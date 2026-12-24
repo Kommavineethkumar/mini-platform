@@ -10,6 +10,7 @@ import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
 import { SAVE_LATER_KEY, SEND_PAGE_KEY } from "./tabMenuKeys";
 import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
+import { POINT_OUT_LABEL } from "./teamPassages";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
 export const LOOK_AGAIN_ITEM = "lookAgain";
@@ -63,6 +64,9 @@ export const FILES_ITEM = "menu:files";
 export const FILES_LABEL = "Save files from this page…";
 /** Over the rows that need words selected on the page first: the same in the band's menu and the Browser's own. */
 export const SELECTED_TITLE = "Text you selected";
+/** Labs, Add from a page (offersOpen.ts): the same row in the band's menu, the Browser's own and the page's. */
+export const OFFERS_ITEM = "menu:offers";
+export const OFFERS_LABEL = "Add from this page…";
 
 /**
  * Where a tool lives in More once it is not an everyday row (docs/design/browser-menus.md): a few named groups that open in place,
@@ -162,6 +166,8 @@ export interface ToolbarInput {
   pageCalls?: boolean;
   /** Labs, Compare pages: two pages or more are open to set side by side (compareOpen.ts). */
   comparePages?: boolean;
+  /** Labs, Open links together: the words of the way back while the tab in front is in a group whose links came from another app (groupBack.ts). */
+  groupBack?: string;
   /** Labs, Fill in your details: the words of the menu row (detailsGate.ts `detailsRow`), and the site a field on the page asks for a detail for. */
   detailsRow?: string;
   detailsOffer?: { host: string };
@@ -175,7 +181,7 @@ export interface ToolbarInput {
   videoNotes?: { chip: string; open: boolean; framed?: true };
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
-  /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
+  /** This tab's site seems to have posts to follow, in Articles or as a watch (src/articles.ts `canFollow`). */
   followSite?: boolean;
   /** Labs, Make an app from this: Mini says it is on and Builder is here (@mini/kit makeApp.ts). */
   makeApp?: boolean;
@@ -189,6 +195,8 @@ export interface ToolbarInput {
   collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** Labs, Add from a page: the tab's page can be read for it (offersOpen.ts `mayUsePage`). */
+  offers?: boolean;
   /** The page is the person's own and on the web (pageAnswer/ask.ts `canAsk`): the menu offers Get one thing from this page. */
   pageAnswer?: boolean;
   /** The tab's page can be read for its dates and Schedule is here (pageDates.ts `canTakeDates`): the menu offers Add dates from this page. */
@@ -273,6 +281,9 @@ const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walk
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Open part of the page in a window…", icon: "pip" };
+/** "Back to Trip plan" (Labs, Open links together). */
+export const GROUP_BACK_ITEM = "menu:groupBack";
+const MENU_SEP_BACK: ToolbarMenuEntry = { id: "sBack", kind: "sep" };
 const MENU_USE_PART: ToolbarMenuEntry = { ...MENU_POP_ELEMENT, label: "Use part of this page…" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
 const MENU_WATCH_PART: ToolbarMenuEntry = { id: "menu:watchPart", label: "Watch a part of this page…", icon: "eye" };
@@ -293,6 +304,7 @@ const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a p
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
 const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
+const MENU_OFFERS: ToolbarMenuEntry = { id: OFFERS_ITEM, label: OFFERS_LABEL, icon: "box" };
 const MENU_PAGE_ANSWER: ToolbarMenuEntry = { id: ANSWER_ITEM, label: ANSWER_LABEL, icon: "eye" };
 const MENU_DATES: ToolbarMenuEntry = { id: DATES_ITEM, label: DATES_LABEL, icon: "cal" };
 const MENU_ADD_CARD: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
@@ -315,9 +327,13 @@ const MENU_SELECTION: readonly ToolbarMenuEntry[] = [
   { id: "page:noteSelection", label: "Save selection to Notes", icon: "note" },
   // The page's own "Send to…" is in this menu too, so this one names what it sends.
   { id: "page:sendSelection", label: "Send selection to…", icon: "send" },
+  { id: "menu:copySource", label: "Copy with source", icon: "copy" },
+  { id: "menu:copyPassage", label: "Copy link to this passage", icon: "link" },
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
+/** The same press as in the menu on selected words, for a page whose right click is the web engine's own (Linux). */
+const MENU_TEAM_PASSAGE: ToolbarMenuEntry = { id: "menu:teamPassage", label: POINT_OUT_LABEL, icon: "share" };
 const MENU_MAKE_APP: ToolbarMenuEntry = { id: "page:makeApp", label: MAKE_APP_LABEL, icon: "puzzle" };
 const MENU_OPEN_PDF: ToolbarMenuEntry = { id: "menu:openPdf", label: "Open in Reader", icon: "reader" };
 const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follow this site", icon: "plus" };
@@ -437,7 +453,8 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
     ],
     save: [
       ...when(i.web, MENU_NOTE_PAGE), ...when(i.web && i.addCard, MENU_ADD_CARD), ...when(own && i.markPage, MENU_MARK_PAGE), ...when(own && i.collect, MENU_COLLECT),
-      ...when(own && i.pageAnswer, MENU_PAGE_ANSWER), ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(i.web && i.dates, MENU_DATES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
+      ...when(own && i.pageAnswer, MENU_PAGE_ANSWER), ...when(i.web && i.offers, MENU_OFFERS),
+      ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(i.web && i.dates, MENU_DATES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
     ],
     read: [
       ...when(i.web && !i.isPrivate, MENU_READ_ALOUD), ...when(i.web && i.translate, MENU_TRANSLATE),
@@ -457,7 +474,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.web && i.followSite, MENU_FOLLOW_SITE), ...when(own && i.liveCard, MENU_CARD_PARTS, MENU_LIVE_CARD),
       ...when(i.web, MENU_TAKE_NOTES, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
     ],
-    selected: when(i.web, ...MENU_SELECTION),
+    selected: when(i.web, ...when(!i.standalone && i.teamPage, MENU_TEAM_PASSAGE), ...MENU_SELECTION),
     snooze: when(i.canSnooze, ...MENU_SNOOZE, ...when(i.canWait, MENU_SNOOZE_CHANGE), MENU_SNOOZE_PICK, ...when(i.repeats, { id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats }), ...when(!i.sets?.length, MENU_PAGE_SET)),
     tabs: [MENU_FIND_TABS, ...when(i.comparePages, MENU_COMPARE), ...when(i.canCloseUnpinned, MENU_CLOSE_UNPINNED), ...when(i.canCloseDuplicates, MENU_CLOSE_DUPLICATES)],
     dev: [
@@ -471,9 +488,14 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   // The everyday rows come first, as in the Browser's own More menu: with New tab, Read page later, Send to… and Downloads (page items,
   // above) they fill the menu at rest. Behind More… come a few single rows, then the groups.
-  const m: ToolbarMenuEntry[] = [MENU_NEW_PRIVATE, MENU_HISTORY, MENU_BOOKMARKS, MENU_SEP_2];
+  // The way back of a group opened from another app leads them: Mini's top bar puts its own rows before these.
+  const m: ToolbarMenuEntry[] = [
+    ...(i.groupBack ? [{ id: GROUP_BACK_ITEM, label: i.groupBack, icon: "left" }, MENU_SEP_BACK] : []),
+    MENU_NEW_PRIVATE, MENU_HISTORY, MENU_BOOKMARKS, MENU_SEP_2,
+  ];
   // Only on a page this computer serves, and what a person building that page comes for: first, so the band's fold leaves it in sight.
-  if (i.web && i.refreshOnSave !== undefined) m.unshift({ id: REFRESH_ITEM, label: REFRESH_LABEL, icon: "refresh", sub: REFRESH_SUB, ...(i.refreshOnSave ? { check: true } : {}) });
+  // Only the way back to where the tab's group came from goes before it.
+  if (i.web && i.refreshOnSave !== undefined) m.splice(i.groupBack ? 2 : 0, 0, { id: REFRESH_ITEM, label: REFRESH_LABEL, icon: "refresh", sub: REFRESH_SUB, ...(i.refreshOnSave ? { check: true } : {}) });
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
   if (i.web && i.openPdf) m.push(MENU_OPEN_PDF);

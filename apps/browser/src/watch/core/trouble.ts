@@ -36,7 +36,7 @@ const WORDS: Record<ProblemCode, Words> = {
   refused: ["{site} does not let Mini in", "The site does not let Mini read this page in the background.", LOOK, "open"],
   human_check: ["{site} checks that you are a person", "The site shows a check before the page. Mini never answers those.", LOOK, "open"],
   slow_down: ["{site} asked Mini to wait", "The site asked to be checked less often.", "You don’t need to do anything. Mini waits as long as it asked."],
-  sign_in: ["{site} asks for a sign-in", "This page needs a sign-in, and Mini checks pages without yours.", LOOK, "open"],
+  sign_in: ["{site} asks for a sign-in", "This page needs a sign-in, and Mini checks pages without yours.", "Open it and choose Watch this page there, to use your sign-in.", "open"],
   not_a_page: ["This is a file, not a page", "This address is a file, not a page.", "Open it to look for yourself, or watch the page that links to it.", "open"],
   too_large: ["This page is too large to check", "The page is too large to check.", LOOK, "open"],
   empty: ["The page came back empty", "The page came back without any words on it.", "Mini keeps trying. Open the page to see if it works for you.", "open"],
@@ -51,6 +51,7 @@ const WORDS: Record<ProblemCode, Words> = {
   no_price: ["Mini can’t tell which price it is", "Mini doesn’t find the price, or finds more than one that could be it.", LOOK, "open"],
   no_stock: ["Mini can’t tell if it can be bought", "The page doesn’t say whether it can be bought.", LOOK, "open"],
   other_money: ["{site} shows another currency", "The shop shows its price in another currency now, so Mini can’t compare it.", LOOK, "open"],
+  no_posts: ["Mini finds no posts here", "Mini finds no list of posts on this page, and no feed.", "Mini keeps trying. Open the page to see where its posts are now.", "open"],
   model_failed: ["Your AI service did not answer", "Your AI service did not answer.", KEEPS, "again"],
 };
 /** One sentence for a person, and for an agent that tells them. */

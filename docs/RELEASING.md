@@ -41,7 +41,7 @@ Keep the downloads repository’s default branch suitable for public distributio
 
 ## Release checklist
 
-1. Select a commit whose build workflow passed. Set the workspace version and refresh Cargo.lock. Use `v<version>` for the tag.
+1. Select a commit whose build workflow passed and whose pinned Chromium is recent (`pnpm check:chromium`; people have until the day it names to install the next release). Set the workspace version and refresh Cargo.lock. Use `v<version>` for the tag.
 2. Rehearse with **Actions → release → Run workflow** on the branch. The run builds each platform, assembles the checksums and release notes, and retains them together in the private candidate artifact. The separate `windows-store-package` artifact holds either a private rehearsal MSIX or a candidate built with the reserved Partner Center identity. See [Windows Store packaging](../packaging/windows/STORE.md).
 3. Test a normal browser download and first launch on a fresh account. On macOS, open the universal DMG, drag the app into Applications and launch from Finder. Record the first-open prompt for the actual signing mode. If the OS blocks installation or launch, stop and record the release tag, OS version and warning. On a managed machine, ask IT for an approved deployment. On Windows, install as a standard user, launch from Start and exercise WebView2. On Ubuntu 24.04 x64, install the local Debian package through apt and launch from the applications menu.
 4. Create a note in the previous build, install the candidate over it, and reopen that note. On Mac, also check microphone access after the upgrade. Uninstall on each system and check the documented data-retention behavior.
