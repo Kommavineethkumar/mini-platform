@@ -2689,6 +2689,15 @@
       "handler": "worker"
     },
     {
+      "id": "agent.ready.v1",
+      "title": "Is the agent ready",
+      "description": "Whether Mini's agent has a model it can use here. Says only yes or no: not which model, provider or key.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "model": { "type": "boolean" } }, "required": ["model"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.runs.list.v1",
       "title": "List agent runs",
       "description": "Recent runs of Mini's agent with status, step count and tokens.",
