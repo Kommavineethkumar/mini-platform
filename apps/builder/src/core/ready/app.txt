@@ -169,7 +169,7 @@ function row(table, r, from) {
     box.addEventListener("change", () => tick(table, r));
     li.append(make("label", "tick-box", box));
   }
-  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", show.sub ? show.sub(r, from) : "")/*#bar*/, show.bar && bar(show.bar(r))/*#end*/);
+  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub && show.sub(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && bar(show.bar(r))/*#end*/);
   open.type = "button";
   open.dataset.key = `open ${r.id}`;
   open.addEventListener("click", () => openRecord(table, r.id));

@@ -3,8 +3,8 @@
 // apps (core/fieldRows.ts). Alt with an arrow key moves the row or the word that has the keyboard.
 import { Button, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { FieldType } from "../core/app/records";
-import { canBeOnly, canRequire, type FieldRow, type FieldWord, kindLabel, KINDS, MAX_LABEL, MAX_WORD, moved, newRow, newWord, rowProblem, withKind } from "../core/fieldRows";
+import { canBeOnly, canRequire, type FieldRow, type FieldWord, guessWork, kindLabel, KINDS, MAX_LABEL, MAX_WORD, moved, newRow, newWord, type RowKind, rowProblem, usedBy, withKind, workWords } from "../core/fieldRows";
+import { WorkedOut } from "./WorkedOut";
 import "./FieldRows.css";
 
 export interface FieldRowsProps {
@@ -20,9 +20,11 @@ export interface FieldRowsProps {
   strict?: boolean;
   /** Extra words under a row. */
   note?: (row: FieldRow) => string | undefined;
+  /** A new line may be worked out from others. With what stands under such a line: an example of it. */
+  worked?: (row: FieldRow) => string | undefined;
 }
 
-export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", max = 30, strict = false, note }: FieldRowsProps) {
+export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", max = 30, strict = false, note, worked }: FieldRowsProps) {
   const root = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -35,7 +37,8 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
     const at = place?.matches("span") ? place.querySelector<HTMLElement>("button") : place;
     next.current = null;
     if (at && at !== document.activeElement) at.focus();
-    at?.scrollIntoView?.({ block: "nearest" });
+    // How a field is worked out is seen whole, with its example.
+    (at?.closest(".bd-calc")?.closest("li") ?? at)?.scrollIntoView?.({ block: "nearest" });
   });
 
   const put = (id: string, to: (r: FieldRow) => FieldRow) => onChange(rows.map((r) => (r.id === id ? to(r) : r)));
@@ -55,7 +58,13 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
     setSaid(`${nameOf(r)} is taken away`);
     onChange(rows.filter((x) => x !== r));
   };
-  const kind = (r: FieldRow, type: FieldType) => {
+  const kind = (r: FieldRow, type: RowKind) => {
+    if (type === "worked") {
+      setOpen(new Set([...open, r.id]));
+      next.current = `side-a-${r.id}`;
+      put(r.id, (x) => guessWork(x, rows));
+      return;
+    }
     if (type === "choice") {
       setOpen(new Set([...open, r.id]));
       const to = withKind(r, type);
@@ -64,6 +73,8 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
     } else put(r.id, (x) => withKind(x, type));
   };
   const menuRow = menu ? rows.find((r) => r.id === menu.id) : undefined;
+  const user = menuRow && usedBy(menuRow, rows);
+  const staying = menuRow?.stays ?? (user && `${nameOf(user)} is worked out from it`);
   /** The menu gives the keyboard back to its button first; then the change is made, and says where the keyboard goes. */
   const closing = (act: () => void) => { setMenu(null); setTimeout(act, 0); };
 
@@ -72,7 +83,7 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
       <ul class="bd-rows-list" aria-label={label}>
         {rows.map((r, i) => {
           const wrong = strict && !r.label.trim() ? "Give it a name." : rowProblem(r, rows);
-          const kinds = r.kinds ?? KINDS.map((k) => k.type);
+          const kinds = r.kinds ?? [...KINDS.map((k) => k.type), ...(worked ? ["worked" as const] : [])];
           const all = kinds.includes(r.type) ? kinds : [r.type, ...kinds];
           const isOpen = open.has(r.id);
           return (
@@ -96,7 +107,7 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
                 {all.length > 1
                   ? (
                     <select class="inp" data-at={`kind-${r.id}`} aria-label={`Kind of ${r.label.trim() || `field ${i + 1}`}`} value={r.type}
-                      onChange={(e) => kind(r, e.currentTarget.value as FieldType)}>
+                      onChange={(e) => kind(r, e.currentTarget.value as RowKind)}>
                       {all.map((t) => <option key={t} value={t} selected={t === r.type}>{kindLabel(t)}</option>)}
                     </select>
                   )
@@ -114,6 +125,17 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
                     <Icon name="edit" size={13} />
                   </button>
                 ))}
+              {r.type === "worked" && (isOpen
+                ? <WorkedOut row={r} rows={rows} onRow={(to) => put(r.id, () => to)} focus={(at) => { next.current = at; }}
+                    onDone={() => { setOpen(new Set([...open].filter((x) => x !== r.id))); next.current = `work-${r.id}`; }} />
+                : (
+                  <button type="button" class="bd-row-words" data-at={`work-${r.id}`} aria-label={`Change how ${nameOf(r)} is worked out: ${workWords(r.work, rows)}`} title="Change how it is worked out"
+                    onClick={() => { setOpen(new Set([...open, r.id])); next.current = `side-a-${r.id}`; }}>
+                    <span class="ell">{workWords(r.work, rows)}</span>
+                    <Icon name="edit" size={13} />
+                  </button>
+                ))}
+              {r.type === "worked" && !wrong && worked?.(r) && <p class="bd-row-note" role={isOpen ? "status" : undefined}>{worked(r)}</p>}
               {(wrong || note?.(r) || r.required || r.unique) && (
                 <p id={`bd-row-${r.id}`} class={wrong ? "bd-row-wrong" : "bd-row-note"} role={wrong ? "alert" : undefined}>
                   {wrong ?? note?.(r) ?? [r.required ? "Must be filled in" : "", r.unique ? "No two the same" : ""].filter(Boolean).join(" · ")}
@@ -132,7 +154,7 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
           {canRequire(menuRow.type) && menuRow.type !== "link" && <MenuItem check={menuRow.required === true} disabled={menuRow.required === true && menuRow.stays !== undefined} onClick={() => closing(() => put(menuRow.id, ({ required, ...x }) => (required ? x : { ...x, required: true })))}>Must be filled in</MenuItem>}
           {canBeOnly(menuRow.type) && <MenuItem check={menuRow.unique === true} onClick={() => closing(() => put(menuRow.id, ({ unique, ...x }) => (unique ? x : { ...x, unique: true })))}>No two the same</MenuItem>}
           <MenuSep />
-          <MenuItem icon={removeWord(menuRow) === "Hide" ? "eyeoff" : "trash"} disabled={menuRow.stays !== undefined} {...(menuRow.stays ? { sub: menuRow.stays } : {})} onClick={() => closing(() => remove(menuRow))}>{removeWord(menuRow)}</MenuItem>
+          <MenuItem icon={removeWord(menuRow) === "Hide" ? "eyeoff" : "trash"} disabled={staying !== undefined} {...(staying ? { sub: staying } : {})} onClick={() => closing(() => remove(menuRow))}>{removeWord(menuRow)}</MenuItem>
         </Popover>
       )}
     </div>

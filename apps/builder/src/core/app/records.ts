@@ -19,6 +19,7 @@ import type { PageSaving } from "./runtime";
 import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
+import { readWork, settleWork, type Work, WORK_OPS, type WorkSide } from "./worked";
 
 /** The attribute that marks the declaration block. */
 export const TABLES_ATTR = "data-mini-tables";
@@ -66,6 +67,11 @@ export interface TableField {
   unique?: boolean;
   /** `choice`: words it had before and the ones they are now. A record that says an old one is read with the new one. */
   was?: Record<string, string>;
+  /**
+   * How it works itself out from other fields (worked.ts); `type` is then what comes of it. Never kept, never given: `work` fills it
+   * in as a record is read. Whatever sets fields has to pass one of these over.
+   */
+  works?: Work;
 }
 
 export interface TableSpec {
@@ -156,6 +162,16 @@ export function readTables(html: string): TablesRead {
       fields.push(read);
     }
     if (Object.keys(def.fields).length > RECORD_LIMITS.fields) problems.push(`The table "${given}" has too many fields: at most ${RECORD_LIMITS.fields}.`);
+    const settled = settleWork(fields);
+    for (const f of [...fields]) {
+      const got = settled.get(f.name);
+      if (!got) continue;
+      if ("type" in got) f.type = got.type;
+      else {
+        fields.splice(fields.indexOf(f), 1);
+        problems.push(workProblem(given, f.name, got.wrong, got.at));
+      }
+    }
     // What a person changed by hand (core/fieldsEdit.ts). None of it can break an app: a part that does not fit is passed over.
     const was = isObject(def.was) ? def.was : {};
     for (const f of fields) {
@@ -168,11 +184,12 @@ export function readTables(html: string): TablesRead {
     const away = new Set(Array.isArray(def.hidden) ? def.hidden : []);
     const hidden = fields.filter((f) => away.has(f.name) && f.name !== def.title);
     const seen = fields.filter((f) => !hidden.includes(f));
-    if (seen.length === 0) continue;
+    if (!seen.some((f) => !f.works)) continue;
     fields.splice(0, fields.length, ...seen);
     const wanted = typeof def.title === "string" ? def.title : "";
-    const title = fields.find((f) => f.name === wanted) ?? fields.find((f) => f.type === "text" && f.required) ?? fields.find((f) => f.type === "text") ?? fields[0];
-    if (wanted && title?.name !== wanted) problems.push(`"title" of the table "${given}" must be one of its fields.`);
+    const own = fields.filter((f) => !f.works);
+    const title = own.find((f) => f.name === wanted) ?? own.find((f) => f.type === "text" && f.required) ?? own.find((f) => f.type === "text") ?? own[0];
+    if (wanted && title?.name !== wanted) problems.push(`"title" of the table "${given}" must be one of its fields${fields.some((f) => f.name === wanted) ? ", and not one that is worked out" : ""}.`);
     const share = plain(def.share, 20);
     tables.push({
       name,
@@ -194,11 +211,23 @@ export function readTables(html: string): TablesRead {
   return { tables, problems, declared: true };
 }
 
+/** Why a worked-out field cannot be, for the model. */
+function workProblem(table: string, name: string, wrong: "gone" | "kind" | "circle" | "sides", by = ""): string {
+  const at = `"${plain(table, 40)}.${name}"`;
+  if (wrong === "circle") return by === name ? `${at} is worked out from itself. Use another field.` : `${at} and "${by}" are worked out from each other. One of them needs another field.`;
+  if (wrong === "gone") return `${at} is worked out from "${by}", which the table does not have.`;
+  return wrong === "kind" ? `${at} cannot be worked out from "${by}": plus, minus, times and divided by take numbers, days until takes dates, and joined with takes words.` : `${at} needs a field on one side at least, and "today" goes only with days until.`;
+}
+
 /** One field from its name and type, or what is wrong with it. `free`: an input of a tool (tools.ts), which may use any name. */
 export function readField(table: string, name: string, type: unknown, free = false): TableField | string {
   const at = `"${plain(table, 40)}.${plain(name, 40)}"`;
   if (!NAME_RE.test(name)) return `${at} cannot be a field name. Use letters and digits, like "followUp".`;
   if (!free && TAKEN.has(name.toLowerCase())) return `${at} is a name Mini uses itself. Choose another.`;
+  if (!free && typeof type === "string" && /^\s*worked\b/.test(type)) {
+    const works = readWork(type);
+    return works ? { name, type: "number", required: false, works } : `${at} cannot be worked out like that. Write it as "worked: price times amount", with one of ${WORK_OPS.join(", ")} between two fields, or a field and a number or today.`;
+  }
   const only = typeof type === "string" ? UNIQUE_RE.exec(type.trim()) : null;
   const m = only ? TYPE_RE.exec(`${only[1]}${only[2]}`) : typeof type === "string" ? TYPE_RE.exec(type.trim()) : null;
   const kind = m?.[1]?.toLowerCase();
@@ -241,24 +270,24 @@ export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables wi
 
 /** How the builder writes tables (prompt.ts, the system prompt). */
 export const RECORDS_BUILD_TEXT = `RECORDS (everything the person keeps several of)
-Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES.join(", ")}; "!" right after it: must be given ("text!", "link!: clients"). A choice left out is its first word. Never "!" on a time the app fills in: Mini's Agent would be asked for it, and createdAt is there. "text! unique": no two records have the same (a SKU):
+Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES.join(", ")}; "!" right after it: must be given ("text!", "link!: clients"). A choice left out is its first word. Never "!" on a time the app fills in: the Agent would be asked for it, and createdAt is there. "text! unique": no two records have the same (a SKU):
 <script type="application/json" ${TABLES_ATTR}>
 {"contacts":{"one":"contact","title":"name","fields":{"name":"text!","email":"email"}},
  "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"}}}
 </script>
 Then, in the script (not async; Mini saves it):
 - const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: id, createdAt, updatedAt and all the fields. Empty is "" for text, null for a number, date or link, [] for a list. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). null or "" clears a field that is not required; a choice keeps its word. Removing a record leaves links to it: clear or remove those too (Mini's Agent cannot remove one a "link!" points at).
-- An edit form keeps const opened = leads.get(id) as it opens and saves with leads.update(id, values, opened): what was left alone undoes no change made meanwhile.
+- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). null or "" clears a field that is not required; a choice keeps its word. Removing a record leaves links to it: clear or remove those too (the Agent cannot remove one a "link!" points at).
+- An edit form keeps const opened = leads.get(id) and saves with leads.update(id, values, opened): what was left alone undoes no change made meanwhile.
 - add and update throw an Error with a plain sentence when a value does not fit: show err.message by the form.
 - leads.onChange(render): called right after the current code, for every change, also by the Agent or a teammate. Draw from all() in it; do not call render() after a change. A form being typed in survives a redraw. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: draw some 100 rows and a button for more.
 - leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they carry demo: true and are never saved. Give those of a linked table first, with ids to link to.
 ${FILES_BUILD_TEXT}
 - Mini's Records button imports, exports and backs up: write none of that.
 ${OPEN_RECORD_BUILD_TEXT}
-- Work out totals from the records each time; never store one. Keep settings with save(), not in a table, and no records in localStorage. When another open copy of the app changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, and a word taken out of a choice stays on them; to rename or retype a field, add a new one, copy the value at start where it is empty, and keep the old declared.
+- Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". Keep settings with save(), not in a table, and no records in localStorage. When another copy of the app changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, and a word taken out of a choice stays on them; to rename or retype a field, add a new one, copy the value at start where it is empty, and keep the old declared.
 - A person can share the records with their workspace: Mini draws that line at the top or in an empty <div data-mini-team></div>. Write no sharing, sync or sign-in, and never say only this person sees them. A shared record also has addedBy (a name) and mine (true or false), undefined while private: a "Mine" filter is r.mine !== false. Declare neither.
-- mini.people() -> [{ name, me }], who uses the shared records, [] while private. For who does something, suggest these names (<input list>, <datalist>) and keep the name as text.
+- mini.people() -> [{ name, me }], who uses the shared records, [] while private. For who does something, suggest these names (<datalist>) and keep the name as text.
 - mini.comments("leads", id) -> { count, open() } or null: on a record's page, a Comment button calling open(). Mini shows the rest.`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
@@ -401,9 +430,64 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     return fits(text(v, Number.POSITIVE_INFINITY, f.type === "long"), f.type === "long" ? limits.long : limits.text);
   };
 
-  /** A record of its own for whoever asks: nothing they do to it reaches the one that is kept. */
-  const copy = (r: AppRecord): AppRecord => {
-    const out: Record<string, unknown> = { ...r };
+  /**
+   * The record with the fields that work themselves out (worked.ts) filled in; the same record when its table has none. The one place
+   * where that is done, for the page, the Agent, jobs and what is saved as a spreadsheet. Nothing here goes into what is kept.
+   */
+  const work = <R extends Record<string, unknown>>(t: Pick<TableSpec, "fields">, r: R): R => {
+    if (!t.fields.some((f) => f.works)) return r;
+    const got = new Map<string, unknown>();
+    const now = new Date();
+    const places = (n: number) => {
+      const [digits, tens] = String(n).split("e");
+      return Math.max(0, (digits?.split(".")[1] ?? "").length - Number(tens ?? 0));
+    };
+    /** 0.1 + 0.2 is 0.3: a sum has no more places than what went into it. */
+    const near = (n: number, most: number) => (most < 13 ? Number(n.toFixed(most)) : n);
+    /** What never ends (10 / 3) is rounded only as it is shown, so a sum that goes on from it stays right. */
+    const shown = (v: unknown) => {
+      if (typeof v !== "number" || Number.isInteger(v) || String(Math.abs(v)).replace(/e.*$/, "").replace(".", "").replace(/^0+/, "").length < 15) return v;
+      return Math.abs(v) >= 1 ? Number(v.toFixed(2)) : Number(v.toPrecision(4));
+    };
+    const midnight = (v: unknown) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(typeof v === "string" ? v : "");
+      return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+    };
+    const side = (s: WorkSide): unknown => {
+      if ("number" in s) return s.number;
+      if ("today" in s) return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+      const f = t.fields.find((x) => x.name === s.field);
+      return !f ? null : f.works ? of(f.name, f.works) : r[f.name];
+    };
+    const of = (name: string, { a, op, b }: Work): unknown => {
+      if (got.has(name)) return got.get(name);
+      const x = side(a);
+      const y = side(b);
+      let v: unknown = null;
+      if (op === "joined with") v = [x, y].filter((p) => !blank(p)).map((p) => String(shown(p))).join(" ");
+      else if (op === "days until") {
+        const from = midnight(x);
+        const to = midnight(y);
+        if (from !== null && to !== null) v = Math.round((to - from) / 86_400_000);
+      } else if (typeof x === "number" && typeof y === "number") {
+        const most = Math.max(places(x), places(y));
+        const n = op === "plus" ? near(x + y, most) : op === "minus" ? near(x - y, most) : op === "times" ? near(x * y, places(x) + places(y)) : x / y;
+        if (Number.isFinite(n)) v = n + 0;
+      }
+      got.set(name, v);
+      return v;
+    };
+    return { ...r, ...Object.fromEntries(t.fields.flatMap((f) => (f.works ? [[f.name, shown(of(f.name, f.works))]] : []))) };
+  };
+  /** Throws when `name` is a field that works itself out: what someone gives for it would be lost without a word. */
+  const settable = (t: TableSpec, name: string) => {
+    const f = t.fields.find((x) => x.name === name);
+    if (f?.works) throw new Error(`The ${say(f)} of ${/^[aeiou]/i.test(t.one) ? "an" : "a"} ${t.one} is worked out from its other fields, so it cannot be set.`);
+  };
+
+  /** A record of its own for whoever asks: nothing they do to it reaches the one that is kept. With `t`, what works itself out is in it. */
+  const copy = (r: AppRecord, t?: TableSpec): AppRecord => {
+    const out: Record<string, unknown> = { ...(t ? work(t, r) : r) };
     for (const k of Object.keys(out)) if (out[k] && typeof out[k] === "object") out[k] = JSON.parse(JSON.stringify(out[k]));
     return out as AppRecord;
   };
@@ -474,6 +558,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     const given = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const f of t.fields) {
+      if (f.works) continue;
       const has = Object.prototype.hasOwnProperty.call(given, f.name) && given[f.name] !== undefined;
       if (!has && from) {
         out[f.name] = from[f.name] === undefined ? empty(f) : from[f.name];
@@ -526,13 +611,14 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     const out: Record<string, unknown> = { ...r };
     for (const f of t.fields) {
       const v = out[f.name];
-      if (v === undefined) out[f.name] = empty(f);
+      if (f.works) delete out[f.name];
+      else if (v === undefined) out[f.name] = empty(f);
       else if (f.was && typeof v === "string" && typeof f.was[v] === "string") out[f.name] = f.was[v];
     }
     return { ...out, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord;
   };
 
-  return { say, text, or, same, title, pick, blank, empty, value, copy, over, holder, needed, make, id, order, read };
+  return { say, text, or, same, title, pick, blank, empty, value, work, settable, copy, over, holder, needed, make, id, order, read };
 }
 
 // ---- where records are kept --------------------------------------------------------------------------
@@ -785,7 +871,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
       /** A copy for the app, which reads a field that was taken away as one nobody filled in. */
       const copy = (r: AppRecord, t: TableSpec): AppRecord => {
-        const out = tools.copy(r) as Record<string, unknown>;
+        const out = tools.copy(r, t) as Record<string, unknown>;
         for (const f of t.hidden ?? []) out[f.name] = f.type === "choice" ? "" : tools.empty(f);
         return out as AppRecord;
       };
@@ -1025,7 +1111,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       files = makeFiles ? makeFiles(host, queue) : null;
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
-      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.map((f) => ({ name: f.name, type: f.type })) }]))).catch(() => own);
+      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type })) }]))).catch(() => own);
       // Not waited for: the app starts without it.
       if (await read(load)) void files?.sweep(cfg.tables, (name) => rows.get(name)?.values() ?? [], Date.now()).catch(() => undefined);
       // The Agent's changes to shared records (`recordManifestActions`). Mini asked the person before this is called, and
@@ -1043,13 +1129,13 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const why = tools.needed(cfg.tables, t, gone, rowsOf);
           if (why) throw new Error(why);
           await store.changeShared(t.name, gone.id, null);
-          return { removed: gone };
+          return { removed: tools.work(t, gone) };
         }
         const from = id === undefined || id === "" ? null : tools.pick(t, own, id);
         const fields = tools.make(cfg.tables, t, given, from, rowsOf, false, held.get(t.name)?.find);
         const item = (from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: now, updatedAt: now }) as AppRecord;
         await store.changeShared(t.name, item.id, item);
-        return { item };
+        return { item: tools.work(t, item) };
       });
     },
   );
@@ -1109,8 +1195,8 @@ function fieldHint(tables: readonly TableSpec[], f: TableField): string {
   return `${String(s.description)}${kind ? `: ${kind}` : ""}${f.required ? " (needed)" : ""}`;
 }
 
-/** The fields an action can set: a file is picked by the person, in the app. */
-const given = (t: TableSpec) => t.fields.filter((f) => f.type !== "file");
+/** The fields an action can set: a file is picked by the person, in the app, and some work themselves out. */
+const given = (t: TableSpec) => t.fields.filter((f) => f.type !== "file" && !f.works);
 
 /** One record as the actions answer with it. A link comes with the name of what it links to. */
 function recordSchema(t: TableSpec): Record<string, unknown> {
@@ -1338,8 +1424,9 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
     const linkedTo = Array.from(new Set(t.fields.filter((f) => f.type === "link").map((f) => String(f.table))));
     const key = (id: string) => `${cfg.prefix}${t.name}:${id}`;
     const given = (input: unknown) => (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
-    const show = (r: AppRecord, linked: Map<string, Map<string, AppRecord>>, whole: boolean) => {
-      const out: Record<string, unknown> = { id: r.id, createdAt: r.createdAt, updatedAt: r.updatedAt };
+    const show = (kept: AppRecord, linked: Map<string, Map<string, AppRecord>>, whole: boolean) => {
+      const r = tools.work(t, kept);
+      const out: Record<string, unknown> = { id: r.id, createdAt: kept.createdAt, updatedAt: kept.updatedAt };
       for (const f of t.fields) {
         const v = r[f.name];
         const file = f.type === "file" ? (v as { name?: unknown; type?: unknown; size?: unknown } | null) : null;
@@ -1364,7 +1451,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const rows = reader(ctx, shared);
       const fresh = shared ? { note: `These ${t.many} are shared with the workspace. This is how they were the last time ${cfg.app} was open on this computer.` } : {};
       const linked = await rows.linked(linkedTo);
-      const own = await rows.whole(t.name);
+      const own = (await rows.whole(t.name)).map((r) => tools.work(t, r));
       const rowsOf = (name: string) => tools.over(linked.get(name) ?? none);
       if (q.id !== undefined && q.id !== "") return { items: [show(tools.pick(t, own, q.id), linked, true)], total: 1, ...fresh };
       const find = tools.text(q.find ?? "", 200, false).toLowerCase().split(" ").filter(Boolean);
@@ -1418,7 +1505,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
 
     /** An input field this table does not have is said, not dropped: the caller may think it was kept. */
     const known = (input: Record<string, unknown>, more: string[]) => {
-      const settable = t.fields.filter((f) => f.type !== "file");
+      for (const k of Object.keys(input)) tools.settable(t, k);
+      const settable = t.fields.filter((f) => f.type !== "file" && !f.works);
       const extra = Object.keys(input).filter((k) => !more.includes(k) && !settable.some((f) => f.name === k));
       if (extra.length > 0) throw new Error(`There is no "${tools.text(extra[0], 40, false)}" on the ${t.many}. A field you can set is one of ${tools.or(settable.map((f) => f.name))}.`);
     };
@@ -1469,7 +1557,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const list = Array.isArray(q.records) ? (q.records as unknown[]) : [];
       if (list.length === 0) throw new Error(`Give the ${t.many} to bring in, as "records".`);
       if (list.length > cfg.importRows) throw new Error(`Give at most ${cfg.importRows} ${t.many} at a time, and call again for the rest.`);
-      if (q.match !== undefined && !t.fields.some((f) => f.name === q.match && f.type !== "file")) throw new Error(`"match" must be a field of the ${t.many}.`);
+      if (q.match !== undefined && !t.fields.some((f) => f.name === q.match && f.type !== "file" && !f.works)) throw new Error(`"match" must be a field of the ${t.many}.`);
       const once = typeof q.once === "string" && /^[\w-]{8,60}$/.test(q.once) ? q.once : "";
       if (q.once !== undefined && !once) throw new Error('"once" is 8 to 60 letters, digits, - or _.');
       await mayChange(ctx, t, "change");
