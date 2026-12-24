@@ -6,6 +6,7 @@ import { hopFrom } from "./hop";
 import { MiniApiError } from "@mini/sdk";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
 import { useFlipSettled } from "./flipSettled";
+import { onDevice } from "./kept";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { HOME_SHORTCUTS, KEYS } from "./shortcuts";
 import { explain, ME, type Room } from "./rooms";
@@ -35,15 +36,8 @@ const KIND_ITEMS = KINDS.map((k) => ({ value: k }));
 export const KIND_KEY = "mini.creative.newKind";
 
 function rememberedKind(): Kind {
-  try {
-    const saved = localStorage.getItem(KIND_KEY);
-    if (isKind(saved)) return saved;
-  } catch { /* storage is off: the default does the work */ }
-  return "brainstorm";
-}
-
-function rememberKind(kind: Kind) {
-  try { localStorage.setItem(KIND_KEY, kind); } catch { /* storage is off: the choice lasts this visit */ }
+  const saved = onDevice.getItem(KIND_KEY);
+  return isKind(saved) ? saved : "brainstorm";
 }
 
 /** The four kinds as one row of choices, each with its icon and word; arrow keys move the choice (one Tab stop), and the
@@ -176,10 +170,12 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, waiting, gone, onOpen, onForget, onRename }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, gone, onOpen, onForget, onRename }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
+  /** Changes when that has been read again. */
+  remembered: number;
   /** A card this person was writing in the session is not finished: new words, or an edit. */
   unfinished: boolean;
   /** Waiting for you (waitingFor.ts): what is new or waits in the session, when something does. */
@@ -221,7 +217,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, w
       setDraft((d) => d ?? { base, text });
     });
   };
-  const seen = useMemo(() => (marks ? rememberedCards(session) : undefined), [marks, session]);
+  const seen = useMemo(() => (marks ? rememberedCards(session) : undefined), [marks, session, remembered]);
   const mark = marks && <SessionMark session={session} kind={row.kind} cards={seen} when={markWhen(row, now, on)} />;
   const meta = (
     <span class="session-meta">
@@ -295,7 +291,10 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
-  const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
+  const chooseKind = (k: Kind) => { setKind(k); onDevice.setItem(KIND_KEY, k); };
+  /** Goes up when what this device remembers has come in after the list was drawn. */
+  const [remembered, setRemembered] = useState(0);
+  useEffect(() => onDevice.onArrive(() => { setKind(rememberedKind()); setRemembered((n) => n + 1); }), []);
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
   const [startingRoom, setStartingRoom] = useState<Room<SessionInfo>>();
   const busy = !!room && room === startingRoom;
@@ -611,7 +610,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} waiting={waiting.get(row.session)} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} />
+              marks={marks} remembered={remembered} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} waiting={waiting.get(row.session)} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}

@@ -23,6 +23,7 @@ import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
 import { Session } from "./Session";
+import { onDevice } from "./kept";
 import { ownerOf, UnfinishedCards, unfinishedIn, type UnfinishedKv } from "./unfinished";
 import { useSideSessions } from "./sideSessions";
 import { slideOut } from "./slide";
@@ -34,6 +35,14 @@ type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "fo
 
 /** How long a session waits for the words kept on this device before it opens without them. */
 const UNFINISHED_WAIT_MS = 1500;
+/** Turns the small choices kept on this device (kept.ts) to whoever is here now. Null when there is nothing to wait for. */
+export function openKept(): Promise<void> | null {
+  let scope: ReturnType<typeof mini.collab.scope> | undefined;
+  try { scope = mini.collab.scope(); } catch { /* no host yet, or an old one */ }
+  // A workspace that does not say who is signed in still has one set of choices on this device.
+  return onDevice.open({ person: scope?.self?.id || "me", ...(scope?.workspaceId ? { workspace: scope.workspaceId } : {}) }, unfinishedKv());
+}
+
 /** This app's storage, or nothing where it cannot keep and list words (no host yet, an old one). */
 function unfinishedKv(): UnfinishedKv | undefined {
   try {
@@ -100,7 +109,8 @@ export function App() {
     let waiting: ReturnType<typeof setTimeout> | undefined;
     let readings = 0;
     const openCards = (of: typeof scope) => {
-      const owner = ownerOf(of), reading = cards.open(owner);
+      const owner = ownerOf(of), words = cards.open(owner), choices = openKept();
+      const reading = words || choices ? Promise.all([words, choices]) : null;
       clearTimeout(waiting);
       setMine((m) => ({ person: owner?.person ?? "", ready: !reading, read: m.read + 1 }));
       if (!reading) return;
@@ -368,7 +378,8 @@ export function App() {
   };
   const listedNow = useMemo(() => aheadOn ? new Set(listSessions(list.entries, now).now.map((r) => r.session)) : new Set<string>(), [aheadOn, list.entries, now]);
   const aheadSessions = useMemo(() => new Set(ahead.aheads.map((a) => a.opening.session)), [ahead.aheads]);
-  const startingNow = <StartingNow st={ahead} inSession={open && !offer ? open.opening.session : undefined} onGo={goLive} />;
+  // Once what was already said on this device is known, so a note someone put away does not come back for a moment.
+  const startingNow = mine.ready && <StartingNow st={ahead} inSession={open && !offer ? open.opening.session : undefined} onGo={goLive} />;
 
   // The sessions as rows in Mini's sidebar (sideSessions.ts): a press opens one, the plus goes to the list with its title field ready.
   const listReady = !!index.room && list.status !== "loading" && list.status !== "closed";
@@ -396,7 +407,7 @@ export function App() {
 
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
-  if (open && opening && !offer && !mine.ready) return startingNow;
+  if (open && opening && !offer && !mine.ready) return null;
   if (open && opening && !offer) return <>{startingNow}<SessionScope.Provider value={open.scope}>
     <Session key={JSON.stringify([mine.person, open.opening.session])} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {

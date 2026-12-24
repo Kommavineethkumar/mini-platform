@@ -40,6 +40,7 @@ import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { unsentKey, type CardDraft } from "./unfinished";
+import { onDevice } from "./kept";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
@@ -133,10 +134,10 @@ export const EDIT_GONE_OFFLINE = "This card was deleted while you were offline, 
 /** Where this device keeps that a session's cards are shown with the most votes first; nothing is kept for the usual order. */
 export const orderKey = (session: string): string => `creative.order.${session}`;
 function keptOrder(session: string): Order {
-  try { return localStorage.getItem(orderKey(session)) === "votes" ? "votes" : "written"; } catch { return "written"; }
+  return onDevice.getItem(orderKey(session)) === "votes" ? "votes" : "written";
 }
 function keepOrder(session: string, order: Order) {
-  try { if (order === "votes") localStorage.setItem(orderKey(session), order); else localStorage.removeItem(orderKey(session)); } catch { /* no storage: the choice lasts this visit */ }
+  if (order === "votes") onDevice.setItem(orderKey(session), order); else onDevice.removeItem(orderKey(session));
 }
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
 
@@ -1648,7 +1649,7 @@ export const RECAP_SAID_MS = 4000;
 export const RECAP_COPIED_MS = 1500;
 /** How many recap rows come in one after the other; the rest come in with the last of them. */
 export const RECAP_STAGGER_ROWS = 6;
-/** Where the recap remembers, per session and per tab, that it already opened itself at the end. */
+/** Where the recap remembers, for each session on this device, that it already opened itself at the end. */
 export const recapShownKey = (session: string): string => `creative.recap.shown.${session}`;
 const recapShown = new Set<string>();
 
@@ -1669,10 +1670,8 @@ function firstEnd(session: string): boolean {
   const key = recapShownKey(session);
   if (recapShown.has(key)) return false;
   recapShown.add(key);
-  try {
-    if (sessionStorage.getItem(key)) return false;
-    sessionStorage.setItem(key, "1");
-  } catch { /* no storage: the set above remembers it for this page */ }
+  if (onDevice.getItem(key)) return false;
+  onDevice.setItem(key, "1");
   return true;
 }
 
@@ -3068,12 +3067,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [catchUpOn, ready, room]);
   useEffect(() => {
     if (!catchUpOn || !room) return;
-    const scope = room.scope.key;
-    const save = () => markSeen(scope, opening.session);
-    const hidden = () => { if (document.visibilityState === "hidden") save(); };
+    const scope = room.scope.key, whose = onDevice.turn;
+    // Out of sight (the window hidden, or another app in front of Creative) is away already: what comes in then was not seen,
+    // so leaving from there does not move the time on.
+    let shown = true, inFront = true;
+    const inSight = () => inFront && document.visibilityState !== "hidden";
+    const save = () => { if (shown && onDevice.turn === whose) markSeen(scope, opening.session); };
+    const look = () => { const now = inSight(); if (!now) save(); shown = now; };
+    try { inFront = mini.visible !== false; } catch { /* not hosted yet */ }
+    shown = inSight();
     addEventListener("pagehide", save);
-    document.addEventListener("visibilitychange", hidden);
-    return () => { removeEventListener("pagehide", save); document.removeEventListener("visibilitychange", hidden); save(); };
+    document.addEventListener("visibilitychange", look);
+    let off: (() => void) | undefined;
+    try { off = mini.on("visibility", (v: boolean) => { inFront = v !== false; look(); }); } catch { /* the window alone tells */ }
+    return () => { removeEventListener("pagehide", save); document.removeEventListener("visibilitychange", look); off?.(); save(); };
   }, [catchUpOn, room, opening.session]);
   // Cards that left the board since are skipped; the votes, once hidden, are no longer marked.
   const steps = useMemo(() => {
