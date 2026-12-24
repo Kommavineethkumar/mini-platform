@@ -45,12 +45,12 @@ describe("catalog", () => {
     expect(entryStatus({ ...e({ installed: true, updateAvailable: true }), blocked }, tree)).toEqual({ kind: "danger", text: "Blocked" });
     expect(entryStatus({ ...e({ installed: false }), blocked }, tree)).toBeUndefined();
     expect(entryStatus({ ...e({ installed: true }), blocked: null }, tree)?.text).toBe("Installed");
-    expect(entryByline(list[0]!, tree)).toBe("Mini · first party");
+    expect(entryByline(list[0]!, tree)).toBe("Made by Mini");
     expect(entryByline(list[1]!, tree)).toBe("Acme · org");
   });
-  it("calls an entry first party from its source, never from the publisher it declares", () => {
+  it("says an entry comes with Mini from its source, never from the publisher it declares", () => {
     expect(entryByline(e({ source: "portal:acct_1", publisher: "Mini", scopeKind: "public" }), tree)).toBe("Mini · portal");
-    expect(entryByline(e({ source: "local", publisher: "Whoever" }), tree)).toBe("Whoever · first party");
+    expect(entryByline(e({ source: "local", publisher: "Whoever" }), tree)).toBe("Whoever · comes with Mini");
   });
   it("labels a host-version block separately from a reserved name", () => {
     const scope = { kind: "workspace", id: "ws" };

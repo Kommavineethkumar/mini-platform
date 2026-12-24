@@ -164,6 +164,8 @@ describe("sidebar commands", () => {
     const until = 5000 + 3_600_000;
     const plan = planCommand(base(), "sidebar.snooze", { id: "b", until }, env);
     expect(plan.effects).toEqual([{ kind: "snoozed", id: "b", until }]);
+    // The shell snoozes several picked tabs at once and says so itself.
+    expect(planCommand(base(), "sidebar.snooze", { id: "b", until, quiet: true }, env).effects).toEqual([{ kind: "snoozed", id: "b", until, quiet: true }]);
     const s = apply(base(), ...plan.actions);
     expect(s.tabs.find((t) => t.id === "b")!.snoozedUntil).toBe(until);
     expect(s.activeId).toBe("a");

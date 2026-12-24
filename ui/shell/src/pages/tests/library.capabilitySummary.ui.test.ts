@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The same plain capability summary on every Library surface that lists permissions: the catalogue card ("Will be able to"),
+// The same plain capability summary on every Library surface that lists permissions: the catalogue card ("Access: …"),
 // the app's detail sheet and its settings page. The install review's package fingerprint comes from the host's review.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -32,14 +32,17 @@ const q = (s: string) => document.body.querySelector<HTMLElement>(s);
 
 describe("canSummary", () => {
   it("names the first three things it asks for, the ones that reach beyond the app first", () => {
-    expect(canSummary({ capabilities: CAPS })).toBe("Will be able to: Terminal, Network, Vault and 2 more.");
+    expect(canSummary({ capabilities: CAPS })).toBe("Access: terminal, network, vault and\u00a02\u00a0more");
   });
   it("lists everything when three or fewer, without a count", () => {
-    expect(canSummary({ capabilities: [{ id: "storage.kv" }, { id: "host.pty" }] })).toBe("Will be able to: Terminal, Its own storage.");
+    expect(canSummary({ capabilities: [{ id: "storage.kv" }, { id: "host.pty" }] })).toBe("Access: terminal and its own storage");
   });
   it("reads the host's catalogue shape, where the asks sit inside the manifest", () => {
-    expect(canSummary({ manifest: { capabilities: [{ id: "host.pty" }, { id: 7 }, null] } })).toBe("Will be able to: Terminal.");
+    expect(canSummary({ manifest: { capabilities: [{ id: "host.pty" }, { id: 7 }, null] } })).toBe("Access: terminal");
     expect(askedCapabilities({ manifest: { capabilities: "nope" } })).toBeUndefined();
+  });
+  it("keeps names' capitals and cuts a title at its comma, so the list and its count stay readable", () => {
+    expect(canSummary({ capabilities: [{ id: "storage.person" }, { id: "portal.api" }, { id: "model" }] })).toBe("Access: your own data, Portal and AI models");
   });
   it("says nothing when the entry lists no permissions, rather than claiming there are none", () => {
     expect(canSummary({})).toBeUndefined();
@@ -51,7 +54,7 @@ describe("the catalogue card", () => {
   it("shows the line under the summary only for an entry that lists permissions", () => {
     act(() => render(h(CatalogGrid, { entries: [entry({ capabilities: CAPS }), entry({ packageId: "dev.test.bare", name: "Bare" })], tree: undefined, onOpen() {}, onGet() {}, onUpdate() {} }), root));
     const lines = [...document.body.querySelectorAll('[data-testid="lib-can"]')];
-    expect(lines.map((l) => l.textContent)).toEqual(["Will be able to: Terminal, Network, Vault and 2 more."]);
+    expect(lines.map((l) => l.textContent)).toEqual(["Access: terminal, network, vault and\u00a02\u00a0more"]);
   });
 });
 

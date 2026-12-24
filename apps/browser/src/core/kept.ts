@@ -9,8 +9,24 @@
 // added and its address (only in `open.params`, re-checked); a highlighted page's title, the first highlight's text and
 // how many there are. Never: history, open tabs, a reader's own note beside a highlight, where a page came from, a
 // bookmark made in a private tab (`Bookmark.private`), any address that is not a plain http(s) address.
+import {
+  keptHashId as hashId,
+  keptPlain as plain,
+  keptUtf8Length as utf8Length,
+  MAX_KEPT_ADDRESS as MAX_ADDRESS,
+  parseKeptAddress as parseAddress,
+  sameKeptPage as samePage,
+  sameKeptSite as sameSite,
+  type KeptAddress as Address,
+  type KeptItem,
+  type KeptList,
+  type KeptSection,
+  type KeptSource,
+} from "@mini/sdk/kept";
 import type { Bookmark, BookmarksState } from "./types";
 import { inReadingOrder, quoteOf, type Highlight, type HighlightPart } from "./highlights";
+
+export { MAX_ADDRESS, parseAddress, plain, samePage, sameSite, type Address, type KeptItem, type KeptList, type KeptSection, type KeptSource };
 
 // ---------------------------------------------------------------- limits (the spec's)
 
@@ -25,110 +41,6 @@ export const SITE_CAP = 5;
 /** The Browser's main view: `{ url }` opens that address (or shows the tab already on it), as any app's hand-off does. */
 export const KEPT_VIEW = "main";
 
-export interface KeptSource { id: string; label: string; icon?: string; count?: number; private?: boolean }
-export interface KeptItem {
-  id: string; source: string; title: string; snippet?: string; badge?: string; scope?: string;
-  updatedAt?: number; pinned?: boolean; open: { view: string; params?: Record<string, unknown> };
-}
-export interface KeptList { sources: KeptSource[]; items: KeptItem[]; total?: number; nextCursor?: string }
-export interface KeptSection { id: string; label: string; total: number; items: KeptItem[] }
-
-// ---------------------------------------------------------------- addresses (Notes' rules)
-
-/** A web address taken apart for comparing (the same fields and rules as Notes' `Address`). */
-export interface Address {
-  /** `scheme://host[:port]`, lower case, default port dropped. */
-  origin: string;
-  /** The path, `/` when empty, no trailing slash otherwise, percent escapes in upper case. Case is kept. */
-  path: string;
-  /** `origin + path`. */
-  key: string;
-  /** The query with tracking parameters dropped and the rest sorted; "" for none. */
-  query: string;
-  /** The host alone, lower case, no port. */
-  host: string;
-  /** `host[:port]` as shown: no scheme, no default port. */
-  authority: string;
-}
-
-export const MAX_ADDRESS = 2048;
-const TRACKING = /^(utm_[a-z0-9_]*|fbclid|gclid|msclkid|mc_cid|mc_eid)$/i;
-const DEFAULT_PORT: Readonly<Record<string, string>> = { http: "80", https: "443" };
-
-const normalQuery = (raw: string) => raw.split("&").filter((p) => p && !TRACKING.test(p.split("=")[0] ?? "")).sort().join("&");
-
-/**
- * An http(s) address, normalised as Notes does: scheme and host lower case, a default port (80, 443) and a trailing dot on
- * the host dropped, an empty path read as `/`, trailing slashes dropped, percent escapes upper-cased (`%28`/`%29` read as
- * parentheses), the fragment dropped. Null for anything else: another scheme (javascript:, data:, file:, mini:), user info
- * (`https://github.com@evil.example/`), white space, control characters or a backslash, no host, a port that is not a
- * number, or more than `MAX_ADDRESS` characters. `www.` is another host and http another origin than https.
- */
-export function parseAddress(raw: unknown): Address | null {
-  if (typeof raw !== "string") return null;
-  const s = raw.trim();
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  if (!s || s.length > MAX_ADDRESS || /[\s\u0000-\u001f\u007f-\u009f\\]/.test(s)) return null;
-  const m = /^(https?):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#.*)?$/i.exec(s);
-  if (!m) return null;
-  const scheme = (m[1] ?? "").toLowerCase();
-  const raw2 = m[2] ?? "";
-  if (!raw2 || raw2.includes("@")) return null;
-  let host = raw2;
-  let port = "";
-  const v6 = raw2.startsWith("[");
-  if (v6 && !raw2.includes("]")) return null;
-  const colon = v6 ? raw2.indexOf("]:") + 1 : raw2.lastIndexOf(":");
-  if (colon > 0) { host = raw2.slice(0, colon); port = raw2.slice(colon + 1); }
-  if (!/^\d{0,5}$/.test(port)) return null;
-  host = host.toLowerCase().replace(/\.$/, "");
-  if (!host || (!v6 && !/^[^\s:/?#[\]@]+$/.test(host))) return null;
-  port = port.replace(/^0+(?=\d)/, "");
-  const authority = `${host}${port && port !== DEFAULT_PORT[scheme] ? `:${port}` : ""}`;
-  const origin = `${scheme}://${authority}`;
-  const path = (m[3] || "/").replace(/\/+$/, "").replace(/%[0-9a-f]{2}/gi, (e) => (/^%2[89]$/.test(e) ? (e === "%28" ? "(" : ")") : e.toUpperCase())) || "/";
-  return { origin, path, key: origin + path, query: normalQuery(m[4] ?? ""), host, authority };
-}
-
-/**
- * The same page: equal origin and path (after `parseAddress`), and the query equal (tracking parameters aside, in any
- * order) or absent on either side. The fragment never counts. So `/watch?v=a` and `/watch?v=b` are two pages, and `/watch`
- * is the same page as either. A host is never matched by substring: `github.com.evil.example` is another host, and an
- * address inside a query (`evil.example/?u=https://github.com/x`) is that page's query, nothing more.
- */
-export function samePage(a: Address, b: Address): boolean {
-  return a.key === b.key && (!a.query || !b.query || a.query === b.query);
-}
-
-/** The same site: equal origin (scheme, host and port after `parseAddress`). */
-export const sameSite = (a: Address, b: Address): boolean => a.origin === b.origin;
-
-// ---------------------------------------------------------------- plain text
-
-/** Plain text on one line: control and direction-override characters out, white space folded, cut to `max` with "…". */
-export function plain(v: unknown, max: number): string {
-  if (typeof v !== "string") return "";
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
-  if (t.length <= max) return t;
-  let cut = t.slice(0, max - 1);
-  if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
-  return `${cut.trimEnd()}…`;
-}
-
-/** How many bytes `s` takes as UTF-8 (QuickJS has no TextEncoder). */
-function utf8Length(s: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
-    else n += 3;
-  }
-  return n;
-}
-
 /**
  * Where a row opens: the Browser's main view with the stored address, only when it is a plain http(s) address
  * (`parseAddress`) and the params fit the spec's 1 KB. Null otherwise, and the row is left out.
@@ -137,17 +49,6 @@ export function openAt(url: string): KeptItem["open"] | null {
   if (!/^https?:\/\//i.test(url) || !parseAddress(url)) return null;
   const params = { url };
   return utf8Length(JSON.stringify(params)) <= KEPT_LIMITS.params ? { view: KEPT_VIEW, params } : null;
-}
-
-/** A stable id from text (two FNV-1a passes, 16 hex digits). */
-function hashId(s: string): string {
-  let a = 0x811c9dc5, b = 0x01000193 ^ s.length;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    a = Math.imul(a ^ c, 0x01000193) >>> 0;
-    b = Math.imul(b ^ c ^ (i & 0xff), 0x01000193) >>> 0;
-  }
-  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;

@@ -68,7 +68,7 @@ it("confirms only what stays lit when a tile is switched off", async () => {
   const after = document.body.querySelector<HTMLElement>('[data-cap="host.pty"]')!;
   expect(after.dataset.state).toBe("off");
   expect(after.getAttribute("aria-pressed")).toBe("false");
-  const install = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Install for Just me")!;
+  const install = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Install for just me")!;
   await act(async () => { install.click(); });
   await flush();
   expect(confirm).toHaveBeenCalledWith("rev_1", ["storage.kv", "net.fetch"]);
@@ -101,14 +101,14 @@ it("ends a fresh install on a ready screen that says what it can reach, and clos
   labTouch.value = true;
   vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term", scope: { kind: "user" }, manifest: { name: "Terminal Buddy", capabilities: [] } } as never });
   const { onDone, toast } = await openWith(review);
-  expect(document.body.textContent).not.toContain("Installs for Just me");
-  await act(async () => { button("Install for Just me")!.click(); });
+  expect(document.body.textContent).not.toContain("Installs for just me");
+  await act(async () => { button("Install for just me")!.click(); });
   await flush();
   expect(toast).toHaveBeenCalledWith("Terminal Buddy installed");
   expect(onDone).not.toHaveBeenCalled();
   const ready = document.body.querySelector('[data-testid="install-ready"]')!;
   expect(document.body.textContent).toContain("Terminal Buddy is ready");
-  expect(document.body.textContent).toContain("Installed for Just me.");
+  expect(document.body.textContent).toContain("Installed for just me.");
   expect(ready.textContent).toContain("It can reach its own storage, Terminal and Network. Nothing else.");
   // Not in the shell's app list yet: no Open button, only Done.
   expect(button("Open Terminal Buddy")).toBeUndefined();
@@ -133,7 +133,7 @@ it("warns that a file's publisher is not verified and asks to Install anyway (LI
   expect(warn.textContent).toContain("Mini can't check who made this file");
   expect(document.body.textContent).toContain("From a file · publisher not verified");
   expect(document.body.textContent).toContain("Lantern Tools (not verified)");
-  expect(button("Install for Just me")).toBeUndefined();
+  expect(button("Install for just me")).toBeUndefined();
   // Nothing installs until the press.
   expect(confirm).not.toHaveBeenCalled();
   await act(async () => { button("Install anyway")!.click(); });
@@ -240,7 +240,8 @@ it("shows the package fingerprint the host computed, and nothing when it sent no
   review.sha256 = sha256;
   await openReview();
   const line = document.body.querySelector<HTMLElement>('[data-testid="package-sha256"]');
-  expect(line?.textContent).toBe("Package fingerprint (SHA-256) abababababababab…");
-  expect(line?.title).toBe(sha256);
+  expect(line?.textContent).toBe(`Package fingerprint (SHA-256) ${sha256}`);
+  // It is one press away, under Technical details.
+  expect(line?.closest("details")?.open).toBe(false);
   delete review.sha256;
 });

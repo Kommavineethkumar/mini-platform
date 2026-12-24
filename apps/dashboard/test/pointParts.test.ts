@@ -26,7 +26,8 @@ describe("the Dashboard's part map", () => {
     expect(isPointPartId("needs-you")).toBe(true);
     expect(parsePointPartDef(def)).toEqual(def);
     expect(def).toEqual({ label: "Needs you", section: "settings", row: "inlineApprovals" });
-    expect([...keys].filter((k) => k !== def.row)).toEqual([]);
+    // The Dashboard's own Labs switches are reached from Settings › Labs, not by pointing.
+    expect([...keys].filter((k) => k !== def.row && !k.startsWith("labs"))).toEqual([]);
     expect(NEEDS_YOU_REGION).toEqual({ "data-mini-region": "needs-you", "data-mini-region-label": "Needs you" });
   });
 

@@ -5,9 +5,12 @@
 # Windows batch files keep their CRLF bytes exactly as committed.
 *.cmd -text
 *.bat -text
+# So does the text file in the portable ZIP, for Notepad.
+packaging/windows/README.txt -text
 
 # Never touch binary files.
 *.png binary
+*.bmp binary
 *.jpg binary
 *.jpeg binary
 *.gif binary

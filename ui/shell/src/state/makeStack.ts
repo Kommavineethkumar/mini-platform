@@ -40,9 +40,12 @@ export const makeStackAsk = signal<MakeStackAsk | null>(null);
 /** Can a row be picked for a stack (and so offer "Make a stack…"). */
 export const canStack = (e: SbEntry | null | undefined): e is SbEntry => stackableTab(e);
 
+/** Rows as the sidebar lists them: by the position their app gives them. The entries themselves come in the order they last changed. */
+export const inOrder = (rows: readonly SbEntry[]): SbEntry[] => [...rows].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
 /** The picked rows that can go in a stack, in the sidebar's order. */
 export function pickedTabs(list: readonly SbEntry[], picked: ReadonlySet<string>): SbEntry[] {
-  return list.filter((e) => picked.has(keyOf(e)) && canStack(e));
+  return inOrder(list.filter((e) => picked.has(keyOf(e)) && canStack(e)));
 }
 
 /**

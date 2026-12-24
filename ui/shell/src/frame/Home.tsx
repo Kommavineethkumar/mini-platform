@@ -25,6 +25,7 @@ import type { SbEntry } from "../state/sidebarModel";
 import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/resumeModel";
 import { appName, entries, now, wireSidebar } from "../state/sidebar";
 import { agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
+import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeSection } from "./HomeSection";
 import { MiseCard } from "./MiseCard";
@@ -47,16 +48,20 @@ function openHere(column: number, appId: string, viewId?: string, params?: unkno
 
 /**
  * Asks the Agent what was typed, in this pane; an Agent already on screen takes it where it is. The words go with the open, as
- * the command bar's do, and `openView` hands them to a view that is already running: sending them again would ask twice.
+ * the command bar's do (`askAgent`, frame/commands.ts), and `openView` hands them to a view that is already running: sending them
+ * again would ask Mini's Agent twice. Another agent app may know only `palette.ask`.
  */
 function askHere(column: number, text: string): boolean {
   const agent = agentApp.peek();
   if (!agent) return false;
   const shown = columns(layout.peek()).some((c) => c.appId === agent.id);
-  return openView({
+  const id = openView({
     appId: agent.id, params: { prompt: text, source: "palette" },
     ...(shown ? { placement: "beside" as const } : { slot: "pane" as const, placement: "replace" as const, column }),
-  }) !== null;
+  });
+  if (id === null) return false;
+  if (agent.id !== "dev.mini.agent") for (const f of framesOf(agent.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
+  return true;
 }
 
 /** A plain letter, number or mark: not a chord, Space (it scrolls), or a key something else has used. */

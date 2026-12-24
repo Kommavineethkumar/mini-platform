@@ -63,7 +63,7 @@ export const QUIET_HINT = "Goes by the last edit or move. Comments do not count 
  * "Gone quiet" beside the board's quick filters, which add up: `byQuick` is what they keep of `tasks`. `quiet` null: not on.
  * The order of `tasks` is kept.
  */
-export function applyQuiet(tasks: Task[], byQuick: Task[], anyQuick: boolean, quiet: ReadonlyMap<string, number> | null): Task[] {
+export function applyQuiet(tasks: Task[], byQuick: Task[], anyQuick: boolean, quiet: ReadonlyMap<string, unknown> | null): Task[] {
   if (!quiet) return byQuick;
   const kept = new Set(anyQuick ? byQuick : []);
   return tasks.filter((t) => kept.has(t) || quiet.has(t.id));

@@ -6,8 +6,8 @@ import { addedLines, askedOf, confirmCopy, needsConsent, updateAllNote, updateAl
 describe("the Confirm step (LIB-03)", () => {
   it("names the app, version and scope, and installs at once when it asks for nothing to allow", () => {
     const c = confirmCopy({ name: "Terminal Buddy", version: "0.9.2", where: "Just me", asks: [{ id: "storage.kv" }, { id: "notify" }] });
-    expect(c.line).toBe("Install Terminal Buddy 0.9.2 for Just me.");
-    expect(c.button).toBe("Install for Just me");
+    expect(c.line).toBe("Install Terminal Buddy 0.9.2 for just me.");
+    expect(c.button).toBe("Install for just me");
   });
   it("says a review follows when it asks for something to allow, and only continues", () => {
     const c = confirmCopy({ name: "Terminal Buddy", version: "0.9.2", where: "Just me", asks: [{ id: "host.pty" }] });

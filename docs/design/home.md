@@ -36,7 +36,7 @@ The cards other labs put on the start page (Seasons, Mise en place, The next thi
 * **There is always a way to it.** "Home" in the command bar puts the panes out of sight, as when another app opens over them, so
   everything stays open; the focus goes to the question, and Undo layout change brings the panes back.
 * **A question is asked once.** The words travel with the open (`openView` hands them to an Agent that is already running) and leave
-  the layout once the Agent has them (`state/spentParams.ts`), so a restart or a press on Pick up never sends them again.
+  the layout once the Agent has them (`state/agentHandoff.ts`), so a restart or a press on Pick up never sends them again.
 * **Tokens only,** so every theme, material and contrast setting carries it. The one ornament, the light of the hour, is the lab's.
 
 ## Why it looks like this

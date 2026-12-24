@@ -19,6 +19,7 @@ import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimComman
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
+import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
 import { SPLIT_ADD_COMMANDS, SPLIT_ADD_PALETTE_COMMANDS } from "./splitAddCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
@@ -55,7 +56,7 @@ import { LAYOUT_MODES, surfaceAppFor, type LayoutMode } from "../state/layoutMod
 import { questionDecision, requestFromApp, type QuestionAnswerMsg } from "../state/bridgeMsg";
 import { api, explain } from "../api/client";
 import { refusalWords } from "../state/refusalWords";
-import { handleCentrally, post, type FrameCtx } from "./bridge";
+import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
 import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
 import { canOpenAsApp, openAsApp } from "../state/fledge";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
@@ -307,6 +308,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...SPLIT_ADD_COMMANDS,
   // Moving between the open apps (frame/openAppsCommands.ts).
   ...OPEN_APPS_COMMANDS,
+  // Into the sidebar with the keyboard, and back (frame/sidebarKey.ts).
+  ...SIDEBAR_KEY_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -438,6 +441,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...BESIDE_PALETTE_COMMANDS,
   ...SPLIT_ADD_PALETTE_COMMANDS,
   ...OPEN_APPS_PALETTE_COMMANDS,
+  ...SIDEBAR_KEY_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,
@@ -596,6 +600,17 @@ export async function answerFromApp(ctx: FrameCtx, msg: QuestionAnswerMsg): Prom
 handleCentrally("request.review", (ctx, msg) => { void reviewFromApp(ctx, msg); });
 handleCentrally("question.answer", (ctx, msg) => { void answerFromApp(ctx, msg); });
 
+/** Ask the agent app a question from the bar: in its view beside what is open, once. */
+export function askAgent(text: string): boolean {
+  const ag = agentApp.value;
+  if (!ag) { toast("Install an agent app to ask it things.", { icon: "agent" }); return false; }
+  openView({ appId: ag.id, params: { prompt: text, source: "palette" }, placement: "beside" });
+  // An open view has the question from `openView` (`view.params`). Handing it to Mini's Agent a second time asked it twice, and
+  // once more in every other Agent view. Another agent app may know only `palette.ask`.
+  if (ag.id !== "dev.mini.agent") for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
+  return true;
+}
+
 /** Execute an item dispatched from the standalone global floating palette inside the main shell window. */
 export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   const kind = typeof payload.kind === "string" ? payload.kind : "";
@@ -621,9 +636,7 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     return;
   }
   if (kind === "agent" && typeof payload.text === "string") {
-    const ag = agentApp.value;
-    if (!ag) { toast("Install an agent app to ask it things.", { icon: "agent" }); return; }
-    openView({ appId: ag.id, params: { prompt: payload.text, source: "palette" }, placement: "beside" });
+    askAgent(payload.text);
     return;
   }
   if (kind === "action" && typeof payload.actionId === "string") {

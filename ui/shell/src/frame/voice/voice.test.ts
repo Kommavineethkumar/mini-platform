@@ -334,3 +334,11 @@ describe("the system-wide shortcut registration", () => {
     expect(globalShortcut.value).toBe(once);
   });
 });
+
+describe("the Mic in use chip while Voice owns the band", () => {
+  it("sits where the app is told to keep free", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(new URL("./voice.css", import.meta.url), "utf8");
+    expect(css).toContain(`.vi-host:not([data-mode="rest"]) .vi-mic { right: ${MIC_CHIP.right}px; }`);
+  });
+});
