@@ -3,8 +3,7 @@
 // added. Pure.
 import { type Brought, type Item, type Left, type LeftReason, type Lost, type LostKind, TOOL_NAMES } from "./bringBasket";
 import { guessPlace, NOWHERE, type Places } from "./bringStatus";
-import { columnWords } from "./bringTable";
-import { count, fitLabels, LABEL_MAX, listed, tasksWord } from "./bringText";
+import { columnWords, count, fitLabels, LABEL_MAX, listed, tasksWord } from "./bringText";
 import { visibleFields } from "./core";
 import type { Board, FieldDef, FieldValues } from "./core";
 
@@ -83,14 +82,14 @@ export function cardsOf(b: Brought, t: Target, c: PlanChoices): { cards: NewCard
 }
 
 export interface Plan { add: NewCard[]; known: number; left: Left[] }
-/** What is new here. `fits` says whether the board still has room for one more; the first that does not fit ends the list. */
-export function planOf(cards: readonly NewCard[], left: readonly Left[], known: (card: NewCard) => boolean, fits: (card: NewCard) => boolean = () => true): Plan {
+/** What is new here. `fits` says whether there is still room for one more; the first that does not fit ends the list, for the reason in `over`. */
+export function planOf(cards: readonly NewCard[], left: readonly Left[], known: (card: NewCard) => boolean, fits: (card: NewCard) => boolean = () => true, over: LeftReason = "full"): Plan {
   const plan: Plan = { add: [], known: 0, left: [...left] };
   let full = false;
   for (const card of cards) {
     if (known(card)) { plan.known++; continue; }
     full ||= !fits(card);
-    if (full) plan.left.push({ title: card.title, reason: "full" });
+    if (full) plan.left.push({ title: card.title, reason: over });
     else plan.add.push(card);
   }
   return plan;
@@ -101,7 +100,7 @@ export function planOf(cards: readonly NewCard[], left: readonly Left[], known: 
 const REASONS: Record<LeftReason, readonly [one: string, many: string]> = {
   untitled: ["has no name", "have no name"], twice: ["is in the file twice", "are in the file twice"], pull: ["is a pull request", "are pull requests"],
   archived: ["is archived", "are archived"], list: ["is in a list that is left out", "are in lists that are left out"],
-  full: ["does not fit on this board", "do not fit on this board"],
+  full: ["does not fit on this board", "do not fit on this board"], later: ["waits until you import the file again", "wait until you import the file again"],
 };
 /** "3 are archived." for each reason, the most tasks first. */
 export function leftWords(left: readonly Left[]): string[] {

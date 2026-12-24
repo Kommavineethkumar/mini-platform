@@ -5,7 +5,7 @@
 import { columnKey, type CsvTable, readTable, unguard } from "@mini/bring/csv";
 import { Basket, type Brought, ITEMS_MAX, type ReadChoices, some, type Step, type TableRole, type TableRoles, type Tool } from "./bringBasket";
 import { type DayRules, dayOrder, readDay } from "./bringDates";
-import { listed, oneLine, webAddress } from "./bringText";
+import { oneLine, webAddress } from "./bringText";
 import { DONE_WORDS, guessKind } from "./bringStatus";
 import { ID_COLUMN, splitLabels } from "./bringExport";
 
@@ -165,6 +165,3 @@ export function tableTasks(raw: string, fileName: string, c: ReadChoices): Broug
   b.out.columnsLeft = [...new Set(unread)];
   return finish(b.out);
 }
-
-/** "Estimate, Sprint and 3 more". */
-export const columnWords = (names: readonly string[]): string => (names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : listed(names));

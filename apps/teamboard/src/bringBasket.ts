@@ -34,7 +34,7 @@ export interface Item {
   labels: string[];
   lost: Lost;
 }
-export type LeftReason = "untitled" | "twice" | "pull" | "archived" | "list" | "full";
+export type LeftReason = "untitled" | "twice" | "pull" | "archived" | "list" | "full" | "later";
 export interface Left { title: string; reason: LeftReason }
 
 /** Which column of a table is what; -1 for none. */

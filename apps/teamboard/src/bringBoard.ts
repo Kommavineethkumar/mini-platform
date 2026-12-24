@@ -7,6 +7,8 @@ import { type PersonalImport, type PersonalState, makeTask, taskId } from "./per
 
 /** The writer of an imported task: not the person's own words, so one of their bots starts on it only when they say so. */
 export const IMPORT_WRITER = "external:Imported file";
+/** The same on a shared board: the portal is told that Board made it and not the person's own hand. */
+export const IMPORT_VIA = "dev.mini.teamboard";
 /** A value in storage holds 1 MB, and the whole board is one. An import leaves room to go on working. */
 export const BOARD_BYTES = 900_000;
 export const BOARD_TASKS = 2_000;

@@ -3,7 +3,7 @@
 import { FileRefusal } from "@mini/bring/text";
 import type { Brought } from "./bringBasket";
 import { importInto, planOnBoard, takeBack } from "./bringBoard";
-import { boardCsv } from "./bringExport";
+import { boardCsv, exportName } from "./bringExport";
 import { addWords, cardsOf, fromWords, groupsOf, knownWords, leftWords, otherWords, type Plan, type PlanChoices, sourceWords, takenBackWords, targetOf, type Target } from "./bringPlan";
 import { readTasks } from "./bringRead";
 import { NOWHERE } from "./bringStatus";
@@ -75,7 +75,6 @@ export async function undoImport(change: ChangeBoard, id: unknown): Promise<{ re
   return { removed: r.removed, kept: r.kept, message: takenBackWords(r, r.from) };
 }
 
-export const exportName = (d: Pick<BoardData, "board">): string => d.board.project?.name ?? d.board.workspace?.name ?? "My board";
 export function exportOut(d: BoardData, milestones: readonly Milestone[], file: (name: string) => string): ExportOut {
   return { name: file(exportName(d)), csv: boardCsv(d, milestones), tasks: d.tasks.length };
 }

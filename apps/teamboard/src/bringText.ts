@@ -64,3 +64,6 @@ export const tasksWord = (n: number): string => count(n, "task", "tasks");
 /** "a", "a and b", "a, b and c". */
 export const listed = (words: readonly string[]): string =>
   words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1] ?? ""}`;
+
+/** "Estimate, Sprint and 3 more". */
+export const columnWords = (names: readonly string[]): string => (names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : listed(names));

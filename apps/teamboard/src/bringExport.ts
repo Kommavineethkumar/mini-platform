@@ -37,3 +37,6 @@ export function boardCsv(d: Pick<BoardData, "board" | "tasks" | "people">, miles
   }));
   return toCsv([[...FIRST, ...defs.map((f) => f.name), ...LAST], ...rows]);
 }
+
+/** What the file is called: the project, else the workspace. */
+export const exportName = (d: Pick<BoardData, "board">): string => d.board.project?.name ?? d.board.workspace?.name ?? "My board";
