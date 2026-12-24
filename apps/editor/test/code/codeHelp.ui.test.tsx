@@ -206,7 +206,7 @@ it("says whose TypeScript a yes would run", async () => {
   await act(async () => { render(null, root); }); root.remove();
   files["node_modules/typescript/package.json"] = '{"name":"typescript","version":"5.9.3"}';
   await mount(); await open("main.ts");
-  await vi.waitFor(() => expect(root.querySelector(".ed-code-ask")?.textContent).toContain("runs this project's own TypeScript"), slow);
+  await vi.waitFor(() => expect(root.querySelector(".ed-code-ask")?.textContent).toContain("runs the project's own copy of TypeScript"), slow);
 }, 20_000);
 
 it("leaves the line being written alone for longer than the rest", async () => {

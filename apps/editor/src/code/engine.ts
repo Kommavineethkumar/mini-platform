@@ -418,6 +418,8 @@ function together(list: readonly { d: Diagnostic; p: Problem }[]): Problem[] {
   }
   return [...at.values()];
 }
+/** This text first, then the project's other files, then what is outside it. */
+const far = (n: Note): number => (n.from !== undefined ? 0 : n.path ? 1 : 2);
 function notesOf(d: Diagnostic, doc: Text, path: string): Note[] {
   const seen = new Set<string>();
   return (d.related ?? []).flatMap(({ place, message }) => {
@@ -425,7 +427,7 @@ function notesOf(d: Diagnostic, doc: Text, path: string): Note[] {
     if (seen.has(key)) return [];
     seen.add(key);
     return [{ words, line: from.line + 1, col: from.col + 1, ...(place.path === path ? { from: offsetIn(doc, from) } : { path: place.path, file: basename(place.path ?? place.abs) }) }];
-  });
+  }).sort((a, b) => far(a) - far(b));
 }
 export function problemOf(server: LanguageServer, d: Diagnostic, doc: Text, path = ""): Problem {
   let { from, to } = rangeIn(doc, d.range);

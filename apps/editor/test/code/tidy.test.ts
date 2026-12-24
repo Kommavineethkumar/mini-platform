@@ -15,6 +15,7 @@ it("a type without how it was imported, and documentation with plain headings", 
   const docs = "Adds up.\n\n*@param* `order` — The order.\n\n*@param* `rate` — A share, so `0.2`.\n\n*@returns* — The total.\n\n*@example*\n```ts\n*@param* stays\n```";
   expect(tidyDocs(docs)).toBe("Adds up.\n\n#### Takes\n\n- `order`: The order.\n- `rate`: A share, so `0.2`.\n\n#### Gives back\n\nThe total.\n\n#### Example\n\n```ts\n*@param* stays\n```");
   expect(tidyDocs("*@typeParam* `T` — A thing")).toBe("#### Type param\n\n`T` A thing");
+  expect(tidyDocs("*@param* `a`\nIf a is less,\nmore.\n\n*@param* `b`")).toBe("#### Takes\n\n- `a`: \nIf a is less,\nmore.\n- `b`");
   expect(tidyDocs("Plain *words* stay.")).toBe("Plain *words* stay.");
 });
 
@@ -67,6 +68,8 @@ it("reads the places of a mistake, and tells rust-analyzer's copy of one from a 
   expect(readDiagnostic({ range, message: "x", relatedInformation: rel("value moved here") }, folder)?.related).toEqual([{ place: { path: "a.rs", abs: "/w/a.rs", range: { from: { line: 1, col: 2 }, to: { line: 1, col: 3 } } }, message: "value moved here" }]);
   expect(pointsBack(folder, { range, message: "value moved here", relatedInformation: rel("original diagnostic") })?.path).toBe("a.rs");
   expect(pointsBack(folder, { range, message: "x", relatedInformation: rel("value moved here") })).toBeNull();
+  expect(pointsBack(folder, { range, message: "x", relatedInformation: rel("Exact error occurred here") })?.path).toBe("a.rs");
+  expect(readDiagnostic({ range, message: "x", relatedInformation: rel("Actual error occurred here") }, folder)?.related).toBeUndefined();
 });
 
 it("marks TypeScript's names that are in every file, but no keyword", () => {

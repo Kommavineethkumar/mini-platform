@@ -10,7 +10,9 @@ which program to start. Research: `docs/research/ide-language-packs.md`.
   help for this folder?", naming the program and saying that it reads the folder and can run parts of the project (build
   scripts, plugins). The yes is kept per workspace and per program in the Editor's own storage, and can be taken back.
 - **Nothing downloads.** Only a program already on the computer is used. When there is none, the Editor says which one is
-  missing and can put the install command in Terminal, typed but not run.
+  missing and can put the install command in Terminal, typed but not run (`open.terminal` with `command`). rustup's stand-in for a
+  tool that is not installed is told from the tool before anything is asked: `host.service` `probe` reads rustup's own files
+  (`absent: true`) and runs nothing.
 - **Plain words first, exact words behind.** The program's own message is always one glance away: this is for people who
   write code too.
 - **No new powers for agents.** Errors reach the Agent only when the person presses Explain or Fix, through the existing
@@ -30,7 +32,7 @@ which program to start. Research: `docs/research/ide-language-packs.md`.
 | Life of the programs, the open texts, places in the text | `apps/editor/src/code/engine.ts` (`CodeEngine`, no screen) |
 | The Editor's side of it | `apps/editor/src/code/useCodeHelp.ts`; all but this file is one lazy chunk (`lazyCode.ts`) |
 | Marks, hover, suggestions in the text | `problems/problemsField.ts` (shared) and `apps/editor/src/code/codeField.ts` |
-| Plain words | `apps/editor/src/code/words.ts` |
+| Plain words for messages; types, documentation and repairs' names made easier to read | `apps/editor/src/code/words.ts`; `tidy.ts` |
 
 ## Host additions
 
@@ -100,7 +102,15 @@ interface CodeClient {
   repairs, one stop; the run keeps its number in the margin and its row in the results. One card is open at a time.
 - **Beside Go to where a name is defined** (`src/names`). F12, F2 and ⌘T are that lab's. While the program is ready its hover is
   the only card the pointer gets, also with ⌘ held; the cards of the two labs asked for from the keyboard take each other's place.
-- **The status bar in a narrow pane.** Indentation, language and line count go first; next to a count, a branch, a run or Back the
-  state is its icon alone, unless it stopped; then the count of changes, and last the caret's place while a run has something to say.
+- **The status bar.** The state is the last thing in it, so it stays where it is: the sign for code with a full dot (ready), a ring
+  (at work) or a "!" (stopped), and in words where there is room. In a narrow pane indentation, language and line count go first; then the count of changes, and last the caret's place while a run has something to say.
+- **One card for one place.** Messages of the same source about the same range are one problem. Places that belong to it (`related`) stand
+  in its card, each a press to go there; rust-analyzer's copies of them as hints are dropped. The preferred repair leads, one more stands
+  beside it, and "all of them" is only offered when it changes more than this one (`arrange` in `problems/list.ts`).
+- **What is counted.** Errors and warnings. Unused code only when the project makes it an error, and then it is underlined too.
+- **What a yes says.** The question names the program and what runs: for TypeScript the project's own copy when the folder has one at its
+  top, as the program itself looks for it, else the one on this computer.
+- **Suggestions.** Names that are there in every file (`far` in `servers.ts`, by the program's own sorting) come last, and with up to three
+  letters only those that begin with them are shown.
 - **Checks.** `apps/editor/test/code/`: a pretend program, the real ones where they are installed, and a real Mini host with
   `MINI_E2E_BINARY` and `MINI_E2E_PACKAGES` set (`realHost.test.ts`).

@@ -3,7 +3,7 @@
 import { basename, dirname, extname } from "../paths";
 
 export interface Command { command: string; args: string[] }
-/** `short` ends "It marks mistakes as you type"; `rest` is the sentence after "<program> on this computer reads the files in this folder." */
+/** `short` ends "It marks mistakes as you type"; `rest` is the sentence after "The program <name> reads the files in this folder." */
 export interface Runs { short: string; rest: string }
 export interface LanguageServer {
   id: string;
@@ -56,7 +56,7 @@ export const SERVERS: LanguageServer[] = [
       at: ["node_modules/typescript/package.json", ".vscode/pnpify/typescript/package.json", ".yarn/sdks/typescript/package.json", ".pnpm/sdks/typescript/package.json"], below: 7,
       runs: { short: " and runs this project's own TypeScript.", rest: "It runs the project's own copy of TypeScript and any plugins its settings name, so turn it on for a project you trust." },
     },
-    far: /^15/,
+    far: /^z?15/, // "z" is set before a name that is not to be used any more
     install: "npm install -g typescript-language-server typescript",
     project: { marks: ["tsconfig.json", "jsconfig.json", "package.json"] },
     init: { hostInfo: "mini", disableAutomaticTypingAcquisition: true, preferences: TS_PREFERENCES },

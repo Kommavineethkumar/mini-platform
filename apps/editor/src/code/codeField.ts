@@ -200,7 +200,7 @@ export function codeExtension(ask: CodeText): Extension {
     for (const { from } of answer.items) starts.set(from, (starts.get(from) ?? 0) + 1);
     const from = [...starts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? c.pos;
     const typed = word?.text.toLowerCase() ?? "", few = typed !== "" && typed.length <= FEW;
-    const items = few ? answer.items.filter(({ item }) => !item.far || (item.filter ?? item.label).toLowerCase().startsWith(typed)) : answer.items;
+    const items = few ? answer.items.filter(({ item }) => !item.far || (!item.deprecated && (item.filter ?? item.label).toLowerCase().startsWith(typed))) : answer.items;
     if (!items.length) return null;
     // Asked again once there are more letters, for what was left out.
     const all = items.length === answer.items.length, valid = /^[^\p{L}\p{N}_$\s]?[\p{L}\p{N}_$]*$/u;

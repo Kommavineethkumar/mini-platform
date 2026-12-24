@@ -5,16 +5,17 @@ import { Banner, Button, Icon, Popover } from "@mini/kit";
 import type { CodeEngine, CodeState, Question } from "./engine";
 import { putInTerminal } from "./install";
 
-/** One sentence, and what lies behind it: said in full where there is room, behind "What it does" in a narrow pane. */
+const SAYS = "It marks mistakes as you type";
+/** Said in full where there is room; in a narrow pane one sentence, and the rest behind "What it does". */
 function Told({ short, children }: { short: string; children: ComponentChildren }) {
-  return <>{short} <span class="ed-code-more">{children}</span><details class="ed-code-what"><summary>What it does</summary>{children}</details></>;
+  return <>{SAYS}<span class="ed-code-more">. {children}</span><span class="ed-code-short">{short}</span><details class="ed-code-what"><summary>What it does</summary>{children}</details></>;
 }
 export function CodeQuestion({ question: q, onAnswer }: { question: Question; onAnswer: (yes: boolean) => void }) {
   const [putting, setPutting] = useState(false);
   if (q.kind === "start") return (
     <Banner class="ed-ext ed-code-ask" layout="bleed" role="note" icon="code" title="Turn on code help for this folder?"
       action={<><Button size="sm" kind="primary" onClick={() => onAnswer(true)}>Turn on</Button><Button size="sm" kind="ghost" onClick={() => onAnswer(false)}>Not now</Button></>}>
-      <Told short={`It marks mistakes as you type${q.runs.short}`}>The program <code>{q.command}</code> on this computer reads the files in this folder. {q.runs.rest}</Told>
+      <Told short={q.runs.short}>The program <code>{q.command}</code> reads the files in this folder. {q.runs.rest}</Told>
     </Banner>
   );
   return (

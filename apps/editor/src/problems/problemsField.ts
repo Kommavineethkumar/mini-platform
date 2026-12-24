@@ -152,7 +152,7 @@ function places(notes: readonly Note[], cb: ProblemsCallbacks, view: EditorView)
     const { from } = n, away = from === undefined, where = away ? `${n.file ?? ""}:${n.line}` : `Line ${view.state.doc.lineAt(Math.min(from, view.state.doc.length)).number}`;
     const going = !away || (n.path && cb.onGo), row = add(box, going ? "button" : "p", "ed-problem-note");
     add(row, "span", "num", where);
-    add(row, "span", "", n.words);
+    sentence(add(row, "span", ""), n.words);
     if (row instanceof HTMLButtonElement) pressable(row, () => {
       if (from === undefined) { cb.onGo?.(n); return; }
       const at = Math.min(from, view.state.doc.length);

@@ -27,20 +27,22 @@ const SEVERITY: Record<number, Severity> = { 1: "error", 2: "warning", 3: "hint"
 function readRelated(folder: Folder | undefined, v: unknown): Related[] {
   return folder ? list(v).flatMap((x) => { const [place] = isRaw(x) ? readPlaces(folder, x.location) : [], message = isRaw(x) ? text(x.message)?.trim() : undefined; return place && message ? [{ place, message }] : []; }) : [];
 }
+/** rust-analyzer's words for the way back to a mistake, and for the way to it through a macro: neither is a place of its own. */
+const BACK = ["original diagnostic", "Exact error occurred here"], MACRO = ["Error originated from macro call here", "Actual error occurred here"];
 /**
  * rust-analyzer says each place that belongs to a mistake twice: with the mistake, and as a hint of its own whose only related place
- * points back. Where that points, or null for every other diagnostic.
+ * points back. A mistake inside a macro's call is also a hint on the whole call. Where that points, or null for every other diagnostic.
  */
 export function pointsBack(folder: Folder, v: unknown): Place | null {
   const [back, more] = isRaw(v) ? readRelated(folder, v.relatedInformation) : [];
-  return back && !more && back.message === "original diagnostic" ? back.place : null;
+  return back && !more && BACK.includes(back.message) ? back.place : null;
 }
 export function readDiagnostic(v: unknown, folder?: Folder): Diagnostic | null {
   if (!isRaw(v)) return null;
   const range = readRange(v.range), message = text(v.message);
   if (!range || !message) return null;
   const code = typeof v.code === "string" || typeof v.code === "number" ? String(v.code) : isRaw(v.code) && (typeof v.code.value === "string" || typeof v.code.value === "number") ? String(v.code.value) : undefined;
-  const source = text(v.source), related = readRelated(folder, v.relatedInformation).filter((r) => r.message !== "original diagnostic");
+  const source = text(v.source), related = readRelated(folder, v.relatedInformation).filter((r) => r.message !== BACK[0] && !MACRO.includes(r.message));
   return {
     range, severity: SEVERITY[Number(v.severity)] ?? "error", message,
     ...(code !== undefined ? { code } : {}), ...(source ? { source } : {}), ...(list(v.tags).includes(1) ? { unused: true } : {}), ...(related.length ? { related } : {}),

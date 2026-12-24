@@ -13,17 +13,20 @@ const FENCE = /^\s*(`{3,}|~{3,})/;
 export function tidyDocs(text: string): string {
   const out: string[] = [];
   let last = "", fence = "";
-  for (const line of text.split("\n")) {
+  const lines = text.split("\n");
+  lines.forEach((line, i) => {
     const mark = FENCE.exec(line)?.[1];
     if (mark) { if (!fence) fence = mark; else if (mark.startsWith(fence)) fence = ""; }
     const m = fence || mark ? null : /^\*@(\w+)\*[ \t]*(?:`([^`\n]+)`)?[ \t]*(?:[—–-][ \t]*)?(.*)$/.exec(line);
-    if (!m) { if (line.trim() && !/^\s*[-*] /.test(line)) last = last && fence ? last : last === "param" && /^\s/.test(line) ? last : ""; out.push(line); continue; }
+    if (!m) { out.push(line); return; }
     const [, tag = "", name, rest = ""] = m, head = TAGS[tag] ?? `${tag.charAt(0).toUpperCase()}${tag.slice(1).replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`)}`;
+    while (out.at(-1) === "") out.pop();
     if (tag !== last) out.push(...(out.length ? [""] : []), `#### ${head}`, "");
-    else while (out.at(-1) === "") out.pop();
+    else if (tag !== "param") out.push("");
     last = tag;
-    out.push(tag === "param" ? `- ${name ? `\`${name}\`` : ""}${name && rest ? ": " : ""}${rest}` : `${name ? `\`${name}\` ` : ""}${rest}`.trimEnd());
-  }
+    // What a name is can also begin on the next line.
+    out.push(tag === "param" ? `- ${name ? `\`${name}\`` : ""}${name && (rest || lines[i + 1]?.trim()) ? ": " : ""}${rest}` : `${name ? `\`${name}\` ` : ""}${rest}`.trimEnd());
+  });
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 export const tidyParts = (parts: Parts): Parts => parts.map((p) => (p.kind === "code" ? { ...p, text: tidyType(p.text) } : p.kind === "markdown" ? { ...p, text: tidyDocs(p.text) } : p));

@@ -12,12 +12,13 @@
 
 .ed .ed-code-ask code { font-family: var(--mono); font-size: var(--fs-sm); }
 .ed .ed-code-ask .mini-banner-actions { flex-wrap: nowrap; }
-.ed .ed-code-what { display: none; }
+.ed .ed-code-ask .ed-code-line { display: block; margin: var(--sp-05) 0; }
+.ed :is(.ed-code-what, .ed-code-short) { display: none; }
 .ed .ed-code-what summary { cursor: pointer; color: var(--ink2); }
 .ed .ed-code-what summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 .ed.compact .ed-code-ask .ed-code-more { display: none; }
+.ed.compact .ed-code-ask .ed-code-short { display: inline; }
 .ed.compact .ed-code-ask .ed-code-what { display: block; margin-top: var(--sp-05); }
-.ed.compact .ed-code-ask .ed-code-line { display: block; margin-top: var(--sp-05); }
 .ed .cm-problem.cm-problem-warning { text-decoration: underline dashed var(--warn-ink); text-decoration-thickness: var(--bw); }
 .ed .cm-problem.cm-problem-hint { text-decoration: underline dotted var(--muted); text-decoration-thickness: var(--bw-md); }
 .ed .cm-unused { opacity: 0.55; }
@@ -76,7 +77,7 @@
 .ed .cm-tooltip-autocomplete .cm-completionDetail { flex: 0 1 auto; margin-left: auto; padding-left: var(--sp-2); max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
 /* It comes once the row is chosen: it takes the room that is left and never makes the list wider. */
 .ed .cm-tooltip-autocomplete .cm-completionDetail.ed-code-late { flex: 1 1 0; width: 0; min-width: 0; max-width: none; text-align: end; }
-.ed .cm-tooltip-autocomplete .cm-completionIcon { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; border-radius: var(--r-xs); font-size: calc(10.5px * var(--text-scale)); font-weight: var(--fw-semibold); line-height: 1; opacity: 1; color: var(--kind, var(--muted)); background: color-mix(in srgb, var(--kind, var(--muted)) 14%, transparent); }
+.ed .cm-tooltip-autocomplete .cm-completionIcon { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; border-radius: var(--r-xs); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1; opacity: 1; color: var(--kind, var(--muted)); background: color-mix(in srgb, var(--kind, var(--muted)) 14%, transparent); }
 .ed .cm-tooltip-autocomplete .cm-completionIcon::after { content: "a"; font-size: inherit; vertical-align: baseline; }
 .ed .cm-tooltip-autocomplete :is(.cm-completionIcon-function, .cm-completionIcon-method) { --kind: var(--link); }
 .ed .cm-tooltip-autocomplete :is(.cm-completionIcon-function, .cm-completionIcon-method)::after { content: "f"; }
@@ -107,10 +108,10 @@
 .ed .ed-code-state:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 /* The sign for code with its state at the corner: a full dot is ready, a ring is at work, a "!" stopped. */
 .ed .ed-code-mark { position: relative; display: inline-flex; }
-.ed .ed-code-mark::after { content: ""; position: absolute; right: -4px; bottom: -3px; width: 5px; height: 5px; box-sizing: border-box; border-radius: 50%; background: var(--ok-ink); box-shadow: 0 0 0 1.5px var(--ground); }
+.ed .ed-code-mark::after { content: ""; position: absolute; right: -4px; bottom: -2px; width: 5px; height: 5px; box-sizing: border-box; border-radius: var(--r-round); background: var(--ok-ink); outline: 1.5px solid var(--ground); }
 .ed .ed-code-mark[data-is="busy"]::after { width: 6px; height: 6px; background: var(--ground); border: 1.5px solid var(--muted); }
 .ed .ed-code-mark[data-is="note"]::after { background: var(--warn-ink); }
-.ed .ed-code-mark[data-is="stopped"]::after { content: "!"; display: grid; place-items: center; width: 9px; height: 9px; right: -6px; background: var(--warn-ink); color: var(--ground); font-size: 8px; font-weight: var(--fw-semibold); line-height: 1; }
+.ed .ed-code-mark[data-is="stopped"]::after { content: "!"; display: grid; place-items: center; width: 9px; height: 9px; right: -6px; background: var(--warn-ink); color: var(--ground); font: 8px/1 var(--font); /* style-ok: a sign inside a 9 px dot */ font-weight: var(--fw-semibold); }
 .ed .ed-code-mark + .ed-code-name { margin-left: var(--sp-05); }
 /* A narrow bar keeps the sign alone; the button's name is said in full either way. */
 .ed.compact .ed-code-state :is(.ed-code-name, .num) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
