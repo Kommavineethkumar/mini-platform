@@ -71,7 +71,7 @@ function stack(things: readonly Thing[], cols: number): { parts: ArrivalPart[]; 
   const flush = () => {
     if (!row.length) return;
     const heights = row.map((t) => quoteStickyHeight(t.text, NOTE_W, NOTE_MIN, TEXT_SIZE));
-    row.forEach((t, i) => parts.push({ kind: "sticky", x: i * (NOTE_W + GAP), y, w: NOTE_W, h: heights[i] ?? NOTE_MIN, text: t.text }));
+    for (const [i, t] of row.entries()) parts.push({ kind: "sticky", x: i * (NOTE_W + GAP), y, w: NOTE_W, h: heights[i] ?? NOTE_MIN, text: t.text });
     w = Math.max(w, row.length * (NOTE_W + GAP) - GAP);
     y += Math.max(...heights) + GAP;
     row = [];

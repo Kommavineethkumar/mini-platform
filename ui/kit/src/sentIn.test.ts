@@ -45,7 +45,7 @@ describe("readSent", () => {
 
   it("stays quick on huge and awkward words", () => {
     const started = performance.now();
-    for (const t of ["[".repeat(1_000_000), "**".repeat(500_000), "`a".repeat(400_000), "- x\n".repeat(250_000), "# ".repeat(500_000), " ".repeat(999_999) + "x", "> ".repeat(500_000), "a\n".repeat(500_000)]) {
+    for (const t of ["[".repeat(1_000_000), "**".repeat(500_000), "`a".repeat(400_000), "- x\n".repeat(250_000), "# ".repeat(500_000), `${" ".repeat(999_999)}x`, "> ".repeat(500_000), "a\n".repeat(500_000)]) {
       const v = value(text({ text: t, title: t }));
       expect(v.title.length).toBeLessThanOrEqual(SENT_LIMITS.title);
       const o = sentOutline(v, "Text");

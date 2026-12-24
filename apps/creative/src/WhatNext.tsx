@@ -29,7 +29,7 @@ export function WhatNext({ jobs }: { jobs: NextJobs }) {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         // The recap's foot is the last thing on the screen, so the menu opens over it.
         setAt({ x: r.right - MENU_W, y: r.top - 4 });
-      }}>What next<Icon name="up" size={12} /></Button>
+      }}>What next<Icon name="down" size={12} /></Button>
       {at && (
         <Popover x={at.x} y={at.y} width={MENU_W} up label="What next" onClose={() => setAt(null)}>
           {row("send", "Send to…", jobs.send)}
