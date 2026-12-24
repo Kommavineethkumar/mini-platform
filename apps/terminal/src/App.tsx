@@ -1877,7 +1877,7 @@ export function App() {
             <span hidden />
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
-            {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
+            {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}

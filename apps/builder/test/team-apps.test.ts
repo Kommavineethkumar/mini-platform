@@ -8,7 +8,7 @@ import { answerLines, beforePublish, olderAnswers, people } from "../src/core/te
 import { APPS_ROOM, openTeamApps, pagePieces, readPage, type Showing, type TeamAnswer, type TeamApps } from "../src/core/teamApps";
 import { teamCopy } from "../src/core/teamCopy";
 import { threads } from "../src/ui/TeamComments";
-import { asksMore, baseOf, suggestTo, whatChanged, withSuggested } from "../src/core/teamSuggest";
+import { asksMore, baseOf, newSince, suggestTo, whatChanged, withSuggested } from "../src/core/teamSuggest";
 import type { AppDraft, Draft } from "../src/core/types";
 import { fakeTeam } from "./fakeTeam";
 
@@ -52,6 +52,21 @@ describe("apps shown to the team", () => {
     expect(ben.list()).toHaveLength(1); expect(ben.list()[0].number).toBe(4);
     expect(team.of("team-app-0f0f-aa").size).toBe(1);
     expect((await ben.page(ben.list()[0])).html).toContain("<h1>New</h1>");
+  });
+  it("says what is new in a version, as the maker wrote it, and drops it with the next one", async () => {
+    const { asha, ben } = await two();
+    await asha.show(app()); expect(ben.list()[0]).not.toHaveProperty("changed");
+    await asha.show(app({ number: 5, page: page("<h1>New</h1>"), changed: ` Bigger title\n${"x".repeat(400)}` }));
+    expect(ben.list()[0].changed).toMatch(/^Bigger title x+$/); expect(ben.list()[0].changed).toHaveLength(300);
+    await asha.show(app({ number: 6, page: page("<h1>Newer</h1>") }));
+    expect(ben.list()[0]).not.toHaveProperty("changed");
+  });
+  it("starts what is new with what was asked for since the version that the team has", async () => {
+    let made: AppDraft | undefined;
+    for (const [i, ask] of ["A habit tracker", "Make it blue.", "Sort the list", "Add a due date"].entries()) made = await commit(made, { ...page(String(i)), ask, status: "done", at: i });
+    expect(newSince(made, 2)).toBe("Sort the list; Add a due date");
+    expect(newSince(made, 4)).toBe(""); expect(newSince(undefined, 1)).toBe("");
+    expect(newSince(made && undo(made), 2)).toBe("Sort the list");
   });
   it("never shows a page that is not whole or not the maker's", async () => {
     const { asha, ben, team } = await two();
