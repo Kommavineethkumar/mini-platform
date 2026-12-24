@@ -11,18 +11,20 @@ nothing of it is drawn and nothing is opened.
 | When | The one whose file it is | A teammate |
 |---|---|---|
 | Before | **Edit together…** in More, for a saved text file of up to 256 KB. Never for a file that holds keys (the rule Comments on a line has) | nothing |
-| Starting | A question: who can open it, that they get the name and all of the text as it changes until it is stopped, and that only the owner saves. A line that looks like a password is warned about, with its number. **Start** | The row in More becomes **Join Asha in cart.js**, the empty Editor shows the same with a **Join** button, and Mini's "Here now" leads there |
+| Starting | A question: who can open it, that they get the name and all of the text as it changes until it is stopped, and that only the owner saves. It lists the teammates' files that can be joined too. A line that looks like a password is warned about, with its number. **Start** | The row in More becomes **Join Asha in cart.js**, the empty Editor shows the same with a **Join** button, and Mini's "Here now" leads there |
 | During | A bar above the text: who is in it (a press goes to where they are) and **Stop** | The text in a tab of its own, marked with a people icon, and the bar with **Save a copy…** and **Leave** |
 | Typing | Each person's caret in their colour, with shape and name while they type or on hover, and what they selected washed | the same |
 | Offline | "You are offline. What you type is kept here and goes out when you are back." | the same |
 | May only look | (a viewer cannot start one) | "You can read along." The text cannot be changed |
-| Owner gone | On the next visit: "You were editing cart.js with your team", **Go on** or **Stop** | "Asha is away, so typing is paused." The text stays, Save a copy works, and it goes on by itself when Asha is back |
+| Owner gone | On the next visit: "You were editing cart.js with your team when it was closed", **Go on** or **Stop** | "Asha is away, so typing is paused." The text stays, Save a copy works, and it goes on by itself when Asha is back |
 | After | The bar goes. The file is as it is in the owner's Editor | "Asha stopped editing together. This is the text as it was." **Save a copy…** and **Close** |
 
 A teammate with an older Mini, or with the switch off, sees nothing in the Editor. Mini's link to the text says that it cannot be opened there.
 
 Undo takes back only one's own typing. Saving, checkpoints, autosave, spaces at line ends and a file changed on disk work for the owner as
-always: each is one more edit to the others. Closing the file stops it for everyone. Leaving never touches the text of the others.
+always: each is one more edit to the others. Closing the file, or turning the switch off, stops it for everyone, and a short
+message says so. Leaving never touches the text of the others. A joined CSV is shown as text, not as a table. One's own file, open in
+another window or on another computer, cannot be joined: it is on the disk already, and two owners would both save it.
 
 ## How it works
 
@@ -54,12 +56,16 @@ seconds. A step is never written over one that the last snapshot still needs. La
 
 Who joins reads the snapshot and the steps after it. Who comes back after so long that their next step is gone does the same, and their
 unsent typing is moved over the difference. `head` says for each writer the last step it includes, so nothing arrives twice. Where the
-lines they typed in were changed meanwhile, their words are not guessed into place: they are kept aside, with **Copy them** in the bar.
+lines they typed in were changed meanwhile, their words are not guessed into place: they are kept aside, with **Copy my words** in the bar.
 
 ### People
 
-A caret is sent as a place in a version, with who is typing. It is moved over the steps since and over one's own unsent typing. The
-owner's presence is what says that the file is still open; 45 seconds without it pauses the others.
+A caret is sent as a place in a version, with who is typing. It is moved over the steps since and over one's own unsent typing. Someone
+without a caret is not listed as here. Names appear and go without animation.
+
+Presence is only sent while a window is visible. So the owner's Editor also signs its entry in the list every 25 seconds while it is out
+of sight, and a sign counts for 75 seconds. Six seconds without presence or a sign (26 after one's own connection came back) pauses the
+others.
 
 While letters are being composed (Japanese, Chinese, Korean and others) nothing is put into the text; it follows when the word is done.
 
@@ -76,5 +82,5 @@ While letters are being composed (Japanese, Chinese, Korean and others) nothing 
 
 ## Limits
 
-256 KB to start, about 400 KB while it lasts. One text for each tab, any number of people the space allows. Typing goes to the
+256 KB to start, 400,000 characters while it lasts: typing or pasting over that is left out, with a message. One text for each tab, any number of people the space allows. Typing goes to the
 others in about half a second. Table, Outline and Preview show the live text, but carets show in Edit only.
