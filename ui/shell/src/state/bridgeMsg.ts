@@ -23,7 +23,7 @@ import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, typ
 import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
-import { PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
+import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
@@ -31,6 +31,7 @@ import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
+import { CONTACT_ASKED, type ContactAsk, parseContactAsk } from "@mini/types/contactPick";
 import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
@@ -79,8 +80,11 @@ export type AppMessage =
   | { type: "files.offer"; id: string; files: CarriedFile[]; at?: { x: number; y: number } }
   /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
   | { type: "phone.show"; pad: PhonePad | null }
+  /** This view marks the team's words, and one was pressed (state/teamWordsStore.ts). */
+  | { type: "words.want" }
+  | { type: "words.open"; word: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
-  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow" }
+  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow"; beside?: true }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
   | { type: "closeView" }
   /** `secondAction` (added 2026-12-16): a second button beside `action`, only with one and never the same label; a press is
@@ -160,6 +164,8 @@ export type AppMessage =
   | { type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
   /** Projects (labs): the person pressed "Add to project…" in an app, on these things of its own (frame/projectPickFrames.ts). */
   | ({ type: "project.pick" } & PickAsk)
+  /** The person pressed "Choose from People" in an app: opens the shell's own list of their contacts (frame/contactPickFrames.ts). */
+  | ({ type: "contact.pick" } & ContactAsk)
   /** Projects (labs): what a drag that started in an app's list stands for; no items when it is over (frame/projectPickFrames.ts). */
   | { type: "project.carry"; items: PickItem[] }
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
@@ -185,7 +191,7 @@ export type AppMessage =
   /** Where this app's own item went (`mini.links`, labs; CONTRACT § 3.8 "Went to"): by the item's ids, and one opened by its handle. */
   | { type: "links.of"; id: string; ids: string[] }
   | { type: "links.open"; handle: string }
-  | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean; /** The app it answers (`answers`, state/intents.ts); "" when what was named is no app id. */ replyTo?: string; place?: SeamPlace }
+  | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean; /** The app it answers (`answers`, state/intents.ts); "" when what was named is no app id. */ replyTo?: string; place?: SeamPlace; /** A view this opens comes beside the app, as `openView` has it. */ arrive?: "glow" }
   // The Island app (CONTRACT § 5 "Island takeover"). Only that app's frames are acted on: frame/voice/IslandHost.tsx checks the sender.
   | { type: "island.mode"; id?: string; mode: TakeoverMode }
   | { type: "island.dock"; w: number; h: number }
@@ -215,6 +221,8 @@ export type AppMessage =
   // looking). Answered with `places.count.result {re, count}` and `places.read.result {re, answer}`.
   | { type: "places.count"; id: string }
   | { type: "places.read"; id: string; room: string }
+  // One of the app's rooms in one of those places. Answered with `places.look.result {re, answer}`.
+  | { type: "places.look"; id: string; context: Context; room: string }
   // One thing of the app's own taken to a place the person chooses in the shell's dialog (state/takeStore.ts). Answered with
   // `places.take.result {re, answer}`.
   | ({ type: "places.take"; id: string } & TakeAsk)
@@ -433,6 +441,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (!id || !files || (d.at !== undefined && (x === undefined || y === undefined))) return null;
       return { type: "files.offer", id, files, ...(x !== undefined && y !== undefined ? { at: { x, y } } : {}) };
     }
+    case "words.want": return { type: "words.want" };
+    case "words.open": return typeof d.word === "string" && d.word.trim() && d.word.length <= 200 ? { type: "words.open", word: d.word } : null;
     case "phone.show": {
       const pad = d.pad === null ? null : parsePhonePad(d.pad);
       return pad || d.pad === null ? { type: "phone.show", pad } : null;
@@ -576,6 +586,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const ask = parsePick(d);
       return ask ? { type: PICK_ASKED, ...ask } : null;
     }
+    case CONTACT_ASKED: { // read only from the apps that may; only opens the shell's own list (frame/contactPickFrames.ts)
+      const ask = parseContactAsk(d);
+      return ask ? { type: CONTACT_ASKED, ...ask } : null;
+    }
     case CARRY_SAID: { // Projects (labs): the same apps; adds nothing until the drag is dropped on a project in the sidebar
       const items = parsePickItems(d.items, 0);
       return items ? { type: CARRY_SAID, items } : null;
@@ -670,6 +684,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (d.popout !== undefined && typeof d.popout !== "boolean") return null;
       // "Only if open": hand the params to the view where it is open, never open it or move the focus (store.ts `retargetOpenView`).
       if (d.ifOpen !== undefined && typeof d.ifOpen !== "boolean") return null;
+      // "Beside this": another workspace's or project's view in a pane beside, the window stays (state/otherWorkspace.ts `openAppBeside`).
+      if (d.beside !== undefined && typeof d.beside !== "boolean") return null;
       // AGT-11: the name the shell's "Opened … in a pane · Undo" toast gives what opened: trimmed, 1..200 characters, no
       // control characters. One that is not is left out and the view still opens (it only words a toast).
       const named = typeof d.undoName === "string" ? d.undoName.trim() : "";
@@ -678,7 +694,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (context === null) return null;
       return { type: "openView", app, view, slot: d.popout === true ? "window" : d.slot as Slot | undefined, ...(d.instance !== undefined ? { instance: d.instance as string } : {}), ...(d.newInstance !== undefined ? { newInstance: d.newInstance as boolean } : {}), params: d.params, ...(context ? { context } : {}), ...(undoName ? { undoName } : {}), ...(d.ifOpen === true ? { ifOpen: true as const } : {}),
         // How the new pane arrives: with the light (state/glowOpen.ts). Any other word is left out and the view still opens.
-        ...(d.arrive === "glow" ? { arrive: "glow" as const } : {}) };
+        ...(d.arrive === "glow" ? { arrive: "glow" as const } : {}),
+        // It says nothing without a place to open in.
+        ...(d.beside === true && context ? { beside: true as const } : {}) };
     }
     case "closeView":
       return { type: "closeView" };
@@ -717,7 +735,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (size > INTENT_DATA_MAX) return null;
       // Living seams: where in the app the send was made (`mini.seam.place`, ids only), for the seam's ledger to lead back to.
       const place = parseSeamPlace(d.place);
-      return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(d.replyTo === undefined ? {} : { replyTo: str(d.replyTo, 128) ?? "" }), ...(place ? { place } : {}) };
+      return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(d.replyTo === undefined ? {} : { replyTo: str(d.replyTo, 128) ?? "" }), ...(place ? { place } : {}), ...(d.arrive === "glow" ? { arrive: "glow" as const } : {}) };
     }
     case "links.of": { // CONTRACT § 3.8 "Went to": needs an id (the answer is `links.result {re}`)
       const ask = parseLinksOf(id, d);
@@ -753,6 +771,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
     case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes
       return id && typeof d.room === "string" && PLACE_ROOM.test(d.room) ? { type: "places.read", id, room: d.room } : null;
+    case "places.look": {
+      const context = parseOpenContext(d.context);
+      return id && context && typeof d.room === "string" && LOOK_ROOM.test(d.room) ? { type: "places.look", id, context, room: d.room } : null;
+    }
     case "places.take": {
       const view = typeof d.view === "string" && TAKE_VIEW.test(d.view) ? d.view : undefined, what = takeWhat(d.what);
       if (!id || !view || !what || (d.carries !== "words" && d.carries !== "shape")) return null;

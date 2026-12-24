@@ -78,19 +78,21 @@ export async function readLastTime(collab: Rooms, scope: string, earlier: readon
 const actionCount = (n: number): string => (n === 1 ? "1 action" : `${n} actions`);
 /** The line when nothing of last time is left to bring in. */
 export const LAST_ALL_DONE = "Everything from last time is done on the Board";
-/** "Last time, on 17 December: 3 actions", or "3 actions still open, 2 done on the Board" when some are; with the session's name when it is another one's (never one it was given by itself). */
+/** The same day a team meets twice: a date would read as another day. */
+const isToday = (at: number, now: number): boolean => new Date(at).toDateString() === new Date(now).toDateString();
+/** "Last time, on 17 December: 3 actions", "Earlier today: 3 actions", or "3 actions still open, 2 done on the Board" when some are; with the session's name when it is another one's (never one it was given by itself). */
 export function lastTimeText(l: LastTime, title: string, now = Date.now()): string {
   if (l.cards.length === 0) return LAST_ALL_DONE;
-  return `Last time, on ${lastDay(l.at, now)}${givenTitle(l.title) || fold(copyBase(l.title)) === fold(copyBase(title)) ? "" : ` (${l.title})`}: ${actionCount(l.cards.length)}${l.done ? ` still open, ${l.done} done on the Board` : ""}`;
+  return `${isToday(l.at, now) ? "Earlier today" : `Last time, on ${lastDay(l.at, now)}`}${givenTitle(l.title) || fold(copyBase(l.title)) === fold(copyBase(title)) ? "" : ` (${l.title})`}: ${actionCount(l.cards.length)}${l.done ? ` still open, ${l.done} done on the Board` : ""}`;
 }
 /** What everyone in the session hears once the actions are there. */
-export const broughtText = (m: Pick<LastMark, "at" | "cards">): string => `${actionCount(m.cards)} from ${lastDay(m.at)} brought in.`;
+export const broughtText = (m: Pick<LastMark, "at" | "cards">, now = Date.now()): string => `${actionCount(m.cards)} from ${isToday(m.at, now) ? "earlier today" : lastDay(m.at, now)} brought in.`;
 export const addedText = (n: number): string => `${actionCount(n)} added`;
 
 /** Where the card came from goes along as far as this session's people may have it (cardSource.ts); last time is never a personal session. */
 const onCard = (c: Card): Pick<Card, "source"> => { const source = sourceOn(c, true); return source ? { source } : {}; };
 
-/** A card to write, and the task it stands for. */
+/** A card to write, and the link to write with it: the task that was made from it. One it was made from comes along as its source. */
 export interface BroughtCard { id: string; card: Card; task?: MadeCardTask }
 /** The cards to write, each at an id made from where it was, so the same action is the same card whoever presses. */
 export function broughtCards(l: LastTime, me: Person, at: number): BroughtCard[] {
@@ -98,7 +100,7 @@ export function broughtCards(l: LastTime, me: Person, at: number): BroughtCard[]
     id: `l:${feedbackNoteId("creative-last", l.session, id)}`,
     // One that came along before keeps the day it was first agreed.
     card: { t: "card", text: c.text, lane: c.lane, by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about ? { about: c.about } : {}), ...onCard(c), last: { at: c.last?.at ?? l.at } },
-    ...(task ? { task } : {}),
+    ...(task && !task.from ? { task } : {}),
   }));
 }
 

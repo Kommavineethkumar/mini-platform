@@ -15,10 +15,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The kit has no plain --warn (only its ink and wash), so a review's stripe takes the ink. */
 .creative-app .review, .creative-app.review { --k: var(--warn-ink); --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
 
+/* Bold words are the kit's semibold, not the browser's heavier bold. */
+:where(.creative-app, .mini-sheet, .mini-dialog, .mini-pop) :where(b, strong) { font-weight: var(--fw-semibold); }
+
 /* ---------------------------------------------------------------- bar */
 .creative-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
 .creative-app .heading { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .creative-app .heading h1 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app.home .heading h1 { font-size: var(--fs-head); line-height: var(--lh-tight); }
 .creative-app .heading .muted { font-size: var(--fs-sm); }
 /* The title, renamed in place by people who can write; a quiet word beside it only while a change saves or failed. */
 .creative-app .title-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
@@ -57,8 +61,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-undo-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
 .creative-undo-slot > .creative-undo { align-self: start; }
 /* A long page scrolled far down (a phone, Home's list) still shows the Undo for what was just removed: the notice stays
-   at the top of the screen while it is offered. */
-.creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--cover); }
+   at the top of the screen while it is offered. So does what a press far down came to (a source that did not open, cards that
+   are on the board already), which would else seem to do nothing. */
+.creative-app > .creative-said-slot, .creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--cover); }
 /* The offline line has the same slot: its words are there from the first frame, and the board eases down for them. */
 .creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-offline-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
@@ -66,6 +71,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A failed change, or a card draft to review, comes a moment after the change was shown: its slot opens the same way. */
 .creative-error-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
 .creative-error-slot > .creative-notice { align-self: start; }
+/* A line in the place of the slim "not started" line, which is as tall: nothing opens (topLine.ts). */
+.creative-app.session > .creative-notice-slot.in-place { animation: none; }
+.creative-app.session > .creative-notice-slot > .catch-up { align-self: start; animation: none; }
 /* A notice put away (Undo, Dismiss, back online): a still picture of it (slide.ts closeNotice) fades and lifts a little
    as its slot closes, in the kit's exit time, so what is below eases up. It takes no presses. */
 @keyframes creative-notice-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(calc(var(--sp-1) * -1)); } }
@@ -123,7 +131,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .sessions { margin: var(--sp-1) var(--sp-3) var(--sp-3); }
 .creative-app .sessions h2 { margin: var(--sp-2) 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-app .sessions h2 { display: flex; align-items: center; gap: var(--sp-15); }
-.creative-app .section-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: 18px; }
+.creative-app .section-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: calc(18px * var(--text-scale)); }
 .creative-app .search-count { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .creative-app .kind-filter { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-15); }
 .creative-app .filter-chip { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
@@ -200,7 +208,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .start > div { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .creative-app .start .muted { font-size: var(--fs-sm); }
 /* Once the board holds cards: one slim line with the same button, so the cards have the room. */
-.creative-app .start.slim { flex-wrap: nowrap; gap: var(--sp-2); margin-top: var(--sp-1); padding: 0; border: 0; }
+.creative-app .start.slim { flex-wrap: nowrap; gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-1) 0; border: 0; }
 .creative-app .start.slim > div { flex: 1 1 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); font-size: var(--fs-sm); }
 .creative-app .start.slim strong { color: var(--muted); font-weight: var(--fw-regular); }
 .creative-app .start.slim > .btn { flex: none; }
@@ -329,7 +337,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .lane-ic { display: inline-flex; flex: none; color: var(--k-ink); }
 .creative-app .lane h2, .creative-app .people h2 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 /* The lane's count: a small pill in the session's colour, the number itself says it. */
-.creative-app .lane .count { min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.creative-app .lane .count { min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: calc(18px * var(--text-scale)); text-align: center; font-variant-numeric: tabular-nums; }
 /* An empty lane shows where cards will go: a soft dashed space with a plus, above its add field. */
 .creative-app .lane-well { flex: 1; min-height: 72px; display: grid; place-items: center; align-content: center; gap: var(--sp-1); border: 1px dashed var(--hair2); border-radius: var(--c-card-r, var(--r-sm)); color: var(--muted); cursor: text; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 /* Under the pointer, or with its field in use, only the edge firms up and the space takes the neutral hover wash: the picture says the rest. */
@@ -359,7 +367,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .key-hint { pointer-events: none; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
 .creative-app .lane-add:focus-within .key-hint { opacity: 0; }
 @media (hover: none) { .creative-app .key-hint { display: none; } }
-.creative-app .lane > ul { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-15); }
+.creative-app .lane > ul { flex: 1; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .lane-add { flex: none; display: flex; align-items: flex-start; gap: var(--sp-1); }
 /* The card field: one line at rest, growing with the text to about six lines, then scrolling. */
 .creative-app .card-field { min-width: 0; }
@@ -380,10 +388,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card.on { border-color: var(--k); box-shadow: inset 0 0 0 1px var(--k); }
 /* A card reached with the keyboard: one clear ring inside its edge, so a scrolling lane does not clip it. */
 .creative-app .card:focus { outline: none; }
-.creative-app .card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.creative-app .card:focus-visible, .creative-app .lanes[data-keys] .card:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* The card keys, said once in one quiet line after a card is reached from the keyboard. */
 .creative-app .keys-line { flex: none; margin: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* An address in a card's words (CardWords.tsx): its site and page, underlined like any link in text. */
+.creative-app .card-link { border-radius: var(--r-xs); color: inherit; text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 2px; cursor: pointer; }
+.creative-app .card-link:hover { text-decoration-color: currentColor; }
+.creative-app .card-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* A long card shows its first six lines; "Show more" under them opens the rest in place (no height animation: the
    card just grows, and the cards below slide down with the lane's reorder motion). Words, not a colour, say it. */
 .creative-app .card-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
@@ -406,6 +418,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    press: it is not a kit menu row, so it never lights up under the pointer, and it wraps instead of cutting names off. */
 .voted-by { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-2); color: var(--ink); font-size: var(--fs-body); cursor: default; }
 .voted-by-ic { display: flex; flex: none; margin-top: var(--sp-05); color: var(--muted); }
+/* Who voted (WhoVoted.tsx): the count, then a face and a name on each line. */
+.who-voted { display: grid; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); font-size: var(--fs-sm); }
+.who-voted-n { color: var(--muted); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.who-voted ul { display: grid; gap: var(--sp-15); max-height: 260px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.who-voted li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--ink); font-size: var(--fs-body); }
+.who-voted-face { box-sizing: border-box; flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-round); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); }
+.who-voted-name { min-width: 0; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .who-voted-face { border: 1px solid CanvasText; } }
 .creative-app .card-edit > :first-child { flex: 1 1 100%; min-width: 0; }
 /* On a phone: where a card someone moved while it was being edited here has gone. One quiet line under the field. */
 .creative-app .card-edit .card-away { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
@@ -419,11 +439,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The tag fades in when the host puts the card on screen, and out when it comes off (Session keeps it for a moment). */
 .creative-app .on-screen.leaving { pointer-events: none; }
 /* The lane's clear leader by votes, and a card that has just arrived from another lane: each said in words with an icon. */
-.creative-app .top-mark, .creative-app .landed-mark { display: inline-flex; align-items: center; gap: var(--sp-05, 3px); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); line-height: 18px; }
+.creative-app .top-mark, .creative-app .landed-mark { display: inline-flex; align-items: center; gap: var(--sp-05, 3px); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); line-height: calc(18px * var(--text-scale)); }
 .creative-app .top-mark { background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
 .creative-app .landed-mark { border: 1px solid var(--k); color: var(--k-ink); }
 /* A card someone else just added: the word New with a dot, for a few seconds. */
-.creative-app .new-mark { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); line-height: 18px; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .new-mark { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); line-height: calc(18px * var(--text-scale)); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .new-dot { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--k); }
 .creative-app .card.arrived { border-color: var(--k); }
 /* Keeping the session in step (Trail, Labs): what Builder wrote fades in gently. The class is set only with full motion in a frame
@@ -573,17 +593,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work { flex: none; }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
 }
-/* One lane at a time in a narrow window (LaneSwitch.tsx): the lane names sit above it as tabs, each with its count; the
-   one shown is also bold and ticked. A finger swiping sideways changes the lane, so the browser keeps only up and down. */
+/* One lane at a time in a narrow window (LaneSwitch.tsx): the lane names sit above it as tabs, each with its mark and count; the
+   one shown is also bold, on a raised pill. Names too long for the pane scroll sideways. A finger swiping sideways changes the lane, so the browser keeps only up and down. */
 .creative-app .lane[hidden] { display: none; }
 .creative-app .lanes.one { touch-action: pan-y pinch-zoom; }
 /* The tab above names the lane shown, so its heading steps out of sight but stays for people who move by headings. */
 .creative-app .lanes.one > .lane > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.creative-app .lane-switch { position: relative; display: flex; padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); isolation: isolate; }
-.creative-app .lane-switch > button { position: relative; z-index: 1; /* style-ok: local stacking, keeps the tab above the gliding pill */ flex: 1 1 0; min-width: 0; min-height: var(--seg-h); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.creative-app .lane-switch { position: relative; display: flex; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); isolation: isolate; }
+.creative-app .lane-switch > button { position: relative; z-index: 1; /* style-ok: local stacking, keeps the tab above the gliding pill */ flex: 1 0 0; min-width: max-content; min-height: var(--seg-h); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .creative-app .lane-switch > button:hover { color: var(--ink); }
 .creative-app .lane-switch > button.on { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); color: var(--ink); font-weight: var(--fw-semibold); }
-.creative-app .lane-switch > button.on svg { flex: none; color: var(--k-ink); }
+.creative-app .lane-switch > button > svg { flex: none; }
+.creative-app .lane-switch > button.on > svg { color: var(--k-ink); }
 /* Once measured, one raised pill sits behind the shown tab and glides to the next (LaneSwitch.tsx); transform only. */
 .creative-app .lane-switch.measured > button.on { background: transparent; box-shadow: none; }
 .creative-app .lane-thumb { position: absolute; z-index: 0; /* style-ok: local stacking, under the tab labels */ top: 0; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); pointer-events: none; }
@@ -826,9 +847,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Start a session about this (handoff.ts, StartOffer.tsx): a sheet that says where it came from in words and with the source
    app's icon, then the title, the kind and the starting cards, each ticked so the person can leave any out. */
 .creative-offer .offer { display: flex; flex-direction: column; gap: var(--sp-3); }
-.creative-offer .offer-from { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
+.creative-offer .offer-from { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--fill); color: var(--muted); font-size: var(--fs-sm); }
 .creative-offer .offer-from-text { flex: 1; min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-offer .offer-kind { display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-offer .offer-kind > .mini-seg { align-self: flex-start; }
 .creative-offer .offer-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .creative-offer .offer-cards { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-offer .offer-count { margin: 0; font-size: var(--fs-sm); }
@@ -838,11 +860,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .heading .origin { color: var(--muted); }
 .creative-app .heading .origin-back { margin-left: var(--sp-1); }
 /* The Board tasks it is on (OnTasks.tsx): as quiet as the words beside it and no taller, cut when the line is short. */
-.creative-app .on-tasks { max-width: 100%; }
+.creative-app .on-tasks { max-width: 100%; vertical-align: middle; }
 .creative-app :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-weight: var(--fw-regular); }
 .creative-app .btn.on-tasks { min-width: 0; justify-content: flex-start; }
 .creative-app .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.creative-app .heading :is(.btn.on-tasks, .on-tasks .btn) { margin: calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-1)) var(--sp-1); }
+/* Its first part is an icon, so on the baseline its words would sit above the ones beside it. */
+.creative-app .heading :is(.btn.on-tasks, .on-tasks .btn) { margin: calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-1)) var(--sp-1); vertical-align: middle; }
 .creative-app .recap-foot .btn.on-tasks { flex: 0 1 auto; }
 /* Trail (Labs, trail.ts): the path the work came by, one quiet line under the session's title, and the same on the start sheet. */
 .creative-app .heading .session-trail { min-width: 0; max-width: 100%; }
@@ -1169,8 +1192,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- warm-ups (Labs, WarmPanel.tsx) */
 /* One panel above the board: it drops in with a little bounce, everyone's picks move it as they happen, and its result
    leaves for the board when it is over. Accent, so it never reads as the writing round's amber. */
-.creative-app .warm { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3) var(--sp-3); border-radius: var(--r-lg); background: radial-gradient(140% 120% at 0% 0%, color-mix(in srgb, var(--accent) 14%, var(--raised)), var(--raised) 70%); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, var(--hair)), var(--card-shadow); overflow: hidden; animation: creative-warm-in var(--dur-enter) var(--ease-pop, var(--ease)) both; transform-origin: 50% 0; }
-.creative-app .warm.over { background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
+/* Only the panel itself: smaller things say "warm" too, such as a warm-up step on a template or a step running over. */
+.creative-app section.warm { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3) var(--sp-3); border-radius: var(--r-lg); background: radial-gradient(140% 120% at 0% 0%, color-mix(in srgb, var(--accent) 14%, var(--raised)), var(--raised) 70%); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, var(--hair)), var(--card-shadow); overflow: hidden; animation: creative-warm-in var(--dur-enter) var(--ease-pop, var(--ease)) both; transform-origin: 50% 0; }
+.creative-app section.warm.over { background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
 .creative-app .warm-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; font-size: var(--fs-sm); }
 .creative-app .warm-badge { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05, 2px) var(--sp-2); border-radius: var(--r-pill, 999px); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-weight: var(--fw-semibold); font-size: var(--fs-meta); }
 .creative-app .warm.on .warm-badge > :first-child { animation: creative-warm-glint calc(var(--dur-slow) * 6) var(--ease-in-out, ease-in-out) infinite; }
@@ -1275,7 +1299,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    it came to fades in. The arrow opens it again. */
 .creative-app .warm-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--dur-layout) var(--ease-in-out, var(--ease)), opacity var(--dur-base) var(--ease); }
 .creative-app .warm-fold-in { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; overflow: hidden; }
-.creative-app .warm.folded { gap: var(--sp-1); padding-bottom: var(--sp-2); }
+.creative-app section.warm.folded { gap: var(--sp-1); padding-bottom: var(--sp-2); }
 .creative-app .warm.folded .warm-fold { grid-template-rows: 0fr; opacity: 0; }
 .creative-app .warm-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); color: var(--ink); animation: creative-fade var(--dur-base) var(--ease) both; }
 .creative-app .warm-summary > :first-child { align-self: center; color: var(--ok-ink); }
@@ -1312,5 +1336,5 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .warm-fly { display: none; }
 :root[data-motion="reduced"] .creative-app :is(.warm-line, .warm-knot, .warm-bar, .warm-goal-fill, .warm-pen, .warm-turns li, .warm-fold) { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app :is(.warm, .warm-face, .warm-word-in, .warm-dealt, .warm-side-n, .warm-opt-n, .warm-knot, .warm-side.won, .warm-opt.won, .warm-badge > :first-child, .warm-clock, .warm-goal.cheer, .warm-dot, .warm-goal-n, .warm-tally-n, .warm-pen, .warm-line-in, .warm-dots i, .warm-offer, .warm-summary) { animation: none; } :root:not([data-motion="full"]) .creative-app .warm-fly { display: none; } :root:not([data-motion="full"]) .creative-app :is(.warm-line, .warm-knot, .warm-bar, .warm-goal-fill, .warm-pen, .warm-turns li, .warm-fold) { transition: none; } }
-@media (forced-colors: active) { .creative-app .warm { border: 1px solid CanvasText; } .creative-app :is(.warm-side, .warm-opt) { border-color: ButtonText; } .creative-app :is(.warm-side.mine, .warm-opt.mine) { outline: 2px solid Highlight; } .creative-app :is(.warm-line, .warm-knot) { background: Highlight; } .creative-app .warm-bar { background: Highlight; opacity: .35; } .creative-app :is(.warm-goal-fill, .warm-pen) { background: Highlight; } .creative-app .warm-turns li.now { outline-color: Highlight; } }
+@media (forced-colors: active) { .creative-app section.warm { border: 1px solid CanvasText; } .creative-app :is(.warm-side, .warm-opt) { border-color: ButtonText; } .creative-app :is(.warm-side.mine, .warm-opt.mine) { outline: 2px solid Highlight; } .creative-app :is(.warm-line, .warm-knot) { background: Highlight; } .creative-app .warm-bar { background: Highlight; opacity: .35; } .creative-app :is(.warm-goal-fill, .warm-pen) { background: Highlight; } .creative-app .warm-turns li.now { outline-color: Highlight; } }
 @media (max-width: 520px) { .creative-app .warm-pair { grid-template-columns: 1fr; } .creative-app .warm-or { justify-self: center; } }

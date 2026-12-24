@@ -7,7 +7,7 @@
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, textPx, useListMotion } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { roomWords } from "../core/memory/rooms";
@@ -105,6 +105,19 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
   // The edit box takes the keyboard when it opens (`autoFocus` alone does nothing in a page that already had a focus).
   useLayoutEffect(() => { if (edit !== undefined) rowRef.current?.querySelector<HTMLInputElement>("input")?.focus(); }, [edit !== undefined]);
   const cancelEdit = () => { if (!savingEdit.current) changeEdit(undefined); };
+  // Escape while a note is being changed leaves the change, not the whole sheet; the next Escape closes the sheet.
+  // Listens on the window, before the sheet's own Escape (as the paste form does).
+  useEffect(() => {
+    if (edit === undefined) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || !rowRef.current?.contains(e.target as Node)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      cancelEdit();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [edit !== undefined]);
   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
   const m = s.memory;
   // Opened at this note (a row from Notes' shelf): brought into view once.
@@ -182,7 +195,7 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
             {!ask && it.type !== "episode" && !used && <Button size="sm" label={`Use again: ${it.text}`} onClick={() => void (it.struck ? c.strikeMemory(it.id, false) : c.useMemoryAgain(it.id))}>Use again</Button>}
             {it.type === "episode" && !it.digest && (
               <button type="button" class="pick" aria-pressed={it.kept} title={it.kept ? "Kept longer" : "Keep longer than the usual 30 days"} onClick={() => void c.keepTask(it.id, !it.kept)}>
-                <Icon name="pin" size={11} />{it.kept ? "Kept" : "Keep"}
+                <Icon name="pin" size={12} />{it.kept ? "Kept" : "Keep"}
               </button>
             )}
             {editable && <Button size="sm" kind="ghost" icon="edit" label={`Edit: ${it.text}`} disabled={edit !== undefined}
@@ -324,12 +337,12 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
   if (!files.length) return <Empty icon="file" title="No files yet" sub="What the agent remembers is also laid out as a folder of files it can list, read and search. They appear once something is remembered." />;
   return (
     <div>
-      <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-2) 0 var(--sp-05)" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Notes.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-2) 0 var(--sp-05)" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Notes.</div>
       <ul class="mem-list" aria-label="Memory files" ref={fileList}>
         {files.map((x) => (
           <li key={x.path}>
             <button type="button" class="mem-filerow" onClick={(e) => go(e, x.path, "preview")}>
-              <Icon name="file" size={13} />
+              <Icon name="file" size={14} />
               <span class="mem-path">{x.path}</span>
               {x.ids.length > 0 && <span class="muted">{plural(x.ids.length, "note")}</span>}
             </button>
@@ -384,7 +397,7 @@ function History({ c, commits, tidying, why, mode, onMode, open, onOpen }: { c: 
   return (
     <div>
       <div class="tasks-head" style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>
-        <span class="muted" style={{ fontSize: textPx(12.5), flex: 1, minWidth: 0 }}>{why.line}</span>
+        <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1, minWidth: 0 }}>{why.line}</span>
         <Button size="sm" icon="wand" disabled={!why.can || tidying} onClick={() => void c.tidyMemory()}>{tidying ? "Tidying…" : "Tidy now"}</Button>
       </div>
       <TidySetting c={c} mode={mode} onChosen={onMode} />
@@ -596,7 +609,8 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   }, [leavePasteOnEscape, m.importBusy, c]);
   // Focus follows the form: the paste box when it opens, the Import button when Escape or Cancel leaves it (a tab pick keeps
   // the focus the person chose). Without this the box disappears under the cursor and the keyboard falls back to the page.
-  // A note forgotten, kept or declined leaves the list: the keyboard goes to the one that took its place.
+  // A note forgotten, kept or declined leaves the list: the keyboard goes to the one that took its place. Undo goes once it is
+  // pressed: the keyboard goes to the open tab, above the list.
   useEffect(() => {
     const sheet = footRef.current?.closest<HTMLElement>(".mini-sheet");
     if (!sheet) return;
@@ -605,7 +619,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       const to = row ?? rows[Math.min(at, rows.length - 1)];
       return (row && to?.querySelector<HTMLElement>('[aria-label^="Edit: "]:not(:disabled)'))
         || to?.querySelector<HTMLElement>(".mem-acts button:not(:disabled), .nb-acts button:not(:disabled)") || sheet.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    }, { rows: ".mem-item, .nb-line", only: ".mem-item, .nb-line" });
+    }, { rows: ".mem-item, .nb-line", only: ".mem-item, .nb-line, .mem-notice" });
   }, [m.open]);
   const formShown = !!m.importing && canImport && !m.loading && !m.readFailed;
   useEffect(() => {
@@ -621,7 +635,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const moreViews = views.filter((v) => !v.shown && v.value !== tab);
   return (
     <Sheet title="Memory" sub="What the agent remembers, and where it came from." width={560} onClose={close} label="Agent memory">
-      {off && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
+      {off && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Tabs<Tab> label="Memory" value={tab} onChange={pickTab} items={views.filter((v) => v.shown || v.value === tab)} />
@@ -712,7 +726,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <span class="muted">
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
-        <Button size="sm" kind="ghost" icon="popout" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
+        <Button size="sm" kind="ghost" icon="note" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
         {canImport && <Button size="sm" kind="ghost" icon="upload" disabled={!!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>}
         <Button size="sm" kind="ghost" icon="download" disabled={exporting || !available} onClick={() => void exportFile("markdown")}>Export</Button>
         <Button size="sm" kind="ghost" disabled={exporting || !available} onClick={() => void exportFile("json")} title="A file another tool can read">Export as JSON</Button>
@@ -754,7 +768,7 @@ function HereSwitch({ c, s }: { c: Controller; s: UiState }) {
           <Toggle on={r.on} label={r.label} onChange={(on) => void c.setMemoryHere(r.scope, on)} />
         </div>
       ))}
-      {(!here.workspace || !here.project) && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off here. The agent does not read or save anything. Your notes are kept.</div>}
+      {(!here.workspace || !here.project) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Memory is off here. The agent does not read or save anything. Your notes are kept.</div>}
     </div>
   );
 }

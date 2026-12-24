@@ -2,7 +2,10 @@
 import { Button, Checkbox, Field, IconButton, LinkButton, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, newId, nextRuns, KNOWN_EVENTS, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
+import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, newId, nextRuns, KNOWN_EVENTS, resolveInputs, runsFrom, setAllowedAction } from "../core";
+import { isCalendarKind } from "../calendar";
+import { keepOnce, sheetProblem } from "../once";
+import { QUESTION, isQuestion } from "../question";
 import { UNDO } from "../recentlyDeleted";
 import type { Start } from "../ready/starts";
 import { eventOf } from "../when";
@@ -18,6 +21,7 @@ import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
 import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
 import type { RoutineStart } from "../offer";
+import { RunQuestion } from "./RunQuestion";
 import { RunBeside } from "./Runners";
 import type { Team } from "./useTeam";
 import { WHEN_NEEDED, tellAtFirst, tellChoices } from "../tellWhen";
@@ -112,14 +116,14 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const pickKind = (on: On) => { setFill(suggestedFill(eventFor(on, trigger), recipe.inputs, currentValues.current)); setError(null); };
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
-  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, ...(canWait ? wait.all : [])]);
+  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, sched.cal.words, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, ...(canWait ? wait.all : [])]);
   const words = wordsWith(values);
   const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
   const [runNote, setRunNote] = useState<string>();
   const trying = useWhenTry();
 
-  const formError = validateSchedule(form);
+  const formError = sheetProblem(routine, form, tz, Date.now());
   const preview = useMemo(() => nextRuns(form, tz, runsFrom({ skipUntil: routine?.skipUntil }, Date.now()), 3), [JSON.stringify(form), tz]);
   // "More options" opens by itself when something inside it already differs from its default.
   const [moreOpen, setMoreOpen] = useState(() => {
@@ -140,7 +144,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
     const own = recipe.actions.filter((a) => a.startsWith("recipes."));
     const list = actions.filter((a) => allowed(recipe.actions, a.id)).map((a) => ({ id: a.id, title: a.title, side: a.sideEffect }));
     for (const o of own) if (!list.some((l) => l.id === o)) list.push({ id: o, title: "Summarise activity", side: "none" });
-    for (const p of [...recipe.actions, ...recipe.steps.map((s) => s.action)]) if (!list.some((l) => l.id === p) && !p.endsWith(".*")) list.push({ id: p, title: p, side: "external" as const });
+    for (const p of [...recipe.actions, ...recipe.steps.map((s) => s.action)].filter((p) => p !== QUESTION)) if (!list.some((l) => l.id === p) && !p.endsWith(".*")) list.push({ id: p, title: p, side: "external" as const });
     return list;
   }, [actions, recipe]);
 
@@ -173,7 +177,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       if (typeof ref === "string") { showError(`Bot: ${ref}`); return; }
       botTrigger = ref;
     }
-    const r: Routine = {
+    const r: Routine = keepOnce(routine, {
       id: saved?.id ?? newId("rt", now),
       recipeId: recipe.id,
       label: name.slice(0, 80),
@@ -198,7 +202,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       enabled: routine?.enabled ?? true,
       createdAt: saved?.createdAt ?? now,
       updatedAt: now,
-    };
+    }, now);
     const circle = chainProblem(r, routines, mayOf(recipes));
     if (circle) { setError(circle); return; }
     mutating.current = true;
@@ -286,9 +290,11 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
 
       <OnlyMe recipe={recipe} event={onEvent ? event : trigger} />
 
-      {onEvent ? null : formError ? <div class="rc-err">{formError}</div> : (
+      {onEvent ? null : formError ? <div class="rc-err">{formError}</div> : isCalendarKind(form.kind) ? null : (
         <div class="rc-sub">{preview.length ? `Next runs: ${preview.map((p) => formatWhen(p, tz, Date.now(), form.timeZone)).join(", ")}` : routine?.host?.nextAt ? `Next run: ${formatWhen(routine.host.nextAt, tz, Date.now(), form.timeZone)}` : "Mini works out the next run when you save."}</div>
       )}
+
+      {recipe.steps.some(isQuestion) && <div class="rc-sub">This recipe asks you a question. A run stops there and waits up to a day for your answer; other runs are skipped until then.</div>}
 
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>
@@ -325,7 +331,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       {own && wait.on !== "app" && <div class="rc-sub">{whenNote(wait.on, fillFor(event, recipe.inputs, fill))}</div>}
       {error && <div class="rc-err" role="alert">{error}</div>}
       {runNote && <p role="status">{runNote}</p>}
-      {ran && <RunResult run={ran} actions={actions} />}
+      {ran && (ran.status === "waiting" ? <RunQuestion key={`${ran.id} ${ran.waiting?.step}`} run={ran} onRun={setRan} /> : <RunResult run={ran} actions={actions} />)}
     </Sheet>
   );
 }

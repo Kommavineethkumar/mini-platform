@@ -13,7 +13,7 @@ export function ItemForm({ entry, days, today, onSave, onClose }: { entry: Entry
   const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ text, time, day, note }));
   const own = entry.day && !days.some((d) => d.day === entry.day) ? [{ value: entry.day, label: `${dateText(entry.day, today)}, outside the trip` }] : [];
   return (
-    <Dialog title="Edit plan item" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
+    <Dialog title="Edit plan item" width={420} typed={[text, time, day, note]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="What" {...wrong(text)} value={text} onInput={setText} onEnter={save} autoFocus />

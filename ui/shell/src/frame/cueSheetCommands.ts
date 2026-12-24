@@ -44,6 +44,6 @@ export const CUESHEET_PALETTE_COMMANDS: { name: string; title: string; sub: stri
   { name: CUE_ADD, title: "Add a step from this desk", sub: "A new step at the end, arranged as your panes are now", keywords: [...KW, "add", "new step", "capture"], icon: "plus", available: inRoom },
   { name: CUE_CLOSE, title: "End the meeting", sub: "The minutes stay with the Room", keywords: [...KW, "close", "end", "finish"], icon: "check",
     available: () => inRoom() && cueSheet.value?.live != null },
-  { name: CUE_PUT_BACK, title: "Put my desk back", sub: "The panes you had before the meeting started", keywords: [...KW, "put back", "restore", "desk"], icon: "refresh",
+  { name: CUE_PUT_BACK, title: "Put my desk back", sub: "The panes you had before the meeting started", keywords: [...KW, "put back", "restore", "desk"], icon: "undo",
     available: () => { const s = cueSheet.value; return inRoom() && !!s?.before && s.live === null; } },
 ];

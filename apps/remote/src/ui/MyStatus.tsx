@@ -5,6 +5,7 @@ import { Button, Chip, ChipGroup, Field, Select } from "@mini/kit";
 import { MYSTATUS_TEXT_MAX, type StatusDigest, type StatusPress, type StatusUntil, type StatusWire } from "../mystatus";
 import type { RemoteCommandResult } from "../protocol";
 import { newCmdId } from "../runcard";
+import { usePress } from "./usePress";
 
 export interface MyStatusProps {
   /** What the computer publishes; null when there is no team to tell. */
@@ -20,7 +21,6 @@ export interface MyStatusProps {
 const UNTIL: { value: StatusUntil; label: string }[] = [
   { value: "hour", label: "For an hour" }, { value: "tomorrow", label: "Until tomorrow" }, { value: "clear", label: "Until I clear it" },
 ];
-const NOT_TAKEN = "Your computer did not take that. Try again.";
 /** It was paired with less than full access. */
 const MAY_NOT = "This phone may not do that. Pair it again with full access to set your status from it.";
 
@@ -28,14 +28,9 @@ export function MyStatus({ digest, online, send, haptic, newId = newCmdId }: MyS
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [until, setUntil] = useState<StatusUntil>("hour");
-  /** The last press and what the link said of it. What the computer did comes in the digest. */
-  const [mine, setMine] = useState<{ cmd: string; say: string } | null>(null);
-  const latest = useRef("");
   const box = useRef<HTMLElement>(null);
-  const last = digest?.last && digest.last.cmd === mine?.cmd ? digest.last : null;
-  const busy = !!mine && !mine.say && !last;
-  // Said on the computer: the form has done its work.
-  const done = last?.ok ? last.cmd : "";
+  // `done`: said on the computer, so the form has done its work.
+  const { busy, done, said, press: go } = usePress({ last: digest?.last, online, newId, mayNot: MAY_NOT });
   useEffect(() => { if (done) { setOpen(false); setText(""); setUntil("hour"); } }, [done]);
   // The button that was pressed is gone: focus goes to what took its place, and never into the field, which would bring up the keyboard.
   const was = useRef(open);
@@ -49,14 +44,9 @@ export function MyStatus({ digest, online, send, haptic, newId = newCmdId }: MyS
   const press = (what: StatusPress) => {
     if (!online || busy) return;
     haptic?.();
-    const cmd = newId();
-    latest.current = cmd;
-    setMine({ cmd, say: "" });
-    const failed = (say: string) => { if (latest.current === cmd) setMine({ cmd, say }); };
-    void send({ mystatus: 1, place: digest.place, cmd, ...what }).then((r) => { if (!r.ok) failed(r.error?.code === "forbidden" ? MAY_NOT : r.error?.message ?? NOT_TAKEN); }, () => failed(NOT_TAKEN));
+    go((cmd) => send({ mystatus: 1, place: digest.place, cmd, ...what }));
   };
   const words = text.trim(), off = !online || busy;
-  const said = online ? mine?.say || last?.say || "" : "Waiting for your computer.";
   return (
     <section class="deck-sec ms" aria-labelledby="ms-h" ref={box}>
       <div class="ms-top">

@@ -1,7 +1,7 @@
 import { createContext, type ComponentChildren, type JSX, type Ref } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion, textPx } from "@mini/kit";
+import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion } from "@mini/kit";
 import "./settingsUi.css";
 
 /**
@@ -19,7 +19,7 @@ export function SectionHead({ title, sub, right }: { title: string; sub?: string
     <div class={titled ? "set-lead" : undefined} style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         {!titled && <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>}
-        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: titled ? 0 : "var(--sp-05)" }}>{sub}</div>}
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: titled ? 0 : "var(--sp-05)" }}>{sub}</div>}
       </div>
       {right}
     </div>
@@ -326,8 +326,9 @@ export type FocusSettingOptions = {
   focus?: boolean;
 };
 
-/** The first control a person would use in a setting's row or card: the "?" tip and roving radios off the Tab order are skipped. */
-const CONTROL = 'button:not(:disabled):not(.set-help-btn):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+/** The first control a person would use in a setting's row or card: the "?" tip and roving radios off the Tab order are skipped. A row's
+ *  button that is off it only because its long list is one stop (common/rowStops.ts) is not. */
+const CONTROL = 'button[data-row-off]:not(:disabled):not(.set-help-btn), button:not(:disabled):not(.set-help-btn):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
 /** The control the keyboard goes to: a row's own switch when it can be used, before a button its words carry; else the first one. */
 export const controlOf = (el: HTMLElement): HTMLElement | null =>
@@ -357,6 +358,25 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
  * behind a filter (Labs) listens and shows them all, so a link or a search pick still lands.
  */
 export const SETTING_WANTED = "mini-setting-wanted";
+
+/**
+ * True once a search or a link has asked for one of these rows (`ids`, or a row whose id starts with one ending in "-"). For a row
+ * that is left out while there is nothing for it to control: asked for, it shows, so nothing Settings search names is a dead end.
+ */
+export function useWanted(...ids: readonly string[]): boolean {
+  const [wanted, setWanted] = useState(false);
+  // Before paint: the jump looks for its row as soon as the section is drawn, and asks only once.
+  useLayoutEffect(() => {
+    if (wanted) return;
+    const on = (e: Event) => {
+      const id = String((e as CustomEvent<unknown>).detail);
+      if (ids.some((x) => x === id || (x.endsWith("-") && id.startsWith(x)))) setWanted(true);
+    };
+    document.addEventListener(SETTING_WANTED, on);
+    return () => document.removeEventListener(SETTING_WANTED, on);
+  }, [wanted]);
+  return wanted;
+}
 
 /**
  * `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries`

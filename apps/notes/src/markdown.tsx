@@ -23,6 +23,8 @@ export interface MarkdownProps {
   /** Whether a note with this title exists: links to missing notes are shown as such. */
   hasNote?: (title: string) => boolean;
   readOnly?: boolean;
+  /** Drawn at the end of the task on this 0-based line: its task on Board (board/useLineTasks.tsx). Keep it the same function between renders. */
+  lineEnd?: (line: number) => ComponentChildren;
   /**
    * A link to `url` was pressed. Answer true when it was handled (Kin: opened in Mini's Browser naming the note), and the
    * link does not also open as a plain link. Without it, or answering false, a link opens as it always did.
@@ -253,7 +255,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       while (i < lines.length && QUOTE.test(lines[i]!.text)) { inner.push({ text: lines[i]!.text.match(QUOTE)![1]!, n: lines[i]!.n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
       const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
-      out.push(<blockquote class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
+      out.push(<blockquote class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
       continue;
     }
 
@@ -300,6 +302,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
           items.push(
             <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
               <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? (done ? doneWords(inline(body, c)) : inline(body, c)) : <span class="md-faint">Empty task</span>}</span>} />
+              {body && c.lineEnd?.(line.n)}
             </li>,
           );
         } else {
@@ -348,6 +351,7 @@ export class Markdown extends Component<MarkdownProps> {
       next.onTag !== p.onTag ||
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||
+      next.lineEnd !== p.lineEnd ||
       next.onLink !== p.onLink ||
       next.onSource !== p.onSource ||
       next.onFile !== p.onFile ||

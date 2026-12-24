@@ -30,7 +30,7 @@ vi.mock("@mini/sdk", async (actual) => ({
   mini: {
     get context() { return mocks.state.context; }, get collab() { return mocks.state.collab; },
     request: mocks.request,
-    kv: { get: async (key: string) => mocks.stored.get(key), list: async () => [] },
+    kv: { get: async (key: string) => mocks.stored.get(key), set: async (key: string, value: unknown) => { mocks.stored.set(key, structuredClone(value)); }, list: async () => [] },
     settings: {}, view: { params: {}, slot: "pane" },
     on: (name: string, cb: (value: unknown) => void) => { mocks.on.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: (name: string, cb: (value: { id: string; action: string }) => Promise<unknown>) => {
       mocks.sidebar.set(name, cb);
@@ -1919,5 +1919,24 @@ describe("the open note as one of the team's shared items", () => {
     await send("n_local");
     expect(errors()).toContain("That note is in a team's notes.");
     expect(host.querySelector('textarea[aria-label="Note text"]')).toBeNull();
+  });
+});
+
+describe("Lists you keep (labs)", () => {
+  beforeEach(async () => { (await import("@mini/sdk")).mini.settings.labsKeptLists = true; for (const k of [...mocks.stored.keys()]) if (k.includes("keptLists")) mocks.stored.delete(k); });
+  afterEach(async () => { delete (await import("@mini/sdk")).mini.settings.labsKeptLists; });
+  const press = async (words: string) => { const b = [...host.querySelectorAll("button")].find((x) => x.textContent === words); expect(b, words).toBeTruthy(); await click(b); };
+  for (const role of ["member", "viewer"] as const) it(`a ${role} keeps a list of the room for themselves: it is not in the room`, async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\n#work") }, { op: "set", id: "n_b", value: note("n_b", "Budget\n#works") }]);
+    await mount(teamScope(role));
+    const chip = [...host.querySelectorAll(".tags button")].find((b) => b.textContent?.startsWith("#work1"));
+    await click(chip); await press("Keep this list");
+    await act(async () => { host.querySelector(".kept-name")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await tick();
+    expect(host.querySelector(".kept-line h2, .picker-name")?.textContent).toBe("#work");
+    const keys = [...mocks.stored.keys()].filter((k) => k.includes("keptLists"));
+    expect(keys).toHaveLength(1); expect(keys[0]).not.toMatch(/keptLists$/);
+    expect(asha.entries().map((e) => e.id).sort()).toEqual(["n_a", "n_b"]);
+    expect(host.querySelector<HTMLButtonElement>('.list-head [aria-label^="New note"]')?.getAttribute("aria-label")).toBe(role === "member" ? "New note tagged #work" : "New note");
   });
 });

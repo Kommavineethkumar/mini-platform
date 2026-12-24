@@ -138,6 +138,19 @@ describe("changes", () => {
     expect((await asha.full(flat)).entries.map((e) => [e.what, e.addedBy])).toEqual(expect.arrayContaining([["Internet", "Ben"], ["Rent", undefined]]));
     expect((await asha.rows())[0]?.myBalance).toBe(580);
   });
+  it("carry the items of a bill, for each to correct, and back into one's own group", async () => {
+    const made = await ben.here("sharedcosts.cost.add.v1", { group: flat, what: "Dinner", amount: 110, paidBy: "Ben", items: [{ what: "Pizza", amount: 60, for: ["Asha", "Ben"] }, { what: "Wine", amount: 40, for: ["Cara"] }] });
+    asha.groups.show(flat);
+    const seen = async () => (await asha.full(flat)).entries.find((e) => e.what === "Dinner");
+    await until(async () => !!(await seen()));
+    expect((await seen())?.items).toEqual(made.entry.items);
+    await asha.here("sharedcosts.cost.update.v1", { id: made.entry.id, items: [{ what: "Pizza", amount: 60, for: ["Asha", "Ben"] }, { what: "Wine", amount: 40, for: ["Cara", "Asha"] }] });
+    ben.groups.show(flat);
+    await until(async () => (await ben.full(flat)).entries.some((e) => e.items?.[1]?.for.length === 2));
+    expect((await ben.full(flat)).entries.find((e) => e.what === "Dinner")?.shares?.map((s) => [s.person, s.part])).toEqual([["Asha", 55], ["Ben", 33], ["Cara", 22]]);
+    await asha.groups.stop(flat);
+    expect((await seen())?.items?.map((i) => i.for)).toEqual([["Me", "Ben"], ["Cara", "Me"]]);
+  });
   it("are refused outside the open app, with a sentence and nothing changed", async () => {
     const { id } = only(await ben.full(flat)), kept = JSON.stringify([...ben.host.kv]), why = "“Flat” is shared with Mini HQ. Open Shared costs to change it.";
     expect(await said(ben.run("sharedcosts.cost.add.v1", { group: flat, what: "X", amount: 1, paidBy: "Ben" }))).toBe(why);
@@ -610,6 +623,14 @@ describe("a cost that comes every month", () => {
     expect(both.filter((x) => x === "it went through")).toHaveLength(1);
     for (const m of [asha, ben]) await until(async () => (await months(m)).length === 2);
     expect((await asha.full(flat)).entries).toHaveLength(3);
+  });
+  it("has its days in the Schedule of everyone it is for, once they have said who they are", async () => {
+    expect((await ben.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates).toEqual([]);
+    await ben.groups.iAm(flat, { id: (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "" });
+    await asha.here("sharedcosts.cost.add.v1", { group: flat, what: "Lessons", amount: 20, date: "2026-11-30", for: ["me"], monthly: true });
+    expect((await asha.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates).toHaveLength(2);
+    await until(async () => (await ben.full(flat)).entries.length === (await asha.full(flat)).entries.length);
+    for (const m of [asha, ben]) expect((await m.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates.map((d) => [d.day, d.title, d.open.params]).filter(([, title]) => m === ben || title !== "Lessons, Flat")).toEqual([["2190-03-31", "Net, Flat", { group: flat }]]);
   });
   it("goes on coming when the group is no longer shared", async () => {
     await asha.groups.stop(flat);

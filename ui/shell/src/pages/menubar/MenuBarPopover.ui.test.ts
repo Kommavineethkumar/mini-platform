@@ -512,6 +512,22 @@ describe("the menu bar popover", () => {
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { recent: "b" } });
   });
 
+  it("says that a session is on and how long is left, then how long ago it ended, and opens it in Mini", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      const t = Date.now(), MIN = 60_000;
+      await show(model({ recent: [{ key: "s", appId: "dev.mini.creative", appName: "Creative", title: "Retro", time: { start: t - 5 * MIN, end: t + 12 * MIN } }] }));
+      const row = () => must(root.querySelector<HTMLElement>(".mb-row[aria-label^=Retro]"));
+      expect(row().getAttribute("aria-label")).toBe("Retro, Creative, On now · 12 min left");
+      await act(() => { vi.advanceTimersByTime(2 * MIN); });
+      expect(row().querySelector(".when")?.textContent).toBe("On now · 10 min left");
+      await act(() => { vi.advanceTimersByTime(13 * MIN); });
+      expect(row().querySelector(".when")?.textContent).toBe("3 min ago");
+      await tap(row());
+      expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { recent: "s" } });
+    } finally { vi.useRealTimers(); }
+  });
+
   it("goes on in one of the Agent's chats right here, and opens it in Mini when it has to stay there", async () => {
     const recent = [{ key: "b", appId: "dev.mini.agent", appName: "Agent", title: "Plan the open day", here: true as const }];
     const row = () => [...root.querySelectorAll<HTMLElement>(".mb-row")].find((r) => r.textContent?.includes("Plan the open day"));

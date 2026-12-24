@@ -147,9 +147,13 @@
   background: var(--accent);
 }
 
-/* The focused pane the palette acts on ("in Notes"). */
+/* The focused pane the palette acts on ("in Notes"). A long name is cut inside the chip, so the field stays beside it. */
 .pal-anchor {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: var(--sp-05) var(--sp-2);
   border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -189,8 +193,8 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 /* The detail's head: the row's second line in full, since the list shows one line of it. */
 .pal-detail-head { display: flex; align-items: flex-start; gap: var(--sp-25); }
 .pal-detail-name { min-width: 0; min-height: 34px; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-05); } /* style-ok: as tall as the 34px picture beside it */
-.pal-detail-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.3; overflow-wrap: anywhere; }
-.pal-detail-sub { font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
+.pal-detail-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.pal-detail-sub { font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 
 /* A symbol's own glyph in the place of a row's picture. */
 .pal-symbol { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; font-size: calc(18px * var(--text-scale)); line-height: 1; } /* style-ok: the row picture's 24px box, the glyph sized to it */
@@ -222,7 +226,7 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 .pal-empty-acts:empty { display: none; }
 
 /* What an app says about itself or an action (palette/LongText.tsx): the first lines, the rest on a press. */
-.pal-long { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; } /* style-ok: the detail side's own text size, as textPx(12.5) in Palette.tsx */
+.pal-long { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); font-size: var(--fs-body); line-height: var(--lh); }
 .pal-long-text { overflow-wrap: anywhere; }
 .pal-long-text.cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .pal-long-more { appearance: none; border: 0; background: none; margin-inline-start: calc(-1 * var(--sp-1)); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); font: inherit; font-weight: var(--fw-medium); color: var(--accent-text); cursor: default; }
@@ -230,7 +234,7 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 .pal-long-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* A copied piece of writing reads in the page's own face; code and links keep the mono one. */
-.mono-box.pal-clip-prose { font-family: inherit; font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; } /* style-ok: the detail side's own text size, as textPx(12.5) in Palette.tsx */
+.mono-box.pal-clip-prose { font-family: inherit; font-size: var(--fs-body); line-height: var(--lh); }
 
 /* The floating palette is a window of its own and does not load the main window's native.css, so the row that Return would run
    was a faint grey there. The same accent row as in the main window. */
@@ -238,3 +242,12 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 :where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] :is(.tl .b, .pal-kind, .lp-alias) { color: var(--on-accent); }
 :where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] .kbd { color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 40%, transparent); }
 
+
+/* The second line of a row, beside the name: with less than a few letters' room it steps out whole (onto a line that is cut away)
+   instead of leaving "I..." behind the name. The two that stand one under the other (a call line, a card, a tile) are not in it. */
+.pal-item:not(.with-call, .pal-reel-card, .lp-tile) .tl { flex-wrap: wrap; align-content: flex-start; overflow: hidden; max-height: calc(17px * var(--text-scale)); }
+.pal-item.calc:not(.with-call, .pal-reel-card, .lp-tile) .tl { max-height: calc(19px * var(--text-scale)); }
+.pal-item:not(.with-call, .pal-reel-card, .lp-tile) .tl .b { flex-basis: 5em; }
+
+/* Should the foot still need a second line (very large text), what moves down stays at the end, under what it belongs with. */
+.pal-foot { justify-content: flex-end; }

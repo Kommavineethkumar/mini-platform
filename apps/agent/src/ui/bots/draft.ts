@@ -1,10 +1,11 @@
 // The create flow's draft: one form state that a template, the person's typing and a drafted description all write
 // to. Pure: what the draft shows as a bot before it exists, and what it turns into when "Create" is chosen.
-import { botLook } from "@mini/kit";
+import { botLook, botMark } from "@mini/kit";
+import { botIconFor } from "@mini/types";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import { BOT_LIMITS, BOT_NAME_MAX, firstGrapheme } from "../../core/bot-limits";
 import type { BotIdentity, BotLook, BotPackBotSpec, BotPersonaPreset, Conversation, Mode } from "../../core/types";
-import { ALL_BLUEPRINTS, type BotExtrasInput } from "../bot";
+import { ALL_BLUEPRINTS, type BotExtrasInput, iconOfBot } from "../bot";
 
 export const BLANK_TEMPLATE = "custom";
 /** The id the draft is shown under before it has one of its own (a picture chosen for it is kept under this id). */
@@ -134,8 +135,19 @@ export function choiceKey(t: Pick<BotTemplate, "id" | "title">): string {
   return templateKey(blueprint ?? t);
 }
 
+/** The templates anyone could use, by the job they do, most useful first. The rest are mostly for people who write software. */
+const EVERYDAY: readonly string[] = ["morning", "research", "triage", archetypeTemplate("standup-checkin-prep")].map((id) => choiceKey(templateById(id)));
+/** Whether a template is one of the few anyone could use. */
+export const isEveryday = (t: Pick<BotTemplate, "id" | "title">): boolean => EVERYDAY.includes(choiceKey(t));
+/** Where a choice stands in the list: Blank, the ones anyone could use, then the rest as they come. */
+const place = (t: BotTemplate): number => {
+  if (t.kind === "blank") return -1;
+  const at = EVERYDAY.indexOf(choiceKey(t));
+  return at < 0 ? EVERYDAY.length : at;
+};
+
 /**
- * The templates as a list to choose from: each choice once. A blueprint and an archetype can share a name ("Morning
+ * The templates as a list to choose from: each choice once, the ones anyone could use first. A blueprint and an archetype can share a name ("Morning
  * briefing" is both) or be one job under two names (`TEMPLATE_PAIRS`), and listing both read as the same template twice.
  * The first of a choice (the blueprint) keeps its place, unless `current` (the template a draft is on) is a later one of
  * that choice: then that one stands in its place, so the choice the draft is on is always listed. Every template is
@@ -152,7 +164,7 @@ export function templateChoices(current?: string): BotTemplate[] {
     seen.add(key);
     out.push(chosen && chosenKey === key ? chosen : t);
   }
-  return out;
+  return out.sort((a, b) => place(a) - place(b));
 }
 
 /** What an avatar shown for a template is drawn from: its own, the same every time. */
@@ -172,11 +184,11 @@ const hueApart = (a: number, b: number): number => {
   return d > 180 ? 360 - d : d;
 };
 
-/** The hue each of these bots' orbs wears: its chosen colour, else its seed's (the bot's id when it has no look). */
-export function takenHues(bots: readonly { id: string; botIdentity?: Pick<BotIdentity, "look"> | undefined }[]): number[] {
+/** The hue each of these bots wears: its chosen colour, else its icon's own, else its seed's (the bot's id when it has no look). */
+export function takenHues(bots: readonly ({ id: string } & Parameters<typeof iconOfBot>[0])[]): number[] {
   return bots.map((b) => {
     const look = b.botIdentity?.look;
-    return botLook(look?.seed || b.id, look?.hue).hue;
+    return botMark(look?.seed || b.id, look?.hue, iconOfBot(b)).hue;
   });
 }
 
@@ -191,7 +203,7 @@ export function distinctSeed(seed: string, taken: readonly number[]): string {
   let bestGap = -1;
   for (let i = 1; i <= SEED_TRIES; i++) {
     const candidate = i === 1 ? seed : `${seed}~${i}`;
-    const hue = botLook(candidate).hue;
+    const hue = botMark(candidate, undefined, botIconFor({ seed: candidate })).hue;
     const gap = Math.min(...taken.map((h) => hueApart(hue, h)));
     if (gap >= HUE_GAP) return candidate;
     if (gap > bestGap) { best = candidate; bestGap = gap; }
@@ -207,8 +219,12 @@ export interface BotDraft extends TemplateValues {
   seed: string;
   hue?: number;
   glyph: string;
+  /** The icon the person chose for it, by name; empty while it wears the one that goes with its job. */
+  icon: string;
   /** A picture was chosen (it is kept beside the draft, and written once the bot exists). */
   picture: boolean;
+  /** That picture is an icon drawn for it, shown in its own outline. */
+  drawn: boolean;
   /** The draft's own random seed: what the face is drawn from on Blank while the person has not chosen a look. */
   ownSeed: string;
   /** The person chose the face (shuffled it, set its colour or mark, or a picture); a template change leaves it alone. */
@@ -227,11 +243,11 @@ export type DraftPatch = Partial<Omit<BotDraft, "template" | "edited" | "hue" | 
  * The part of a bot a person meets: its name, its lines, its first words and its face. A new bot's draft has one, and
  * an existing bot's profile is one while it is being edited.
  */
-export type IdentityDraft = Pick<BotDraft, "name" | "tagline" | "about" | "greeting" | "starters" | "seed" | "hue" | "glyph" | "picture">;
+export type IdentityDraft = Pick<BotDraft, "name" | "tagline" | "about" | "greeting" | "starters" | "seed" | "hue" | "glyph" | "icon" | "picture" | "drawn">;
 export type IdentityPatch = Partial<Omit<IdentityDraft, "hue">> & { hue?: number | undefined };
 
 const TEMPLATE_FIELDS = ["name", "tagline", "role", "instructions", "persona", "mode", "scopes", "greeting", "starters"] as const satisfies readonly DraftField[];
-const LOOK_FIELDS = ["seed", "hue", "glyph", "picture"] as const satisfies readonly (keyof BotDraft)[];
+const LOOK_FIELDS = ["seed", "hue", "glyph", "icon", "picture"] as const satisfies readonly (keyof BotDraft)[];
 const same = (a: unknown, b: unknown) => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b);
 const copy = <T,>(v: T): T => (Array.isArray(v) ? ([...v] as T) : v);
 const put = <K extends DraftField>(to: BotDraft, key: K, value: BotDraft[K]) => { to[key] = copy(value); };
@@ -239,7 +255,7 @@ const put = <K extends DraftField>(to: BotDraft, key: K, value: BotDraft[K]) => 
 /** A new draft. `taken` (the hues of the bots that exist, `takenHues`) keeps its own face apart from theirs. */
 export function newDraft(seed: string, taken: readonly number[] = []): BotDraft {
   const own = distinctSeed(seed, taken);
-  return { template: BLANK.id, about: "", seed: own, ownSeed: own, lookSet: false, glyph: "", picture: false, model: "", triageModel: "", fallbackModel: "", edited: [], ...BLANK.values, scopes: [...BLANK.values.scopes], starters: [...BLANK.values.starters] };
+  return { template: BLANK.id, about: "", seed: own, ownSeed: own, lookSet: false, glyph: "", icon: "", picture: false, drawn: false, model: "", triageModel: "", fallbackModel: "", edited: [], ...BLANK.values, scopes: [...BLANK.values.scopes], starters: [...BLANK.values.starters] };
 }
 
 /**
@@ -261,7 +277,11 @@ export function pickTemplate(d: BotDraft, id: string, taken: readonly number[] =
  */
 export function editDraft(d: BotDraft, patch: DraftPatch, taken: readonly number[] = []): BotDraft {
   const next: BotDraft = { ...d, ...(patch as Partial<BotDraft>) };
-  if (patch.seed !== undefined && patch.seed !== d.seed) next.seed = distinctSeed(patch.seed, taken);
+  if (patch.seed !== undefined && patch.seed !== d.seed) {
+    next.seed = distinctSeed(patch.seed, taken);
+    // Shuffle gives the colour with the seed, so that an icon with a colour of its own changes too.
+    if (patch.hue !== undefined) next.hue = botLook(next.seed).hue;
+  }
   if (patch.hue === undefined && "hue" in patch) delete next.hue;
   const edited = [...d.edited];
   for (const k of TEMPLATE_FIELDS) if (k in patch && !same(patch[k], d[k]) && !edited.includes(k)) edited.push(k);
@@ -317,7 +337,7 @@ export function draftProblem(d: BotDraft): string | undefined {
 /** The identity as a bot's record holds it: trimmed, nothing empty kept. `picture` says whether to carry the picture's mark. */
 function identityOf(d: IdentityDraft, picture: boolean): BotIdentity {
   const starters = d.starters.map((t) => t.trim()).filter(Boolean);
-  const look: BotLook = { seed: d.seed, ...(d.hue !== undefined ? { hue: d.hue } : {}), ...(d.glyph.trim() ? { glyph: d.glyph.trim() } : {}), ...(picture && d.picture ? { picture: true } : {}) };
+  const look: BotLook = { seed: d.seed, ...(d.hue !== undefined ? { hue: d.hue } : {}), ...(d.glyph.trim() ? { glyph: d.glyph.trim() } : {}), ...(d.icon ? { icon: d.icon } : {}), ...(picture && d.picture ? { picture: true, ...(d.drawn ? { drawn: true } : {}) } : {}) };
   return {
     ...(d.tagline.trim() ? { tagline: d.tagline.trim() } : {}),
     ...(d.about.trim() ? { about: d.about.trim() } : {}),
@@ -340,7 +360,7 @@ export function profileDraft(bot: Pick<Conversation, "id" | "title" | "botIdenti
   const look = identity.look ?? {};
   return {
     name: bot.title, tagline: identity.tagline ?? "", about: identity.about ?? "", greeting: identity.greeting ?? "", starters: [...(identity.starters ?? [])],
-    seed: look.seed || bot.id, ...(look.hue !== undefined ? { hue: look.hue } : {}), glyph: look.glyph ?? "", picture: !!look.picture,
+    seed: look.seed || bot.id, ...(look.hue !== undefined ? { hue: look.hue } : {}), glyph: look.glyph ?? "", icon: look.icon ?? "", picture: !!look.picture, drawn: !!look.picture && !!look.drawn,
   };
 }
 
@@ -416,3 +436,6 @@ export function freeTitle(title: string, taken: readonly string[]): string {
     if (!used.has(name.toLowerCase())) return name;
   }
 }
+
+/** Whether a new bot from this draft gets an icon drawn for it: one that no template and no choice of the person's gave a face. */
+export const wantsDrawing = (d: BotDraft): boolean => !d.icon && !d.glyph.trim() && !d.picture && !botIconFor({ seed: d.seed });

@@ -18,7 +18,7 @@ import { AppMissing } from "./AppMissing";
 import { AcpRegistry } from "./AcpRegistry";
 import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, ownDetails, protocolOf, technicalError, type RuntimePreset } from "./harnessLogic";
-import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
 import { ProviderKeyDialog } from "./ProviderKeyDialog";
 import { ProviderModelsDialog } from "./ProviderModelsDialog";
@@ -26,6 +26,7 @@ import { canRestore, clearRoutes, movesOnRemoval, restoreProvider, routesLost, v
 import { VOICE_APP_ID } from "./voiceModel";
 import { keyWhen, takesKey } from "./providerKey";
 import { QuotaMeters } from "./QuotaMeters";
+import { RunCostsGroup } from "./RunCosts";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
 
 
@@ -112,6 +113,11 @@ export function Models(props: PageProps) {
     ...providerKeep,
   }) : undefined, connectErr?.message, keepFix("models.connect", scope, providerKeep));
 
+  // Simple first: which model does what is a choice only once there are two to choose from, a choice was made, or one broke.
+  // A search or a link that asks for it still shows it.
+  const routingAsked = useWanted("routing", "routing-");
+  const showRouting = routingAsked || opts.length > 1 || !!routeErr || !!keyErr || !!routing.error || Object.values(routing.data ?? {}).some(Boolean);
+
   const setRoute = async (key: string, model: string) => {
     const next = { ...(routing.data ?? {}) };
     if (model) next[key] = model; else delete next[key];
@@ -121,20 +127,20 @@ export function Models(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Models" sub="Providers and which model handles what." />
-      <SettingGroup id="providers" title="Providers" sub="Keys are stored in the vault. The agent never sees them.">
-        <Setting id="add-provider" title="Add provider" sub="Connect a model so the agent can think."
-          help="You can use several providers and choose which does what. When you join an organisation, the ones it sets appear here too, locked."
-          control={<Button icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
+      <SectionHead title="Models" sub="The AI services Mini can use." />
+      <SettingGroup id="providers" title="AI services" sub="Keys are stored in the vault. The agent never sees them.">
+        <Setting id="add-provider" title="Connect an AI service" sub="Mini needs one to answer and work for you."
+          help="You can connect several and choose which does what. When you join an organisation, the ones it sets appear here too, locked."
+          control={<Button icon="plus" onClick={() => setAdding(true)}>Connect</Button>} />
         <div ref={table} class="set-list">
           {labPremended.value && connectFix && <ErrorState title="No model is connected" error={connectFix.message} safe="Apps that do not need a model keep working." fix={connectFix} />}
-          {providers.error && !providers.data ? <ErrorState error={providers.error} cause={providers.cause} onRetry={providers.reload} title="Mini cannot load providers" safe="Your providers and keys were not changed." />
+          {providers.error && !providers.data ? <ErrorState error={providers.error} cause={providers.cause} onRetry={providers.reload} title="Mini cannot load your AI services" safe="Your AI services and keys were not changed." />
             : providers.loading && !providers.data ? <Loading rows={3} />
             : (
               <Table<ModelProvider> rows={providers.data ?? []}
-                empty={<SettingsNone icon="cpu" title="No model connected" sub="Use one provider, or several and choose which does what below." />}
+                empty={<SettingsNone icon="cpu" title="No AI service connected" sub="Connect one to start." />}
                 columns={[
-                  { key: "p", title: "Provider", render: (p) => <span class="set-row-acts"><b style={{ fontWeight: "var(--fw-semibold)" }}>{kindLabel(p.kind)}</b>{p.default && (providers.data?.length ?? 0) > 1 && <Pill>Default</Pill>}</span> },
+                  { key: "p", title: "Service", render: (p) => <span class="set-row-acts"><b style={{ fontWeight: "var(--fw-semibold)" }}>{kindLabel(p.kind)}</b>{p.default && (providers.data?.length ?? 0) > 1 && <Pill>Default</Pill>}</span> },
                   { key: "s", title: "Sign-in", render: (p) => p.kind === "ollama" ? <span>Local <span class="muted">{p.baseUrl?.replace(/^https?:\/\//, "")}</span></span>
                     : p.apiKeyItem ? <span>API key <Pill kind="ok" dot>Connected</Pill>{keyWhen(p, keys.data) && <span class="muted" data-key-when="" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{keyWhen(p, keys.data)}</span>}</span>
                     : <span>{p.baseUrl?.replace(/^https?:\/\//, "") ?? "No key"} {p.kind === "openai_compatible" ? <Pill>No key</Pill> : <Pill kind="warn">Key missing</Pill>}</span> },
@@ -148,22 +154,24 @@ export function Models(props: PageProps) {
         </div>
       </SettingGroup>
 
-      <SettingGroup id="routing" title="Which model does what" sub="The model Mini uses for each kind of task. A chat can pick another.">
+      {showRouting && <SettingGroup id="routing" title="Which model does what" sub="The model Mini uses for each kind of task. A chat can pick another.">
         {labPremended.value && routeFix ? <ErrorState title="Some tasks use a model that is gone" error={routeFix.message} fix={routeFix} />
           : routeErr ? <ErrorState title="Some tasks use a model that is gone" error={routeErr.message} todo="Pick a model for each task below." /> : null}
-        {labPremended.value && keyFix ? <ErrorState title="A task uses a provider with no key" error={keyFix.message} fix={keyFix} />
-          : keyErr ? <ErrorState title="A task uses a provider with no key" error={keyErr.message} todo="Pick a model from a provider that has a key below, or press Add key beside the provider above." /> : null}
+        {labPremended.value && keyFix ? <ErrorState title="A task uses an AI service with no key" error={keyFix.message} fix={keyFix} />
+          : keyErr ? <ErrorState title="A task uses an AI service with no key" error={keyErr.message} todo="Pick a model from one that has a key below, or press Add key beside it above." /> : null}
         {routing.loading && !routing.data ? <Loading rows={3} /> : ROUTING_TASKS.map((t) => (
           <Setting id={`routing-${t.key}`} title={t.title} sub={t.sub}
             control={<Select ariaLabel={t.title} width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}
-              options={[{ value: "", label: opts.length ? "Provider default" : "Add a provider first" }, ...opts]} />} />
+              options={[{ value: "", label: opts.length ? "Default model" : "Connect an AI service first" }, ...opts]} />} />
         ))}
         <ErrorNote error={route.error ?? routing.error} />
-      </SettingGroup>
+      </SettingGroup>}
+
+      <RunCostsGroup />
 
       {/* Simple first: which assistant runs the chats and the assistants on this computer are for people who use more than
           Mini's own. Open by itself once an assistant is registered or one is being set up. */}
-      <MoreOptions groups name="models-more" summary="More options · which assistant runs your chats, assistants on this computer, add an assistant" open={!!registrations.data?.length || !!preset}>
+      <MoreOptions groups name="models-more" summary="More options · which assistant runs your chats" open={!!registrations.data?.length || !!preset}>
         <AgentHarness providers={providers.data} registrations={registrations.data} toast={props.toast}
           onChanged={() => void registrations.reload()} onSetUp={setPreset} navigate={props.navigate} />
 
@@ -172,7 +180,7 @@ export function Models(props: PageProps) {
         <AcpRegistrations registrations={registrations} openApp={props.openApp} navigate={props.navigate} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
       </MoreOptions>
 
-      {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); props.toast("Provider added. Its key is in the vault."); void providers.reload(); }} />}
+      {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); props.toast("AI service connected."); void providers.reload(); }} />}
       {keying && <ProviderKeyDialog provider={keying} onClose={() => setKeying(undefined)} onSaved={() => {
         props.toast(keying.apiKeyItem ? `The ${kindLabel(keying.kind)} key was changed.` : `${kindLabel(keying.kind)} has a key now.`);
         setKeying(undefined);
@@ -188,7 +196,7 @@ export function Models(props: PageProps) {
           busy={rm.busy} error={rm.error} onClose={() => setRemoving(undefined)}
           onConfirm={() => void remove(removing)}>
           {moves.length > 0 && <div style={{ fontSize: "var(--fs-body)" }}>
-            <p style={{ margin: "0 0 var(--sp-1)" }}>{moves.some((m) => m.to) || inOrg ? "It answers these now. Afterwards they use:" : "It answers these now. No other provider is set up, so they stop working until you add one:"}</p>
+            <p style={{ margin: "0 0 var(--sp-1)" }}>{moves.some((m) => m.to) || inOrg ? "It answers these now. Afterwards they use:" : "It answers these now. No other AI service is set up, so they stop working until you connect one:"}</p>
             <ul class="pm-moves" aria-label="What uses it">{moves.map((m) => <li key={m.key}><span>{m.title}</span>{(m.to || inOrg) && <span class="muted">{m.to ?? "Your organisation's default"}</span>}</li>)}</ul>
           </div>}
           {spoken && <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>Voice uses it to {spoken}. Afterwards Voice picks another way by itself, if there is one.</p>}
@@ -221,16 +229,16 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
     if (ok !== undefined) onSaved();
   };
   return (
-    <Dialog title="Add provider" sub="The key goes to the vault. Mini never shows it again." width={520} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Adding…" : "Add provider"}</Button></>}>
-      <ChoiceGroup label="Provider" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
+    <Dialog title="Connect an AI service" sub="The key goes to the vault. Mini never shows it again." width={520} onClose={onClose}
+      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Connecting…" : "Connect"}</Button></>}>
+      <ChoiceGroup label="AI service" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
         {PROVIDER_KINDS.map((p) => <Choice key={p.value} selected={f.kind === p.value} title={p.label} sub={p.sub} onClick={() => { if (f.kind !== p.value) { setF(init(p.value)); setErrs({}); } }} />)}
       </ChoiceGroup>
       {(f.kind === "ollama" || f.kind === "openai_compatible") && <Field label="Address" value={f.baseUrl} onInput={(v) => setF({ ...f, baseUrl: v })} mono placeholder="http://localhost:11434" error={errs.baseUrl} />}
       {m.keyed && <Field label={f.kind === "openai_compatible" ? "API key (if the server needs one)" : "API key"} type="password" value={f.apiKey} onInput={(v) => setF({ ...f, apiKey: v })} mono placeholder="Paste your key" error={errs.apiKey}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Stored in the vault. The agent never sees it.</span>} />}
       <Field label="Models" value={f.models} onInput={(v) => setF({ ...f, models: v })} mono placeholder={m.sample} error={errs.models} hint="Model names, separated by commas. The first is the default." />
-      <Button size="sm" disabled={catalog.busy || act.busy} onClick={fetchModels}>{catalog.busy ? "Fetching models…" : "Fetch models"}</Button>
+      <div><Button size="sm" disabled={catalog.busy || act.busy} onClick={fetchModels}>{catalog.busy ? "Fetching models…" : "Fetch models"}</Button></div>
       {hasSpeech(f.kind) && <>
         <Field label="Speech-to-text model (optional)" value={f.transcribe ?? ""} onInput={(v) => setF({ ...f, transcribe: v })} mono placeholder={f.kind === "openai" ? "whisper-1" : "ggml-base.en"} error={errs.transcribe}
           hint="Voice sends recordings to this model. Use the name your server expects." />
@@ -450,13 +458,13 @@ export function AcpRegistrations({ registrations, openApp, navigate, toast, pres
   </>;
 
   return <SettingGroup boxRef={list} id="acp" title="Other assistants" sub="Assistants installed on this computer that Mini can start and use.">
-    <Setting id="add-acp" title="Add an assistant" sub="Add one that is installed on this computer, or find more in the public list." control={<>
-      <Button size="sm" icon="plus" label="Add an assistant" disabled={action.busy} onClick={() => {
+    <Setting id="add-acp" title="Add an assistant" sub="Add one that is installed on this computer, or find more in the public list." control={<div class="set-acts">
+      <Button icon="plus" label="Add an assistant" disabled={action.busy} onClick={() => {
         action.setError(undefined);
         setAdding(true);
       }}>Add</Button>
-      <Button size="sm" onClick={() => setShowRegistry((visible) => !visible)}>{showRegistry ? "Hide the list" : "Find more assistants"}</Button>
-    </>} />
+      <Button onClick={() => setShowRegistry((visible) => !visible)}>{showRegistry ? "Hide the list" : "Find more assistants"}</Button>
+    </div>} />
     {showRegistry && <AcpRegistry list={api.acpRegistry} added={registrations.data?.map((r) => r.name)} register={async (id) => {
       const result = await api.registerAcpRegistry(id);
       await registrations.reload();
