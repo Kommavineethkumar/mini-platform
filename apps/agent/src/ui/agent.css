@@ -1392,7 +1392,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .out-count { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .out-body, .out-matches { max-height: min(60vh, 520px); overflow: auto; border-radius: var(--r-md); background: var(--term-bg); color: var(--term-ink); }
 .out-text { margin: 0; padding: var(--sp-2) var(--sp-25); font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.out-hit { background: var(--highlight); color: inherit; border-radius: var(--r-2xs); }
+/* The found words, in the wash Find in this chat uses. (--highlight is the white rim of raised surfaces: on this ground nothing showed.) */
+.out-hit { background: color-mix(in srgb, var(--agent) 34%, transparent); color: inherit; border-radius: var(--r-2xs); }
 .out-focus { display: block; background: var(--agent-wash); color: var(--agent-ink); }
 .out-matches { display: flex; flex-direction: column; padding: var(--sp-1); }
 .out-match { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-width: 0; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: inherit; padding: 3px var(--sp-15); font-family: var(--mono); font-size: var(--fs-meta); text-align: left; cursor: pointer; }
