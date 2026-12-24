@@ -1223,7 +1223,8 @@ export function Chat({ c }: { c: Controller }) {
               </Button>
             ))}
           {v2 && <IconButton icon="search" label="Search" shortcut="Mod+K" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
-          {v2 && <IconButton icon="info" label="Details" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
+          {/* The details are the chat's and open beside it: on Tasks, Bots and the other pages the button had nothing to show. */}
+          {v2 && page === "chat" && <IconButton icon="info" label="Details" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
           <HeaderMore items={moreItems} color={onArt} attention={moreAttention} />
           {!hero && <IconButton icon="edit" label="New chat" shortcut="Mod+Shift+O" color={onArt} onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>

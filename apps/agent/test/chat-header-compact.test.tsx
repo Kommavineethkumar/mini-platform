@@ -124,6 +124,10 @@ describe("the chat's header", () => {
     expect(c.state.paletteOpen).toBe(true);
     await act(() => { button("Details")?.click(); });
     expect(c.state.inspectorOpen).toBe(true);
+    // The details stand beside a chat: another page has no button that would show nothing.
+    await act(() => { c.toggleInspector(false); button("More")?.click(); });
+    await act(() => { menuItems().find((b) => b.textContent?.trim() === "Bots")?.click(); });
+    expect(button("Details")).toBeUndefined();
   });
 
   it("lets the palette find Details by its old name, Inspector, and by its shortcut", async () => {
