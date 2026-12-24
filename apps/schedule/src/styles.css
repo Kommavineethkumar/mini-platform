@@ -904,3 +904,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ad-name { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .ad-said { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .ad-by { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+/* The menu on another app's date (DateMenu.tsx). */
+.date-menu-top { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-2); }
+.date-menu-icon { display: inline-flex; flex: none; align-items: center; height: 1lh; color: var(--muted); }
+.date-menu-words { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.date-menu-name { font-weight: var(--fw-semibold); }
+.date-menu-said { color: var(--muted); font-size: var(--fs-sm); }
+.date-menu-head { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }

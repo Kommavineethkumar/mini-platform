@@ -361,7 +361,7 @@ export type LabId =
   | "cleanpapers"
   | "widgetglance"
   | "repeatweek"
-  | "appdates" | "weekwent"
+  | "appdates" | "datetime" | "weekwent"
   | "picknotes"
   | "tidytags"
   | "noteparts"
@@ -1943,6 +1943,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick. Press one to open it in its app. Only you see them.",
     where: "Schedule, More menu: Dates from your apps…",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
+  },
+  {
+    id: "datetime",
+    name: "Time for your dates",
+    sentence: "Press a trip, a bill or a chore in Schedule to set aside an hour before it. When the date moves in its app, Schedule offers to move your time too. Needs Dates from your apps. Only you see these times.",
+    where: "Schedule: press a date from another app",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsDateTime" },
   },
   {
     id: "weekwent",
