@@ -1143,9 +1143,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
    focus ring keeps its clamped accent (the 3:1 lightness clamp above) and grows to 3 px. */
 @media (prefers-contrast: more) {
   :root, .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --sel-strong-line: var(--hair3);
-    --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); --card-lift: 0 0 0 1px rgba(0,0,0,.3); }
+    --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); --card-lift: 0 0 0 1px rgba(0,0,0,.3); --pop-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 12px 32px -12px rgba(0,0,0,.3); --win-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 16px 40px -12px rgba(0,0,0,.35); }
   .dark, .mini.dark { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --sel-strong-line: var(--hair3);
-    --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); --card-lift: 0 0 0 1px rgba(255,255,255,.28); }
+    --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); --card-lift: 0 0 0 1px rgba(255,255,255,.28); --pop-shadow: 0 0 0 1px rgba(255,255,255,.4), 0 12px 32px -12px rgba(0,0,0,.8); --win-shadow: 0 0 0 1px rgba(255,255,255,.4), 0 16px 40px -12px rgba(0,0,0,.85); }
   .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
   :focus-visible { outline-width: 3px; }
 }
@@ -1153,9 +1153,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
    put a media query and a selector in one list, so these repeat the block above declaration for declaration (tokens.test.ts
    checks they stay equal). Materials turn opaque with the reduced-transparency rule above. */
 :root[data-contrast="more"], :root[data-contrast="more"] .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --sel-strong-line: var(--hair3);
-  --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); --card-lift: 0 0 0 1px rgba(0,0,0,.3); }
+  --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); --card-lift: 0 0 0 1px rgba(0,0,0,.3); --pop-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 12px 32px -12px rgba(0,0,0,.3); --win-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 16px 40px -12px rgba(0,0,0,.35); }
 :root[data-contrast="more"].dark, :root[data-contrast="more"] :is(.dark, .mini.dark) { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --sel-strong-line: var(--hair3);
-  --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); --card-lift: 0 0 0 1px rgba(255,255,255,.28); }
+  --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); --card-lift: 0 0 0 1px rgba(255,255,255,.28); --pop-shadow: 0 0 0 1px rgba(255,255,255,.4), 0 12px 32px -12px rgba(0,0,0,.8); --win-shadow: 0 0 0 1px rgba(255,255,255,.4), 0 16px 40px -12px rgba(0,0,0,.85); }
 :root[data-contrast="more"] .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
 :root[data-contrast="more"] :focus-visible { outline-width: 3px; }
 
@@ -1204,7 +1204,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 [data-peer-hue="5"] { --peer: var(--peer-5); }
 [data-peer-hue="6"] { --peer: var(--peer-6); }
 [data-peer-hue="7"] { --peer: var(--peer-7); }
-.collab-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: var(--hit); min-width: var(--hit); max-width: 100%; padding: 0 10px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: default; -webkit-app-region: no-drag; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.collab-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: var(--hit); min-width: var(--hit); max-width: 100%; padding: 0 10px; border: 1px solid var(--hair3); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: default; -webkit-app-region: no-drag; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 /* A step from its own fill, as a plain button's press is: --raised2 is the pill's own colour in the dark theme packs, so nothing changed. */
 button.collab-pill:hover, .presence-more:hover { background: color-mix(in srgb, var(--pill), var(--ink) 5%); }
 button.collab-pill:active, .presence-more:active { background: color-mix(in srgb, var(--pill), var(--ink) 9%); }
