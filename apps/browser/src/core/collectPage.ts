@@ -80,7 +80,7 @@ export function pageLookScript(maxSide: number): string {
       const shape = r.width / r.height;
       if (shape > 4 || shape < 0.25) continue;
       const st = getComputedStyle(img);
-      if (st.visibility === "hidden" || Number(st.opacity) === 0) continue;
+      if (st.visibility === "hidden" || st.opacity === "0") continue;
       const chosen = own.indexOf(file(img.currentSrc || img.src)) >= 0, area = r.width * r.height;
       if (!chosen && area < LARGE) continue;
       const score = Math.min(area, W * H) * (chosen ? 6 : 1) * (r.top >= H || r.bottom <= 0 ? 0.4 : 1);

@@ -1,7 +1,7 @@
 // Collections, from the press to the stored rows: the page, a picture and selected words; choosing or naming a collection; Undo; the
 // Collections page; and what is refused. A private tab's or an agent's page is never read or stored, and nothing hands collections out.
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -49,6 +49,8 @@ const showPage = async () => { await act(async () => { await dispatch({ type: "o
 const board = () => need(root.querySelector<HTMLElement>('[data-testid="collections"]'), "the Collections page");
 const cards = () => [...board().querySelectorAll(".co-card .co-name")].map((el) => el.textContent);
 
+// The sheet and the page are loaded when they are first opened; the tests are not about how long that takes.
+beforeAll(async () => { await import("./ui/CollectDialog"); await import("./ui/Collections"); });
 beforeEach(async () => {
   evalIn.mockReset().mockResolvedValue(null); capturePageRect.mockReset().mockResolvedValue(null); smallPicture.mockReset().mockResolvedValue({ data: JPEG, w: 560, h: 420 });
   await init(); await boot({ wipePrivate: false });
@@ -209,10 +211,10 @@ describe("what is refused", () => {
   });
 
   it("is told to no agent, widget or other app", () => {
-    const manifest = readFileSync(new URL("../manifest.json", import.meta.url), "utf8");
+    const manifest = readFileSync("manifest.json", "utf8");
     expect(manifest).not.toMatch(/browser\.collection/i);
-    expect(readFileSync(new URL("./worker.ts", import.meta.url), "utf8")).not.toMatch(/collections?\/|core\/collections|KV\.collection/);
-    for (const f of ["agentActions.ts", "agentStorage.ts", "widgets.ts", "bookmarksRead.ts"]) expect(readFileSync(new URL(`./${f}`, import.meta.url), "utf8")).not.toMatch(/collections"|KV\.collection/);
+    expect(readFileSync("src/worker.ts", "utf8")).not.toMatch(/collections?\/|core\/collections|KV\.collection/);
+    for (const f of ["agentActions.ts", "agentStorage.ts", "widgets.ts", "bookmarksRead.ts"]) expect(readFileSync(`src/${f}`, "utf8")).not.toMatch(/collections"|KV\.collection/);
   });
 });
 
@@ -306,7 +308,7 @@ describe("the Collections page", () => {
     expect(collections.value.map((c) => c.name).sort()).toEqual(["Kitchen", "Trip"]);
     await tap("More for Trip"); await tap("Delete collection");
     expect(await rows(KV.collection)).toHaveLength(2);
-    await act(async () => { await dispatch({ type: "activate", id: "a" } as never); await wait(150); });
+    await act(async () => { await dispatch({ type: "activate", id: "a", now: Date.now() } as never); await wait(250); });
     expect(await rows(KV.collection)).toEqual([`${KV.collection}c_kitchen1`]);
   });
 
