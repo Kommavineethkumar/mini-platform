@@ -44,6 +44,8 @@
 .tl-pick:hover:not(.on) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .tl-pick.on { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent); font-weight: var(--fw-semibold); }
 .tl-add-sentence { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+/* Before there is a sentence: what is still needed, said quietly. */
+.tl-add-hint { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .tl-add-err { font-size: var(--fs-sm); color: var(--danger-ink); }
 .tl-add-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: flex-end; }
 .tl-add-row .btn.primary { max-width: 100%; white-space: normal; text-align: left; }
