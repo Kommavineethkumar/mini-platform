@@ -101,8 +101,8 @@ describe("saveCopy", () => {
     const seen = watch();
     saveCopy(new Uint8Array(1234), "a.pdf");
     expect(seen.blobs).toHaveLength(1);
-    expect(seen.blobs[0]!.type).toBe("application/pdf");
-    expect(seen.blobs[0]!.size).toBe(1234);
+    expect(seen.blobs[0].type).toBe("application/pdf");
+    expect(seen.blobs[0].size).toBe(1234);
   });
 
   it("revokes the URL after 60 seconds, not before", () => {

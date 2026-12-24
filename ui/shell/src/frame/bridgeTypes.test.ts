@@ -25,7 +25,7 @@ const KNOWN = {
   "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true, "island.hold": true,
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
-  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, "collab.who": true, announce: true, "app.error": true, unsaved: true,
+  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, "collab.who": true, "collab.keeps": true, announce: true, "app.error": true, unsaved: true,
   "toolbar.state": true, "toolbar.omnibox": true, "shell.key": true, "shell.hyper": true, "shell.keys": true, "shell.runkeys": true, "shell.run": true, "shell.recents": true, "shell.labkey": true, "shell.chords": true, "shell.glide": true, "shell.dismiss": true, "calls.show": true, "calls.open": true, "calls.tile": true, "shell.chrome": true, "shell.busy": true, "shell.swipes": true, "shell.swipe": true, "ink.watch": true, "ink.stroke": true, "tail.watch": true, "tail.at": true,
   "point.at": true, "point.end": true, "point.part": true, "point.list": true, "point.parts": true, "point.hold": true, "point.held": true, "point.focus": true, "point.focused": true,
   "bar.preview": true, "bar.preview.end": true, "bar.preview.shown": true, "bar.fill": true, "bar.fill.shown": true,
@@ -60,7 +60,7 @@ function posted(): Map<string, string> {
   const re = /\b(?:post|broadcast)\(([^;]{0,400}?)\btype:\s*"([a-zA-Z][\w.]*)"/g;
   for (const f of files) {
     const text = readFileSync(f, "utf8");
-    for (const m of text.matchAll(re)) found.set(m[2]!, f.slice(src.length + 1));
+    for (const m of text.matchAll(re)) found.set(m[2], f.slice(src.length + 1));
   }
   return found;
 }
@@ -76,7 +76,7 @@ describe("BridgeMessage covers the bridge", () => {
   it("names every message the shell accepts from a frame", () => {
     const text = readFileSync(join(src, "state", "bridgeMsg.ts"), "utf8");
     const body = text.slice(text.indexOf("switch (d.type)") >= 0 ? text.indexOf("switch (d.type)") : text.indexOf("switch ("));
-    const cases = [...body.matchAll(/case "([\w.]+)"/g)].map((m) => m[1]!);
+    const cases = [...body.matchAll(/case "([\w.]+)"/g)].map((m) => m[1]);
     expect(cases.length).toBeGreaterThan(10);
     expect(cases.filter((t) => !known(t))).toEqual([]);
   });

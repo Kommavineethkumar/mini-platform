@@ -60,8 +60,20 @@ const usedOnce = (appId: string, params: Record<string, unknown>): boolean => ty
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/**
+ * "Start something" (`startWith`, docs/CONTRACT.md) is asked for once, of any app. Kept with the pane, every start of Mini would
+ * begin over what the person has done since: a blank note, the first step again. One with a `title` stays: it means the thing of that
+ * name, which is there after a restart too ("Notes from my reading").
+ */
+const starts = (params: Record<string, unknown>): boolean => typeof params.startWith === "string" && typeof params.title !== "string";
+const withoutStart = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
+  const { startWith: _startWith, ...rest } = params;
+  return Object.keys(rest).length ? rest : undefined;
+};
+
 /** A view's params once its frame has them. The same object when there was no hand-off in it. */
 export function withoutHandoff(appId: string, params: unknown): unknown {
+  if (isRecord(params) && starts(params)) return withoutStart(params);
   if (appId === BUILDER && isRecord(params) && "forProject" in params) return withoutProject(params);
   if (isRecord(params) && usedOnce(appId, params)) return withoutIntent(params);
   if (appId === CREATIVE && isRecord(params) && "begin" in params) return withoutBegin(params);
@@ -75,6 +87,7 @@ export function restingParams(appId: string, params: unknown): unknown {
   if (!isRecord(params)) return params;
   // A pane showing an app of another workspace (D103) keeps that app's params inside its own.
   if (appId === "core") return typeof params.app === "string" && isRecord(params.params) ? { ...params, params: restingParams(params.app, params.params) } : params;
+  if (starts(params)) return withoutStart(params);
   if (usedOnce(appId, params)) return withoutIntent(params);
   if (appId === BUILDER && "forProject" in params) return withoutProject(params);
   if (appId === CREATIVE && "begin" in params) return withoutBegin(params);

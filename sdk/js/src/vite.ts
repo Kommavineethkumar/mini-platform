@@ -25,6 +25,7 @@ import { widgetProblems } from "@mini/types/widgets.ts";
 import { needsComputerProblem } from "@mini/types/needsComputer.ts";
 import { requiresProblem } from "@mini/types/requires.ts";
 import { launcherProblem } from "@mini/types/launcher.ts";
+import { installHome } from "@mini/types/homeBoot.ts";
 import { LOOK_PROPS } from "./themeLook.ts";
 
 export interface MiniAppOptions {
@@ -143,7 +144,8 @@ function miniSharedKitCss(): Plugin {
  * (ui/shell AppFrame `withBoot`); this classic script, loaded first in `<head>` and blocking, sets the `dark` class, `color-scheme`
  * and the pack's custom properties on the root before anything paints. It is a file of the app's own package, not inline, because
  * the host's CSP for an app allows no inline script. The SDK writes the same values when `init`/`pack` arrive, so nothing changes.
- * A page opened without `mb` (a tab, a dev server) is left as it is.
+ * A page opened without `mb` (a tab, a dev server) is left as it is. `h` in it is where the person is (`Home`, @mini/types/homeBoot):
+ * the script makes that the page's own way to write days, times and numbers, before a module of the app has made a formatter.
  */
 export const BOOT_SCRIPT_FILE = "mini-boot.js";
 export const BOOT_SCRIPT = `(function(){try{var q=new URLSearchParams(location.search).get("mb");if(!q)return;var b=JSON.parse(q),r=document.documentElement;
@@ -154,6 +156,8 @@ if(mm&&!mm.matches&&(r.dataset||{}).contrast!=="more"){var N=${JSON.stringify(LO
 if(c&&typeof c==="object")for(var n in c){var w=c[n];if(N.indexOf(n)>=0&&typeof w==="string"&&w.length<80&&/^[#a-zA-Z0-9%\\s,-]+$/.test(w)){r.style.setProperty("--c-"+n,w);ok=1}}
 if(Array.isArray(b.m))for(i=0;i<b.m.length&&ms.length<12;i++){x=b.m[i];if(typeof x==="string"&&/^[a-z][a-z0-9-]{0,20}$/.test(x)&&ms.indexOf(x)<0)ms.push(x)}
 if((ok||ms.length)&&r.setAttribute)r.setAttribute("data-look",ms.join(" "))}}}catch(e){}})();
+(function(){try{var h=JSON.parse(new URLSearchParams(location.search).get("mb")).h;if(!h)return;new Intl.DateTimeFormat(h.dates);new Intl.NumberFormat(h.numbers);
+(${installHome})(window,h)}catch(e){}})();
 `;
 function miniBootScript(): Plugin {
   return {

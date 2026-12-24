@@ -180,7 +180,7 @@ describe("what a phone can do", () => {
 
   it("opens a thing on this computer, by what this computer knows of it", async () => {
     const d = await start();
-    await sent(d.events[0]!.id, "open");
+    await sent(d.events[0].id, "open");
     expect(h.openView).toHaveBeenLastCalledWith({ appId: "dev.mini.schedule", viewId: "main", params: { eventId: "Design review", day: "2026-12-24" } });
     await sent(due("Pay the gas bill").id, "open");
     expect(h.openView).toHaveBeenLastCalledWith({ appId: "dev.mini.notes", viewId: "main", params: { noteId: "n1", todo: "2:Pay the gas bill by 24 Dec" } });

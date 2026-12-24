@@ -4,7 +4,8 @@
 // empty copy of the menu draws it, under the rows. Transform only, nothing is held back, and nothing is left behind.
 // It answers a press: a filter field that shortens the menu while the person types, or rows that come by themselves, just resize it.
 import { personActed } from "./acted";
-import { land, play, toMs } from "./flight";
+import { land, play } from "./flight";
+import { toMs } from "./ms";
 import { motionLevel } from "./motion";
 
 export interface MenuBox { left: number; top: number; w: number; h: number }

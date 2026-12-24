@@ -301,7 +301,7 @@ describe("ReaderSession", () => {
     const s = new ReaderSession();
     const st = await s.openPath("books/grokking.pdf");
     expect(st).toMatchObject({ status: "ready", transfer: "ranged" });
-    const given = h.openPdf.mock.calls[0]![0] as { length: number; initial: Uint8Array; read: unknown };
+    const given = h.openPdf.mock.calls[0][0] as { length: number; initial: Uint8Array; read: unknown };
     expect(given).not.toBeInstanceOf(Uint8Array);
     expect(given.length).toBe(28 * MIB);
     expect(given.initial.length).toBe(2 * MIB);
@@ -430,7 +430,7 @@ function textDoc(pages: string[][], opts: { held?: boolean } = {}) {
     getTextContent: async () => {
       if (!open.has(n)) await new Promise<void>((r) => waiting.set(n, r));
       reads.push(n);
-      return { items: pages[n - 1]!.map((str, i) => ({ str, transform: [12, 0, 0, 12, 72, 700 - 14 * i], width: 6 * str.length, fontName: "f", hasEOL: true })), styles: {} };
+      return { items: pages[n - 1].map((str, i) => ({ str, transform: [12, 0, 0, 12, 72, 700 - 14 * i], width: 6 * str.length, fontName: "f", hasEOL: true })), styles: {} };
     },
     cleanup: () => {},
   });
@@ -627,7 +627,7 @@ describe("ReaderSession.findInPages", () => {
     await s.openFile({ name: "one.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
     first.release(1);
     await untilSearched(s, 1);
-    expect(s.findInPages("needle", any).hits[0]!.snippet).toContain("first");
+    expect(s.findInPages("needle", any).hits[0].snippet).toContain("first");
     await s.openFile({ name: "two.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
     first.release(2); // the first document's extraction resumes after the second opened
     await s.ensureModel();
@@ -635,7 +635,7 @@ describe("ReaderSession.findInPages", () => {
     expect(s.findInPages("alpha", any)).toEqual({ hits: [], searched: 1, total: 1, truncated: false });
     const r = s.findInPages("needle", any);
     expect(r.hits).toHaveLength(1);
-    expect(r.hits[0]!.snippet).toContain("second");
+    expect(r.hits[0].snippet).toContain("second");
   });
 });
 
@@ -769,7 +769,7 @@ const openRanged = async (f: ReturnType<typeof fakeSource>) => {
   return s;
 };
 /** Settles the pending read and lets the session go on to its next step. */
-const settle = async (f: ReturnType<typeof fakeSource>, i: number) => { f.asks[i]!.settle(); await tick(); };
+const settle = async (f: ReturnType<typeof fakeSource>, i: number) => { f.asks[i].settle(); await tick(); };
 
 describe("ReaderSession.bytes: every byte of the open file", () => {
   const TOTAL = Math.floor(2.5 * SLICE_BYTES);
@@ -1060,7 +1060,7 @@ describe("ReaderSession: the position is saved when a document is left", () => {
     put(path, PAGED);
     h.openPdf.mockImplementation(() => openFixture(PAGED));
     h.library.push({ path, page: 4, pages: 5, rotation: 90 });
-    h.onSave = record => { h.library[0]!.page = record.page; };
+    h.onSave = record => { h.library[0].page = record.page; };
     h.libraryFails = true;
     const s = new ReaderSession();
     try {

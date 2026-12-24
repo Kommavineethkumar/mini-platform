@@ -36,7 +36,7 @@ const save = async (view: EditorView) => {
   await act(() => { view.dispatch({ changes: { from: 0, to: 3, insert: "ONE" } }); });
   await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, metaKey: navigator.platform !== "Win32", bubbles: true, cancelable: true })); });
   await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledOnce());
-  return mocks.write.mock.calls[0]![1];
+  return mocks.write.mock.calls[0][1];
 };
 beforeEach(() => { kv.get.mockReset().mockResolvedValue(undefined); mocks.write.mockReset().mockResolvedValue({}); mocks.cap.mockReset().mockResolvedValue({}); });
 afterEach(() => { act(() => render(null, root)); root.remove(); on(""); });

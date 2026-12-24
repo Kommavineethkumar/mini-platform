@@ -65,7 +65,7 @@ export function islandText(text: string, runs: Iterable<Run>): string {
   for (const r of runs) if (r.title === title) run = r;
   const steps = run?.steps ?? [];
   let last: Run["steps"][number] | undefined;
-  for (let i = steps.length - 1; i >= 0 && !last; i--) if (steps[i]!.kind === "tool") last = steps[i];
+  for (let i = steps.length - 1; i >= 0 && !last; i--) if (steps[i].kind === "tool") last = steps[i];
   if (!last) return `${title} · working`;
   return last.status === "running" ? `${title} · ${clip(last.title)}` : `${title} · deciding the next step`;
 }

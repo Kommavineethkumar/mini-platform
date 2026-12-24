@@ -120,7 +120,7 @@ it("says once, calmly, that the person is offline, with no Try again the room ca
   expect(notices()).toHaveLength(1);
   expect(notices()[0]?.textContent).toContain(OFFLINE_TEXT);
   expect(notices()[0]?.textContent).not.toContain("!");
-  expect([...notices()[0]!.querySelectorAll("button")].map((b) => b.textContent?.trim())).not.toContain("Try again");
+  expect([...notices()[0].querySelectorAll("button")].map((b) => b.textContent?.trim())).not.toContain("Try again");
   expect(notices()[0]?.querySelector("[role=alert], [aria-live=assertive]")).toBeNull();
   // The cards stay where they are while offline.
   expect(root.querySelector(".card .card-text")?.textContent).toBe("Hack week");
@@ -169,7 +169,7 @@ it("gives way to a failed change while offline, and comes back once that is dism
   expect(notices()[0]?.textContent).toContain("The title was not changed");
   expect(root.textContent).not.toContain(OFFLINE_TEXT);
 
-  await act(() => { notices()[0]!.querySelector<HTMLButtonElement>(".mini-banner-dismiss button")!.click(); });
+  await act(() => { notices()[0].querySelector<HTMLButtonElement>(".mini-banner-dismiss button")!.click(); });
   await flush();
   expect(notices()).toHaveLength(1);
   expect(notices()[0]?.textContent).toContain(OFFLINE_TEXT);
@@ -187,7 +187,7 @@ it("puts the offline line in a slot that eases open, with its words there at onc
     await flush();
     await act(() => { room.setStatus("offline"); });
     await flush();
-    const line = notices()[0]!;
+    const line = notices()[0];
     expect(line.textContent).toContain(OFFLINE_TEXT);
     expect(line.classList.contains("creative-offline")).toBe(true);
     expect(line.parentElement?.classList.contains("creative-offline-slot")).toBe(true);

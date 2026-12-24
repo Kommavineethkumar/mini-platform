@@ -38,7 +38,7 @@ describe("PageEditRelay", () => {
     expect(h.out[0]).toEqual({ type: "layoutEdit.ready", supported: true });
     // the queued enter went in, cut to the site's auto: regions
     expect(fake().got[0]).toMatchObject({ type: "layoutEdit.enter", overrides: { "auto:main": { gap: 4 } } });
-    expect(Object.keys(fake().got[0]!.overrides as object)).toEqual(["auto:main"]);
+    expect(Object.keys(fake().got[0].overrides as object)).toEqual(["auto:main"]);
     // an answer on the same call
     h.relay.send({ type: "layoutEdit.select" });
     await settle();
@@ -85,7 +85,7 @@ describe("PageEditRelay", () => {
     const h = harness();
     await h.relay.start(); await settle();
     // The page's own script finds the slot (it is in the same world) and forges messages.
-    const slot = (window as unknown as Record<string, { d(): unknown[] }>)[slotName("abcdefghijklmnop1234")]!;
+    const slot = (window as unknown as Record<string, { d(): unknown[] }>)[slotName("abcdefghijklmnop1234")];
     expect(slot).toBeTruthy();
     for (const m of [
       { type: "layoutEdit.key", combo: "Mod+Shift+E" }, { type: "layoutEdit.change", id: "shell.sidebar", patch: { hidden: true } },
