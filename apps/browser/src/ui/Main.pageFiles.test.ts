@@ -13,6 +13,7 @@ import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { filesTab, saving } from "../pageFiles";
 import { boot, dispatch, uid } from "../state";
+import { openMenuGroup } from "../test-support/moreMenu";
 
 // biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
 const handlers = new Map<string, (input: any) => any>();
@@ -43,6 +44,7 @@ it("waits under More… in the menu, and opens for the tab in front", async () =
   await act(async () => { (document.querySelector('.br-bar button[aria-label="More"]') as HTMLElement).click(); await settle(); });
   expect(row("Save files from this page…")).toBeUndefined();
   await act(async () => { row("More…")?.click(); await settle(); });
+  await openMenuGroup("Save from this page");
   await act(async () => { row("Save files from this page…")?.click(); await settle(); });
   expect(filesTab.value).toBe(id);
 });
