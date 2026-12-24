@@ -29,6 +29,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The one question to a teammate, above everything that waits for its answer. */
 .who { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+/* In a narrow pane the buttons go under the words. */
+.who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.who .pay-who { flex: 1 1 12em; }
 .who h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 
 /* ---------------------------------------------------------------- lists */
