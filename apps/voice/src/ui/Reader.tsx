@@ -49,7 +49,7 @@ function NeedsVoice({ reader, host, onDownload }: { reader: ReaderState; host: P
         <span class="rd-tile" aria-hidden="true"><Icon name="speaker" size={18} /></span>
         <div class="grow wide">
           <h2 class="title">Mini needs a voice to read aloud</h2>
-          <p class="sub">{canDownload ? "This computer has none of its own. Download one, and what it reads never leaves this computer." : "This computer has none of its own. Add a provider that can speak, such as OpenAI, in Settings › Models. What it reads is sent there."}</p>
+          <p class="sub">{canDownload ? "This computer has none of its own. Download one, and what it reads never leaves this computer." : "This computer has none of its own. Add an AI service that can speak, such as OpenAI, in Settings › Models. What it reads is sent there."}</p>
         </div>
         {canDownload
           ? <Button size="sm" kind="primary" icon="download" onClick={onDownload}>Download a voice</Button>

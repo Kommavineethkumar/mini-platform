@@ -209,7 +209,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
               <h2 class="title">Write a debrief</h2>
               <p class="sub">Say or type what happened. Voice sorts it into a summary, open questions and tasks. You check every line, then {team ? <>share it with <span dir="auto">{team.name}</span> or send it to another app.</> : "send it to another app or a team project."}</p>
             </div>
-            <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder="For example: We finished the export and it is on staging. Who owns the rota over the holidays? Priya will write the runbook." />
+            <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder="For example: We met the new supplier and agreed the price. Who tells the shop? Priya will write it down." />
             <div class="btns">
               <Button kind={textFirst || pasted.trim() ? "primary" : ""} disabled={!pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>
               <Button kind={textFirst || pasted.trim() ? "" : "primary"} icon="mic" disabled={!canRecord} onClick={() => void s.start()}>Record a debrief</Button>
