@@ -711,7 +711,7 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
     timeline: d.kind === "timeline",
     titles: rowWords(d, now),
     buttons: (d.actions ?? []).slice(0, 3), box: !!(d.add && p.act?.run), footer: !!d.footer,
-    scale: fit.scale, width: fit.width, height: fit.height, measure: textWidth(fit),
+    scale: fit.scale, width: fit.width, height: fit.height, below: fit.below, measure: textWidth(fit),
   });
   const max = p.rows ?? plan.max;
   const list = <ListView d={d} act={p.act} max={max} now={now} form={p.rows === undefined ? plan.form : undefined} under={plan.under} wraps={p.rows === undefined ? plan.wraps : undefined} count={!plan.footer && (plan.more || p.rows !== undefined || !headlineCounts(d))} />;
@@ -778,7 +778,7 @@ export function WidgetStateLine({ tone = "warn", icon, text, action, role = "sta
   return (
     <div class={`wv-state ${tone}${cls ? ` ${cls}` : ""}`} role={role}>
       {icon && <Icon name={icon} size={12} />}
-      <span class="t">{text}</span>
+      <span class="t" title={text}>{text}</span>
       {action && <button type="button" onClick={action.onClick}>{action.label}</button>}
     </div>
   );
