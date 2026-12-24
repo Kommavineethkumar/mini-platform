@@ -42,9 +42,9 @@ export function createHost(bridge: Bridge): HostApi {
     return body as T;
   }
 
-  const unwrap = async (action: string, input: unknown, wait: boolean) => {
+  const unwrap = async (action: string, input: unknown, wait: boolean, asked?: () => void) => {
     try {
-      if (wait) return await mini.call(action, input);
+      if (wait) return await mini.call(action, input, asked ? { onPending: asked } : undefined);
       const r = await mini.invoke(action, input);
       if (r.status === "ok") return r.output;
       if (r.status === "pending") throw new DashError("pending", "This needs your approval first. Open Requests to allow it, then refresh.", true);
@@ -74,7 +74,7 @@ export function createHost(bridge: Bridge): HostApi {
     async widgetWatch(list) { try { await post("/api/v1/widgets/watch", { holder: "dashboard", keys: list }); } catch { /* an older host: nothing to watch */ } },
     async actions() { try { return parseActions(await get("/api/v1/actions?context=current")); } catch (e) { throw asDashError(e); } },
     invokeRead: (a, i) => unwrap(a, i, false),
-    invokePerson: (a, i) => unwrap(a, i, true),
+    invokePerson: (a, i, asked) => unwrap(a, i, true, asked),
     async activity(limit) { try { return parseActivity(await mini.activity.list({ limit })); } catch (e) { throw asDashError(e); } },
     async requests(): Promise<RequestsResult> {
       // An app token may not read requests today (CHANGE_REQUESTS DB3): ask once, then stop knocking.

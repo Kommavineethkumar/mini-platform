@@ -37,7 +37,7 @@ export const healthLabel = (h: Health) => h === "on_track" ? "On track" : h === 
 
 export type SourceId = "board" | "schedule" | "agent" | "focus" | "notes";
 export type Bucket = "done" | "today" | "blockers";
-export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string; /** A whole note: listed after the to-dos, and folded away while there are any. */ whole?: true }
+export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string; /** When it was finished (or, on Board, last changed), where the app says. */ at?: number; /** A whole note: listed after the to-dos, and folded away while there are any. */ whole?: true }
 export const sourceLabel: Record<SourceId, string> = { board: "Board", schedule: "Schedule", agent: "Agent runs", focus: "Focus sessions", notes: "Notes" };
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -51,7 +51,8 @@ export function boardCandidates(tasks: unknown, doneColumn = "done", today = new
     // Only the title and id are checked above: a board row can lack a column, labels or a due date, or carry odd ones.
     const task = { ...t, column: typeof t.column === "string" ? t.column : "", columnId: typeof t.columnId === "string" ? t.columnId : undefined, labels: Array.isArray(t.labels) ? t.labels.filter(l => typeof l === "string") : [], due: typeof t.due === "string" ? t.due : null } as unknown as Task;
     const bucket: Bucket = doneTask(task, doneColumn) ? "done" : isBlocked(task) || overdue(task, today, doneColumn) ? "blockers" : "today";
-    return [{ key: `board:${task.id}`, source: "board", bucket, title: oneLine(task.title), detail: bucket === "blockers" ? (isBlocked(task) ? "Blocked" : "Overdue") : undefined }];
+    const at = bucket === "done" ? num(t.updatedAt) : undefined;
+    return [{ key: `board:${task.id}`, source: "board", bucket, title: oneLine(task.title), detail: bucket === "blockers" ? (isBlocked(task) ? "Blocked" : "Overdue") : undefined, ...(at === undefined ? {} : { at }) }];
   });
 }
 export function runCandidates(out: unknown, now = Date.now(), days = 3): Candidate[] | null {
@@ -60,7 +61,7 @@ export function runCandidates(out: unknown, now = Date.now(), days = 3): Candida
     const r = rec(x); if (!r || r.status !== "done" || !str(r.id) || !str(r.title)) return [];
     const at = num(r.endedAt) ?? num(r.startedAt);
     if (at !== undefined && now - at > days * 86_400_000) return [];
-    return [{ key: `agent:${str(r.id)}`, source: "agent", bucket: "done", title: oneLine(str(r.title)), detail: "Agent run" }];
+    return [{ key: `agent:${str(r.id)}`, source: "agent", bucket: "done", title: oneLine(str(r.title)), detail: "Agent run", ...(at === undefined ? {} : { at }) }];
   }).slice(0, 10);
 }
 export function noteCandidates(out: unknown): Candidate[] | null {

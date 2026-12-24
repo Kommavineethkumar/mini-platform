@@ -1,5 +1,6 @@
 import { boardCandidates, runCandidates, noteCandidates, type Candidate, type SourceId, bare, draft, markdown, personal, scopeKey, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { dayKey, dueCandidates, focusCandidates, meetingCandidates, meetingDays, tickedCandidates, tickedSince } from "./yourDay";
+import { dayTasks, withoutTaskTimes } from "./fromDay";
 import { readPeople, type Member } from "./whosin";
 export interface Client {
   get<T>(key: string): Promise<T | null>;
@@ -167,8 +168,8 @@ export type SourceState = "ok" | "unavailable" | "off";
 export interface Gathered { items: Candidate[]; state: Record<SourceId, SourceState> }
 /** The furthest back an open to-do of Notes is still offered, in days. */
 const OVERDUE_DAYS = 366;
-/** Fetch each source independently; a failing source is reported as unavailable, never thrown. `last`: the person's own last check-in. */
-export async function gather(client: Client, c: Context, last: number | null = null, now = Date.now()): Promise<Gathered> {
+/** Fetch each source independently; a failing source is reported as unavailable, never thrown. `last`: the person's own last check-in, or, with `day`, since when the day is gathered (fromDay.ts). */
+export async function gather(client: Client, c: Context, last: number | null = null, now = Date.now(), day = false): Promise<Gathered> {
   const attempt = async (fn: () => Promise<Candidate[] | null>): Promise<Candidate[] | Exclude<SourceState, "ok">> => {
     try { return (await fn()) ?? "unavailable"; } catch (e) { return isUnlistedAction(e) ? "off" : "unavailable"; }
   };
@@ -189,8 +190,14 @@ export async function gather(client: Client, c: Context, last: number | null = n
     const read = parts.filter(p => Array.isArray(p));
     return read.length ? read.flat() : parts.every(p => p === "off") ? "off" : "unavailable";
   };
+  let onBoard: Task[] = [];
   const [board_, schedule, agent, focus, notes_] = await Promise.all([
-    attempt(async () => { const r = await board(client, c, true); return boardCandidates(r.tasks, r.doneColumn); }),
+    attempt(async () => {
+      // On the person's own board nobody has to be named for a task to be theirs, so the day asks for all of it.
+      const r = await board(client, c, !(day && personal(c)));
+      if (Array.isArray(r.tasks)) onBoard = r.tasks;
+      return boardCandidates(day && last !== null && Array.isArray(r.tasks) ? dayTasks(r.tasks, r.doneColumn, last, now) : r.tasks, r.doneColumn);
+    }),
     attempt(meetings),
     attempt(async () => runCandidates(await client.invoke("agent.runs.list.v1", { limit: 30 }))),
     attempt(async () => focusCandidates(await client.invoke("focus.digest.list.v1", { sinceDays: 3, limit: 100 }), last)),
@@ -198,5 +205,5 @@ export async function gather(client: Client, c: Context, last: number | null = n
   ]);
   const parts = { board: board_, schedule, agent, focus, notes: notes_ };
   const state = Object.fromEntries((Object.keys(parts) as SourceId[]).map(k => { const p = parts[k]; return [k, typeof p === "string" ? p : "ok"]; })) as Record<SourceId, SourceState>;
-  return { items: Object.values(parts).flatMap(p => (typeof p === "string" ? [] : p)), state };
+  return { items: withoutTaskTimes(Object.values(parts).flatMap(p => (typeof p === "string" ? [] : p)), onBoard), state };
 }
