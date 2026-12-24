@@ -658,6 +658,43 @@ async fn native_input_works_on_background_pages_and_dialogs_wait_for_answers() {
     t.until(&id, "document.getElementById('out').textContent === 'alert:done'", "the alert").await;
 }
 
+/// Pages are tabs of one window, and Chrome draws only the one in front. A page behind it is pictured at once all the same, also
+/// right after it went somewhere, and the page a person looks at goes on drawing meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_page_behind_another_is_pictured_at_once_and_the_one_in_front_goes_on() {
+    if !ready() {
+        return;
+    }
+    let mut t = start().await;
+    // First with nothing but the blank page the host keeps ready in front, which draws nothing itself. A picture of the whole page
+    // or of a part changes the page's size for a moment, and the next one needs a new frame: that is the one that could wait.
+    let behind = t.open(&t.page("/click.html"), false).await;
+    t.loaded(&behind, "/click.html").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut slow = Vec::new();
+    for n in 0..8 {
+        t.goto(&behind, &t.page(if n % 2 == 0 { "/search.html" } else { "/click.html" })).await;
+        for area in [json!("viewport"), json!("fullPage"), json!({"x": 0, "y": 0, "w": 100, "h": 50}), json!({"x": 10, "y": 10, "w": 60, "h": 30})] {
+            let at = Instant::now();
+            t.ok("capture", json!({ "id": behind, "area": area })).await;
+            slow.push(at.elapsed());
+        }
+    }
+    // Chrome gives up waiting for a frame after some three seconds; one slow picture on a busy computer is not that.
+    assert!(slow.iter().filter(|d| **d > Duration::from_secs(2)).count() <= 1, "pictures waited for a frame: {slow:?}");
+
+    let front = t.open(&t.page("/search.html"), true).await;
+    t.loaded(&front, "/search.html").await;
+    t.eval(&front, "window.n=0;(function f(){window.n++;requestAnimationFrame(f)})();true").await;
+    for path in ["/search.html", "/click.html", "/search.html"] {
+        let before = t.eval(&front, "window.n").await.as_u64().unwrap();
+        t.goto(&behind, &t.page(path)).await;
+        let shot = t.ok("capture", json!({ "id": behind })).await;
+        assert_eq!((shot["width"].clone(), shot["height"].clone()), (json!(800), json!(600)));
+        t.until(&front, &format!("window.n > {before} + 5"), "the page in front goes on drawing").await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fixture_c_ac2_site_permissions_and_http_auth() {
     assert!(ready(), "AC-2 requires real Chrome and the automation pages");
