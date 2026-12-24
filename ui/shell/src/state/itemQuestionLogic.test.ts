@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@mini/types";
 import {
-  OPEN_MS, ROOM_KEEP, ROOM_MAX, answerIn, answerWords, askId, askValue, askedElsewhere, closeChoices, closesWords, decidedLine, endedOf, goneOps, myPicks, namesOf, openQuestionWords, outcomeWords, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
+  OPEN_MS, ROOM_KEEP, ROOM_MAX, answerIn, answerWords, askId, askValue, askedElsewhere, closeChoices, closesWords, decidedLine, endChoices, endedOf, goneOps, myPicks, namesOf, openQuestionWords, outcomeWords, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
   questionBody, questionLine, readyQuestion, resultWords, tallyOf, tidyOps, waiting, winnerOf, withMine, type Question, type Slot,
 } from "./itemQuestionLogic";
 import { lineOf, shownDecisions } from "./itemThreadLogic";
@@ -179,6 +179,13 @@ describe("a question that closes by itself", () => {
     expect(askedElsewhere("cnv_1", slots, () => false, AT + 100, "priya")).toEqual([{ id: "msg_1", seq: 7 }]);
     const words = (me: string) => [...openQuestionWords([...slots, asked("leo", undefined, { ...ask, id: "msg_9" })], AT + 100, me).values()];
     expect([words("priya"), words("leo")]).toEqual([["Your question closed, 1 answer"], ["1 open question, no answer yet"]]);
+  });
+  it("offers no end past the 30 days of a question, and none once those are over", () => {
+    const now = AT + OPEN_MS - 2 * 3_600_000, words = (at: number) => endChoices(ask, at).map((c) => c.label);
+    expect(words(AT)).toContain("Close in an hour");
+    expect(words(AT).at(-1)).toBe("Close it myself");
+    expect(endChoices(ask, now).every((c) => !c.until || c.until < AT + OPEN_MS)).toBe(true);
+    expect(words(AT + OPEN_MS)).toEqual([]);
   });
   it("offers each time once, and says when it is", () => {
     const at = (day: number, h: number, min = 0) => new Date(2027, 0, day, h, min).getTime();

@@ -25,8 +25,9 @@ export function clockOf(ms: number): { date: string; time: string } {
   return { date: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, time: `${two(d.getHours())}:${two(d.getMinutes())}` };
 }
 
-/** Adds an Only me event. Schedule does it out of sight, and says why when it does not. */
+/** Adds an Only me event. Asking twice adds it once. Schedule does it out of sight, and says why when it does not. */
 export async function putInSchedule(round: { name: string; at: number }): Promise<void> {
-  const r = await mini.call<{ created?: boolean; message?: string } | null>(ADD, { title: `Live round: ${round.name}`.slice(0, 120), ...clockOf(round.at), minutes: MINUTES });
-  if (r?.created !== true) throw new Error(r?.message || "Schedule did not add it. Try again.");
+  const r = await mini.call<{ created?: boolean; id?: string; message?: string } | null>(ADD, { title: `Live round: ${round.name}`.slice(0, 120), ...clockOf(round.at), minutes: MINUTES });
+  // With an id and nothing made, it was there before.
+  if (r?.created !== true && !r?.id) throw new Error(r?.message || "Schedule did not add it. Try again.");
 }

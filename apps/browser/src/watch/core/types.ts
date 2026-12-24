@@ -117,9 +117,10 @@ export interface Watch {
   once: boolean;
   /**
    * `summary`: it waits for the person's one summary a day (docs/design/page-updates.md). `notice`: they asked to be told right away.
-   * `quiet`: only the event is kept, for a feature that tells in its own way.
+   * `quiet`: only the event is kept, for a feature that tells in its own way. `off`: not even that, and the watch is in no list; only
+   * for the Browser's own use of a page's checks (snoozeWatch.ts).
    */
-  tell: "summary" | "notice" | "quiet";
+  tell: "summary" | "notice" | "quiet" | "off";
   /** The person agreed that the page's text goes to their model for this watch. */
   allowModel: boolean;
   owner: WatchOwner;
@@ -161,6 +162,8 @@ export interface Watch {
   /** With a `price` or `stock` rule. */
   shop?: ShopState;
 }
+/** Whether what this watch finds, or cannot read, is ever said to the person by Mini. */
+export const tellsPerson = (w: { tell: Watch["tell"] }): boolean => w.tell === "summary" || w.tell === "notice";
 
 /** What one check found. The newest `CHECKS_KEPT` of each watch are kept. */
 export interface Check {

@@ -1,5 +1,6 @@
 // One check, from what was read to what is told: the only place that decides that a watch matched, failed or ends. Pure, so every case
 // is a test. watch/worker.ts reads the page, asks the model when `look` says so, and saves what `settle` answers.
+import type { Power } from "../../core/backgroundLimits";
 import { nextAfterFail, nextCheck } from "./cadence";
 import { lasting, muchLess, readingProblem, stillThere } from "./health";
 import { overdue } from "./trouble";
@@ -32,7 +33,7 @@ export function failed(w: Watch, code: ProblemCode, o: { now: number; ms: number
     ...w, fails, lastAt: o.now, nextAt: due(w, nextAfterFail(w, fails, code, o.now, o.retryAfter, n)),
     problem: { code, since: same?.since ?? o.now, n, first: w.problem?.first ?? o.now, at: o.now, ...(o.to ? { to: o.to } : {}), ...(tell || w.problem?.told ? { told: true as const } : {}) },
   };
-  return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [] };
+  return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell && w.tell !== "off" ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [] };
 }
 
 export interface Look {
@@ -76,7 +77,7 @@ function judged(w: Watch, memory: Memory | undefined, now: Reading): Look {
 }
 
 /** The page was read. `verdict` is the look's own, or the model's; `null` when the model may not be asked again today. */
-export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | null, o: { now: number; ms: number; tomorrow?: number }): Settled {
+export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | null, o: { now: number; ms: number; tomorrow?: number; power?: Power }): Settled {
   const again = (why: "less" | "gone" | "price" | null, at: number): Settled => {
     const { confirm: _c, ...rest } = w;
     return {
@@ -103,7 +104,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
     ...rest, title, fails: 0, lastAt: o.now, lastOkAt: o.now, via: now.via, matches: w.matches + (matched ? 1 : 0),
     // "Anything changes" is a thing that happens, not a state: the next change is news again.
     met: change ? false : verdict.met ?? w.met ?? false,
-    status: done ? "done" : w.status, nextAt: done ? null : due(w, nextCheck(w, o.now)),
+    status: done ? "done" : w.status, nextAt: done ? null : due(w, nextCheck(w, o.now, o.power)),
     ...(diff?.worth ? { lastChangeAt: o.now } : {}), ...(matched ? { lastMatch: { at: o.now, ...quote, ...price } } : {}),
     ...looksOver(w, o.now),
     ...(seen.shop ? { shop: nextShop(w.shop, seen.shop, matched) } : {}),
@@ -116,7 +117,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   return {
     watch, check: { at: o.now, result, via: now.via, ms: o.ms, ...lines, ...(verdict.met && verdict.quote ? { quote: verdict.quote } : {}), ...costs },
     ...(seen.shop ? { point: pointOf(seen.shop, o.now) } : {}),
-    memory: { lines: now.lines, at: o.now, via: now.via, url: seen.home ?? now.url }, events,
+    memory: { lines: now.lines, at: o.now, via: now.via, url: seen.home ?? now.url }, events: w.tell === "off" ? [] : events,
   };
 }
 

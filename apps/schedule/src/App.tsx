@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle } from "@mini/kit";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -52,7 +52,7 @@ import { useLanded } from "./useLanded";
 import { canBeAway, isOwn, saysAway } from "./daysAway";
 import { useDaysAway } from "./useDaysAway";
 import { AwayDialog, AwayLine, AwayTick, type AwayListProps } from "./DaysAwayView";
-import { blockSaid } from "./taskBlocks";
+import { blockSaid, itemTasks } from "./taskBlocks";
 import { peopleOn, slotLabel } from "./findTime";
 import { ShareFreeDialog } from "./ShareFreeDialog";
 import type { OnlyMeRead } from "./shareFree";
@@ -77,7 +77,7 @@ import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_MIME, toIcs } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
-import { RepliesFailed, WhoIsComing, askedOf, useReplies, type Asked } from "./RepliesView";
+import { LateLine, RepliesFailed, WhoIsComing, askedOf, useReplies, type Asked } from "./RepliesView";
 import { AskTimesDialog, WhichTimeDialog, WhichTimeLine, useWhichTime } from "./WhichTimeView";
 import { inTheWay, marksOf, type TimeMark } from "./whichTime";
 import { CANT, askWords, hasOthers, type Turnout } from "./replies";
@@ -167,11 +167,15 @@ import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
 import { eventSeed } from "./makeAppFrom";
 import { bindNoter, type Noter } from "./aroundPress";
 import { bindOpener, type Opener } from "./readyPress";
+import { bindStarter, startBlock, type Starter } from "./focusCard";
 import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { undoIs, undoOffered } from "./whoseUndo";
+import { bindSaver, saveDay, type SaveAnswer } from "./daySave";
 import { bindFreer, type Freer } from "./freeForApp";
-import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
+import { chatReadsPrivate } from "./agentEvents";
+import { bindCreator, bindUndoer, createAsked, NOT_YOURS, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
+import { BEFORE_KEY, bindChanger, changeAsked, putBackAsked, readBefore, removeAsked, type BeforeStore, type Changer } from "./askedChange";
 import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
@@ -204,6 +208,8 @@ type Planned = { id: string; taskId: string | undefined; day: number; private: b
 const DAY_MS = 1440 * MINUTE;
 /** The button of the message after a delete or a move; the shell sends it back as `command toast.action`. */
 const UNDO = "Undo";
+/** How the events were that an ask from outside this screen changed (askedChange.ts). */
+const BEFORE: BeforeStore = { read: async () => readBefore(await mini.kv.get(BEFORE_KEY)), write: (all) => mini.kv.set(BEFORE_KEY, all) };
 /** The button of the message about an event that was added on a day out of sight. */
 const SHOW = "Show";
 /** The message about a move waits this long, so a nudge with the keys says where the event came to rest, once. */
@@ -211,7 +217,9 @@ const REST_MS = 500;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
 const NEXT_DAYS = 30;
 /** The header's More menu, in pixels. */
-const MORE_WIDTH = 240;
+const MORE_WIDTH = 270;
+/** Rows the More menu shows in one list. With more than this, those about a person's own time fold under one name (docs/dev/SIMPLE_FIRST.md). */
+const MORE_ROWS = 10;
 /** How often other apps are asked again. */
 const OVERLAY_REFRESH_MS = 5 * 60_000;
 
@@ -399,7 +407,7 @@ export function App() {
   const [view, setView] = useState<View>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week"));
   const [query, setQuery] = useState("");
   // The header's More menu (⋯): where it opens, and the wrapper of its button so focus can go back to it.
-  const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
+  const [moreAt, setMoreAt] = useState<{ x: number; y: number; /** The line above the grid offers Fit my tasks, so the menu does not. */ fitOnLine: boolean } | null>(null);
   const moreWrap = useRef<HTMLSpanElement>(null);
   // One banner at a time: the one the person stepped to with "N more", while the set of banners is the same.
   const [bannerPick, setBannerPick] = useState<{ keys: string; key: string } | null>(null);
@@ -963,6 +971,7 @@ export function App() {
   const fitWeek = useMemo<Span>(() => { const w = weekDays(anchor, weekStart); return { start: w[0] ?? anchor, end: addDays(w[6] ?? anchor, 1) }; }, [anchor, weekStart]);
   const fitWhere = room ? planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: room.scope.kind, roomReadOnly: rs.readOnly }) : null;
   const alsoTaken = useRef<readonly Span[]>([]);
+  const todosShown = useMemo(() => (labs.noteTodos && gathered?.state.notes === "ok" ? itemTasks(gathered.items) : null), [labs.noteTodos, gathered]);
   const fitWritten = useRef<(written: Written[], said: string) => void>(() => {});
   const fit = useFitTasks({
     on: labs.fitTasks, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12,
@@ -974,7 +983,7 @@ export function App() {
     alsoTaken: () => alsoTaken.current,
     roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
     onShowDay: (day, ask) => { setAnchor(day); if (ask) setView(ask === "week" && window.innerWidth >= 640 ? "week" : "day"); },
-    onCannot: setNotice,
+    onCannot: setNotice, todosShown,
     onWritten: (written, said) => fitWritten.current(written, said),
   });
   // Time still to come for a task that is done, or that somebody else has now (spent.ts).
@@ -1067,6 +1076,13 @@ export function App() {
     bindOpener((press) => (opener.current ? opener.current(press) : Promise.resolve(null)));
     return () => bindOpener(null);
   }, []);
+  // "Start focus" for a block of a day plan, on the same card (focusCard.ts).
+  const starter = useRef<Starter | null>(null);
+  starter.current = null;
+  useEffect(() => {
+    bindStarter((press) => (starter.current ? starter.current(press) : Promise.resolve(null)));
+    return () => bindStarter(null);
+  }, []);
   // Header shortcuts (keys.ts): read through a ref so the listener stays put while the handler sees this render's state.
   const onShortcut = useRef<((s: Shortcut) => void) | null>(null);
   useEffect(() => {
@@ -1108,11 +1124,21 @@ export function App() {
   takeBrought.current = () => false;
   useEffect(() => onBroughtFiles(mini, (files) => takeBrought.current(files)), []);
   // An app, or the person, takes back the event just added (askedEvent.ts): bound the same way.
-  const undoer = useRef<((input: unknown, app: string | null) => Promise<UndoAnswer | null>) | null>(null);
+  const undoer = useRef<((input: unknown, app: string | null | undefined) => Promise<UndoAnswer | null>) | null>(null);
   undoer.current = null;
   useEffect(() => {
     bindUndoer((input, app) => (undoer.current ? undoer.current(input, app) : Promise.resolve(null)));
     return () => bindUndoer(null);
+  }, []);
+  // Moving one of the person's own events or taking it off, asked from outside this screen (askedChange.ts): bound the same way.
+  const changer = useRef<Changer | null>(null);
+  changer.current = null;
+  useEffect(() => {
+    bindChanger({
+      change: (input, app, person) => changer.current?.change(input, app, person) ?? Promise.resolve(null),
+      remove: (input, app) => changer.current?.remove(input, app) ?? Promise.resolve(null),
+    });
+    return () => bindChanger(null);
   }, []);
   // Board frees the time of a task that is done, and has it put back (freeForApp.ts): bound the same way.
   const freer = useRef<Freer | null>(null);
@@ -1120,6 +1146,14 @@ export function App() {
   useEffect(() => {
     bindFreer(() => freer.current?.() ?? null);
     return () => bindFreer(null);
+  }, []);
+
+  // The Agent's plan for a day (daySave.ts): bound the same way.
+  const saver = useRef<((input: unknown) => Promise<SaveAnswer | null>) | null>(null);
+  saver.current = null;
+  useEffect(() => {
+    bindSaver((input) => (saver.current ? saver.current(input) : Promise.resolve(null)));
+    return () => bindSaver(null);
   }, []);
 
   // Plan a live session (Creative's Labs "Live sessions from the Schedule"): Creative opens Schedule with what to plan, and
@@ -1996,6 +2030,11 @@ export function App() {
     const answer = await notesOf(notesClient, meeting, facts, mini.context?.workspace);
     return scheduleContext() === place ? answer : { message: "Schedule changed while the notes were opening. Try again." };
   };
+  starter.current = async ({ id, onlyMe }) => {
+    if ((onlyMe ? ps : rs).status === "loading") return null;
+    const s = stored.find((e) => e.private === onlyMe && e.id === id);
+    return s ? startBlock(mini, s.value, Date.now()) : { said: "That time is not on your schedule any more.", wrong: true };
+  };
   opener.current = async ({ id, onlyMe, day }) => {
     const source = roomFor(onlyMe);
     if (!source || (onlyMe ? ps : rs).status === "loading") return null;
@@ -2162,7 +2201,24 @@ export function App() {
   };
   undoer.current = async (input, app) => {
     if (planWhere && (planWhere === "private" ? ps : rs).status === "loading") return null;
-    return undoAsked(input, app, planWhere ? roomFor(planWhere === "private") : null);
+    const room = planWhere ? roomFor(planWhere === "private") : null;
+    return await putBackAsked(input, app ?? null, room, BEFORE) ?? (app === undefined ? { removed: false, message: NOT_YOURS } : undoAsked(input, app, room));
+  };
+  const ownRoom = () => (planWhere && ownsOverlayRoom() ? roomFor(planWhere === "private") : null);
+  const ownLoading = () => planWhere !== null && (planWhere === "private" ? ps : rs).status === "loading";
+  const reads = (app: string | null, person: boolean) => person || (app === null && chatReadsPrivate(mini.settings));
+  changer.current = {
+    change: async (input, app, person) => (ownLoading() ? null : changeAsked(input, { app, reads: reads(app, person) }, ownRoom(), BEFORE, Date.now())),
+    remove: async (input, app) => (ownLoading() ? null : removeAsked(input, app, ownRoom(), BEFORE)),
+  };
+  saver.current = async (input) => {
+    if (!blocksRead) return null;
+    const { answer, written, said } = await saveDay(input, {
+      me, now: Date.now(), room: planWhere ? roomFor(planWhere === "private") : null, project: mini.context?.project?.split("/").at(-1) ?? "", remindersOn: remind, newId: () => crypto.randomUUID(),
+      taking: (range) => expandEvents(stored, range).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)),
+    });
+    if (written.length) fitWritten.current(written, said);
+    return answer;
   };
   freer.current = () => (planWhere && (planWhere === "private" ? ps : rs).status === "loading" ? null
     : { room: planWhere ? roomFor(planWhere === "private") : null, place: scope.key });
@@ -2375,11 +2431,15 @@ export function App() {
     if (seenKey) mini.cap("storage.kv", "set", { key: seenKey, value: { at } }).catch(() => { /* called new again next time */ });
   };
   const hasMore = offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan;
+  const moreGroups = useMenuGroups("schedule-more");
+  const moreRows = offered.length + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
+    offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
     moreWrap.current?.querySelector("button")?.focus();
   };
+  const fitRow = fitShown && !moreAt?.fitOnLine;
 
   // One banner at a time, the most important first; "N more" steps to the next.
   type Notice = { key: string; tone?: "danger"; role: "status" | "alert"; body: ComponentChildren; action?: ComponentChildren; dismiss?: () => void };
@@ -2510,7 +2570,7 @@ export function App() {
     const use = notesUse(s, day), value = onDay(s.value, day);
     const team = scope.kind !== "personal", mine = s.private || !team, own = ownPlan(s), others = mine && s.value.about ? [] : othersWith(s.value, me);
     return use ? {
-      use, own, shared: !s.private && team, recipe: { title: s.value.title, onlyMe: mine },
+      use, own, shared: !s.private && team, me, recipe: { title: s.value.title, onlyMe: mine },
       seed: () => (use.current() ? eventSeed(s.id, (s.private ? privateRoom : room)?.get(s.id)?.value ?? s.value, day, me, hour12) : null),
       topics: s.private ? null : () => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text),
       agent: own || others.length === 0 ? null : { when: whenWords(value, hour12), end: value.end },
@@ -2688,6 +2748,12 @@ export function App() {
   const beside = isBeside(mini.view);
   const openInMain = (o: Occurrence) => mini.ui.openView({ app: "dev.mini.schedule", view: "main", params: { eventId: o.eventId, day: o.day } });
   const openHere = beside ? openInMain : openOccurrence;
+  /** Who will be late for one that is on or about to begin (RepliesView.tsx). */
+  const lateOf = (o: Occurrence) => {
+    const who = whoOf(o), at = askedOf(o);
+    return who && o.value.start - now <= 60 * MINUTE && <LateLine key={`${at.eventId}@${at.day}`} turnout={who} start={o.value.start} end={o.value.end} now={now} readOnly={replies.readOnly} offline={replies.offline}
+      onLate={(min) => replies.answer(at, "yes", who.mine?.note ?? "", min)} />;
+  };
   const runningOf = (o: Occurrence) => {
     if (o.id !== running?.id || o.private) return null;
     const meeting: Meeting = { event: o.eventId, day: o.day, start: o.value.start, end: o.value.end };
@@ -2722,7 +2788,7 @@ export function App() {
     const wait = v ? Math.max(1, Math.ceil((v.start - now) / MINUTE)) : 0;
     return <MeetingBeside on={labs.during} ready={eventsRead && (talk.state === "ready" || talk.state === "off" || talk.state === "failed")} about={about} live={live} me={me}
       when={!v ? "" : live ? timeLeft(v.end - now) : wait < 60 ? `in ${wait} min` : clock(v.start, hour12)} acts={about && stripActs(about)}
-      card={about && live ? runningOf(about) : null}
+      card={about && <>{lateOf(about)}{live && runningOf(about)}</>}
       prep={about && prep && <GetReady key={about.id} title={about.value.title} ready={prep.ready} all={prep.all} last={prep.before} onOpenEvent={() => openInMain(about)} current={() => roomFor(about.private) !== null}
         load={(again) => { if (labs.bring) bring.load(bringTo(about.eventId, about.private, about.repeating, about.day).event, again); }}
         onHide={() => setHiddenReady((had) => new Set([...had, `${about.private} ${about.id}`]))} />}
@@ -2771,7 +2837,7 @@ export function App() {
             title={unavailableShown.length ? `More: ${unavailableShown.map((s) => OVERLAY_LABEL[s]).join(" and ")} ${unavailableShown.length === 1 ? "is" : "are"} not available here` : undefined}
             onClick={(e) => {
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setMoreAt(moreAt ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4 });
+              setMoreAt(moreAt ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4, fitOnLine: !!document.querySelector(".schedule-app .fit-line[data-fits]") });
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
@@ -2803,24 +2869,26 @@ export function App() {
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
             {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
           </>}
-          {(offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan) && <>
+          {(offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitRow || labs.workHours || restCan) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
             {restCan && <MenuItem icon="history" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
-            {catchShown && <MenuItem icon="clock" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
-            {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
+            {catchShown && <MenuItem icon="history" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
+            {fitRow && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
             {wentShown && <MenuItem icon="chart" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
+            <MenuGroup id="time" label="Your time" icon="clock" groups={moreGroups} flat={moreRows <= MORE_ROWS}>
             {offersAway && <MenuItem icon="user" onClick={() => moreRow(() => { setNotice(null); setInfo(null); setTeamAwayOpen({}); })}
               sub={nextAway ? `${spanAlone(nextAway, now)}${teamAway.mine.length > 1 ? ` and ${teamAway.mine.length - 1} more` : ""}` : "Everyone here sees which days"}>{nextAway ? "Your days away…" : "Say you are away…"}</MenuItem>}
             {teamAway.state === "failed" && <MenuItem icon="refresh" sub="They could not be loaded" onClick={() => moreRow(teamAway.retry)}>Retry days away</MenuItem>}
             {offersKept && <KeptRow kept={kept} hour12={hour12} onOpen={() => moreRow(openKeptTimes)} onRetry={() => moreRow(kept.retry)} />}
             <OpenHoursRows hours={meets} onOpen={(at) => moreRow(() => openMeets(at))} onRetry={() => moreRow(meets.retry)} />
             {offersBusy && <MenuItem icon="share" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
-              sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
+              sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE.replace(/\.$/, "")}>Share when I’m busy</MenuItem>}
             {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
             {labs.workHours && <MenuItem icon="clock" sub={hours ? hoursShort(hours, { hour12, weekStart }) : `Monday to Friday, ${commonSaid(hour12)}`} onClick={() => moreRow(() => setHoursOpen(true))}>My working hours…</MenuItem>}
+            </MenuGroup>
           </>}
         </Popover>
       )}
@@ -2865,6 +2933,7 @@ export function App() {
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
                   {stripActs(o)}
                 </div>
+                {status !== "upcoming" && lateOf(o)}
                 {on}
                 {prep && <GetReady key={String(labs.bring)} title={v.title} ready={prep.ready} all={prep.all} last={prep.before} onOpenEvent={() => openOccurrence(o)} current={() => roomFor(o.private) !== null}
                   load={(again) => { if (labs.bring) bring.load(bringTo(o.eventId, o.private, o.repeating, o.day).event, again); }}

@@ -21,7 +21,7 @@ async function outOfSight(ctx: Ctx, url: string, ask: string): Promise<Reading> 
   if (blocked(url)) throw refused();
   const until = Date.now() + TURN_MS;
   for (;;) {
-    const got = await withinLimits(ctx, "answer", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, drawn: enoughFor(ask) }); return { out: page, bytes: page.bytes }; });
+    const got = await withinLimits(ctx, "answer", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, waiting: true, drawn: (r) => blocked(r.url) || enoughFor(ask)(r) }); return { out: page, bytes: page.bytes }; });
     if (!("held" in got)) {
       if (!got.out.ok) throw fail("upstream_error", problemWords(got.out.problem), { problem: got.out.problem });
       // Asked again of the address it ended up at, as the watcher does.
