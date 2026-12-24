@@ -17,7 +17,7 @@ const fx = vi.hoisted(() => ({
   disk: new Map<string, Uint8Array>(), stats: [] as string[],
   toasts: [] as string[], sent: [] as { intent: string; data: Record<string, unknown> }[], opened: [] as { app: string; view: string; params: Record<string, unknown> }[],
   answer: { ok: true } as { ok: boolean; status?: string }, copied: [] as string[], kv: new Map<string, unknown>(), prefs: {} as Record<string, unknown>,
-  apps: [] as unknown[],
+  apps: [] as unknown,
 }));
 const stub = vi.hoisted(() => ({ props: null as PageScrollerProps | null, shown: [] as number[], lit: [] as unknown[] }));
 vi.mock("@mini/sdk", async () => {
@@ -25,15 +25,14 @@ vi.mock("@mini/sdk", async () => {
   const gone = () => Object.assign(new Error("not found"), { code: "not_found" });
   return {
     ...(await import("../../../sdk/js/src/source")),
-    ...(await import("../../../sdk/js/src/boardHandoff")),
+    ...(await import("../../../sdk/js/src/boardHandoff")), ...(await import("../../../sdk/js/src/sessionCards")),
     mini: {
       context: { workspace: "ws-a" }, theme: "light", view: { params: {}, slot: "full-page" }, get settings() { return fx.settings; },
       on: (name: string, cb: (data: never) => void) => {
         if (name === "settings") { fx.onSettings.add(cb as (v: unknown) => void); return () => { fx.onSettings.delete(cb as (v: unknown) => void); }; }
         fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); };
       },
-      handle: () => () => {},
-      request: async () => fx.apps,
+      handle: () => () => {}, request: async (_m: string, path: string) => (path === "/api/v1/apps?context=current" ? fx.apps : null),
       ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); }, openView: (t: never) => { fx.opened.push(t); } },
       intents: { initial: () => null, send: async (r: never) => { fx.sent.push(r); return fx.answer; } },
       typed: () => ({ call: async (id: string) => (id === "reader.library.list.v1" ? { documents: [] } : id === "reader.prefs.get.v1" ? { prefs: fx.prefs } : {}) }),
@@ -95,7 +94,7 @@ beforeAll(async () => {
   await (await openPdf(synthPdf([{ lines: ["Warm-up."] }]))).destroy();
 }, 30_000);
 beforeEach(async () => {
-  fx.settings = {}; fx.prefs = {}; fx.kv.clear(); fx.disk.clear(); fx.stats.length = 0; fx.toasts.length = 0; fx.sent.length = 0; fx.opened.length = 0; fx.copied.length = 0; fx.answer = { ok: true };
+  fx.settings = {}; fx.prefs = {}; fx.kv.clear(); fx.disk.clear(); fx.stats.length = 0; fx.toasts.length = 0; fx.sent.length = 0; fx.opened.length = 0; fx.copied.length = 0; fx.apps = []; fx.answer = { ok: true };
   stub.shown.length = 0; stub.lit.length = 0; stub.props = null;
   fx.disk.set("papers/paper.pdf", synthPdf(PAPER)); fx.disk.set("plants.pdf", synthPdf(2)); fx.disk.set("scan.pdf", synthPdf([{ lines: [""] }, { lines: [""] }]));
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { fx.copied.push(t); } } });
@@ -235,6 +234,35 @@ describe("excerpts", () => {
     await press(byText("Put on a board"));
     const both = fx.opened.at(-1)?.params.handoff as { title: string; groups: { title: string }[] };
     expect([both.title, ...both.groups.map((g) => g.title).sort()]).toEqual(["Excerpts from 2 PDFs", "Plants", "paper"]);
+  });
+  it("takes the study, or the ones ticked, into a session while Creative is here", async () => {
+    fx.apps = [{ id: "dev.mini.creative", enabled: true }];
+    keep("papers/paper.pdf", kept(["a", 3, QUOTE, "Why?"], ["b", 1, "Section 1 of the paper"])); keep("plants.pdf", kept(["a", 1, "Leaves are green."]), "Plants");
+    await study();
+    await press(label("More for these excerpts", panel()));
+    await press(byText("Talk about these in a session"));
+    const card = (page: number, quote: string) => ({ text: quote, from: { kind: "document", path: "papers/paper.pdf", page, title: "paper", quote } });
+    expect(fx.opened.at(-1)).toEqual({ app: "dev.mini.creative", view: "main", params: { handoff: { v: 1, id: expect.stringMatching(/^[a-z0-9]{16}$/), at: expect.any(Number), from: "reader", title: "paper", cards: [card(1, "Section 1 of the paper"), card(3, QUOTE)] } } });
+    await all();
+    await press(byText("Select all 3", panel()));
+    await press(label("More for the selected excerpts", panel()));
+    await press(byText("Talk about these in a session"));
+    expect(fx.opened.at(-1)?.params.handoff).toMatchObject({ title: "Excerpts from 2 PDFs", cards: [{}, {}, {}] });
+    fx.apps = [];
+    await press(label("More for the selected excerpts", panel()));
+    await press(byText("Talk about these in a session"));
+    expect(fx.opened).toHaveLength(2);
+    expect(host.querySelector(".notice")?.textContent).toContain("Creative is not installed here.");
+  });
+  it("does not offer a session without Creative, and says when more than 40 were there", async () => {
+    keep("papers/paper.pdf", Array.from({ length: 45 }).reduce<Study>((s, _, i) => addExcerpt(s, { page: 1, quote: `Passage ${i}`, chapter: "", rects: [{ x: 0.1, y: 0.2, w: 0.5, h: 0.02 }], rot: 0 }, `x${String(i).padStart(10, "0")}`, 1000 + i), { excerpts: [] }));
+    await study();
+    await press(label("More for these excerpts", panel()));
+    expect([!!byText("Copy excerpts"), byText("Talk about these in a session")]).toEqual([true, undefined]);
+    fx.apps = [{ id: "dev.mini.creative" }];
+    await act(async () => { fx.listeners.get("apps.changed")?.(undefined as never); await new Promise((r) => setTimeout(r, 0)); });
+    await press(byText("Talk about these in a session"));
+    expect(fx.toasts.at(-1)).toBe("The first 40 of 45 went to Creative.");
   });
   it("copies or sends one card with its source", async () => {
     keep("papers/paper.pdf", kept(["a", 3, QUOTE]));

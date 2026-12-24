@@ -914,11 +914,24 @@ export function toggleTaskLine(markdown: string, line: number, checked?: boolean
 }
 
 const stripCodeSpans = (line: string) => line.replace(/(`+)[\s\S]*?\1/g, " ");
+const filler = (length: number): string => (length > 0 ? `${" ".repeat(length - 1)}x` : "");
+/**
+ * `line` with the parts the preview draws as code, a `[[link]]` or an address (inline.ts) filled in, so that no "#" in them reads
+ * as a tag. Every other letter keeps its place. The words of a `[label](address)` stay: a tag in there is drawn as one.
+ */
+export function uncovered(line: string): string {
+  if (!/[`[]|:\/\//.test(line)) return line;
+  return line.replace(COVERED, (whole: string, _code: unknown, _title: unknown, _shown: unknown, label: string | undefined) => {
+    if (label === undefined) return filler(whole.length);
+    const at = whole.indexOf("[") + 1;
+    return whole.slice(0, at) + uncovered(label) + filler(whole.length - at - label.length);
+  });
+}
 /** A tag starts a word: `#plan`, `#work/q3`. Not `# Heading` (a space follows), not `a#b`, `&#39;` or a URL's `#fragment`. */
 export const TAG_BODY = "[A-Za-z][\\w/-]*";
 const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
 
-/** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code blocks and code spans are skipped. */
+/** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code, `[[links]]` and addresses are skipped, as in the preview. */
 export function extractTags(markdown: string): string[] {
   const firstHash = markdown.indexOf("#");
   if (firstHash < 0) return [];
@@ -927,7 +940,6 @@ export function extractTags(markdown: string): string[] {
     return [];
   }
   const hasFences = markdown.indexOf("```") >= 0 || markdown.indexOf("~~~") >= 0;
-  const hasBackticks = markdown.indexOf("`") >= 0;
   const seen = new Set<string>();
   let fence: string | null = null;
   let start = 0;
@@ -947,7 +959,7 @@ export function extractTags(markdown: string): string[] {
       if (marker) { fence = marker[1]!; continue; }
     }
     if (line.indexOf("#") < 0) continue;
-    const clean = hasBackticks && line.indexOf("`") >= 0 ? stripCodeSpans(line) : line;
+    const clean = uncovered(line);
     TAG.lastIndex = 0;
     for (let m = TAG.exec(clean); m; m = TAG.exec(clean)) {
       const tag = m[2]!.replace(/[/-]+$/, "").toLowerCase();
@@ -973,6 +985,7 @@ export const hasTag = (n: Pick<Note, "text">, tag: string): boolean => extractTa
 /** `[[Note Title]]` or `[[Note Title|shown text]]`. */
 export const WIKI_LINK = "\\[\\[([^\\[\\]|\\n]+?)(?:\\|([^\\[\\]\\n]+?))?\\]\\]";
 const WIKI_LINK_RE = new RegExp(WIKI_LINK, "g");
+const COVERED = new RegExp(`(\`+)[\\s\\S]*?\\1|${WIKI_LINK}|!?\\[([^\\]\\n]*)\\]\\([^)\\s]+\\)|https?:\\/\\/[^\\s<>\\]]+`, "g");
 
 /** The titles a note links to with `[[…]]`, trimmed, each once (case-insensitively), in order. Code is skipped. */
 export function extractWikiLinks(markdown: string): string[] {

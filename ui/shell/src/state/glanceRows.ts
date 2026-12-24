@@ -20,6 +20,12 @@ export function workFrom(entries: readonly SbEntry[], nameOf: NameOf): GlanceWor
   return [...all.filter((w) => w.waiting), ...all.filter((w) => !w.waiting)];
 }
 
+/** A chat put away in the menu bar window. The Agent lists its chats in the sidebar from its own view, which looks only while it can be
+ *  seen, so one begun with Mini's window closed would be missing until the person opens Mini. It is dropped once its row is there. */
+export interface LeftChat { id: string; title: string; at: number; workspace: string }
+export const LEFT_CHATS_MAX = 5;
+export const leftChatEntry = (c: LeftChat): SbEntry => ({ appId: AGENT_APP, id: c.id, kind: "chat", title: c.title, lastActiveAt: c.at });
+
 /** The chats and terminal sessions last used, newest first: not one that is at work (it is above), private, or the one held here. */
 export function recentFrom(entries: readonly SbEntry[], nameOf: NameOf, heldChat?: string): GlanceRecent[] {
   const busy = new Set(entries.filter((e) => e.kind === "run" && e.state?.agent && e.parentId).map((e) => `${e.appId}\u001f${e.parentId}`));
