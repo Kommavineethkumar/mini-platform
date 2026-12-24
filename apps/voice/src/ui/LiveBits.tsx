@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, ago } from "@mini/kit";
 import { closingSeconds, type VoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, KEEP_LABEL, closingAnnouncement, historyId, replayMessage, talkClock, wordsLabel } from "../core/liveBits";
+import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, FIX_LABEL, KEEP_LABEL, closingAnnouncement, historyId, mayBeCut, replayMessage, talkClock, wordsLabel } from "../core/liveBits";
+import type { AskResult } from "../core/ownCalls";
+import { FixWords } from "./FixWords";
 import "./history.css";
 
 type Call = (name: VoiceCall, args?: unknown) => Promise<unknown>;
@@ -78,13 +80,27 @@ export function CallClock({ since, now = Date.now }: { since: number; now?: () =
  * What was asked lately. Each row has one quiet More button (shown on hover or focus, always on touch) with Replay answer (Mini's
  * answer, spoken again through the same path as any reply, `say`), Keep in Notes and Stop this session (only on the session that is
  * still open, `end`). Open Agent is said once, on the heading row. The outcome is said politely in one place.
+ *
+ * A row is sent the first part of what was said; `wordsOf` gives all of it, for Copy, Keep and Fix. `fix` sends corrected words.
  */
-export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; empty?: boolean }) {
+export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsOf, fix, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; wordsOf?: (id: string) => Promise<string>; fix?: { who: string; send: (text: string) => Promise<AskResult | undefined> }; empty?: boolean }) {
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   /** The answers opened up: a row shows two lines of one until then. `cut` is whether the open menu's row has more to show. */
   const [whole, setWhole] = useState<readonly string[]>([]);
   const [cut, setCut] = useState(false);
+  /** Everything that was said in the row whose menu was opened last (read then, so that Copy still acts on the press itself). */
+  const [said, setSaid] = useState({ id: "", text: "" });
+  /** The row being corrected. */
+  const [fixing, setFixing] = useState<{ id: string; words: string } | null>(null);
+  const listEl = useRef<HTMLUListElement>(null);
+  /** All of the words, never the part a row shows: what is in the box is what will be sent. */
+  const startFixing = async (id: string, shown: string) => { setMsg(""); setFixing({ id, words: (await wordsOf?.(id).catch(() => "")) || shown }); };
+  const stopFixing = (id: string) => {
+    setFixing(null);
+    // The box goes with the keyboard in it: back to the button that opened it.
+    requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) [...listEl.current?.querySelectorAll<HTMLElement>("li") ?? []].find((li) => li.dataset.row === id)?.querySelector<HTMLElement>(".hist-more button")?.focus(); });
+  };
   // Nothing asked yet: one plain line under the heading says what will show here (only while idle, and only when the caller asks).
   if (s.history.length === 0) return empty && s.phase === "off"
     ? <><div class="hist-head"><span class="cap">Recent</span></div><p class="hist-empty faint">Nothing yet. Tap the microphone to ask something, and it shows up here.</p></>
@@ -104,22 +120,25 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty 
   return (
     <>
       <div class="hist-head"><span class="cap">Recent{s.history.length > 1 && <span class="faint num" title={`${s.history.length} recent requests`}> · {s.history.length}</span>}</span><LinkButton onClick={onOpenAgent}>Open Agent</LinkButton></div>
-      <ul class="history" aria-label="Recent requests">
+      <ul ref={listEl} class="history" aria-label="Recent requests">
         {s.history.map((h) => {
           const keep = onKeep && h.text.trim() ? onKeep : null;
           const copyIt = onCopy && h.text.trim() ? onCopy : null;
           const open = h.id === openId;
           const shown = menu?.id === h.id;
+          const fixIt = fix && h.text.trim() ? fix : null;
+          const inBox = fixIt !== null && fixing?.id === h.id;
+          const words = said.id === h.id && said.text ? said.text : h.text;
           return (
-            <li key={h.id}>
-              <div class="q">{h.text}</div>
-              {h.reply && <div class={`a faint${whole.includes(h.id) ? " whole" : ""}`}>{h.reply}</div>}
+            <li key={h.id} data-row={h.id}>
+              {inBox && fixIt ? <FixWords words={fixing.words} who={fixIt.who} onSend={fixIt.send} onClose={() => stopFixing(h.id)} /> : <div class="q">{h.text}{mayBeCut(h.text) && "…"}</div>}
+              {h.reply && !inBox && <div class={`a faint${whole.includes(h.id) ? " whole" : ""}`}>{h.reply}</div>}
               <div class="meta">
                 {pill(h.agent)}<span class="faint num" title={new Date(h.at).toLocaleString()}>{ago(h.at)}</span>{wordsLabel(h.text) && <span class="faint num hist-words">· {wordsLabel(h.text)}</span>}<span style={{ flex: 1 }} />
-                {(h.reply || keep || copyIt || open) && (
+                {(h.reply || keep || copyIt || fixIt || open) && (
                   <span class="hist-more" data-open={shown ? "" : undefined}>
                     <IconButton icon="more" label={`More for “${h.text}”`} haspopup="menu" expanded={shown}
-                      onClick={(e) => { const b = e.currentTarget as HTMLElement, r = b.getBoundingClientRect(), a = b.closest("li")?.querySelector(".a"); setCut(!!a && a.scrollHeight > a.clientHeight + 1); setMenu(shown ? null : { id: h.id, x: r.right - 200, y: r.bottom + 4 }); }} />
+                      onClick={(e) => { const b = e.currentTarget as HTMLElement, r = b.getBoundingClientRect(), a = b.closest("li")?.querySelector(".a"); setCut(!!a && a.scrollHeight > a.clientHeight + 1); setMenu(shown ? null : { id: h.id, x: r.right - 200, y: r.bottom + 4 }); void wordsOf?.(h.id).then((text) => setSaid({ id: h.id, text }), () => { /* the row's own words stand */ }); }} />
                   </span>
                 )}
               </div>
@@ -127,9 +146,10 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty 
                 <Popover x={menu.x} y={menu.y} width={200} label={`More for “${h.text}”`} onClose={() => setMenu(null)}>
                   {(cut || whole.includes(h.id)) && <MenuItem icon={whole.includes(h.id) ? "up" : "down"} onClick={pick(() => setWhole((w) => (w.includes(h.id) ? w.filter((x) => x !== h.id) : [...w, h.id])))}>{whole.includes(h.id) ? "Show less" : "Show more of the answer"}</MenuItem>}
                   {h.reply && <MenuItem icon="speaker" onClick={pick(() => void replay(h.reply))}>Replay answer</MenuItem>}
-                  {copyIt && <MenuItem icon="copy" onClick={pick(() => void copy(copyIt, h.text))}>{COPY_LABEL}</MenuItem>}
-                  {keep && <MenuItem icon="note" onClick={pick(() => keep(h.text))}>{KEEP_LABEL}</MenuItem>}
-                  {open && (h.reply || keep || copyIt) && <MenuSep />}
+                  {copyIt && <MenuItem icon="copy" onClick={pick(() => void copy(copyIt, words))}>{COPY_LABEL}</MenuItem>}
+                  {fixIt && !inBox && <MenuItem icon="edit" onClick={pick(() => void startFixing(h.id, h.text))}>{FIX_LABEL}</MenuItem>}
+                  {keep && <MenuItem icon="note" onClick={pick(() => keep(words))}>{KEEP_LABEL}</MenuItem>}
+                  {open && (h.reply || keep || copyIt || fixIt) && <MenuSep />}
                   {open && <MenuItem icon="stop" onClick={pick(() => void stop())}>Stop this session</MenuItem>}
                 </Popover>
               )}

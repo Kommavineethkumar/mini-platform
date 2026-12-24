@@ -253,6 +253,7 @@ describe("a card for something that can be tried again", () => {
     const calls = heardCalls();
     const el = await mount({ phase: "error", face: "error", heard: "Book the small room at 3", error: { kind: "send", message: "Could not hand that to the Agent." } });
     expect(el.textContent).toContain("Book the small room at 3");
+    calls.length = 0; // it asked for all of the words, for Copy words
     await press(el, "Send again");
     await press(el, "Say it again");
     expect(calls).toEqual([["retry"], ["orb"]]);

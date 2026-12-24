@@ -14,7 +14,7 @@ export type Event =
   | { type: "interim"; text: string }
   | { type: "stopped" }                                   // recording ended: transcription / hand-off begins
   | { type: "heard"; text: string }                       // we have the words
-  | { type: "again" }                                     // Try again: what was said is read or sent once more, not said again
+  | { type: "again" }                                     // Try again, or words the person corrected: straight to work, nothing to hear
   | { type: "answer"; text: string; kind: "confirm" | "reply" }
   | { type: "agent"; status: AgentStatus }
   | { type: "mute" }
@@ -55,7 +55,7 @@ export function reduce(s: Session, e: Event): Session {
     case "heard":
       return s.phase === "thinking" || s.phase === "listening" ? { ...s, phase: "thinking", mode: null, heard: e.text, interim: "" } : s;
     case "again":
-      return s.phase === "error" ? { ...s, phase: "thinking", mode: null, interim: "", error: null } : s;
+      return s.phase === "error" || s.phase === "starting" ? { ...s, phase: "thinking", mode: null, interim: "", error: null } : s;
     case "answer":
       return s.phase === "off" || s.phase === "listening" ? s : { ...s, phase: "answering", mode: null, reply: e.text, replyKind: e.kind, error: null, leaving: null };
     case "agent":

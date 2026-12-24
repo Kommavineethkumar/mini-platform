@@ -55,6 +55,8 @@ export function talkClock(ms: number): string {
 
 // ---------------------------------------------------------------- Copy words
 
+export const FIX_LABEL = "Fix and send again";
+
 export const COPY_LABEL = "Copy words";
 export const COPIED = "Copied what you said.";
 export const COPY_FAILED = "Could not copy: the clipboard is not available here.";
@@ -73,8 +75,14 @@ export async function copyWords(heard: string): Promise<boolean> {
 
 // ---------------------------------------------------------------- word count
 
-/** "1 word", "12 words", or "" when nothing was heard. Pure. */
+/** A row carries the first part of what was said, at most this many characters (session/provider.ts `snapshot`). */
+export const ROW_TEXT_MAX = 200;
+/** The row may not hold everything that was said. */
+export const mayBeCut = (text: string): boolean => text.length >= ROW_TEXT_MAX;
+
+/** "1 word", "12 words", or "" when nothing was heard or the row holds only the start of it. Pure. */
 export function wordsLabel(text: string): string {
+  if (mayBeCut(text)) return "";
   const n = text.trim() ? text.trim().split(/\s+/).length : 0;
   return n === 0 ? "" : n === 1 ? "1 word" : `${n} words`;
 }

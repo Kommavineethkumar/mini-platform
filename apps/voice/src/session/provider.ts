@@ -8,6 +8,7 @@ import type { ActivitySpec } from "@mini/sdk/activities";
 import { parseCall, type Call, type CallWith } from "../core/call";
 import { copyFor } from "../core/copy";
 import { historyId } from "../core/liveBits";
+import { isOwnCall, VOICE_APP, type AskResult, type OwnCall } from "../core/ownCalls";
 import type { Choice } from "../core/providers";
 import type { Face, Session, VoiceSettings } from "../core/types";
 
@@ -37,6 +38,8 @@ export interface SessionSource {
   say(text: string, kind?: "confirm" | "reply"): Promise<{ spoken: boolean; reason?: string }>;
   /** "Keep listening" on the closing countdown. */
   keep?(): void;
+  /** Send words the person wrote like spoken ones (core/ownCalls.ts `ask`). */
+  sendWritten?(text: string): AskResult;
 }
 export interface ActivityApi {
   start(spec: ActivitySpec): Promise<unknown>;
@@ -107,7 +110,7 @@ export class SessionProvider {
       version: VOICE_SESSION_VERSION,
       features: [...VOICE_SESSION_FEATURES],
       onOpen: () => { this.publish(true); return true; },
-      onCall: (name, args) => this.call(name, args),
+      onCall: (name, args, from) => (isOwnCall(name) && from?.appId === VOICE_APP ? this.ownCall(name, args) : this.call(name, args)),
     });
     d.ctl.levelSink = (v) => this.link.signal([Math.max(0, Math.min(1, v))]);
     this.off = d.ctl.subscribe(() => this.changed());
@@ -206,6 +209,15 @@ export class SessionProvider {
       }
     }
     return { ok: true };
+  }
+
+  /** What Voice's own view asks for, and nobody else may (core/ownCalls.ts). */
+  private ownCall(name: OwnCall, args: unknown): unknown {
+    const { id, text } = (args ?? {}) as { id?: unknown; text?: unknown };
+    switch (name) {
+      case "words": return { text: id === undefined ? this.d.ctl.s.heard : this.history.find((h) => h.id === id)?.text ?? "" };
+      case "ask": return this.d.ctl.sendWritten?.(typeof text === "string" ? text : "") ?? null;
+    }
   }
 
   dispose() { this.off(); this.d.ctl.levelSink = null; this.link.close(); }

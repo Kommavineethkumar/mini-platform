@@ -21,6 +21,7 @@ import { useVoice, type VoiceView } from "./useVoice";
 import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
 import { MAIN_AGENT, type CallWith } from "../core/call";
 import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView } from "../core/liveBits";
+import type { AskResult } from "../core/ownCalls";
 import { errorCard, isStillHeard, path, said } from "../core/errors";
 
 /** "Keep in Notes": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
@@ -341,6 +342,15 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
   const slip = !!oops?.slip;
   /** Words that were heard and did not go out: they can go again as they are. */
   const unsent = s.error?.kind === "send" && s.heard !== "";
+  /** Everything that was said, from the session: what is published holds only the first part. */
+  const wordsOf = async (id?: string) => ((await v.call("words", id === undefined ? {} : { id })) as { text?: string } | undefined)?.text ?? "";
+  const [unsentWords, setUnsentWords] = useState("");
+  useEffect(() => {
+    if (!unsent) { setUnsentWords(""); return; }
+    let live = true;
+    void wordsOf().then((text) => { if (live) setUnsentWords(text); });
+    return () => { live = false; };
+  }, [unsent, s.heard]);
 
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
@@ -410,7 +420,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
             <div class="btns">
               <Button size="sm" kind="primary" icon={s.error.kind === "mic_grant" ? "mic" : unsent ? "send" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow microphone" : unsent ? "Send again" : "Try again"}</Button>
               {(unsent || isStillHeard(s.error)) && <Button size="sm" icon="mic" onClick={() => void v.call("orb")}>Say it again</Button>}
-              {unsent && <Button size="sm" icon="copy" onClick={() => void copyWords(s.heard).then((ok) => mini.ui.toast(ok ? COPIED : COPY_FAILED))}>{COPY_LABEL}</Button>}
+              {unsent && <Button size="sm" icon="copy" onClick={() => void copyWords(unsentWords || s.heard).then((ok) => mini.ui.toast(ok ? COPIED : COPY_FAILED))}>{COPY_LABEL}</Button>}
               {(s.error.kind === "mic_missing" || s.error.kind === "no_speech") && <Button size="sm" icon="gear" onClick={() => { void v.call("end"); onSettings("device"); }}>Choose input device</Button>}
               {s.error.kind === "transcribe" && <Button size="sm" icon="gear" onClick={openModels}>Models</Button>}
               <Button size="sm" kind="ghost" onClick={() => void v.call("end")}>Dismiss</Button>
@@ -420,7 +430,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
       )}
 
       <MessageList list={messages} call={v.call} busy={!idle && s.phase !== "answering"} saying={s.phase === "answering" && s.speaking ? s.text : ""} />
-      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} empty={!setup && agentOk !== false} />
+      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} wordsOf={wordsOf} fix={agentOk === false ? undefined : { who: who.title, send: (text) => v.call("ask", { text }) as Promise<AskResult | undefined> }} empty={!setup && agentOk !== false} />
     </div>
   );
 }

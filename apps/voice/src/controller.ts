@@ -13,6 +13,7 @@ import { NoiseGate } from "./core/gate";
 import { CLOSING_WARN_MS } from "./core/liveBits";
 import { acknowledgement, echoesSpoken, isNonSpeech, StepNarration, type Spoken } from "./core/narration";
 import { CALL_ANSWER_MS, CALL_SAY, CALL_STILL_MS, hungUpNote, MAIN_AGENT, MISSES_BEFORE_TAP, pickUpLine, RING_MAX_MS, type CallWith } from "./core/call";
+import type { AskResult } from "./core/ownCalls";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import type { Clip, Meter, Recording } from "./platform/recorder";
@@ -331,6 +332,29 @@ export class VoiceController {
     this.dispatch({ type: "ready" });
     this.pressedAt = this.p.now();
     void this.begin("toggle");
+  }
+
+  /**
+   * Words the person wrote in Voice's own view (what it misheard, corrected) go out like spoken ones: to whoever Talk to names, with
+   * the answer shown and spoken as always. They never interrupt a turn or a call. Only that view can ask for this (core/ownCalls.ts).
+   */
+  sendWritten(raw: string): AskResult {
+    const text = cleanTranscript(raw);
+    if (!text) return { sent: false, reason: "empty" };
+    const ph = this.s.phase;
+    if (this.s.call || this.starting || ph === "starting" || ph === "listening" || ph === "thinking") return { sent: false, reason: "busy" };
+    if (this.open) this.end();
+    this.sayIt = false;
+    this.messageKept = false;
+    this.marks = [];
+    this.marksTo = undefined;
+    this.touch();
+    this.dispatch({ type: "open", source: "written" });
+    this.dispatch({ type: "again" });
+    this.armIdle();
+    this.heardAt = this.p.now();
+    void this.send(text, ++this.session);
+    return { sent: true };
   }
 
   /** The words of the last turn go out again, to the same place: the Agent, or the voice message they were for. */
