@@ -946,6 +946,9 @@ function topEscapeScope() {
 /** The open scopes that trap Tab, oldest first. Without this one each would pull the focus back inside itself in turn. */
 const trapScopes: { el: HTMLElement | null }[] = [];
 
+/** The keyboard is on a notification drawn over the layer (`focusToast` put it there): it answers its own keys. */
+const onToast = (el: HTMLElement): HTMLElement | null => (el.contains(document.activeElement) ? null : document.activeElement?.closest<HTMLElement>(".mini-toasts .mini-toast") ?? null);
+
 /** What had focus when an overlay opened. From a menu's row (gone by the time the overlay closes) it is what opened the menu. */
 function openedFrom(a: Element | null) {
   const el = a?.closest(".mini-menu") ? popups()?.triggerOf(a) : null;
@@ -1014,7 +1017,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     const onKey = (e: KeyboardEvent) => {
       if (!el) return;
       if (e.key === "Escape") {
-        if (!wayOut.current || e.isComposing || e.keyCode === 229) return;
+        if (!wayOut.current || e.isComposing || e.keyCode === 229 || onToast(el)) return;
         // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
         if (topEscapeScope() !== me || latest.current.canEscape?.() === false) return;
         e.stopPropagation(); e.preventDefault(); latest.current.onEscape?.(); return;
@@ -1037,6 +1040,10 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         if (trapScopes[trapScopes.length - 1] !== me) return;
         // A menu opened from inside the layer is drawn outside it and answers Tab itself (PopoverBody).
         if (!el.contains(document.activeElement) && document.activeElement?.closest(".mini-menu")) return;
+        // On a notification over the layer Tab goes through its buttons, then back into the layer.
+        const card = onToast(el);
+        const its = card ? tabStops(card) : [];
+        if (its.length > 1 && document.activeElement !== its[e.shiftKey ? 0 : its.length - 1]) return;
         const f = tabStops(el);
         if (!f.length) { e.preventDefault(); return; }
         const first = f[0], last = f[f.length - 1];
