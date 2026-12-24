@@ -3,6 +3,7 @@
 // computer has no keychain. Shared by the onboarding step and Settings, Privacy and data.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, Icon, Segmented, Spinner, textPx, Checkbox } from "@mini/kit";
+import { KEYS } from "../settings/privacyModel";
 import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
@@ -67,7 +68,7 @@ export function PassphraseSetup({ why, onDone, cta = "Set passphrase" }: { why?:
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-      <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use a keychain on this computer: ${why.replace(/[.\s]+$/, "")}. ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use a ${KEYS} on this computer: ${why.replace(/[.\s]+$/, "")}. ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
       <Field label="Passphrase" type={shown ? "text" : "password"} value={p} onInput={setP} autoFocus />
       <Field label="Repeat passphrase" type={shown ? "text" : "password"} value={p2} onInput={setP2} onEnter={() => void go()} error={problem && p2 ? problem : undefined} />
       <Checkbox checked={shown} onChange={setShown} label="Show passphrase" />

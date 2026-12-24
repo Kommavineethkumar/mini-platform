@@ -419,7 +419,7 @@ export function reservedChords(os: Os): Reserved[] {
     ? [["Mod+Q", "Quit"], ["Mod+H", "Hide"], ["Mod+Alt+H", "Hide others"], ["Mod+M", "Minimize"], ["Mod+Tab", "Switch apps"], ["Mod+Space", "Spotlight"], ["Mod+`", "Switch windows"], ["Mod+Shift+3", "Screenshot"], ["Mod+Shift+4", "Screenshot"], ["Mod+Shift+5", "Screenshot"], ["Ctrl+Mod+Q", "Lock screen"], ["Ctrl+Space", "Input source"], ["Ctrl+Mod+Space", "Emoji and symbols"], ["Mod+Alt+Escape", "Force quit"], ["Ctrl+ArrowLeft", "Mission Control"], ["Ctrl+ArrowRight", "Mission Control"], ["Ctrl+ArrowUp", "Mission Control"], ["Ctrl+ArrowDown", "App windows"]]
     : os === "windows"
       ? [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Escape", "Start menu"], ["Mod+Shift+Escape", "Task Manager"], ["Mod+Alt+Delete", "Security options"], ...["W", "X", "P", "O", "T", "Y", "D", "N", "L"].map((k) => [`Hyper+${k}`, "Office apps"])]
-      : [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Alt+T", "Terminal"], ["Mod+Alt+Delete", "Log out"], ["Mod+Alt+L", "Lock screen"], ["Mod+Shift+U", "Unicode entry (GTK and IBus)"]];
+      : [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Alt+Shift+Tab", "Switch windows"], ["Alt+`", "Switch windows of one app"], ["Alt+F1", "App menu"], ["Alt+F2", "Run a command"], ["Alt+F3", "Window menu"], ["Alt+F7", "Move window"], ["Alt+F8", "Resize window"], ["Alt+Space", "Window menu or search"], ["Mod+Alt+T", "Terminal"], ["Mod+Alt+Delete", "Log out"], ["Mod+Alt+L", "Lock screen"], ["Mod+Shift+U", "Unicode entry (GTK and IBus)"]];
   const sysName = os === "mac" ? "macOS" : os === "windows" ? "Windows" : "your desktop";
   return [...sys.map(([c, what]) => r(c!, sysName, `${what}. The system gets it before Mini does.`)), ...text, ...browser, ...arrange, ...workspace];
 }
@@ -445,10 +445,10 @@ export function checkChord(chord: string, cmd: string, slot: Slot, overrides: Ov
   const main = o.os === "mac" ? "⌘ or ⌃" : "Ctrl";
   if (slot === "hyper" && !mods.has("Hyper")) return { kind: "invalid", reason: "A Hyper chord needs Hyper." };
   if (!fkey && (mods.size === 0 || (mods.size === 1 && mods.has("Shift")))) return { kind: "invalid", reason: `Add ${main} or Hyper, so typing never sets it off.` };
-  if (!fkey && !mods.has("Hyper") && !mods.has("Mod") && !mods.has("Ctrl") && !mods.has("Super") && mods.has("Alt")) return { kind: "invalid", reason: `${alt} on its own types characters, and holding it is kept for Copy as call. Add ${main} or Hyper.` };
+  if (!fkey && !mods.has("Hyper") && !mods.has("Mod") && !mods.has("Ctrl") && !mods.has("Super") && mods.has("Alt")) return { kind: "invalid", reason: o.os === "linux" ? "Alt on its own opens menus and moves windows. Add Ctrl or Hyper." : `${alt} on its own types characters, and holding it is kept for Copy as call. Add ${main} or Hyper.` };
   if (parsed.key === "Escape" && !mods.has("Hyper")) return { kind: "invalid", reason: "Esc closes dialogs and menus everywhere. Pick another key." };
   if (bindingOf(overrides, cmd, slot, o) === c) return { kind: "same", chord: c };
-  const res = reservedChords(o.os).find((x) => x.chord === c) ?? (o.os !== "mac" && mods.has("Super") && !mods.has("Hyper") ? { chord: c, owner: o.os === "windows" ? "Windows" : "your desktop", note: "The system keeps the Windows and Super key chords." } : undefined);
+  const res = reservedChords(o.os).find((x) => x.chord === c) ?? (o.os !== "mac" && mods.has("Super") && !mods.has("Hyper") ? { chord: c, owner: o.os === "windows" ? "Windows" : "your desktop", note: o.os === "windows" ? "The system keeps the Windows and Super key chords." : "The desktop keeps the Super key for its own shortcuts." } : undefined);
   if (res) return { kind: "reserved", ...res };
   const other = bindings(overrides, o).find((b) => b.chord === c && !(b.cmd === cmd && b.slot === slot));
   if (other) return { kind: "taken", chord: c, by: { cmd: other.cmd, slot: other.slot } };

@@ -433,7 +433,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
           ); })}
-          {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>↵ switch tab</span></div> : (() => {
+          {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>{formatShortcut("Enter")} switch tab</span></div> : (() => {
             // Two hints at rest; the full list (Tab completes, Alt+Enter opens beside) lives in the footer's title and still works.
             const word = enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, searchChoice.value));
             const enter = formatShortcut("Enter");
