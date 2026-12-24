@@ -352,6 +352,18 @@ describe("behind More", () => {
     await type(/^For everything/, "");
     await press("Save");
     expect(document.querySelector(".limit")).toBeNull();
+    expect(told()).toContain("Limit removed.");
+    await press("Undo");
+    expect(document.querySelector(".limit")?.textContent).toBe("₹200 over ₹1,000");
+  });
+  it("takes back several limits that were set together", async () => {
+    await open();
+    await more("Monthly limit");
+    await type(/^For everything/, "1000"); await press("Limits for categories"); await type("Food", "300"); await press("Save");
+    expect(told()).toContain("Limits saved.");
+    await press("Undo");
+    expect(document.querySelector(".limit")).toBeNull();
+    expect(page()).not.toContain("₹100 over");
   });
   it("adds, renames and hides categories", async () => {
     await open();
@@ -482,7 +494,7 @@ describe("to a screen reader (a11y)", () => {
     await open();
     await press("More"); await press("Monthly limit", "[role=menuitem]");
     await type("For everything (₹)", "9000"); await press("Save");
-    expect(statuses()).toEqual(["Limit saved."]);
+    expect(told()).toContain("Limit saved.");
     await press("More"); await press("Categories", "[role=menuitem]");
     await press("Hide Food");
     expect(statuses()).toEqual(["Food is hidden."]);

@@ -36,6 +36,20 @@ describe("the lines that are shared", () => {
     expect(outOf([twin], m.choiceFor([first, twin], null))).toEqual([[], false]);
     expect(outOf([first, twin], m.choiceFor([first], null))).toEqual([[0, 1], true]);
   });
+  it("start the next version without what the last one left out", () => {
+    const [first, second] = m.partsOf(two) as [m.Part, m.Part], was = { parts: [first], left: 1 }, more = { a: 90, b: 90, text: "+new" };
+    const outOf = (parts: m.Part[], left: string[] | null, from = was) => { const c = m.nextChoice(parts, from, left); return c && [[...c.out], c.other]; };
+    // Nothing was left out, or there is no version yet: nothing to go by.
+    expect(outOf([first, second], null, { parts: [first, second], left: 0 })).toBeNull();
+    expect(m.nextChoice([first], null, null)).toBeNull();
+    // Known here: that one stays out, and what is new since is chosen.
+    expect(outOf([first, second, more], [second.text])).toEqual([[1], false]);
+    // Its words changed, or it was shared from another computer: only what was in the last version is chosen.
+    expect(outOf([first, { ...second, text: `${second.text}\n+more` }], [second.text])).toEqual([[1], true]);
+    expect(outOf([first, second, more], null)).toEqual([[1, 2], true]);
+    // One of two that read the same: which one cannot be told.
+    expect(outOf([first, { ...first, a: 60, b: 60 }], [first.text])).toEqual([[0, 1], true]);
+  });
   it("say whether the saved file still has the lines from before", () => {
     const was = lines(20).join("\n"), parts = (now: string, from = was) => m.partsOf(collapse(diffLines(from, now))), changed = was.replace("line 9\n", "nine\n");
     expect(m.standsOn(parts(changed), was)).toBe(true);

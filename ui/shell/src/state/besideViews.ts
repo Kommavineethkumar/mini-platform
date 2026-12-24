@@ -1,12 +1,15 @@
-// What sits beside the Agent's view (docs/CONTRACT.md § 5, `beside.list`). The person opens a chat next to a page or a note and
+// What sits beside the Agent's view (docs/CONTRACT.md § 5, `beside.list`). The person opens a chat next to a page, a note or a task and
 // expects the Agent to know what is next to it, without pasting. The Agent asks the shell, which alone knows the layout, and gets
 // back only the views on screen it can offer as chips: ids, titles and the page's host, never any text, address or geometry.
 //  - A Browser pane gives its active tab (`toolbarStates`): a web page, not a private one, not a built-in page.
 //  - A Notes pane gives the note it has open, reported by Notes itself (`beside.note {id, title}`); the shell keeps it in memory.
-// Everything else (Reader, Editor, Terminal, another Agent) is not offered. Only the Agent may ask, only from a view on screen.
-import { signal } from "@preact/signals";
+//  - Any other pane gives the one thing it says it has open (`beside.item`: a task, an event, a PDF, a file, an app being made), when
+//    that app is the one such a thing opens in. The shell keeps it in memory too.
+// A view that says nothing (Terminal, another Agent) is not offered. Only the Agent may ask, only from a view on screen.
+import { effect, signal } from "@preact/signals";
+import { besideItemApp, besideItemKey, besideItemLabel, type BesideItem } from "@mini/sdk/besideItem";
 import type { ToolbarState } from "@mini/types/toolbar";
-import { handleCentrally, post } from "../frame/bridge";
+import { frameById, handleCentrally, onFrameReady, post } from "../frame/bridge";
 import { visibleFrames } from "./frames";
 import { BROWSER_APP } from "./intentTile";
 import { columns, dockOf, sidePanelOf, type ViewItem } from "./layout";
@@ -19,7 +22,8 @@ const NOTES_APP = "dev.mini.notes";
 /** A view beside the asker, as the Agent is told about it. */
 export type BesideView =
   | { kind: "page"; itemId: string; tabId: string; title: string; host: string }
-  | { kind: "note"; itemId: string; noteId: string; title: string };
+  | { kind: "note"; itemId: string; noteId: string; title: string }
+  | { kind: "item"; itemId: string; title: string; item: BesideItem };
 
 /** The most views one answer carries: a chat carries few chips, and a wall of panes is not a context. */
 export const BESIDE_MAX = 6;
@@ -36,6 +40,8 @@ export interface BesideWorld {
   toolbars: Readonly<Record<string, Pick<ToolbarState, "url" | "web" | "private"> & { tabId?: string | null; title?: string }>>;
   /** The open note each Notes view last reported, by view id. */
   notes: ReadonlyMap<string, BesideNote>;
+  /** The thing each other view last said it has open, by view id. */
+  opened: ReadonlyMap<string, BesideItem>;
 }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes
@@ -52,7 +58,7 @@ function hostOf(url: string): string {
   try { return new URL(url).host; } catch { return ""; }
 }
 
-/** Pure: the views beside `askerId`, in on-screen order, each note once, at most `BESIDE_MAX`. */
+/** Pure: the views beside `askerId`, in on-screen order, each note and thing once, at most `BESIDE_MAX`. */
 export function viewsBeside(askerId: string, w: BesideWorld): BesideView[] {
   const out: BesideView[] = [];
   const noted = new Set<string>();
@@ -70,6 +76,11 @@ export function viewsBeside(askerId: string, w: BesideWorld): BesideView[] {
       if (!n || noted.has(n.id)) continue;
       noted.add(n.id);
       out.push({ kind: "note", itemId: it.id, noteId: n.id, title: n.title });
+    } else {
+      const item = w.opened.get(it.id), key = item && besideItemKey(item);
+      if (!item || !key || besideItemApp(item) !== it.appId || noted.has(key)) continue;
+      noted.add(key);
+      out.push({ kind: "item", itemId: it.id, title: besideItemLabel(item), item });
     }
   }
   return out;
@@ -81,7 +92,7 @@ export function answerBeside(asker: { appId: string; itemId: string }, w: Beside
   return viewsBeside(asker.itemId, w);
 }
 
-// ---------------------------------------------------------------- the open notes (memory only)
+// ---------------------------------------------------------------- the open notes and things (memory only)
 
 /** The open note of each Notes view, by view id. Not saved: a closed window forgets it, a reopened view reports again. */
 export const besideNotes = signal<ReadonlyMap<string, BesideNote>>(new Map());
@@ -95,12 +106,40 @@ export function noteBeside(ctx: { appId: string; itemId: string }, msg: { note: 
   besideNotes.value = next;
 }
 
+/** The one thing each other view has open, by view id. Not saved, as the notes are not. */
+export const besideItems = signal<ReadonlyMap<string, BesideItem>>(new Map());
+
+function setItem(itemId: string, item: BesideItem | null): void {
+  if (!item && !besideItems.peek().has(itemId)) return;
+  const next = new Map(besideItems.peek());
+  if (item) next.set(itemId, item); else next.delete(itemId);
+  besideItems.value = next;
+}
+
+/** A view's report: what it has open, or none. An app speaks of its own things alone: Board of a task, the Reader of a PDF. Anything else is none. */
+export function itemBeside(ctx: { appId: string; itemId: string }, msg: { item: BesideItem | null }): void {
+  setItem(ctx.itemId, msg.item && besideItemApp(msg.item) === ctx.appId ? msg.item : null);
+}
+
+/** Forget what views that are gone had open. One that is hidden but alive keeps it: it says nothing again when it comes back. */
+export function forgetGone(here: ReadonlySet<string>): void {
+  const gone = [...besideItems.peek().keys()].filter((id) => !here.has(id) && !frameById(id));
+  if (!gone.length) return;
+  const next = new Map(besideItems.peek());
+  for (const id of gone) next.delete(id);
+  besideItems.value = next;
+}
+
 /** The world as it is now. */
 export function besideWorldNow(): BesideWorld {
   const l = layout.peek();
   const dock = dockOf(l), side = sidePanelOf(l);
-  return { items: [...columns(l), ...(dock ? [dock] : []), ...(side ? [side] : [])], visible: visibleFrames.peek(), toolbars: toolbarStates.peek(), notes: besideNotes.peek() };
+  return { items: [...columns(l), ...(dock ? [dock] : []), ...(side ? [side] : [])], visible: visibleFrames.peek(), toolbars: toolbarStates.peek(), notes: besideNotes.peek(), opened: besideItems.peek() };
 }
 
 handleCentrally("beside.list", (ctx, msg) => post(ctx, { type: "beside.list.result", re: msg.id, views: answerBeside(ctx, besideWorldNow()) }));
 handleCentrally("beside.note", (ctx, msg) => noteBeside(ctx, msg));
+handleCentrally("beside.item", (ctx, msg) => itemBeside(ctx, msg));
+// A view that was loaded again has nothing open until it says so.
+onFrameReady((ctx) => setItem(ctx.itemId, null));
+effect(() => forgetGone(new Set(layout.value.items.map((i) => i.id))));

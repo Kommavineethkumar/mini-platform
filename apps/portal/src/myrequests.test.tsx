@@ -140,7 +140,7 @@ describe("All requests", () => {
     state.failAgent = mode === "unavailable";
     act(() => render(h(Harness, {}), root));
     await findText("No workspace, app or device requests");
-    const hint = "Your Agent requests are listed in the Agent requests tab.";
+    const hint = "What your agent asked for is under Asked by my agent.";
     if (mode === "confirmed own") {
       await findText("1 waiting on an admin");
       await findText(hint);
@@ -150,9 +150,9 @@ describe("All requests", () => {
     }
     expect(root.textContent).not.toContain("Approve reading the team brief");
     const reads = state.reads;
-    press("Agent requests");
+    press("Asked by my agent");
     if (mode === "confirmed own") await findText("Approve reading the team brief");
-    else await findText(mode === "unavailable" ? "Fixture Agent requests unavailable" : "No agent requests");
+    else await findText(mode === "unavailable" ? "Fixture Agent requests unavailable" : "Your agent has asked for nothing");
     expect(state.reads).toBe(reads);
     expect(state.posts).toEqual([]);
   });

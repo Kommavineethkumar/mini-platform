@@ -132,7 +132,7 @@ export function FieldRows({ rows, onChange, label, removeWord = () => "Remove", 
           {canRequire(menuRow.type) && menuRow.type !== "link" && <MenuItem check={menuRow.required === true} disabled={menuRow.required === true && menuRow.stays !== undefined} onClick={() => closing(() => put(menuRow.id, ({ required, ...x }) => (required ? x : { ...x, required: true })))}>Must be filled in</MenuItem>}
           {canBeOnly(menuRow.type) && <MenuItem check={menuRow.unique === true} onClick={() => closing(() => put(menuRow.id, ({ unique, ...x }) => (unique ? x : { ...x, unique: true })))}>No two the same</MenuItem>}
           <MenuSep />
-          <MenuItem icon={removeWord(menuRow) === "Hide" ? "eye" : "trash"} disabled={menuRow.stays !== undefined} {...(menuRow.stays ? { sub: menuRow.stays } : {})} onClick={() => closing(() => remove(menuRow))}>{removeWord(menuRow)}</MenuItem>
+          <MenuItem icon={removeWord(menuRow) === "Hide" ? "eyeoff" : "trash"} disabled={menuRow.stays !== undefined} {...(menuRow.stays ? { sub: menuRow.stays } : {})} onClick={() => closing(() => remove(menuRow))}>{removeWord(menuRow)}</MenuItem>
         </Popover>
       )}
     </div>

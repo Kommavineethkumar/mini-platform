@@ -66,13 +66,14 @@ import { companionEntryRoom } from "./core/customs-companions";
 import { memoryEnabled } from "./core/memory/switch";
 import { MemoryEngine, files as memoryFiles, forget, heardInChat, heardRunIds, sitesOf, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { matchesAllowedAction, OWN_TOOLS } from "./core/tools";
+import { type DocumentHost, serveFacts, serveRefresh, serveWrite } from "./core/document/serve";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
 import { chatPageLinks } from "./core/page-links";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { localDay } from "./core/prompt";
 import { receiptReview } from "./core/receipt-apps";
 import { resolveRole, roleFromBot } from "./core/roles";
-import { easyOptions, MODES, readSettings } from "./core/settings";
+import { backupOptions, easyOptions, MODES, readSettings } from "./core/settings";
 import {
   INTERACTION_MODES,
   THINKING_LEVELS,
@@ -142,6 +143,7 @@ import { MailWatcher } from "./core/mail-watch";
 import { workSteps } from "./core/work-step";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type HeldReportReview, type WorkHost } from "./core/work-run";
+import { sameWorkspace } from "./core/workspaceId";
 import { assignPort, mirrorColleagues, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
 interface AskInput {
@@ -725,7 +727,11 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   );
   // A bot's own limits apply to its turns; a caller may ask for fewer steps, never more.
   const stepCap = bot?.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : 100;
-  const fallbackModel = look ? undefined : trimmed(input.fallbackModel, BOT_LIMITS.model) ?? (bot ? trimmed(bot.botFallbackModel, BOT_LIMITS.model) : undefined) ?? (cfg.fallbackModel || undefined);
+  // Another app may name a backup, but not send the chat to a service the person did not choose for this: only one of the
+  // service the run uses, or the person's own backup.
+  const named = trimmed(input.fallbackModel, BOT_LIMITS.model), service = provider ?? used?.provider;
+  const mayName = !!named && (named === cfg.fallbackModel || (!!service && parseModelKey(named).provider === service));
+  const backup = look ? {} : mayName ? { fallbackModel: named } : backupOptions(bot ? trimmed(bot.botFallbackModel, BOT_LIMITS.model) : undefined, cfg.fallbackModel);
   const interactionMode = input.interactionMode as InteractionMode | undefined;
   // A real bot turn keeps its claim for `executeAsk` to settle, returned or thrown.
   if (bot && !dryRun) progress.botId = bot.id;
@@ -788,7 +794,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       ...(o.payload ? { triggerPayload: o.payload } : {}),
       ...(o.trust ? { handoffTrust: o.trust } : {}),
       ...(bot && !dryRun && o.admission ? { admission: o.admission } : {}),
-      ...(fallbackModel ? { fallbackModel } : {}),
+      ...backup,
       ...(handoffDepth ? { handoffDepth } : {}),
       ...(o.handoffChain?.length ? { handoffChain: [...o.handoffChain] } : {}),
     },
@@ -1847,7 +1853,6 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
   const { provider, model: modelId } = parseModelKey(model);
   const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
   const stepCap = bot.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
-  const fallbackModel = trimmed(bot.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
   const r = await runTurn(platform, {
     text: prompt,
     conversationId: chatId,
@@ -1876,7 +1881,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       autoCompact: cfg.autoCompact,
       origin: "worker",
       interactionMode: "act",
-      ...(fallbackModel ? { fallbackModel } : {}),
+      ...backupOptions(trimmed(bot.botFallbackModel, BOT_LIMITS.model), cfg.fallbackModel),
       ...extra,
     },
   });
@@ -2167,6 +2172,11 @@ export default {
   async "agent.kept.item.v1"(input: KeptItemInput, ctx: WorkerCtx) {
     return keptItem(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
   },
+
+  // ---- a document from facts in several apps (core/document). In a chat the loop does the first two itself.
+  "agent.report.write.v1": async (input: unknown, ctx: WorkerCtx) => serveWrite(await documentHost(ctx), input),
+  "agent.report.refresh.v1": async (input: unknown, ctx: WorkerCtx) => serveRefresh(await documentHost(ctx), input),
+  "agent.report.facts.v1": async (input: unknown, ctx: WorkerCtx) => serveFacts(await documentHost(ctx), input),
 
   // ---- skills (PAR6)
   async "agent.skill.read.v1"(input: { name?: string }, ctx: WorkerCtx) {
@@ -2635,7 +2645,6 @@ export default {
     const { provider, model: modelId } = parseModelKey(model);
     const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
     const stepCap = conv.botMaxSteps ? clampInt(conv.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
-    const fallbackModel = trimmed(conv.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
     const baseOpts: Partial<RunOptions> = {
       mode: effectiveMode(cfg.mode, undefined, conv),
       provider,
@@ -2655,7 +2664,7 @@ export default {
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       origin: "worker",
-      ...(fallbackModel ? { fallbackModel } : {}),
+      ...backupOptions(trimmed(conv.botFallbackModel, BOT_LIMITS.model), cfg.fallbackModel),
     };
     // The action has two minutes; the test stops a little before so it can still report what it saw.
     const ac = new AbortController();
@@ -3081,7 +3090,7 @@ export default {
         return elapsed >= 0 && elapsed < 2_000;
       };
       if (chat?.id === starting && !chat.archived && chat.lastStatus === "running" && chat.lastRunId === id &&
-          (!chat.projectWorkspace || chat.projectWorkspace === ctx.context?.workspace) &&
+          (!chat.projectWorkspace || sameWorkspace(chat.projectWorkspace, ctx.context?.workspace)) &&
           (!chat.project || chat.project === ctx.context?.project) &&
           last?.kind === "run" && last.runId === id && recent(last.at)) {
         if (await kv.get(K.run(id)) === undefined && recent(last.at))
@@ -3318,6 +3327,21 @@ async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
   }
   if (!seen.has(run.id)) seen.set(run.id, run);
   return [...seen.values()];
+}
+
+async function documentHost(ctx: WorkerCtx): Promise<DocumentHost> {
+  const platform = createWorkerPlatform(ctx), kv = platform.store;
+  return {
+    store: kv, actor: ctx.actor as DocumentHost["actor"], now: Date.now(), tz: await personOffsetMinutes(kv),
+    ...(ctx.task ? { task: ctx.task } : {}),
+    actions: () => platform.listTools(),
+    invoke: (action, input) => ctx.invoke(action, input),
+    readAsAgent: async (action, input) => {
+      const got = await ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task: newId("doc"), mode: "read", waitMs: 0 });
+      if (got?.status === "ok") return got.output;
+      throw new Error(got?.status === "denied" ? got.error?.message || "Your rules do not let the agent read it." : "Your rules ask you first, so it was not read.");
+    },
+  };
 }
 
 /** Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. */

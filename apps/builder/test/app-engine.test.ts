@@ -182,7 +182,7 @@ describe("runTurn", () => {
 
     expect(calls).toHaveLength(1 + MAX_PROBLEM_REPAIRS);
     expect(smokes).toBe(1 + MAX_PROBLEM_REPAIRS);
-    expect(lines.filter((line) => line === "Fixing a problem: out is null")).toHaveLength(MAX_PROBLEM_REPAIRS);
+    expect(lines.filter((line) => line === "Fixing a problem: The app ran into an error when it was tried")).toHaveLength(MAX_PROBLEM_REPAIRS);
     expect(calls[1].messages.at(-1)?.content).toContain('js.error: out is null (after clicking "Add")');
     expect(result.status).toBe("failed");
     expect(result.committed).toBe(true);

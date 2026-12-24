@@ -627,6 +627,8 @@ export function App() {
   useEffect(() => setWaited({ me: way.me, on: waits }), [way.me, waits]);
   const asks = useQuestions({ on: sharedFeed, ctx, client, feed });
   asked.current = asks.list;
+  // The Portal takes no check-in from someone who can only look, so they are told before they write one. What is written already stays in reach.
+  const lookOnly = sharedFeed && asks.ready && !asks.offline && !asks.canWrite && blank(form) && !heldCheckin;
   const feedHeading = useRef<HTMLHeadingElement>(null);
   const hands = useHandovers({ on: sharedFeed, seen: mode === "checkins" && onScreen, ctx, client, feed, way, busy: writingNow });
   const handsSay = sharedFeed && (!!hands.draft || !!hands.offer || hands.top.some(callsForMe));
@@ -742,14 +744,14 @@ export function App() {
       if (!draft || scope !== contextRevision.current) return;
       if (revision !== draftRevision.current) { setNotice("Your draft has changed. The task draft was not applied."); return; }
       movedOffer.look();
-      const base = taskBase(currentForm.current, step), { words, added } = addLines(base, withoutSaid(base, draft), true), now = { ...wordsOf(currentForm.current), health: currentHealth.current };
+      const base = taskBase(currentForm.current, step), fresh = withoutSaid(base, draft), { words, added } = addLines(base, fresh, true), now = { ...wordsOf(currentForm.current), health: currentHealth.current };
       if (sameText(words, now)) {
         const said = !blank(draft) ? "Your tasks are already in this check-in." : draft.more.length ? `Nothing new in your tasks ${draft.from}.` : "You have no tasks on the Board to add.";
-        if (!step && unsaid(draft.more, words).length) setStep({ kind: "tasks", before: now, after: now, said, more: draft.more });
+        if (!step && unsaid(fresh.more, words).length) setStep({ kind: "tasks", before: now, after: now, said, more: fresh.more });
         else setNotice(said);
         return;
       }
-      applyStep("tasks", { ...words, health: healthTouched.current ? currentHealth.current : draft.suggestedHealth }, addedLines(added, `your tasks ${draft.from}`), draft.more);
+      applyStep("tasks", { ...words, health: healthTouched.current ? currentHealth.current : draft.suggestedHealth }, addedLines(added, `your tasks ${draft.from}`), fresh.more);
     });
   };
   const pullSources = (today = false) => {
@@ -843,7 +845,8 @@ export function App() {
       {!roundSays && !needs.top.length && !sorted.top.length && !handsSay && <CatchUpLine catching={catching} visible={onScreen} root={stack} onStep={() => { setSearch(""); setOnlyHealth(null); weeks.pick(null); }} />}
       {!roundSays && !needs.top.length && !sorted.top.length && !handsSay && !catching.news && (leftOff.view && !saidFirst ? <LeftOffCard key={leftOff.view.key} view={leftOff.view} />
         : said.view && <SaidDoneCard key={said.view.key} view={said.view} onProblem={setNotice} />)}
-      <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
+      {lookOnly ? <p class="muted">You can read the check-ins here, but not post one. Your access to this project is view only. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
+      : <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
         // Enter goes on with a list. Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
         if (goOnWithList(e)) return;
         if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing || !(e.target instanceof HTMLTextAreaElement)) return;
@@ -1014,7 +1017,7 @@ export function App() {
           } finally { posting.current = false; }
         });
       }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
-      </div>
+      </div>}
       {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} fresh={feed} onShown={() => setNotice(text => (text === POSTED ? "" : text))} onClose={() => {
         setPosted(null);
         (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
@@ -1041,7 +1044,7 @@ export function App() {
       {days.problem && !!feed?.length && !talk.problem && !way.problem && <div class="actions"><p class="muted">{days.problem}</p><Button size="sm" kind="ghost" onClick={() => { days.retry(); if (asks.problem) asks.retry(); if (hands.problem) hands.retry(); }}>Try again</Button></div>}
       {asks.problem && !!feed?.length && !talk.problem && !way.problem && !days.problem && <div class="actions"><p class="muted">{asks.problem}</p><Button size="sm" kind="ghost" onClick={() => { asks.retry(); if (hands.problem) hands.retry(); }}>Try again</Button></div>}
       {hands.problem && !talk.problem && !way.problem && !days.problem && !asks.problem && <div class="actions"><p class="muted">{hands.problem}</p><Button size="sm" kind="ghost" onClick={hands.retry}>Try again</Button></div>}
-      {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet" sub="Your check-ins show up here once you post one." />}
+      {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet" sub={lookOnly ? "What your team posts shows up here." : "Your check-ins show up here once you post one."} />}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
       {weeks.weeks && <HealthWeeks key={milestoneScope} filter={weeks} />}
       {feed && feed.length > 3 && <div class="feed-search" ref={searchBox}><Field ariaLabel="Search check-ins" placeholder="Search check-ins" icon="search" value={search} onInput={setSearch} trailing={search ? <IconButton icon="x" label="Clear search" onClick={() => setSearch("")} /> : <Kbd>/</Kbd>} /></div>}

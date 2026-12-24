@@ -47,7 +47,7 @@ export function SummaryDialog({ desk, group: g, myName, onClose }: { desk: Desk;
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let on = true;
-    costs.call("sharedcosts.summary.v1", { group: g.id, costs: withCosts, ...(g.shared ? {} : { myName: oneLine(name) || ME }) }).then((r) => { if (on) setText(r.text); }, (e) => { if (on) setError(messageOf(e)); });
+    costs.call("sharedcosts.summary.v1", { group: g.id, costs: withCosts, ...(g.shared ? {} : { myName: oneLine(name) || ME }) }).then((r) => { if (on) { setText(r.text); setError(null); } }, (e) => { if (on) setError(messageOf(e)); });
     return () => { on = false; };
   }, [g, withCosts, name]);
   async function copy(): Promise<void> {
@@ -62,7 +62,7 @@ export function SummaryDialog({ desk, group: g, myName, onClose }: { desk: Desk;
     if (!g.shared && oneLine(name) !== (myName ?? "")) await costs.call("sharedcosts.myname.set.v1", { name }).then(desk.refresh, desk.fail);
   }
   return (
-    <Dialog title="Copy summary" sub="Plain text to paste into a chat. Mini sends nothing." width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="copy" onClick={() => void copy()}>Copy</Button></>}>
+    <Dialog title="Copy summary" sub="Plain text to paste into a chat. Mini sends nothing." width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="copy" disabled={!text} onClick={() => void copy()}>Copy</Button></>}>
       <div class="fields" ref={box}>
         <ErrorNote error={error} />
         {!g.shared && <Field label="Your name in the text" value={name} placeholder={ME} hint={name.trim() ? undefined : "Left empty, the text says “Me”."} onInput={(v) => setName(v.slice(0, NAME_MAX))} />}

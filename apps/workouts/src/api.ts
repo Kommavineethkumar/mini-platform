@@ -10,6 +10,8 @@ export const call = actions.call;
 export type { CurrentOut, ExerciseOut, PlanItemInput, SetupOut, Undo };
 
 export const messageOf = (e: unknown): string => (e as { message?: string } | null)?.message || "Mini did not answer. Try again.";
+/** What was asked for is not there any more: asking again would not help. */
+export const isGone = (e: unknown): boolean => (e as { code?: string } | null)?.code === "not_found";
 export const lastMap = (last: readonly LastOut[]): Map<string, Last> => new Map(last.map((l) => [l.exercise, l]));
 
 /** Where a workout begins: a plan, one of the starters, a workout done before, or nothing. */

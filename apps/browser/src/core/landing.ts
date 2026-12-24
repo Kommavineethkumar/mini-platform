@@ -93,12 +93,12 @@ export function dragPayload(d: Download): Record<string, string> | null {
 
 const bytes = (n: number, step: number) => (n >= step * step ? `${(n / (step * step)).toFixed(1)} MB` : n >= step ? `${Math.round(n / step)} KB` : `${n} B`);
 
-/** The small line under a card's name: size when known, and where it came from. */
-export function cardLine(d: Download, step: number = sizeStep()): string {
+/** The small line under a card's name: size when known, and where it came from, unless a line of its own says that (`fromBelow`). */
+export function cardLine(d: Download, step: number = sizeStep(), fromBelow = false): string {
   const size = d.totalBytes || d.receivedBytes;
   let host = "";
   try { host = d.url ? new URL(d.url).hostname.replace(/^www\./, "") : ""; } catch { /* not a URL */ }
-  const parts = [size ? bytes(size, step) : "", host ? `from ${host}` : "", d.private ? "Private" : ""].filter(Boolean);
+  const parts = [size ? bytes(size, step) : "", host && !fromBelow ? `from ${host}` : "", d.private ? "Private" : ""].filter(Boolean);
   return parts.join(" · ") || "Downloaded";
 }
 

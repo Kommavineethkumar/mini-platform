@@ -63,6 +63,10 @@ export interface ContextActs {
   reshape(kind: ReshapeKind): void;
   /** Draw the words of the selected shapes at this size. */
   textSize(size: SizeChoice): void;
+  /** Keep how the one selected shape looks: its colours, its line, the size of its words. */
+  copyLook?(): void;
+  /** Give the selection the look that was copied; absent, none was. */
+  pasteLook?: (() => void) | undefined;
   /** Put the label of the one selected line back in its middle. */
   centreLabel(): void;
   /** Put a sticky note or a text box where the menu was opened, open for typing. */
@@ -137,6 +141,10 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   }] : [];
   const worded = sizableIn(o.doc, o.selection), size = sizeNow(o.doc, worded);
   const sizes: ContextRow[] = worded.length ? [{ label: "Text size…", run: () => {}, choices: TEXT_SIZES.map(([s, label]) => ({ label, now: s === size, run: () => a.textSize(s) })) }] : [];
+  const looks: ContextRow[] = [
+    ...(a.copyLook && only !== undefined && isKnown(o.doc.get(only)) ? [{ label: "Copy look", keys: "Mod+Alt+C", seldom: 3.5, run: a.copyLook }] : []),
+    ...(a.pasteLook ? [{ label: "Paste look", keys: "Mod+Alt+V", run: a.pasteLook }] : []),
+  ];
   const middle: ContextRow[] = labelOff(o.doc, o.selection) ? [{ label: "Put label in the middle", run: a.centreLabel }] : [];
   const steps: ContextRow[] = [
     { label: "Bring forward", keys: "Shift+]", seldom: 3, run: () => a.order("forward") },
@@ -154,9 +162,9 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, seldom: 7, run: a.tidyUp }] : [];
   return { more: atMostTen([
     ...under("Arrange", ...steps, ...(frame ? tidy : []), ...around, ...off),
-    ...under("Change", ...middle, ...change, ...sizes, ...flags),
+    ...under("Change", ...middle, ...change, ...sizes, ...looks, ...flags),
     ...under("Find", ...same, zoom),
-    ...under("Share and plan", ...stand, ...(ten ? [link] : []), ...task, ...(o.keep ? [{ ...o.keep, ...(frame ? {} : { seldom: 1.5 }) }] : []), ...time, ...(o.dates ?? [])),
+    ...under("Share and plan", ...stand, ...(ten ? [link] : []), ...task, ...(o.keep ? [{ ...o.keep, ...(frame ? {} : { seldom: 2.6 }) }] : []), ...time, ...(o.dates ?? [])),
   ]), groups: [
     opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
@@ -226,7 +234,16 @@ export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y:
       {row.unlocks ? <span class="shape-pick"><OpenLock />{row.label}</span> : row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : <>{row.before && <span class="sr-only">{row.before} </span>}{row.label}</>}
     </MenuItem>
   );
-  if (choices) return <Popover x={x} y={y} width={240} onClose={onClose} label={label}>{back(opened.label, () => setOpened(null))}{choices.map(item)}</Popover>;
+  if (choices) {
+    // What is being chosen, in the words of the row that opened it.
+    const what = opened.label.replace(/…$/, "");
+    return (
+      <Popover x={x} y={y} width={240} onClose={onClose} label={label}>
+        {back(opened.label, () => setOpened(null))}
+        <div role="group" aria-label={what}><div class="sec" aria-hidden="true">{what}</div>{choices.map(item)}</div>
+      </Popover>
+    );
+  }
   if (showAll) {
     const parts = [...new Set(menu.more.flatMap((r) => r.part ?? []))], rest = menu.more.filter((r) => !r.part);
     return (
