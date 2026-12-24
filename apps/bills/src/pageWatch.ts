@@ -70,7 +70,7 @@ async function watchOf(ctx: WorkerCtx, url: string, id: string | undefined): Pro
     // Another year from today. One the person paused in the Browser stays paused.
     try { return (await ctx.invoke<{ watch: { id: string } }>("browser.watch.edit.v1", { id, days: DAYS })).watch.id; } catch (e) { if (codeOf(e) !== "not_found") return id; }
   }
-  try { return (await ctx.invoke<{ watch: { id: string } }>("browser.watch.create.v1", { url, every: "day", once: false, days: DAYS, tell: "quiet", call: CHANGED })).watch.id; } catch { return undefined; }
+  try { return (await ctx.invoke<{ watch: { id: string } }>("browser.watch.create.v1", { url, every: "day", once: false, days: DAYS, tell: "quiet", call: CHANGED, check: false })).watch.id; } catch { return undefined; }
 }
 
 /** What the page's prices are now, as the Browser reads them. */

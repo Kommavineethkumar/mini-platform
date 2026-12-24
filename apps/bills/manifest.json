@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -5198,7 +5198,8 @@
       "preview": {
         "kind": "text",
         "template": "Reads the public price pages linked to your bills"
-      }
+      },
+      "timeoutMs": 300000
     },
     {
       "id": "bills.price.changed.v1",
