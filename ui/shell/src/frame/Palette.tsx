@@ -1434,6 +1434,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!was || was === ws) return;
     if (confirm || ask) input.current?.focus();
     setConfirm(null); setAsk(null);
+    // Nor a form or a question in front of the list (a thing to add, filled in): what it makes would land in the other workspace.
+    setPlaces((l) => { const at = l.findIndex((p) => p.kind === "form" || p.kind === "ask"); return at < 0 ? l : l.slice(0, at); });
   }, [ws]);
   useEffect(() => { setConfirm(null); setAsk(null); setSaid(""); setRefusedLong(false); setRowMenu(null); }, [q]);
   // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it. A
