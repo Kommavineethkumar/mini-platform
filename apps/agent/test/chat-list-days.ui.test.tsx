@@ -52,3 +52,10 @@ it("keeps a project's chats under its name", async () => {
   await show([{ id: "a", title: "Plan", updatedAt: noon(), project: "Garden" }, { id: "b", title: "Trip", updatedAt: noon() }]);
   expect(read()).toEqual(["# Garden", "Plan", "# Today", "Trip"]);
 });
+
+it("says in a word that a chat failed, with one mark and not two", async () => {
+  await show([{ id: "f", title: "Dentist", updatedAt: noon() - DAY, lastStatus: "error", unread: true }]);
+  expect(status("Dentist")?.textContent).toBe("Failed");
+  expect(status("Dentist")?.className).not.toContain("visually-hidden");
+  expect(root.querySelectorAll(".row .ag-status-dot, .row .ubadge")).toHaveLength(1);
+});

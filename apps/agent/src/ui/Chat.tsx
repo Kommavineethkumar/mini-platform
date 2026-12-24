@@ -433,7 +433,7 @@ function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number
   return { attach, el };
 }
 
-const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", ""] };
+const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", "failed"] };
 
 type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefined;
 
@@ -601,8 +601,8 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, onPicked, onArchived }:
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={12} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={12} />{branchCount}</span>}
           {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${tidyPath(cv.worktree.path)} on ${cv.worktree.branch}`}><Icon name="folder" size={12} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
-          {(cls || live === "error") && <span class={`ag-status-dot ${live === "error" ? "failed" : cls === "needs" ? "waiting" : "running"}`} aria-hidden="true" />}
-          {unread && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
+          {cls && <span class={`ag-status-dot ${cls === "failed" ? "failed" : cls === "needs" ? "waiting" : "running"}`} aria-hidden="true" />}
+          {unread && cls !== "failed" && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
           <span class={`status ${cls}${under === "status" || (under === "day" && !cls) ? " visually-hidden" : ""}`}>{cls ? label : <ShortAgo at={cv.updatedAt} />}</span>
         </button>
       )}

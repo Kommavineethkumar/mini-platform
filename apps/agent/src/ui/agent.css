@@ -18,6 +18,7 @@ body { background: var(--ground); overflow: hidden; }
 .ag-list .status { font-weight: var(--fw-regular); font-size: var(--fs-meta); color: var(--muted); flex: none; }
 .ag-list .status.needs { color: var(--agent-ink); }
 .ag-list .status.working { color: var(--agent-ink); }
+.ag-list .status.failed { color: var(--danger-ink); }
 .ag-list .conv-open { height: 28px; padding-inline-end: 0; }
 /* The row's actions show on hover, and always for the keyboard (focus inside the row) and for fingers (no hover there). */
 .ag-list .del { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
