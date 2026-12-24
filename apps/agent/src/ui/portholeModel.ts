@@ -67,9 +67,9 @@ export function statusLine(run: Run): string {
     const kids = going.children ?? [];
     if (kids.length) {
       const done = kids.filter((k) => k.status !== "running" && k.status !== "waiting").length;
-      return `${kids.length} sub-agents at work${done ? `, ${done} done` : ""}`;
+      return `${kids.length} helpers at work${done ? `, ${done} done` : ""}`;
     }
-    return "A sub-agent is working on it";
+    return "A helper is working on it";
   }
   if (going) return verbFor(going);
   return "Thinking";

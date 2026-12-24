@@ -107,7 +107,7 @@ export function ResultCards({ c, run }: { c: Controller; run: Run }) {
 
 /** "1 sub-agent · 1 done": how many helped and how they stand, in the words of the Agents list (`familyLine`). */
 export function agentsUsedLine(n: number, counts: string): string {
-  const head = count(n, "sub-agent");
+  const head = count(n, "helper");
   return counts ? `${head} · ${counts}` : head;
 }
 

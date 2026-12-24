@@ -10,8 +10,8 @@ const child = (id: string): FanoutChild => ({ id, subRunId: `r_${id}`, task: `ta
 
 describe("familySummary", () => {
   it("counts one call that fans out to sub-agents as that many sub-tasks", () => {
-    expect(familySummary([tool("p", { name: "agent.delegate.parallel.v1", virtualKind: "fanout", children: [child("t1"), child("t2")] } as Partial<Step>)])).toBe("2 sub-tasks");
-    expect(familySummary([tool("d", { virtual: "delegate" } as Partial<Step>)])).toBe("1 sub-task");
+    expect(familySummary([tool("p", { name: "agent.delegate.parallel.v1", virtualKind: "fanout", children: [child("t1"), child("t2")] } as Partial<Step>)])).toBe("2 helpers");
+    expect(familySummary([tool("d", { virtual: "delegate" } as Partial<Step>)])).toBe("1 helper");
   });
 });
 

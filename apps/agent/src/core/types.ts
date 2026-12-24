@@ -219,6 +219,8 @@ export interface FanoutChild {
   id: string;
   subRunId: string;
   task: string;
+  /** What it does, in a few words the agent gave it for the person. */
+  title?: string;
   role?: string;
   model?: string;
   mode?: Mode;

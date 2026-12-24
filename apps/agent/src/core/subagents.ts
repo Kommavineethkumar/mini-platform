@@ -126,6 +126,8 @@ export interface SubAgentSpec {
   beside?: boolean;
   action: string;
   title: string;
+  /** What it does, in a few words the agent gave it for the person. */
+  name?: string;
   /** What the sub-agent is told (its whole context). */
   text: string;
   stepInput: Record<string, unknown>;
@@ -331,7 +333,7 @@ async function childTurn(host: ChildRunHost, spec: SubAgentSpec, parentStepId: s
       },
       onRun: (r) => {
         childRunId = r.id;
-        host.options.sharedWork?.join(r.id, spec.title, host.parentRunId);
+        host.options.sharedWork?.join(r.id, spec.name ?? spec.title, host.parentRunId);
         control.bind(r.id);
         hooks.onStart?.(r);
       },
@@ -358,7 +360,7 @@ async function childTurn(host: ChildRunHost, spec: SubAgentSpec, parentStepId: s
 /** The latest thing a child did, for a live progress line. */
 export function childProgressLine(run: Pick<Run, "steps">): string {
   const last = [...run.steps].reverse().find((x) => x.kind === "tool");
-  return last ? `${last.title}${last.summary ? ` · ${last.summary}` : ""}`.replace(/\s+/g, " ").slice(0, 120) : `${run.steps.length} child steps`;
+  return last ? `${last.title}${last.summary ? ` · ${last.summary}` : ""}`.replace(/\s+/g, " ").slice(0, 120) : "Getting started";
 }
 
 /** A report fenced in `<tag>` as information, with any closing tag inside it neutralized. */

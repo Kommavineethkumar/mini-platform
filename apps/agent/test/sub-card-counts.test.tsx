@@ -20,8 +20,8 @@ afterEach(() => { render(null, root); root.remove(); });
 
 describe("fan-out counts", () => {
   it("drops the task count from the row's title", () => {
-    expect(fanRowTitle("Parallel sub-agents · 4 tasks")).toBe("Parallel sub-agents");
-    expect(fanRowTitle("Parallel sub-agents · 1 task")).toBe("Parallel sub-agents");
+    expect(fanRowTitle("Parallel helpers · 4 tasks")).toBe("Parallel helpers");
+    expect(fanRowTitle("Parallel helpers · 1 task")).toBe("Parallel helpers");
     expect(fanRowTitle("Research in parallel")).toBe("Research in parallel");
   });
 

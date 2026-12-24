@@ -209,11 +209,12 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
     specs.push({
       name: DELEGATE_TOOL,
       description:
-        "Hand a self-contained sub-task to a sub-agent that starts with a clean context (it sees only this text) and returns a short report. Use it to keep long reading or searching out of your own context. It has the same tools and the same limits as you. Write the task so it can be done without the conversation.",
+        "Hand a self-contained sub-task to a sub-agent that starts with a clean context (it sees only this text) and returns a short report. Use it to keep long reading or searching out of your own context. It has the same tools and the same limits as you. Write the task so it can be done without the conversation. Several calls in one reply run at the same time.",
       inputSchema: {
         type: "object",
         properties: {
           task: { type: "string", minLength: 1, maxLength: 8000, description: "What to do and what the report should contain." },
+          title: { type: "string", maxLength: 60, description: "What it does in 2 to 5 words, in the person's language; they see it." },
           model: { type: "string", description: "Another model id to use for the sub-task (optional)." },
           mode: { type: "string", enum: ["wait", "async", "read", "ask", "full"], description: "wait (default) returns the report; async returns an id immediately. Legacy permission modes are also accepted." },
           isolation: { type: "string", enum: ["shared", "worktree"] },
@@ -233,7 +234,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
     specs.push({
       name: DELEGATE_PARALLEL_TOOL,
       description:
-        "Run 2 to 4 independent, self-contained sub-tasks at once, each in its own sub-agent with a clean context, and get all their reports together. Read-only sub-tasks run in parallel; ones that change things run one after another. Use it to research or inspect several things side by side.",
+        "Run 2 to 4 independent, self-contained sub-tasks at once, each in its own sub-agent with a clean context, and get all their reports together. Give each its own files to change: a write over what another has just changed is refused until it reads the file again.",
       inputSchema: {
         type: "object",
         properties: {
@@ -246,6 +247,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
               properties: {
                 id: { type: "string", maxLength: 40 },
                 task: { type: "string", minLength: 1, maxLength: 8000 },
+                title: { type: "string", maxLength: 60, description: "What it does in 2 to 5 words, in the person's language; they see it." },
                 role: { type: "string" },
                 model: { type: "string" },
                 mode: { type: "string", enum: ["read", "ask", "full"] },
@@ -729,6 +731,8 @@ export interface DelegateInput {
   isolation?: "shared" | "worktree";
   base?: string;
   task: string;
+  /** What it does in a few words, for the person. */
+  title?: string;
   model?: string;
   mode?: unknown;
   maxSteps?: number;
@@ -750,6 +754,7 @@ export function parseDelegate(input: unknown): DelegateInput | { error: string }
   const thinking = i.thinking === "off" || i.thinking === "on" || i.thinking === "hard" ? i.thinking : undefined;
   return {
     task,
+    ...(clipText(i.title, 60) ? { title: clipText(i.title, 60) } : {}),
     ...(i.isolation === "worktree" || i.isolation === "shared" ? { isolation: i.isolation } : {}),
     ...(str(i.base) ? { base: str(i.base) } : {}),
     ...(str(i.model) ? { model: str(i.model) } : {}),

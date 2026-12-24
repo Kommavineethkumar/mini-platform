@@ -370,7 +370,7 @@ describe("a sub-agent's request in the full chat", () => {
       render(<RunBody run={p} c={c} />, root);
     });
     const summary = (text: string) => {
-      expect(one(".fan-card").getAttribute("aria-label")).toBe(`Parallel sub-agents: ${text}`);
+      expect(one(".fan-card").getAttribute("aria-label")).toBe(`Helpers: ${text}`);
       expect(one(".fan-top .num").textContent).toBe(text);
     };
     await show(other);
@@ -406,7 +406,7 @@ describe("a sub-agent's request in the full chat", () => {
         c.set({ runs: { parent: p, ...(fault === "missing record" ? {} : { child: asking }) } });
         render(<RunBody run={p} c={c} />, root);
       });
-      expect(one(".fan-card").getAttribute("aria-label")).toBe("Parallel sub-agents: 1 unconfirmed");
+      expect(one(".fan-card").getAttribute("aria-label")).toBe("Helpers: 1 unconfirmed");
       expect(one(".fan-top .num").textContent).toBe("1 unconfirmed");
       // Missing sub-agent cards retain only their pre-existing attempt to load a run; the heading introduces none.
       expect(load).toHaveBeenCalledTimes(fault === "missing record" ? 1 : 0);

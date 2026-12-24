@@ -4857,14 +4857,14 @@
       "key": "labsCrew",
       "type": "boolean",
       "title": "Labs: See the Agent's helpers",
-      "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
+      "description": "When the agent splits a task between helpers, see its plan, a live card for each helper and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsHelperStory",
       "type": "boolean",
       "title": "Labs: A helper's work, told in order",
-      "description": "Open a sub-agent and read its work as a story: what it looked at, what it did, then its answer. Press a figure in the answer to see where it was read, and choose which steps of its plan to send to the chat. Off by default; also in Settings › Labs.",
+      "description": "Open a helper and read its work as a story: what it looked at, what it did, then its answer. Press a figure in the answer to see where it was read, and choose which steps of its plan to send to the chat. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

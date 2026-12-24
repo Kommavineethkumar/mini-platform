@@ -14,7 +14,7 @@ export interface ChildRequest {
   run: Run;
   /** The step that waits: a request to allow an action (`request`) or a question (`ask`). */
   step: Step;
-  /** Who asks, as the Agents list names it ("Worker", a bot's name). */
+  /** Who asks, as the Agents list names it ("Worker", a bot's name), and which one by what it does ("Helper “Check the prices”"). */
   name: string;
   /** The piece in the root run's family. */
   node: AgentNode;
@@ -53,7 +53,7 @@ export function childRequests(view: FamilyView, root: Run | undefined, now = Dat
       const run = view.runs[node.runId];
       const step = heldStep(run, now);
       if (!run || !step) continue;
-      out.push({ run, step, name: node.name, node, ...(via ? { viaStepId: via } : {}) });
+      out.push({ run, step, name: node.title && !node.botId ? `${node.name} “${shownMasked(node.title)}”` : node.name, node, ...(via ? { viaStepId: via } : {}) });
     }
   }
   return out;
