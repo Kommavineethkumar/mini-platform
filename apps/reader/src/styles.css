@@ -544,6 +544,36 @@ button.reader-at:hover { background: var(--hover); }
 .note-new { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .note-new::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--sp-1); border-radius: var(--r-pill); background: var(--accent); vertical-align: 1px; }
 
+/* ---- who has looked (Labs, src/looks/) --------------------------------------------------------------------------------- */
+.looks { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--fill2); }
+.looks .notes-h { margin-top: 0; }
+.looks .note-status, .look-sum { margin: 0; }
+.look-day, .look-says { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.look-day { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.look-day[data-late] { color: var(--warn-ink); font-weight: var(--fw-medium); }
+.look-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.look-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.look-row .peer-chip { flex: none; box-shadow: none; /* style-ok: the ring is for chips that overlap, these do not */ }
+.look-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-05) var(--sp-2); overflow-wrap: anywhere; }
+.look-name { min-width: 0; font-weight: var(--fw-medium); }
+.look-says { flex: none; color: var(--muted); }
+.look-says[data-says="good"] { color: var(--ok-ink); }
+.look-says[data-says="changes"] { color: var(--warn-ink); }
+.look-line { flex-basis: 100%; }
+.look-mine, .look-form { display: flex; flex-direction: column; gap: var(--sp-15); }
+.look-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); }
+.look-ask { display: flex; flex-direction: column; gap: var(--sp-3); line-height: 1.5; }
+.look-ask .note-status, .look-ask .look-first { margin: 0; }
+.look-who { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.look-legend { padding: 0; margin-bottom: var(--sp-1); font-weight: var(--fw-semibold); }
+.open-bar { position: sticky; z-index: 1; top: calc(-1 * var(--sp-2)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) 0; background: var(--side); /* style-ok: stays over the notes that scroll under it */ }
+.open-bar .note-status { margin: 0; }
+/* One line at the top at a time: what is new stays there while there is any. */
+.side-body:has(.news-bar[data-new]) .open-bar { position: static; }
+.look-short[data-waits] { color: var(--ink); font-weight: var(--fw-medium); }
+.look-away { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.too-large { gap: var(--sp-2); }
+
 .follow-strip { position: absolute; z-index: 16; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-25); width: max-content; max-width: min(460px, calc(100% - 24px)); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); /* style-ok: over the pages and, in a narrow pane, over the panel that covers them; under notices */ }
 .follow-text { margin: 0; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
 .follow-name { font-weight: var(--fw-medium); }

@@ -4,6 +4,7 @@ import { Button, Dialog, Field, Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
+import { useRowKeys } from "../focus";
 import { type FileEntry, fileIcon, fileTone, formatBytes, sortEntries } from "../core";
 import { holdsWords, shareProblem } from "./shelf";
 
@@ -16,7 +17,8 @@ export function ChooseFile({ name, what, title = `Choose a file for ${name}`, su
   const [entries, setEntries] = useState<FileEntry[]>();
   const [query, setQuery] = useState("");
   const [failed, setFailed] = useState("");
-  const list = useRef<HTMLElement>(null);
+  const list = useRef<HTMLElement>(null), box = useRef<HTMLDivElement>(null);
+  const keys = useRowKeys(box, "button.shelf-choice");
   useEffect(() => {
     let live = true;
     const workspace = mini.context?.workspace;
@@ -38,6 +40,7 @@ export function ChooseFile({ name, what, title = `Choose a file for ${name}`, su
   const here = folder ? folder.slice(folder.lastIndexOf("/") + 1) : "Workspace";
   return <Dialog title={title} sub={sub} width={460} onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
     <div class="picker-where">{folder && <Button size="sm" icon="up" onClick={() => enter(parentOf(folder))}>Up</Button>}<strong aria-live="polite">In {here}</strong>{folder && <span class="muted">{folder}</span>}</div>
+    <div ref={box} {...keys} style={{ display: "contents" }}>
     {(entries?.length ?? 0) > FILTER_FROM && <div class="shelf-find"><Field ariaLabel={`Find in ${here}`} icon="search" value={query} onInput={setQuery} placeholder="Part of a name" /></div>}
     <section ref={list} tabIndex={-1} class="picker-list" aria-label={`Folders and files in ${here}`}>
       {entries === undefined && <p class="muted" role="status">Reading this folder…</p>}
@@ -52,6 +55,7 @@ export function ChooseFile({ name, what, title = `Choose a file for ${name}`, su
       {shown.length > DRAWN && <p class="muted">{shown.length - DRAWN} more. Type part of a name to find one.</p>}
       {entries && !shown.length && !failed && <p class="muted" role="status">{query ? "No name here matches." : `Nothing in ${here}.`}</p>}
     </section>
+    </div>
     {failed && <div class="error-note" role="alert"><Icon name="warn" size={13} />{failed}</div>}
   </Dialog>;
 }

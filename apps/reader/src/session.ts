@@ -44,6 +44,8 @@ export interface DocState {
   outlineRead?: "pending" | "unavailable";
   error: string;
   passwordRetry: boolean;
+  /** The document that comes with the Reader (sample/): no file of the person's, so no path. */
+  sample?: boolean;
   /** Bumps on every new document so views can drop stale work. */
   generation: number;
 }
@@ -76,7 +78,7 @@ interface FindMemo { generation: number; query: string; matchCase: boolean; whol
 const NOT_A_PDF = "This file could not be opened as a PDF. It may be damaged or not a PDF.";
 /** The longest a new document waits for an old one to close (or an old load to end) before going ahead and saying so. */
 const CLOSE_WAIT_MS = 4000;
-const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
+const EMPTY: DocState = { sample: false, status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
 
 const openPage = (page: number | undefined): number | undefined =>
   typeof page === "number" && Number.isFinite(page) && page >= 1 ? Math.floor(page) : undefined;
@@ -296,6 +298,14 @@ export class ReaderSession {
    */
   async openBytes(bytes: Uint8Array, name: string, page?: number): Promise<DocState> {
     this.begin("", name, openPage(page));
+    this.whole = bytes;
+    return this.load();
+  }
+
+  /** Open the document that comes with the Reader, as any PDF with no path of its own. */
+  async openSample(bytes: Uint8Array, name: string): Promise<DocState> {
+    this.begin("", name);
+    this.set({ sample: true });
     this.whole = bytes;
     return this.load();
   }
