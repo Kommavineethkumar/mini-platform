@@ -48,10 +48,13 @@ const base = (s: From, carries: Carry["carries"], id: string, at: number) =>
 /** A card's words, with the address of a link card (media.ts) under them. */
 const wordsOf = (c: Card): string => (c.media?.k === "link" && !c.text.includes(c.media.url) ? `${c.text}\n${c.media.url}` : c.text);
 
+/** What of a card goes along: its words, lane and label. */
+export const carryCard = (c: Card): CarryCard => ({ text: cutWords(lines(wordsOf(c)), CARRY_LIMITS.text), lane: c.lane, ...(isLabel(c.label) ? { label: c.label } : {}) });
+
 /** The picked cards: their words, lane and label. `byVotes` says that they stand in an order made from votes, which stays here. */
 export function carryWords(s: From, cards: readonly CardView[], byVotes = false, id = handoffId(), at = Date.now()): Carry {
   const going = byVotes ? [...cards].sort(byWritten) : cards;
-  return { ...base(s, "words", id, at), cards: going.map(({ card: c }) => ({ text: cutWords(lines(wordsOf(c)), CARRY_LIMITS.text), lane: c.lane, ...(isLabel(c.label) ? { label: c.label } : {}) })) };
+  return { ...base(s, "words", id, at), cards: going.map(({ card }) => carryCard(card)) };
 }
 
 /** Only how the session is set up: nothing anybody wrote, so neither its name nor its project's. `rules` null: they could not be read. */

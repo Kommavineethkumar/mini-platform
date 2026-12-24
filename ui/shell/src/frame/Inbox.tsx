@@ -7,6 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Banner, Button, Empty, Icon, IconButton, Popover, StatePanel, Tabs, useBump, useKeepFocus, useScrollEdges } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, whenText } from "../state/inboxLogic";
+import { listed } from "../state/inboxMuteLogic";
 import { AGENTS_EMPTY, needsCount, type AgentRow } from "../state/agentAttentionLogic";
 import { AppIcon } from "../pages/common/ui";
 import { StainHint } from "../pages/common/StainHint";
@@ -19,7 +20,7 @@ import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
 import { openAnswer } from "../state/inboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
-import { InboxAnswer, InboxSaid, answerState, answerable } from "./InboxAnswer";
+import { InboxAnswer, InboxPicks, InboxSaid, answerState, answerable } from "./InboxAnswer";
 import { MoreButton, MoreChoices, closeMore, toggleMore } from "./InboxMore";
 import { MutedGroup } from "./InboxMuted";
 import { GivenGroup } from "./InboxGiven";
@@ -262,8 +263,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                       <span class="inbox-lead" aria-hidden="true"><Avatar name={v.who} size={28} />{v.unread && <span class="inbox-dot" />}</span>
                       <div class="inbox-text">
                         <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>
-                        <div class="inbox-title" title={v.title}>{v.title}</div>
+                        <div class="inbox-title" title={v.title}>{listed(v.title)}</div>
                         <InboxSaid it={v.item} said={v.said} fresh={v.unread} />
+                        <InboxPicks it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
                         <div class="inbox-foot">
                           <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.due && <><span class={v.due.late ? "inbox-late" : undefined}>{v.due.words}</span> · </>}{v.where} · {inboxBack.value.has(v.id) ? "back from snooze" : v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
                           <InboxAnswer it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />

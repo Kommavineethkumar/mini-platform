@@ -35,10 +35,14 @@ export interface PickHost {
   /** What makes this another list: the search and the filters. */
   view: string;
   query: string;
+  /** A kept list (lists/) looks through more than the listed notes: how many of the newest, or null when it is every one. */
+  through?: number | null | undefined;
   sel: Sel;
   tags: readonly { tag: string }[];
   /** The notes are the person's own on this device. In a shared space they can only be saved as files. */
   own: boolean;
+  /** The rows are every note there is, not only the listed ones (the cards, once they have read the older ones). */
+  whole?: boolean;
   compact: boolean;
   composing: () => boolean;
   flush: () => Promise<boolean>;
@@ -62,6 +66,8 @@ export interface Picking {
   listen: Pick<JSX.HTMLAttributes<HTMLDivElement>, "onClickCapture" | "onMouseDownCapture" | "onKeyDownCapture" | "onKeyUpCapture"> & { "data-picking"?: string };
   has: (id: string) => boolean;
   box: (note: NoteView) => ComponentChildren;
+  /** Everything from `from` (or where the last range started) to `id`: the cards' own Shift with an arrow key. */
+  range: (id: string, from: string) => void;
 }
 
 export interface PickNotes {
@@ -231,8 +237,8 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
     if (!JoinSheet) import("./JoinSheet").then((m) => setJoinSheet(() => m.default), () => { setJoining(false); refuse("Notes could not open this. Try again."); });
   };
   const all = () => {
-    const n = host.rows?.length ?? 0;
-    picks.all(host.query.trim() ? (n >= FOUND ? `The best ${FOUND} matches are listed. There may be more.` : "") : host.own && (notesRef.current?.length ?? 0) >= LISTED ? `Notes lists the newest ${LISTED}. Search to reach older ones.` : "");
+    const n = host.rows?.length ?? 0, newest = host.through === undefined ? (!host.whole && (notesRef.current?.length ?? 0) >= LISTED ? LISTED : null) : host.through;
+    picks.all(host.query.trim() ? (n >= FOUND ? `The best ${FOUND} matches are listed. There may be more.` : "") : host.own && newest ? `Notes lists the newest ${newest}. Search to reach older ones.` : "");
   };
   const clear = () => { picks.clear(); focusRow(); };
 
@@ -259,6 +265,8 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
       if (e.metaKey || e.ctrlKey) { if (!e.shiftKey && e.key.toLowerCase() === "a") { mine(); all(); } return; }
       if (e.key === " ") { mine(); if (!e.repeat) { if (e.shiftKey) picks.range(id, id); else picks.toggle(id); } return; }
       if (e.key === "Escape" && any) { mine(); picks.clear(); return; }
+      // Cards stand in rows and columns, and not all of them are drawn: they know the way themselves.
+      if (row.closest("[data-card]")) return;
       if (!e.shiftKey || !["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
       mine();
       const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(ROW)], at = rows.indexOf(row);
@@ -277,7 +285,7 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
   };
   const result = active ? job.ended : undefined, made = result && !result.undo ? result.made : undefined;
   return {
-    list: active ? { listen, has: picks.has, box: (note) => <PickBox id={note.id} title={note.title} picked={picks.has(note.id)} /> } : undefined,
+    list: active ? { listen, has: picks.has, range: picks.range, box: (note) => <PickBox id={note.id} title={note.title} picked={picks.has(note.id)} /> } : undefined,
     foot: (summary) => {
       if (!active && !running) return summary;
       // Said once per change: how many are picked, and how a job ended. Its steps are the progress bar's to say.

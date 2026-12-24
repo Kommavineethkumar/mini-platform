@@ -54,6 +54,11 @@ it("reads a conversation or a project, with or without its section, and nothing 
   expect(placeOf({ project: "p1" })).toEqual({ section: "projects", params: { project: "p1" } });
   expect(placeOf({ section: "projects", project: "p1", milestone: "m1" })).toEqual({ section: "projects", params: { project: "p1", milestone: "m1" } });
   expect(placeOf({ project: "p1", milestone: "../m" })).toEqual({ section: "projects", params: { project: "p1" } });
+  expect(placeOf({ section: "projects" })).toEqual({ section: "projects", params: {} });
+  expect(placeOf({ section: "projects", workspace: "ws_1" })).toEqual({ section: "projects", params: { openWorkspace: "ws_1" } });
+  expect(placeOf({ section: "projects", project: "p1", workspace: "ws_1" })).toEqual({ section: "projects", params: { project: "p1" } });
+  for (const workspace of ["../me", "a b", 7, { id: "w" }]) expect(placeOf({ section: "projects", workspace })).toEqual({ section: "projects", params: {} });
+  expect(placeOf({ workspace: "ws_1" })).toBeUndefined();
   expect(placeOf({ conversation: "c1", message: "../m" })).toEqual({ section: "messages", params: { conversation: "c1" } });
   for (const bad of [undefined, null, "c1", {}, { section: "messages" }, { conversation: "a/b" }, { project: 4 }, { section: "devices", project: "p1" }, { section: "projects", conversation: "c1" }]) expect(placeOf(bad)).toBeUndefined();
 });

@@ -61,6 +61,8 @@ export function useAsks(o: {
   room: FeedbackRoom | null; scope: CollabScope | undefined; views: readonly ThreadView[];
   me: Author; chat: CanvasChat; request: PortalRequest | undefined; bots: readonly BoardBot[];
   frameName(id: ShapeId): string;
+  /** The name of the board, when it is not the first one of its place. */
+  board?: string | undefined;
   /** Bring this frame into view (null: it is gone) with Comments beside it. */
   go(frame: ShapeId | null): void;
   /** The message of the notice this view was opened from, if any. */
@@ -117,7 +119,7 @@ export function useAsks(o: {
     const { chat: line, scope: at, frameName } = live.current, ask = thread.ask;
     if (!ask || ask.by.id !== me.id || notices.current.get(ask.note) === "sending" || notices.current.get(ask.note) === "told") return;
     const label = people && Array.isArray(people) ? people.find((p) => p.person.id === ask.to.id)?.label : undefined;
-    const body = noticeOf({ to: ask.to, label: label ?? ask.to.name, board: at?.label.project ?? at?.label.workspace ?? "team", frame: frameName(thread.frame), text: words });
+    const body = noticeOf({ to: ask.to, label: label ?? ask.to.name, board: live.current.board ?? at?.label.project ?? at?.label.workspace ?? "team", frame: frameName(thread.frame), text: words });
     if (!body) { settle(ask.note, "not"); return; }
     settle(ask.note, "sending");
     const out = await line.send(body, ask.note).catch(() => undefined);
