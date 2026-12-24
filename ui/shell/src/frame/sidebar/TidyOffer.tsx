@@ -37,7 +37,7 @@ export function TidyOffer({ loose, piles }: { loose: readonly SbEntry[]; piles: 
       <li>
         <Icon name="wand" size={12} />
         <span class="words" title={words}>{words}</span>
-        <button type="button" class="tidy-offer-go" aria-label="Tidy: review stacks for the untouched tabs" onClick={tidy}>Tidy</button>
+        <button type="button" class="tidy-offer-go" aria-label="Tidy: review groups for the untouched tabs" onClick={tidy}>Tidy</button>
         <button type="button" class="tidy-offer-not" aria-label="Not now, ask again in a week" onClick={notNow}>Not now</button>
       </li>
     </ul>

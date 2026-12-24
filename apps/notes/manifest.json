@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -242,7 +242,7 @@
     {
       "id": "notes.get.v1",
       "title": "Read a note",
-      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read.",
+      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read. agentAccess read means agents may read this note but not change it.",
       "input": {
         "type": "object",
         "properties": {
@@ -275,7 +275,7 @@
     {
       "id": "notes.update.v1",
       "title": "Update a note",
-      "description": "Changes a note's text, pinned state and/or kind.",
+      "description": "Changes a note's text, pinned state and/or kind. A note whose agentAccess is read may be read by agents and never changed, moved to Trash or put back by them; only the person can change that mark.",
       "input": {
         "type": "object",
         "properties": {
@@ -1085,7 +1085,8 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show your pinned and recently edited notes in Mini's sidebar",
+      "create": "New note",
+      "reason": "Show your pinned, open and recently edited notes in Mini's sidebar",
       "privacy": "private"
     },
     {

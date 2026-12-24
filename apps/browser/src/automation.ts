@@ -20,6 +20,7 @@ import { forgetAgentSteps, noteAgentStepEnd, noteAgentStepStart } from "./askDia
 import { takeNotes } from "./agentNotes";
 import { automationOf } from "./engines/registry";
 import { actionDone, forgetOverlay, holdGrab, pointAt } from "./overlay";
+import { assertMayChange } from "./agentReadPages";
 import { assertNotBlocked, BlockedByDialog, callOf, ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
 import { engineOfTab, evalIn, onPageClosed, pages, settled, waitNextLoad, webviewIdOf } from "./pages";
 import { tabs } from "./state";
@@ -116,6 +117,13 @@ function agentError(e: unknown, what: string): never {
   throw new MiniApiError("internal", `${what} failed${msg ? `: ${msg}` : "."}`);
 }
 const staleError = () => new MiniApiError("conflict", "The page changed since the last snapshot, so that ref no longer points at anything. Call browser.snapshot.v1 for a fresh one and use a ref from it.", 0, { reason: "stale_ref" });
+
+/** `prepare` for what could change the page (a click, a key, text): also refused on a page agents can only read. */
+async function prepareChange(input: TabInput | undefined, what: string, feature?: keyof Automation): Promise<Target> {
+  const t = await prepare(input, what, feature);
+  await assertMayChange(t.tab);
+  return t;
+}
 
 /** Steps 1 and 2: may the agent act, on which page, can this engine do it. */
 async function prepare(input: TabInput | undefined, what: string, feature?: keyof Automation): Promise<Target> {
@@ -287,7 +295,7 @@ const trace = (r: { value: Acted; remapped?: { from: string; to: string } }, ...
 
 export async function clickByRef(input: TabInput & Named & { doubleClick?: boolean; button?: string; modifiers?: string[] }) {
   checkTarget(input);
-  const t = await prepare(input, "Clicking", "snapshot");
+  const t = await prepareChange(input, "Clicking", "snapshot");
   return step(t, async () => {
     const ref = await targetRef(t, input);
     const action = input.doubleClick ? "dblclick" : input.button === "right" ? "rightclick" : "click";
@@ -302,7 +310,7 @@ export async function fillAction(input: TabInput & Named & { text?: string; subm
   checkTarget(input);
   if (typeof input?.text !== "string") throw new MiniApiError("invalid_input", "text is required (it may be empty to clear the field).");
   if (input.text.length > 20000) throw new MiniApiError("invalid_input", "text is too long (at most 20,000 characters).");
-  const t = await prepare(input, "Filling a field", "snapshot");
+  const t = await prepareChange(input, "Filling a field", "snapshot");
   return step(t, async () => {
     const ref = await targetRef(t, input);
     const guard = sensitiveField(nodeOf(t, ref));
@@ -339,7 +347,7 @@ export async function fillFormAction(input: TabInput & { fields?: unknown }) {
   // The cheap checks come first: a bad call never asks about the person's own tab.
   if (!Array.isArray(list) || list.length === 0) throw new MiniApiError("invalid_input", "Give at least one field to fill.");
   if (list.length > FILL_FORM_MAX) throw new MiniApiError("invalid_input", `A form can have at most ${FILL_FORM_MAX} fields filled at once.`);
-  const t = await prepare(input, "Filling in a form", "snapshot");
+  const t = await prepareChange(input, "Filling in a form", "snapshot");
   return step(t, async () => {
     // The whole batch is checked before anything is typed.
     const plan = fillFormPlan(list, (ref) => nodeOf(t, ref));
@@ -358,6 +366,7 @@ export async function fillFormAction(input: TabInput & { fields?: unknown }) {
         if (i > 0) {
           // What wait_for checks between polls: Stop, a take-over, a closed tab and a caller that has gone.
           await assertStillAllowed(t.tab.id);
+          await assertMayChange(tabNow(t.tab));
           if (callOf(input)?.done) throw new MiniApiError("conflict", "The caller stopped filling in the form.");
           // A dialog or a slow page ends the batch with what was typed so far, as a result and not as an error.
           try { assertNotBlocked({ id: t.tab.id }); } catch (e) {
@@ -401,7 +410,7 @@ const KEY = /^[\p{L}\p{N}+_ .,;'`\-=[\]\\/]{1,40}$/u;
 export async function pressAction(input: TabInput & { key?: string; ref?: string }) {
   if (typeof input?.key !== "string" || !KEY.test(input.key.trim())) throw new MiniApiError("invalid_input", 'key must be a key name or chord such as "Enter", "Escape", "ArrowDown" or "Control+a".');
   const ref = input.ref === undefined ? undefined : needRef(input.ref);
-  const t = await prepare(input, "Pressing a key", "snapshot");
+  const t = await prepareChange(input, "Pressing a key", "snapshot");
   return step(t, async () => {
     const key = input.key!.trim();
     await announce(t, ref, `Press ${key}`);
@@ -415,7 +424,7 @@ export async function selectAction(input: TabInput & Named & { values?: string[]
   checkTarget(input);
   const values = Array.isArray(input?.values) ? input.values.filter((v): v is string => typeof v === "string").slice(0, 20) : [];
   if (!values.length) throw new MiniApiError("invalid_input", "values must list at least one option to choose, by its text or value.");
-  const t = await prepare(input, "Choosing an option", "snapshot");
+  const t = await prepareChange(input, "Choosing an option", "snapshot");
   return step(t, async () => {
     const ref = await targetRef(t, input);
     const r = await actOnRef(t, ref, "Select", "Choose", (rf) => ({ action: "select", ref: rf, values }));

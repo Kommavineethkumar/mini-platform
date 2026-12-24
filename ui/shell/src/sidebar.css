@@ -89,6 +89,10 @@
 .ctx-btn .ws-mosaic { margin-right: var(--sp-05); }
 /* A workspace's mosaic badge (frame/sidebar/WorkspaceMosaic.tsx): 14 px of dithered pixels, kept crisp when scaled. */
 .ws-mosaic { display: block; width: 14px; height: 14px; flex: none; border-radius: var(--r-xs); image-rendering: pixelated; image-rendering: crisp-edges; outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); outline-offset: -1px; }
+/* An organisation's logo or colour (frame/sidebar/TeamMark.tsx), the size and corners of a mosaic. */
+.team-mark { display: block; flex: none; object-fit: contain; border-radius: var(--r-xs); }
+span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); outline-offset: -1px; }
+.ctx-btn .team-mark { margin-right: var(--sp-05); }
 .mi.ws-mi .mi-ic { width: 14px; }
 .sb-ib { width: var(--icon-hit, 26px); height: var(--icon-hit, 26px); flex: none; border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--muted, var(--sb-label3)); padding: 0; }
 .sb-ib:hover { background: var(--sb-fill2); color: var(--sb-label); }
@@ -509,6 +513,14 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 }
 .sb-item[data-drop="before"]::before { top: -2px; }
 .sb-item[data-drop="after"]::after { bottom: -2px; }
+/* A pinned tab's tile: the hairline stands beside it; the strip rings itself when a tab would be pinned last. */
+.sb-pin.lifting { opacity: .45; }
+.sb-pin[data-drop="before"]::before, .sb-pin[data-drop="after"]::after {
+  content: ""; position: absolute; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; /* style-ok: half of a 2 px hairline, as the rows' own */ background: var(--sys-accent); pointer-events: none;
+}
+.sb-pin[data-drop="before"]::before { left: -2px; }
+.sb-pin[data-drop="after"]::after { right: -2px; }
+.sb-pins[data-drop="into"] { border-radius: var(--r-lg); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); /* style-ok: the ring every drop target wears */ }
 /* A folder or tab a row would go into, and (Pair lab) the app icon a drag would split with. */
 .sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); }
 @keyframes sb-hairline { from { opacity: 0; transform: scaleX(.85); } to { opacity: 1; transform: scaleX(1); } }
@@ -571,7 +583,7 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .sidebar.rail .sb-lay-ic.sel, .sidebar.rail .sb-lay-ic[aria-current="true"] { background: var(--sb-sel); color: var(--sb-accent); }
 :root[data-motion="reduced"] .sb-lay { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-lay { transition: none; } }
-@media (forced-colors: active) { .sb-lay.sel, .sidebar.rail .sb-lay-ic.sel { outline: 2px solid Highlight; } .ws-mosaic { forced-color-adjust: none; } }
+@media (forced-colors: active) { .sb-lay.sel, .sidebar.rail .sb-lay-ic.sel { outline: 2px solid Highlight; } .ws-mosaic, .team-mark { forced-color-adjust: none; } }
 
 /* Where a theme pack shows that an app is working (layout.working, state/themePack.ts). The shell marks the app's button and
    its pane with data-working while the app reports it; the activity pill in the top band stays for every choice.

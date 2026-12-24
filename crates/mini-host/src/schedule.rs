@@ -293,9 +293,20 @@ pub fn describe(spec: &Spec) -> String {
                 }
             }
         }
-        Spec::Cron { expr } => format!("Cron {expr}"),
+        Spec::Cron { expr } => monthly(expr).unwrap_or_else(|| format!("Cron {expr}")),
         Spec::Calendar { .. } => "Calendar schedule".into(),
     }
+}
+
+/// A cron line that names one time on a day of every month, in words.
+fn monthly(expr: &str) -> Option<String> {
+    let [m, h, day, "*", "*"] = expr.split(' ').collect::<Vec<_>>()[..] else { return None };
+    let (m, h) = (m.parse::<u8>().ok()?, h.parse::<u8>().ok()?);
+    let days = match day.split_once('-') {
+        Some((a, b)) => format!("days {} to {}", a.parse::<u8>().ok()?, b.parse::<u8>().ok()?),
+        None => format!("day {}", day.parse::<u8>().ok()?),
+    };
+    Some(format!("Every month on {days} at {h:02}:{m:02}"))
 }
 
 fn plural(n: i64, unit: &str) -> String {
@@ -1943,6 +1954,11 @@ mod tests {
         assert_eq!(parse_spec(&json!({ "every": "2h" })).unwrap(), Spec::Every { minutes: 120 });
         assert_eq!(parse_spec(&json!({ "every": 1 })).unwrap(), Spec::Every { minutes: 1 });
         assert_eq!(describe(&Spec::Every { minutes: 1 }), "Every minute");
+        let cron = |expr: &str| describe(&Spec::Cron { expr: expr.into() });
+        assert_eq!(cron("5 9 1 * *"), "Every month on day 1 at 09:05");
+        assert_eq!(cron("0 18 28-31 * *"), "Every month on days 28 to 31 at 18:00");
+        assert_eq!(cron("0 9 1 1 *"), "Cron 0 9 1 1 *");
+        assert_eq!(cron("*/5 9 1 * *"), "Cron */5 9 1 * *");
         assert_eq!(describe(&Spec::Every { minutes: 120 }), "Every 2 hours");
         assert!(parse_spec(&json!({ "every": 0 })).is_err());
         assert!(parse_spec(&json!({ "every": "8d" })).is_err());

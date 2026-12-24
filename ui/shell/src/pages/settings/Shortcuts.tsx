@@ -260,7 +260,7 @@ export function Shortcuts(props: PageProps) {
 
       <Gestures catalog={catalog} toast={(text) => props.toast(text)} />
 
-      <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Apps add their own actions here as they bring them. The standard keys for jumping to a workspace, making a stack and full screen work inside an app or a page too. A workspace or stack key you change works inside an app too, but not on a web page. Other keys you change work while the sidebar or Mini's own window has the keyboard.">
+      <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Apps add their own actions here as they bring them. The standard keys for jumping to a workspace, making a group and full screen work inside an app or a page too. A workspace or group key you change works inside an app too, but not on a web page. Other keys you change work while the sidebar or Mini's own window has the keyboard.">
         <div class="sc-find" data-setting="find-action" ref={findBox}
           onKeyDown={(e) => { if (e.key === "Escape" && q && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); say("Find cleared."); } }}>
           <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={setQ}

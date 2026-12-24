@@ -7,10 +7,10 @@ import { Button, DateField, Popover, TimeField } from "@mini/kit";
 import { now as clock } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { checkPick, dateValue, defaultPick, pickAhead, pickWords, zoneName } from "../../state/snoozePick";
-import { sidebarCommand } from "./commands";
+import { snoozeRows } from "./pickedActs";
 import "./snoozePick.css";
 
-export function SnoozePicker({ e, x, y, onClose, onBack }: { e: SbEntry; x: number; y: number; onClose: () => void; /** Back to the four choices. */ onBack?: () => void }) {
+export function SnoozePicker({ e, many, x, y, onClose, onBack }: { e: SbEntry; /** Several picked tabs: they all get the time. */ many?: readonly SbEntry[]; x: number; y: number; onClose: () => void; /** Back to the four choices. */ onBack?: () => void }) {
   const [start] = useState(() => defaultPick(Date.now()));
   const [date, setDate] = useState(start.date);
   const [time, setTime] = useState(start.time);
@@ -24,12 +24,12 @@ export function SnoozePicker({ e, x, y, onClose, onBack }: { e: SbEntry; x: numb
     const c = checkPick(date, time, Date.now());
     if (!c.ok) { setTried(true); return; }
     onClose();
-    void sidebarCommand(e, "snooze", { until: c.until }); // the Browser says "… snoozed until …" when it has it
+    void snoozeRows(many ?? [e], c.until); // the Browser says "… snoozed until …" when it has it
   };
   const edit = (set: (v: string) => void) => (v: string) => { set(v); setTried(false); };
   const err = tried && !check.ok ? check.line : undefined;
   return (
-    <Popover x={x} y={y} width={260} onClose={onClose} label={`Snooze ${e.title} until`} role="dialog" modal>
+    <Popover x={x} y={y} width={260} onClose={onClose} label={many ? `Snooze ${many.length} tabs until` : `Snooze ${e.title} until`} role="dialog" modal>
       <form class="sb-pick" noValidate onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
         <div class="sb-mh">Snooze until</div>
         <div class="sb-pick-fields">

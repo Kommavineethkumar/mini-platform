@@ -135,7 +135,7 @@ describe("Undo layout change takes a stack apart", () => {
     await flush();
     expect(unstacks()).toEqual([]);
     expect(layout.value).toEqual(start);
-    expect(politeText.value).toBe("The stack was taken apart already.");
+    expect(politeText.value).toBe("The tabs were already ungrouped.");
   });
 
   it("asks the Browser once: Undo layout change after the toast's Undo does not ask again", async () => {

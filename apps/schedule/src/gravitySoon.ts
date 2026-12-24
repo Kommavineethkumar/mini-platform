@@ -12,7 +12,10 @@
 import { useEffect, useRef } from "preact/hooks";
 import { createLabSwitch, type LabCommandSource } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { pageOf, postGravityToShell } from "@mini/sdk/gravity";
 import { MINUTE, expandEvents, type Stored } from "./model";
+
+export { pageOf };
 
 /** The command the shell sends (the same name as `GRAVITY_COMMAND` in ui/shell/src/frame/gravityBrowser.ts). */
 export const GRAVITY_COMMAND = "labs.gravity";
@@ -30,18 +33,6 @@ export const gravityLab = createLabSwitch(GRAVITY_COMMAND);
 
 /** Follow the shell's `labs.gravity` command; returns a function that stops it. Safe to call before the handshake. */
 export const watchGravity = (m: LabCommandSource = mini): (() => void) => gravityLab.watch(m);
-
-/** A web address as the shell compares it with a tab: origin and path, no query or fragment, no trailing slash. */
-export function pageOf(url: string): string | null {
-  try {
-    const u = new URL(url);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-    const path = u.pathname.length > 1 ? u.pathname.replace(/\/+$/, "") : "";
-    return `${u.protocol}//${u.host.toLowerCase().replace(/^www\./, "")}${path}`;
-  } catch {
-    return null;
-  }
-}
 
 const LINK = /https?:\/\/[^\s<>"'`\][]+/gi;
 
@@ -82,10 +73,9 @@ export function soonOf(stored: readonly Stored[], now: number): SoonEvent[] {
 }
 
 type Post = (msg: { type: string; events: SoonEvent[] }) => void;
-const postToShell: Post = (msg) => { try { window.parent?.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ } };
 
 /** Tells the shell only when what it would be told changed. */
-export function soonTeller(post: Post = postToShell): (events: SoonEvent[]) => void {
+export function soonTeller(post: Post = postGravityToShell): (events: SoonEvent[]) => void {
   let last = "[]";
   return (events) => {
     const key = JSON.stringify(events);

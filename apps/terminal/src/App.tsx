@@ -581,6 +581,9 @@ export function App() {
     }
   }, [saveLayout, setEnded, setTabs]);
 
+  /** The plus on Terminal's row in Mini's sidebar: `ready` once the tabs are restored, `asked` when it was pressed before that. */
+  const plus = useRef({ ready: false, asked: false });
+
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
   const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {
     if (!screen.current) return null;
@@ -1111,6 +1114,9 @@ export function App() {
         // The restored tabs, now that the list is known (arrange waited for it). Sessions survive a host restart only
         // when Keep terminals is on (docs/ARCHITECTURE.md): each pane whose session is gone says "Session ended" in place, so no separate notice is needed.
         arrange();
+        const extra = plus.current.asked;
+        plus.current = { ready: true, asked: false };
+        if (extra && (list.length || endedRef.current.size) && !opening.current.size && !ptyTaken()) { await newSession(); return; }
         if (requestedSession && list.some((session) => session.id === requestedSession)) {
           select(requestedSession);
           requestedSession = undefined;
@@ -1342,9 +1348,15 @@ export function App() {
     const offs = [
       mini.sidebar.on("activate", ({ id }) => { if (sessionsRef.current.some((s) => s.id === id)) { select(id); return { shown: true }; } return { shown: false }; }),
       mini.sidebar.on("close", async ({ id }) => ({ closed: await close(id) })),
+      // The plus on Terminal's row. A Terminal that opens for it with no shell starts one by itself: that is the one asked for.
+      (mini.sidebar.on as (command: string, fn: () => unknown) => () => void)("create", async () => {
+        if (!plus.current.ready) { plus.current.asked = true; return { ok: true }; }
+        if (opening.current.size) return { ok: true };
+        return { started: !!(await newSession()) };
+      }),
     ];
     return () => offs.forEach((f) => { f(); });
-  }, [select, close]);
+  }, [select, close, newSession]);
 
   // The running clock ticks once a second, and only while the focused session runs a command.
   const ticking = !!activeId && cmdRuns[activeId]?.took === undefined && !!cmdRuns[activeId];

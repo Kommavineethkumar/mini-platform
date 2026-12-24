@@ -71,6 +71,9 @@ export interface Draft {
   notes?: string[];
   /** What this app's shared records are kept under (core/app/team.ts). Made once and never changed: another key is another set of records. */
   teamKey?: string;
+  /** What was sent to this Mini lately, newest first: the package's version, and the change (`Turn.id`) it was made from, so
+   *  Publish can say which version of the chat is installed. A sent package counts as installed only once Mini lists that version. */
+  sent?: { version: string; turn: string }[];
   /** BLD-05: per widget id, the data action and sizes the author chose in the Widget tab (core/widgetDesign.ts). */
   widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
 }

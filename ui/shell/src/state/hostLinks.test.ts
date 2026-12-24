@@ -73,7 +73,7 @@ describe("a link the host hands over", () => {
       "mini://open?app=dev.mini.missing&view=main",
       "mini://open?app=dev.mini.canvas&view=nowhere",
       "mini://open?app=dev.mini.canvas&view=main&url=https://example.com",
-      "mini://settings",
+      "mini://settings/nope",
       "https://example.com/",
     ]) await click(bad);
     expect(w.opened).toEqual([]);
