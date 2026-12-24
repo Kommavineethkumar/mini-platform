@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { agoInline } from "./agoInline";
 import { Rewind } from "./RunReceipt";
 import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
@@ -29,6 +30,7 @@ import { ChangesPane } from "./ChangesPane";
 import { KeptLines } from "./KeptLines";
 import { messageBox } from "./keyFocus";
 import { DiffView } from "./DiffView";
+import { PathName } from "./PathName";
 import { TimelinePane } from "./TimelinePane";
 import { PlanCard } from "./PlanReviewCards";
 import { ConsumedContextView } from "./ContextReviewPanel";
@@ -76,7 +78,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
     ["Cost", costLabel(run.cost, run.costBudgetUsd)],
     ...(run.easy ? [["Easy steps", easyWords(run.easy)] as [string, string]] : []),
-    ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${ago(run.startedAt)}`],
+    ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${agoInline(run.startedAt)}`],
   ];
   const cps = (conv?.checkpoints ?? []).filter((cp) => cp.files.length > 0).reverse();
   return (
@@ -115,7 +117,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
             {cps.map((cp) => (
               <li key={cp.id}>
                 <Icon name="history" size={12} />
-                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted">· {ago(cp.createdAt)}</span><Rewind c={c} cp={cp} locked={actions.busy || !!s.session.running} /></span>
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted">· {agoInline(cp.createdAt)}</span><Rewind c={c} cp={cp} locked={actions.busy || !!s.session.running} /></span>
               </li>
             ))}
           </ul>
@@ -173,7 +175,7 @@ function GoalCard({ goal, c, chatId }: { goal: Goal; c: Controller; chatId: stri
       </div>
       {goal.successCriteria.length ? <ul aria-label="Success criteria" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         {goal.successCriteria.map((criterion) => <li key={criterion.id} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>
-          <span aria-label={criterion.met ? "Met" : "Not met"}>{criterion.met ? "☑" : "☐"}</span>
+          <span class="ag-goal-mark" data-met={criterion.met ? "" : undefined} role="img" aria-label={criterion.met ? "Met" : "Not met"}>{criterion.met && <Icon name="check" size={9} stroke={2} />}</span>
           <span style={{ flex: 1 }}>{criterion.text}</span>
           {criterion.evidence && <span class="muted" title={criterion.evidence} aria-label={`Evidence: ${criterion.evidence}`}>Evidence</span>}
         </li>)}
@@ -371,7 +373,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
   return (
     <>
       {head("This run's edits")}
-      <span>Net changes in this run</span>
+      <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Net changes in this run</span>
       {net.checking && empty("Checking saved snapshots…")}
       {net.retry && <div>
         {empty("Could not read all saved snapshots.")}
@@ -489,8 +491,10 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
               {conv.projectContext!.files.map((f) => (
                 <li key={f.path} class="ag-ctx-file">
                   <Icon name="doc" size={12} />
-                  <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{f.path}</span>
-                  <span class="muted num">{f.bytes.toLocaleString("en-US")} bytes · loaded {ago(f.loadedAt)}</span>
+                  <span class="ag-ctx-file-text" title={f.path}>
+                    <PathName path={f.path} />
+                    <span class="muted num ag-ctx-file-meta">{f.bytes.toLocaleString("en-US")} bytes · loaded {agoInline(f.loadedAt)}</span>
+                  </span>
                   <IconButton icon="popout" size={12} label={`Open ${f.path} in Editor`} onClick={() => openFileAt(c, f.path, undefined, undefined, chatKinFrom(conv, s.runs))} />
                 </li>
               ))}
@@ -594,7 +598,7 @@ function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
               <Pill kind={DECISION_PILL[m.rule.decision]}>{DECISION_WORDS[m.rule.decision]}</Pill>
               <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>
                 <code>{m.rule.actionPattern}{m.rule.inputPrefix ? ` (${m.rule.inputPrefix}…)` : ""}{m.rule.host ? ` @ ${m.rule.host}` : ""}</code>
-                <span class="muted"> · {m.steps.length} call{m.steps.length === 1 ? "" : "s"}: {m.actions.join(", ")} · {m.from === "workspace" ? "every chat" : conv?.bot ? "this bot" : "this chat"}</span>
+                <span class="muted ag-row-sub">{m.steps.length} call{m.steps.length === 1 ? "" : "s"}: {m.actions.join(", ")} · {m.from === "workspace" ? "every chat" : conv?.bot ? "this bot" : "this chat"}</span>
               </span>
             </li>
           ))}

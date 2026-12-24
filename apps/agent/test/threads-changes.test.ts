@@ -178,7 +178,7 @@ describe("workspace shortcuts", () => {
     expect(k("ArrowUp", { alt: true })).toBe("chat-prev");
     expect(k("ArrowDown", { alt: true })).toBe("chat-next");
     expect(k("O", { shift: true })).toBe("chat-new");
-    expect(k("W", { shift: true })).toBe("worktree");
+    expect(k("X", { shift: true })).toBe("worktree");
     expect(k("D", { shift: true })).toBe("changes");
     expect(k("L", { shift: true })).toBe("timeline");
     expect(k("Enter", { shift: true })).toBe("review");
@@ -187,6 +187,6 @@ describe("workspace shortcuts", () => {
   });
   it("are all listed in the shortcuts sheet", () => {
     const keys = SHORTCUTS.map((s) => s.keys);
-    for (const x of ["mod+alt+up", "mod+alt+down", "mod+shift+o", "mod+shift+w", "mod+shift+d", "mod+shift+l", "mod+shift+enter"]) expect(keys).toContain(x);
+    for (const x of ["mod+alt+up", "mod+alt+down", "mod+shift+o", "mod+shift+x", "mod+shift+d", "mod+shift+l", "mod+shift+enter"]) expect(keys).toContain(x);
   });
 });

@@ -361,13 +361,13 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(c.session.resume).toHaveBeenCalled();
   });
 
-  it("Approve & Execute approves the plan of the chat's last run", async () => {
+  it("Approve & execute approves the plan of the chat's last run", async () => {
     const { c } = await setup();
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     await show(c);
     expect(root.querySelector('[aria-label="Plan: Tag the notes"]')).not.toBeNull();
-    await click(btn("Approve & Execute", root));
+    await click(btn("Approve & execute", root));
     expect(approve).toHaveBeenCalledWith("conv_1", plan, undefined);
   });
 
@@ -413,7 +413,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
     const replacement = { ...plan, id: "plan_2", title: "Review the note titles" };
     await c.store.modifyConversation("conv_1", latest => { latest.activePlan = replacement; });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Approve & Execute", root));
+    await click(btn("Approve & execute", root));
     await vi.waitFor(async () => {
       expect((await c.store.getConversation("conv_1"))?.activePlan).toEqual(replacement);
       expect(send).not.toHaveBeenCalled();
@@ -463,7 +463,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
       return when === "before" ? modify(...args) : saved;
     });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Approve & Execute", root));
+    await click(btn("Approve & execute", root));
     await started;
     try {
       await act(async () => { await c.open("conv_2"); });
@@ -825,7 +825,7 @@ describe("6 · Inspector", () => {
     expect(tab("Plan").getAttribute("aria-selected")).toBe("true");
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     expect(must(pane().querySelector('[aria-label="Plan: Tag the notes"]'), "the plan").textContent).toContain("List the notes");
-    await click(btn("Approve & Execute", pane()));
+    await click(btn("Approve & execute", pane()));
     expect(approve).toHaveBeenCalled();
     await click(tab("Changes"));
     expect(must(pane().querySelector(".ag-inspector-body"), "the inspector body").getAttribute("aria-label")).toBe("Changes");

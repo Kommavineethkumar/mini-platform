@@ -40,6 +40,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   collectpage: "Save the files and pictures on a page to one folder.",
   practice: "Build and test an action for a website on a safe copy of the page.",
   pagechecks: "Do something on a page once, then have Mini repeat it and say if it still works.",
+  pagecalls: "Find the call that failed, and see what one press on a page sends.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
@@ -137,7 +138,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fanoutcreative: "Send the cards marked To build to Builder and get an app for each.",
   liveahead: "Live sessions planned in Schedule show on Creative's home.",
   elsewhere: "Find and open sessions in your other projects and workspaces.",
-  take: "Take chosen cards, or a session's shape, to another project.",
+  take: "Take cards, or a session's shape, to another project, or bring cards from one.",
   trailcreative: "A session shows the boards and apps it came from.",
   // Other apps
   stream: "See everything you wrote in Notes as one timeline.",

@@ -360,6 +360,45 @@ describe("asking if a card is still right", () => {
     team.state.refuse = undefined; await inDialog("Ask"); expect(team.entries(WAYS)).toHaveLength(1);
   });
 });
+describe("a card without an answer", () => {
+  const WAYS = `ways-${S}`, open_ = () => (team.entries("decks").find((e) => e.id === `n:${S}`)?.value as { open: number } | undefined)?.open;
+  const start = async () => { ashas(["uno", "dos", "tres"]); await open(); await press("Add Spanish to my decks"); await heard(); };
+  const wait = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 450)); }); await settle(); };
+  const dialog = () => document.querySelector("[role=dialog]")?.textContent ?? "";
+  const asks = (id: string, front: string, from = "asha", who = "Asha") => team.put(WAYS, `n:${id}`, { front, from, who }, from);
+  const field = () => (document.querySelector("[role=dialog] textarea") as HTMLTextAreaElement | null)?.value;
+  it("is asked from Add cards while the back is empty, is counted for everyone, and can be taken back", async () => {
+    await start(); await press("Add cards"); expect(has("Ask Studio for the answer")).toBe(false);
+    await write("Front", "  cuatro "); await write("Back", "four"); expect(has("Ask Studio for the answer")).toBe(false); await write("Back", ""); await press("Ask Studio for the answer");
+    expect(team.entries(WAYS).map((e) => e.value)).toEqual([{ front: "cuatro", from: "me1", who: "Ben" }]); expect(text()).toContain("Studio is asked. Whoever knows it writes the answer."); expect((find("Front") as HTMLTextAreaElement).value).toBe("");
+    expect(await fronts("Spanish")).toEqual(["dos", "tres", "uno"]);
+    // Not twice, and not one that the deck has.
+    await write("Front", "Cuatro"); await press("Ask Studio for the answer"); expect(text()).toContain("You ask for this one already."); await write("Front", "UNO"); await press("Ask Studio for the answer"); expect(text()).toContain("The deck already has a card with this front."); expect(team.entries(WAYS)).toHaveLength(1);
+    await press("Go back"); expect(text()).toContain("You ask for the answer to a card."); await wait(); expect(open_()).toBe(1); await press("All decks"); expect(text()).toContain("1 card needs an answer"); await press("Spanish");
+    await press("Show it"); expect(dialog()).toContain("You ask for this answer"); await inDialog("Take it back"); expect(document.querySelector("[role=dialog]")).toBeNull(); expect(team.entries(WAYS)).toEqual([]); await wait(); expect(open_()).toBeUndefined();
+    await press("Undo"); expect(text()).toContain("You ask for the answer to a card.");
+  });
+  it("gets its answer from whoever knows it, one after the other, and is then a card for everyone, with a way back", async () => {
+    await start(); await change(() => { asks("open00", "cuatro"); asks("open01", "cinco", "cy", "Cy"); asks("open02", "seis"); });
+    expect(text()).toContain("3 cards need an answer."); await press("Answer them"); expect(dialog()).toContain("1 of 3"); expect(dialog()).toContain("cuatro"); expect(dialog()).toContain("Asha asks");
+    await inDialog("Add card"); expect(dialog()).toContain("Write the answer first."); await inDialog("Skip"); expect(dialog()).toContain("cinco"); expect(dialog()).not.toContain("Write the answer first.");
+    await write("Back", " five "); await inDialog("Add card"); await heard(); expect(field()).toBe(""); expect(dialog()).toContain("seis"); expect(cards()).toEqual(["cinco", "dos", "tres", "uno"]); expect(team.entries(WAYS)).toHaveLength(2);
+    // Somebody else is quicker with this one.
+    await write("Back", "six"); await change(() => team.drop(WAYS, "n:open02")); expect(dialog()).toContain("This card no longer needs an answer."); expect(field()).toBeUndefined(); expect(document.activeElement?.textContent).toBe("Next card"); await inDialog("Next card"); expect(dialog()).toContain("cuatro");
+    await write("Back", "four"); await inDialog("Add card"); await heard(); expect(document.querySelector("[role=dialog]")).toBeNull(); expect(text()).toContain("Added for everyone in Studio."); expect(text()).not.toContain("the answer to a card"); expect(cards()).toHaveLength(5);
+    await press("Undo"); await heard(); expect(cards()).toHaveLength(4); expect(text()).toContain("Asha asks for the answer to a card."); expect(team.entries(WAYS).map((e) => e.value)).toEqual([{ front: "cuatro", from: "asha", who: "Asha" }]);
+  });
+  it("is nobody's to answer who may only look, and a deck of one's own has none of it", async () => {
+    team.state.scope = team.team({ role: "viewer" }); asks("open00", "cuatro"); await start(); expect(text()).toContain("Asha asks for the answer to a card."); expect(has("Answer it")).toBe(false);
+    await wait(); expect(open_()).toBeUndefined(); await press("Add cards"); await write("Front", "x"); expect(has("Ask Studio for the answer")).toBe(false); await write("Front", ""); await press("Go back");
+    await act(async () => team.say(team.team())); await settle(); await press("All decks"); await add("Mine", ["y"]); await heard(); await press("Mine"); await press("Add cards"); await write("Front", "x"); expect(has("Ask Studio for the answer")).toBe(false);
+  });
+  it("says so when it cannot be sent, keeps what was written, and goes when the deck is not shared any more", async () => {
+    await start(); await change(() => asks("open00", "cuatro")); await press("Add cards"); await write("Front", "cinco"); team.state.refuse = new Error("no"); await press("Ask Studio for the answer"); expect(text()).toContain("Studio cannot be reached right now."); expect((find("Front") as HTMLTextAreaElement).value).toBe("cinco");
+    await press("Go back"); await press("Answer it"); await write("Back", "four"); await inDialog("Add card"); expect(dialog()).toContain("Studio cannot be reached right now."); expect(field()).toBe("four");
+    team.state.refuse = undefined; await inDialog("Add card"); expect(document.querySelector("[role=dialog]")).toBeNull(); expect(team.entries(WAYS)).toEqual([]); await heard(); expect(cards().filter((c) => c === "cuatro")).toHaveLength(1);
+  });
+});
 describe("a round in one's own time", () => {
   const RO = `own-${S}`, words = ["uno", "dos", "tres", "cuatro"], today = Math.round(Date.UTC(2026, 11, 24) / 86_400_000);
   const entry = <T,>(id: string) => team.entries(RO).find((e) => e.id === id)?.value as T;

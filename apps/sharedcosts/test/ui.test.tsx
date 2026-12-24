@@ -4,6 +4,7 @@ import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHOOSE_CONTACT, watchContactPick } from "@mini/kit";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
@@ -396,6 +397,31 @@ describe("groups and people", () => {
     expect(document.querySelector("#person-says")?.textContent).toContain("Dan is in the group already.");
     await press("Done");
     expect(lines(".balance-text")).toEqual(["You get back ₹10", "Anna owes ₹10", "Dan is even"]);
+  });
+
+  it("takes the contact picked in Mini's own list: into the names of a new group, and straight into one there is", async () => {
+    const off = watchContactPick({ on: (_e, f) => { const set = shell.heard.get("command") ?? new Set(); shell.heard.set("command", set.add(f as (v: unknown) => void)); return () => { set.delete(f as (v: unknown) => void); }; } });
+    const say = async (name: string, args: unknown): Promise<void> => { await act(async () => { for (const f of shell.heard.get("command") ?? []) f({ name, args }); }); await settle(); };
+    const post = vi.fn(), real = Object.getOwnPropertyDescriptor(window, "parent");
+    Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: post } });
+    const pick = async (name: string): Promise<void> => { await press(CHOOSE_CONTACT); await say("contact.picked", { id: post.mock.calls.at(-1)?.[0].id, name }); };
+    try {
+      await goa(["Ana", "Ben"]);
+      await open();
+      await press("More");
+      await press("People", "[role=menuitem]");
+      expect(all(`[aria-label="${CHOOSE_CONTACT}"]`)).toHaveLength(0);
+      await say("contact.pick.may", { on: true });
+      await pick("Asha Rao");
+      expect(document.querySelector("#person-says")?.textContent).toContain("Added Asha Rao to Goa.");
+      expect((control("Add a person") as HTMLInputElement).value).toBe("");
+      await pick("Ana");
+      expect(document.querySelector("#person-says")?.textContent).toContain("Ana is in the group already.");
+    } finally {
+      await say("contact.pick.may", { on: false });
+      if (real) Object.defineProperty(window, "parent", real);
+      off();
+    }
   });
 });
 

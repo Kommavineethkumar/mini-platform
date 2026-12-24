@@ -82,7 +82,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
           <ul aria-label="What undoing would do">
             {steps.map((st) => {
               const [label, kind] = REWIND_OP[st.op] ?? [st.op, "neutral"];
-              return <li key={st.path} title={st.reason}><Pill kind={kind}>{label}</Pill><span class="p">{shownMasked(planName(st))}</span>{st.reason && <span class="muted">{st.reason}</span>}</li>;
+              return <li key={st.path} title={st.reason}><Pill kind={kind}>{label}</Pill><span class="p">{shownMasked(planName(st))}</span>{st.reason && <span class="muted ag-rewind-why">{st.reason}</span>}</li>;
             })}
           </ul>
           {changed.length > 0 && (
