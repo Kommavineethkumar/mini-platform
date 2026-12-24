@@ -190,10 +190,10 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     const root = el.attachShadow({ mode: "open" });
     const style = doc.createElement("style");
     style.textContent =
-      ":host{position:fixed;left:0;right:0;bottom:16px;z-index:2147483000;display:flex;justify-content:center;padding:0 16px;pointer-events:none}" +
-      "div{pointer-events:auto;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;max-width:560px;padding:12px 16px;background:var(--card);color:var(--text);border:1px solid var(--danger);border-radius:12px;box-shadow:var(--shadow-2);font:14px/1.4 var(--font,system-ui)}" +
+      ":host{position:fixed;left:0;right:0;bottom:16px;z-index:2147483000;display:flex;justify-content:center;padding:0 16px;pointer-events:none}" + // style-ok: in a shadow root over an app whose own layers are unknown
+      "div{pointer-events:auto;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;max-width:560px;padding:12px 16px;background:var(--card);color:var(--text);border:1px solid var(--danger);border-radius:var(--r-lg);box-shadow:var(--shadow-2);font:14px/1.4 var(--font,system-ui)}" + // style-ok: the size is the generated app's own body text, kit.ts
       "p{margin:0;flex:1 1 240px}strong{display:block;font-weight:600}span{color:var(--muted)}" +
-      "button{font:inherit;color:inherit;background:transparent;border:1px solid var(--border);border-radius:8px;min-height:32px;padding:4px 12px;cursor:pointer}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}" +
+      "button{font:inherit;color:inherit;background:transparent;border:1px solid var(--border);border-radius:var(--r-md);min-height:32px;padding:4px 12px;cursor:pointer}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}" + // style-ok: a button the shadow root keeps the kit's classes from
       "@media print{:host{display:none}}";
     const [title, what, button] = TEXT[kind];
     const box = doc.createElement("div");
@@ -248,11 +248,6 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const schedule = () => {
       if (persist && !timer) timer = setTimeout(() => void flush(), config.flushMs);
-    };
-    const chunks = <T>(items: T[]) => {
-      const out: T[][] = [];
-      for (let i = 0; i < items.length; i += config.batch) out.push(items.slice(i, i + config.batch));
-      return out;
     };
     let failed = 0;
     flush = async () => {
