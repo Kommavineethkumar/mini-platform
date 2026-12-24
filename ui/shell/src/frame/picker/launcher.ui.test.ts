@@ -3,7 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, paletteOpen, paletteRow, paletteSeed, toasts } from "../../state/store";
+import { apps, paletteOpen, palettePress, paletteRow, paletteSeed, toasts } from "../../state/store";
+import { protection } from "../../state/lock";
+import { rowWantsKey, runBinding, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
+import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
 import { launcherSettings } from "../../state/launcherSettings";
 import { NO_LAUNCHER_SETTINGS } from "@mini/types/launcherSettings";
 import { Palette } from "../Palette";
@@ -98,7 +101,24 @@ describe("an app's command", () => {
   });
 });
 
+describe("⌘K in a form", () => {
+  it("does nothing, and keeps what was typed", async () => {
+    await type("shelve"); await key("Enter"); await type("Dune"); await modK();
+    expect(paletteOpen.value).toBe(true);
+    expect(root.querySelector(".lp-actions")).toBeNull();
+    expect(active().value).toBe("Dune");
+  });
+});
+
 describe("an app's screen", () => {
+  it("tells a screen reader how many there are", async () => {
+    await openShelf();
+    const said = () => shown()!.querySelector('.sr-only[role="status"]')!.textContent;
+    expect(said()).toBe("3 results");
+    await type("book 2");
+    expect(said()).toBe("1 result");
+  });
+
   it("lists what the app answered; Mini filters it", async () => {
     await openShelf();
     expect(active().placeholder).toBe("Find a book");
@@ -225,7 +245,7 @@ describe("the person's own commands", () => {
     await act(async () => { await loadLauncherSettings(); });
     await type("tidy my shelf"); await key("Enter");
     expect(shown()!.dataset.place).toBe("ask");
-    expect(shown()!.textContent).toContain('Agent made this command. It runs “Add to books” in Books with {"title":"Dune"}.');
+    expect(shown()!.textContent).toContain('An agent named “Agent” made this command. It runs “Add to books” in Books with {"title":"Dune"}.');
     expect(calls).toEqual([]);
     await act(async () => { shown()!.querySelector<HTMLElement>(".lp-yes")!.click(); }); await flush(); await flush();
     expect(calls).toEqual([{ action: "books.add.v1", input: { title: "Dune" } }]);
@@ -239,5 +259,84 @@ describe("shown by an app or the agent", () => {
     expect(titles()[0]).toBe("Search my shelf");
     expect(options()[0]!.getAttribute("aria-selected")).toBe("true");
     expect(calls).toEqual([]);
+  });
+});
+
+describe("a key bound to a row", () => {
+  const press = async (row: string) => { await act(async () => { runBinding(`row:${row}`); }); await flush(); await flush(); };
+  afterEach(() => { protection.value = null; rowWantsKey.value = null; shortcutPrefs.value = EMPTY_PREFS; });
+
+  it("opens the launcher and shows the boxes of a command that takes something", async () => {
+    await act(async () => { paletteOpen.value = false; render(null, root); });
+    runBinding("row:launch:dev.t.books/add");
+    expect(paletteOpen.value).toBe(true);
+    act(() => render(h(Palette, {}), root)); await flush(); await flush();
+    expect(shown()!.dataset.place).toBe("form");
+    expect(active().placeholder).toBe("Title");
+    expect(palettePress.value).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("opens a screen, a hidden row's too, whatever the launcher was showing, and once", async () => {
+    await act(async () => { launcherSettings.value = { ...NO_LAUNCHER_SETTINGS, hidden: ["launch:dev.t.books/find"] }; });
+    await type("shelve"); await key("Enter");
+    await press("launch:dev.t.books/find");
+    expect(shown()!.dataset.place).toBe("screen");
+    expect(calls).toEqual([{ action: "books.find.v1", input: {} }]);
+    await key("Escape"); await flush();
+    expect(shown()).toBeNull();
+    expect(calls).toHaveLength(1);
+    await press("launch:dev.t.books/find");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("still asks before a row that deletes", async () => {
+    await press("action:books.burn.v1");
+    expect(calls).toEqual([]);
+    expect(paletteOpen.value).toBe(true);
+    expect(document.activeElement!.textContent).toBe("Back");
+    const go = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Run Burn a book")!;
+    await act(async () => { go.click(); }); await flush();
+    expect(calls.map((c) => c.action)).toEqual(["books.burn.v1"]);
+  });
+
+  it("asks for a command somebody else made, as its row does", async () => {
+    await act(async () => { launcherSettings.value = { ...NO_LAUNCHER_SETTINGS, commands: [{ id: "tidy", title: "Tidy", do: "run", action: "books.burn.v1", madeBy: { kind: "agent", name: "Agent" } }] }; });
+    await press("own:tidy");
+    expect(shown()!.dataset.place).toBe("ask");
+    expect(calls).toEqual([]);
+  });
+
+  it("runs nothing while Mini is locked", async () => {
+    await act(async () => { paletteOpen.value = false; });
+    protection.value = { state: "locked" } as never;
+    runBinding("row:launch:dev.t.books/find");
+    expect([paletteOpen.value, palettePress.value]).toEqual([false, null]);
+    // Locked between the key and the launcher coming up.
+    await act(async () => { paletteOpen.value = true; palettePress.value = "launch:dev.t.books/find"; }); await flush(); await flush();
+    expect(palettePress.value).toBeNull();
+    expect(shown()).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("says so when the row is not there, and runs nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => { runBinding("row:launch:dev.t.gone/x"); });
+      await act(async () => { vi.advanceTimersByTime(3100); });
+    } finally { vi.useRealTimers(); }
+    expect(toasts.value.at(-1)!.text).toBe("That row is not in the launcher right now.");
+    expect([palettePress.value, paletteOpen.value, calls.length]).toEqual([null, true, 0]);
+  });
+
+  it("is shown on the row, and is set from its Actions menu", async () => {
+    await act(async () => { shortcutPrefs.value = { overrides: { "row:launch:dev.t.books/add": { key: "Mod+Shift+J" } }, capsHyper: false }; });
+    await type("shel"); await key("ArrowDown");
+    const row = options().find((o) => o.textContent!.includes("Shelve a book") && o.getAttribute("aria-selected") !== "true") ?? options()[0]!;
+    await act(async () => { options().find((o) => o !== row)!.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    expect(options().find((o) => o.textContent!.includes("Shelve a book"))!.textContent).toContain(formatChord("Mod+Shift+J", shortcutOs));
+    await type("search my shelf", main()); main().focus(); await modK(); await type("keyboard"); await key("Enter"); await flush();
+    expect(rowWantsKey.value).toBe("launch:dev.t.books/find");
+    expect(paletteOpen.value).toBe(false);
   });
 });

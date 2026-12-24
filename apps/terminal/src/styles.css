@@ -18,7 +18,7 @@ body { overflow: hidden; }
   display: flex;
   align-items: center;
   /* 34 px and the line: an even height, so a 24 px tab and a 26 px button start on a whole pixel, and the Sessions head's line meets this one. */
-  height: 35px;
+  height: max(35px, calc(var(--icon-hit) + 9px));
   background: var(--side);
   border-bottom: 1px solid var(--hair);
 }
@@ -47,8 +47,11 @@ body { overflow: hidden; }
 .term :is(.session, .tab, .srow).ended .dot { background: var(--faint); }
 
 .term .acts { display: inline-flex; align-items: center; gap: var(--sp-05); }
-.term .acts .ib { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: var(--c-btn-r, var(--r-sm)); }
+.term .acts .ib { width: var(--icon-hit); height: var(--icon-hit); min-width: var(--icon-hit); min-height: var(--icon-hit); border-radius: var(--c-btn-r, var(--r-sm)); }
 .term .acts .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+
+/* Its list is open: the button stays held. */
+.term .acts .btn[aria-expanded="true"] { background: var(--sel); }
 
 .term .tabs { gap: var(--sp-05); padding: 0 var(--sp-15); box-sizing: border-box; min-width: 0; }
 /* The tabs scroll on their own; New tab and the bar's actions stay put. Where more tabs are hidden, that edge fades. */
@@ -62,7 +65,7 @@ body { overflow: hidden; }
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
-  height: 24px;
+  height: var(--hit-sm);
   padding: 0 9px;
   border: 0;
   border-radius: var(--c-row-r, var(--r-sm));
@@ -276,9 +279,9 @@ body { overflow: hidden; }
 .term :is(.tab, .srow).failed .dot { background: var(--danger); border-radius: 0; }
 .term :is(.tab, .srow).busy .dot { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); /* style-ok: the running halo, as on the waiting mark */ animation: term-pulse var(--dur-loop-fast) var(--ease-in-out) infinite; }
 .term :is(.tab.bell, .srow.waiting) .dot { background: var(--warn); border-radius: 0; transform: rotate(45deg); }
-.term :is(.tab, .srow).ended .dot { background: transparent; border-radius: var(--r-round); transform: none; box-shadow: inset 0 0 0 1.5px var(--faint); animation: none; /* style-ok: a hollow dot is a ring, not a shadow */ }
+.term :is(.tab, .srow).ended .dot { box-sizing: border-box; background: transparent; border: var(--bw-md) solid var(--muted); /* a border falls on whole pixels, so the ring is round and open on an ordinary screen; as a shadow its hole was a smudge */ border-radius: var(--r-round); transform: none; box-shadow: none; animation: none; }
 /* It ended with an error: the same ring, in red. */
-.term .srow.ended.err .dot { box-shadow: inset 0 0 0 1.5px var(--danger); /* style-ok: a hollow dot is a ring, not a shadow */ }
+.term .srow.ended.err .dot { border-color: var(--danger); }
 @keyframes term-pulse { 50% { opacity: .35; } }
 /* A coding agent in the tab: its two-letter mark, and a status mark that never relies on colour alone (each has its own
    shape and an accessible name). Waiting is the strongest; a finished turn is a quiet check. */

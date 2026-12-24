@@ -47,9 +47,9 @@ describe("update icon", () => {
     expect(root.querySelector('[role="tooltip"]')?.textContent).toBe("Update available - click to update");
     act(() => { b.dispatchEvent(new MouseEvent("mouseleave")); });
     expect(root.querySelector('[role="tooltip"]')).toBeNull();
-    act(() => { b.dispatchEvent(new FocusEvent("focus")); });
+    act(() => { b.focus(); });
     expect(root.querySelector('[role="tooltip"]')?.textContent).toBe(UPDATE_TIP);
-    act(() => { b.dispatchEvent(new FocusEvent("blur")); });
+    act(() => { b.blur(); });
     expect(root.querySelector('[role="tooltip"]')).toBeNull();
   });
   it("is hidden when the policy is off, and when nothing is on offer", () => {
@@ -119,7 +119,7 @@ describe("update icon", () => {
     await flush();
     mount(offer());
     expect(must(btn()).dataset.state).toBe("error");
-    act(() => { must(btn()).dispatchEvent(new FocusEvent("focus")); });
+    act(() => { must(btn()).focus(); });
     expect(root.querySelector('[role="tooltip"]')?.textContent).toMatch(/^Update to 1\.1\.0 failed\./);
   });
 });

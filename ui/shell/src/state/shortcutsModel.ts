@@ -7,6 +7,7 @@
 // Mac, and `Hyper` is ⌃⌥⇧⌘ held together, treated as one modifier. The key is read from the physical key
 // (`KeyboardEvent.code`), so Shift and the keyboard layout do not change which chord a press is.
 
+import { launcherRowOk } from "@mini/types/launcherSettings";
 import type { RunChord } from "@mini/types/shellKeys";
 
 export type Os = "mac" | "windows" | "linux";
@@ -283,6 +284,9 @@ export const SHORTCUTS_KEY = "shortcuts";
 export const EMPTY_PREFS: ShortcutPrefs = { overrides: {}, capsHyper: false };
 const MAX_OVERRIDES = 400;
 
+/** A name a key may be bound to: a command, `open:<appId>`, or `row:<launcher row id>` with an id the launcher itself takes. */
+export const bindable = (cmd: string): boolean => (cmd.startsWith("row:") ? launcherRowOk(cmd.slice(4)) : /^[\w.:/-]{1,120}$/.test(cmd));
+
 /** Read the saved value defensively: unknown slots, malformed chords and odd names are dropped. */
 export function parsePrefs(v: unknown): ShortcutPrefs {
   if (!v || typeof v !== "object" || Array.isArray(v)) return { ...EMPTY_PREFS, overrides: {} };
@@ -290,7 +294,7 @@ export function parsePrefs(v: unknown): ShortcutPrefs {
   const overrides: Overrides = {};
   const raw = o.bindings && typeof o.bindings === "object" && !Array.isArray(o.bindings) ? (o.bindings as Record<string, unknown>) : {};
   for (const [cmd, val] of Object.entries(raw).slice(0, MAX_OVERRIDES)) {
-    if (!/^[\w.:/-]{1,120}$/.test(cmd) || !val || typeof val !== "object" || Array.isArray(val)) continue;
+    if (!bindable(cmd) || !val || typeof val !== "object" || Array.isArray(val)) continue;
     const slots = val as Record<string, unknown>;
     const out: { key?: string | null; hyper?: string | null } = {};
     for (const slot of ["key", "hyper"] as const) {
@@ -482,7 +486,7 @@ export function checkChord(chord: string, cmd: string, slot: Slot, overrides: Ov
 // ---------------------------------------------------------------- the action catalog, by app
 
 export interface CatalogEntry {
-  /** The command it runs (`runCommand` name), or `open:<appId>` to open an app. */
+  /** The command it runs (`runCommand` name), `open:<appId>` to open an app, or `row:<id>` to press a row of the launcher. */
   cmd: string;
   title: string;
   sub?: string;

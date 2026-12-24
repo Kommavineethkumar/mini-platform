@@ -20929,14 +20929,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.5.0",
-    "sha256": "66a86ad65a0aa20d0c4fcf5a03fc2598514b662c5873c4c3cf1209d1f379e40b",
-    "size": 237724,
+    "version": "0.7.0",
+    "sha256": "6817aac99fe29f41321931e524a033217a0d7a3a42f689bf76842f382374a38a",
+    "size": 248254,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.5.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21135,7 +21135,46 @@
               "events": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "start": {
+                      "type": "string",
+                      "description": "local time, YYYY-MM-DDTHH:mm"
+                    },
+                    "end": {
+                      "type": "string",
+                      "description": "local time, YYYY-MM-DDTHH:mm"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "host": {
+                      "type": "string"
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "link": {
+                      "type": "string"
+                    },
+                    "busy": {
+                      "type": "boolean",
+                      "description": "true for a private event"
+                    }
+                  }
                 }
               },
               "from": {
@@ -21244,8 +21283,92 @@
           },
           "sideEffect": "local",
           "handler": "ui"
+        },
+        {
+          "id": "schedule.launcher.next.v1",
+          "title": "Show what's next in the launcher",
+          "description": "The coming events as a screen of Mini's launcher. To read the schedule, use schedule.events.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "next",
+            "title": "Show what's next",
+            "subtitle": "Your next two weeks, with Join on what is starting",
+            "icon": "cal",
+            "keywords": [
+              "calendar",
+              "agenda",
+              "upcoming",
+              "meetings",
+              "today"
+            ],
+            "mode": "screen",
+            "action": "schedule.launcher.next.v1"
+          },
+          {
+            "id": "join",
+            "title": "Join my next meeting",
+            "icon": "present",
+            "keywords": [
+              "call",
+              "meeting",
+              "join"
+            ],
+            "mode": "run",
+            "action": "schedule.event.join.v1"
+          },
+          {
+            "id": "add",
+            "title": "Add an event",
+            "subtitle": "Only you see it",
+            "icon": "plus",
+            "keywords": [
+              "new event",
+              "calendar",
+              "reminder",
+              "block time"
+            ],
+            "mode": "run",
+            "action": "schedule.event.create.v1",
+            "arguments": [
+              {
+                "name": "title",
+                "title": "Event",
+                "required": true
+              },
+              {
+                "name": "date",
+                "title": "Day, like 2026-12-31",
+                "required": true
+              },
+              {
+                "name": "time",
+                "title": "Time, like 14:30",
+                "required": true
+              }
+            ]
+          }
+        ]
+      },
       "widgets": [
         {
           "id": "next",
@@ -21260,6 +21383,7 @@
           "refreshSec": 60,
           "placements": [
             "sidebar",
+            "menubar",
             "dashboard"
           ],
           "privacy": "private",
@@ -21357,6 +21481,20 @@
           "type": "boolean",
           "title": "Labs: End a little early",
           "description": "A new event whose length you have not chosen starts out a little shorter, so there is a gap before the next: 5 minutes off half an hour or more, 10 off an hour or more, so the usual hour starts as 50 minutes. The form says so, and one press uses the full length. Find a time then looks for the shorter length. A length or an end you type, a time you draw on the grid, planned live sessions, imports and events that already exist are left as they are. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsShareFree",
+          "type": "boolean",
+          "title": "Labs: Share when you are free",
+          "description": "Adds “Copy my free times” to the More menu. It lists your open times in working hours (weekdays, 8 AM to 6 PM) over the next 3, 5 or 10 working days, lets you leave some out, shows the text they make and copies it for you to paste. With the Second clock experiment on and set, each time is also given in that place's time. The text has no event titles or people, and nothing is sent. It goes by the events you are on in this schedule and your Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsEveryonesDay",
+          "type": "boolean",
+          "title": "Labs: Everyone's day",
+          "description": "Adds “Everyone's day” to the More menu in the Day view: one narrow column for each person, yours first, then the people named on this schedule, those with events that day before the others (8 at first, then more on a press). A soft band marks when nobody shown is busy in working hours (weekdays, 8 AM to 6 PM), and pressing it starts a new event at that time with the people shown, in the usual form. Only events on this schedule count; other calendars are not visible to it. Your Only me events appear as “Busy”, in your own column. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

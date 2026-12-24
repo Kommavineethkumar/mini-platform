@@ -20,7 +20,7 @@ try {
   await page.getByRole('heading', { name: 'Requests', exact: true }).waitFor();
   await page.getByText('Nothing waiting', { exact: true }).waitFor();
   assert.ok(await page.getByText('When an app or the agent needs you', { exact: false }).isVisible(), 'empty queue explains where requests show up');
-  assert.ok(await page.getByText('Select a request', { exact: true }).isVisible(), 'detail pane prompts for a selection when nothing is open');
+  assert.ok(await page.getByText('Nothing to decide', { exact: true }).isVisible(), 'detail pane prompts for a selection when nothing is open');
   // leaving the page and coming back keeps the empty state (no stale rows)
   await page.evaluate(() => { window.__lab.store.navigate('settings'); });
   await page.getByRole('heading', { name: 'General', exact: true }).waitFor();

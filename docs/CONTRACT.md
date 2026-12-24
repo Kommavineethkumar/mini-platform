@@ -1165,6 +1165,8 @@ Reads one window of a declared program as text and presses a control or sets a f
 
 **The person's write.** `PUT /api/v1/settings` checks the whole object and refuses it with `invalid_input` when anything in it is malformed, unknown, repeated or too many. A `madeBy` must be the one stored for that command's id. Leaving it out is how the shell keeps the person's yes.
 
+**A key for a row.** The core setting `shortcuts` may bind a chord to `row:<row id>` (Settings › Shortcuts, group Launcher). The key opens the launcher and presses that row as Return would, a hidden row too: arguments are asked for, and a row that sends or deletes still asks first. Nothing runs while Mini is locked.
+
 **`shell.launcher`.**
 
 | op | args | result | side effect |
