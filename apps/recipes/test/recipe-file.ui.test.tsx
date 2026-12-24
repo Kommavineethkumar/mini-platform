@@ -113,7 +113,7 @@ it("a dropped file is only looked over; Add recipe keeps one new recipe, and not
   expect(t).toContain("Delete a noteDeletes or replaces something. A run skips it with “Make changes in Mini”.");
   expect(t).toContain("The file calls it “Tidy”.");
   expect(t).toContain("Filled in with: Asha's plans");
-  expect(t).toContain("The file asked for Full mode.");
+  expect(t).toContain("The file asked for “Run every step”.");
   expect(s?.querySelector(".rf-prompt")?.textContent).toBe("Sum it up\nin five lines");
   expect(t).toContain("AgentNot here");
   expect(call).not.toHaveBeenCalled();

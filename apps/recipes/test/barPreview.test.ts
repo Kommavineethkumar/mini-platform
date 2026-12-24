@@ -110,7 +110,7 @@ describe("routines", () => {
   });
 
   it.each([
-    { spec: recipe({ mode: "read" }), expected: "Read mode skips the follow-up Bot “Scout”." },
+    { spec: recipe({ mode: "read" }), expected: "“Look only” skips the follow-up Bot “Scout”." },
     { spec: recipe({ inputs: [{ name: "text", label: "Text", type: "text", required: true }] }),
       expected: "The follow-up Bot “Scout” would not run because the saved inputs need attention." },
   ])("does not promise a follow-up Bot trigger when the routine cannot run it", ({ spec, expected }) => {
