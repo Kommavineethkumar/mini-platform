@@ -117,6 +117,18 @@ it("replies to a mention where it is listed: under that comment, telling its aut
   expect(names()).toEqual(["Open thread"]);
 });
 
+it("words an offer of help as one, and replies to it", async () => {
+  const c = mentioned("I can help. @{ben}");
+  await mount();
+  expect(text()).toContain("Ana Ruiz can help with Launch page");
+  expect(text()).not.toContain("mentioned you");
+  await press("Reply");
+  await type("Yes please");
+  await press("Send reply", 2);
+  expect(comments.at(-1)).toMatchObject({ body: "@{ana} Yes please", thread: { parentId: c.id } });
+  expect(posts()).toHaveLength(1);
+});
+
 it("offers no reply to a viewer or a guest", async () => {
   mentioned();
   for (const s of [session("member", "viewer", "member"), session("member", "member", "viewer"), session("guest")]) {

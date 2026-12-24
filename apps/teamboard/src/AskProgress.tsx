@@ -134,19 +134,21 @@ export function useHowGoing({ task, data, comments, meId, api, isOpen, locked, h
   const justStuck = !!helping && Date.now() - helping.at < AGAIN_MS;
   return {
     top: row && <div class="ho">{row}</div>,
-    /** Under the assignee, as wide as it: the holder says it by themselves. */
-    under: telling && <SayBox onClose={shut}>
+    /** Under those, as wide as the assignee: what was said last, help, and the row in which the holder says it by themselves. */
+    under: <>
+      {last && <p class="hg-line"><Icon name={SAY_ICON[last.say]} size={12} /><span>{answerWords(last, facts, Date.now())}{last.words && <span class="hg-words">{last.words}</span>}</span></p>}
+      {helping && <StuckHelp key={helping.id} stuck={helping} task={task} meId={meId} api={api} may={canEdit} locked={locked} isOpen={isOpen} onRows={onRows} onReply={onReply} />}
+      {telling && <SayBox onClose={shut}>
       {fields}
-      <p class="ho-note">{giver ? `${giver.name} will be told. ` : ""}Everyone on this board can read it{giver ? "" : " on the card and"} in the comments.</p>
+        <p class="ho-note">{giver ? `${giver.name} will be told. ` : ""}Everyone on this board can read it{giver ? "" : " on the card and"} in the comments.</p>
       <ErrorNote error={error} />
-    </SayBox>,
-    beside: going && (last || canAsk || canSay || (going.asked && !going.mine)) ? (
+      </SayBox>}
+    </>,
+    beside: going && ((canAsk && !justStuck) || (canSay && !telling) || (going.asked && !going.mine)) ? (
       <div ref={beside} class="hg" tabIndex={-1}>
-        {last && <p class="hg-line"><Icon name={SAY_ICON[last.say]} size={12} /><span>{answerWords(last, facts, Date.now())}{last.words && <span class="hg-words">{last.words}</span>}</span></p>}
         {going.mine ? null : going.asked ? <p class="hg-line" role="status"><Icon name="chat" size={12} /><span>{askedWords(going.asked, facts, when(going.asked.at))}</span></p>
           : canAsk && !justStuck && <Button size="sm" kind="ghost" icon="chat" disabled={!!sending || locked} busy={sending === "ask"} title={`${going.holder.name} will be told`} onClick={() => void ask()}>{ASK}</Button>}
-        {helping && <StuckHelp key={helping.id} stuck={helping} task={task} meId={meId} api={api} may={canEdit} locked={locked} isOpen={isOpen} onRows={onRows} onReply={onReply} />}
-        {canSay && !telling && <Button size="sm" kind="ghost" icon="chat" class="hg-say" disabled={!!sending || locked} onClick={() => { setError(null); setSaying("open"); }}>{TELL}</Button>}
+        {canSay && !telling && <Button size="sm" kind="ghost" icon="chat" disabled={!!sending || locked} onClick={() => { setError(null); setSaying("open"); }}>{TELL}</Button>}
         {!going.mine && <ErrorNote error={error} />}
       </div>
     ) : null,
