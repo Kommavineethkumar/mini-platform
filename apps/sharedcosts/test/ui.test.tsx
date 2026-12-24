@@ -336,6 +336,8 @@ describe("a cost", () => {
     await open();
     await type("Search costs", "cafe");
     expect(rows()).toHaveLength(3);
+    // 10, 14 and 18, split between four.
+    expect(page()).toMatch(/3 costs found, \D*42\D* in all\. Your share is \D*10\.50\./);
     await type("Search costs", "zzz");
     expect(page()).toContain("Nothing found for “zzz”");
     await press("Show all");

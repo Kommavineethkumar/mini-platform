@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detailsChanged } from "./details";
+import { detailsChanged } from "./pageDetails";
 import { judge, ruleOf } from "./rule";
 
 const to = (before: string[], now: string[]) => detailsChanged(before, now).map((d) => `${d.was} > ${d.now}`);

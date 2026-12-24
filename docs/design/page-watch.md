@@ -34,7 +34,7 @@ what Mini will do (`means`).
 | Rule | From | Checked by |
 | --- | --- | --- |
 | `change` | nothing, "when this page changes", "any updates" | Comparing the page's lines with the check before. Dates, times, counters and a paragraph that moved do not count (the filter of [Look again](../../apps/browser/src/core/lookAgain.ts)) |
-| `details` | "when a time, gate or status changes", "when the opening hours change" | Comparing each line that holds a time, or says where or how things stand (`core/details.ts`), with the same line before: with the same words around the value, or under the same label. It finds what `change` leaves out: "Departure 10:15" to "11:05", "Gate" with "B12" under it. A clock, a countdown and "updated 3 minutes ago" do not count. Times are found in any language, the words for a gate or a status in English |
+| `details` | "when a time, gate or status changes", "when the opening hours change" | Comparing each line that holds a time, or says where or how things stand (`core/pageDetails.ts`), with the same line before: with the same words around the value, or under the same label. It finds what `change` leaves out: "Departure 10:15" to "11:05", "Gate" with "B12" under it. A clock, a countdown and "updated 3 minutes ago" do not count. Times are found in any language, the words for a gate or a status in English |
 | `says` | `when it says "Sold out"`, `"Sold out" is gone`, "when it mentions Priya Nair" | Looking for the words as whole words, whatever the case, accents, quotes or line breaks. Menus and the foot of the page are searched too |
 | `price` | "when it costs ₹1,000 or less", "when the price drops", "when it drops by 10%", "when the price changes" | The shop reader, with no model ([shop-prices.md](shop-prices.md)) |
 | `stock` | "when it’s back in stock", "when size M is back in stock" | The same |
@@ -82,11 +82,14 @@ away; any change waits for the daily summary, where the watch goes by the name o
 Under `mini serve`, which has no window, step 2 is not there and such a page is `empty` or `refused`.
 
 What a check may cost is [`core/backgroundLimits.ts`](../../apps/browser/src/core/backgroundLimits.ts): one page at a time, 30 seconds
-and 10 MB each, 500 MB a day, 15 minutes between checks. The watcher asks `admit` before each and keeps the ledger. Facts about the
-computer (battery, memory) go into `conditions` in `worker.ts`.
+and 10 MB each, 500 MB a day, 15 minutes between checks. The watcher asks `admit` before each and keeps the ledger. Before each
+check it asks the host how the computer is doing (`host.webview/conditions`): it waits while memory is short, the processor is busy, the
+battery is being saved or background work is paused, and on the battery no page is looked at more than once an hour. Between two opened
+pages it rests 15 seconds, unless the person asked for the check. The numbers, measured: [Pages loaded in the
+background](../performance/background-pages.md).
 
 The checks of all watches are one entry of the host's scheduler (`watch.tick`), every 15 minutes, or every 5 when something is
-checked more than once an hour, and there only while something is watched. "Pause background work" holds it as it does every routine.
+checked more than once an hour or the last go did not get to everything, and there only while something is watched. "Pause background work" holds it as it does every routine.
 
 ## The page is a stranger's text
 
@@ -219,7 +222,6 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.trouble` (
 | Trips | `apps/trips/src/browserWatch.ts`: a quiet `details` watch for the page of a booking, closer together as its day comes near |
 | Bills and other apps | `create` with `ref` and `call`, and `state` for how it stands |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |
-| Battery and memory | `conditions` in `worker.ts` |
 
 ## A log
 

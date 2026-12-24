@@ -166,7 +166,8 @@ takes what an attachment may hold (40,000 characters): the checklist first, then
 
 - Nothing in the workspace itself ends a share. Until the sharer opens the Agent there again, the messages of an ended one stay in its room,
   off every list, and a version of Mini from before this doesn't show a chat that has an end at all.
-- Redaction goes by what keys usually look like. It does not know a name, an address or a figure that should stay private.
+- A name, a note, a suggestion, a prompt, a guideline, a question or an answer that seems to hold a key is not sent, and the person is told.
+  In messages and the checklist it is replaced. Redaction goes by what keys usually look like. It does not know a name, an address or a figure that should stay private.
 - The hash shows damage, not who wrote it. A row whose `by` is not the account that wrote it is left out of the list.
 - Another device of the same person does not know which chat is behind a share, so it can stop sharing
   but not update, and shows suggestions on the shared chat's page only.
