@@ -1,6 +1,7 @@
 // Adding a task in one line: the form at the foot of a column, and the small box over the board (Q). Both read a day, a person,
 // labels and a priority from the end of the line (quickLine.ts), ask for the fields every new task here needs, and stay ready
 // for the next task.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, useFieldId } from "@mini/kit";
 import { isEmptyValue, missingRequired } from "./core";
@@ -15,9 +16,12 @@ import type { AddColumn, QuickItem } from "./useLine";
 /** What is in an open quick add: nothing, a word still being composed, or a draft. */
 export type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null } | "composing" | undefined;
 
+/** What shows under the title of a new task while it is typed (Labs). */
+export type Already = (text: string, composing: boolean) => ComponentChildren;
+
 interface FormProps {
   /** Fields every new task here needs. */
-  defs: FieldDef[]; people: Person[]; agents: string[]; meId: string; context: LineContext;
+  defs: FieldDef[]; people: Person[]; agents: string[]; meId: string; context: LineContext; already?: Already | undefined;
 }
 
 function useQuickForm(p: FormProps & { start?: string; onSubmit: (item: QuickItem) => Promise<boolean>; onAdded?: () => void }) {
@@ -65,7 +69,7 @@ function useQuickForm(p: FormProps & { start?: string; onSubmit: (item: QuickIte
 }
 type Form = ReturnType<typeof useQuickForm>;
 
-function Needed({ form, prefix, defs, people, agents, meId }: Omit<FormProps, "context"> & { form: Form; prefix: string }) {
+function Needed({ form, prefix, defs, people, agents, meId }: Omit<FormProps, "context" | "already"> & { form: Form; prefix: string }) {
   return <>{defs.map((d) => {
     const id = `qa-${prefix}-${d.id}`.replace(/\s+/g, "_");
     return (
@@ -113,6 +117,7 @@ export function QuickAdd({ column, onSubmit, onClose, draftProbe, ...p }: FormPr
   return (
     <div ref={box} class="quick mini-settle-sm" data-quick data-flip-key={`foot:${column}`}>
       <LineInput line={form.line} input={form.input} label={`New task in ${column}`} placeholder="Task title" busy={form.sending} onChange={form.touched} onEnter={() => void form.submit()} onEscape={close} />
+      {!form.sending && p.already?.(form.item.title, form.line.isComposing)}
       <Needed form={form} prefix={column} {...p} />
       <div class="quick-actions">
         <AddButton form={form} size="sm" />
@@ -172,6 +177,7 @@ export function QuickCatch({ columns, column: usual, draft, onKeep, onSubmit, on
       <div class="qc" data-quick>
         <LineInput line={form.line} input={form.input} label="New task" placeholder="What needs doing?" busy={form.sending} onEnter={() => void form.submit()}
           help={added ? undefined : help(p.context)} />
+        {!form.sending && p.already?.(form.item.title, form.line.isComposing)}
         <Needed form={form} prefix="catch" {...p} />
         {added && !text && <p class="qc-done mini-settle-sm" key={added.n}><Icon name="check" size={13} /><span class="ell">Added to {added.to}: {added.title}</span></p>}
       </div>

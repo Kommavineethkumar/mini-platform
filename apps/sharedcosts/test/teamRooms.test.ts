@@ -520,6 +520,41 @@ describe("a cost that a teammate asks about", () => {
   });
 });
 
+describe("a cost that comes every month", () => {
+  const months = async (m: Mini): Promise<(string | undefined)[][]> => (await m.full(flat)).entries.filter((e) => e.what === "Net").map((e) => [e.date, e.next]);
+  let net: string;
+  beforeEach(async () => {
+    await bothHave();
+    for (const m of [asha, ben]) m.groups.show(flat);
+    net = (await asha.here("sharedcosts.cost.add.v1", { group: flat, what: "Net", amount: 60, date: "2026-10-31", paidBy: "Asha", monthly: true })).entry.id;
+    await until(async () => (await months(ben)).length === 1);
+  });
+
+  it("can be added by anyone in the group, and is written down as theirs", async () => {
+    expect(await months(ben)).toEqual([["2026-10-31", "2026-11-30"]]);
+    ben.did.length = 0;
+    const { entry, undo } = await ben.here("sharedcosts.cost.again.v1", { id: net });
+    await until(async () => (await months(asha)).length === 2);
+    expect(await months(asha)).toEqual([["2026-11-30", "2026-12-31"], ["2026-10-31", undefined]]);
+    expect((await asha.full(flat)).entries.find((e) => e.id === entry.id)).toMatchObject({ addedBy: "Ben", paid: [{ person: "Asha", amount: 60 }] });
+    expect(ben.did.map((d) => d.replace(`${flat} `, ""))).toEqual(["added a cost"]);
+    await ben.undo(undo);
+    await until(async () => (await months(asha)).length === 1);
+  });
+  it("is there once when two people add it at the same moment", async () => {
+    const both = await Promise.all([asha, ben].map((m) => said(m.here("sharedcosts.cost.again.v1", { id: net }).then(() => {}))));
+    expect(both.filter((x) => x === "it went through")).toHaveLength(1);
+    for (const m of [asha, ben]) await until(async () => (await months(m)).length === 2);
+    expect((await asha.full(flat)).entries).toHaveLength(3);
+  });
+  it("goes on coming when the group is no longer shared", async () => {
+    await asha.groups.stop(flat);
+    expect(await months(asha)).toEqual([["2026-10-31", "2026-11-30"]]);
+    await asha.run("sharedcosts.cost.again.v1", { id: net });
+    expect(await months(asha)).toEqual([["2026-11-30", "2026-12-31"], ["2026-10-31", undefined]]);
+  });
+});
+
 describe("the list of groups", () => {
   it("has a teammate's change to a group that is not on screen, right away", async () => {
     await bothHave();

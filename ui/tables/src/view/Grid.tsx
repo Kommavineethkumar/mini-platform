@@ -17,6 +17,8 @@ export interface GridHandle {
   /** Slides sideways until this column is in sight. The cell the person is on stays the one it was. */
   show(col: number): void;
   focus(): void;
+  /** Puts the person in a heading, to give the column a name. */
+  name(col: number): void;
 }
 export interface GridCell { row: number; col: number; text: string }
 /** How far the table is scrolled, in px. */
@@ -38,6 +40,12 @@ export interface GridProps {
   /** Several cells changed at once: pasted, or cleared together. Left out: only one cell at a time changes, through `onEdit`. */
   onEdits?: (cells: GridCell[]) => void;
   onAddRow?: () => void;
+  /** Left out: the columns keep their names. */
+  onRename?: (col: number, name: string) => void;
+  /** An empty column at the end was asked for. With it, cells pasted past the last column are handed over too. */
+  onAddColumn?: () => void;
+  /** The menu of some rows was asked for, at a place in the window: the ones that are selected, `row` among them. */
+  onRows?: (rows: number[], row: number, at: { x: number; y: number }) => void;
   /** The heading's own menu was asked for. `anchor` is what to open it under. */
   onColumn?: (col: number, anchor: HTMLElement) => void;
   gridRef?: { current: GridHandle | null };
@@ -47,6 +55,8 @@ export interface GridProps {
   /** The widths the person gave the columns, by column. Left out: they last as long as the table is on the page. */
   widths?: readonly (number | undefined)[];
   onWidths?: (widths: (number | undefined)[]) => void;
+  /** No column is narrower than this by itself: a table that is only being filled has nothing to be measured by. */
+  roomy?: number;
 }
 
 /** A place in the grid: `v` counts the rows as shown, from 0, and -1 is the heading row. */
@@ -56,6 +66,8 @@ interface Held { sig: readonly unknown[]; node: VNode }
 
 /** Rows drawn beyond each edge, and how far a scroll goes before the drawn rows are worked out again. */
 const OVER = 8, STEP = 4;
+/** The button for one more column. */
+const PLUS = 34;
 /** Room under the last row, for scroll bars that lie over the table. */
 const END = 12;
 /** Copying more than this would hold the page still for seconds. */
@@ -81,9 +93,9 @@ function penFor(el: HTMLElement | null): Pen {
 }
 
 /** What a row draws: one element per cell in sight, and no more, for that is what scrolling costs. Rows are kept and drawn again only when something in them changed. */
-function Row({ id, sheet, row, v, cols, pin, before, edges, on, sel, lit, pattern }: {
+function Row({ id, sheet, row, v, cols, pin, before, edges, on, sel, lit, pattern, menu }: {
   id: string; sheet: Sheet | FileSheet; row: number; v: number; cols: readonly number[]; pin: boolean; before: number; edges: readonly number[];
-  on: number; sel: readonly [number, number] | null; lit: boolean; pattern: RegExp | null;
+  on: number; sel: readonly [number, number] | null; lit: boolean; pattern: RegExp | null; menu: boolean;
 }) {
   const cell = (c: number) => {
     const text = sheet.text(row, c), number = sheet.columns[c]?.kind === "number", picked = !!sel && c >= sel[0] && c <= sel[1];
@@ -97,7 +109,7 @@ function Row({ id, sheet, row, v, cols, pin, before, edges, on, sel, lit, patter
   };
   return (
     <>
-      <span class="tb-num" role="rowheader" aria-colindex={1}>{lit && <span class="tb-lit" aria-hidden="true" />}{digits.format(row + 1)}{lit && <span class="sr-only">, in the answer</span>}</span>
+      <span class="tb-num" role="rowheader" aria-colindex={1}>{lit && <span class="tb-lit" aria-hidden="true" />}{menu && <button type="button" class="tb-rows" tabIndex={-1} data-rows aria-haspopup="menu" aria-label={`More for row ${digits.format(row + 1)}`}><Icon name="more" size={14} /></button>}{digits.format(row + 1)}{lit && <span class="sr-only">, in the answer</span>}</span>
       {pin && cell(0)}
       <span role="presentation" class="tb-gap" style={{ width: before }} />
       {cols.map(cell)}
@@ -122,19 +134,23 @@ export function Grid(props: GridProps) {
   const tip = useRef<{ v: number; c: number; text: string } | null>(null), tipTimer = useRef(0);
   const reading = useRef(false);
   const flash = useRef(-1);
+  /** The heading that is being given a name, and the key that began it. */
+  const naming = useRef<{ c: number; first: string; /** Where a run of names began: the rows are begun there. */ run: number } | null>(null), nameField = useRef<HTMLInputElement>(null);
   const box = useRef({ w: 0, h: 0, row: 28, left: 0 }), tall = useRef<Tall>({ top: 0, off: 0 });
   const held = useRef(new Map<number, Held>()), line = useRef<number[]>([]);
 
   const count = rows.length, nCols = sheet.columns.length, rowH = box.current.row, HEAD = rowH + 4;
-  const gut = Math.max(44, String(sheet.rows).length * 8 + 26);
+  const gut = Math.max(44, String(sheet.rows).length * 8 + 26) + (props.onRows ? 6 : 0);
 
   // ------------------------------------------------------------------ widths: worked out from what is in the columns, then the person's own
   const hand = useRef<(number | undefined)[]>([...(props.widths ?? [])]);
   const shape = `${name}\u0001${sheet.columns.map((c) => `${c.name}\u0002${c.kind}`).join("\u0001")}`;
-  const lastShape = useRef(shape);
-  if (lastShape.current !== shape) { lastShape.current = shape; hand.current = []; at.current = anchor.current = { v: 0, c: 0 }; touched.current = false; typing.current = null; }
+  const last = useRef({ name, n: nCols });
+  if (last.current.name !== name) { last.current = { name, n: nCols }; hand.current = []; at.current = anchor.current = { v: 0, c: 0 }; touched.current = false; typing.current = null; naming.current = null; }
+  // A column came or went: the person stays where they are, and the widths they gave come from the app, which knows which one it was.
+  else if (last.current.n !== nCols) { last.current.n = nCols; hand.current = [...(props.widths ?? [])]; const c = Math.max(0, Math.min(at.current.c, nCols - 1)); at.current = { v: at.current.v, c }; anchor.current = { v: at.current.v, c }; }
   // Once more when it is on the page, for only then is its font known. Not for every new cell: columns that move while someone types are worse than a cell that is cut.
-  const want = useMemo(() => { const pen = penFor(root.current), some = sampleRows(sheet.rows); return sheet.columns.map((_, c) => wantWidth(sheet, c, pen, some)); }, [shape, box.current.row, box.current.w > 0]);
+  const want = useMemo(() => { const pen = penFor(root.current), some = sampleRows(sheet.rows); return sheet.columns.map((_, c) => Math.max(props.roomy ?? 0, wantWidth(sheet, c, pen, some))); }, [shape, box.current.row, box.current.w > 0]);
   const handed = hand.current.join();
   const edges = useMemo(() => edgesOf(fitWidths(want, hand.current, Math.max(0, box.current.w - gut - 2))), [want, handed, box.current.w, gut]);
   const wide = edges[nCols] ?? 0, first = edges[1] ?? 0;
@@ -227,7 +243,7 @@ export function Grid(props: GridProps) {
     const lines = pasted(text), { v1, c1 } = range(), cells: GridCell[] = [];
     lines.forEach((line, i) => { line.forEach((value, k) => {
       const row = rows[v1 + i] ?? (now.current.onAddRow ? sheet.rows + v1 + i - rows.length : -1), col = c1 + k;
-      if (row >= 0 && col < nCols && formulaAt(sheet, row, col) === null) cells.push({ row, col, text: value });
+      if (row >= 0 && (col < nCols || (now.current.onAddColumn && value.trim())) && formulaAt(sheet, row, col) === null) cells.push({ row, col, text: value });
     }); });
     if (!cells.length) { if (lines[0]?.length) refuse(); return; }
     if (cells.length === 1 && cells[0]) now.current.onEdit?.(cells[0].row, cells[0].col, cells[0].text);
@@ -315,13 +331,60 @@ export function Grid(props: GridProps) {
       },
       show: (col) => { if (col >= 0 && col < nCols) reveal({ v: -1, c: col }); },
       focus: () => root.current?.focus({ preventScroll: true }),
+      name: (col) => { if (now.current.onRename && col >= 0 && col < nCols) startName(col); },
     };
     return () => { ref.current = null; };
   });
 
   // ------------------------------------------------------------------ keys
   const nextSort = (c: number): RowSort | null => (sort?.column !== c ? { column: c, down: false } : sort.down ? null : { column: c, down: true });
-  const pressHead = (c: number) => { endEdit(true); now.current.onSort(nextSort(c)); };
+  const startName = (c: number, first = "", run = c) => {
+    endEdit(true);
+    at.current = anchor.current = { v: -1, c }; touched.current = true; naming.current = { c, first, run };
+    reveal(at.current);
+    paint(0);
+  };
+  // Once the field is on the page, and again when the next heading's turn comes.
+  const named = naming.current;
+  useLayoutEffect(() => {
+    const el = nameField.current;
+    if (!named || !el) return;
+    const col = sheet.columns[named.c];
+    el.value = named.first || (col?.unnamed ? "" : col?.name ?? "");
+    el.focus({ preventScroll: true });
+    if (named.first) el.setSelectionRange(1, 1); else el.select();
+  }, [named]);
+  const endName = (keep: boolean, then?: "next" | "back" | "down" | "stay") => {
+    const n = naming.current, text = nameField.current?.value.replace(/\s+/g, " ").trim() ?? "";
+    if (!n) return;
+    naming.current = null;
+    if (keep && text && text !== sheet.columns[n.c]?.name) now.current.onRename?.(n.c, text);
+    const to = then === "back" ? n.c - 1 : n.c + 1;
+    if ((then === "next" || then === "back") && to >= 0 && to < nCols) { startName(to, "", n.run); return; }
+    if (then) { root.current?.focus({ preventScroll: true }); if (then === "stay") go({ v: -1, c: n.c }); else go({ v: 0, c: n.run }); } else paint(0);
+  };
+  const onName = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); endName(false, "stay"); }
+    // In a new table Enter goes on to the next heading that waits for a name, and then to the rows.
+    else if (e.key === "Enter") { e.preventDefault(); endName(true, sheet.columns[naming.current?.c ?? 0]?.unnamed && sheet.columns[(naming.current?.c ?? 0) + 1]?.unnamed ? "next" : "down"); }
+    else if (e.key === "Tab") { e.preventDefault(); endName(true, e.shiftKey ? "back" : "next"); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); endName(true, "down"); }
+  };
+  const pressHead = (c: number) => {
+    // There is nothing to put in order by a column that waits for its name.
+    if (sheet.columns[c]?.unnamed && now.current.onRename) { startName(c); return; } endEdit(true); now.current.onSort(nextSort(c)); };
+  /** The rows a menu is about: those selected with `v`, or that one alone. */
+  const openRows = (v: number, x: number, y: number) => {
+    if (!now.current.onRows || rows[v] === undefined) return;
+    endEdit(true);
+    const { v1, v2 } = range(), inside = touched.current && v >= v1 && v <= v2;
+    if (!inside) { anchor.current = { v, c: nCols - 1 }; at.current = { v, c: 0 }; touched.current = true; }
+    root.current?.focus({ preventScroll: true });
+    paint(0);
+    now.current.onRows(rows.slice(inside ? v1 : v, (inside ? v2 : v) + 1), rows[v] ?? 0, { x, y });
+  };
   const openColumn = (c: number) => {
     const el = root.current?.querySelector<HTMLElement>(`.tb-head [data-c="${c}"]`);
     if (!el || !now.current.onColumn) return;
@@ -365,14 +428,21 @@ export function Grid(props: GridProps) {
     else if (k === "Home" || k === "End") { hold(); go(k === "Home" ? { v: mod ? 0 : p.v, c: 0 } : { v: mod ? end : p.v, c: last }, e.shiftKey); }
     else if (k === "PageDown" || k === "PageUp") { hold(); go({ v: clamp(p.v + (k === "PageDown" ? page : -page), 0, end), c: p.c }, e.shiftKey); }
     else if (mod && !e.altKey && !e.shiftKey && k.toLowerCase() === "a") { hold(); take({ v: 0, c: 0 }, { v: end, c: last }); }
-    else if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) { hold(); openColumn(p.c); }
+    else if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) {
+      hold();
+      const el = p.v >= 0 && now.current.onRows ? root.current?.querySelector(`[data-v="${p.v}"] [data-c="${p.c}"]`)?.getBoundingClientRect() : null;
+      if (el) openRows(p.v, el.left + 4, el.bottom + 2); else openColumn(p.c);
+    }
     else if (mod) return;
     else if (k === "Escape") {
       if (anchor.current.v !== p.v || anchor.current.c !== p.c) { hold(); go(p); }
       else if (reading.current) { hold(); reading.current = false; paint(0); }
       leaving.current = true;
     }
-    else if (p.v < 0) { if (k === "Enter" || k === " ") { hold(); pressHead(p.c); } }
+    else if (p.v < 0) {
+      if (k === "Enter" || k === " ") { hold(); pressHead(p.c); }
+      else if (now.current.onRename && (k === "F2" || (k.length === 1 && !e.altKey))) { hold(); startName(p.c, k === "F2" ? "" : k); }
+    }
     else if (k === " ") { hold(); reading.current = !reading.current; touched.current = true; paint(0); }
     else if (k === "Enter" && run.current !== null) { hold(); const c = run.current; run.current = null; go({ v: p.v + 1, c }); }
     else if ((k === "Enter" && !e.shiftKey) || k === "F2") { hold(); if (now.current.onEdit) startEdit(false); else { reading.current = !reading.current; paint(0); } }
@@ -406,7 +476,7 @@ export function Grid(props: GridProps) {
   };
   const onDown = (e: PointerEvent) => {
     const el = e.target as Element;
-    if (el === area.current) return;
+    if (el === area.current || el === nameField.current) return;
     const grip = el.closest(".tb-grip");
     if (grip && e.button === 0) {
       e.preventDefault();
@@ -435,7 +505,9 @@ export function Grid(props: GridProps) {
     const el = e.target as Element, head = el.closest("button[data-head]"), menu = el.closest("button[data-menu]");
     if (head) { pressHead(Number(head.getAttribute("data-head"))); root.current?.focus({ preventScroll: true }); return; }
     if (menu) { openColumn(Number(menu.getAttribute("data-menu"))); return; }
-    if ((e as PointerEvent).pointerType !== "touch" || el.closest("button, textarea, .tb-grip")) return;
+    const more = el.closest("button[data-rows]");
+    if (more) { const r = more.getBoundingClientRect(); openRows(Number(more.closest("[data-v]")?.getAttribute("data-v")), r.left, r.bottom + 4); return; }
+    if ((e as PointerEvent).pointerType !== "touch" || el.closest("button, input, textarea, .tb-grip")) return;
     const p = hit(e.clientX, e.clientY), again = touched.current && el.closest("[data-v] [data-c]") && p.v === at.current.v && p.c === at.current.c;
     endEdit(true);
     // A second tap on the same cell opens it.
@@ -460,19 +532,19 @@ export function Grid(props: GridProps) {
   const { v1, v2, c1, c2, slots } = spanOf(), across = `${c1} ${c2}`;
   const cols = useMemo(() => Array.from({ length: Math.max(0, c2 - c1 + 1) }, (_, i) => c1 + i), [across]);
   const pattern = useMemo(() => wordsPattern(words), [words]);
-  const off = tall.current.off, before = (edges[c1] ?? 0) - (pin ? first : 0), full = gut + wide + 14;
+  const off = tall.current.off, before = (edges[c1] ?? 0) - (pin ? first : 0), full = gut + wide + (props.onAddColumn ? PLUS + 6 : 14);
   const a = at.current, sel = range(), several = sel.v2 > sel.v1 || sel.c2 > sel.c1, e = typing.current;
 
   const old = held.current, next = new Map<number, Held>();
   for (let v = v1; v < v2; v++) {
     const row = rows[v];
     if (row === undefined) continue;
-    const inSel = touched.current && several && v >= sel.v1 && v <= sel.v2, on = touched.current && a.v === v ? a.c : -1, isLit = !!lit?.has(row), top = HEAD + v * rowH - off;
+    const inSel = touched.current && several && v >= sel.v1 && v <= sel.v2, on = touched.current && a.v === v ? a.c : -1, isLit = !!lit?.has(row), menu = !!props.onRows && on >= 0, top = HEAD + v * rowH - off;
     const sig = [sheet, row, v, cols, pin, before, edges, top, on, inSel, inSel ? sel.c1 : 0, inSel ? sel.c2 : 0, isLit, pattern, rowH, full, flash.current === v];
     const slot = v % slots, kept = old.get(slot);
     const keep = kept && same(kept.sig, sig) ? kept : { sig, node: (
       <div key={slot} class={`tb-row${isLit ? " lit" : ""}${flash.current === v ? " found" : ""}`} role="row" aria-rowindex={v + 2} data-v={v} style={{ top, height: rowH, width: full }}>
-        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pin={pin} before={before} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} />
+        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pin={pin} before={before} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} menu={menu} />
       </div>
     ) as VNode };
     next.set(slot, keep);
@@ -490,11 +562,12 @@ export function Grid(props: GridProps) {
     return (
       <span key={c} id={`${id}--1-${c}`} role="columnheader" aria-colindex={c + 2} aria-sort={s === 1 ? "ascending" : s === -1 ? "descending" : "none"} data-c={c}
         class={`tb-cell${col?.kind === "number" ? " n" : ""}${pin && c === 0 ? " pin" : ""}${on ? " on" : ""}${s ? " sorted" : ""}${inside || (touched.current && a.c === c) ? " in" : ""}`} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0) }}>
-        <button type="button" class="tb-sort" tabIndex={-1} data-head={c} title={`${col?.name ?? ""}\n${to ? sortWords(col, to.down) : "Back to the order of the file"}`}>
+        {naming.current?.c === c ? <input ref={nameField} class="tb-name" type="text" aria-label="Name of the column" placeholder={col?.unnamed ? "Name" : undefined} maxLength={200} spellcheck={false} autoComplete="off" onKeyDown={onName} onBlur={() => endName(true)} /> : <>
+        <button type="button" class={`tb-sort${col?.unnamed ? " tb-unnamed" : ""}`} tabIndex={-1} data-head={c} title={col?.unnamed ? "Give this column a name" : `${col?.name ?? ""}\n${to ? sortWords(col, to.down) : "Back to the order of the file"}`}>
           <span class="tb-tx">{col?.name}</span>
           {s !== 0 && <Icon name={s === 1 ? "up" : "down"} size={12} />}
         </button>
-        {props.onColumn && <button type="button" class="tb-menu" tabIndex={-1} data-menu={c} aria-haspopup="menu" aria-label={`More for ${col?.name ?? "this column"}`}><Icon name="more" size={14} /></button>}
+        {props.onColumn && <button type="button" class="tb-menu" tabIndex={-1} data-menu={c} aria-haspopup="menu" aria-label={`More for ${col?.name ?? "this column"}`}><Icon name="more" size={14} /></button>}</>}
         <span class="tb-grip" data-grip={c} aria-hidden="true" />
       </span>
     );
@@ -510,15 +583,16 @@ export function Grid(props: GridProps) {
         aria-rowcount={count + 1 + (onAddRow ? 1 : 0)} aria-colcount={nCols + 1} aria-activedescendant={!e && touched.current && activeDrawn ? `${id}-${a.v}-${a.c}` : undefined}
         onKeyDown={onKey} onScroll={onScroll} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onClick={onClick} onDblClick={onDouble}
         onFocus={(ev) => { if (ev.target === root.current && !touched.current) { touched.current = true; if (count && a.v < 0) at.current = anchor.current = { v: 0, c: 0 }; paint(0); } }}
-        onContextMenu={(ev) => { const h = (ev.target as Element).closest(".tb-head [data-c]"); if (h && props.onColumn) { ev.preventDefault(); openColumn(Number(h.getAttribute("data-c"))); } }}
-        onCopy={(ev) => { const out = e ? null : copied(); if (!out || !ev.clipboardData) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", out.text); ev.clipboardData.setData("text/html", out.html); }}
-        onPaste={(ev) => { if (e || !props.onEdit || !ev.clipboardData || at.current.v < 0) return; ev.preventDefault(); paste(ev.clipboardData.getData("text/plain")); }}>
+        onContextMenu={(ev) => { const el = ev.target as Element, h = el.closest(".tb-head [data-c]"), r = el.closest("[data-v]"); if (r && props.onRows && !el.closest("textarea")) { ev.preventDefault(); openRows(Number(r.getAttribute("data-v")), ev.clientX, ev.clientY); return; } if (h && props.onColumn) { ev.preventDefault(); openColumn(Number(h.getAttribute("data-c"))); } }}
+        onCopy={(ev) => { const out = e || naming.current ? null : copied(); if (!out || !ev.clipboardData) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", out.text); ev.clipboardData.setData("text/html", out.html); }}
+        onPaste={(ev) => { if (e || naming.current || !props.onEdit || !ev.clipboardData || at.current.v < 0) return; ev.preventDefault(); paste(ev.clipboardData.getData("text/plain")); }}>
         <div class="tb-in" role="presentation" style={{ width: full, height: Math.min(real, 15_000_000) }}>
           <div class="tb-head" role="row" aria-rowindex={1} style={{ width: full }}>
             <span class="tb-corner" role="columnheader" aria-colindex={1} aria-label="Row number" title="Select everything" />
             {pin && heading(0)}
             <span role="presentation" class="tb-gap" style={{ width: before }} />
             {cols.map(heading)}
+            {props.onAddColumn && c2 >= nCols - 1 && <span role="presentation" class="tb-addcol" style={{ width: PLUS }}><button type="button" tabIndex={-1} aria-label="Add a column" title="Add a column" onClick={() => { endEdit(true); now.current.onAddColumn?.(); }}><Icon name="plus" size={14} /></button></span>}
           </div>
           <div role="rowgroup" class="tb-body">{drawn}</div>
           {onAddRow && (
@@ -536,7 +610,7 @@ export function Grid(props: GridProps) {
       </div>
       <CellReader sheet={sheet} rows={rows} at={touched.current && a.v >= 0 && count ? a : null} range={several && touched.current ? sel : null} open={reading.current}
         formula={a.v >= 0 && rows[a.v] !== undefined ? formulaAt(sheet, rows[a.v] ?? 0, a.c) : null} onOpen={(open) => { reading.current = open; paint(0); root.current?.focus({ preventScroll: true }); }} />
-      <span id={`${id}-how`} class="sr-only">{props.onEdit ? "Arrow keys move. Enter changes a cell, Space reads all of it. Press Escape and then Tab to leave the table." : "Arrow keys move, and Space reads all of a cell."}</span>
+      <span id={`${id}-how`} class="sr-only">{props.onEdit ? "Arrow keys move. Enter changes a cell, Space reads all of it, Shift and F10 open a menu. Press Escape and then Tab to leave the table." : "Arrow keys move, and Space reads all of a cell."}</span>
       <span class="sr-only" role="status">{bubble?.text}</span>
     </div>
   );

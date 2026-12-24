@@ -389,7 +389,7 @@ impl Native {
         }
         if let Some(m) = &self.menubar {
             let _ = m.view.evaluate_script(&self.menubar_shown(m.shown));
-            let _ = m.view.evaluate_script(&scripts::menubar_pictures_script(crate::screen_picture::offered()));
+            let _ = m.view.evaluate_script(&scripts::menubar_pictures_script(self.pictures_offered()));
             match self.glance.latest() {
                 Some(model) => {
                     let _ = m.view.evaluate_script(&scripts::glance_script(model));
@@ -734,6 +734,19 @@ impl Native {
             state.placed.and_then(|at| crate::window_state::kept_rect(at, (MENUBAR_W, height), &work_areas(target)))
         } else {
             state.at.map(|(anchor, work_area)| crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, height))
+        }
+    }
+
+    /// Which pictures of the screen the menu bar window's box may ask for now.
+    pub fn pictures_offered(&self) -> &'static [crate::screen_picture::Want] {
+        crate::screen_picture::offered(self.picture_lab)
+    }
+
+    /// The switch in Labs moved, or the main window says how it stands: the box offers what goes with it at once.
+    pub fn set_picture_lab(&mut self, on: bool) {
+        self.picture_lab = on;
+        if let Some(m) = &self.menubar {
+            let _ = m.view.evaluate_script(&scripts::menubar_pictures_script(self.pictures_offered()));
         }
     }
 

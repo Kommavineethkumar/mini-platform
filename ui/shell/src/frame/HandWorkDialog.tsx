@@ -6,7 +6,7 @@ import { Button, Checkbox, Dialog, Empty, ErrorNote, Select, Skeleton, TextArea 
 import type { CollabScope } from "@mini/types";
 import { GROUPS, WORDS_MAX, cleanNote, countOf, countWords, stayedWords, workOf, type Who } from "../state/handWork";
 import { canTakeBack, handWork, readWork, undoHand, type Work } from "../state/handWorkDo";
-import { closeHand, handSheet } from "../state/handWorkStore";
+import { closeHand, handSheet, lookLeft, workLeft } from "../state/handWorkStore";
 import { STARTER_APPS } from "../state/starterApps";
 import { placeName, placeWord, starterAppHere } from "../state/starters";
 import { dayFromKey } from "../state/starterSets";
@@ -14,17 +14,17 @@ import { toast } from "../state/store";
 import "./handWork.css";
 
 export function HandWorkDialog() {
-  const scope = handSheet.value;
-  return scope?.self ? <Hand key={scope.key} scope={scope} me={{ id: scope.self.id, name: scope.self.name }} /> : null;
+  const it = handSheet.value, self = it?.scope.self;
+  return it && self ? <Hand key={it.scope.key} scope={it.scope} whose={it.from ?? self.id} me={{ id: self.id, name: self.name }} /> : null;
 }
 
 const day = (key: string): string => { const at = dayFromKey(key); return at ? new Date(at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) : key; };
 const isAre = (n: number): string => (n === 1 ? "is" : "are");
 
-function Hand({ scope, me }: { scope: CollabScope; me: Who }) {
+function Hand({ scope, me, whose }: { scope: CollabScope; me: Who; whose: string }) {
   const place = placeName(scope), word = placeWord(scope);
   const [read, setRead] = useState<Work | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0);
-  const [fromId, setFrom] = useState(me.id), [toId, setTo] = useState(""), [off, setOff] = useState<ReadonlySet<string>>(new Set()), [words, setWords] = useState("");
+  const [fromId, setFrom] = useState(whose), [toId, setTo] = useState(""), [off, setOff] = useState<ReadonlySet<string>>(new Set()), [words, setWords] = useState("");
   const [busy, setBusy] = useState(false), [done, setDone] = useState(0), [error, setError] = useState<string | undefined>();
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -49,6 +49,7 @@ function Hand({ scope, me }: { scope: CollabScope; me: Who }) {
       const untold = !self && !gave.told ? ` Mini could not leave your note for ${to.name}, so tell them yourself.` : "", whom = self ? "you" : to.name;
       const undo = canTakeBack(scope, gave) ? { action: "Undo", undo: true, onAction: () => { void undoHand(scope, gave); } } : {};
       toast(`${countWords(moved)} ${isAre(n)} with ${whom} now.${untold}`, { ...undo, ...(untold ? { icon: "warn", ttl: 10_000 } : {}) });
+      if (workLeft.peek()) void lookLeft(true);
       if (!gave.stayed.length) { if (live.current) closeHand(); return; }
       const why = `${n} of ${chosen.length} ${isAre(n)} with ${whom} now. ${stayedWords(gave.stayed)}`;
       if (!live.current) { toast(why, { icon: "warn", ttl: 10_000 }); return; }
@@ -62,7 +63,7 @@ function Hand({ scope, me }: { scope: CollabScope; me: Who }) {
   };
 
   return (
-    <Dialog class="hand-work" title={mine ? `Hand over your work in ${place}` : `Hand over what ${from.name || "someone who left"} was doing in ${place}`} sub="Going away, or moving to something else? One teammate takes on what you choose, and finds it on Home." width={560} onClose={busy ? undefined : closeHand} footer={<>
+    <Dialog class="hand-work" title={!read && whose !== me.id ? `Hand over work in ${place}` : mine ? `Hand over your work in ${place}` : `Hand over what ${from.name || "someone who left"} was doing in ${place}`} sub="Going away, or moving to something else? One teammate takes on what you choose, and finds it on Home." width={560} onClose={busy ? undefined : closeHand} footer={<>
       <Button onClick={closeHand} disabled={busy}>{read && !all.length ? "Close" : "Cancel"}</Button>
       {read && !!all.length && !!takers.length && <Button kind="primary" onClick={() => void give()} disabled={busy || !to || !chosen.length}>
         {busy ? `Handing over ${Math.min(done + 1, chosen.length)} of ${chosen.length}…` : !chosen.length ? "Hand over" : self ? `Take on ${what}` : `Hand over ${what}`}

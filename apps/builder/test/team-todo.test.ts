@@ -12,6 +12,8 @@ const made = async (...asks: string[]) => {
   for (const [i, ask] of asks.entries()) app = await commit(app, { ...(i ? {} : { header: { name: "List", description: "", icon: "", permissions: [] } }), html: `<!doctype html><html><body>${i}</body></html>`, ask, status: "done", at: i + 1 });
   return app;
 };
+/** A version as the team has it: its number, and the page it was. */
+const at = (app: AppDraft | undefined, number: number) => ({ number, version: app?.turns[number - 1]?.sha ?? "" });
 const title = say("a", "Bigger title.", { part: { label: "Heading", path: "h1" } }), sort = say("b", "Sort it\nby name"), due = say("c", "Add a due date");
 
 describe("changing what the team asked for", () => {
@@ -25,15 +27,20 @@ describe("changing what the team asked for", () => {
   });
   it("knows the comments that were asked for since a version, by their own words", async () => {
     const all = [title, sort, due], app = await made("A list", changeAsk([title, sort]), "Add a due date");
-    expect([...askedSince(app, 1, all)]).toEqual(["a", "b", "c"]);
-    expect([...askedSince(app, 2, all)]).toEqual(["c"]);
-    expect([...askedSince(app && undo(app), 1, all)]).toEqual(["a", "b"]);
-    expect([...askedSince(app, 3, all)]).toEqual([]); expect([...askedSince(undefined, 1, all)]).toEqual([]);
+    expect([...askedSince(app, at(app, 1), all)]).toEqual(["a", "b", "c"]);
+    expect([...askedSince(app, at(app, 2), all)]).toEqual(["c"]);
+    expect([...askedSince(app && undo(app), at(app, 1), all)]).toEqual(["a", "b"]);
+    expect([...askedSince(app, at(app, 3), all)]).toEqual([]); expect([...askedSince(undefined, at(app, 1), all)]).toEqual([]);
     // Words that only hold a comment's are another ask.
-    expect([...askedSince(await made("A list", "Don't add a due date"), 1, all)]).toEqual([]);
+    const not = await made("A list", "Don't add a due date");
+    expect([...askedSince(not, at(not, 1), all)]).toEqual([]);
+    // Version 2 was undone, and what is version 2 now was asked for after it.
+    const again = app && await commit({ ...app, head: 0 }, { html: "<!doctype html><html><body>again</body></html>", ask: "Add a due date", status: "done", at: 9 });
+    expect([...askedSince(again, at(app, 2), all)]).toEqual(["c"]);
   });
   it("says what is new without the line that starts a list", async () => {
     expect(askLineOf(changeAsk([title, sort]))).toBe("On “Heading”: Bigger title; Sort it by name");
-    expect(newSince(await made("A list", changeAsk([title, sort]), "Blue buttons."), 1)).toBe("On “Heading”: Bigger title; Sort it by name; Blue buttons");
+    const app = await made("A list", changeAsk([title, sort]), "Blue buttons.");
+    expect(newSince(app, at(app, 1))).toBe("On “Heading”: Bigger title; Sort it by name; Blue buttons");
   });
 });

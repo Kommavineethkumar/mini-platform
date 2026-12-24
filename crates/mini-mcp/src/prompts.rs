@@ -29,7 +29,7 @@ const PROMPTS: &[Prompt] = &[
         description: "What your team did in the workspace or project you have open in Mini, with where each thing is from.",
         args: &[Arg { name: "since", title: "Since when", description: "For example: yesterday at 5 pm, or Monday. The last day when you leave it out.", required: false }],
         actions: &["platform.team.recap.v1"],
-        text: "Tell me what my team did in Mini while I was away{since}. Call {0}. Start with what waits for me (handed to me, sent to me, asked of me), then the rest in a few lines. Name the item or task behind each thing, say from when it is, and pass on what `gaps` says is not known. Do not answer or change anything for me; offer it instead.",
+        text: "Tell me what my team did in Mini while I was away{since}. Call {0}. Start with what waits for me (handed to me, sent to me, asked of me), then what was decided, then the rest in a few lines. Name the item or task behind each thing, say from when it is, and pass on what `gaps` says is not known. Do not answer or change anything for me; offer it instead.",
     },
     Prompt {
         name: "who_is_here",
@@ -54,6 +54,17 @@ const PROMPTS: &[Prompt] = &[
         args: &[Arg { name: "about", title: "About what", description: "For example: the launch date.", required: true }],
         actions: &["platform.team.search.v1", "platform.team.discussion.read.v1"],
         text: "Find what my team decided or said in Mini about this.\nAbout: {about}\nCall {0} with one to three words a teammate would have written, and again with other words when little comes back. Read around a message with {1} when it does not say enough by itself. Start with what was decided, in one line, with who said it, when, and the item's link. Say whether it was marked as decided or only said, and whether anything newer goes against it. If nothing was decided, say so and give what was said last. Pass on what `gaps` says was not searched.",
+    },
+    Prompt {
+        name: "note_decision",
+        title: "Note a decision",
+        description: "Puts what was decided at the top of an item's discussion, for your team to find. Mini asks you before they see it.",
+        args: &[
+            Arg { name: "item", title: "Item", description: "What it is about: the name of a board, a file or a list, or \"this\" for what is open in Mini.", required: true },
+            Arg { name: "decision", title: "Decision", description: "What was decided. When you leave it out, it is taken from this conversation.", required: false },
+        ],
+        actions: &["platform.team.items.v1", "platform.team.discussion.decide.v1"],
+        text: "Note for my team in Mini what was decided.\nItem: {item}\nDecision: {decision}\nFind the item with {0}; when I say \"this\", call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. If its `decided` says this already, tell me and stop; if something there goes against it, tell me before you go on. If I gave no decision, take the one we came to in this conversation, in one line that a teammate understands without it; if we came to none, ask me. Then call {1} with the item's app, key and title as given there, and that line as text, without seq. Mini asks me before anyone sees it.",
     },
     Prompt {
         name: "with_teammate",

@@ -27,8 +27,8 @@ export const LAYOUTS: { id: SidebarLayout; label: string; hint: string; aka?: re
 ];
 /** Layouts behind a Labs switch: listed in the sidebar menu only while their lab is on (frame/Sidebar.tsx). */
 export const LAB_LAYOUTS: { id: SidebarLayout; label: string; hint: string; lab: "journal" | "tape" }[] = [
-  { id: "journal", label: "Journal", hint: "A diary of your day you can act on; drafts dissolve at midnight", lab: "journal" },
-  { id: "tape", label: "Tape", hint: "Your desk as a film: layout and addresses, never what was in the panes", lab: "tape" },
+  { id: "journal", label: "Journal", hint: "A diary of your day you can act on; drafts are deleted at midnight", lab: "journal" },
+  { id: "tape", label: "Desk history", hint: "Earlier moments of your desk: layout and addresses, never what was in the panes", lab: "tape" },
 ];
 export const isLayout = (v: unknown): v is SidebarLayout => LAYOUTS.some((layout) => layout.id === v) || LAB_LAYOUTS.some((layout) => layout.id === v);
 

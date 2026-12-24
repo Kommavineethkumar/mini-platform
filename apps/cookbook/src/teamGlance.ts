@@ -49,10 +49,10 @@ export const teamTonight = (c: Copy<DinnersValue>, today: string): WidgetItem[] 
   id: `team:${d.id}`, title: d.name, subtitle: [cooksText(d.cooks, c.me) || "Nobody cooks yet", eatsText(d, c.me), asOf(c.day, today)].filter(Boolean).join(" · "), icon: "users", open: open(d.dish ? `dinner:${d.id}` : "dinners"),
 }));
 
-/** "3 to buy in Studio", a line under the person's own list. */
+/** "3 to buy in Studio, as of 22 December", a line under the person's own list. */
 export function teamToBuy(c: Copy<SharedValue>, today: string) {
   const { left } = sharedOut(readShared(c.entries), c.me, today);
-  return left ? { text: `${left} to buy in ${c.name}`, open: open("shopping") } : undefined;
+  return left ? { text: [`${left} to buy in ${c.name}`, asOf(c.day, today)].filter(Boolean).join(", "), open: open("shopping") } : undefined;
 }
 
 export interface TeamDinner { date: string; when: string; name: string; servings?: number; minutes?: number; cooks: string[]; eatAlong: string[]; notThisTime: string[] }

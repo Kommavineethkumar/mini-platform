@@ -57,6 +57,19 @@ describe("page actions are not pages looked at", () => {
   });
 });
 
+describe("exploreCounts names what was read", () => {
+  const read = (id: string, action: string, input?: unknown): Step => ({ id, kind: "tool", action, title: action, status: "ok", startedAt: 1, endedAt: 2, input });
+  it("calls a note a note and a file a file", () => {
+    expect(exploreCounts([read("a", "notes.get.v1"), read("b", "notes.get.v1")])).toBe("2 notes");
+    expect(exploreCounts([read("a", "files.read.v1"), read("b", "notes.get.v1"), read("c", "editor.open.v1")])).toBe("2 files, 1 note");
+    expect(exploreCounts([read("a", "mcpish.read.v1", { path: "a.txt" })])).toBe("1 file");
+  });
+  it("never calls anything else a file", () => {
+    expect(exploreCounts([read("a", "notes.get.v1"), read("b", "notes.todos.open.v1")])).toBe("1 note, 1 other read");
+    expect(exploreCounts([read("a", "notes.todos.open.v1"), read("b", "mail.read.v1")])).toBe("2 reads");
+  });
+});
+
 describe("exploreCounts for recall tools", () => {
   const rd = (id: string, action: string): Step => ({ id, kind: "tool", name: action, action, title: action, status: "ok", startedAt: 0 }) as Step;
   it("says a page is opening until it is there, and only then that it was looked at", () => {
