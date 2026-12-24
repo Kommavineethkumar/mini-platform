@@ -23,6 +23,7 @@ import { FindBar } from "../find/FindBar";
 import { FoundMarks } from "../find/FoundMarks";
 import { useFind } from "../find/useFind";
 import { FormatBar } from "../format/FormatBar";
+import { useReword } from "../reword/useReword";
 import { ListKeys } from "../insert/ListKeys";
 import { QuickInsert } from "../insert/QuickInsert";
 import { RichPaste } from "../insert/RichPaste";
@@ -182,6 +183,7 @@ export function NoteEditor({
   const related = useLabSwitch("labsRelated");
   const noteTables = useLabSwitch("labsNoteTables");
   const format = useLabSwitch("labsFormat");
+  const reword = useReword({ taRef, text: draft, writing: writable && showWrite && !previewing, blocked: locked || readOnly || !!conflict, format, visit: shown.current.visit, announce });
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
   // The note's id while some of its to-dos are ticked and it can be changed here.
@@ -299,7 +301,8 @@ export function NoteEditor({
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <RichPaste taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && noteTables && <TableBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
-              {showWrite && format && <FormatBar taRef={taRef} text={draft} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
+              {showWrite && format && <FormatBar taRef={taRef} text={draft} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} more={reword.more} />}
+              {reword.view}
               {showWrite && <SourceBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} onOpen={openCited} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>

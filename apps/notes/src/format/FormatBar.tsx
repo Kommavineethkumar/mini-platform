@@ -41,6 +41,8 @@ function askedBy(e: KeyboardEvent): Does | null {
   return letter === "b" ? { mark: "bold" } : letter === "i" ? { mark: "italic" } : letter === "u" ? "link" : null;
 }
 
+/** A button of another feature for the chosen words, after the bar's own. */
+export interface MoreButton { label: string; icon: string; key?: string; onPress: () => void }
 export interface FormatBarProps {
   taRef: Ref<HTMLTextAreaElement | null>;
   /** The note's text: a change that came from somewhere else than typing moves the words too. */
@@ -49,11 +51,12 @@ export interface FormatBarProps {
   noteId: string | null;
   /** The text is not the person's to change now (view only, being deleted, or two versions to choose from). */
   blocked: boolean;
+  more?: readonly MoreButton[];
 }
 interface Asking { from: number; to: number; /** The words the link will be on. */ on: { from: number; to: number }; value: string; start: string; linked: boolean }
 interface Place { left: number; top: number; over: boolean }
 
-export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProps) {
+export function FormatBar({ taRef, text, notes, noteId, blocked, more }: FormatBarProps) {
   const [asking, setAsking] = useState<Asking | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; up: boolean } | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
@@ -256,6 +259,8 @@ export function FormatBar({ taRef, text, notes, noteId, blocked }: FormatBarProp
                     <Button size="sm" kind="ghost" class="format-turn" haspopup="menu" expanded={!!menu} onClick={openMenu}>Turn into<Icon name="down" size={12} /></Button>
                   </>
                 )}
+                {!!more?.length && <span class="format-rule" aria-hidden="true" />}
+                {more?.map((m) => <Button key={m.label} size="sm" kind="ghost" class="format-more" title={named(m.label, m.key)} onClick={m.onPress}><Icon name={m.icon} size={14} />{m.label}</Button>)}
               </>
             )}
           </div>
