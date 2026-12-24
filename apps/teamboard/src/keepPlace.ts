@@ -24,6 +24,8 @@ export function useKeepPlace(root: RefObject<HTMLElement>): void {
     const on = (e: FocusEvent) => {
       const t = e.target, box = root.current;
       if (!(t instanceof Element) || !box?.contains(t)) return;
+      // The bar of picked tasks and its menus look after the keyboard themselves.
+      if (t.closest(".sel-bar")) { last.current = null; return; }
       last.current = {
         el: t, column: t.closest(".col"),
         zone: t.closest(".quick") ? "add" : t.closest(".tb-filters, .tb-clear") ? "filters" : t.closest(".tb-nomatch") ? "no-match" : null,
