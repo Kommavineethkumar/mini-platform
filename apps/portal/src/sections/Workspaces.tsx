@@ -18,6 +18,7 @@ import { WorkOrderHistory } from "./WorkOrderHistory";
 import { MembershipEditor } from "./Memberships";
 import "./admin.css";
 import { openBoard } from "./Projects";
+import { isoDay, projectStanding } from "../projects";
 import type { Project, Workspace } from "../types";
 import { Panel, Rows } from "../moves";
 
@@ -124,7 +125,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
         {(items) => (
           <div class="adm-list-detail">
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
-            {(items.length >= FIND_FROM || q !== "") && <search class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Find a workspace or project" /></search>}
+            {(items.length >= FIND_FROM || q !== "") && <search class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Find a workspace or project" page /></search>}
             {found.length === 0 && <p class="muted" aria-live="polite" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>No workspace or project matches “{q.trim()}”.</p>}
             {/* One real button per workspace inside a list item: no clickable wrapper around it. */}
             <Rows keys={found.map((h) => h.ws.id)} class="portal-list gap" aria-label="Workspaces">
@@ -133,9 +134,9 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                   <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => { setMenu(null); setCreated(undefined); setSel(bare(w.id)); }}
                     style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                     <Tile icon="layers" size={28} />
-                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{w.name}</span>{project
+                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" title={`Short name used in links: ${w.slug}`} style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{displayNames.get(w.id) ?? w.name}</span>{project
                       ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>Project: {project}</span>
-                      : <span class="muted ell" title="Short name used in links" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.slug}</span>}</span>
+                      : w.description ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.description}</span> : null}</span>
                   </button>
                 </li>
               ))}
@@ -322,6 +323,8 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
   // Project homes resolve from this session's workspace tree. A listed project may arrive before that tree refreshes.
   const homes = new Set(s.org.workspaces?.find(w => bare(w.id) === workspace)?.projects?.map(p => bare(p.id)));
   const res = useResource(() => api.projects(workspace), [ws.id]);
+  const today = isoDay();
+  const standing = (p: Project) => projectStanding(p, today);
   const visible = res.data?.length === 0 && (res.loading || res.error)
     ? { ...res, data: undefined, loadedAt: undefined } : res;
   return (
@@ -332,13 +335,13 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
             <div key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
               <Tile icon="folder" size={26} />
               <div style={{ flex: "1 1 120px", minWidth: 0 }}>
-                <div class="ell" style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>
+                <div class="ell" title={`Short name used in links: ${p.slug}`} style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>
                   {homes.has(bare(p.id))
                     ? <button type="button" class="portal-linkbtn ell" style={{ maxWidth: "100%" }} aria-label={`Open ${p.name} project home in ${workspaceName}`}
                         onClick={() => s.go("projects", { workspace, project: bare(p.id) })}>{p.name}</button>
                     : p.name}
                 </div>
-                <div class="muted ell" title="Short name used in links" style={{ fontSize: "var(--fs-meta)" }}>{p.slug}</div>
+                {standing(p).text && <div class="muted ell" style={{ fontSize: "var(--fs-meta)", color: standing(p).late ? "var(--danger-ink)" : undefined }}>{standing(p).text}</div>}
               </div>
               <Button size="sm" kind="ghost" icon="kanban" onClick={() => openBoard(s, { workspaceId: bare(ws.id), projectId: bare(p.id) })}>Board</Button>
               <MoreMenu label={`More for ${p.name}`} items={[

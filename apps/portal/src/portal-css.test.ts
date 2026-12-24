@@ -13,6 +13,13 @@ it("sizes Portal buttons to the vision with named properties, not bare literals"
   expect(rule).toContain("font-weight: var(--pt-btn-weight)");
 });
 
+it("marks the chosen card and the open page with the neutral wash and ink, not with the accent", () => {
+  const card = css.match(/\.portal-cardbtn\[aria-current="true"\], [^{]*\{([^}]*)\}/)?.[1] ?? "";
+  expect(card).toContain("var(--sel)");
+  expect(card).not.toContain("--accent");
+  expect(css.match(/\.portal-shell > nav \.row\[aria-current="page"\] \{([^}]*)\}/)?.[1]).toContain("--accent-text: var(--ink)");
+});
+
 it("keeps primary and danger buttons borderless-looking", () => {
   expect(css).toMatch(/\.portal-page \.btn\.primary:not\(\.sm\):not\(\.lg\)[^{]*\{\s*border-color:\s*transparent/);
 });
@@ -100,4 +107,11 @@ it("shows the words under a progress bar, and draws no field inside a field", ()
   expect(worded).toContain("overflow: visible");
   const inner = css.match(/\.portal-shell :is\(\.msg-chips, \.net-search\) input, \.portal-shell #invite-emails\s*\{([^}]*)\}/)?.[1] ?? "";
   expect(inner).toContain("box-shadow: none");
+});
+
+it("lines up what sits side by side on Home and Overview", () => {
+  expect(css).toMatch(/\.portal-home-columns > section > :first-child \{ min-height: var\(--hit-sm\)/);
+  // Four counts in a narrow pane are two and two, not three and one.
+  const admin = readFileSync(new URL("./sections/admin.css", import.meta.url), "utf8");
+  expect(admin).toMatch(/@container \(max-width: 560px\) \{ \.adm-stats \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
 });
