@@ -952,6 +952,8 @@ button.bot-working-open:hover { background: var(--wash); }
 @media (pointer: coarse) {
   .ag-head { height: 48px; }
   .ag-list .conv-open { height: 40px; }
+  .ag-list .inp { min-height: var(--hit-sm); }
+  .run-foot > .run-trace.btn.btn { padding-block: var(--sp-3); }
   .pick, .meter { height: 36px; padding: 0 var(--sp-25); }
   .mini .send { width: 40px; height: 40px; border-radius: var(--c-btn-r, var(--r-lg)); }
   .composer textarea { font-size: var(--fs-lg); }
@@ -1535,7 +1537,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .crew-plan { list-style: none; margin: var(--sp-15) 0 0 var(--sp-15); padding: 0 0 var(--sp-2) var(--sp-2); border-left: 1px solid var(--rail); display: flex; flex-direction: column; gap: var(--sp-1); color: var(--ink2); }
 .crew-plan li, .crew-member { --c: var(--agent); }
 .crew-plan li { position: relative; padding-left: var(--sp-3); overflow-wrap: anywhere; }
-.crew-plan li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--c); }
+.crew-plan li::before { content: ""; position: absolute; left: 0; top: 0.42em; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--c); }
 .crew-members { position: relative; list-style: none; margin: 0; padding: var(--sp-35) 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--sp-15); }
 .crew-members::before, .crew-members::after { content: ""; position: absolute; left: calc(50% / var(--n)); right: calc(50% / var(--n)); height: 1px; background: var(--rail); }
 .crew-members::before { top: 6px; }
@@ -1565,7 +1567,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .crew-stats dd { margin: 0; }
 .crew-foot { display: flex; align-items: center; gap: var(--sp-2); padding-left: var(--sp-5); font-size: var(--fs-meta); }
 .crew-speed { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); }
-@media (max-width: 520px) { .crew-members { grid-template-columns: minmax(0, 1fr); } .crew-members::before, .crew-members::after { display: none; } .crew-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .crew-members { grid-template-columns: minmax(0, 1fr); } .crew-members::before, .crew-members::after, .crew-member::before, .crew-member::after { display: none; } .crew-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* output: honest truncation and the full viewer */
 .out-note { margin-top: var(--sp-1); }
