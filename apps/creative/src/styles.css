@@ -134,6 +134,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .session-meta { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .session-meta .when { overflow: hidden; text-overflow: ellipsis; }
+/* Starting within the hour: its words ("In 12 min") stand out from the later ones without a colour of their own. */
+.creative-app .session-meta .when.soon { color: var(--ink); font-weight: var(--fw-semibold); }
 /* A kind said as a chip: its icon and its word on the kind's wash. */
 .creative-app .kind-chip { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 /* The four kinds on an empty list: what each is for, one line each, and one press starts a session of that kind.
