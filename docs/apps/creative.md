@@ -154,6 +154,18 @@ The mark fills in as the board does: one glyph lights for each card, so an empty
 
 The idea comes from vibrant.design's [ASCII Glow Focus Cards](https://vibrant.design/feed/kratz70-ascii-glow-focus-cards) by Sean Galt, whose cards carry a glowing generated glyph picture; nothing is copied.
 
+### Labs: Action items to Tasks
+
+Off by default. Turn it on in Settings › Labs (`Action items to Tasks`) or in Creative's own settings. Any card can become an action item: who does it and by when. Open the card's menu and pick `Make it an action`; a card labelled Action, or one in a meeting's Actions lane, also offers `Who's on it?` under its words. Creative fills in what the card's words say (`I'll send the deck` is yours; `Priya to book the room by Friday` is Priya's, due Friday; `@Ben`, `tomorrow`, `next week`, `Dec 20` and the like are understood) and opens a small card to change it: one row of faces for who does it (you, the people here and whoever wrote cards, or `No one yet`) and one row of days (`Today`, `Tomorrow`, `This Friday`, `Next week`, `No date`, or any day from the calendar button). Each press is saved for everyone at once.
+
+An action item shows on its card as a small stamp in its owner's colour: their initials, `You` or their name, and the day (`Fri`, `Dec 23`, or `Was due Dec 15` in the warning colour once it has passed). It lands like a rubber stamp, for everyone in the session, and stays a little crooked. A stamp with no owner is dashed and offers `I'll take it`. Pressing a stamp opens who and when again; `Not an action` takes it off.
+
+The session keeps one line under its other lines while it has action items: `3 action items` with the owners' faces, how many are already in Tasks, and `Send to Tasks`. Opening it lists them by person, yours first. When the host ends the session the line opens by itself and reads `You leave with 3 action items`. `Send to Tasks` makes each item not yet sent a task on the Board (Mini's Tasks): its title is the card's words, its due date is the item's, it is labelled `creative`, and its notes say which session and day it came from. The owner is assigned when the board lists them (you are always yours); otherwise the notes say who it is for. Each stamp then says `In Tasks` and pops its tick, and `In Tasks` in the list opens the task in Board. Changing the day or the owner of an item already sent changes the task too. While one person is sending, the others see `Asha is sending…` and their own Send leaves those items alone for a minute, so two people never make the same task twice. People who can only read see the stamps and can open tasks, but cannot change or send anything.
+
+Sending runs on the press of the person who sends, through the Board's own actions, so Mini asks them the first time as for any app. Nothing is sent by itself. Under reduced motion the stamp does not land and the tick does not pop; the words are the same.
+
+The recap lists the action items too, after the themes: one line each with the owner's face, the words, who and by when, and `In Tasks` once sent, with `Send to Tasks` for the rest. Copy summary and Save as file add an `Action items` part after the lanes, with names rather than `You`, since people who were not there read it.
+
 ### Labs: Writing round
 
 Off by default. Turn it on in Settings › Labs (`Writing round`) or in Creative's own settings. Whoever runs a session (the host while it runs, else anyone who can write on the board) can start a few quiet minutes of writing from More › `Writing round`: `Write for 3 minutes`, `5 minutes` or `10 minutes`. The round is kept in the session, so everyone with the lab on sees it.
@@ -353,6 +365,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Card reactions (Labs) | `apps/creative/src/reactions.ts`, `model.ts` (`reactionsOf`), `Session.tsx`, `styles.css` |
 | Card stacks (Labs) | `apps/creative/src/stacks.ts` (stacks, names, `themesOf`), `model.ts` (`Stack`, `StackName`, `removalOf`), `cardLeave.ts`, `Session.tsx`, `styles.css` |
 | Session marks (Labs) | `apps/creative/src/marks.ts` (the glyph field, `litCount`, `markWhen`, what is kept per session), `SessionMark.tsx`, `Home.tsx`, `Session.tsx`, `styles.css` |
+| Action items to Tasks (Labs) | `apps/creative/src/actionItems.ts` (the item, guesses from a card's words, days, grouping, the task it becomes), `ActionStamps.tsx` (stamp, who and when, the line), `actionItems.css`, `model.ts` (`Item`, validation), `Session.tsx` |
 | Comment pins (Labs) | `apps/creative/src/pins.ts` (pins and replies, threads, mentions, gathering close pins, what you have read), `PinBoard.tsx` (the layer over the lanes, the `Comment` pill, a thread, the list), `pins.css`, `Session.tsx` (one mount, `data-lane`) |
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Invite people to a session (Labs) | `apps/creative/src/invite.ts` (the link, what it may carry, who can join), `InviteSheet.tsx`, `door.ts` and `KnockDoor.tsx` (Knock first), `door.css`, `invite.css`, `hop.ts` (Hop in, on for everyone), `App.tsx` (opening by link), `Session.tsx`; the shell's copy of the link rules in `ui/shell/src/state/openLink.ts`; the QR encoder in `ui/kit/src/qr.ts` |
