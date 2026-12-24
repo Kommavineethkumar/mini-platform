@@ -383,7 +383,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.18.0",
+    "version": "1.19.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
