@@ -238,3 +238,75 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a notice: Asha puts it up, Ben sees it 
     await until("gone everywhere", () => [a, b, v].every((x) => x.box() === null));
   } finally { for (const p of pages) p.leave(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("dates: Asha adds one, everyone counts to it, Ben moves it and removes it with a way back, and a viewer only reads", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [DASH] });
+  const pages: { leave(): void }[] = [];
+  const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m);
+    pages.push(p);
+    const card = () => p.root.querySelector<HTMLElement>('[data-testid="team-dates"]');
+    const by = (name: string, sel = "button") => [...document.querySelectorAll<HTMLButtonElement>(sel)].find((b) => (p.root.contains(b) || b.closest(".mini-portal, .mini-menu")) && (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled);
+    const press = async (name: string, sel?: string) => (await until(`${name} for ${who}`, () => by(name, sel))).click();
+    const item = (name: string) => press(name, '[role="menuitem"]');
+    const field = (name: string) => until(name, () => p.root.querySelector<HTMLInputElement>(`[name="date-${name}"]`));
+    // The page loads its card on its own; the next page's modules must not take over before that. The sheet as well.
+    const { teamDates } = await import("../src/teamDatesState");
+    await until(`${who}'s dates`, () => teamDates(p.store).rows.value);
+    await import("../src/ui/DateDialog");
+    return {
+      m, p, card, by, press, item, field,
+      lines: () => [...(card()?.querySelectorAll(".cu-line") ?? [])].map((l) => `${l.querySelector(".cu-left")?.textContent}: ${l.querySelector(".tt-text")?.textContent}`).join(", "),
+      async type(name: string, v: string) { const i = await field(name); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); },
+    };
+  };
+  try {
+    const a = await open("Asha");
+    await a.press("More for Team today"); await a.item("Add a date for the team…"); await a.field("title");
+    const b = await open("Ben");
+    await b.press("More for Team today"); await b.item("Add a date for the team…"); await b.field("title"); await b.press("Cancel");
+    const v = await open("Vic");
+    for (const x of [a, b, v]) expect(x.card()).toBeNull(); // no date, nothing there
+
+    await a.type("title", "Release 2.4"); await a.type("day", day(9)); await a.press("Add");
+    await until("everyone counts to it", () => [a, b, v].every((x) => x.lines() === "in 9 days: Release 2.4"));
+    expect(v.by("More for Release 2.4")).toBeUndefined();
+
+    // Ben moves it, and it is moved for everyone; the sheet says whose it was.
+    await b.press("More for Release 2.4"); await b.item("Change…");
+    await until("whose it is", () => b.p.root.textContent?.includes("Added by Asha"));
+    await b.type("day", day(1)); await b.press("Save");
+    await until("moved for everyone", () => [a, b, v].every((x) => x.lines() === "tomorrow: Release 2.4"));
+
+    // Both change it at once: the one who comes second is told, and nothing is lost unseen.
+    await a.press("More for Release 2.4"); await a.item("Change…"); await a.type("title", "Release 2.5");
+    await b.press("More for Release 2.4"); await b.item("Change…"); await b.type("day", day(3)); await b.press("Save");
+    await until("Asha's page has it", () => a.lines() === "in 3 days: Release 2.4");
+    await a.press("Save");
+    await until("Asha is told", () => a.p.root.querySelector('[role="alert"]')?.textContent?.startsWith("Ben just changed it to “Release 2.4”"));
+    await a.press("Cancel");
+
+    // Removed for everyone, and back for everyone.
+    await b.press("More for Release 2.4"); await b.item("Remove for everyone");
+    await until("gone everywhere", () => [a, b, v].every((x) => x.card() === null));
+    await b.press("Undo");
+    await until("back everywhere", () => [a, b, v].every((x) => x.lines() === "in 3 days: Release 2.4"));
+
+    // What is no date, or must not be opened, shows nowhere; one long over is cleared by whoever may write; a viewer writes nothing.
+    const raw = await a.m.collab.room<Record<string, unknown>>("dates", { presenceMs: 0 }), look = await v.m.collab.room("dates", { presenceMs: 0 });
+    await raw.update("date.bad", { title: "Bad", day: day(2), name: "Asha", url: "javascript:alert(1)" });
+    await raw.update("date.over", { title: "Over", day: day(-60), name: "Asha" });
+    await raw.update("date.was", { title: "Retro", day: day(-1), name: "Asha" });
+    await until("yesterday's", () => [a, b, v].every((x) => x.lines() === "yesterday: Retro, in 3 days: Release 2.4"));
+    await until("the old one is cleared", async () => !(await v.m.collab.room("dates", { presenceMs: 0 })).get("date.over"));
+    expect(raw.get("date.was")).toBeTruthy();
+    await expect(look.update("date.vic", { title: "Vic", day: day(1), name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+    expect(look.presence()).toEqual([]);
+
+    // Leaving and coming back finds them.
+    a.p.leave();
+    const again = await open("Asha");
+    await until("the dates again", () => again.lines() === "yesterday: Retro, in 3 days: Release 2.4");
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);

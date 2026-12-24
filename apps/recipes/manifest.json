@@ -1415,7 +1415,7 @@
     {
       "id": "next-routines",
       "title": "Next routines",
-      "description": "What runs next on its own, and anything that failed",
+      "description": "What runs next by itself, and anything that failed, with why and a way to run it again",
       "action": "recipes.widget.next.v1",
       "sizes": [
         "s",
@@ -1443,18 +1443,79 @@
       "preview": {
         "kind": "list",
         "title": "Next routines",
+        "value": 1,
+        "subtitle": "needs a look",
         "items": [
           {
-            "title": "Morning briefing",
-            "subtitle": "Runs at 8:00",
-            "icon": "clock"
+            "id": "r1",
+            "title": "Back up notes",
+            "subtitle": "Failed. Write the file: the disk is full",
+            "tint": "danger",
+            "icon": "warn",
+            "open": {
+              "app": "dev.mini.recipes",
+              "view": "main",
+              "params": {
+                "tab": "routines",
+                "routineId": "r1"
+              }
+            }
           },
           {
-            "title": "Back up notes",
-            "subtitle": "Runs at 18:30",
-            "icon": "clock"
+            "id": "r2",
+            "title": "Morning briefing",
+            "subtitle": "Every day at 08:00",
+            "icon": "clock",
+            "open": {
+              "app": "dev.mini.recipes",
+              "view": "main",
+              "params": {
+                "tab": "routines",
+                "routineId": "r2"
+              }
+            }
+          },
+          {
+            "id": "r3",
+            "title": "Tidy the inbox",
+            "subtitle": "Weekdays at 18:30",
+            "icon": "clock",
+            "open": {
+              "app": "dev.mini.recipes",
+              "view": "main",
+              "params": {
+                "tab": "routines",
+                "routineId": "r3"
+              }
+            }
           }
-        ]
+        ],
+        "actions": [
+          {
+            "id": "recipes.routine.run.v1",
+            "label": "Run again",
+            "icon": "refresh",
+            "input": {
+              "id": "r1"
+            },
+            "done": "Started. It says so when it is done"
+          }
+        ],
+        "footer": {
+          "text": "Open Recipes",
+          "open": {
+            "app": "dev.mini.recipes",
+            "view": "main",
+            "params": {
+              "tab": "routines"
+            }
+          }
+        },
+        "glance": {
+          "text": "1 needs a look",
+          "icon": "warn",
+          "tint": "danger"
+        }
       }
     }
   ],
