@@ -133,7 +133,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const says = plainWords(areas, mode, props.appName, mode === "across" ? who : undefined);
   const off = mode === "review" || props.onAllow ? switchedOff(areas) : [];
   // The tile and its line light together: the tile under the pointer, else the tile with focus; a line under the
-  // pointer lights its tile. Focus never moves on its own, and the list adds no Tab stop.
+  // pointer lights its tile. Focus never moves on its own; the list's only Tab stops are the "More" of a long reason.
   const [hover, setHover] = useState<string>();
   const [focused, setFocused] = useState<string>();
   const current = hover ?? focused;
@@ -339,6 +339,24 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onAllow, o
  * the app's own reason, and what was switched off in a review. The line for the tile in focus or under the pointer is
  * lit with it. A plain list: every action stays on the tiles.
  */
+/** A reason longer than this is folded to two lines on an installed app's page. */
+export const LONG_REASON = 140;
+
+/**
+ * An app's own reason on its page. A long one is two lines with "More", so the list of what the app can reach is read at a
+ * glance; what it can reach and "Sensitive" are never part of the fold. A review, where the person decides, shows it whole.
+ */
+function Reason({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  if (text.length <= LONG_REASON) return <span class="cmap-says-why">Its reason: {text}</span>;
+  return (
+    <span class="cmap-says-why">
+      <span class="cmap-says-reason" data-folded={open ? undefined : ""}>Its reason: {text}</span>
+      <button type="button" class="cmap-says-more" aria-expanded={open} aria-label={open ? "Less of this reason" : "More of this reason"} onClick={() => setOpen(!open)}>{open ? "Less" : "More"}</button>
+    </span>
+  );
+}
+
 function PlainWords({ uid, says, off, installed, current }: { uid: string; says: readonly PlainLine[]; off: readonly string[]; installed?: boolean; current?: string }) {
   return (
     <section class="cmap-says" aria-labelledby={`${uid}-says`} data-testid="cmap-says">
@@ -350,7 +368,7 @@ function PlainWords({ uid, says, off, installed, current }: { uid: string; says:
             <span class="cmap-dot" data-amber={l.amber ? "" : undefined} data-new={l.isNew ? "" : undefined} aria-hidden="true" />
             <span class="cmap-says-text">
               <span>{hereWords(l.text)}</span>
-              {l.reason && <span class="cmap-says-why">Its reason: {l.reason}</span>}
+              {l.reason && (installed ? <Reason text={l.reason} /> : <span class="cmap-says-why">Its reason: {l.reason}</span>)}
               {l.notes.length > 0 && <span class="cmap-says-notes">{l.notes.join(" · ")}</span>}
             </span>
           </li>

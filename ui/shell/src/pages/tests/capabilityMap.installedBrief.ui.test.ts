@@ -66,4 +66,31 @@ describe("an installed app's map, folded", () => {
     expect(tile("host.pty")?.querySelector('[data-testid="cmap-use-line"]')?.textContent).toMatch(/3/);
     expect(root.querySelector('[data-testid="cmap-use"]')?.textContent).toContain("Notes");
   });
+
+  const LONG = `Read your board's tasks when you open Add to Board from a note. ${"It writes there only when you press Add. ".repeat(4)}The last words.`;
+  const row = (id: string) => root.querySelector<HTMLElement>(`[data-says="${id}"]`);
+
+  it("folds a long reason to two lines with More, and what the app can reach and Sensitive stay outside the fold", () => {
+    mount({ lines: [{ id: "host.pty", on: true, reason: LONG }, { id: "notify", on: true, reason: "Tell you when it is due" }] });
+    const why = row("host.pty")?.querySelector<HTMLElement>(".cmap-says-reason");
+    const btn = row("host.pty")?.querySelector<HTMLButtonElement>(".cmap-says-more");
+    expect(why?.dataset.folded).toBe("");
+    expect(why?.textContent).toContain("The last words."); // read whole by a screen reader
+    expect(why?.textContent).not.toContain("terminal sessions");
+    expect(row("host.pty")?.textContent).toContain("Notes can open terminal sessions on this computer.");
+    expect(row("host.pty")?.querySelector(".cmap-says-notes")?.textContent).toBe("Sensitive");
+    btn?.focus();
+    act(() => btn?.click());
+    expect(why?.dataset.folded).toBeUndefined();
+    expect([btn?.textContent, btn?.getAttribute("aria-expanded"), document.activeElement === btn]).toEqual(["Less", "true", true]);
+    act(() => btn?.click());
+    expect(why?.dataset.folded).toBe("");
+    expect(row("notify")?.querySelector("button")).toBeNull();
+  });
+
+  it("a review shows every reason whole", () => {
+    mount({ onRevoke: undefined, onToggle: vi.fn(), lines: [{ id: "host.pty", on: true, reason: LONG }] });
+    expect(row("host.pty")?.textContent).toContain("The last words.");
+    expect(row("host.pty")?.querySelector("button, [data-folded]")).toBeNull();
+  });
 });
