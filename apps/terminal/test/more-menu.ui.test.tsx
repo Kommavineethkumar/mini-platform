@@ -23,6 +23,8 @@ const fixture = vi.hoisted(() => ({
   rename: vi.fn<(id: string, name: string | null) => Promise<void>>(),
   visible: null as null | ((value: boolean) => void),
   profiles: [] as { id: string; name: string }[],
+  /** What the Editor says is in front, once Terminal asks. */
+  front: undefined as unknown, links: 0,
 }));
 
 const removeFixtureSession = (id: string) => {
@@ -48,6 +50,11 @@ vi.mock("@mini/sdk", () => ({
     kv: { get: async (key: string) => key === "profiles/v1" ? fixture.profiles : undefined, set: async () => {}, delete: async () => {} },
     actions: { list: fixture.listActions }, intents: { send: fixture.sendIntent }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: fixture.toastError },
     updateSettings: fixture.settings,
+    fs: { stat: async (p: string) => (p === "${workspace}" || p === "/work/shop" ? { exists: true, kind: "dir", name: "shop" } : Promise.reject(new Error("forbidden"))) },
+    link: { provide: () => ({ publish() {}, signal() {}, close() {} }), consume: (id: string) => {
+      if (id === "editor.front") fixture.links++;
+      return { on: (what: string, fn: (v: unknown) => void) => { if (id === "editor.front" && what === "state" && fixture.front !== undefined) queueMicrotask(() => fn(fixture.front)); return () => {}; }, close: () => { if (id === "editor.front") fixture.links--; }, call: async () => null };
+    } },
   },
 }));
 vi.mock("../src/live", async (actual) => {
@@ -96,7 +103,7 @@ afterEach(async () => {
   fixture.sessions.splice(0, fixture.sessions.length,
     { id: "one", customName: "First terminal", status: "running" },
     { id: "two", customName: "Second terminal", status: "running" });
-  fixture.profiles = [];
+  fixture.profiles = []; fixture.front = undefined;
 });
 
 const labels = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].map(el => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "");
@@ -288,4 +295,41 @@ it("waits for the existing action read before announcing failure in an open menu
   expect(fixture.panes.get("one")?.askAvailable?.()).toBe(true);
   expect(fixture.listActions).toHaveBeenCalledTimes(1);
   expect(fixture.sendIntent).not.toHaveBeenCalled();
+});
+
+it("looks for a selected word in the files of the workspace, and keeps the menu to ten rows", async () => {
+  fixture.sendIntent.mockResolvedValue({ ok: true });
+  await start();
+  await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
+  expect(rows().some((r) => r.startsWith("Find in files"))).toBe(false);
+  await act(() => { fixture.panes.get("one")?.onSelection("totalCents "); });
+  await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
+  expect(rows().length).toBeLessThanOrEqual(10);
+  await act(async () => { row("Find in files").click(); });
+  expect(fixture.sendIntent).toHaveBeenCalledExactlyOnceWith({ intent: "find.text", data: { text: "totalCents" } });
+  await act(() => { fixture.panes.get("one")?.onSelection("two\nlines"); });
+  await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
+  expect(rows().some((r) => r.startsWith("Find in files"))).toBe(false);
+});
+
+const tabMenu = async () => { await act(() => { root.querySelector<HTMLElement>('[role="tab"]')?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
+const inFront = (path: string) => ({ v: 1, file: { path, name: "a.ts", line: 1 } });
+it("offers a new tab in the Editor's folder, only when it is another folder, and asks the Editor only while a menu is open", async () => {
+  fixture.sessions.splice(0, fixture.sessions.length, { id: "one", customName: "First terminal", status: "running", cwd: "/work/shop/apps" } as never);
+  fixture.spawn.mockImplementation(async () => { fixture.sessions.push({ id: "new", customName: "New", status: "running" }); return { id: "new" }; });
+  await start();
+  expect(fixture.links).toBe(0);
+  await tabMenu(); // no Editor is open
+  expect(rows().some((r) => r.startsWith("New tab in the Editor"))).toBe(false);
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  fixture.front = inFront("apps/a.ts");
+  await tabMenu(); // it is the folder this terminal is in
+  expect(rows().some((r) => r.startsWith("New tab in the Editor"))).toBe(false);
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  fixture.front = inFront("apps/cart/src/a.ts");
+  await tabMenu();
+  expect(row("New tab in the Editor's folder").textContent).toContain("apps/cart/src");
+  await act(async () => { row("New tab in the Editor's folder").click(); });
+  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd: "${workspace}/apps/cart/src" })));
+  expect(fixture.links).toBe(0);
 });

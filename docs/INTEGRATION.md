@@ -307,7 +307,8 @@ runs again or watches, and when no answer comes, the Agent uses the places the s
 
 Status: v1.0, 2026-12, part of "From your work" in the Agent's Add menu. The shape and parser are `@mini/sdk/editor-front`
 (`sdk/js/src/editorFront.ts`). The Editor provides it (`apps/editor/src/frontLink.ts`), the Agent consumes it, `optional`, only while
-its Add menu is open; the Editor refuses any other consumer and tells nothing while nobody asks.
+its Add menu is open, and so does Terminal, only while its tab menu or its profiles menu is open, for "New tab in the Editor's folder"
+(`apps/terminal/src/editorFolder.tsx`: it uses the folder alone); the Editor refuses any other consumer and tells nothing while nobody asks.
 The state is `{ v: 1, file }`, `file` exactly `{ path, name, line, selection?: { from, to }, unsaved? }` or `null`. `path` is relative to
 the workspace folder. It holds none of the file's words: the Agent reads the saved file with `editor.read.v1` when the person presses, and
 says so when there are edits that are not saved. `null` for a draft, a file from outside the folder, one that is not text and one that may

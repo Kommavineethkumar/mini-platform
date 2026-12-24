@@ -106,7 +106,7 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -117,10 +117,10 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "open.places"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "open.places", "find.text"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal, the files that changed and the places a text names, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names and a text to find, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -180,6 +180,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "open.terminal": { verb: "Open a terminal in", noun: "terminals", one: "a folder", doing: "opening terminals" },
   "show.changes": { verb: "Show changes in", noun: "what changed", one: "what changed", doing: "showing what changed" },
   "open.places": { verb: "Open the places in", noun: "places in files", one: "places in files", doing: "opening places in files" },
+  "find.text": { verb: "Find in", noun: "text to find", one: "text to find", doing: "finding text in files" },
   "open.pdf": { verb: "Open with", noun: "PDFs", one: "a PDF", doing: "opening PDFs" },
   "open.review": { verb: "Open with", noun: "document reviews", one: "a document review", doing: "opening document reviews" },
   "create.note": { verb: "New note", noun: "new notes", one: "a note", doing: "making a note" },
@@ -196,7 +197,7 @@ const UNKNOWN: IntentWords = { verb: "Send to", noun: "this kind of request", on
 const wordsOf = (intent: string): IntentWords => (Object.hasOwn(LABELS, intent) ? LABELS[intent] : undefined) ?? UNKNOWN;
 export const intentVerb = (intent: string) => wordsOf(intent).verb;
 /** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : "Send");
+export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : intent === "find.text" ? "Find" : "Send");
 /** One hand-off, as Activity says it: "Sent {a task} to Board". */
 export const intentOne = (intent: string) => wordsOf(intent).one;
 

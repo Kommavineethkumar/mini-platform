@@ -459,6 +459,11 @@
       "view": "main"
     },
     {
+      "intent": "find.text",
+      "title": "Find in files",
+      "view": "main"
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"
