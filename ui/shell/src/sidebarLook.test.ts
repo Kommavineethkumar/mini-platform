@@ -146,3 +146,15 @@ describe("the top band fades with the sidebar when the window is not key", () =>
     expect(block.slice(0, block.indexOf("}"))).toContain("opacity: 1");
   });
 });
+
+describe("a tab row's Snooze and Close take room only while they are drawn", () => {
+  it("the selected row at rest keeps its whole title with a mouse, where they are unseen", () => {
+    const inFlow = [...sidebar.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => m[1]?.includes(".sb-hov") && /position:\s*static/.test(m[2] ?? ""))
+      .flatMap((m) => (m[1] ?? "").trim().split(/,\s*\n/));
+    expect(inFlow).toEqual([
+      '.sb-item[data-kind="tab"]:is(:hover, :focus-within) .sb-hov',
+      ':root:not([data-pointer="fine"]) .sb-item[data-kind="tab"].sel .sb-hov',
+    ]);
+  });
+});

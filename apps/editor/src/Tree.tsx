@@ -21,6 +21,8 @@ interface Props {
   onToggle(path: string): void;
   onRetry?(path: string): void;
   onOpen(path: string): void;
+  /** Keep a file beside the one being edited (Labs): ⌘/Ctrl with the press. */
+  onBeside?(path: string): void;
   onSelectDir(path: string): void;
 }
 
@@ -53,7 +55,7 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props & { sto
         return (
           <div key={path}>
             <button type="button" class="trow" role="treeitem" data-path={path} tabIndex={path === p.stop ? 0 : -1} aria-expanded={isDir ? open : undefined} aria-current={path === p.active || (isDir && path === p.selectedDir && !p.active) ? "true" : undefined}
-              style={{ paddingLeft: 8 + inset(depth) }} onClick={() => (isDir ? (p.onToggle(path), p.onSelectDir(path)) : p.onOpen(path))} title={path}>
+              style={{ paddingLeft: 8 + inset(depth) }} onClick={(e) => (isDir ? (p.onToggle(path), p.onSelectDir(path)) : p.onBeside && (e.metaKey || e.ctrlKey) ? p.onBeside(path) : p.onOpen(path))} title={path}>
               <span class="chev">{isDir && <Icon name={open ? "down" : "right"} size={10} />}</span>
               <Icon name={isDir ? "folder" : fileIcon(e.name)} size={14} />
               <span class="t"><FileName name={e.name} /></span>

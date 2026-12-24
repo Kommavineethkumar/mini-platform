@@ -9,6 +9,7 @@ import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
 import { matchCount } from "./matchCount";
 import { placeLitExtension } from "./placeLitField";
+import { problemsSlot } from "./problems/problemsField";
 import { rewindGhostExtension } from "./rewindGhostField";
 
 export const langCompartment = new Compartment();
@@ -142,6 +143,21 @@ export function toggleTabOut(view: EditorView): boolean {
   return on;
 }
 
+/**
+ * A text that is only read, beside the one being edited (Labs, twofiles/): the same look, find and go-to-line, and no edits.
+ * It takes the focus, so it scrolls, selects and copies from the keyboard.
+ */
+export function readExtensions(label: string, opts: { wrap?: boolean } = {}): Extension[] {
+  return [
+    lineNumbers(), highlightSpecialChars(), foldGutter({ markerDOM: foldMarker }), drawSelection(), EditorState.allowMultipleSelections.of(true),
+    syntaxHighlighting(highlight), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount, EditorState.tabSize.of(2), theme,
+    EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: "0", "aria-label": label, "aria-readonly": "true" }),
+    langCompartment.of([]), wrapCompartment.of(wrapExtension(!!opts.wrap)),
+    Prec.highest(keymap.of([{ key: "Mod-g", run: gotoLine, preventDefault: true }])),
+    keymap.of([...defaultKeymap, ...searchKeymap, ...foldKeymap]),
+  ];
+}
+
 /** The fold arrow, drawn as the kit's chevron: the font's own ▾ and ▸ came out small and soft at 1x. */
 function foldMarker(open: boolean): HTMLElement {
   const el = document.createElement("span");
@@ -170,6 +186,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),
+    problemsSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
