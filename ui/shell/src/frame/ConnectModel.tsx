@@ -118,7 +118,8 @@ export function ConnectModel({ first, onClose }: { first: "found" | "key"; onClo
     <section class="cm-part" aria-labelledby="cm-found">
       <div class="cm-head">
         <h3 id="cm-found">On this computer</h3>
-        <Button size="sm" kind="ghost" icon="refresh" disabled={looking || busy} onClick={() => void look(true)}>Look again</Button>
+        {/* On while it looks, too: it is the sheet's first control, and one that is off sends the keyboard past this part as the sheet opens. */}
+        <Button size="sm" kind="ghost" icon="refresh" disabled={busy} onClick={() => { if (!looking) void look(true); }}>Look again</Button>
       </div>
       {rows.map((r) => (
         <div class="cm-row" key={r.key} data-found={r.key}>
@@ -146,7 +147,7 @@ export function ConnectModel({ first, onClose }: { first: "found" | "key"; onClo
   const byKey = (
     <section class="cm-part" aria-labelledby="cm-key">
       <div class="cm-head"><h3 id="cm-key">With an API key</h3>
-        <Segmented<KeyKind> label="Whose key it is" value={kind} onChange={(k) => { setKind(k); setAnyway(false); save.setError(undefined); }} items={[{ value: "anthropic", label: "Anthropic" }, { value: "openai", label: "OpenAI" }]} />
+        <Segmented<KeyKind> kind="choice" label="Whose key it is" value={kind} onChange={(k) => { setKind(k); setAnyway(false); save.setError(undefined); }} items={[{ value: "anthropic", label: "Anthropic" }, { value: "openai", label: "OpenAI" }]} />
       </div>
       <div class="cm-key">
         <Field key={kind} label={`${kindOf(kind).label} API key`} type="password" mono value={key} placeholder="Paste your key" autoFocus={first === "key"}
