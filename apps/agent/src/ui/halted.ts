@@ -120,8 +120,8 @@ export function haltedWhy(run: Run): string {
 }
 
 /** How far a run got, for the head line when no limit or refusal is the reason. */
-function progress(total: number, finished: number): string {
-  if (!total) return "It stopped before doing anything.";
+function progress(total: number, finished: number, wrote: boolean): string {
+  if (!total) return wrote ? "It stopped part way through its answer." : "It stopped before doing anything.";
   if (!finished) return "No step finished.";
   return `It finished ${finished} of ${total} ${total === 1 ? "step" : "steps"}.`;
 }
@@ -182,6 +182,8 @@ export function haltedSummary(run: Run, shown = 3, mask: Shown = asWritten): Hal
   const at = last ? steps.indexOf(last) + 1 : 0;
   const before = paused ? "is holding before the next step" : "stopped before the next step";
   let where: string;
+  // Part of an answer is on screen above the card: saying that nothing was done would read as wrong.
+  const wrote = run.segments.some((x) => x.type === "text" && !!x.text.trim());
   if (!steps.length) where = paused ? "It is holding before its first step." : "It stopped before it took any step.";
   else if (unsettled) {
     where = last ? `The last confirmed step was step ${at} of ${steps.length}, ${quote(titleOf(last, mask))}.` : "No step was confirmed complete.";
@@ -206,7 +208,7 @@ export function haltedSummary(run: Run, shown = 3, mask: Shown = asWritten): Hal
   const made = changesMade(run.steps).map(mask);
   const doubts = steps.map((s) => doubtOf(s, mask)).filter((d): d is Doubt => !!d);
   const unsure = doubts.filter((d) => d.kind !== "not-run");
-  const [why, lead] = paused ? pausedWords(run) : reasonWords(run) ?? ["Stopped before it finished.", progress(steps.length, finished.length)];
+  const [why, lead] = paused ? pausedWords(run) : reasonWords(run) ?? ["Stopped before it finished.", progress(steps.length, finished.length, wrote)];
   return {
     title: paused ? "Paused" : "Stopped",
     lead,
