@@ -60,7 +60,7 @@ Read and write files inside folders you name. Every path is resolved by the oper
 { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write a small file into your workspace folder" }
 ```
 
-`roots` accepts `${workspace}` (the workspace's folder), `${home}` or `~`, and absolute paths. `mode` is `"r"` (default) or `"rw"`. A relative path starts at the first root. Ops: `read`, `write`, `list`, `stat`, `mkdir`, `remove`. Files over 10 MB are refused; `write` takes `createDirs` and `append`; `watch` is not supported yet. A workspace with no folder gives `invalid_input` ("this workspace has no folder"). The review reads "Read and change files in [...]" and shows your folders.
+`roots` accepts `${workspace}` (the workspace's folder), `${home}` or `~`, and absolute paths. `mode` is `"r"` (default) or `"rw"`. A relative path starts at the first root. Ops: `read`, `write`, `list`, `stat`, `mkdir`, `remove`, and the ones for [a SQLite file](#a-sqlite-file). Files over 10 MB are refused; `write` takes `createDirs` and `append`; `watch` is not supported yet. A workspace with no folder gives `invalid_input` ("this workspace has no folder"). The review reads "Read and change files in [...]" and shows your folders.
 
 ```ts file=examples/cap-tour/src/worker.ts region=fs
 // host.fs: paths must stay inside the roots the manifest declared. A relative path starts at the first root,
@@ -73,6 +73,20 @@ async "captour.fs.v1"(input, ctx) {
   return { path, content: read.content, entries: list.entries.map((e) => e.name) };
 },
 ```
+
+### A SQLite file
+
+`mini.db` reads a SQLite database inside your roots, while the program that owns it goes on working: Mini takes no lock and makes no file beside it. It only reads. `mode: "r"` is enough. An agent is refused, also when it runs one of your actions, so call these from your UI.
+
+```ts
+const { tables } = await mini.db.tables("shop.db");                      // names, columns, row counts, foreign keys
+const page = await mini.db.rows("shop.db", { table: "orders", where: [{ column: "customer_id", is: "equals", value: 7 }], sort: { column: "id", down: true }, count: true });
+const some = await mini.db.query("shop.db", "SELECT city, count(*) FROM customers GROUP BY city");
+const mark = await mini.db.mark("shop.db");                              // … the program does something …
+const what = await mini.db.changes("shop.db", mark.markId);              // rows added, changed and removed, table by table
+```
+
+A cell is null, a number, a text, or an object for what JSON cannot hold: `{ text, size }` for a long text that was cut, `{ blob, type?, data? }` for bytes, `{ int }` for a very large whole number. `mini.db.cell` gets all of one cell, up to 5 MB. A page has at most 500 rows, a query 10 seconds. The error's `detail.reason` says what is wrong with the file (`encrypted`, `damaged`, `busy`, …) or with the SQL (`sql`, with `detail.at`).
 
 ## host.process
 

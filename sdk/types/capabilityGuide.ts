@@ -46,7 +46,7 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     when: "Read, search, create or change files in the workspace folder. Read before you write; prefer a small edit over a rewrite.",
     tools: ["files.*", "editor.read.v1", "editor.write.v1"],
     // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
-    build: '{"id":"host.fs","roots":["${workspace}"],"mode":"r"|"rw","reason":"…"}; ctx.cap("host.fs","read"|"write"|"list"|"stat"|"mkdir"|"remove",{path,…}). Files over 10 MB are refused.',
+    build: '{"id":"host.fs","roots":["${workspace}"],"mode":"r"|"rw","reason":"…"}; ctx.cap("host.fs","read"|"write"|"list"|"stat"|"mkdir"|"remove",{path,…}). Files over 10 MB are refused. From a view, mini.db reads a SQLite file (tables, rows, a SELECT); agents may not.',
   },
   "host.git": {
     id: "host.git", title: "Git", does: "Looks at and changes git repositories in declared folders, without a shell.",

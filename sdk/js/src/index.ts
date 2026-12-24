@@ -19,6 +19,7 @@ export type { Kv, Fs, FsChange, FsEntry, FsStat, NetAttach, NetInit, NetRedirect
 export type { PtyAgent, PtyAgentPattern, PtyApi, PtyConnection, PtyKeep, PtyKeepMode, PtySession, PtySnapshot, PtySpawnOptions, PtyTranscript } from "./pty";
 export type { Git } from "./git";
 export { makeGit } from "./git";
+export type { Db } from "./db";
 export { makeCondense, CONDENSE_CACHE, type MiniCondense } from "./condense";
 export { connectPty } from "./pty";
 export type { Webview, WebviewCreateOptions, WebviewCreated, WebviewEvent, WebviewInfo, FindResult, Bounds, FrameRect } from "./webview";
