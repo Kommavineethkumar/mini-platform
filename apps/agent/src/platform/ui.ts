@@ -6,6 +6,7 @@ import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
+import { inThread } from "../core/script-thread";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -46,6 +47,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const host = o.hostUrl.replace(/\/+$/, "");
   const runs = new Map<string, Run>();
   const platform: AgentPlatform = {
+    runScript: inThread,
     asyncChildren: true,
     ...(o.mail ? { mail: o.mail } : {}),
     statPath: (path) => mini.cap("host.fs", "stat", { path }),
