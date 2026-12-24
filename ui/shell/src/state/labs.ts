@@ -933,7 +933,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "undotogether",
     name: "Undo together",
-    sentence: "In a Creative session, Ctrl+Z or ⌘Z takes back only your own last change, and anything someone changed after you stays. Changes, in the session's More menu, lists what everyone did while you were there and lets anyone put back a card that was removed.",
+    get sentence() { return `In a Creative session, ${formatShortcut("Mod+Z")} takes back only your own last change, and anything someone changed after you stays. Changes, in the session's More menu, lists what everyone did while you were there and lets anyone put back a card that was removed.`; },
     where: "Creative, the More menu of a session",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsUndoTogether" },
   },
