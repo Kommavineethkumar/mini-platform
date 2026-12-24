@@ -48,6 +48,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app :is(details.set-disc, details.chat-note) > summary { display: flex; align-items: center; min-height: var(--row); cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
 .canvas-app :is(details.set-disc, details.chat-note) > summary::-webkit-details-marker { display: none; }
 .canvas-app :is(details.set-disc, details.chat-note) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-2) 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+/* A fold is a block: as the row that .chat-note is, its text would open beside the summary in engines that lay out a flex <details>. */
+.canvas-app details.chat-note { display: block; }
 .canvas-app :is(details.set-disc, details.chat-note)[open] > summary::before { transform: rotate(45deg); }
 .canvas-app :is(details.set-disc, details.chat-note) > summary:hover { color: var(--ink); }
 /* One surface (labs): where else the selected sticky lives */
