@@ -23,8 +23,8 @@ shows the model that picture, on light and dark, large and at 16 pixels. The mod
 drawings at most. A model that takes no pictures is told in words what was measured. When nothing good comes out the app keeps Mini's
 own icon and picture, so a drawing never holds an app up or makes it worse.
 
-- **A new app** gets the picture for its empty screen while the app is written, with nothing asked of the person. Its icon is drawn when
-  the request asks for one; otherwise it is the tile in `builder-app-icons.md`.
+- **A new app** gets its icon and the picture for its empty screen while the app is written, with nothing asked of the person. When no
+  icon comes out well it has the tile in `builder-app-icons.md`.
 - **A change** can ask for either ("make the icon a cactus"): the model answers with a `@@DRAW` line and Mini draws. Undo brings the old
   one back. An icon asked for in words takes the place of a symbol chosen before.
 - **A theme** is measured (readable text, cards that lift off the page, one accent in light and dark), then shown to the model once as a

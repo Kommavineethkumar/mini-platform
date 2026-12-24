@@ -70,6 +70,8 @@ Every run is held to a budget, the same way a widget refresh is. The defaults ar
 
 A run takes its permissions from `background.capabilities`; leave it out to allow the capabilities in your manifest. Rules and approvals apply as for any action by an app: a run that needs the person's decision ends as pending and never waits.
 
+To read from another app, list `actions.invoke` (in the manifest with the exact `actions`, and in `background.capabilities` when you use it). An action declared `sideEffect: "none"` then answers with the other app's own permissions. One that changes something is held to your run's list, so in practice a background run reads other apps and does not change them.
+
 ## Lifetime
 
 A service runs while Mini is running: with windows open, or with none when the person keeps Mini in the background. When Mini quits, it stops. There is no server and no daemon; if you need work to continue while Mini is closed, a service is the wrong tool.

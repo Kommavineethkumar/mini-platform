@@ -126,6 +126,12 @@ export function summarize(intent: string, data: Record<string, unknown>): string
   }
 }
 
+/** The whole address of a web link being opened, as the browser reads it: `summarize` names only the site. Null for anything else. */
+export function linkAddress(intent: string, data: Record<string, unknown>): string | null {
+  if (intent !== "open.url" || linkKind(data.url) !== "web") return null;
+  try { return new URL(data.url as string).href; } catch { return null; }
+}
+
 /** The digit of a ⌘-number shortcut (⌘1 … ⌘9), or null. */
 export function pickIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }): number | null {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || !/^[1-9]$/.test(e.key)) return null;

@@ -244,6 +244,8 @@ export function backgroundReviewLines(manifest: unknown, firstParty: boolean): s
     }
     if (line && !seen.has(line)) { seen.add(line); out.push(line); }
   }
+  const declared = (Array.isArray(m.capabilities) ? m.capabilities : []).map((c) => (isObj(c) ? c.id : undefined));
+  if ((Array.isArray(b.capabilities) ? b.capabilities : declared).includes("actions.invoke")) out.push("May read from other apps while it works in the background, with the actions you allowed it.");
   if (!(firstParty && b.autoStart !== false)) out.push("Does nothing until you turn it on in Settings, Running.");
   return out;
 }

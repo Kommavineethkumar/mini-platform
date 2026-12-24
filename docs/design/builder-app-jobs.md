@@ -43,7 +43,7 @@ The same text goes to two places, over the same calls (`jobKit`, `jobTables`), s
   on request too. The `background` block gets a `schedule` trigger at its times and a `startup` trigger that catches up one
   run Mini was closed for. A time before the background work was first turned on is never made up.
 - **The page.** `mini.runJob(id)` runs it now and `mini.onJobRun(fn)` hears after each run. An open app also does a job that is
-  more than two minutes overdue: background work is off, or Mini cannot do it closed (below).
+  more than two minutes overdue, because background work is off.
 
 ## What the person sees
 
@@ -60,9 +60,9 @@ Nothing is loosened. What a job uses is read from its code together with the pag
 and the AI model before the app is kept, and again at install. `background.capabilities` holds only what the jobs' code
 uses. A job whose `mini.fetch` names a method is an `external` action; the others are `local`.
 
-**A job that reads another app's data runs only while its app is open**, or the next time it is opened. A background run
-works under a claim, and "the claim travels with the call" (CONTRACT § 3.14): asked from a background run, Notes is held to
-the calling app's list and cannot read its own storage. Such a job has no trigger, and the panel says when it runs.
+**A job may read another app's data while its app is closed**, with the read-only actions its code names and the person
+allowed at install; `background.capabilities` then lists `actions.invoke`. The other app answers with its own permissions
+(CONTRACT § 3.15 "Reading another app"). It cannot change anything there.
 
 ## Times
 
