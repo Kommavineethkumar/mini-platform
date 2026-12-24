@@ -12,14 +12,14 @@ const says = (a: ActionInfo, properties: Record<string, unknown>): ActionInfo =>
 const ID = { type: "object", properties: { id: { type: "string" }, name: { type: "string" } } };
 const ACTIONS = [
   action("trips.list.v1"), says(action("trips.add.v1", "local"), { trip: ID }), action("trips.remove.v1", "local"), action("trips.booking.add.v1", "local"), action("trips.booking.remove.v1", "local"),
-  action("bills.add.v1", "local"), action("bills.delete.v1", "local"), action("platform.reminder.set.v1", "local", "platform"), action("mail.send.v1", "external"), action("browser.click.v1", "local"),
+  action("bills.add.v1", "local"), action("bills.delete.v1", "local"), action("creative.board.add.v1", "local"), action("mail.send.v1", "external"), action("browser.click.v1", "local"),
   action("notes.create.v1", "local"), action("notes.delete.v1", "local"), action("notes.get.v1"),
 ];
 const next = done("tool_use");
 type C = [string, Record<string, unknown>];
 const group = (changes: C[], id = "g") => tool(id, "change_together", { title: "Plan Lisbon", changes: changes.map(([t, input]) => ({ tool: t, input })) });
 const TRIP: C = ["trips__add__v1", { name: "Lisbon" }], BILL: C = ["bills__add__v1", { name: "Rent" }];
-const BOOKING: C = ["trips__booking__add__v1", { trip: "{{1.trip.id}}", title: "Hotel" }], REMIND: C = ["platform__reminder__set__v1", { text: "Pack" }], MAIL: C = ["mail__send__v1", { to: "ada", text: "Booked" }];
+const BOOKING: C = ["trips__booking__add__v1", { trip: "{{1.trip.id}}", title: "Hotel" }], DRAW: C = ["creative__board__add__v1", { text: "Pack" }], MAIL: C = ["mail__send__v1", { to: "ada", text: "Booked" }];
 /** Apps that keep what they were told, and answer with their own undo. */
 function apps(fails: Record<string, InvokeResponse | OkResponse | Error> = {}) {
   const kept = new Map<string, unknown>();
@@ -58,7 +58,7 @@ const did = (p: FakePlatform) => p.invocations.map((i) => i.action);
 describe("the list", () => {
   const find = (c: C[]) => c.map(([t, input]) => ({ tool: t, input, action: ACTIONS.find((a) => a.id === t.replaceAll("__", "."))! }));
   it("puts what can't be put back last, with what is built on it, and renumbers what they take", () => {
-    const r = planTogether(find([MAIL, TRIP, REMIND, ["trips__booking__add__v1", { trip: "{{2.trip.id}}" }], BILL]));
+    const r = planTogether(find([MAIL, TRIP, DRAW, ["trips__booking__add__v1", { trip: "{{2.trip.id}}" }], BILL]));
     if ("error" in r) throw new Error(r.error);
     expect(r.changes.map((c) => [c.asked, c.stays])).toEqual([[2, false], [4, false], [5, false], [1, true], [3, true]]);
     expect(r.changes[1]!.input).toEqual({ trip: "{{1.trip.id}}" });
@@ -125,6 +125,15 @@ describe("all of it", () => {
     expect([lists, did(p)]).toEqual([[], []]);
     expect(said(p.requests[1])).toMatchObject({ isError: true, content: expect.stringMatching(/^Nothing was changed\. Change 2:/) });
   });
+  it("loads every tool of the list that was not offered yet at once, so it is sent again only once", async () => {
+    const { p } = setup([TRIP, BILL], {}, [group([TRIP, BILL], "g2"), next]);
+    p.script.push([text("Done."), done()]);
+    p.actions = [...ACTIONS, ...Array.from({ length: 260 }, (_, i) => action(`other${i}.do.v1`, "local"))];
+    const r = await runTurn(p, { text: "hello", options: opts() });
+    expect(p.requests[0]?.tools?.map((t) => t.name)).not.toContain("trips__add__v1");
+    expect(said(p.requests[1]).content).toMatch(/Nothing was changed: "trips__add__v1", "bills__add__v1" were not loaded/);
+    expect(listOf(r.run).together?.status).toBe("made");
+  });
   it("is not offered where nothing may change, nor to a helper", async () => {
     for (const o of [{ mode: "read" as const }, { interactionMode: "plan" as const }]) {
       const p = new FakePlatform({ actions: ACTIONS, script: [[text("Hi."), done()]] });
@@ -165,7 +174,7 @@ describe("or not at all", () => {
     expect(said(p.requests[1])).toMatchObject({ content: expect.stringContaining("Tell the person what stays") });
   });
   it("leaves the rest in place once a message has gone out", async () => {
-    const { p, kept } = setup([TRIP, MAIL, REMIND], { "platform.reminder.set.v1": no });
+    const { p, kept } = setup([TRIP, MAIL, DRAW], { "creative.board.add.v1": no });
     const r = await runTurn(p, { text: "plan Lisbon", options: opts() });
     expect(kept.size).toBe(2);
     expect(listOf(r.run).together?.status).toBe("partly");

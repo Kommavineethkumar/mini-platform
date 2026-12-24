@@ -67,7 +67,7 @@ describe("the card", () => {
   it("lists every change with its app before it is done, and says what can't be put back", async () => {
     await show(run([group([change(1, "Trips", "Add a trip · Lisbon", { state: "waiting" }), change(2, "Mail", "Send mail", { state: "waiting", stays: true })], "asking")], { status: "waiting" }));
     expect(root.querySelector('[role="status"]')?.textContent).toBe("2 changes, made together if you say yes");
-    expect([...root.querySelectorAll("li")].map((x) => x.textContent?.trim())).toEqual(["Add a trip · Lisbon Trips", "Send mail MailCan't be put back"]);
+    expect([...root.querySelectorAll("li")].map((x) => x.textContent?.trim())).toEqual(["Add a trip · LisbonTrips", "Send mailCan't be put backMail"]);
     expect(button()).toBeNull();
   });
   it("undoes all of it with one press, newest first, as the person's own calls, and tells the agent", async () => {

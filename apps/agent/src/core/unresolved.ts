@@ -84,7 +84,7 @@ export function unresolvedSentences(labels: readonly string[], lead: string, sho
 export function changesMade(steps: readonly Step[]): string[] {
   const counts = new Map<string, number>();
   for (const s of steps) {
-    if (s.kind !== "tool" || s.status !== "ok" || s.virtual || s.simulated || s.blocked || s.unsettled) continue;
+    if (s.kind !== "tool" || s.status !== "ok" || s.virtual || s.simulated || s.blocked || s.unsettled || s.takenBack) continue;
     if (!s.risk || s.risk === "read") continue;
     counts.set(s.title, (counts.get(s.title) ?? 0) + 1);
   }

@@ -34,16 +34,18 @@ export function TogetherCard({ step, run, c }: { step: Step; run: Run; c: Contro
       <p class="plan-note" role="status">{togetherLine(t, { live, simulated: step.simulated })}</p>
       <ol class="plan-steps">
         {t.changes.map((x, i) => {
-          const word = WORD[x.state] ?? (x.state === "making" && !live ? "Check it" : undefined);
+          // The line above says it when it is the same for all.
+          const word = t.changes.every((y) => y.state === x.state) || (x.state === "back" && t.status === "none") ? undefined : WORD[x.state] ?? (x.state === "making" && !live ? "Check it" : undefined);
           // Said before it is done, and again once it is asked to go back.
           const note = x.reason ? shownMasked(x.reason) : x.stays && x.state !== "back" && x.state !== "not-made" && x.state !== "failed" ? "Can't be put back" : "";
           return (
             <li key={i} class="together-change" data-state={x.state}>
               <span class="together-mark" aria-hidden="true">{x.state === "making" && going ? <Spinner size={14} /> : x.state === "made" ? <Icon name="check" size={14} color="var(--ok-ink)" /> : x.state === "back" ? <Icon name="undo" size={14} /> : x.state === "failed" || x.state === "unknown" ? <Icon name="warn" size={14} color="var(--warn-ink)" /> : <span class="together-dot" />}</span>
               <span class="together-what">
-                <span>{shownMasked(x.title)}</span> <span class="muted">{x.app}</span>
+                {shownMasked(x.title)}
                 {(word || note) && <span class="together-note">{[word, note].filter(Boolean).join(". ")}</span>}
               </span>
+              <span class="together-app">{x.app}</span>
             </li>
           );
         })}

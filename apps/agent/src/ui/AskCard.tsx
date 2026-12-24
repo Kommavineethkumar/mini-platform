@@ -333,7 +333,8 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   };
   // "Always say no in this chat": a deny rule for this action in this chat (it only ever narrows what the agent may do), then the run
   // stops; allowing stays with the shell's review.
-  const canBlock = canSteer && !!step.action && typeof (c as Partial<Controller>).addPermissionRule === "function";
+  // Not for a list of changes: a rule against lists would only make Mini ask about each change by itself.
+  const canBlock = canSteer && !!step.action && !step.together && typeof (c as Partial<Controller>).addPermissionRule === "function";
   const block = async () => {
     const actionPattern = step.action;
     if (!canBlock || !session || !actionPattern || said || !claim()) return;

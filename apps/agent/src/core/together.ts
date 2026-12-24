@@ -287,6 +287,12 @@ export async function keptChange(store: Pick<KvStore, "get">, c: TogetherChange,
   return copies.length || output !== undefined ? { action: c.action, app: c.app, output, files: copies } : undefined;
 }
 
+/** Whether every one of these copies is of a file or note that a group wrote: its card has the Undo for them. */
+export function onlyInGroups(steps: readonly Pick<Step, "together">[], files: readonly FileSnapshot[]): boolean {
+  const refs = new Set(steps.flatMap((s) => s.together?.changes.flatMap((c) => c.copies ?? []) ?? []));
+  return refs.size > 0 && files.every((f) => snapshotRefs(f).some((r) => refs.has(r)));
+}
+
 /** On the card: what became of the list, in one line. `live`: the run that makes it is going now. */
 export function togetherLine(t: Together, o: { live: boolean; simulated?: boolean } = { live: false }): string {
   const n = t.changes.length, made = t.changes.filter((c) => c.state === "made").length;
@@ -296,7 +302,7 @@ export function togetherLine(t: Together, o: { live: boolean; simulated?: boolea
   if (o.simulated) return `Would make ${n} changes together`;
   if (t.status === "made") return `${n} changes made together`;
   const back = t.changes.some((c) => c.state === "back"), unsure = t.changes.some((c) => c.state === "unknown" || c.state === "making");
-  if (!made && !unsure) return back ? "Everything was put back" : "Nothing was changed";
+  if (!made && !unsure) return !back ? "Nothing was changed" : t.changes.some((c) => c.state === "failed") ? "One could not be made, so the rest was put back" : "Everything was put back";
   return unsure && !made ? "One may have been made. Check it" : `${made} of ${n} ${made === 1 ? "is" : "are"} still in place`;
 }
 

@@ -346,7 +346,7 @@ pub fn propose(state: &S, actor: &Actor, app: &InstalledApp, args: &Value, conte
 fn request(actor: &Actor, app: &InstalledApp, task: &str, ctx: &Context, apps: &[String], changes: usize, back: Vec<String>, stay: Vec<String>, goes_out: bool) -> ApprovalRequest {
     let title = format!("Make {} in {}", count(changes, "change"), count(apps.len(), "app"));
     let names: Vec<String> = apps.iter().filter_map(|a| label(a, 30)).collect();
-    let where_ = if names.len() > 2 { format!("{} and {} more", names[..2].join(", "), names.len() - 2) } else { names.join(" and ") };
+    let where_ = if names.len() > 3 { format!("{} and {} more", names[..2].join(", "), names.len() - 2) } else if names.len() == 3 { format!("{}, {} and {}", names[0], names[1], names[2]) } else { names.join(" and ") };
     let cell = |text: &str, sub: Option<&str>| CardCell { text: text.into(), sub: sub.map(Into::into), source: CellSource::Mini, unknown: None };
     let (state, undo) = match (back.is_empty(), stay.is_empty()) {
         (_, true) => (UndoState::Undoable, "Can be undone together"),

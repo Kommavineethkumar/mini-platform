@@ -12,7 +12,7 @@ import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, readHabits,
 
 type OneHabit = { habit: HabitView };
 /** What takes a change back: one of Habits' own actions (CONTRACT "Undo from the bar"). */
-interface Undo { action: "habits.tick.v1" | "habits.skip.v1"; input: Record<string, unknown>; title: string }
+interface Undo { action: "habits.tick.v1" | "habits.skip.v1" | "habits.delete.v1" | "habits.restore.v1"; input: Record<string, unknown>; title: string }
 export interface Deleted { id: string; name: string; when: string }
 /** Which habit, for an action whose `name` is a new name. */
 type Update = Omit<Details, "name"> & { id?: string; habit?: string; name?: string; paused?: boolean; pausedUntil?: string; stopped?: boolean };
@@ -20,12 +20,12 @@ export type Actions = FileActions & {
   "habits.today.v1": { input: Record<string, never>; output: { date: string; done: number; total: number; skipped: number; text: string; habits: HabitView[]; notToday: HabitView[] } };
   "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[]; deleted: number } };
   "habits.history.v1": { input: Which & { weeks?: number }; output: HistoryView };
-  "habits.add.v1": { input: Details; output: OneHabit };
+  "habits.add.v1": { input: Details; output: OneHabit & { undo: Undo } };
   "habits.update.v1": { input: Update; output: OneHabit };
   "habits.tick.v1": { input: Which & TickInput & { date?: string }; output: OneHabit & { undo?: Undo } };
-  "habits.skip.v1": { input: Which & { date?: string; skip?: boolean }; output: OneHabit };
+  "habits.skip.v1": { input: Which & { date?: string; skip?: boolean }; output: OneHabit & { undo?: Undo } };
   "habits.order.v1": { input: { ids: string[] }; output: { ids: string[] } };
-  "habits.delete.v1": { input: Which; output: { id: string; name: string } };
+  "habits.delete.v1": { input: Which; output: { id: string; name: string; undo: Undo } };
   "habits.deleted.v1": { input: Record<string, never>; output: { habits: Deleted[] } };
   "habits.restore.v1": { input: { id: string }; output: OneHabit };
   "habits.follow.v1": { input: Record<string, never>; output: { ticked: Followed[] } };
@@ -87,7 +87,7 @@ export default defineWorker<Actions>({
     const h = newHabit(input ?? {}, newId(), today, Math.max(Date.now(), ...habits.map((x) => x.created + 1)));
     checkNameFree(habits, h);
     await addHabit(ctx, h, habits);
-    return one(ctx, h, today);
+    return { ...await one(ctx, h, today), undo: { action: "habits.delete.v1", input: { id: h.id }, title: `Take off “${h.name}”` } };
   },
   async "habits.update.v1"(input, ctx) {
     const { id, habit, paused: pause, pausedUntil: until, stopped: stop, ...details } = input ?? {};
@@ -110,8 +110,10 @@ export default defineWorker<Actions>({
   },
   async "habits.skip.v1"(input, ctx) {
     const today = localDay(), h = findHabit(await readHabits(ctx), input ?? {}), day = cleanDay(input?.date, today);
-    await changeMark(ctx, h, day, (was) => skipped(h, day, was, input?.skip !== false, today));
-    return one(ctx, h, today);
+    const { was, now } = await changeMark(ctx, h, day, (mark) => skipped(h, day, mark, input?.skip !== false, today));
+    // Skipping a day that was done takes its count away, which counting the day again would not bring back.
+    const undo: Undo | null = was.n === now.n && was.skip !== now.skip ? { action: "habits.skip.v1", input: { id: h.id, date: dateText(day), skip: was.skip }, title: now.skip ? `Count the day for “${h.name}” again` : `Skip the day for “${h.name}” again` } : null;
+    return { ...await one(ctx, h, today), ...(undo ? { undo } : {}) };
   },
   async "habits.order.v1"(input, ctx) {
     const wanted = Array.isArray(input?.ids) ? input.ids : [], have = (await readHabits(ctx)).map((h) => h.id);
@@ -124,7 +126,7 @@ export default defineWorker<Actions>({
     const h = findHabit(await readHabits(ctx), input ?? {});
     await removeHabit(ctx, h, Date.now());
     await pushWidget(ctx, localDay());
-    return { id: h.id, name: h.name };
+    return { id: h.id, name: h.name, undo: { action: "habits.restore.v1", input: { id: h.id }, title: `Bring back “${h.name}”` } };
   },
   async "habits.restore.v1"(input, ctx) {
     const habits = await readHabits(ctx);

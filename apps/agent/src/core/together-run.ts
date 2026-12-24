@@ -24,8 +24,8 @@ export interface GroupRun {
   signal?: AbortSignal;
   now: () => number;
   newId: (prefix: string) => string;
-  /** The tool of that name, or what to tell the model about it. */
-  find: (name: string) => { tool: string; action: ActionInfo } | { error: string };
+  /** The tool of that name; `loaded`: it exists and was not offered yet, and is from now on; or what to tell the model. */
+  find: (name: string) => { tool: string; action: ActionInfo } | { loaded: string } | { error: string };
   /** The person's rules for one change: the mode it goes in, and why it may not be made at all. */
   rules: (action: ActionInfo, input: unknown) => Promise<{ mode: Mode; denied?: string }>;
   /** The input as the call will carry it, so that the list and the call are the same to the host. */
@@ -46,6 +46,11 @@ export interface GroupRun {
   waits: (waiting: boolean) => Promise<void>;
 }
 
+/** The change in words. One that only has a text ("Create a note") is named by its first line. */
+function named(action: ActionInfo, input: Record<string, unknown>): string {
+  const title = stepTitle(action, action.id, input), first = typeof input.text === "string" ? input.text.split("\n", 1)[0]?.replace(/^#+\s*/, "").trim() ?? "" : "";
+  return title === action.title && first && !first.startsWith("{{") ? stepTitle(action, action.id, { title: first }) : title;
+}
 const MAX_WAIT_ROUNDS = 1000;
 const codeOf = (e: unknown) => (e as { code?: unknown } | undefined)?.code;
 const words = (e: unknown) => (e instanceof Error ? e.message : typeof (e as { message?: unknown } | undefined)?.message === "string" ? (e as { message: string }).message : String(e));
@@ -89,12 +94,15 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
   // ---- the list, whole and right before anything is asked or done
   const parsed = parseTogether(tu.input);
   if ("error" in parsed) return res(`Nothing was changed. ${parsed.error}`, true);
-  const found = [];
+  const found = [], loaded: string[] = [];
   for (const [i, c] of parsed.changes.entries()) {
     const t = g.find(c.tool);
     if ("error" in t) return res(`Nothing was changed. Change ${i + 1}: ${t.error}`, true);
-    found.push({ tool: t.tool, action: t.action, input: c.input });
+    if ("loaded" in t) loaded.push(t.loaded);
+    else found.push({ tool: t.tool, action: t.action, input: c.input });
   }
+  // The model guessed their inputs: it sees all of the schemas at once, and sends the list one more time.
+  if (loaded.length) return res(`Nothing was changed: ${[...new Set(loaded)].map((n) => `"${n}"`).join(", ")} ${loaded.length === 1 ? "was" : "were"} not loaded. ${loaded.length === 1 ? "It is" : "They are"} now: send the list again with input that fits.`, true);
   const planned = planTogether(found);
   if ("error" in planned) return res(`Nothing was changed. ${planned.error}`, true);
   const { changes } = planned;
@@ -112,7 +120,7 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
     title: parsed.title, status: "asking",
     changes: changes.map((c): TogetherChange => {
       const from = [...new Set(takesFrom(c.input).map((r) => r.n - 1))];
-      return { action: c.action.id, title: stepTitle(c.action, c.action.id, c.input), app: c.action.appName ?? c.action.appId, state: "waiting", ...(c.stays ? { stays: true as const } : {}), ...(from.length ? { builtOn: from } : {}) };
+      return { action: c.action.id, title: named(c.action, c.input), app: c.action.appName ?? c.action.appId, state: "waiting", ...(c.stays ? { stays: true as const } : {}), ...(from.length ? { builtOn: from } : {}) };
     }),
   };
   const step: Step = { id: g.newId("step"), kind: "tool", action: g.action, virtual: "together", toolUseId: tu.id, title: parsed.title, together, status: "running", countsTowardLimit: false, startedAt: g.now(), ...(g.dryRun ? { simulated: true } : {}) };
@@ -172,7 +180,7 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
     const callId = changeCallId(step.id, i + 1);
     const result = await g.make({ id: callId, name: c.tool, input: filled.input });
     const child = g.run.steps.find((s) => s.toolUseId === callId);
-    if (child) { shown.stepId = child.id; shown.title = child.title; }
+    if (child) { shown.stepId = child.id; shown.title = named(c.action, filled.input); }
     const text = textOf(result), output = g.answer(callId), not = saysNotDone(output);
     if (!child || child.status !== "ok" || child.blocked || child.customs || child.unsettled || not) {
       // Sent, and then no word back: it may have been done all the same.

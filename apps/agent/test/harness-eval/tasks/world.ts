@@ -300,7 +300,12 @@ export class World extends FakePlatform {
         if (!at) refuse("invalid_input", "Say when: at, inMinutes, every or daily.");
         const reminder = { id: this.id("reminder"), text: str(input.text), at };
         this.reminders.push(reminder);
-        return { ...reminder, when: at };
+        return { ...reminder, when: at, undo: { action: "platform.reminder.remove.v1", input: { id: reminder.id } } };
+      }
+      case "platform.reminder.remove.v1": {
+        const before = this.reminders.length;
+        this.reminders = this.reminders.filter((r) => r.id !== input.id);
+        return { removed: this.reminders.length < before };
       }
       case "browser.navigate.v1":
       case "browser.open.v1":

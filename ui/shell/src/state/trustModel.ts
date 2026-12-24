@@ -394,7 +394,7 @@ export const UNDO_TONE: Record<UndoState, "ok" | "warn" | "danger" | "neutral"> 
 export const isTabAction = (action?: string): boolean => /^browser\.tabs\./.test(action ?? "");
 
 /** Whether an edit is of a file: Files, the Editor, or a harness's own tool (which names no action). Any other app changes its own things. */
-const editsFile = (action?: string): boolean => !action || /^(?:files|editor|cap:|mcp)\b/.test(action) || !/\.v\d+$/.test(action);
+const editsFile = (action?: string): boolean => !action || (action !== "actions.invoke/together" && (/^(?:files|editor|cap:|mcp)\b/.test(action) || !/\.v\d+$/.test(action)));
 /** The kind's words for the review dialog: a tab action is not "Open site", and a new task on Board is not "Edit file". */
 export const kindTitleFor = (kind: ActionKind, action?: string): string =>
   (kind === "site" && isTabAction(action) ? "Your tabs" : kind === "edit" && !editsFile(action) ? "Make a change" : KIND_TITLE[kind]);

@@ -3518,7 +3518,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           activateActions([hidden], allTools, tools, activeActionIds);
           specs = makeSpecs();
           overhead = estimateTokens([], systemNow(), specs);
-          return { error: `"${name}" was not loaded. It is loaded now: send the list again with input that fits its schema.` };
+          return { loaded: name };
         },
         rules: async (info, input) => {
           const r = await prepareToolCall({ action: info.id, info, input, mode: guard.mode, rules: permissionRules, host: guard.current, run, signal });
