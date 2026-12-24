@@ -23996,8 +23996,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.15.0",
-    "sha256": "4ea4fb900f54f7a318e8dad889829449dbff935c7dae437a9a59e46ecde636b2",
-    "size": 1326046,
+    "sha256": "c60b2ffe0e82030fd299194ad30454106c54a421d9280099f1b66658cfa66aea",
+    "size": 1326237,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
