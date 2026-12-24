@@ -151,7 +151,7 @@ export function Pill({ children, kind = "neutral", dot, icon }: { children?: Com
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "var(--sp-1) var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", maxWidth: "100%", boxSizing: "border-box", fontWeight: "var(--fw-semibold)" }}>
       {dot && <span style={{ width: 6, height: 6, flex: "none", borderRadius: "var(--r-round)", background: fg }} />}
-      {icon && <Icon name={icon} size={11} />}
+      {icon && <Icon name={icon} size={12} />}
       {typeof children === "string" ? <span style={PILL_WORDS}>{children}</span> : children}
     </span>
   );
@@ -368,14 +368,14 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
     const input = el?.parentElement?.querySelector<HTMLInputElement>(":scope > .inp");
     if (!on || !el || !input || typeof ResizeObserver === "undefined") return;
     const fit = () => {
-      input.style.paddingRight = "";
+      input.style.paddingInlineEnd = "";
       const room = el.offsetWidth + 12;
-      if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingRight) || 0)) input.style.paddingRight = `${room}px`;
+      if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingInlineEnd) || 0)) input.style.paddingInlineEnd = `${room}px`;
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
-    return () => { ro.disconnect(); input.style.paddingRight = ""; };
+    return () => { ro.disconnect(); input.style.paddingInlineEnd = ""; };
   }, [on]);
 }
 
@@ -392,7 +392,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
     <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
-        {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
+        {props.icon && <span style={{ position: "absolute", insetInlineStart: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
         <input id={id} name={props.name} class="inp" type={props.type ?? "text"} spellcheck={fieldSpellcheck(props.type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
           aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
@@ -403,8 +403,8 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
             e.preventDefault();
             if (!e.repeat) props.onEnter();
           }}
-          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
-        {props.trailing && <span ref={end} style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
+          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingInlineStart: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
+        {props.trailing && <span ref={end} style={{ position: "absolute", insetInlineEnd: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
@@ -1146,13 +1146,13 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, can
   const titleId = `${subId}-t`;
   useFocusScope(ref, { onEscape: onClose, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
+  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
   const body = useRef<HTMLDivElement>(null);
   useScrollEdges(body);
   const name = label ?? (typeof title === "string" ? title : "Dialog");
   useScrollStop(body, name);
-  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
   const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
   const inner = (
@@ -1223,13 +1223,13 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
+  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   useFreeOfArrivals(ref);
   useExit(ref);
   useExit(scrimRef);
   return (
     <>
       {scrim && <div ref={scrimRef} class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
-  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
       <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} {...overlayName(label, title, titleId, "Details")} aria-describedby={title && sub ? subId : undefined} class="mini-sheet" style={{ width }}>
         {title && (
           <div class="dh">
@@ -1481,7 +1481,7 @@ export function MenuItem({ icon, children, shortcut, onClick, danger, agent, sel
       aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
       <span class="t" title={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
-      {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
+      {check && <span class="mi-ic"><Icon name="check" size={14} /></span>}
       {shortcut && (keys ? <span class="mi-k" aria-hidden="true">{shortcut}</span> : <span class="mi-k"><span class="sr-only">, </span>{shortcut}</span>)}
     </button>
   );
