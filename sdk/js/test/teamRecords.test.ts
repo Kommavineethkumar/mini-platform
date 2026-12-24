@@ -1,0 +1,346 @@
+// Records an app made in Builder shares with a workspace (docs/design/builder-team-data.md): off until someone turns it on,
+// each person chooses, roles, offline, conflicts, someone removed, and turning it off again.
+import { describe, expect, it } from "vitest";
+import type { CollabRole, CollabScope } from "@mini/types";
+import { MiniApiError } from "../src/errors";
+import { openTeamRecords, type RecordRow, type RecordStore, type TeamRecords } from "../src/teamRecords";
+import { fakeCollabHost, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
+
+const KEY = "k3y9";
+
+/** A private store as mini.table keeps it on one device. */
+function privateStores(seed: Record<string, RecordRow[]> = {}) {
+  const data = new Map(Object.entries(seed).map(([t, rows]) => [t, new Map(rows.map((r) => [r.id, r.value]))]));
+  const of = (t: string) => { let m = data.get(t); if (!m) data.set(t, (m = new Map())); return m; };
+  const store = (t: string): RecordStore => ({
+    load: async () => [...of(t)].map(([id, value]) => ({ id, value })),
+    set: async (id, value) => { of(t).set(id, value); },
+    remove: async (id) => { of(t).delete(id); },
+    subscribe: () => () => {},
+    readOnly: false,
+  });
+  return { store, rows: (t: string) => [...of(t)].map(([id, value]) => ({ id, value })) };
+}
+
+/** One Portal with a room per path, and people on their own devices. */
+function office() {
+  const rooms = new Map<string, ReturnType<typeof fakePortal>>();
+  const people: { host: ReturnType<typeof fakeCollabHost>; id: string }[] = [];
+  const state = { up: true, removed: new Set<string>(), refuse: null as null | ((room: string, op: any) => { code: string; current?: unknown } | null) };
+  const roomOf = (path: string) => {
+    const name = decodeURIComponent(path.split("?")[0]!.split("/")[6]!);
+    let r = rooms.get(name);
+    if (!r) { r = fakePortal(); rooms.set(name, r); }
+    return { name, room: r };
+  };
+  function person(id: string, role: CollabRole = "member", o: { project?: boolean; mine?: Record<string, RecordRow[]>; kv?: ReturnType<typeof fakeKv> } = {}) {
+    const scope: CollabScope = { ...teamScope(role, { project: o.project ?? false }), self: { id, name: id[0]!.toUpperCase() + id.slice(1) } };
+    const kv = o.kv ?? fakeKv(scope.workspaceId);
+    const host = fakeCollabHost(scope, {
+      kv,
+      async request(method, path, body) {
+        if (state.removed.has(id)) throw new MiniApiError("not_found", "Workspace not found.", 404);
+        if (!state.up) throw new MiniApiError("network_error", "The portal cannot be reached.");
+        const { name, room } = roomOf(path);
+        room.reject = (op) => state.refuse?.(name, op) ?? null;
+        if (method === "DELETE") { room.drop(); announce(name, { deleted: true, head: 0, roomGeneration: room.roomGeneration }); return { ok: true, deleted: true }; }
+        const res = await room.request(method, path, body);
+        if (method === "POST" && path.includes("/ops")) announce(name, { head: room.head, roomGeneration: room.roomGeneration, session: (body as any).session });
+        return res;
+      },
+    });
+    const mine = privateStores(o.mine);
+    people.push({ host, id });
+    const open = (tables = ["deals"]) => openTeamRecords(host.host, { key: KEY, tables, mine: mine.store });
+    return { host, mine, kv, open, scope };
+  }
+  const announce = (room: string, data: Record<string, unknown>) => {
+    for (const p of people) if (!state.removed.has(p.id)) p.host.hostEmit("portal.collab.ops", {
+      orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `dev.test.app/${room}` }, data,
+    });
+  };
+  return { rooms, person, state, room: (n: string) => rooms.get(`${KEY}.${n}`) };
+}
+
+const rowsOf = async (t: TeamRecords, table = "deals") => (await t.store(table).load()).sort((a, b) => (a.id < b.id ? -1 : 1));
+const settle = () => tick(30);
+
+describe("off until someone turns it on", () => {
+  it("in a personal workspace there is nothing to share and nothing is sent", async () => {
+    const h = fakeCollabHost(personalScope());
+    const mine = privateStores({ deals: [{ id: "a", value: { name: "Mine" } }] });
+    const t = await openTeamRecords(h.host, { key: KEY, tables: ["deals"], mine: mine.store });
+    expect(t.state()).toMatchObject({ available: false, using: "mine" });
+    expect(await rowsOf(t)).toEqual([{ id: "a", value: { name: "Mine" } }]);
+    expect(h.requests).toEqual([]);
+    await expect(t.share({ copy: true })).rejects.toThrow(/team workspace/i);
+  });
+
+  it("in a team workspace records stay on this device until a person shares", async () => {
+    const o = office(), sam = o.person("sam");
+    const t = await sam.open();
+    expect(t.state()).toMatchObject({ available: true, shared: false, using: "mine", undecided: false, canShare: true, workspace: "Design" });
+    await t.store("deals").set("a", { name: "Private" });
+    expect(sam.mine.rows("deals")).toEqual([{ id: "a", value: { name: "Private" } }]);
+    expect(JSON.stringify([...o.rooms.values()].map((r) => r.entries))).not.toContain("Private");
+  });
+
+  it("sharing without my records starts empty; with them, everyone who joins sees them", async () => {
+    const o = office(), sam = o.person("sam", "member", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } });
+    const t = await sam.open();
+    await t.share({ copy: false });
+    expect(t.state()).toMatchObject({ shared: true, using: "team", sharedBy: "Sam" });
+    expect(await rowsOf(t)).toEqual([]);
+
+    const o2 = office(), kim = o2.person("kim", "member", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } });
+    const k = await kim.open();
+    await k.share({ copy: true });
+    expect(await rowsOf(k)).toEqual([{ id: "a", value: { name: "Acme" } }]);
+    // The private copy is never taken away.
+    expect(kim.mine.rows("deals")).toHaveLength(1);
+    const lee = await o2.person("lee").open();
+    await lee.join();
+    expect(await rowsOf(lee)).toEqual([{ id: "a", value: { name: "Acme" } }]);
+  });
+
+  it("a viewer or guest cannot turn it on", async () => {
+    for (const role of ["viewer", "guest"] as const) {
+      const o = office(), t = await o.person("vi", role).open();
+      expect(t.state().canShare).toBe(false);
+      await expect(t.share({ copy: false })).rejects.toThrow();
+      expect(o.room("sharing")?.opsPosted() ?? []).toEqual([]);
+    }
+  });
+
+  it("sharing needs the Portal: offline it says so and changes nothing", async () => {
+    const o = office(), sam = o.person("sam", "member", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } });
+    const t = await sam.open();
+    o.state.up = false;
+    await expect(t.share({ copy: true })).rejects.toThrow(/offline|connected/i);
+    expect(t.state()).toMatchObject({ shared: false, using: "mine" });
+    o.state.up = true;
+    await settle();
+    expect(o.room("sharing")?.entries.sharing).toBeUndefined();
+    t.close();
+  });
+
+  it("if my records cannot all be copied, sharing stays off", async () => {
+    const o = office(), sam = o.person("sam", "member", { mine: { deals: [{ id: "a", value: { name: "Acme" } }, { id: "b", value: { name: "Beta" } }] } });
+    o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "b" && op.op === "set" ? { code: "collab_too_large" } : null);
+    const t = await sam.open();
+    await expect(t.share({ copy: true })).rejects.toThrow();
+    expect(t.state()).toMatchObject({ shared: false, using: "mine" });
+    expect(Object.values(o.room("t-deals")!.entries).filter((e: any) => !e.tomb)).toEqual([]);
+  });
+});
+
+describe("each person chooses", () => {
+  it("a teammate is told, keeps private records private until they join, and can go back", async () => {
+    const o = office(), sam = await o.person("sam").open();
+    const kimP = o.person("kim", "member", { mine: { deals: [{ id: "k", value: { name: "Kim only" } }] } });
+    const kim = await kimP.open();
+    let told = 0;
+    kim.onState(() => { told++; });
+    await sam.share({ copy: false });
+    await sam.store("deals").set("s", { name: "From Sam" });
+    await settle();
+    expect(told).toBeGreaterThan(0);
+    expect(kim.state()).toMatchObject({ shared: true, using: "mine", undecided: true, sharedBy: "Sam" });
+    expect(await rowsOf(kim)).toEqual([{ id: "k", value: { name: "Kim only" } }]);
+    await kim.store("deals").set("k2", { name: "Still private" });
+    expect(JSON.stringify(o.room("t-deals")!.entries)).not.toContain("private");
+
+    await kim.join();
+    expect(kim.state()).toMatchObject({ using: "team", undecided: false });
+    expect(await rowsOf(kim)).toEqual([{ id: "s", value: { name: "From Sam" } }]);
+    await kim.leave();
+    expect((await rowsOf(kim)).map((r) => r.id)).toEqual(["k", "k2"]);
+    expect(kim.state()).toMatchObject({ using: "mine", undecided: false, shared: true });
+
+    // The choice is kept for the next time the app opens.
+    kim.close();
+    expect((await kimP.open()).state()).toMatchObject({ using: "mine", undecided: false });
+  });
+
+  it("two apps with the same id but different keys never meet", async () => {
+    const o = office(), sam = await o.person("sam").open();
+    await sam.share({ copy: false });
+    const lee = o.person("lee");
+    const other = await openTeamRecords(lee.host.host, { key: "other", tables: ["deals"], mine: lee.mine.store });
+    expect(other.state()).toMatchObject({ shared: false, using: "mine" });
+  });
+});
+
+describe("working together", () => {
+  const both = async (roleB: CollabRole = "member") => {
+    const o = office(), sam = await o.person("sam").open(), kimP = o.person("kim", roleB), kim = await kimP.open();
+    await sam.share({ copy: false });
+    await settle();
+    await kim.join();
+    return { o, sam, kim, kimP };
+  };
+
+  it("a change shows for the other person, and the table hears of it", async () => {
+    const { sam, kim } = await both();
+    let heard = 0;
+    kim.store("deals").subscribe(() => { heard++; });
+    await sam.store("deals").set("a", { name: "Acme", stage: "new" });
+    await settle();
+    expect(heard).toBeGreaterThan(0);
+    expect(await rowsOf(kim)).toEqual([{ id: "a", value: { name: "Acme", stage: "new" } }]);
+    await kim.store("deals").remove("a");
+    await settle();
+    expect(await rowsOf(sam)).toEqual([]);
+  });
+
+  it("a viewer sees the records and cannot change them", async () => {
+    const { o, sam, kim } = await both("viewer");
+    await sam.store("deals").set("a", { name: "Acme" });
+    await settle();
+    expect(kim.store("deals").readOnly).toBe(true);
+    expect(kim.state().readOnly).toBe(true);
+    expect(await rowsOf(kim)).toHaveLength(1);
+    const before = o.room("t-deals")!.opsPosted().length;
+    await expect(kim.store("deals").set("a", { name: "Changed" })).rejects.toThrow("You can look at these records but not change them.");
+    await expect(kim.store("deals").remove("a")).rejects.toThrow("You can look at these records but not change them.");
+    expect(o.room("t-deals")!.opsPosted()).toHaveLength(before);
+  });
+
+  it("an edit goes out with what it started from, so the Portal can merge two people's fields", async () => {
+    const { o, sam } = await both();
+    await sam.store("deals").set("a", { name: "Acme", stage: "new" });
+    await sam.store("deals").set("a", { name: "Acme", stage: "won" }, { name: "Acme", stage: "new" });
+    expect(o.room("t-deals")!.opsPosted().at(-1)).toMatchObject({ id: "a", value: { stage: "won" }, base: { stage: "new" } });
+  });
+
+  it("when someone changed the same thing first, the person is told and theirs is kept", async () => {
+    const { o, sam } = await both();
+    await sam.store("deals").set("a", { stage: "new" });
+    const theirs = o.room("t-deals")!.set("a", { stage: "lost" });
+    o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "a" ? { code: "conflict", current: theirs } : null);
+    await expect(sam.store("deals").set("a", { stage: "won" }, { stage: "new" })).rejects.toThrow(/changed this first/);
+    expect(sam.state().notice).toMatch(/changed this first/);
+    expect(await rowsOf(sam)).toEqual([{ id: "a", value: { stage: "lost" } }]);
+    sam.dismiss();
+    expect(sam.state().notice).toBeUndefined();
+  });
+
+  it("offline: the records are still there, changes wait, and go out when the Portal is back", async () => {
+    const { o, sam, kim, kimP } = await both();
+    await sam.store("deals").set("a", { name: "Acme" });
+    await settle();
+    kim.close();
+    o.state.up = false;
+    const again = await kimP.open();
+    expect(again.state()).toMatchObject({ shared: true, using: "team", offline: true });
+    expect(await rowsOf(again)).toEqual([{ id: "a", value: { name: "Acme" } }]);
+    await again.store("deals").set("b", { name: "Written offline" });
+    expect(await rowsOf(again)).toHaveLength(2);
+    expect(o.room("t-deals")!.entries.b).toBeUndefined();
+    o.state.up = true;
+    kimP.host.hostEmit("portal.resync", { orgId: "org_1" });
+    await tick(900);
+    expect(o.room("t-deals")!.entries.b.value).toEqual({ name: "Written offline" });
+    expect(again.state().offline).toBe(false);
+  });
+
+  it("someone removed from the workspace loses the shared records, and keeps their own", async () => {
+    const { o, sam, kim, kimP } = await both();
+    await kimP.mine.store("deals").set("k", { name: "Kim only" });
+    await sam.store("deals").set("a", { name: "Acme" });
+    await settle();
+    o.state.removed.add("kim");
+    kimP.host.hostEmit("portal.resync", { orgId: "org_1" });
+    await tick(60);
+    expect(kim.state()).toMatchObject({ using: "mine", removed: true });
+    expect(await rowsOf(kim)).toEqual([{ id: "k", value: { name: "Kim only" } }]);
+    expect(kimP.kv.keys("collab/v1/t/").filter((k) => /\/e\//.test(k) && k.includes("t-deals"))).toEqual([]);
+  });
+
+  it("in a project, sharing is still with the whole workspace", async () => {
+    const o = office(), sam = await o.person("sam", "member", { project: true }).open();
+    await sam.share({ copy: false });
+    const kim = await o.person("kim").open();
+    expect(kim.state()).toMatchObject({ shared: true, workspace: "Design" });
+    await kim.join();
+    await sam.store("deals").set("a", { name: "From a project" });
+    await settle();
+    expect(await rowsOf(kim)).toEqual([{ id: "a", value: { name: "From a project" } }]);
+    expect(o.room("t-deals")!.calls.every((c) => c.path.startsWith("/api/v1/collab/workspace/ws_1/"))).toBe(true);
+  });
+
+  it("someone removed finds out from their own change too, with no word from the Portal", async () => {
+    const { o, sam, kim } = await both();
+    await sam.store("deals").set("a", { name: "Acme" });
+    await settle();
+    o.state.removed.add("kim");
+    await kim.store("deals").set("b", { name: "Too late" }).catch(() => {});
+    await tick(60);
+    expect(kim.state()).toMatchObject({ using: "mine", removed: true });
+    expect(await rowsOf(kim)).toEqual([]);
+  });
+});
+
+describe("turning it off", () => {
+  const started = async () => {
+    const o = office(), samP = o.person("sam", "member", { mine: { deals: [{ id: "m", value: { name: "Sam's own" } }] } }), sam = await samP.open();
+    await sam.share({ copy: false });
+    await sam.store("deals").set("a", { name: "Acme" });
+    const kimP = o.person("kim"), kim = await kimP.open();
+    await kim.join();
+    return { o, sam, samP, kim, kimP };
+  };
+
+  it("the person who shared can stop it; everyone is back on their own records", async () => {
+    const { o, sam, kim, kimP } = await started();
+    expect(sam.state().canStop).toBe(true);
+    expect(kim.state().canStop).toBe(false);
+    await expect(kim.stop({})).rejects.toThrow();
+    await sam.stop({});
+    await settle();
+    for (const t of [sam, kim]) expect(t.state()).toMatchObject({ shared: false, using: "mine" });
+    expect(await rowsOf(kim)).toEqual([]);
+    expect(kimP.kv.keys("collab/v1/t/").filter((k) => /\/e\//.test(k) && k.includes("t-deals"))).toEqual([]);
+    expect(o.room("t-deals")!.entries.a.value).toEqual({ name: "Acme" });
+    // Turning it on again brings them back, and asks everyone again.
+    await sam.share({ copy: false });
+    await settle();
+    expect(kim.state()).toMatchObject({ shared: true, using: "mine", undecided: true });
+    expect(await rowsOf(sam)).toEqual([{ id: "a", value: { name: "Acme" } }]);
+  });
+
+  it("can keep a copy of the shared records, without touching a private record of the same id", async () => {
+    const { sam, samP } = await started();
+    await sam.store("deals").set("m", { name: "The team's" });
+    await sam.stop({ keepCopy: true });
+    expect(samP.mine.rows("deals")).toEqual([{ id: "m", value: { name: "Sam's own" } }, { id: "a", value: { name: "Acme" } }]);
+  });
+
+  it("only an owner or admin can delete the shared records", async () => {
+    const { o, sam } = await started();
+    expect(sam.state().canDelete).toBe(false);
+    await expect(sam.stop({ remove: true })).rejects.toThrow();
+    expect(sam.state().shared).toBe(true);
+    const boss = await o.person("bo", "admin").open();
+    expect(boss.state()).toMatchObject({ canStop: true, canDelete: true });
+    await boss.stop({ remove: true });
+    await settle();
+    expect(o.room("t-deals")!.entries).toEqual({});
+    expect(sam.state()).toMatchObject({ shared: false, using: "mine" });
+  });
+});
+
+it("moving to another workspace closes the shared records of the one before", async () => {
+  const o = office(), p = o.person("sam"), t = await p.open();
+  await t.share({ copy: false });
+  p.host.setScope(personalScope("ws_1"));
+  await settle();
+  expect(t.state()).toMatchObject({ available: false, using: "mine" });
+  expect(await rowsOf(t)).toEqual([]);
+});
+
+it("refuses a table or key name the Portal would not take", async () => {
+  const p = office().person("sam");
+  await expect(openTeamRecords(p.host.host, { key: "No Good", tables: ["deals"], mine: p.mine.store })).rejects.toThrow();
+  await expect(openTeamRecords(p.host.host, { key: KEY, tables: ["Bad Name"], mine: p.mine.store })).rejects.toThrow();
+});
