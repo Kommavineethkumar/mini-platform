@@ -131,7 +131,7 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (!c.onWikiLink) { out.push(<span>{(m[4] ?? title).trim()}</span>); continue; }
       const missing = c.hasNote ? !c.hasNote(title) : false;
       out.push(
-        <button type="button" class={`md-wiki${missing ? " missing" : ""}`} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
+        <button type="button" class={`md-wiki${missing ? " missing" : ""}`} data-to={title} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
           {(m[4] ?? title).trim()}
         </button>,
       );
