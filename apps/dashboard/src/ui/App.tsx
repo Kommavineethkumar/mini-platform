@@ -24,6 +24,7 @@ const loadDialogs = () => import("./Dialogs");
 const loadCalm = () => import("./CalmToggle");
 const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
+const loadTeam = () => import("./TeamToday");
 const loadParts = () => import("./DayPartsLine");
 
 /** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
@@ -56,7 +57,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
           {store.canUndo.value && <ToolbarButton kind="ghost" icon="history" title="Undo your last change" keyshortcuts="Meta+Z Control+Z" onClick={() => { store.undo(); if (!store.canUndo.value) toBar(); }}>Undo</ToolbarButton>}
           <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>
           <ToolbarButton kind="plain" title="Done (E)" keyshortcuts="E" onClick={() => { store.editing.value = false; void store.flush(); }}>Done</ToolbarButton>
-          <EditMore />
+          <EditMore store={store} />
         </KitToolbar>
       ) : (
         <KitToolbar roving={false} label="Dashboard actions" class="bar-btns">
@@ -92,8 +93,11 @@ function ToastLine({ store }: { store: Store }) {
 
 const MORE_WIDTH = 240;
 
+/** Team today belongs to a team workspace, on a dashboard that is the person's own to arrange. */
+const teamHere = (store: Store): boolean => Boolean(store.doc.value && !store.fixed.value && store.orgWorkspace());
+
 /** The Editing bar's ⋯ menu: the dialogs that are not needed on every edit. It lives only while Editing, so leaving closes it. */
-function EditMore() {
+function EditMore({ store }: { store: Store }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const pick = (m: NonNullable<typeof modal.value>) => () => { setMenu(null); modal.value = m; };
   return (
@@ -108,6 +112,7 @@ function EditMore() {
           <MenuItem icon="wand" onClick={pick({ t: "builder" })}>Build widget…</MenuItem>
           <MenuItem icon="layers" onClick={pick({ t: "presets" })}>Layouts…</MenuItem>
           <MenuItem icon="download" onClick={pick({ t: "io" })}>Export or import…</MenuItem>
+          {teamHere(store) && store.teamHidden.value && <MenuItem icon="users" onClick={() => { setMenu(null); store.showTeam(true); store.say("Team today is back at the top of your Dashboard."); }}>Show Team today</MenuItem>}
           <MenuSep />
           <MenuItem icon="history" danger onClick={pick({ t: "reset" })}>Reset…</MenuItem>
         </Popover>
@@ -158,6 +163,13 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // Wrap up the day (Labs): never on a dashboard the organization fixed. While its card is open the shelves wait the same way.
   const wrapOn = Boolean(doc && !store.editing.value && !store.fixed.value && labOn(store.mine.value, "labsWrapup"));
   const wrapMod = useLazy(loadWrapUp, wrapOn);
+  // Team today: in a team workspace, unless the person hid it. While the checklist shows it waits behind one button, too.
+  const teamOn = teamHere(store);
+  useEffect(() => { if (teamOn) void store.loadTeam(); }, [store, teamOn]);
+  const [teamAnyway, setTeamAnyway] = useState(false);
+  const teamShown = teamOn && store.teamHidden.value === false && store.setup.value !== null;
+  const teamWaits = teamShown && setupOn && !teamAnyway;
+  const teamMod = useLazy(loadTeam, teamShown && !teamWaits);
   // A dashboard for each part of the day (Labs): the line under the tiles, and the clock behind it (so it stays while editing).
   const partsOn = Boolean(doc && store.dayParts.on);
   const partsMod = useLazy(loadParts, partsOn);
@@ -181,6 +193,8 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {doc && <PulseStrip store={store} />}
           {doc && <SetupChecklist store={store} />}
           {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
+          {teamWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setTeamAnyway(true)}>Show Team today</Button></div>}
+          {teamShown && !teamWaits && teamMod && <teamMod.TeamTodayCard store={store} pressed={teamAnyway} />}
           {writtenWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>Show suggestions</Button></div>}
           {doc && holdShelves && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>{`Show ${nSug} suggestion${nSug === 1 ? "" : "s"}`}</Button></div>}
           {doc && !holdShelves && <Suggested store={store} />}

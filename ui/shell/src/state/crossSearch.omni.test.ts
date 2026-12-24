@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BOT_PICTURE_ACTION, type ActionInfo, type InvokeRequest, type InvokeResponse } from "@mini/types";
 import { botPictures, clearBotPictures, loadBotPictures } from "./botPictures";
-import { EDITOR_APP, botTriggerInput, crossSearch, hitTarget, hitsFromBots, hitsFromFiles, hitsFromNotes, hitsFromRecipes, hitsFromTasks, type CrossHit } from "./crossSearch";
+import { EDITOR_APP, botTriggerInput, crossSearch, hitTarget, hitsFromBookmarks, hitsFromBots, hitsFromFiles, hitsFromNotes, hitsFromRecipes, hitsFromTasks, type CrossHit } from "./crossSearch";
 
 const act = (id: string, appId: string, sideEffect = "none", input: unknown = {}): ActionInfo => ({ id, appId, appName: appId, title: id, sideEffect, input } as unknown as ActionInfo);
 const ok = (output: unknown): InvokeResponse => ({ status: "ok", output, invocation: "i" });
@@ -41,6 +41,19 @@ describe("providers", () => {
     const hits = hitsFromTasks(OUT["teamboard.tasks.list.v1"], "roadmap", "dev.mini.teamboard");
     expect(hits[0]).toMatchObject({ id: "task:dev.mini.teamboard:T-1", kind: "task", title: "Write the roadmap", sub: "Doing · sam · due 2026-04-01", ref: "T-1", hay: "for the launch" });
     expect(hits[1]).toMatchObject({ title: "Review", sub: "Board task" });
+  });
+  it("carry what decides the actions that fit a thing, only when its app says it", () => {
+    const board = { columns: [{ id: "a", name: "To do" }, { id: "b", name: "Done" }], doneColumn: "b", readOnly: true };
+    expect(hitsFromTasks({ board, tasks: [{ id: "T", title: "x", column: "To do", columnId: "a", due: "" }] }, "x", "t")[0]?.facts)
+      .toEqual({ column: "a", due: null, columns: board.columns, reviewed: "b", readOnly: true });
+    expect(hitsFromTasks(OUT["teamboard.tasks.list.v1"], "roadmap", "t")[0]).not.toHaveProperty("facts");
+    expect(hitsFromNotes({ notes: [{ id: "n", title: "x", pinned: true }] }, "x", "n")[0]?.facts).toEqual({ pinned: true });
+    expect(hitsFromBookmarks({ bookmarks: [{ id: "1", title: "x", url: "https://a.dev", private: true }, { id: "2", title: "x", url: "https://b.dev" }] }, "x", "b").map((h) => h.facts)).toEqual([{ private: true }, undefined]);
+    // A recipe with a part for the agent, a box to fill or a step that asks first is opened, not run.
+    const steps = [{ action: "a.b.v1" }];
+    const runs = (over: object) => hitsFromRecipes({ recipes: [{ id: "r", title: "x", steps, inputs: [], prompt: "", ...over }] }, "x", "r")[0]?.facts?.runs ?? false;
+    expect([runs({}), runs({ inputs: [{ required: true, default: "d" }] })]).toEqual([true, true]);
+    expect([runs({ steps: [] }), runs({ prompt: "Go" }), runs({ steps: [{ ask: true }] }), runs({ inputs: [{ required: true }] })]).toEqual([false, false, false, false]);
   });
   it("filters recipes itself (the list action returns every recipe)", () => {
     const hits = hitsFromRecipes(OUT["recipes.list.v1"], "roadmap", "dev.mini.recipes");

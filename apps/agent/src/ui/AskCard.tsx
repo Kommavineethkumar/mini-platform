@@ -9,6 +9,7 @@ import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionR
 import { openRequests, openView, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
+import { keptWords } from "./keptWords";
 import { messageBox, useKeepFocus } from "./keyFocus";
 import { StainValues } from "./StainValues";
 import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
@@ -452,13 +453,19 @@ function questionScope(c: Controller): string {
   return JSON.stringify([c.state?.conv?.id, ctx?.account, ctx?.org, ctx?.workspace, ctx?.project]);
 }
 
+interface Written { text: string; picks: Picks; texts: Texts }
+const NOTHING_WRITTEN: Written = { text: "", picks: {}, texts: {} };
+/** Answers begun and not sent, by question: the card goes when the person opens another chat to look something up. */
+const unsentAnswers = keptWords<Written>();
+
 /** The model asked you something (ask_user): its choices as chips, a short answer box, Cancel. Answered through the shell. */
 export function AskCard({ step, c }: { step: Step; c: Controller }) {
   const scope = questionScope(c);
-  return <QuestionCard key={JSON.stringify([scope, step.id, step.request])} step={step} c={c} scope={scope} />;
+  const id = JSON.stringify([scope, step.id, step.request]);
+  return <QuestionCard key={id} id={id} step={step} c={c} scope={scope} />;
 }
 
-function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: string }) {
+function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Controller; scope: string }) {
   const active = useRef(true);
   const owner = useRef(c);
   owner.current = c;
@@ -482,16 +489,23 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
   // typed answer to any other (bridgeMsg's `allowText === true`).
   const handoff = !!kind && !choices.length && ask?.allowText !== true;
   const allowText = !handoff && ask?.allowText === true;
-  const [text, setText] = useState("");
-  const [picks, setPicks] = useState<Picks>({});
-  const [texts, setTexts] = useState<Texts>({});
+  const [begun] = useState(() => unsentAnswers.get(c, id) ?? NOTHING_WRITTEN);
+  const [text, setText] = useState(begun.text);
+  const [picks, setPicks] = useState<Picks>(begun.picks);
+  const [texts, setTexts] = useState<Texts>(begun.texts);
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string; unconfirmed?: { message: string; choice?: string } }>({});
   const submitted = useRef(false);
   const canEdit = () => current() && !submitted.current;
   // An answered question has nothing left to press: the keyboard goes on in the message box.
   const root = useRef<HTMLDivElement>(null);
   useKeepFocus(root, messageBox);
-  const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ text: "", picks: {}, texts: {}, composing: false });
+  const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ ...begun, composing: false });
+  /** What is written so far waits for the card to come back; words that look like a key or password are not held on to. */
+  const keep = () => {
+    const { text, picks, texts } = latest.current;
+    const words = [text, ...Object.values(texts)].join("\n");
+    unsentAnswers.set(c, id, looksLikeSecret(words) || (!words.trim() && !Object.values(picks).some((p) => p.length)) ? undefined : { text, picks, texts });
+  };
   const [composing, setComposing] = useState(false);
   const compose = (on: boolean) => {
     if (!canEdit()) return;
@@ -508,6 +522,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
     submitted.current = true;
     setState({ busy: what });
     const r = await answerQuestion(step.request, decision, reply);
+    if (r.ok) unsentAnswers.set(c, id, undefined);
     if (!current()) return;
     if (r.ok) setState({ done: decision === "deny" ? "Cancelled. The agent carries on without an answer." : "Answered. The agent carries on…" });
     else if (r.unconfirmed && !ask?.waitFor) {
@@ -533,18 +548,21 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
     const next = { ...prev, [q.id]: selected };
     latest.current.picks = next;
     setPicks(next);
+    keep();
     clearError();
   };
   const writeText = (value: string) => {
     if (!canEdit()) return;
     latest.current.text = value.slice(0, ANSWER_TEXT_MAX);
     setText(latest.current.text);
+    keep();
     clearError();
   };
   const writePart = (id: string, value: string) => {
     if (!canEdit()) return;
     latest.current.texts = { ...latest.current.texts, [id]: value };
     setTexts(latest.current.texts);
+    keep();
     clearError();
   };
   const unanswered = (picked: Picks, written: Texts) =>

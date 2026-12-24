@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, EmptyPanel, Field, Icon, Segmented } from "@mini/kit";
+import { NotYet } from "../core/firstAnswer";
 import { BUILTINS } from "../core/builtins";
 import { cellsFor } from "../core/grid";
 import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
@@ -55,7 +56,7 @@ export function usePreview(store: Store, entry: Entry | undefined, input: Record
         // A pinned action has no data and is never run for a preview.
         const data = entry.ref.t === "builtin" ? await store.loadBuiltin(entry.ref.id) : entry.ref.t === "action" ? null : await store.readApp(entry.decl!, input);
         if (my === seq.current) setSt({ status: "ok", data, at: Date.now() });
-      } catch (e) { if (my === seq.current) setSt({ status: "error", error: asDashError(e).message }); }
+      } catch (e) { if (my === seq.current) setSt(e instanceof NotYet ? { status: "loading", late: e.message } : { status: "error", error: asDashError(e).message }); }
     })();
     return () => { seq.current++; };
   }, [sig]);

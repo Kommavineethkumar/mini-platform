@@ -26,10 +26,10 @@
 .mo-body[data-layout="right"] .mo-split { width: 5px; cursor: col-resize; }
 .mo-body[data-layout="bottom"] .mo-split { height: 5px; cursor: row-resize; }
 .mo-split:hover, .mo-split:focus-visible { background: var(--accent); }
-@media (max-width: 639px) { .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
-.mo[data-layout="full"] .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 519px) { .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
 /* Play */
+.mo-menu-head { padding: var(--sp-1) var(--sp-25) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .mo-play { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); min-height: 100%; }
 /* Labelled buttons, not icon chips: the kit toolbar's 2px gap made Run and "Run and inspect" read as one bar. */
 .mo-toolbar { flex-wrap: wrap; gap: var(--sp-15); }

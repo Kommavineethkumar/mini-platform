@@ -57,8 +57,10 @@ it("works with the task draft: choices are kept, nothing is doubled, and a line 
   await click("Draft from my tasks");
   expect(box("Up next").value).toBe("- Plan the launch\n- New task");
   expect(box("Completed").value).toBe("- Write the guide");
+  // The tasks did not say it a second time, so the choice moves the one line there is.
   await click("Done: Plan the launch");
-  expect(box("Up next").value).toBe("- Plan the launch\n- New task");
+  expect(box("Up next").value).toBe("- New task");
+  await type("Up next", "- New task\n- Plan the launch");
   expect(root.textContent).toContain("Added to Completed. This line is also in Up next.");
 });
 

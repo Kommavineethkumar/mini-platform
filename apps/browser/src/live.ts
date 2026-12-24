@@ -163,6 +163,22 @@ const dismissDownload = (id: string) => {
   // Removing a session-only item must not rewrite or invalidate the saved Downloads list.
   if (!item.private) saveDismissedHistory();
 };
+/**
+ * Undo of Remove or Clear: the rows taken away go back to their places in `order`, the list as it was before. Downloads that
+ * arrived since stay on top, and a row that is still here keeps its newer state. Only the list changes, never a file.
+ */
+export function restoreDownloads(gone: readonly Download[], order: readonly Download[]) {
+  const current = downloads.peek();
+  const here = new Map(current.map(d => [d.id, d]));
+  const back = new Set(gone.filter(d => !here.has(d.id)).map(d => d.id));
+  if (!back.size) return;
+  const known = new Set(order.map(d => d.id));
+  downloads.value = retainDownloads([
+    ...current.filter(d => !known.has(d.id)),
+    ...order.flatMap(d => here.get(d.id) ?? (back.has(d.id) ? [d] : [])),
+  ]);
+  if (gone.some(d => back.has(d.id) && !d.private)) saveDismissedHistory();
+}
 export const openingDownloads = signal<string[]>([]);
 
 /** A download action must still match the completed file shown when its control was rendered. */

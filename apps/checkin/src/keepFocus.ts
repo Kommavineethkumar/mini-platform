@@ -9,7 +9,7 @@ const ROW = "article, .signoff";
 interface Was { el: HTMLElement; name: string; row: string | null; at: number; kind: string; around: Element[] }
 
 const nameOf = (el: Element): string => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";
-const rowName = (row: Element): string => row.getAttribute("aria-label") ?? row.querySelector("button[aria-label]")?.getAttribute("aria-label") ?? "";
+const rowName = (row: Element): string => row.getAttribute("data-row") ?? row.getAttribute("aria-label") ?? row.querySelector("button[aria-label]")?.getAttribute("aria-label") ?? "";
 /** An inert row is the picture of one that has just left (useListMotion). */
 const rowsOf = (root: Element, kind: string): Element[] => [...root.querySelectorAll(ROW)].filter((r) => r.tagName === kind && !r.closest("[inert]"));
 
